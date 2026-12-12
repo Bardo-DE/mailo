@@ -32,7 +32,7 @@ pub(crate) use list::push_scope;
 pub use list::{
     ListQuery, Place, Scope, ThreadOrder, count, page, unread_by_label, unread_by_role,
 };
-pub(crate) use refresh::ensure;
+pub(crate) use refresh::ensure_all;
 pub use refresh::refresh;
 
 pub(crate) const ROW_HEAD: &str = include_str!("../sql/thread/row_head.sql");
@@ -178,6 +178,10 @@ pub async fn get_many(
 
 /// How many ids one `IN (...)` list holds.
 pub(crate) const IN_LIST: usize = 500;
+
+/// How many rows one multi-row `INSERT` holds. The widest row, a message's, binds 21 values, so
+/// a statement binds at most 10,500, under SQLite's limit of 32,766 bound parameters.
+pub(crate) const INSERT_ROWS: usize = 500;
 
 /// Whether a thread with this id exists.
 pub async fn exists(reads: &mut impl Reads, id: ThreadId) -> Result<bool, StoreError> {

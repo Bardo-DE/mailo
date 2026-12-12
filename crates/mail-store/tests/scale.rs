@@ -763,3 +763,62 @@ mod membership {
         eprintln!("unread_by_role, the same six in one statement {by_role:>10.2?}");
     }
 }
+
+/// Not a test of anything but a measurement: `cargo nextest run -p mail-store --release
+/// --run-ignored only -E 'test(ingest_costs)'`, then read the numbers it prints. Messages as real
+/// mail has them: two recipients, one cc, three references, a label, an attachment and a body of
+/// a few hundred bytes, written in chunks as a sync writes them.
+#[tokio::test]
+#[ignore = "a measurement; run it by name in release mode"]
+async fn ingest_costs() {
+    const MESSAGES: i64 = 2_000;
+    let mailbox = mailbox().await;
+    let Mailbox { store, account, .. } = &mailbox;
+    let raw = shared_body(store).await;
+    let (tag, attachment) = {
+        let mut write = store.write().await.unwrap();
+        let tag = label::create(&mut write, account, "Receipts")
+            .await
+            .unwrap();
+        let attachment = blob::put(&mut write, b"attachment bytes").await.unwrap();
+        write.commit().await.unwrap();
+        (tag, attachment)
+    };
+    let person = |name: &str, n: i64| {
+        Address::named(
+            format!("{name} {n}"),
+            format!("{name}{n}@example.test").parse().unwrap(),
+        )
+    };
+    let records: Vec<Record> = (0..MESSAGES)
+        .map(|n| {
+            let mut m = record(account, ThreadId::generate(), raw, n);
+            m.to = vec![person("to", n % 50), person("other", n % 70)];
+            m.cc = vec![person("cc", n % 30)];
+            m.references = (0..3)
+                .map(|r| rfc(&format!("ref{r}-{n}@example.test")))
+                .collect();
+            m.labels = vec![tag];
+            m.body = Body::Whole {
+                raw,
+                text: Some(format!("body of message {n}: ").repeat(16)),
+            };
+            m.parts = vec![message::Part {
+                name: Some(format!("report {n}.pdf")),
+                mime: "application/pdf".to_owned(),
+                size: 40_000,
+                inline: mail_domain::Inline::Attached,
+                content: message::Content::Held(attachment),
+            }];
+            m
+        })
+        .collect();
+
+    let start = Instant::now();
+    absorb(store, &records).await;
+    let took = start.elapsed();
+    eprintln!(
+        "ingest {MESSAGES} messages in chunks of {CHUNK}: {took:.2?}, {:.0} us a message",
+        took.as_secs_f64() * 1e6 / MESSAGES as f64
+    );
+}

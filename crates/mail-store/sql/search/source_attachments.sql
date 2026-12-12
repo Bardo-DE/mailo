@@ -1,4 +1,3 @@
-SELECT name
+SELECT message, name
 FROM attachment
-WHERE message = ? AND name IS NOT NULL
-ORDER BY position
+WHERE name IS NOT NULL AND message IN (

@@ -357,18 +357,28 @@ pub async fn unread_by_label(
         .collect()
 }
 
-/// The `WHERE` of the account and the place. A place of few threads is read from its members; a
-/// place of many is probed from each thread of the list's own order.
-pub(crate) fn push_scope(builder: &mut QueryBuilder<Sqlite>, scope: &Scope, few: bool) {
+/// The `WHERE` of the account and the place.
+///
+/// With `from_members`, the place's member threads drive the query: SQLite reads them from
+/// `thread_role` or `thread_label` and looks each thread up. The account test is written `+t.account`
+/// so it is checked on those rows rather than used to walk the account's every thread, which
+/// SQLite, without statistics, would otherwise prefer. This suits a place of few threads and any
+/// count. Without it, each thread of the list's own order is probed for the place, which suits a
+/// page of a place of many threads.
+pub(crate) fn push_scope(builder: &mut QueryBuilder<Sqlite>, scope: &Scope, from_members: bool) {
     if let Some(account) = &scope.account {
         builder
-            .push(" AND t.account = ")
+            .push(if from_members {
+                " AND +t.account = "
+            } else {
+                " AND t.account = "
+            })
             .push_bind(account.as_str().to_owned());
     }
     match scope.place {
         Place::Everywhere => {}
         Place::Role(role) => {
-            builder.push(if few {
+            builder.push(if from_members {
                 " AND t.id IN (SELECT thread FROM thread_role WHERE role = "
             } else {
                 " AND EXISTS (SELECT 1 FROM thread_role m WHERE m.thread = t.id AND m.role = "
@@ -376,7 +386,7 @@ pub(crate) fn push_scope(builder: &mut QueryBuilder<Sqlite>, scope: &Scope, few:
             builder.push_bind(role.word()).push(")");
         }
         Place::Label(label) => {
-            builder.push(if few {
+            builder.push(if from_members {
                 " AND t.id IN (SELECT thread FROM thread_label WHERE label = "
             } else {
                 " AND EXISTS (SELECT 1 FROM thread_label m WHERE m.thread = t.id AND m.label = "

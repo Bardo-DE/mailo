@@ -1,12 +1,12 @@
 //! Writing messages. Each function that changes what a thread aggregates refreshes the threads it
 //! touched, once each, before it returns.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::Timestamp;
 use mail_domain::{
-    AccountId, BlobHash, Hue, InviteAnswer, LabelId, MailboxRole, Membership, MessageId, ReadState,
-    ReceiptAnswer, Section, Star, ThreadId,
+    AccountId, BlobHash, Hue, InviteAnswer, LabelId, MailboxRole, Membership, MessageId,
+    MessageKey, ReadState, ReceiptAnswer, Section, Star, ThreadId,
 };
 use sqlx::query::Query;
 use sqlx::sqlite::SqliteArguments;
@@ -14,14 +14,16 @@ use sqlx::{QueryBuilder, Row, Sqlite};
 
 use super::lookup::held_by_key;
 use super::{Body, Content, Part, Put, Record, thread_of};
-use crate::codec::{self, AddressKind, Word};
+use crate::codec::{self, AddressKind, Word, unreadable};
 use crate::search;
-use crate::thread::{self, IN_LIST, thread_id};
+use crate::thread::{self, IN_LIST, INSERT_ROWS, thread_id};
 use crate::transaction::sealed::Sealed;
 use crate::{Areas, StoreError, Write};
 
 const INSERT: &str = include_str!("../../sql/message/insert.sql");
 const ADDRESS_INSERT: &str = include_str!("../../sql/message/address_insert.sql");
+const LABEL_INSERT: &str = include_str!("../../sql/message/label_insert.sql");
+const HELD_KEYS: &str = include_str!("../../sql/message/held_keys.sql");
 const REF_INSERT: &str = include_str!("../../sql/message/ref_insert.sql");
 const LABEL_ADD: &str = include_str!("../../sql/message/label_add.sql");
 const LABEL_REMOVE: &str = include_str!("../../sql/message/label_remove.sql");
@@ -64,19 +66,35 @@ pub async fn put(write: &mut Write, record: &Record, now: Timestamp) -> Result<P
 /// [`put`] for a batch: one chunk of an ingest, in the caller's transaction, each thread it
 /// touched refreshed once at the end. A caller with more than [`mail_logic::ingest::CHUNK`]
 /// messages writes them in chunks of that size, one transaction each.
+///
+/// The messages the account does not hold are written together, a few statements for the whole
+/// chunk; those it holds, and a record repeating the key of an earlier one of the chunk, are
+/// settled one at a time after them.
 pub async fn put_all(
     write: &mut Write,
     records: &[Record],
     now: Timestamp,
 ) -> Result<Vec<Put>, StoreError> {
-    let mut touched = BTreeSet::new();
-    let mut puts = Vec::with_capacity(records.len());
-    for record in records {
-        puts.push(put_one(write, record, now, &mut touched).await?);
+    let held = held_keys(write, records).await?;
+    let fresh = fresh_flags(records, &held);
+    let new: Vec<&Record> = records
+        .iter()
+        .zip(&fresh)
+        .filter_map(|(record, fresh)| fresh.then_some(record))
+        .collect();
+    insert_all(write, &new, now).await?;
+    let mut touched: BTreeSet<ThreadId> = new.iter().map(|record| record.thread).collect();
+    let mut settled = Vec::with_capacity(records.len());
+    for (record, fresh) in records.iter().zip(fresh) {
+        settled.push(if fresh {
+            Put::Inserted(record.id)
+        } else {
+            put_one(write, record, now, &mut touched).await?
+        });
     }
     let touched: Vec<ThreadId> = touched.into_iter().collect();
     thread::refresh(write, &touched).await?;
-    let written: Vec<MessageId> = puts
+    let written: Vec<MessageId> = settled
         .iter()
         .filter_map(|put| match put {
             Put::Inserted(id) | Put::Filled(id) => Some(*id),
@@ -84,7 +102,125 @@ pub async fn put_all(
         })
         .collect();
     search::index(write, &written).await?;
-    Ok(puts)
+    Ok(settled)
+}
+
+/// For each record, whether it is to be written: its account holds no message under its key and
+/// no earlier record of the chunk has the same key.
+fn fresh_flags(records: &[Record], held: &HashSet<(AccountId, MessageKey)>) -> Vec<bool> {
+    records
+        .iter()
+        .scan(HashSet::new(), |seen, record| {
+            let key = (&record.account, &record.key);
+            let is_new =
+                !held.contains(&(record.account.clone(), record.key.clone())) && seen.insert(key);
+            Some(is_new)
+        })
+        .collect()
+}
+
+/// The three columns a message can be keyed by, each with the code that reads a key of it out of
+/// a record and the binding of it to a statement.
+#[derive(Debug, Clone, Copy)]
+enum KeyColumn {
+    Rfc,
+    Gmail,
+    Synthetic,
+}
+
+impl KeyColumn {
+    const ALL: [Self; 3] = [Self::Rfc, Self::Gmail, Self::Synthetic];
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Rfc => "key_rfc",
+            Self::Gmail => "key_gmail",
+            Self::Synthetic => "key_synthetic",
+        }
+    }
+
+    /// The values `keys` have in this column; a key of another kind has none.
+    fn values(self, keys: &[&MessageKey]) -> Vec<Value> {
+        keys.iter()
+            .filter_map(|key| {
+                let (rfc, gmail, synthetic) = codec::key_columns(key);
+                match self {
+                    Self::Rfc => rfc.map(Value::Text),
+                    Self::Gmail => gmail.map(Value::Int),
+                    Self::Synthetic => synthetic.map(Value::Bytes),
+                }
+            })
+            .collect()
+    }
+}
+
+/// A value of a key column.
+#[derive(Debug, Clone)]
+enum Value {
+    Text(String),
+    Int(i64),
+    Bytes(Vec<u8>),
+}
+
+/// The keys of `records` that their account already holds a message under, a query for each
+/// account and kind of key and each [`IN_LIST`] of keys.
+async fn held_keys(
+    write: &mut Write,
+    records: &[Record],
+) -> Result<HashSet<(AccountId, MessageKey)>, StoreError> {
+    let by_account: BTreeMap<&AccountId, Vec<&MessageKey>> =
+        records.iter().fold(BTreeMap::new(), |mut grouped, record| {
+            grouped
+                .entry(&record.account)
+                .or_default()
+                .push(&record.key);
+            grouped
+        });
+    let mut held = HashSet::new();
+    for (account, keys) in by_account {
+        for column in KeyColumn::ALL {
+            for chunk in column.values(&keys).chunks(IN_LIST) {
+                let rows = held_rows(write, account, column, chunk).await?;
+                held.extend(rows.into_iter().map(|key| (account.clone(), key)));
+            }
+        }
+    }
+    Ok(held)
+}
+
+/// The keys among `values` of `column` that `account` holds a message under.
+async fn held_rows(
+    write: &mut Write,
+    account: &AccountId,
+    column: KeyColumn,
+    values: &[Value],
+) -> Result<Vec<MessageKey>, StoreError> {
+    let mut query = QueryBuilder::<Sqlite>::new(HELD_KEYS);
+    query.push_bind(account.as_str().to_owned());
+    query.push(format!(" AND {} IN (", column.name()));
+    let mut list = query.separated(", ");
+    for value in values {
+        match value {
+            Value::Text(text) => list.push_bind(text.clone()),
+            Value::Int(int) => list.push_bind(*int),
+            Value::Bytes(bytes) => list.push_bind(bytes.clone()),
+        };
+    }
+    list.push_unseparated(")");
+    query
+        .build()
+        .fetch_all(write.connection())
+        .await?
+        .iter()
+        .map(|row| {
+            codec::key_from(
+                row.try_get("key_rfc")?,
+                row.try_get("key_gmail")?,
+                row.try_get("key_synthetic")?,
+            )
+            .map_err(unreadable("message key"))
+        })
+        .collect()
 }
 
 async fn put_one(
@@ -94,7 +230,7 @@ async fn put_one(
     touched: &mut BTreeSet<ThreadId>,
 ) -> Result<Put, StoreError> {
     let Some(held) = held_by_key(write, &record.account, &record.key).await? else {
-        insert(write, record, now).await?;
+        insert_all(write, &[record], now).await?;
         touched.insert(record.thread);
         return Ok(Put::Inserted(record.id));
     };
@@ -119,107 +255,199 @@ async fn put_one(
     Ok(put)
 }
 
-async fn insert(write: &mut Write, record: &Record, now: Timestamp) -> Result<(), StoreError> {
-    thread::ensure(write, record).await?;
-    let id = codec::id_blob(record.id.as_uuid());
-    let (key_rfc, key_gmail, key_synthetic) = codec::key_columns(&record.key);
-    let (from_name, from_email) = codec::sender_columns(record.from.as_ref());
-    let binned =
-        matches!(record.role, MailboxRole::Trash | MailboxRole::Spam).then(|| codec::millis(now));
-    sqlx::query(INSERT)
-        .bind(&id)
-        .bind(record.account.as_str())
-        .bind(codec::id_blob(record.thread.as_uuid()))
-        .bind(key_rfc)
-        .bind(key_gmail)
-        .bind(key_synthetic)
-        .bind(
-            record
-                .rfc_message_id
-                .as_ref()
-                .map(|id| id.as_str().to_owned()),
-        )
-        .bind(record.in_reply_to.as_ref().map(|id| id.as_str().to_owned()))
-        .bind(codec::millis(record.date))
-        .bind(&record.subject)
-        .bind(from_name)
-        .bind(from_email)
-        .bind(codec::is_read(record.read))
-        .bind(codec::is_starred(record.star))
-        .bind(record.flag.word())
-        .bind(record.role.word())
-        .bind(record.body.raw().as_ref().map(codec::hash_blob))
-        .bind(record.body.text())
-        .bind(codec::millis(now))
-        .bind(binned)
-        .execute(write.connection())
-        .await?;
-    let kinds = [
+/// A row of `message_address`: message, kind, position, name, email.
+type AddressRow = (Vec<u8>, &'static str, i64, Option<String>, String);
+
+/// The address rows of one message, header by header and in order within each.
+fn address_rows((id, record): &(Vec<u8>, &Record)) -> Vec<AddressRow> {
+    [
         (AddressKind::ReplyTo, &record.reply_to),
         (AddressKind::To, &record.to),
         (AddressKind::Cc, &record.cc),
         (AddressKind::Bcc, &record.bcc),
-    ];
-    for (kind, addresses) in kinds {
-        for (position, address) in addresses.iter().enumerate() {
-            sqlx::query(ADDRESS_INSERT)
-                .bind(&id)
-                .bind(kind.word())
-                .bind(codec::int_of(position as u64))
-                .bind(&address.name)
-                .bind(address.email.as_str())
-                .execute(write.connection())
-                .await?;
-        }
+    ]
+    .into_iter()
+    .flat_map(|(kind, list)| {
+        list.iter().enumerate().map(move |(position, address)| {
+            (
+                id.clone(),
+                kind.word(),
+                codec::int_of(position as u64),
+                address.name.clone(),
+                address.email.as_str().to_owned(),
+            )
+        })
+    })
+    .collect()
+}
+
+/// What a message's size is when it is written: its text and its parts, which is what
+/// `RECOMPUTE_SIZE` finds with no size from the server.
+fn stored_size(record: &Record) -> i64 {
+    let text = record.body.text().map_or(0, str::len);
+    record
+        .parts
+        .iter()
+        .fold(codec::int_of(text as u64), |sum, part| {
+            sum.saturating_add(codec::int_of(part.size))
+        })
+}
+
+/// Writes messages the account does not hold, each with its addresses, references, labels and
+/// parts: one statement for their threads and one for each [`INSERT_ROWS`] of their messages and
+/// of each kind of row beside them, threads first and children last, as the keys require.
+async fn insert_all(
+    write: &mut Write,
+    records: &[&Record],
+    now: Timestamp,
+) -> Result<(), StoreError> {
+    if records.is_empty() {
+        return Ok(());
     }
-    for (position, reference) in record.references.iter().enumerate() {
-        sqlx::query(REF_INSERT)
-            .bind(&id)
-            .bind(codec::int_of(position as u64))
-            .bind(reference.as_str())
-            .execute(write.connection())
-            .await?;
+    thread::ensure_all(write, records).await?;
+    let stored_at = codec::millis(now);
+    for rows in records.chunks(INSERT_ROWS) {
+        let mut query = QueryBuilder::<Sqlite>::new(INSERT);
+        query.push_values(rows, |mut row, record| {
+            let (key_rfc, key_gmail, key_synthetic) = codec::key_columns(&record.key);
+            let (from_name, from_email) = codec::sender_columns(record.from.as_ref());
+            let binned =
+                matches!(record.role, MailboxRole::Trash | MailboxRole::Spam).then_some(stored_at);
+            row.push_bind(codec::id_blob(record.id.as_uuid()))
+                .push_bind(record.account.as_str().to_owned())
+                .push_bind(codec::id_blob(record.thread.as_uuid()))
+                .push_bind(key_rfc)
+                .push_bind(key_gmail)
+                .push_bind(key_synthetic)
+                .push_bind(
+                    record
+                        .rfc_message_id
+                        .as_ref()
+                        .map(|id| id.as_str().to_owned()),
+                )
+                .push_bind(record.in_reply_to.as_ref().map(|id| id.as_str().to_owned()))
+                .push_bind(codec::millis(record.date))
+                .push_bind(record.subject.clone())
+                .push_bind(from_name)
+                .push_bind(from_email)
+                .push_bind(codec::is_read(record.read))
+                .push_bind(codec::is_starred(record.star))
+                .push_bind(record.flag.word())
+                .push_bind(record.role.word())
+                .push_bind(record.body.raw().as_ref().map(codec::hash_blob))
+                .push_bind(record.body.text().map(str::to_owned))
+                .push_bind(stored_size(record))
+                .push("NULL")
+                .push_bind(stored_at)
+                .push_bind(binned);
+        });
+        query.build().execute(write.connection()).await?;
     }
-    for label in &record.labels {
-        sqlx::query(LABEL_ADD)
-            .bind(&id)
-            .bind(codec::id_blob(label.as_uuid()))
-            .execute(write.connection())
-            .await?;
+
+    let keyed: Vec<(Vec<u8>, &Record)> = records
+        .iter()
+        .map(|record| (codec::id_blob(record.id.as_uuid()), *record))
+        .collect();
+    let addresses: Vec<AddressRow> = keyed.iter().flat_map(address_rows).collect();
+    let references: Vec<(Vec<u8>, i64, String)> = keyed
+        .iter()
+        .flat_map(|(id, record)| {
+            record
+                .references
+                .iter()
+                .enumerate()
+                .map(|(position, reference)| {
+                    (
+                        id.clone(),
+                        codec::int_of(position as u64),
+                        reference.as_str().to_owned(),
+                    )
+                })
+        })
+        .collect();
+    let labels: Vec<(Vec<u8>, Vec<u8>)> = keyed
+        .iter()
+        .flat_map(|(id, record)| {
+            record
+                .labels
+                .iter()
+                .map(|label| (id.clone(), codec::id_blob(label.as_uuid())))
+        })
+        .collect();
+    for rows in addresses.chunks(INSERT_ROWS) {
+        let mut query = QueryBuilder::<Sqlite>::new(ADDRESS_INSERT);
+        query.push_values(rows, |mut row, (id, kind, position, name, email)| {
+            row.push_bind(id.clone())
+                .push_bind(*kind)
+                .push_bind(*position)
+                .push_bind(name.clone())
+                .push_bind(email.clone());
+        });
+        query.build().execute(write.connection()).await?;
     }
-    insert_parts(write, &id, &record.parts).await?;
-    sqlx::query(RECOMPUTE_SIZE)
-        .bind(&id)
-        .execute(write.connection())
-        .await?;
-    write.touch_thread(record.thread);
+    for rows in references.chunks(INSERT_ROWS) {
+        let mut query = QueryBuilder::<Sqlite>::new(REF_INSERT);
+        query.push_values(rows, |mut row, (id, position, reference)| {
+            row.push_bind(id.clone())
+                .push_bind(*position)
+                .push_bind(reference.clone());
+        });
+        query.build().execute(write.connection()).await?;
+    }
+    for rows in labels.chunks(INSERT_ROWS) {
+        let mut query = QueryBuilder::<Sqlite>::new(LABEL_INSERT);
+        query.push_values(rows, |mut row, (id, label)| {
+            row.push_bind(id.clone()).push_bind(label.clone());
+        });
+        query.build().execute(write.connection()).await?;
+    }
+    let parts: Vec<(&[u8], &[Part])> = keyed
+        .iter()
+        .map(|(id, record)| (id.as_slice(), record.parts.as_slice()))
+        .collect();
+    insert_parts(write, &parts).await?;
+    for record in records {
+        write.touch_thread(record.thread);
+    }
     Ok(())
 }
 
-async fn insert_parts(write: &mut Write, message: &[u8], parts: &[Part]) -> Result<(), StoreError> {
-    for (position, part) in parts.iter().enumerate() {
-        let (blob, in_raw, remote) = match &part.content {
-            Content::Held(hash) => (Some(codec::hash_blob(hash)), None, None),
-            Content::InRaw(index) => (None, Some(i64::from(*index)), None),
-            Content::Remote(section) => (None, None, Some(section.as_str().to_owned())),
-        };
-        let (embedded, content_id) = match &part.inline {
-            mail_domain::Inline::Attached => (false, None),
-            mail_domain::Inline::Embedded { cid } => (true, Some(cid.as_str().to_owned())),
-        };
-        sqlx::query(ATTACHMENT_INSERT)
-            .bind(message)
-            .bind(codec::int_of(position as u64))
-            .bind(&part.name)
-            .bind(&part.mime)
-            .bind(codec::int_of(part.size))
-            .bind(content_id)
-            .bind(embedded)
-            .bind(blob)
-            .bind(in_raw)
-            .bind(remote)
-            .execute(write.connection())
-            .await?;
+/// Writes the parts of messages, each beside the key of the message it is a part of, in the
+/// order they are given.
+async fn insert_parts(write: &mut Write, parts: &[(&[u8], &[Part])]) -> Result<(), StoreError> {
+    let rows: Vec<(Vec<u8>, i64, &Part)> = parts
+        .iter()
+        .flat_map(|(message, parts)| {
+            parts
+                .iter()
+                .enumerate()
+                .map(|(position, part)| (message.to_vec(), codec::int_of(position as u64), part))
+        })
+        .collect();
+    for chunk in rows.chunks(INSERT_ROWS) {
+        let mut query = QueryBuilder::<Sqlite>::new(ATTACHMENT_INSERT);
+        query.push_values(chunk, |mut row, (message, position, part)| {
+            let (blob, in_raw, remote) = match &part.content {
+                Content::Held(hash) => (Some(codec::hash_blob(hash)), None, None),
+                Content::InRaw(index) => (None, Some(i64::from(*index)), None),
+                Content::Remote(section) => (None, None, Some(section.as_str().to_owned())),
+            };
+            let (embedded, content_id) = match &part.inline {
+                mail_domain::Inline::Attached => (false, None),
+                mail_domain::Inline::Embedded { cid } => (true, Some(cid.as_str().to_owned())),
+            };
+            row.push_bind(message.clone())
+                .push_bind(*position)
+                .push_bind(part.name.clone())
+                .push_bind(part.mime.clone())
+                .push_bind(codec::int_of(part.size))
+                .push_bind(content_id)
+                .push_bind(embedded)
+                .push_bind(blob)
+                .push_bind(in_raw)
+                .push_bind(remote);
+        });
+        query.build().execute(write.connection()).await?;
     }
     Ok(())
 }
@@ -431,7 +659,7 @@ async fn fill(
         .bind(&key)
         .execute(write.connection())
         .await?;
-    insert_parts(write, &key, parts).await?;
+    insert_parts(write, &[(key.as_slice(), parts)]).await?;
     sqlx::query(RECOMPUTE_SIZE)
         .bind(&key)
         .execute(write.connection())

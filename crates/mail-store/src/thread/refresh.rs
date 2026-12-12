@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 
 use mail_domain::ThreadId;
-use sqlx::Row;
+use sqlx::{QueryBuilder, Row, Sqlite};
 
+use super::INSERT_ROWS;
 use crate::codec::{self, unreadable};
 use crate::message::Record;
 use crate::transaction::sealed::Sealed;
@@ -19,23 +20,33 @@ const ROLES_ADD: &str = include_str!("../../sql/thread/roles_add.sql");
 const LABELS_PRUNE: &str = include_str!("../../sql/thread/labels_prune.sql");
 const LABELS_ADD: &str = include_str!("../../sql/thread/labels_add.sql");
 
-/// Makes the thread of `first`, a message about to be written, if there is none: a row for the
-/// message to refer to, whose aggregates [`refresh`] then sets.
-pub(crate) async fn ensure(write: &mut Write, first: &Record) -> Result<(), StoreError> {
-    let (sort_subject, sort_sender) =
-        mail_logic::sorting::sort_keys(&first.subject, first.from.as_ref());
-    let message = codec::id_blob(first.id.as_uuid());
-    sqlx::query(ENSURE)
-        .bind(codec::id_blob(first.thread.as_uuid()))
-        .bind(first.account.as_str())
-        .bind(codec::millis(first.date))
-        .bind(&message)
-        .bind(&message)
-        .bind(&first.subject)
-        .bind(sort_subject)
-        .bind(sort_sender)
-        .execute(write.connection())
-        .await?;
+/// Makes the thread of each of `firsts`, messages about to be written, where there is none: a
+/// row for each message to refer to, whose aggregates [`refresh`] then sets. Of several messages
+/// naming one thread, the first of them makes it.
+pub(crate) async fn ensure_all(write: &mut Write, firsts: &[&Record]) -> Result<(), StoreError> {
+    for rows in firsts.chunks(INSERT_ROWS) {
+        let mut query = QueryBuilder::<Sqlite>::new(ENSURE);
+        query.push_values(rows, |mut row, first| {
+            let (sort_subject, sort_sender) =
+                mail_logic::sorting::sort_keys(&first.subject, first.from.as_ref());
+            let message = codec::id_blob(first.id.as_uuid());
+            row.push_bind(codec::id_blob(first.thread.as_uuid()))
+                .push_bind(first.account.as_str().to_owned())
+                .push("0")
+                .push("0")
+                .push("0")
+                .push("0")
+                .push_bind(codec::millis(first.date))
+                .push_bind(message.clone())
+                .push_bind(message)
+                .push_bind(first.subject.clone())
+                .push_bind(sort_subject)
+                .push_bind(sort_sender)
+                .push("0")
+                .push("NULL");
+        });
+        query.build().execute(write.connection()).await?;
+    }
     Ok(())
 }
 

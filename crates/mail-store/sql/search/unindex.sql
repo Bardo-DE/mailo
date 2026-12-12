@@ -1,1 +1,1 @@
-DELETE FROM message_fts WHERE rowid = ?
+DELETE FROM message_fts WHERE rowid IN (

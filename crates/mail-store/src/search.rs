@@ -10,17 +10,20 @@
 //! A contentless index cannot cut a snippet, so what a result shows is made in Rust from the
 //! message's own text ([`highlight`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use jiff::Timestamp;
 use mail_domain::filter::search_tokens;
 use mail_domain::{Address, Cursor, Filter, MessageId, Page, PageReq, TextMatch, ThreadId};
 use mail_logic::search::{Hit, hit, message_index};
+use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Row, Sqlite};
 use uuid::Uuid;
 
 use crate::codec::{self, AddressKind, DecodeError, Word, unreadable};
-use crate::thread::{IN_LIST, ROW_HEAD, Scope, ThreadRow, push_ids, push_scope, row_of};
+use crate::thread::{
+    IN_LIST, INSERT_ROWS, ROW_HEAD, Scope, ThreadRow, push_ids, push_scope, row_of,
+};
 use crate::transaction::sealed::Sealed;
 use crate::{Reads, StoreError, Write};
 
@@ -38,57 +41,124 @@ const BODY: &str = include_str!("../sql/search/body.sql");
 
 /// Indexes these messages as they are held now, replacing what was indexed for them. A message
 /// that is not held is skipped.
+///
+/// What it reads and writes is a few statements for each [`IN_LIST`] of messages, not a few for
+/// each message.
 pub(crate) async fn index(write: &mut Write, ids: &[MessageId]) -> Result<(), StoreError> {
-    for id in ids {
-        let key = codec::id_blob(id.as_uuid());
-        let Some(row) = sqlx::query(SOURCE)
-            .bind(&key)
-            .fetch_optional(write.connection())
-            .await?
-        else {
-            continue;
-        };
-        let rowid: i64 = row.try_get("rowid")?;
-        let subject: String = row.try_get("subject")?;
-        let from = codec::sender_from(row.try_get("from_name")?, row.try_get("from_email")?)
-            .map_err(unreadable("message sender"))?;
-        let body: Option<String> = row.try_get("body_text")?;
+    let unique: BTreeSet<Uuid> = ids.iter().map(|id| *id.as_uuid()).collect();
+    let keys: Vec<Vec<u8>> = unique.iter().map(codec::id_blob).collect();
+    let mut indexed: Vec<(i64, String)> = Vec::with_capacity(keys.len());
+    for chunk in keys.chunks(IN_LIST) {
+        indexed.extend(texts_of(write, chunk).await?);
+    }
+    for chunk in indexed.chunks(IN_LIST) {
+        let mut query = QueryBuilder::<Sqlite>::new(UNINDEX);
+        let mut list = query.separated(", ");
+        for (rowid, _) in chunk {
+            list.push_bind(*rowid);
+        }
+        list.push_unseparated(")");
+        query.build().execute(write.connection()).await?;
+    }
+    for chunk in indexed.chunks(INSERT_ROWS) {
+        let mut query = QueryBuilder::<Sqlite>::new(INDEX);
+        query.push_values(chunk, |mut row, (rowid, text)| {
+            row.push_bind(*rowid).push_bind(text.clone());
+        });
+        query.build().execute(write.connection()).await?;
+    }
+    Ok(())
+}
 
-        let mut to: Vec<Address> = Vec::new();
-        let mut cc: Vec<Address> = Vec::new();
-        for row in sqlx::query(SOURCE_ADDRESSES)
-            .bind(&key)
-            .fetch_all(write.connection())
-            .await?
-        {
+/// A message's To and Cc addresses, in their order.
+type Recipients = (Vec<Address>, Vec<Address>);
+
+/// The To and Cc addresses of each message among `rows`, by the message's id.
+fn recipients_of(rows: &[SqliteRow]) -> Result<HashMap<Vec<u8>, Recipients>, StoreError> {
+    rows.iter()
+        .map(|row| {
             let address =
                 codec::address_from(row.try_get("name")?, &row.try_get::<String, _>("email")?)
                     .map_err(unreadable("message address"))?;
-            match AddressKind::from_word(&row.try_get::<String, _>("kind")?)
-                .map_err(unreadable("address kind"))?
-            {
-                AddressKind::To => to.push(address),
-                _ => cc.push(address),
-            }
-        }
-        let names: Vec<String> = sqlx::query_scalar(SOURCE_ATTACHMENTS)
-            .bind(&key)
-            .fetch_all(write.connection())
-            .await?;
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let kind = AddressKind::from_word(&row.try_get::<String, _>("kind")?)
+                .map_err(unreadable("address kind"))?;
+            Ok((row.try_get("message")?, kind, address))
+        })
+        .collect::<Result<Vec<(Vec<u8>, AddressKind, Address)>, StoreError>>()
+        .map(|rows| {
+            rows.into_iter()
+                .fold(HashMap::new(), |mut grouped, (message, kind, address)| {
+                    let (to, cc): &mut Recipients = grouped.entry(message).or_default();
+                    match kind {
+                        AddressKind::To => to.push(address),
+                        _ => cc.push(address),
+                    }
+                    grouped
+                })
+        })
+}
 
-        let text = message_index(&subject, from.as_ref(), &to, &cc, body.as_deref(), &names);
-        sqlx::query(UNINDEX)
-            .bind(rowid)
-            .execute(write.connection())
-            .await?;
-        sqlx::query(INDEX)
-            .bind(rowid)
-            .bind(text)
-            .execute(write.connection())
-            .await?;
-    }
-    Ok(())
+/// The row id and the indexed text of each held message of `keys`.
+async fn texts_of(write: &mut Write, keys: &[Vec<u8>]) -> Result<Vec<(i64, String)>, StoreError> {
+    let in_list = |head: &'static str, tail: &str| {
+        let mut query = QueryBuilder::<Sqlite>::new(head);
+        let mut list = query.separated(", ");
+        for key in keys {
+            list.push_bind(key.clone());
+        }
+        list.push_unseparated(tail);
+        query
+    };
+
+    let rows = in_list(
+        SOURCE_ADDRESSES,
+        ") ORDER BY message, CASE kind WHEN 'to' THEN 0 ELSE 1 END, position",
+    )
+    .build()
+    .fetch_all(write.connection())
+    .await?;
+    let mut recipients = recipients_of(&rows)?;
+
+    let rows = in_list(SOURCE_ATTACHMENTS, ") ORDER BY message, position")
+        .build()
+        .fetch_all(write.connection())
+        .await?;
+    let names: HashMap<Vec<u8>, Vec<String>> = rows
+        .iter()
+        .map(|row| Ok((row.try_get("message")?, row.try_get("name")?)))
+        .collect::<Result<Vec<(Vec<u8>, String)>, StoreError>>()?
+        .into_iter()
+        .fold(HashMap::new(), |mut named, (message, name)| {
+            named.entry(message).or_default().push(name);
+            named
+        });
+
+    let rows = in_list(SOURCE, ")")
+        .build()
+        .fetch_all(write.connection())
+        .await?;
+    rows.iter()
+        .map(|row| {
+            let key: Vec<u8> = row.try_get("id")?;
+            let from = codec::sender_from(row.try_get("from_name")?, row.try_get("from_email")?)
+                .map_err(unreadable("message sender"))?;
+            let body: Option<String> = row.try_get("body_text")?;
+            // A message with no recipient, or no named attachment, has no entry.
+            let (to, cc) = recipients.remove(&key).unwrap_or_default();
+            let names: Vec<&str> = names
+                .get(&key)
+                .map_or_else(Vec::new, |names| names.iter().map(String::as_str).collect());
+            let text = message_index(
+                &row.try_get::<String, _>("subject")?,
+                from.as_ref(),
+                &to,
+                &cc,
+                body.as_deref(),
+                &names,
+            );
+            Ok((row.try_get("rowid")?, text))
+        })
+        .collect()
 }
 
 /// Drops these messages from the index. Called while they are still held, because the index is

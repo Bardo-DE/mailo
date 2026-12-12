@@ -1027,3 +1027,202 @@ async fn the_hot_message_reads_use_an_index() {
         "{steps:#?}"
     );
 }
+
+/// Every row of `table`, one line each, in an order that does not depend on how they were written.
+async fn rows_of(store: &Store, table: &str) -> Vec<String> {
+    let mut read = store.read().await.unwrap();
+    let columns: Vec<String> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT name FROM pragma_table_info('{table}')"
+    )))
+    .fetch_all(read.connection())
+    .await
+    .unwrap();
+    let line = columns
+        .iter()
+        .map(|column| format!("quote(\"{column}\")"))
+        .collect::<Vec<_>>()
+        .join(" || '|' || ");
+    sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT {line} AS line FROM {table} ORDER BY line"
+    )))
+    .fetch_all(read.connection())
+    .await
+    .unwrap()
+}
+
+/// The labels on each message, by the label's name, which is what stands for it in two stores.
+async fn label_rows(store: &Store) -> Vec<String> {
+    let mut read = store.read().await.unwrap();
+    sqlx::query_scalar(
+        "SELECT hex(message) || '|' || (SELECT name FROM label WHERE label.id = message_label.label) \
+         AS line FROM message_label ORDER BY line",
+    )
+    .fetch_all(read.connection())
+    .await
+    .unwrap()
+}
+
+/// The messages the full-text index finds for `word`.
+async fn hits(store: &Store, word: &str) -> Vec<String> {
+    let mut read = store.read().await.unwrap();
+    sqlx::query_scalar(
+        "SELECT hex(m.id) AS line FROM message_fts JOIN message m ON m.rowid = message_fts.rowid \
+         WHERE message_fts MATCH ? ORDER BY line",
+    )
+    .bind(word)
+    .fetch_all(read.connection())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_chunk_mixing_new_held_and_filled_records_writes_what_putting_them_one_at_a_time_writes()
+{
+    async fn with_label() -> (tempfile::TempDir, Store, AccountId, mail_domain::LabelId) {
+        let (dir, store, ada) = account().await;
+        let receipts = label(&store, &ada, "Receipts").await;
+        (dir, store, ada, receipts)
+    }
+    let (_dir_a, chunked, ada, chunked_label) = &with_label().await;
+    let (_dir_b, single, _, single_label) = &with_label().await;
+
+    let held = {
+        let mut m = record(ada, ThreadId::generate(), 1);
+        m.body = Body::Whole {
+            raw: hash(1),
+            text: Some("already here".to_owned()),
+        };
+        m
+    };
+    let headers = record(ada, ThreadId::generate(), 2);
+    let shared = ThreadId::generate();
+    let mut first = record(ada, shared, 3);
+    first.reply_to = vec![person("list@example.test")];
+    first.to = vec![
+        person("bob@example.test"),
+        Address::named("Carol", "carol@example.test".parse().unwrap()),
+    ];
+    first.cc = vec![person("dave@example.test")];
+    first.bcc = vec![person("erin@example.test")];
+    first.references = vec![rfc("root@example.test"), rfc("mid@example.test")];
+    first.in_reply_to = Some(rfc("mid@example.test"));
+    first.labels = vec![*chunked_label];
+    first.body = Body::Whole {
+        raw: hash(1),
+        text: Some("quarterly widgets, \u{e9}t\u{e9}".to_owned()),
+    };
+    first.parts = vec![
+        part("invoice.pdf", 100, Content::Held(hash(2))),
+        Part {
+            name: None,
+            mime: "image/png".to_owned(),
+            size: 10,
+            inline: Inline::Embedded {
+                cid: ContentId::parse("logo@example.test").unwrap(),
+            },
+            content: Content::InRaw(1),
+        },
+        part("big.zip", 1_000, Content::Remote("2".parse().unwrap())),
+    ];
+    let mut second = record(ada, shared, 4);
+    second.key = MessageKey::Gmail(u64::MAX - 6);
+    let mut third = record(ada, ThreadId::generate(), 5);
+    third.key = MessageKey::Synthetic([9; 32]);
+    third.from = None;
+    third.role = MailboxRole::Trash;
+    third.labels = vec![*chunked_label, *chunked_label];
+    third.body = Body::Whole {
+        raw: hash(1),
+        text: None,
+    };
+    let mut again = held.clone();
+    again.id = MessageId::generate();
+    again.role = MailboxRole::Archive;
+    let mut filling = headers.clone();
+    filling.id = MessageId::generate();
+    filling.body = Body::Whole {
+        raw: hash(1),
+        text: Some("zebra carol".to_owned()),
+    };
+    filling.parts = vec![part("filled.txt", 40, Content::Held(hash(3)))];
+    let mut repeated = first.clone();
+    repeated.id = MessageId::generate();
+
+    let chunk = vec![
+        first,
+        again,
+        second,
+        filling,
+        repeated,
+        third,
+        record(ada, ThreadId::generate(), 6),
+    ];
+    let relabelled = |label| {
+        chunk
+            .iter()
+            .cloned()
+            .map(|mut record| {
+                record.labels.iter_mut().for_each(|on| *on = label);
+                record
+            })
+            .collect::<Vec<_>>()
+    };
+    let for_single = relabelled(*single_label);
+
+    for (store, held, headers) in [(chunked, &held, &headers), (single, &held, &headers)] {
+        let held = held.clone();
+        let headers = headers.clone();
+        committed!(store, w => {
+            for hash in [hash(1), hash(2), hash(3)] {
+                blob(&mut w, hash).await;
+            }
+            put_all(&mut w, &[held, headers], at(5)).await.unwrap()
+        });
+    }
+
+    let (chunk_puts, _) = committed!(chunked, w => put_all(&mut w, &chunk, at(9)).await.unwrap());
+    // One transaction a record, each awaited in turn, which an iterator chain cannot do.
+    let mut single_puts = Vec::with_capacity(for_single.len());
+    for record in &for_single {
+        let (put_one, _) = committed!(single, w => put(&mut w, record, at(9)).await.unwrap());
+        single_puts.push(put_one);
+    }
+    assert_eq!(chunk_puts, single_puts);
+    assert!(matches!(chunk_puts[0], Put::Inserted(_)));
+    assert!(matches!(chunk_puts[1], Put::Held(_)));
+    assert!(matches!(chunk_puts[3], Put::Filled(_)));
+    assert_eq!(chunk_puts[4], Put::Held(chunk[0].id));
+
+    for table in [
+        "message",
+        "message_address",
+        "message_ref",
+        "attachment",
+        "thread",
+    ] {
+        let wrote = rows_of(chunked, table).await;
+        assert!(!wrote.is_empty(), "{table} holds rows");
+        assert_eq!(wrote, rows_of(single, table).await, "{table}");
+    }
+    assert_eq!(label_rows(chunked).await, label_rows(single).await);
+    assert!(!label_rows(chunked).await.is_empty());
+    for word in [
+        "quarterly",
+        "widgets",
+        "carol",
+        "zebra",
+        "invoice",
+        "bob",
+        "here",
+    ] {
+        let found = hits(chunked, word).await;
+        assert!(!found.is_empty(), "{word} is found");
+        assert_eq!(found, hits(single, word).await, "{word}");
+    }
+    let mut read = chunked.read().await.unwrap();
+    let stored = get(&mut read, chunk[0].id).await.unwrap().unwrap();
+    assert_eq!(
+        stored.size,
+        "quarterly widgets, \u{e9}t\u{e9}".len() as u64 + 1_110
+    );
+}

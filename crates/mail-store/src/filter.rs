@@ -16,7 +16,7 @@ use sqlx::{QueryBuilder, Sqlite};
 
 use crate::codec::{self, Word};
 use crate::search::push_text;
-use crate::thread::{Scope, push_scope};
+use crate::thread::{Place, Scope, push_scope};
 use crate::{Reads, StoreError};
 
 #[cfg(test)]
@@ -95,7 +95,7 @@ pub(crate) fn push(builder: &mut QueryBuilder<Sqlite>, filter: &Filter, now: Tim
         }
         Filter::InMailbox(role) => {
             builder
-                .push("(EXISTS (SELECT 1 FROM thread_role r WHERE r.thread = t.id AND r.role = ")
+                .push("(t.id IN (SELECT thread FROM thread_role WHERE role = ")
                 .push_bind(role.word())
                 .push("))");
         }
@@ -113,7 +113,7 @@ pub(crate) fn push(builder: &mut QueryBuilder<Sqlite>, filter: &Filter, now: Tim
         }
         Filter::HasLabel(label) => {
             builder
-                .push("(EXISTS (SELECT 1 FROM thread_label l WHERE l.thread = t.id AND l.label = ")
+                .push("(t.id IN (SELECT thread FROM thread_label WHERE label = ")
                 .push_bind(codec::id_blob(label.as_uuid()))
                 .push("))");
         }
@@ -291,7 +291,10 @@ pub async fn count(
     let mut builder = QueryBuilder::<Sqlite>::new(
         "SELECT count(*) FROM thread t JOIN message n ON n.id = t.newest WHERE 1 = 1",
     );
-    push_scope(&mut builder, scope, false);
+    // A count reads every thread it counts, so the members of a place or a mailbox or label the
+    // filter requires drive it.
+    let from_members = !matches!(scope.place, Place::Everywhere) || requires_membership(filter);
+    push_scope(&mut builder, scope, from_members);
     builder.push(" AND ");
     push(&mut builder, filter, now);
     let counted: i64 = builder
@@ -299,4 +302,14 @@ pub async fn count(
         .fetch_one(reads.connection())
         .await?;
     codec::count_of(counted).map_err(codec::unreadable("thread count"))
+}
+
+/// Whether every thread `filter` selects is in a given mailbox or has a given label: it is such a
+/// clause, or an `And` with one.
+fn requires_membership(filter: &Filter) -> bool {
+    match filter {
+        Filter::InMailbox(_) | Filter::HasLabel(_) => true,
+        Filter::And(clauses) => clauses.iter().any(requires_membership),
+        _ => false,
+    }
 }
