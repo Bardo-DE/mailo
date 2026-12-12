@@ -11,8 +11,10 @@ use mail_domain::{
     Address, BlobId, ContentId, DeliveryReport, Draft, DraftId, Identity, Message,
     PendingAttachment, ReceiptRequest,
 };
+use mail_parser::{Header, HeaderName, MessageParser};
 use mime::Mime;
 use std::collections::HashSet;
+use std::ops::Range;
 
 /// Whether the built bytes may name blind recipients.
 ///
@@ -94,12 +96,14 @@ fn envelope<'a>(addresses: impl Iterator<Item = &'a Address>) -> Result<Vec<Stri
 }
 
 /// Whether a field of the original stays behind when it is redirected ([`resent`]).
-fn left_behind(field: &[u8]) -> bool {
-    let Some(colon) = field.iter().position(|&b| b == b':') else {
-        return false;
-    };
-    let name = field[..colon].trim_ascii_end();
-    name.eq_ignore_ascii_case(b"Bcc") || name.eq_ignore_ascii_case(b"Return-Path")
+fn left_behind(header: &Header<'_>) -> bool {
+    matches!(header.name(), HeaderName::Bcc | HeaderName::ReturnPath)
+}
+
+/// Where `header` sits in the bytes its message was parsed from: from its name through its
+/// final line break, so cutting the span out removes the field and nothing else.
+pub(crate) fn field_span(header: &Header<'_>) -> Option<Range<usize>> {
+    Some(usize::try_from(header.offset_field()).ok()?..usize::try_from(header.offset_end()).ok()?)
 }
 
 /// Who a message is redirected by and to, when, and the id the redirect goes by.
@@ -156,15 +160,22 @@ pub fn resent(original: &[u8], resending: &Resending<'_>) -> Result<Posting, Mim
     field("Resent-Message-ID", &|out, column| {
         MessageId::new(id.as_str()).write_header(out, column)
     });
-    let mut message = block;
-    let (head, body) = email_headers::header::split_head(original);
-    for kept in email_headers::header::fields(head)
-        .into_iter()
-        .filter(|field| !left_behind(field))
-    {
-        message.extend_from_slice(kept);
-    }
-    message.extend_from_slice(body);
+    let parsed = MessageParser::default()
+        .parse_headers(original)
+        .ok_or_else(crate::parse::not_a_message)?;
+    let left: Vec<Range<usize>> = parsed
+        .root()
+        .headers()
+        .iter()
+        .filter(left_behind)
+        .filter_map(|header| field_span(&header))
+        .collect();
+    // Every other byte as it came: what lies between the fields left behind.
+    let (mut message, rest) = left.iter().fold((block, 0), |(mut kept, from), span| {
+        kept.extend_from_slice(original.get(from..span.start).unwrap_or_default());
+        (kept, span.end)
+    });
+    message.extend_from_slice(original.get(rest..).unwrap_or_default());
     Ok(Posting {
         mail_from: mailbox(&resending.from.email),
         rcpt_to,
@@ -438,11 +449,23 @@ fn message_id(draft: &Draft, identity: &Identity) -> String {
 }
 
 /// `{id}@{domain}`, the domain `from`'s when it is safe to put in a header unquoted.
-fn id_at(id: DraftId, from: &Address) -> String {
+pub(crate) fn id_at(id: DraftId, from: &Address) -> String {
     let domain = Some(from.email.domain())
-        .filter(|domain| email_headers::is_domain(domain))
+        .filter(|domain| is_domain(domain))
         .unwrap_or("localhost");
     format!("{id}@{domain}").to_ascii_lowercase()
+}
+
+/// Whether `domain` is a plain ASCII host name: letters, digits, hyphens and dots, with no empty
+/// label. What may be written into a `Message-ID` unquoted; an internationalized name is not.
+fn is_domain(domain: &str) -> bool {
+    !domain.is_empty()
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains("..")
+        && domain
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
 }
 
 fn mail_list(addrs: &[Address]) -> MailAddress<'static> {

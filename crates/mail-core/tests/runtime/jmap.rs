@@ -472,7 +472,10 @@ async fn a_send_is_imported_submitted_with_every_recipient_and_filed_in_sent() {
         .collect();
     assert_eq!(
         uploaded,
-        vec![email_headers::date::replace(frozen.as_bytes(), now())]
+        vec![email_headers::date::replace(
+            frozen.as_bytes(),
+            now().into()
+        )]
     );
     let (submitted, email) = {
         let state = s.fake.state.lock().unwrap();

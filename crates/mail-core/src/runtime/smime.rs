@@ -7,14 +7,16 @@
 //! it, never as it arrives.
 
 use crate::runtime::RuntimeError;
-use crate::runtime::crypto::to_domain;
-use crate::runtime::error::{KeyKind, UnusableCredential};
+use crate::runtime::crypto::{instant, to_domain};
+use crate::runtime::error::{KeyKind, Logged, UnusableCredential};
+use crate::runtime::reading;
 use crate::secrets::Vault;
 use email_crypto::smime::{self, Certificate, Keys, PrivateKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::CertSource;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
+use mail_parser::MessageRef;
 use mail_store::Store;
 use std::sync::OnceLock;
 
@@ -34,7 +36,7 @@ pub fn private_key(
     match secrets.signing_key(&entry(account, fingerprint))? {
         SigningSecret::SmimeKey(pem) => {
             let pem = zeroize::Zeroizing::new(pem);
-            Ok(PrivateKey::from_pkcs8_pem(&pem)?)
+            Ok(PrivateKey::from_pkcs8_pem(&pem, &reading::crypto())?)
         }
         SigningSecret::OpenPgp(_) | SigningSecret::Relay(_) => {
             Err(UnusableCredential::HoldsSomethingElse {
@@ -82,7 +84,7 @@ pub fn system_anchors() -> &'static [Certificate] {
         crate::net::roots::system()
             .iter()
             // a system root that is not a certificate is not an anchor
-            .filter_map(|der| Certificate::from_der(der.as_ref()).ok())
+            .filter_map(|der| Certificate::from_der(der.as_ref(), &reading::crypto()).ok())
             .collect()
     })
 }
@@ -94,9 +96,15 @@ pub fn system_anchors() -> &'static [Certificate] {
 /// is used, against the trust anchors of that moment — but a certificate is kept for an address
 /// only when mail from that address proved it holds the key. Reads only what arrives in the
 /// clear: a signature inside an encrypted message is learnt when the reader opens it. Pure: it
-/// reads the bytes and writes nothing.
-pub fn signer_of(raw: &[u8], from: &str, arrived: Timestamp) -> Option<mail_domain::SmimeCert> {
-    let opened = smime::open(raw, &Keys::new(&[], &[], &[], arrived))?;
+/// reads the message the caller parsed and writes nothing.
+pub fn signer_of(
+    message: MessageRef<'_>,
+    from: &str,
+    arrived: Timestamp,
+) -> Option<mail_domain::SmimeCert> {
+    let keys = Keys::new(&[], &[], &[], instant(arrived));
+    let opened = smime::open(message, &keys, &reading::crypto())
+        .or_log("a message's S/MIME signature could not be read")??;
     proven_signer(&opened, from, arrived)
 }
 
@@ -127,9 +135,9 @@ fn proven_signer(
 ) -> Option<mail_domain::SmimeCert> {
     let proved = match &opened.verification {
         smime::Verification::Good { .. } => true,
-        smime::Verification::Doubtful { problems, .. } => !problems
+        smime::Verification::InvalidCertificate { problems, .. } => !problems
             .iter()
-            .any(|p| matches!(p, smime::CertProblem::NotFrom { .. })),
+            .any(|p| matches!(p, smime::CertificateProblem::NotFrom { .. })),
         _ => false,
     };
     let signer = opened.signer.as_ref()?;

@@ -18,6 +18,11 @@ mod store;
 /// (`email_crypto::testing::smime`).
 pub(in crate::ui) use email_crypto::testing::smime as smime_support;
 
+/// The one set of bounds the window's tests read keys, certificates and messages under.
+pub(in crate::ui) fn limits() -> email_crypto::Limits {
+    email_crypto::Limits::default()
+}
+
 pub(in crate::ui) use dom::{
     FakeKey, INSIDE_THE_SHELL, Seen, click, deliver, dispatching, drain, drain_seen, key, later,
     markup, press, reader_markup, rebuild_into, right_click, root_attr, thread_like,

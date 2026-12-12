@@ -951,7 +951,7 @@ impl<B: Backend> AccountEngine<B> {
     ) -> Result<Vec<u8>, RuntimeError> {
         let frozen = self.store.blobs().get(raw)?;
         Ok(match leaving {
-            Some(at) => email_headers::date::replace(&frozen, at),
+            Some(at) => email_headers::date::replace(&frozen, crate::runtime::crypto::instant(at)),
             None => frozen,
         })
     }
@@ -2392,7 +2392,7 @@ impl<B: Backend> AccountEngine<B> {
                 format!("the server did not send section {section} and its headers"),
             )));
         };
-        let bytes = email_headers::decode_part(mime, content);
+        let bytes = crate::runtime::reading::decode_part(mime, content);
         let blob = self
             .store
             .blobs()

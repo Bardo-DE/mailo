@@ -74,15 +74,12 @@ pub fn ask(offer: &Offer) -> Option<Ask> {
         Unsubscribe::OneClick { .. } => Ask::OneClick { list },
         Unsubscribe::Mailto(mailto) => Ask::Mailto {
             list,
-            to: mailto
-                .to
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join(", "),
+            to: mailto.address.clone(),
             from: offer.from.email.to_string(),
         },
         Unsubscribe::Web { url } => Ask::Web { url: url.clone() },
+        // A way out this window does not know offers it nothing to ask.
+        _ => return None,
     })
 }
 
@@ -115,7 +112,7 @@ pub fn leave(
     match found.list.preferred() {
         None => return Err("No way to unsubscribe.".to_owned()),
         Some(Unsubscribe::Web { url }) => return Ok(Outcome::Page { url: url.clone() }),
-        Some(Unsubscribe::OneClick { .. } | Unsubscribe::Mailto(_)) => {}
+        Some(_) => {}
     }
     let http = http()?;
     client

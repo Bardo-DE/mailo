@@ -74,13 +74,15 @@ impl GraphDraft {
 pub fn graph_draft(message: &[u8], rcpt_to: &[String]) -> Result<GraphDraft, MimeError> {
     let parsed = crate::parse(message)?;
     let raw = MessageParser::default()
-        .parse(message)
-        .ok_or_else(|| MimeError::Unparseable("no RFC 5322 header was found".to_owned()))?;
+        .parse_headers(message)
+        .ok_or_else(crate::parse::not_a_message)?;
+    let headers = raw.root().headers();
     let field = |name: &str| {
-        raw.headers_raw()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, v)| unfold(v))
-            .filter(|v| !v.is_empty())
+        headers
+            .all(name)
+            .next()
+            .map(|header| unfold(&String::from_utf8_lossy(header.raw_value())))
+            .filter(|value| !value.is_empty())
     };
 
     let named: Vec<EmailAddress> = parsed
@@ -119,15 +121,21 @@ pub fn graph_draft(message: &[u8], rcpt_to: &[String]) -> Result<GraphDraft, Mim
             }
         });
 
-    let custom_headers = raw
-        .headers_raw()
-        .filter(|(name, _)| {
+    let custom_headers = headers
+        .iter()
+        .filter(|header| {
+            let name = header.raw_name();
             name.len() > 2
                 && name
                     .get(..2)
                     .is_some_and(|prefix| prefix.eq_ignore_ascii_case("x-"))
         })
-        .map(|(name, value)| (name.to_owned(), unfold(value)))
+        .map(|header| {
+            (
+                header.raw_name().to_owned(),
+                unfold(&String::from_utf8_lossy(header.raw_value())),
+            )
+        })
         // Graph takes header values as ASCII text; an 8-bit one would be refused whole.
         .filter(|(_, value)| value.is_ascii() && !value.is_empty())
         .collect();

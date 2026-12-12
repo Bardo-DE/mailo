@@ -1,6 +1,6 @@
 //! The sender's own copy of a message: the blind recipients its envelope carried.
 
-use email_headers::header::split_head;
+use mail_parser::{HeaderName, MessageParser};
 
 /// `message` as its sender keeps it: the blind recipients named in a `Bcc` field.
 ///
@@ -19,16 +19,15 @@ pub fn with_blind(message: &[u8], rcpt_to: &[String]) -> Vec<u8> {
     if email_headers::date::is_resent(message) {
         return message.to_vec();
     }
-    let Ok(parsed) = crate::parse(message) else {
+    let Some(parsed) = MessageParser::default().parse_headers(message) else {
         return message.to_vec();
     };
-    let named: Vec<&str> = parsed
-        .to
-        .iter()
-        .chain(&parsed.cc)
-        .chain(&parsed.bcc)
-        .map(|a| a.email.as_str())
+    let headers = parsed.root().headers();
+    let addressed: Vec<mail_domain::Address> = [HeaderName::To, HeaderName::Cc, HeaderName::Bcc]
+        .into_iter()
+        .flat_map(|name| crate::parse::addresses(headers, name))
         .collect();
+    let named: Vec<&str> = addressed.iter().map(|a| a.email.as_str()).collect();
     let mut blind: Vec<&str> = Vec::new();
     for rcpt in rcpt_to.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
         let known = named
@@ -62,7 +61,15 @@ pub fn with_blind(message: &[u8], rcpt_to: &[String]) -> Vec<u8> {
     }
     field.push_str("\r\n");
 
-    let (head, body) = split_head(message);
+    // Before the blank line that ends the header block, which the last field's end is.
+    let end = headers
+        .iter()
+        .next_back()
+        .and_then(|header| usize::try_from(header.offset_end()).ok())
+        .unwrap_or(0);
+    let (head, body) = message
+        .split_at_checked(end)
+        .unwrap_or((message, <&[u8]>::default()));
     let mut out = Vec::with_capacity(message.len() + field.len() + 2);
     out.extend_from_slice(head);
     if !head.is_empty() && !head.ends_with(b"\n") {
@@ -86,8 +93,11 @@ mod tests {
             .to_zoned(jiff::tz::TimeZone::UTC)
             .unwrap()
             .timestamp();
-        let parsed =
-            crate::parse(&email_headers::date::replace(built.as_bytes(), leaving)).unwrap();
+        let parsed = crate::parse(&email_headers::date::replace(
+            built.as_bytes(),
+            leaving.into(),
+        ))
+        .unwrap();
         assert_eq!(parsed.date, Some(leaving));
         assert_eq!(parsed.subject, "hi");
     }

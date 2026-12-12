@@ -41,14 +41,14 @@ fn method_line(method: &Unsubscribe) -> String {
     match method {
         Unsubscribe::OneClick { url } => format!("one-click  POST {url}"),
         Unsubscribe::Mailto(mailto) => {
-            let to: Vec<&str> = mailto.to.iter().map(String::as_str).collect();
-            let mut line = format!("mail       to {}", to.join(", "));
+            let mut line = format!("mail       to {}", mailto.address);
             if !mailto.subject.is_empty() {
                 put!(line, ", subject {:?}", mailto.subject);
             }
             line
         }
         Unsubscribe::Web { url } => format!("web page   {url} (shown, not opened)"),
+        _ => "other      a way out this build does not know".to_owned(),
     }
 }
 

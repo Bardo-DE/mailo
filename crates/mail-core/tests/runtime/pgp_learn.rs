@@ -4,7 +4,7 @@
 //! decrypts. The keyring here is [`mail_core::secrets::Vault`], never the user's.
 
 use crate::fixture::{acct_account, store};
-use email_crypto::openpgp::autocrypt::{self, Header, PreferEncrypt};
+use email_crypto::openpgp::autocrypt::{Header, PreferEncrypt};
 use email_crypto::openpgp::{self, SecretKey};
 use jiff::Timestamp;
 use mail_core::runtime::crypto::to_domain;
@@ -25,7 +25,7 @@ fn day(n: i8) -> Timestamp {
 fn key_for(address: &str, seed: u64) -> SecretKey {
     openpgp::generate(
         &format!("Peer <{address}>"),
-        day(1),
+        day(1).into(),
         &mut rand::rngs::StdRng::seed_from_u64(seed),
     )
     .unwrap()
@@ -40,10 +40,13 @@ fn message(from: &str, date: Timestamp, key: Option<&SecretKey>, id: &str) -> Ve
     )
     .into_bytes();
     match key {
-        Some(key) => autocrypt::with_field(
-            &raw,
-            &Header::new(from, PreferEncrypt::Mutual, key.public()).to_field(),
-        ),
+        Some(key) => [
+            Header::new(from, PreferEncrypt::Mutual, key.public())
+                .to_field()
+                .unwrap(),
+            raw,
+        ]
+        .concat(),
         None => raw,
     }
 }
@@ -252,7 +255,7 @@ fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
 fn keys_kept_before_their_dates_were_recorded_are_dated_from_their_bytes_once() {
     let (store, _dir) = store();
     let key = key_for("peer@example.test", 40).public();
-    let record = to_domain::pgp_key(&key, KeySource::Imported, day(3), &[]);
+    let record = to_domain::pgp_key(&key, KeySource::Imported, day(3), &[]).unwrap();
     assert_eq!(
         record.created,
         Some(day(1)),

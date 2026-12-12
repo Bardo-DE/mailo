@@ -5,6 +5,7 @@
 //! (which thread a message belongs to, which blob holds it, what it is called here) is for
 //! [`super::resolve`], and writing any of it is for [`super::commit`].
 
+use crate::runtime::reading;
 use email_crypto::openpgp::autocrypt::Header as AutocryptHeader;
 use jiff::Timestamp;
 use mail_domain::{MailboxRole, SmimeCert};
@@ -62,16 +63,26 @@ pub(super) fn parse(raw: &[u8], how: Reading) -> Result<Parsed, MimeError> {
         Provenance::Wire => mail_mime::parse(raw),
         Provenance::Rebuilt => mail_mime::parse_reconstructed(raw),
     }?;
-    let (mut autocrypt, mut signer) = (None, None);
     // Autocrypt keys ride in on the header of mail their owners send, read from the header
     // alone, and an S/MIME signature carries its signer's certificate, which is what lets the
-    // person answer encrypted. Nothing is decrypted.
-    if how.learns
-        && let Some(from) = &fields.from
-    {
-        autocrypt = AutocryptHeader::from_message(raw, from.email.as_str());
-        signer = crate::runtime::smime::signer_of(raw, &from.email, how.at);
-    }
+    // person answer encrypted. Nothing is decrypted. The message is parsed once for both.
+    let (autocrypt, signer) = match &fields.from {
+        Some(from) if how.learns => reading::parse(raw)
+            .map(|message| {
+                let root = message.root();
+                (
+                    AutocryptHeader::from_message(
+                        root.headers(),
+                        from.email.as_str(),
+                        &reading::crypto(),
+                    ),
+                    crate::runtime::smime::signer_of(root, &from.email, how.at),
+                )
+            })
+            // Bytes the parser finds no message in teach nothing: no Autocrypt key, no signer.
+            .unwrap_or_default(),
+        _ => (None, None),
+    };
     let whole = matches!(how.provenance, Provenance::Wire);
     let part_digests = fields
         .attachments

@@ -11,10 +11,12 @@ use mail_logic::protection::smime::Protected;
 use super::certs::identity_of;
 use super::{SmimeError, epoch};
 use crate::error::Logged;
-use crate::runtime::crypto::to_domain;
+use crate::runtime::crypto::{instant, to_domain};
+use crate::runtime::reading;
 use email_crypto::smime::{self, Certificate, Identity, Keys};
 use jiff::Timestamp;
 use mail_domain::*;
+use mail_parser::MessageRef;
 use mail_store::{SqliteStore, Store};
 use std::sync::Mutex;
 
@@ -99,12 +101,16 @@ fn opened(
     raw: &[u8],
     now: Timestamp,
 ) -> Result<Option<(Protected, smime::Opened)>, SmimeError> {
-    let identities = identities_for(store, secrets, raw)?;
+    let Some(parsed) = reading::parse(raw) else {
+        return Ok(None);
+    };
+    let message = parsed.root();
+    let identities = identities_for(store, secrets, message)?;
     let held = store.smime_certs()?;
     let mut certs: Vec<Certificate> = Vec::new();
     let mut anchors: Vec<Certificate> = crate::runtime::smime::system_anchors().to_vec();
     for record in &held {
-        let Ok(cert) = Certificate::from_der(&record.der) else {
+        let Ok(cert) = Certificate::from_der(&record.der, &reading::crypto()) else {
             continue;
         };
         if record.trust == KeyTrust::Verified {
@@ -116,11 +122,16 @@ fn opened(
                 .chain
                 .iter()
                 // a certificate that does not parse is left out of the chain
-                .filter_map(|der| Certificate::from_der(der).ok()),
+                .filter_map(|der| Certificate::from_der(der, &reading::crypto()).ok()),
         );
     }
-    let keys = Keys::new(&identities, &certs, &anchors, now);
-    let Some(opened) = smime::open(raw, &keys) else {
+    let keys = Keys::new(&identities, &certs, &anchors, instant(now));
+    // A message `email_crypto` refuses (past a limit, or with a structure that could be read two
+    // ways) is shown as one with no S/MIME in it, after saying why in the log.
+    let Some(opened) = smime::open(message, &keys, &reading::crypto())
+        .or_log("a message's S/MIME could not be read")
+        .flatten()
+    else {
         return Ok(None);
     };
     let signer =
@@ -154,14 +165,17 @@ fn opened(
     )))
 }
 
-/// The user's identities `raw` is encrypted to, their private keys read from the keyring. Empty
+/// The user's identities `message` is encrypted to, their private keys read from the keyring. Empty
 /// for a message not encrypted, or not to the user; the keyring is not touched then.
 fn identities_for(
     store: &SqliteStore,
     secrets: &crate::secrets::Vault,
-    raw: &[u8],
+    message: MessageRef<'_>,
 ) -> Result<Vec<Identity>, SmimeError> {
-    let Some(to) = smime::recipients(raw) else {
+    let Some(to) = smime::recipients(message, &reading::crypto())
+        .or_log("the certificates a message is encrypted to could not be read")
+        .flatten()
+    else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
@@ -169,7 +183,7 @@ fn identities_for(
         if record.secret != SecretHeld::Held {
             continue;
         }
-        let Ok(cert) = Certificate::from_der(&record.der) else {
+        let Ok(cert) = Certificate::from_der(&record.der, &reading::crypto()) else {
             continue;
         };
         if to.iter().any(|id| id.identifies(&cert)) {

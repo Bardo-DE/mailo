@@ -42,10 +42,15 @@ pub(crate) fn stylesheet(ink: &str) -> String {
     )
 }
 
+/// What the quote reader is allowed to look at: the library's own bounds.
+fn limits() -> email_quote::Limits {
+    email_quote::Limits::default()
+}
+
 /// Plain `text` as the frame's markup, escaped by `escape`, with its quoted tail folded behind a
 /// toggle that says `tip`.
 pub(crate) fn fold_plain(text: &str, tip: &str, escape: impl Fn(&str) -> String) -> String {
-    let parts = email_quote::text_tail(text)
+    let parts = email_quote::text_tail(text, &limits())
         .and_then(|tail| Some((text.get(..tail.start)?, text.get(tail)?)));
     match parts {
         Some((before, tail)) => {
@@ -63,7 +68,7 @@ pub(crate) fn fold_plain(text: &str, tip: &str, escape: impl Fn(&str) -> String)
 /// `html` (sanitized markup, as the frame shows it) with its quoted tail folded behind a toggle
 /// that says `tip`.
 pub(crate) fn fold_html(html: &str, tip: &str) -> String {
-    let parts = email_quote::html_tail(html).and_then(|tail| {
+    let parts = email_quote::html_tail(html, &limits()).and_then(|tail| {
         Some((
             html.get(..tail.start)?,
             html.get(tail.clone())?,
@@ -141,8 +146,8 @@ mod tests {
         }
 
         for language in email_quote::languages() {
-            let name = language.name;
-            let line = language.example;
+            let name = language.name();
+            let line = language.example();
             assert!(email_quote::is_attribution(line), "{name}: matcher: {line}");
 
             let plain = format!("Fine.\n\n{line}\n> Ten?\n");

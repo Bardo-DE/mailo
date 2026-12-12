@@ -311,7 +311,7 @@ impl Mailto {
     }
 
     /// A link to `email`: every byte but a letter, a digit and `@ . _ + -` escaped, so the link
-    /// reads back as the one address (`email_headers::mailto`) whatever the address holds.
+    /// reads back as the one address (`email_headers::MailtoUri`) whatever the address holds.
     pub fn to(email: &str) -> Mailto {
         let mut text = String::from("mailto:");
         for byte in email.bytes() {

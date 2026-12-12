@@ -52,7 +52,7 @@ pub(super) fn trust_root(store: &SqliteStore, secrets: &mail_core::client::Vault
     mail_core::client::testing::core::smime::certs::import(
         store,
         secrets,
-        pki().root.cert.to_pem().as_bytes(),
+        pki().root.cert.to_pem().unwrap().as_bytes(),
         &|| None,
         jiff::Timestamp::now(),
     )
@@ -89,7 +89,7 @@ enum Operation {
 /// `raw` sealed by `signer`'s client as `operation`, to `to`.
 fn sealed(raw: &str, operation: Operation, signer: &Identity, to: &[Certificate]) -> Vec<u8> {
     let options = Options::default().with_boundary_prefix("mailo");
-    let now = jiff::Timestamp::now();
+    let now = std::time::SystemTime::now();
     match operation {
         Operation::Sign => {
             email_crypto::smime::sign(raw.as_bytes(), signer, now, &options, &mut rng(9))
@@ -107,7 +107,7 @@ fn sealed(raw: &str, operation: Operation, signer: &Identity, to: &[Certificate]
 }
 
 fn at(y: i16, m: i8, d: i8) -> jiff::Timestamp {
-    crate::ui::fixtures::smime_support::at(y, m, d)
+    jiff::Timestamp::try_from(crate::ui::fixtures::smime_support::at(y, m, d)).unwrap()
 }
 
 fn signer() -> SmimeCert {

@@ -13,10 +13,6 @@ use std::path::Path;
 const ALLOWED: &[(&str, &str)] = &[
     ("mail-logic/src/when.rs", "the one writer: time_of_day"),
     (
-        "email-headers/src/date.rs",
-        "the RFC 5322 Date header a sent message carries, read by mail programs, not by a person",
-    ),
-    (
         "mail-logic/src/snooze.rs",
         "reads a typed `2026-10-08 09:00`",
     ),

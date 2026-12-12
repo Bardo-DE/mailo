@@ -113,14 +113,19 @@ pub fn draft_answer_in(
     Ok(draft)
 }
 
-/// Where a message to `message`'s list goes: its `List-Post` addresses, or
+/// Where a message to `message`'s list goes: its `List-Post` address, or
 /// [`DraftError::NoListPost`] when it names none.
 ///
 /// Reads the stored message's header block, which is where the field is: nothing keeps it in a
 /// column, for the reason [`crate::unsubscribe`] gives for its own list headers.
 pub fn list_post(store: &SqliteStore, message: &Message) -> Result<Vec<Address>, CoreError> {
     // A `List-Post` that is no address is no way to post.
-    let post = Address::all_in(&crate::unsubscribe::list_of(store, message)?.post_to);
+    let post = Address::all_in(
+        &crate::unsubscribe::list_of(store, message)?
+            .post_to
+            .into_iter()
+            .collect::<Vec<_>>(),
+    );
     if post.is_empty() {
         return Err(CoreError::from(DraftError::NoListPost));
     }

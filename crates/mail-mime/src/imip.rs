@@ -11,7 +11,7 @@ use mail_builder::MessageBuilder;
 use mail_builder::headers::content_type::ContentType;
 use mail_builder::mime::{BodyPart, MimePart};
 use mail_domain::{Address, DraftId};
-use mail_parser::{HeaderName, MessageParser, MimeHeaders, PartType};
+use mail_parser::{HeaderName, MessageParser, MessagePart};
 
 /// The calendar object a message carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,8 +34,8 @@ pub struct CalendarPart {
 pub fn calendar_part(raw: &[u8]) -> Option<CalendarPart> {
     let message = MessageParser::default().parse(raw)?;
     let mut fallback = None;
-    for part in &message.parts {
-        if matches!(part.body, PartType::Multipart(_) | PartType::Message(_)) {
+    for part in message.root().parts() {
+        if part.is_multipart() || part.is_message() {
             continue;
         }
         let (top, sub) = part
@@ -55,22 +55,22 @@ pub fn calendar_part(raw: &[u8]) -> Option<CalendarPart> {
     fallback
 }
 
-fn read_part(part: &mail_parser::MessagePart<'_>) -> CalendarPart {
+fn read_part(part: MessagePart<'_>) -> CalendarPart {
     let method = part
         .content_type()
         .and_then(|ct| ct.attribute("method"))
         .map(|m| m.trim().to_owned())
         .filter(|m| !m.is_empty());
-    let text = match &part.body {
-        // Decoded from its `charset` by the parser.
-        PartType::Text(text) => text.to_string(),
-        // An attachment: iCalendar's charset is UTF-8 (RFC 5545 §3.1.4).
-        _ => {
-            let bytes = part.contents();
-            let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    // A text part is decoded from its `charset` by the parser; any other is an attachment, and
+    // iCalendar's charset is UTF-8 (RFC 5545 §3.1.4).
+    let text = part.text().map_or_else(
+        || {
+            let bytes = part.decoded();
+            let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
             String::from_utf8_lossy(bytes).into_owned()
-        }
-    };
+        },
+        |text| text.into_owned(),
+    );
     CalendarPart { method, text }
 }
 
@@ -103,20 +103,16 @@ pub fn calendar_reply(original: &[u8], reply: &CalendarReply<'_>) -> Result<Post
     if !to.contains('@') {
         return Err(MimeError::NoRecipients);
     }
-    // Only the header block is read from here on, so only it is decoded.
-    let head = email_headers::header::split_head(original).0;
-    let decoded = email_headers::decode_headers(head);
-    let original = decoded.as_deref().unwrap_or(head);
-    let parent = MessageParser::new()
-        .with_message_ids()
-        .parse_headers(original)
-        .and_then(|headers| crate::parse::ids(&headers, HeaderName::MessageId).next())
+    // Only the header block is read from here on.
+    let original = crate::parse::repaired(original);
+    let parent = MessageParser::default()
+        .parse_headers(&original)
+        .and_then(|message| {
+            crate::parse::ids(message.root().headers(), HeaderName::MessageId).next()
+        })
         .map(|id| id.to_string());
 
-    let domain = Some(reply.from.email.domain())
-        .filter(|domain| email_headers::is_domain(domain))
-        .unwrap_or("localhost");
-    let message_id = format!("{}@{domain}", reply.id).to_ascii_lowercase();
+    let message_id = crate::build::id_at(reply.id, reply.from);
     let calendar = ContentType::new("text/calendar")
         .attribute("method", reply.method)
         .attribute("charset", "UTF-8");

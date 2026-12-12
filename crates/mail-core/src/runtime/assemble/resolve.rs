@@ -10,6 +10,7 @@
 
 use super::Destination;
 use super::parse::{Parsed, learns_from};
+use crate::runtime::Logged;
 use crate::runtime::crypto::to_domain;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -176,10 +177,11 @@ fn taught(frame: &Frame<'_>, parsed: &Parsed) -> Vec<Taught> {
                 .as_ref()
                 .map(|h| (h.key.fingerprint(), h.prefer_encrypt)),
         },
-        key: parsed
-            .autocrypt
-            .as_ref()
-            .map(|h| to_domain::pgp_key(&h.key, KeySource::Autocrypt, at, &[address])),
+        key: parsed.autocrypt.as_ref().and_then(|h| {
+            // A key that cannot be written out is not kept, and the sighting still counts.
+            to_domain::pgp_key(&h.key, KeySource::Autocrypt, at, &[address])
+                .or_log("an Autocrypt key could not be written out")
+        }),
     });
     out.extend(parsed.signer.iter().cloned().map(Taught::Signer));
     out

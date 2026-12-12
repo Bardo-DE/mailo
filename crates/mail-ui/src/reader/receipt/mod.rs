@@ -108,7 +108,8 @@ pub fn destination(ask: &ReceiptRequest) -> Destination {
     match ask.return_path {
         ReturnPathCheck::Agrees => Destination::Agreed,
         ReturnPathCheck::Differs { .. } => Destination::Elsewhere(to()),
-        ReturnPathCheck::Unknown => Destination::Unchecked(to()),
+        // An answer this window does not know is one it has not checked.
+        _ => Destination::Unchecked(to()),
     }
 }
 

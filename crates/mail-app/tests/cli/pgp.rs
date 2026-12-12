@@ -5,6 +5,7 @@
 use crate::sealed::{self, to};
 use crate::store::acct_account;
 use email_crypto::Coverage;
+use email_crypto::mail_parser::MessageParser;
 use email_crypto::openpgp::autocrypt::Header;
 use email_crypto::openpgp::{self, Fingerprint, Keys, Options, PublicKey, SecretKey, Unlocking};
 use jiff::Timestamp;
@@ -18,11 +19,17 @@ use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::*;
 use rand::SeedableRng;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 const IDENTITY: IdentityId =
     IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
 const ME: &str = "me@example.test";
 const BEA: &str = "bea@example.test";
+
+/// `now`, on the standard library's clock, which is the one `email_crypto` reads.
+fn crypto_now() -> SystemTime {
+    SystemTime::from(now())
+}
 
 fn now() -> Timestamp {
     jiff::civil::date(2026, 9, 24)
@@ -63,7 +70,7 @@ fn with_key() -> (
 fn someone_elses(address: &str, seed: u64) -> SecretKey {
     openpgp::generate(
         &format!("Them <{address}>"),
-        now(),
+        crypto_now(),
         &mut rand::rngs::StdRng::seed_from_u64(seed),
     )
     .unwrap()
@@ -336,7 +343,10 @@ mod keys {
         }
         let contains = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
         // The scan reads what the store wrote: the public key is there to be found.
-        let public = PublicKey::from_bytes(&generated.key).unwrap().to_bytes();
+        let public = PublicKey::from_bytes(&generated.key, &crate::limits())
+            .unwrap()
+            .to_bytes()
+            .unwrap();
         assert!(contains(&public[..64]), "the public key is in the database");
         assert!(!contains(b"PRIVATE KEY"), "no armored secret key");
         let secret =
@@ -375,12 +385,19 @@ mod sending {
             .to_zoned(jiff::tz::TimeZone::UTC)
             .unwrap()
             .timestamp();
-        let stamped = email_headers::date::replace(&sealed, leaving);
+        let stamped = email_headers::date::replace(&sealed, SystemTime::from(leaving));
         assert_eq!(mail_mime::parse(&stamped).unwrap().date, Some(leaving));
-        let cert = PublicKey::from_bytes(&key.key).unwrap();
-        let opened = openpgp::open(&stamped, &Keys::new(vec![cert], Vec::new())).unwrap();
+        let cert = PublicKey::from_bytes(&key.key, &crate::limits()).unwrap();
+        let parsed = MessageParser::default().parse(&stamped).unwrap();
+        let opened = openpgp::open(
+            parsed.root(),
+            &Keys::new(vec![cert], Vec::new(), crypto_now()),
+            &crate::limits(),
+        )
+        .unwrap()
+        .unwrap();
         assert!(
-            matches!(opened.verification, openpgp::Verification::Good { signer, coverage: email_crypto::Coverage::Whole } if signer == key.fingerprint),
+            matches!(opened.verification, openpgp::Verification::Good { signer, coverage: email_crypto::Coverage::Whole, .. } if signer == key.fingerprint),
             "{:?}",
             opened.verification
         );
@@ -462,7 +479,9 @@ mod sending {
         let after = draft(&store, None, &[BEA], &[]);
         send(&store, &secrets, after.id).unwrap();
         let sent = frozen(&store);
-        let header = Header::from_message(&sent, ME).expect("an Autocrypt header for the sender");
+        let parsed = MessageParser::default().parse(&sent).unwrap();
+        let header = Header::from_message(parsed.root().headers(), ME, &crate::limits())
+            .expect("an Autocrypt header for the sender");
         assert_eq!(header.key.fingerprint(), key.fingerprint);
         assert_eq!(
             mail_mime::parse(&sent).unwrap().text.unwrap().trim_end(),
@@ -540,13 +559,17 @@ mod sending {
         assert!(wire.contains("Autocrypt: addr=me@example.test"));
 
         // Bea reads it with her own key, sees it signed by me, and hears cara's key by gossip.
+        let parsed = MessageParser::default().parse(&sealed).unwrap();
         let hers = openpgp::open(
-            &sealed,
+            parsed.root(),
             &Keys::new(
-                vec![PublicKey::from_bytes(&key.key).unwrap()],
+                vec![PublicKey::from_bytes(&key.key, &crate::limits()).unwrap()],
                 vec![Unlocking::new(bea.clone(), "")],
+                crypto_now(),
             ),
+            &crate::limits(),
         )
+        .unwrap()
         .unwrap();
         assert_eq!(hers.encryption, openpgp::Encryption::Decrypted);
         assert!(
@@ -667,7 +690,7 @@ mod reading {
             raw.as_bytes(),
             &signer,
             std::slice::from_ref(to_key),
-            now(),
+            crypto_now(),
             &Options::default().with_boundary_prefix("mailo"),
             &mut rand::rngs::StdRng::seed_from_u64(13),
         )
@@ -699,7 +722,7 @@ mod reading {
     fn an_encrypted_message_opens_when_read_and_its_text_never_reaches_the_index() {
         let (store, _dir, secrets, key) = with_key();
         let bea = someone_elses(BEA, 14);
-        let mine = PublicKey::from_bytes(&key.key).unwrap();
+        let mine = PublicKey::from_bytes(&key.key, &crate::limits()).unwrap();
         let message = arrive(&store, from_bea(&bea, &mine, "zebra"));
 
         // What the sync stored and indexed: the outside only.
@@ -793,7 +816,7 @@ mod reading {
         let sealed = openpgp::sign(
             raw.as_bytes(),
             &signer,
-            now(),
+            crypto_now(),
             &Options::default().with_boundary_prefix("mailo"),
             &mut rand::rngs::StdRng::seed_from_u64(17),
         )

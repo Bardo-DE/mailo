@@ -6,8 +6,9 @@
 
 use super::{PgpError, epoch_changed};
 use crate::error::Logged;
-use crate::runtime::crypto::to_domain;
-use email_crypto::openpgp::{self, Fingerprint, Key, PublicKey, SecretKey};
+use crate::runtime::crypto::{instant, to_domain};
+use crate::runtime::reading;
+use email_crypto::openpgp::{self, Fingerprint, PublicKey, SecretKey, Transferable};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
@@ -38,14 +39,35 @@ pub fn key_for(
     now: Timestamp,
 ) -> Result<Option<(PgpKey, PublicKey)>, PgpError> {
     for key in store.pgp_keys_for(address)? {
-        let Ok(cert) = PublicKey::from_bytes(&key.key) else {
+        let Ok(cert) = PublicKey::from_bytes(&key.key, &reading::crypto()) else {
             continue;
         };
-        if cert.can_encrypt_at(now) {
+        let cert = with_revokers(store, cert)?;
+        if cert.can_encrypt_at(instant(now)) {
             return Ok(Some((key, cert)));
         }
     }
     Ok(None)
+}
+
+/// `cert` with the revocations by its designated revokers checked against the keys mailo holds.
+///
+/// A key that names a revoker and carries a revocation by it is not encrypted to until that
+/// revocation is checked: it holds when the revoker's key is among those held, and the key is
+/// then refused; it is dropped when it does not verify. With the revoker's key not held, the
+/// revocation stays unchecked and `email_crypto` refuses to encrypt to the key. The keys are
+/// read only for a key that needs them.
+fn with_revokers(store: &SqliteStore, cert: PublicKey) -> Result<PublicKey, PgpError> {
+    if !cert.revocation_unverified() {
+        return Ok(cert);
+    }
+    let held: Vec<PublicKey> = store
+        .pgp_keys()?
+        .iter()
+        // a key that does not parse revokes nothing
+        .filter_map(|key| PublicKey::from_bytes(&key.key, &reading::crypto()).ok())
+        .collect();
+    Ok(cert.with_revokers(&held))
 }
 
 /// Make a key for the identity with address `address`, keep its secret half in the keyring and
@@ -68,14 +90,14 @@ pub fn generate(
         });
     }
     let user_id = identity.from.user_id();
-    let secret = openpgp::generate(&user_id, now, &mut rand::rngs::OsRng)?;
+    let secret = openpgp::generate(&user_id, instant(now), &mut rand::rngs::OsRng)?;
     crate::runtime::pgp::keep_secret_key(secrets, identity.account, &secret)?;
     let mut record = to_domain::pgp_key(
         &secret.public(),
         KeySource::Generated,
         now,
         &[identity.from.email.as_str()],
-    );
+    )?;
     record.secret = SecretHeld::Held;
     let kept = store.put_pgp_key(record)?;
     epoch_changed();
@@ -111,17 +133,17 @@ pub fn import(
     now: Timestamp,
 ) -> Result<Vec<Imported>, PgpError> {
     let mut out = Vec::new();
-    for key in openpgp::read_keys(bytes)? {
+    for key in openpgp::read_keys(bytes, &reading::crypto())? {
         match key {
-            Key::Public(cert) => {
+            Transferable::Public(cert) => {
                 let kept =
-                    store.put_pgp_key(to_domain::pgp_key(&cert, KeySource::Imported, now, &[]))?;
+                    store.put_pgp_key(to_domain::pgp_key(&cert, KeySource::Imported, now, &[])?)?;
                 out.push(Imported {
                     key: kept,
                     secret: None,
                 });
             }
-            Key::Secret(secret) => out.push(import_secret(store, secrets, &secret, now)?),
+            Transferable::Secret(secret) => out.push(import_secret(store, secrets, &secret, now)?),
             // A kind of key this program does not know is not imported.
             _ => {}
         }
@@ -146,7 +168,7 @@ fn import_secret(
             addresses: public.emails(),
         })?;
     crate::runtime::pgp::keep_secret_key(secrets, identity.account, secret)?;
-    let mut record = to_domain::pgp_key(&public, KeySource::Imported, now, &[]);
+    let mut record = to_domain::pgp_key(&public, KeySource::Imported, now, &[])?;
     record.secret = SecretHeld::Held;
     Ok(Imported {
         key: store.put_pgp_key(record)?,
@@ -174,7 +196,7 @@ pub fn find(store: &SqliteStore, named: &str) -> Result<PgpKey, PgpError> {
 
 /// The public key, armored.
 pub fn export_public(key: &PgpKey) -> Result<String, PgpError> {
-    Ok(PublicKey::from_bytes(&key.key)?.to_armored_string()?)
+    Ok(PublicKey::from_bytes(&key.key, &reading::crypto())?.to_armored_string()?)
 }
 
 /// The secret key, armored, from the keyring. Only for a key whose secret half is held.
@@ -188,7 +210,7 @@ pub fn export_secret(
     }
     let account = account_of(store, key);
     let secret = crate::runtime::pgp::secret_key(secrets, account, key.fingerprint)?;
-    Ok(secret.to_armored_string()?)
+    Ok(secret.to_armored_string()?.as_str().to_owned())
 }
 
 /// Forget a key: its row, and — when confirmed — its secret half in the keyring.

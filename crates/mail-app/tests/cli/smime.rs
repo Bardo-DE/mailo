@@ -7,6 +7,7 @@ use crate::sealed::{self, to};
 use crate::smime_support;
 
 use email_crypto::Coverage;
+use email_crypto::mail_parser::MessageParser;
 use email_crypto::smime::{self as cms_smime, Certificate, Options};
 use mail_app::cli;
 use mail_core::Arrival;
@@ -21,6 +22,12 @@ use smime_support::*;
 use std::sync::Arc;
 
 use crate::store::acct_account;
+
+/// The instant the fixtures are made at, on mailo's clock (`smime_support::now` is the same
+/// instant on the standard library's).
+fn now() -> jiff::Timestamp {
+    jiff::Timestamp::try_from(smime_support::now()).unwrap()
+}
 
 const IDENTITY: IdentityId =
     IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b2"));
@@ -89,7 +96,7 @@ fn trust_root(store: &SqliteStore, secrets: &mail_core::Vault) {
     smime::certs::import(
         store,
         secrets,
-        pki().root.cert.to_pem().as_bytes(),
+        pki().root.cert.to_pem().unwrap().as_bytes(),
         &|| None,
         now(),
     )
@@ -126,7 +133,7 @@ fn import_bea(store: &SqliteStore, secrets: &mail_core::Vault) {
     smime::certs::import(
         store,
         secrets,
-        bea().cert().clone().to_pem().as_bytes(),
+        bea().cert().clone().to_pem().unwrap().as_bytes(),
         &|| None,
         now(),
     )
@@ -170,11 +177,20 @@ enum Operation {
 fn from_bea(operation: Operation, to_certs: &[Certificate], body: &[u8]) -> Vec<u8> {
     let options = Options::default().with_boundary_prefix("mailo");
     match operation {
-        Operation::Sign => cms_smime::sign(body, &bea(), now(), &options, &mut rng(9)),
-        Operation::Encrypt => cms_smime::encrypt(body, to_certs, &mut rng(9)),
-        Operation::SignAndEncrypt => {
-            cms_smime::sign_and_encrypt(body, &bea(), to_certs, now(), &options, &mut rng(9))
+        Operation::Sign => {
+            cms_smime::sign(body, &bea(), smime_support::now(), &options, &mut rng(9))
         }
+        Operation::Encrypt => {
+            cms_smime::encrypt(body, to_certs, smime_support::now(), &options, &mut rng(9))
+        }
+        Operation::SignAndEncrypt => cms_smime::sign_and_encrypt(
+            body,
+            &bea(),
+            to_certs,
+            smime_support::now(),
+            &options,
+            &mut rng(9),
+        ),
     }
     .unwrap()
 }
@@ -218,7 +234,7 @@ mod identities {
             panic!("{held:?}");
         };
         assert_eq!(
-            email_crypto::smime::PrivateKey::from_pkcs8_pem(&pem).unwrap(),
+            email_crypto::smime::PrivateKey::from_pkcs8_pem(&pem, &crate::limits()).unwrap(),
             me().key().clone()
         );
     }
@@ -306,7 +322,7 @@ mod identities {
         let (store, _dir, secrets) = with_identity();
         let pem = smime::certs::export(&smime::certs::find(&store, ME).unwrap()).unwrap();
         assert_eq!(
-            cms_smime::read_certs(pem.as_bytes()).unwrap(),
+            cms_smime::read_certs(pem.as_bytes(), &crate::limits()).unwrap(),
             vec![me().cert().clone()]
         );
         let before = smime::epoch();
@@ -368,10 +384,18 @@ mod sending {
             "the body is not in the clear"
         );
         // Bea's client.
+        let parsed = MessageParser::default().parse(&raw).unwrap();
         let theirs = cms_smime::open(
-            &raw,
-            &cms_smime::Keys::new(&[bea()], &[], &[pki().root.cert.clone()], now()),
+            parsed.root(),
+            &cms_smime::Keys::new(
+                &[bea()],
+                &[],
+                &[pki().root.cert.clone()],
+                smime_support::now(),
+            ),
+            &crate::limits(),
         )
+        .unwrap()
         .unwrap();
         assert_eq!(theirs.encryption, cms_smime::Encryption::Decrypted);
         assert!(matches!(

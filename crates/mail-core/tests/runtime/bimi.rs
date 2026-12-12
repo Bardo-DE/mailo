@@ -8,12 +8,17 @@
 
 use mail_core::net::testing::tls::{NOT_FOUND, ok, read_request, reply, root, serve_tls};
 
-use email_crypto::testing::bimi::{LOGO, Mark, authority, now, pem};
+use email_crypto::testing::bimi::{LOGO, Mark, authority, now as instant, pem};
 use mail_core::net::lookup::Miss;
 use mail_core::runtime::bimi::{Cached, Lookup, NoLogo, Txt, cached, find, logo};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+
+/// The moment the certificates are made to be valid at, as mailo keeps time.
+fn now() -> jiff::Timestamp {
+    jiff::Timestamp::try_from(instant()).unwrap()
+}
 
 /// TXT answers by name, and every name asked, in order.
 #[derive(Default)]
@@ -220,7 +225,7 @@ async fn what_rules_a_logo_out() {
                 anchors: vec![stranger.root.clone()],
                 ..brand(full_record, "v=DMARC1; p=reject", LOGO).await
             },
-            NoLogo::Evidence(email_crypto::vmc::Error::Untrusted),
+            NoLogo::Evidence(email_crypto::vmc::MarkProblem::Untrusted),
             1,
         ),
     ];

@@ -99,7 +99,7 @@ impl PgpError {
 impl From<email_crypto::Error> for PgpError {
     fn from(e: email_crypto::Error) -> Self {
         if let email_crypto::ErrorKind::KeyLocked { fingerprint } = e.kind() {
-            return PgpError::Locked(*fingerprint);
+            return PgpError::Locked(fingerprint);
         }
         PgpError::Crypto(e)
     }
@@ -138,13 +138,14 @@ pub async fn lookup_address(
     now: Timestamp,
 ) -> Result<Option<PgpKey>, PgpError> {
     let http = crate::net::wkd::client().map_err(RuntimeError::from)?;
-    let Some(cert) = crate::net::wkd::lookup(&http, address)
-        .await
-        .map_err(RuntimeError::from)?
+    let Some(cert) =
+        crate::net::wkd::lookup(&http, address, now, &crate::runtime::reading::crypto())
+            .await
+            .map_err(RuntimeError::from)?
     else {
         return Ok(None);
     };
-    let kept = store.put_pgp_key(to_domain::pgp_key(&cert, KeySource::Wkd, now, &[address]))?;
+    let kept = store.put_pgp_key(to_domain::pgp_key(&cert, KeySource::Wkd, now, &[address])?)?;
     epoch_changed();
     Ok(Some(kept))
 }

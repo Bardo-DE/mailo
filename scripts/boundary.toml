@@ -13,14 +13,14 @@
 # vocabulary or the UI kit's capability probe (the desktop's accounts daemon), nor anyview (the attachment
 # peek and its card): only `mail-ui`'s reader draws, behind its `anyview` feature.
 [[forbid]]
-crates = ["mail-domain", "mail-mime", "email-headers", "bimi", "email-crypto", "mail-archive", "mail-proto", "mail-pim", "email-sanitize", "email-quote", "mail-logic", "mail-accounts"]
+crates = ["mail-domain", "mail-mime", "mail-archive", "mail-proto", "mail-pim", "mail-logic", "mail-accounts"]
 reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "account-client", "account-dbus", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
 
 # The pure crates that are published stand alone: they reach nothing of the desktop's accounts
 # service (the `account-*` and `base-*` packages of its repository) and not `mail-accounts`, the
 # one unpublished crate that meets it. What they need of an account is `mail-domain`'s own.
 [[forbid]]
-crates = ["mail-domain", "mail-mime", "email-headers", "bimi", "email-crypto", "mail-archive", "mail-proto", "mail-pim", "email-sanitize", "email-quote", "mail-logic"]
+crates = ["mail-domain", "mail-mime", "mail-archive", "mail-proto", "mail-pim", "mail-logic"]
 reach_none = ["account-*", "base-*", "mail-accounts"]
 
 # `mail-core` may use tokio and the network, but nothing that draws: the window's toolkit, the
@@ -56,29 +56,6 @@ reach_none = ["anyview-core", "anyview-peek"]
 [[forbid]]
 crates = ["mail-ui-kit"]
 reach_none = ["mail-ui", "mail-app"]
-
-# `email-crypto` speaks plain types, named by RFC 9580, RFC 8551 and Autocrypt: it names nothing of
-# mailo's vocabulary, so it can be published and used on its own. `mail-domain` uses its identifier
-# types (with no format on) and keeps its own verdicts; the two are joined in `mail_core::runtime::crypto`,
-# one place.
-[[forbid_direct]]
-crates = ["email-crypto"]
-names = ["mail-domain"]
-
-# `email-sanitize` and `email-quote` are libraries for any mail program: they name no mailo crate
-# (not the domain's types, not the parser, not the reader that is mailo's policy over them), so
-# they can be published and used on their own.
-[[forbid_direct]]
-crates = ["email-sanitize", "email-quote"]
-names = ["mail-*"]
-
-# `email-headers` and `bimi` are libraries for any mail program too: they name no mailo
-# crate but each other, so they stay free of `mail-domain` (mailo's vocabulary) and
-# `mail-mime` (the glue over it), and can be published and used on their own. That is also what
-# lets `mail-domain` depend on `email-crypto`, which reads headers through `email-headers`.
-[[forbid_direct]]
-crates = ["email-headers", "bimi"]
-names = ["mail-domain", "mail-mime", "email-crypto", "mail-archive", "mail-proto", "mail-pim", "email-sanitize", "email-quote", "mail-logic"]
 
 # The app-side crates go through `mail-core`'s `Mail` handle and its client and name no
 # mail-store, dev-dependencies included (a test seeds a store through `mail_core::fixtures`). That

@@ -35,6 +35,10 @@ fn flood(parts: usize, unique: bool) -> Vec<u8> {
     m
 }
 
+/// The most attachments a message is read with: `mail-parser` reads at most 10,000 parts by
+/// default, and the multipart that holds them is one of them.
+const MOST: usize = 9_999;
+
 fn ingest(store: &SqliteStore, raw: Vec<u8>) {
     absorb(
         store,
@@ -61,12 +65,12 @@ fn blob_rows(store: &SqliteStore) -> i64 {
 }
 
 #[test]
-fn ten_thousand_parts_cost_ten_thousand_blobs_and_no_more() {
+fn the_most_parts_cost_one_blob_and_no_more() {
     // Linear, which is the property that matters: the work is bounded by the size of the
     // message, so the worst a sender can do is send a big message. Anything superlinear here
     // would be a message that costs more to receive than to write.
     let (store, _dir) = store();
-    let raw = flood(10_000, true);
+    let raw = flood(MOST, true);
     let started = Instant::now();
     ingest(&store, raw);
     let elapsed = started.elapsed();
@@ -78,36 +82,39 @@ fn ten_thousand_parts_cost_ten_thousand_blobs_and_no_more() {
     // Measured at about 0.4s; this catches a change of complexity, not a slow machine.
     assert!(
         elapsed.as_secs() < 5,
-        "ten thousand parts took {elapsed:?}, which is not linear any more"
+        "{MOST} parts took {elapsed:?}, which is not linear any more"
     );
 }
 
 #[test]
-fn ten_thousand_identical_parts_cost_one_blob_and_each_is_reachable() {
+fn the_most_identical_parts_cost_one_blob_and_each_is_reachable() {
     // The blob store is content-addressed, so the obvious flood — one byte repeated — collapses
     // to a single stored part. Worth pinning: it is the difference between a hostile message
     // costing what it weighs and costing what it claims.
     let (store, _dir) = store();
-    ingest(&store, flood(10_000, false));
+    ingest(&store, flood(MOST, false));
     assert_eq!(
         blob_rows(&store),
         1,
         "one blob: the raw message, and no copy of any part"
     );
 
-    // Cheapness must not have cost correctness: each of the ten thousand is a separate
+    // Cheapness must not have cost correctness: each of them is a separate
     // attachment with its own name, even where the bytes are shared.
     let id = mail_store::testing::message_ids(&store).remove(0);
     let message = store.message(id).unwrap();
-    assert_eq!(message.attachments.len(), 10_000, "reachable: every part");
+    assert_eq!(message.attachments.len(), MOST, "reachable: every part");
     assert_eq!(message.attachments[0].name, "f0", "reachable: the first");
     assert_eq!(
-        message.attachments[9_999].name, "f9999",
+        message.attachments[MOST - 1].name,
+        format!("f{}", MOST - 1),
         "reachable: the last"
     );
     assert_eq!(
-        message.attachments[9_999].content,
-        mail_domain::PartContent::Inside { index: 9_999 },
+        message.attachments[MOST - 1].content,
+        mail_domain::PartContent::Inside {
+            index: u32::try_from(MOST - 1).unwrap()
+        },
         "reachable: each part is its place in the message"
     );
 }

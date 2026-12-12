@@ -21,6 +21,8 @@
 use super::keys::{key_for, own_key, unlocking};
 use super::{PgpError, open_message};
 use crate::protect::Seal;
+use crate::runtime::crypto::instant;
+use crate::runtime::reading;
 use email_crypto::openpgp::autocrypt::{Header, PreferEncrypt};
 use email_crypto::openpgp::{self, Fingerprint, PublicKey, Unlocking};
 use jiff::Timestamp;
@@ -91,7 +93,7 @@ impl Seal for OpenPgp {
                 recipients.push(cert.clone());
                 gossip.push(Header::new(address, PreferEncrypt::NoPreference, cert));
             }
-            recipients.push(PublicKey::from_bytes(&own.key)?);
+            recipients.push(PublicKey::from_bytes(&own.key, &reading::crypto())?);
         }
         if gossip.len() < 2 {
             gossip.clear();
@@ -100,6 +102,7 @@ impl Seal for OpenPgp {
             .with_boundary_prefix("mailo")
             .with_gossip(&gossip);
         let rng = &mut rand::rngs::OsRng;
+        let now = instant(now);
         // Signing is only asked for with a signer found for it (`Seal::keyed`).
         let signer = || {
             signer.ok_or_else(|| {
@@ -162,7 +165,7 @@ impl Seal for OpenPgp {
         let Some(own) = own_key(store, &identity.from.email)? else {
             return Ok(None);
         };
-        let cert = PublicKey::from_bytes(&own.key)?;
+        let cert = PublicKey::from_bytes(&own.key, &reading::crypto())?;
         // `prefer-encrypt` is left unsaid: it is the user's preference to state, and nothing
         // here has asked them.
         Ok(Some(
@@ -171,7 +174,7 @@ impl Seal for OpenPgp {
                 PreferEncrypt::NoPreference,
                 cert,
             )
-            .to_field(),
+            .to_field()?,
         ))
     }
 }

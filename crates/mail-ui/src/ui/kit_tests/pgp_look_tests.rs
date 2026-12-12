@@ -31,7 +31,7 @@ async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_wh
     let key = own_key(&store, &secrets);
     let bea = someone_elses("bea@example.test", 111);
     let raw = letter("otter", "the otter map is attached");
-    let to = PublicKey::from_bytes(&key.key).unwrap();
+    let to = PublicKey::from_bytes(&key.key, &crate::ui::fixtures::limits()).unwrap();
     let message = arrive(
         &store,
         sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 112),

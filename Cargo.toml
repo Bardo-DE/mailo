@@ -3,15 +3,10 @@ resolver = "3"
 members = [
   "crates/mail-domain",
   "crates/mail-mime",
-  "crates/email-headers",
-  "crates/bimi",
-  "crates/email-crypto",
   "crates/mail-archive",
   "crates/mail-proto",
   "crates/mail-accounts",
   "crates/mail-pim",
-  "crates/email-sanitize",
-  "crates/email-quote",
   "crates/mail-logic",
   "crates/mail-store",
   "crates/mail-core",
@@ -44,13 +39,13 @@ mail-ui = { path = "crates/mail-ui" }
 mail-core   = { path = "crates/mail-core", default-features = false }
 mail-domain = { path = "crates/mail-domain" }
 mail-archive = { path = "crates/mail-archive" }
-email-crypto = { path = "crates/email-crypto", version = "0.1.0", default-features = false }
-email-headers = { path = "crates/email-headers", version = "0.1.0" }
-bimi = { path = "crates/bimi", version = "0.1.0" }
+email-crypto = { version = "0.1.1", default-features = false }
+email-headers = "0.1.1"
+bimi = "0.1.1"
 mail-mime   = { path = "crates/mail-mime", default-features = false }
 mail-pim    = { path = "crates/mail-pim" }
-email-sanitize = { path = "crates/email-sanitize", version = "0.1.0" }
-email-quote = { path = "crates/email-quote", version = "0.1.0" }
+email-sanitize = "0.1.1"
+email-quote = "0.1.1"
 mail-logic = { path = "crates/mail-logic" }
 mail-proto  = { path = "crates/mail-proto" }
 mail-accounts = { path = "crates/mail-accounts" }
@@ -142,7 +137,7 @@ hmac = "0.12"
 ammonia = "4"
 html5ever = "0.40"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
-mail-parser = { version = "0.11", features = ["full_encoding"] }
+mail-parser = { version = "1.0", features = ["full_encoding"] }
 # The extension <-> media type table (data only, no I/O); default features for the reverse lookup.
 mime = "0.3"
 mime_guess = "2"

@@ -16,6 +16,8 @@
 use super::certs::{cert_for, identity_of, own_cert};
 use super::{SmimeError, open_message};
 use crate::protect::Seal;
+use crate::runtime::crypto::instant;
+use crate::runtime::reading;
 use email_crypto::smime::{self, Certificate, Identity as Signer};
 use jiff::Timestamp;
 use mail_domain::*;
@@ -80,10 +82,11 @@ impl Seal for Smime {
         let mut recipients: Vec<Certificate> = Vec::new();
         if mode.encrypts() {
             recipients.extend(to.into_iter().map(|(_, cert)| cert));
-            recipients.push(Certificate::from_der(&own.der)?);
+            recipients.push(Certificate::from_der(&own.der, &reading::crypto())?);
         }
         let options = smime::Options::default().with_boundary_prefix("mailo");
         let rng = &mut rand::rngs::OsRng;
+        let now = instant(now);
         // Signing is only asked for with a signer found for it (`Seal::keyed`).
         let signer = || {
             signer.ok_or_else(|| {
@@ -92,7 +95,7 @@ impl Seal for Smime {
         };
         Ok(match mode {
             Mode::Sign => smime::sign(frozen, signer()?, now, &options, rng)?,
-            Mode::Encrypt => smime::encrypt(frozen, &recipients, rng)?,
+            Mode::Encrypt => smime::encrypt(frozen, &recipients, now, &options, rng)?,
             Mode::SignAndEncrypt => {
                 smime::sign_and_encrypt(frozen, signer()?, &recipients, now, &options, rng)?
             }
@@ -136,7 +139,7 @@ impl Seal for Smime {
 
     /// Only RSA certificates for mail can be encrypted to, and the sent copy is encrypted to it.
     fn own_encrypts(own: &SmimeCert, address: &str) -> Result<(), SmimeError> {
-        if Certificate::from_der(&own.der).is_ok_and(|c| c.can_encrypt()) {
+        if Certificate::from_der(&own.der, &reading::crypto()).is_ok_and(|c| c.can_encrypt()) {
             Ok(())
         } else {
             Err(SmimeError::OwnCertCannotEncrypt(address.to_owned()))

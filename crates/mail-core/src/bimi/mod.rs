@@ -19,6 +19,7 @@ pub use crate::net::lookup::SystemDns;
 /// client builder, and the system resolver to fill the DNS seam with.
 pub use crate::runtime::bimi::{Cached, Lookup, Shared, cached, client_builder, shared};
 use crate::runtime::bimi::{Txt, logo};
+use crate::runtime::reading;
 use email_crypto::smime::{Certificate, read_certs};
 use email_headers::AuthenticationResults;
 use std::path::Path;
@@ -61,7 +62,7 @@ fn pem_certs(bytes: &[u8]) -> Vec<Certificate> {
         return Vec::new();
     }
     // a bundle with no readable certificate has no roots
-    read_certs(bytes).unwrap_or_default()
+    read_certs(bytes, &reading::crypto()).unwrap_or_default()
 }
 
 /// The logo of the sender at `from`, as a PNG, when every condition holds: the setting is on,

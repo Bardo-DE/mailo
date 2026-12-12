@@ -120,13 +120,24 @@ fn address(email: &str) -> Address {
     }
 }
 
+/// The list headers of `bytes`, from one parse of it.
+fn list_headers(bytes: &[u8]) -> email_headers::ListHeaders {
+    let message = email_headers::mail_parser::MessageParser::default()
+        .parse(bytes)
+        .unwrap();
+    email_headers::ListHeaders::from_headers(
+        message.root().headers(),
+        &email_headers::Limits::default(),
+    )
+}
+
 fn offer_from(raw_headers: &str) -> Option<Offer> {
     let bytes = format!("From: news@example.test\r\n{raw_headers}\r\nbody\r\n");
     let found = Found {
         message: MessageId::generate(),
         account: acct_account(),
         addressed: vec![address("me@example.test")],
-        list: email_headers::ListHeaders::from_message(bytes.as_bytes()),
+        list: list_headers(bytes.as_bytes()),
     };
     offer_of(
         found,

@@ -1,11 +1,10 @@
 //! Read receipts: seeing a request, and the RFC 8098 report that answers one.
 
-use crate::support::sender;
-use email_headers::ReceiptRequest;
+use crate::support::{self, sender};
 use jiff::Timestamp;
 use mail_domain::{DraftId, Identity};
 use mail_mime::{Human, OriginalHeaders, Reporting, Words, receipt};
-use mail_parser::{MessageParser, MimeHeaders};
+use mail_parser::MessageParser;
 use uuid::Uuid;
 
 /// An original asking for a receipt, with a `Received` trail the receipt must not repeat.
@@ -96,7 +95,7 @@ fn a_receipt_never_asks_for_a_receipt() {
         &[],
         "Disposition-Notification-To: me@reader.test",
     );
-    assert_eq!(ReceiptRequest::from_message(&forged), None);
+    assert_eq!(support::receipt_request(&forged), None);
 }
 
 #[test]
@@ -130,18 +129,20 @@ fn the_receipt_is_an_rfc_8098_report_that_parses_back() {
         Some("ada@example.test")
     );
     assert_eq!(
-        message.in_reply_to().as_text(),
+        message.in_reply_to().and_then(|ids| ids.first()),
         Some("figures-1@example.test")
     );
     assert!(
         message
-            .header_raw("Auto-Submitted")
-            .is_some_and(|v| v.trim() == "auto-replied")
+            .headers()
+            .get("Auto-Submitted")
+            .is_some_and(|header| header.raw_value().trim_ascii() == b"auto-replied")
     );
 
     // Three parts under the report: what a person reads, what a machine reads, and the headers.
-    let kinds: Vec<String> = message.parts[1..]
-        .iter()
+    let kinds: Vec<String> = message
+        .parts()
+        .skip(1)
         .map(|part| {
             let ct = part.content_type().unwrap();
             format!("{}/{}", ct.ctype(), ct.subtype().unwrap_or(""))
@@ -159,7 +160,7 @@ fn the_receipt_is_an_rfc_8098_report_that_parses_back() {
     let human = message.body_text(0).unwrap();
     assert!(human.contains("Quarterly figures"), "{human}");
 
-    let fields = String::from_utf8(message.parts[2].contents().to_vec()).unwrap();
+    let fields = String::from_utf8(message.part(2).unwrap().decoded().into_owned()).unwrap();
     assert_eq!(
         fields,
         "Reporting-UA: mailo; mailo 0.1.0\r\n\
@@ -169,7 +170,7 @@ fn the_receipt_is_an_rfc_8098_report_that_parses_back() {
          Disposition: manual-action/MDN-sent-manually; displayed\r\n"
     );
 
-    let headers = String::from_utf8(message.parts[3].contents().to_vec()).unwrap();
+    let headers = String::from_utf8(message.part(3).unwrap().decoded().into_owned()).unwrap();
     assert!(
         headers.contains("Subject: Quarterly figures\r\n"),
         "{headers}"

@@ -1,5 +1,5 @@
 //! What the server that received a message says it checked about the sender: SPF, DKIM and
-//! DMARC, from the `Authentication-Results` field `email_headers::authres` believes.
+//! DMARC, from the `Authentication-Results` field `email_headers` believes.
 //!
 //! Which field is believed follows from who received the mail, and that is the account's
 //! server: its registered domain is the provider's, and only a field whose authserv-id lies
@@ -11,6 +11,7 @@
 //! the frozen `Message` to cache something shown for one message at a time.
 
 use crate::error::Logged;
+use crate::runtime::reading;
 use email_headers::{AuthenticationResults, Trusted};
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Message};
@@ -20,7 +21,7 @@ use mail_store::SqliteStore;
 pub fn receiver(plan: &AccountPlan) -> Trusted {
     let host = plan.incoming.served_from();
     let Some(registered) = host.as_deref().and_then(mail_logic::trust::registered) else {
-        return Trusted::Topmost;
+        return Trusted::Unverified;
     };
     // A provider whose receiving servers sign as a domain other than the one its mail is read
     // from names it in `providers.toml` (Google signs as `google.com` for mail read at
@@ -52,8 +53,11 @@ pub fn results_of(store: &SqliteStore, message: &Message) -> Option<Authenticati
         .or_log("a message's bytes could not be read")?;
     let receiver = plan_of(store, message.account.clone())
         .as_ref()
-        .map_or(Trusted::Topmost, receiver);
-    AuthenticationResults::read(&bytes, &receiver)
+        .map_or(Trusted::Unverified, receiver);
+    reading::with_headers(&bytes, |root| {
+        AuthenticationResults::from_headers(root.headers(), &receiver, &reading::headers())
+    })
+    .flatten()
 }
 
 #[cfg(test)]
@@ -112,8 +116,8 @@ mod tests {
                 },
                 domains(&["example.com"]),
             ),
-            ("an ip literal", imap("192.0.2.1"), Trusted::Topmost),
-            ("local mail", Incoming::Local, Trusted::Topmost),
+            ("an ip literal", imap("192.0.2.1"), Trusted::Unverified),
+            ("local mail", Incoming::Local, Trusted::Unverified),
         ];
         for (name, incoming, want) in cases {
             assert_eq!(receiver(&plan(incoming)), want, "case: {name}");

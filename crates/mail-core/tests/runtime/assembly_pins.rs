@@ -159,7 +159,7 @@ fn arrive_signed(store: &SqliteStore, role: MailboxRole, raw: Vec<u8>, uidl: &st
             raw,
         }],
         false,
-        email_crypto::testing::smime::now(),
+        jiff::Timestamp::try_from(email_crypto::testing::smime::now()).unwrap(),
     )
     .unwrap();
 }

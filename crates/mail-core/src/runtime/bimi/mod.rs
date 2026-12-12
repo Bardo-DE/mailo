@@ -28,10 +28,12 @@ pub use draw::{SIZE, draw};
 use crate::net::clients::Redirects;
 use crate::net::http::BodyError;
 use crate::net::lookup::{Miss, SystemDns};
+use crate::runtime::crypto::instant;
 use crate::runtime::error::Logged;
-use bimi::{BimiRecord, DmarcRecord};
+use crate::runtime::reading;
+use bimi::{AuthorDomain, BimiRecord, DmarcRecord, Selection};
 use email_crypto::smime::Certificate;
-use email_crypto::vmc;
+use email_crypto::vmc::{self, MarkProblem};
 use jiff::Timestamp;
 use std::future::Future;
 use std::path::Path;
@@ -128,6 +130,9 @@ pub enum NoLogo {
     NotADomain,
     /// No BIMI record, at the domain or its organisational domain.
     NoRecord,
+    /// More than one BIMI record at the name: which one the domain meant cannot be known, and the
+    /// organisational domain's is not asked in its place.
+    AmbiguousRecord,
     /// A record that cannot be used.
     BadRecord(bimi::Error),
     /// The record declines to name a logo.
@@ -136,8 +141,8 @@ pub enum NoLogo {
     NotEnforced,
     /// No evidence document: a self-asserted logo, never shown.
     NoEvidence,
-    /// The certificate does not vouch for a logo.
-    Evidence(vmc::Error),
+    /// The certificate does not vouch for a logo, for this reason.
+    Evidence(MarkProblem),
     /// The SVG at `l=` is not the one the certificate carries.
     NotTheCertified,
     /// The SVG is not one this draws: not SVG Tiny PS, or something in it would load.
@@ -208,19 +213,34 @@ pub async fn find<D: Txt + Sync>(lookup: &Lookup<'_, D>, domain: &str) -> Result
     let org = psl::domain_str(&domain).unwrap_or(&domain).to_owned();
     let same = org == domain;
 
+    // Only a name with no record at all asks the organisational domain's: a name that has several,
+    // or one that is broken, has said something, and what it said is not guessed at.
     let record = match record_at(lookup.dns, &domain).await? {
-        Some(record) => record,
-        None if !same => record_at(lookup.dns, &org).await?.ok_or(NoLogo::NoRecord)?,
-        None => return Err(NoLogo::NoRecord),
+        Selection::Record(record) => record,
+        Selection::Absent if !same => match record_at(lookup.dns, &org).await? {
+            Selection::Record(record) => record,
+            Selection::Absent => return Err(NoLogo::NoRecord),
+            Selection::Ambiguous => return Err(NoLogo::AmbiguousRecord),
+            Selection::Invalid(why) => return Err(NoLogo::BadRecord(why)),
+            _ => return Err(NoLogo::NoRecord),
+        },
+        Selection::Absent => return Err(NoLogo::NoRecord),
+        Selection::Ambiguous => return Err(NoLogo::AmbiguousRecord),
+        Selection::Invalid(why) => return Err(NoLogo::BadRecord(why)),
+        _ => return Err(NoLogo::NoRecord),
     };
 
     let author = dmarc_at(lookup.dns, &domain).await?;
-    let organisational = if same {
-        author.clone()
+    let governed = if same {
+        bimi::enforced(AuthorDomain::Organizational(author.record()))
     } else {
-        dmarc_at(lookup.dns, &org).await?
+        let organisational = dmarc_at(lookup.dns, &org).await?;
+        bimi::enforced(AuthorDomain::Subdomain {
+            own: &author,
+            organizational: organisational.record(),
+        })
     };
-    if !bimi::enforced(author.as_ref(), organisational.as_ref(), same) {
+    if !governed {
         return Err(NoLogo::NotEnforced);
     }
 
@@ -231,13 +251,14 @@ pub async fn find<D: Txt + Sync>(lookup: &Lookup<'_, D>, domain: &str) -> Result
         return Err(NoLogo::Declined);
     };
     let pem = fetch(lookup.http, evidence.as_str(), MAX_EVIDENCE).await?;
-    let certified = match vmc::verify(&pem, &domain, lookup.anchors, lookup.now) {
-        Err(vmc::Error::NotForDomain) if !same => {
-            vmc::verify(&pem, &org, lookup.anchors, lookup.now)
+    let at = instant(lookup.now);
+    let certified = match vmc::verify(&pem, &domain, lookup.anchors, at) {
+        Err(why) if !same && problem_of(&why) == MarkProblem::NotForDomain => {
+            vmc::verify(&pem, &org, lookup.anchors, at)
         }
         other => other,
     }
-    .map_err(NoLogo::Evidence)?;
+    .map_err(|why| NoLogo::Evidence(problem_of(&why)))?;
     let fetched = fetch(lookup.http, location.as_str(), vmc::MAX_SVG).await?;
     if !vmc::same_logo(&fetched, &certified) {
         return Err(NoLogo::NotTheCertified);
@@ -245,18 +266,26 @@ pub async fn find<D: Txt + Sync>(lookup: &Lookup<'_, D>, domain: &str) -> Result
     Ok(certified)
 }
 
-/// The BIMI record at `domain`'s default selector, if it has one.
-async fn record_at<D: Txt>(dns: &D, domain: &str) -> Result<Option<BimiRecord>, NoLogo> {
-    let txts = answered(dns.txt(&format!("default._bimi.{domain}")).await)?;
-    BimiRecord::select(&txts)
-        .transpose()
-        .map_err(NoLogo::BadRecord)
+/// Why a mark certificate does not vouch for a logo. A failure of any other kind (the check has
+/// no other) is a certificate that could not be read.
+fn problem_of(error: &email_crypto::Error) -> MarkProblem {
+    match error.kind() {
+        email_crypto::ErrorKind::MarkCertificate(problem) => problem,
+        _ => MarkProblem::Unreadable,
+    }
 }
 
-/// The DMARC record at `domain`, if it has one.
-async fn dmarc_at<D: Txt>(dns: &D, domain: &str) -> Result<Option<DmarcRecord>, NoLogo> {
+/// What the TXT strings at `domain`'s default selector came to: no BIMI record, several, one
+/// that is broken, or one record.
+async fn record_at<D: Txt>(dns: &D, domain: &str) -> Result<Selection<BimiRecord>, NoLogo> {
+    let txts = answered(dns.txt(&format!("default._bimi.{domain}")).await)?;
+    Ok(BimiRecord::select(&txts, &reading::bimi()))
+}
+
+/// What the TXT strings at `_dmarc.<domain>` came to, as [`bimi::enforced`] asks it.
+async fn dmarc_at<D: Txt>(dns: &D, domain: &str) -> Result<Selection<DmarcRecord>, NoLogo> {
     let txts = answered(dns.txt(&format!("_dmarc.{domain}")).await)?;
-    Ok(DmarcRecord::select(&txts))
+    Ok(DmarcRecord::select(&txts, &reading::bimi()))
 }
 
 /// No records is an answer; no answer is not.

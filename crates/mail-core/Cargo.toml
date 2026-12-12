@@ -61,6 +61,8 @@ mail-store.workspace = true
 mail-mime.workspace = true
 mime.workspace = true
 email-headers.workspace = true
+# The one parse a message is read from, handed to `email_headers` and `email_crypto` (`runtime/reading.rs`).
+mail-parser.workspace = true
 email-crypto = { workspace = true, features = ["openpgp", "smime", "vmc"] }
 mail-archive.workspace = true
 mail-proto.workspace = true

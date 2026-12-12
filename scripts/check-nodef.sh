@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Every library crate builds on its own with nothing switched on, and email-crypto with each of its
-# halves alone. A headless or third-party user names the features it wants, so none of them
+# Every library crate builds on its own with nothing switched on. A headless or third-party user names the features it wants, so none of them
 # may be needed by accident.
 #
 # One invocation per crate, deliberately: with `--workspace` cargo unifies features across the
@@ -20,18 +19,11 @@ check() {
   fi
 }
 
-for crate in mail-domain mail-mime email-headers bimi email-crypto mail-archive mail-pim email-sanitize email-quote mail-logic mail-store mail-proto mail-core mail-appkit; do
+for crate in mail-domain mail-mime mail-archive mail-pim mail-logic mail-store mail-proto mail-core mail-appkit; do
   echo "nodef: $crate"
   check -p "$crate" --no-default-features
 done
 
-# Each half of email-crypto alone, and its serde feature alone, tests included (they are gated by the same features).
-for feature in openpgp smime serde; do
-  echo "nodef: email-crypto --features $feature"
-  check -p email-crypto --no-default-features --features "$feature" --tests
-done
-echo "nodef: email-crypto"
-check -p email-crypto --no-default-features --tests
 echo "nodef: mail-mime"
 check -p mail-mime --no-default-features --tests
 

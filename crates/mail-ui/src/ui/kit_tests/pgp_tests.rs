@@ -32,6 +32,11 @@ fn now() -> jiff::Timestamp {
     jiff::Timestamp::now()
 }
 
+/// [`now`] on the standard library's clock, which is the one `email_crypto` reads.
+fn crypto_now() -> std::time::SystemTime {
+    std::time::SystemTime::from(now())
+}
+
 /// The window's seams, with `secrets` as the keyring and nothing else reachable.
 pub(in crate::ui) fn seams_with(secrets: mail_core::client::Vault) -> Seams {
     Seams {
@@ -51,7 +56,7 @@ pub(super) fn own_key(store: &SqliteStore, secrets: &mail_core::client::Vault) -
 pub(in crate::ui) fn someone_elses(address: &str, seed: u64) -> SecretKey {
     openpgp::generate(
         &format!("Them <{address}>"),
-        now(),
+        crypto_now(),
         &mut rand::rngs::StdRng::seed_from_u64(seed),
     )
     .unwrap()
@@ -78,11 +83,13 @@ pub(super) fn sealed(
     let rng = &mut rand::rngs::StdRng::seed_from_u64(seed);
     match (operation, signer.as_ref()) {
         (Operation::Sign, Some(signer)) => {
-            openpgp::sign(raw.as_bytes(), signer, now(), &options, rng)
+            openpgp::sign(raw.as_bytes(), signer, crypto_now(), &options, rng)
         }
-        (Operation::Encrypt, _) => openpgp::encrypt(raw.as_bytes(), to, now(), &options, rng),
+        (Operation::Encrypt, _) => {
+            openpgp::encrypt(raw.as_bytes(), to, crypto_now(), &options, rng)
+        }
         (Operation::SignAndEncrypt, Some(signer)) => {
-            openpgp::sign_and_encrypt(raw.as_bytes(), signer, to, now(), &options, rng)
+            openpgp::sign_and_encrypt(raw.as_bytes(), signer, to, crypto_now(), &options, rng)
         }
         (_, None) => panic!("a test asked to sign with no signer"),
     }
@@ -621,7 +628,7 @@ async fn an_encrypted_message_shows_what_it_was_encrypted_to_say() {
     let key = own_key(&store, &secrets);
     let bea = someone_elses(BEA, 25);
     let raw = letter("zebra", "the zebra is under the mat");
-    let to = PublicKey::from_bytes(&key.key).unwrap();
+    let to = PublicKey::from_bytes(&key.key, &crate::ui::fixtures::limits()).unwrap();
     let message = arrive(
         &store,
         sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 26),

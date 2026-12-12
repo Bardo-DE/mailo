@@ -18,7 +18,8 @@ use mail_logic::unsubscribe::{Found, Outcome};
 
 use crate::error::CoreError;
 use crate::error::Logged;
-use email_headers::{ListHeaders, MailtoUri, Unsubscribe};
+use crate::runtime::reading;
+use email_headers::{ListHeaders, ListMailto, Unsubscribe};
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_store::{SqliteStore, Store};
@@ -36,7 +37,11 @@ pub fn list_of(store: &SqliteStore, message: &Message) -> Result<ListHeaders, Co
         .raw()
         .ok_or(CoreError::from(MessageError::NotDownloaded))?;
     let bytes = store.blobs().get(raw)?;
-    Ok(ListHeaders::from_message(&bytes))
+    Ok(reading::with_headers(&bytes, |root| {
+        ListHeaders::from_headers(root.headers(), &reading::headers())
+    })
+    // Bytes the parser finds no message in offer no way out.
+    .unwrap_or_default())
 }
 
 /// The way out offered by a message, or by the newest message in a thread that offers one.
@@ -87,7 +92,7 @@ fn found(store: &SqliteStore, message: &Message) -> Result<Found, CoreError> {
 pub fn queue_mailto(
     store: &SqliteStore,
     found: &Found,
-    mailto: &MailtoUri,
+    mailto: &ListMailto,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let identity =
@@ -97,7 +102,7 @@ pub fn queue_mailto(
     } else {
         mailto.subject.as_str()
     };
-    let to = Address::all_in(&mailto.to);
+    let to = Address::all_in(std::slice::from_ref(&mailto.address));
     let draft = crate::compose::draft_exact(
         store,
         found.account.clone(),
@@ -133,5 +138,7 @@ pub async fn perform(
             Ok(Outcome::Queued { draft: draft.id })
         }
         Some(Unsubscribe::Web { url }) => Ok(Outcome::Page { url: url.clone() }),
+        // A way out a newer email-headers reads that this version does not act on.
+        Some(_) => Err(CoreError::from(MessageError::NothingOffered)),
     }
 }

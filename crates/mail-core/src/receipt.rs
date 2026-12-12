@@ -11,6 +11,7 @@ use mail_logic::receipt::ReceiptState;
 
 use crate::error::CoreError;
 use crate::error::Logged;
+use crate::runtime::reading;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
@@ -76,7 +77,12 @@ pub fn state(store: &SqliteStore, message: &Message) -> Result<ReceiptState, Cor
         return Ok(ReceiptState::Unknown);
     };
     let bytes = store.blobs().get(raw)?;
-    Ok(match email_headers::ReceiptRequest::from_message(&bytes) {
+    // Bytes the parser finds no message in ask for nothing.
+    let ask = reading::with_headers(&bytes, |root| {
+        email_headers::ReceiptRequest::from_message(root, &reading::headers())
+    })
+    .flatten();
+    Ok(match ask {
         Some(ask) => ReceiptState::Pending(ask),
         None => ReceiptState::NotAsked,
     })

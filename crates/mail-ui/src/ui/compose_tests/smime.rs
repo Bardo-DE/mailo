@@ -262,7 +262,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let secrets = mail_core::client::Vault::in_memory();
     let key = email_crypto::openpgp::generate(
         "Me <me@example.test>",
-        jiff::Timestamp::now(),
+        std::time::SystemTime::now(),
         &mut rand::rngs::StdRng::seed_from_u64(83),
     )
     .unwrap()

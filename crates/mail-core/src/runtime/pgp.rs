@@ -5,8 +5,9 @@
 //! here decrypts anything — mail is decrypted when the reader opens it, never as it arrives.
 
 use crate::runtime::RuntimeError;
-use crate::runtime::crypto::to_domain;
+use crate::runtime::crypto::{timestamp, to_domain};
 use crate::runtime::error::{KeyKind, UnusableCredential};
+use crate::runtime::reading;
 use crate::secrets::Vault;
 use email_crypto::openpgp::{Fingerprint, SecretKey};
 use jiff::Timestamp;
@@ -30,7 +31,9 @@ pub fn secret_key(
     fingerprint: Fingerprint,
 ) -> Result<SecretKey, RuntimeError> {
     match secrets.signing_key(&entry(account, fingerprint))? {
-        SigningSecret::OpenPgp(armored) => Ok(SecretKey::from_armored_str(&armored)?),
+        SigningSecret::OpenPgp(armored) => {
+            Ok(SecretKey::from_armored_str(&armored, &reading::crypto())?)
+        }
         SigningSecret::SmimeKey(_) | SigningSecret::Relay(_) => {
             Err(UnusableCredential::HoldsSomethingElse {
                 kind: KeyKind::OpenPgp,
@@ -49,7 +52,7 @@ pub fn keep_secret_key(
 ) -> Result<(), RuntimeError> {
     Ok(secrets.set_signing_key(
         &entry(account, key.fingerprint()),
-        &SigningSecret::OpenPgp(key.to_armored_string()?),
+        &SigningSecret::OpenPgp(key.to_armored_string()?.as_str().to_owned()),
     )?)
 }
 
@@ -85,7 +88,7 @@ pub fn learn_gossip(
         if Some(&after) != before.as_ref() {
             keep(
                 store,
-                to_domain::pgp_key(&header.key, KeySource::Gossip, at, &[&header.addr]),
+                to_domain::pgp_key(&header.key, KeySource::Gossip, at, &[&header.addr])?,
             )?;
             store.put_autocrypt_peer(&after)?;
         }
@@ -113,12 +116,13 @@ pub fn date_keys(store: &dyn Store) -> Result<usize, RuntimeError> {
         if key.created.is_some() {
             continue;
         }
-        let Ok(cert) = email_crypto::openpgp::PublicKey::from_bytes(&key.key) else {
+        let Ok(cert) = email_crypto::openpgp::PublicKey::from_bytes(&key.key, &reading::crypto())
+        else {
             continue;
         };
         store.put_pgp_key(mail_domain::PgpKey {
-            created: Some(cert.created_at()),
-            expires: cert.expires_at(),
+            created: Some(timestamp(cert.created_at())),
+            expires: cert.expires_at().map(timestamp),
             ..key
         })?;
         dated += 1;

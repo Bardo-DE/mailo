@@ -248,8 +248,9 @@ impl<S: Seal> Keyed<S> {
     /// Everything it needs was found by [`Seal::keyed`]; the only thing drawn here is the
     /// randomness sealing needs.
     pub fn seal(self, frozen: Vec<u8>, now: Timestamp) -> Result<Vec<u8>, S::Error> {
+        // The field goes in front of the message's own, which nothing reads by position.
         let bytes = match &self.header {
-            Some(field) => email_crypto::openpgp::autocrypt::with_field(&frozen, field),
+            Some(field) => [field.as_slice(), frozen.as_slice()].concat(),
             None => frozen,
         };
         let Some(Asked {

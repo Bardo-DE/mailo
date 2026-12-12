@@ -14,4 +14,5 @@ mod block_proptest;
 mod block_quote;
 mod block_text;
 mod block_tracking;
+mod payloads;
 mod print;

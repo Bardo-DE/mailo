@@ -4,8 +4,11 @@ use crate::MimeError;
 use crate::flowed::{Delsp, Flowed};
 use jiff::Timestamp;
 use mail_domain::{Address, ContentId, Inline, RfcMessageId, media_type};
-use mail_parser::{HeaderName, HeaderValue, Message, MessageParser, MimeHeaders, PartType};
+use mail_parser::{
+    HeaderName, Headers, MessageParser, MessagePart, MessageRef, PartKind, TextList,
+};
 use mime::Mime;
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 /// One part worth keeping: an attachment, or an image the HTML body references.
@@ -105,11 +108,9 @@ pub fn parse(raw: &[u8]) -> Result<Parsed, MimeError> {
 pub fn readable_text(raw: &[u8]) -> Option<String> {
     // Bytes that are not a message have no text to read, which is all this asks.
     let parsed = parse(raw).ok()?;
-    parsed.text.or_else(|| {
-        parsed
-            .html
-            .map(|html| mail_parser::decoders::html::html_to_text(&html))
-    })
+    parsed
+        .text
+        .or_else(|| parsed.html.map(|html| mail_parser::html_to_text(&html)))
 }
 
 /// Parse a message [`crate::reconstruct`] rebuilt, reading which parts it left on the server.
@@ -134,45 +135,50 @@ fn parse_as(raw: &[u8], markers: Markers) -> Result<Parsed, MimeError> {
     if !raw.contains(&b':') {
         return Err(not_a_message());
     }
-    // Header fields in some legacy 8-bit charset are decoded to UTF-8 first; the parser below
-    // would otherwise turn each of their bytes into U+FFFD. `None` is the common case: the
-    // headers were already UTF-8 (or ASCII) and the bytes are parsed as they came.
-    let rewritten = email_headers::decode_headers(raw);
-    let raw = rewritten.as_deref().unwrap_or(raw);
-    // `MessageParser::default()` has an empty header map, which selects the built-in
-    // structured parsers (dates, addresses, ids, MIME). It returns `None` only when it
-    // could not find a single header.
-    let Some(message) = MessageParser::default().parse(raw) else {
-        return Err(not_a_message());
-    };
-    if message.parts.is_empty() {
-        return Err(not_a_message());
-    }
-    Ok(assemble(&message, markers))
+    let raw = repaired(raw);
+    // `MessageParser::default()` keeps the structured forms of dates, addresses, ids and MIME
+    // fields. It returns `None` only when it could not find a single header.
+    let message = MessageParser::default()
+        .parse(&raw)
+        .ok_or_else(not_a_message)?;
+    Ok(assemble(message.root(), markers))
 }
 
-fn not_a_message() -> MimeError {
+/// The bounds `email_headers` reads under: its own defaults, in one place for this crate.
+pub(crate) fn header_limits() -> email_headers::Limits {
+    email_headers::Limits::default()
+}
+
+/// `raw`, with the header fields written in some legacy 8-bit charset decoded to UTF-8: a parser
+/// would otherwise turn each of their bytes into U+FFFD. The bytes as they came are the common
+/// case (the headers were already UTF-8 or ASCII).
+pub(crate) fn repaired(raw: &[u8]) -> Cow<'_, [u8]> {
+    email_headers::decode_headers(raw, &header_limits()).map_or(Cow::Borrowed(raw), Cow::Owned)
+}
+
+pub(crate) fn not_a_message() -> MimeError {
     MimeError::Unparseable("no RFC 5322 header was found".to_owned())
 }
 
-fn assemble(message: &Message<'_>, markers: Markers) -> Parsed {
+fn assemble(message: MessageRef<'_>, markers: Markers) -> Parsed {
+    let headers = message.headers();
     let (text, html, attachments, flowed) = bodies(message, markers);
     let (content_language, charset) = language_hints(message);
     Parsed {
         content_language,
         charset,
-        rfc_message_id: ids(message, HeaderName::MessageId).next(),
+        rfc_message_id: ids(headers, HeaderName::MessageId).next(),
         date: message_date(message),
-        from: addresses(message, HeaderName::From).into_iter().next(),
-        reply_to: addresses(message, HeaderName::ReplyTo),
-        to: addresses(message, HeaderName::To),
-        cc: addresses(message, HeaderName::Cc),
-        bcc: addresses(message, HeaderName::Bcc),
+        from: addresses(headers, HeaderName::From).into_iter().next(),
+        reply_to: addresses(headers, HeaderName::ReplyTo),
+        to: addresses(headers, HeaderName::To),
+        cc: addresses(headers, HeaderName::Cc),
+        bcc: addresses(headers, HeaderName::Bcc),
         subject: message.subject().unwrap_or("").to_owned(),
         // One slot. The last id is the immediate parent; threading appends this one value
         // after `references`, so an earlier id would point the reply at the wrong message.
-        in_reply_to: ids(message, HeaderName::InReplyTo).last(),
-        references: reference_ids(message),
+        in_reply_to: ids(headers, HeaderName::InReplyTo).last(),
+        references: reference_ids(headers),
         text,
         flowed,
         html,
@@ -180,61 +186,53 @@ fn assemble(message: &Message<'_>, markers: Markers) -> Parsed {
     }
 }
 
-fn message_date(message: &Message<'_>) -> Option<Timestamp> {
-    let parsed = message.date()?;
-    if !parsed.is_valid() {
-        return None;
-    }
+fn message_date(message: MessageRef<'_>) -> Option<Timestamp> {
+    let parsed = message.date().filter(|date| date.is_valid())?;
     Timestamp::from_second(parsed.to_timestamp()).ok()
 }
 
-fn addresses(message: &Message<'_>, name: HeaderName<'static>) -> Vec<Address> {
-    let mut out = Vec::new();
-    for value in message.header_values(name) {
-        let Some(list) = value.as_address() else {
-            continue;
-        };
-        for addr in list.iter() {
-            let Some(email) = addr
+/// The mailboxes every field of this name holds, in order. What is not an address (no `@`, a
+/// space) is dropped: a header that holds such a thing names nobody the message can be answered
+/// to.
+pub(crate) fn addresses(headers: Headers<'_>, name: HeaderName<'static>) -> Vec<Address> {
+    headers
+        .all(name)
+        .filter_map(|header| header.value().as_address())
+        .flat_map(|list| list.mailboxes())
+        .filter_map(|mailbox| {
+            let email = mailbox
                 .address()
                 .map(str::trim)
-                .filter(|email| !email.is_empty())
-            else {
-                continue;
-            };
-            // What is not an address (no `@`, a space) is dropped: a header that holds such a
-            // thing names nobody the message can be answered to.
-            let Ok(email) = email.parse() else {
-                continue;
-            };
-            let name = addr
+                .filter(|email| !email.is_empty())?
+                .parse()
+                .ok()?;
+            let name = mailbox
                 .name()
                 .map(str::trim)
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned);
-            out.push(Address { name, email });
-        }
-    }
-    out
+            Some(Address { name, email })
+        })
+        .collect()
 }
 
 /// The ids a field holds, in order, each through [`RfcMessageId::parse`]. An unusable id is
 /// absent.
 pub(crate) fn ids<'m>(
-    message: &'m Message<'_>,
+    headers: Headers<'m>,
     name: HeaderName<'static>,
 ) -> impl Iterator<Item = RfcMessageId> + 'm {
-    message
-        .header_values(name)
-        .filter_map(HeaderValue::as_text_list)
-        .flatten()
-        .filter_map(|raw| RfcMessageId::parse(raw))
+    headers
+        .all(name)
+        .filter_map(|header| header.value().as_text_list())
+        .flat_map(|list| list.iter())
+        .filter_map(RfcMessageId::parse)
 }
 
 /// Oldest first. The first spelling of a repeated id wins, which keeps the oldest position.
-fn reference_ids(message: &Message<'_>) -> Vec<RfcMessageId> {
+fn reference_ids(headers: Headers<'_>) -> Vec<RfcMessageId> {
     let mut seen = HashSet::new();
-    ids(message, HeaderName::References)
+    ids(headers, HeaderName::References)
         .filter(|id| seen.insert(id.clone()))
         .collect()
 }
@@ -244,32 +242,31 @@ fn reference_ids(message: &Message<'_>) -> Vec<RfcMessageId> {
 /// kind and the part is not `Content-Disposition: attachment` — `multipart/related` does
 /// this to a root part that is not first. An attached `.html` file stays an attachment.
 fn bodies(
-    message: &Message<'_>,
+    message: MessageRef<'_>,
     markers: Markers,
 ) -> (Option<String>, Option<String>, Vec<ParsedPart>, Flowed) {
-    // The same part `text` is read from. `text_bodies` is mail-parser's choice
+    // The same part `text` is read from. `text_body` is mail-parser's choice
     // of body, which is not "the first text/plain in the tree".
     let chosen = message
-        .text_bodies()
-        .find(|part| matches!(part.body, PartType::Text(_)));
-    let mut text = chosen.and_then(|part| match &part.body {
-        PartType::Text(text) => Some(text.to_string()),
-        _ => None,
-    });
+        .text_body()
+        .find(|part| matches!(part.kind(), PartKind::Text));
+    let mut text = chosen.and_then(|part| part.text()).map(Cow::into_owned);
     let mut flowed = chosen.map(flowed_of);
-    let mut html = part_html(message.html_bodies());
+    let mut html = html_body(message)
+        .and_then(|part| part.text())
+        .map(Cow::into_owned);
     let mut attachments = Vec::new();
     for part in message.attachments() {
-        if matches!(part.body, PartType::Multipart(_)) {
+        if part.is_multipart() {
             continue;
         }
         if text.is_none() && is_loose_text(part) {
-            text = part.text_contents().map(str::to_owned);
+            text = part.text().map(Cow::into_owned);
             flowed = Some(flowed_of(part));
             continue;
         }
         if html.is_none() && is_loose_html(part) {
-            html = part.text_contents().map(str::to_owned);
+            html = part.text().map(Cow::into_owned);
             continue;
         }
         if is_calendar_alternative(part) {
@@ -279,7 +276,7 @@ fn bodies(
         attachments.push(ParsedPart {
             name: part_name(part, index),
             mime: part_mime(part),
-            bytes: part.contents().to_vec(),
+            bytes: part.decoded().into_owned(),
             inline: part_inline(part),
             remote: match markers {
                 Markers::Trust => remote_part(part),
@@ -290,51 +287,49 @@ fn bodies(
     (text, html, attachments, flowed.unwrap_or(Flowed::Fixed))
 }
 
+/// The HTML part mail-parser chose as the body.
+fn html_body(message: MessageRef<'_>) -> Option<MessagePart<'_>> {
+    message
+        .html_body()
+        .find(|part| matches!(part.kind(), PartKind::Html))
+}
+
 /// What the body's own part says about its language: its `Content-Language`, and the `charset`
 /// it was sent in, each falling back to the message's top-level header. The HTML body's part
 /// when there is one, as that is the body a reader sees; else the text body's.
-fn language_hints(message: &Message<'_>) -> (Option<String>, Option<String>) {
-    let body = message
-        .html_bodies()
-        .find(|part| matches!(part.body, PartType::Html(_)))
-        .or_else(|| {
-            message
-                .text_bodies()
-                .find(|part| matches!(part.body, PartType::Text(_)))
-        });
-    let charset_of = |part: &mail_parser::MessagePart<'_>| {
+fn language_hints(message: MessageRef<'_>) -> (Option<String>, Option<String>) {
+    let body = html_body(message).or_else(|| {
+        message
+            .text_body()
+            .find(|part| matches!(part.kind(), PartKind::Text))
+    });
+    let charset_of = |part: MessagePart<'_>| {
         part.content_type()
             .and_then(|ct| ct.attribute("charset"))
             .map(str::trim)
             .filter(|charset| !charset.is_empty())
             .map(str::to_owned)
     };
-    let language_of = |value: &mail_parser::HeaderValue<'_>| {
-        let tags: Vec<&str> = match value {
-            mail_parser::HeaderValue::Text(text) => vec![text.as_ref()],
-            mail_parser::HeaderValue::TextList(list) => list.iter().map(AsRef::as_ref).collect(),
-            _ => Vec::new(),
-        };
-        let joined = tags
+    let language_of = |tags: Option<TextList<'_>>| {
+        let joined = tags?
             .iter()
-            .map(|tag| tag.trim())
+            .map(str::trim)
             .filter(|tag| !tag.is_empty())
             .collect::<Vec<_>>()
             .join(", ");
         (!joined.is_empty()).then_some(joined)
     };
+    let root = message.root_part();
     let language = body
         .and_then(|part| language_of(part.content_language()))
-        .or_else(|| language_of(message.content_language()));
-    let charset = body
-        .and_then(charset_of)
-        .or_else(|| message.parts.first().and_then(charset_of));
+        .or_else(|| language_of(root.content_language()));
+    let charset = body.and_then(charset_of).or_else(|| charset_of(root));
     (language, charset)
 }
 
 /// `format` and `delsp` on this part. Anything other than `format=flowed` is fixed,
 /// and `delsp` is only meaningful once the part says it flows.
-fn flowed_of(part: &mail_parser::MessagePart<'_>) -> Flowed {
+fn flowed_of(part: MessagePart<'_>) -> Flowed {
     let Some(ct) = part.content_type() else {
         return Flowed::Fixed;
     };
@@ -354,13 +349,13 @@ fn flowed_of(part: &mail_parser::MessagePart<'_>) -> Flowed {
 }
 
 /// The reconstruction markers on `part`, when it carries both and they parse.
-fn remote_part(part: &mail_parser::MessagePart<'_>) -> Option<RemotePart> {
+fn remote_part(part: MessagePart<'_>) -> Option<RemotePart> {
     let field = |name: &str| {
         part.headers()
-            .iter()
-            .find(|h| h.name.as_str().eq_ignore_ascii_case(name))
-            .and_then(|h| h.value.as_text())
-            .map(|v| v.trim().to_owned())
+            .all(name)
+            .next()
+            .and_then(|header| header.value().as_text())
+            .map(|value| value.trim().to_owned())
     };
     Some(RemotePart {
         section: field(crate::reconstruct::REMOTE_SECTION)?.parse().ok()?,
@@ -368,24 +363,17 @@ fn remote_part(part: &mail_parser::MessagePart<'_>) -> Option<RemotePart> {
     })
 }
 
-fn part_html<'a>(
-    mut parts: impl Iterator<Item = &'a mail_parser::MessagePart<'a>>,
-) -> Option<String> {
-    parts.find_map(|part| match &part.body {
-        PartType::Html(html) => Some(html.to_string()),
-        _ => None,
-    })
+fn is_loose_text(part: MessagePart<'_>) -> bool {
+    matches!(part.kind(), PartKind::Text) && part.content_id().is_none() && !is_attachment(part)
 }
 
-fn is_loose_text(part: &mail_parser::MessagePart<'_>) -> bool {
-    matches!(part.body, PartType::Text(_)) && part.content_id().is_none() && !is_attachment(part)
+fn is_loose_html(part: MessagePart<'_>) -> bool {
+    matches!(part.kind(), PartKind::Html) && !is_attachment(part)
 }
 
-fn is_loose_html(part: &mail_parser::MessagePart<'_>) -> bool {
-    matches!(part.body, PartType::Html(_)) && !is_attachment(part)
-}
-
-fn is_attachment(part: &mail_parser::MessagePart<'_>) -> bool {
+/// Whether the sender's `Content-Disposition` says `attachment` (which is not whether
+/// mail-parser filed the part among its attachments).
+fn is_attachment(part: MessagePart<'_>) -> bool {
     part.content_disposition()
         .is_some_and(|disposition| disposition.is_attachment())
 }
@@ -395,7 +383,7 @@ fn is_attachment(part: &mail_parser::MessagePart<'_>) -> bool {
 /// no file the sender attached, so it is no attachment; the invitation is read from the raw
 /// message (`imip::calendar_part`). A calendar the sender did attach (by disposition or by
 /// name) stays one.
-fn is_calendar_alternative(part: &mail_parser::MessagePart<'_>) -> bool {
+fn is_calendar_alternative(part: MessagePart<'_>) -> bool {
     let calendar = part.content_type().is_some_and(|ct| {
         ct.ctype().trim().eq_ignore_ascii_case("text")
             && ct
@@ -407,7 +395,7 @@ fn is_calendar_alternative(part: &mail_parser::MessagePart<'_>) -> bool {
 
 /// The part's own file name, or, for one sent without a name, "Attachment N" with the
 /// extension its type usually has, as a person would name it.
-fn part_name(part: &mail_parser::MessagePart<'_>, index: usize) -> String {
+fn part_name(part: MessagePart<'_>, index: usize) -> String {
     part.attachment_name()
         .map(str::trim)
         .filter(|name| !name.is_empty())
@@ -450,7 +438,7 @@ fn extension_of(mime: &Mime) -> String {
         .map_or_else(String::new, |extension| format!(".{extension}"))
 }
 
-fn part_mime(part: &mail_parser::MessagePart<'_>) -> Mime {
+fn part_mime(part: MessagePart<'_>) -> Mime {
     let Some(ct) = part.content_type() else {
         return mime::APPLICATION_OCTET_STREAM;
     };
@@ -462,7 +450,7 @@ fn part_mime(part: &mail_parser::MessagePart<'_>) -> Mime {
 
 /// `Content-ID` with the angle brackets removed. Case is preserved: a renderer matches
 /// this string against `cid:` URLs, and message-ids' lowercasing rule does not apply.
-fn part_inline(part: &mail_parser::MessagePart<'_>) -> Inline {
+fn part_inline(part: MessagePart<'_>) -> Inline {
     match part.content_id().and_then(ContentId::parse) {
         Some(cid) => Inline::Embedded { cid },
         None => Inline::Attached,

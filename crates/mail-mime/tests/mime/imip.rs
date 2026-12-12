@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use mail_domain::{Address, DraftId};
 use mail_mime::{CalendarReply, calendar_part, calendar_reply};
-use mail_parser::{MessageParser, MimeHeaders, PartType};
+use mail_parser::MessageParser;
 
 const EVENT: &str = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:u1\r\n\
                      SUMMARY:Caf\u{e9} chat\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
@@ -144,16 +144,12 @@ fn an_answer_is_calendar_and_text_alternatives_to_the_organiser_alone() {
         "the title's line break made no header"
     );
     assert_eq!(
-        message.in_reply_to().as_text(),
+        message.in_reply_to().and_then(|ids| ids.first()),
         Some("invite-1@example.test")
     );
     let top = message.content_type().unwrap();
     assert_eq!(top.subtype(), Some("alternative"));
-    let leaves: Vec<_> = message
-        .parts
-        .iter()
-        .filter(|p| !matches!(p.body, PartType::Multipart(_)))
-        .collect();
+    let leaves: Vec<_> = message.parts().filter(|p| !p.is_multipart()).collect();
     assert_eq!(leaves.len(), 2);
     let cal = leaves[1].content_type().unwrap();
     assert_eq!((cal.ctype(), cal.subtype()), ("text", Some("calendar")));
@@ -162,8 +158,8 @@ fn an_answer_is_calendar_and_text_alternatives_to_the_organiser_alone() {
         cal.attribute("charset")
             .is_some_and(|c| c.eq_ignore_ascii_case("utf-8"))
     );
-    assert_eq!(leaves[1].text_contents(), Some(calendar));
-    assert_eq!(leaves[0].text_contents(), Some("Me has accepted."));
+    assert_eq!(leaves[1].text().as_deref(), Some(calendar));
+    assert_eq!(leaves[0].text().as_deref(), Some("Me has accepted."));
 
     // Deterministic: the same inputs build the same bytes.
     let again = calendar_reply(

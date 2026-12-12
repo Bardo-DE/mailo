@@ -17,7 +17,7 @@ use mail_builder::headers::address::Address as MailAddress;
 use mail_builder::headers::raw::Raw;
 use mail_builder::mime::{BodyPart, MimePart};
 use mail_domain::{Address, DraftId, Identity};
-use mail_parser::{HeaderName, Message, MessageParser};
+use mail_parser::{HeaderName, Headers, MessageParser};
 
 /// Whether to carry the original's headers in the receipt's third part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +86,14 @@ pub struct Human<'a> {
 /// servers bind the envelope sender to the signed-in user (RFC 6409 §6.1) and refuse or rewrite
 /// a null one. What the null path prevents — a bounce of the receipt — reaches only the reader.
 pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, MimeError> {
-    let ask = ReceiptRequest::from_message(original)
+    // Only the header block is read from here on, so only it is parsed. Not a message at all
+    // asks for no receipt.
+    let original = crate::parse::repaired(original);
+    let parsed = MessageParser::default()
+        .parse_headers(&original)
+        .ok_or(MimeError::MissingHeader("Disposition-Notification-To"))?;
+    let message = parsed.root();
+    let ask = ReceiptRequest::from_message(message, &crate::parse::header_limits())
         .ok_or(MimeError::MissingHeader("Disposition-Notification-To"))?;
     let notify_to: Vec<Address> = ask
         .notify_to
@@ -98,24 +105,14 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
             })
         })
         .collect();
-    // Only the header block is read from here on, so only it is decoded (a receipt is a few
-    // fields, not a copy of the message).
-    let head = email_headers::header::split_head(original).0;
-    let decoded = email_headers::decode_headers(head);
-    let original = decoded.as_deref().unwrap_or(head);
-    let message = headers_parser()
-        .parse_headers(original)
-        .ok_or_else(|| MimeError::Unparseable("no RFC 5322 header was found".to_owned()))?;
+    let headers = message.headers();
 
     let reader = &reporting.reader.from;
-    let original_id = crate::parse::ids(&message, HeaderName::MessageId)
+    let original_id = crate::parse::ids(headers, HeaderName::MessageId)
         .next()
         .map(|id| id.to_string());
     let subject = message.subject().unwrap_or("").trim();
-    let domain = Some(reader.email.domain())
-        .filter(|domain| email_headers::is_domain(domain))
-        .unwrap_or("localhost");
-    let id = format!("{}@{domain}", reporting.id).to_ascii_lowercase();
+    let id = crate::build::id_at(reporting.id, reader);
 
     let mut parts = vec![
         MimePart::new(
@@ -132,7 +129,7 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
         MimePart::new(
             "message/disposition-notification",
             BodyPart::Binary(
-                notification(reporting, &message, original_id.as_deref())
+                notification(reporting, headers, original_id.as_deref())
                     .into_bytes()
                     .into(),
             ),
@@ -140,7 +137,7 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
         .transfer_encoding("7bit"),
     ];
     if reporting.headers == OriginalHeaders::Included {
-        parts.push(original_headers(original, &message));
+        parts.push(original_headers(&original, headers));
     }
 
     let rcpt_to: Vec<String> = notify_to
@@ -187,7 +184,7 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
 }
 
 /// The `message/disposition-notification` fields, RFC 8098 §3.1.
-fn notification(reporting: &Reporting<'_>, original: &Message<'_>, id: Option<&str>) -> String {
+fn notification(reporting: &Reporting<'_>, original: Headers<'_>, id: Option<&str>) -> String {
     let mut out = String::new();
     out.push_str(&format!("Reporting-UA: {}\r\n", one_line(reporting.agent)));
     // Copied when the original carried one (§3.2.3): it is what the sender's own system called
@@ -207,29 +204,24 @@ fn notification(reporting: &Reporting<'_>, original: &Message<'_>, id: Option<&s
 }
 
 /// The originator fields the original's author wrote, as the `text/rfc822-headers` part.
-fn original_headers(original: &[u8], message: &Message<'_>) -> MimePart<'static> {
-    const KEPT: &[&str] = &[
-        "from",
-        "to",
-        "cc",
-        "subject",
-        "date",
-        "message-id",
-        "in-reply-to",
-        "references",
+fn original_headers(original: &[u8], headers: Headers<'_>) -> MimePart<'static> {
+    const KEPT: &[HeaderName<'static>] = &[
+        HeaderName::From,
+        HeaderName::To,
+        HeaderName::Cc,
+        HeaderName::Subject,
+        HeaderName::Date,
+        HeaderName::MessageId,
+        HeaderName::InReplyTo,
+        HeaderName::References,
     ];
     let mut block = Vec::new();
-    for header in message.headers() {
-        if !KEPT
-            .iter()
-            .any(|name| header.name.as_str().eq_ignore_ascii_case(name))
-        {
-            continue;
-        }
+    for header in headers
+        .iter()
+        .filter(|header| KEPT.contains(&header.name()))
+    {
         // The field exactly as it arrived, name through line ending.
-        let start = header.offset_field as usize;
-        let end = header.offset_end as usize;
-        if let Some(field) = original.get(start..end) {
+        if let Some(field) = crate::build::field_span(&header).and_then(|span| original.get(span)) {
             block.extend_from_slice(field);
             if !field.ends_with(b"\n") {
                 block.extend_from_slice(b"\r\n");
@@ -248,24 +240,12 @@ fn original_headers(original: &[u8], message: &Message<'_>) -> MimePart<'static>
     }
 }
 
-fn headers_parser() -> MessageParser {
-    MessageParser::new()
-        .with_mime_headers()
-        .with_message_ids()
-        .header_date(HeaderName::Date)
-        .header_text(HeaderName::Subject)
-        .header_address(HeaderName::From)
-        .header_address(HeaderName::DispositionNotificationTo)
-        .header_address(HeaderName::ReturnPath)
-}
-
 /// An unstructured field's value by name, trimmed, when present and not empty.
-fn raw_field(message: &Message<'_>, name: &str) -> Option<String> {
-    message
-        .headers()
-        .iter()
-        .find(|h| h.name.as_str().eq_ignore_ascii_case(name))
-        .and_then(|h| h.value.as_text())
+fn raw_field(headers: Headers<'_>, name: &str) -> Option<String> {
+    headers
+        .all(name)
+        .next()
+        .and_then(|header| header.value().as_text())
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)

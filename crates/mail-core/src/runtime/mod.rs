@@ -18,6 +18,7 @@ pub mod jmap;
 pub mod pass;
 pub mod pgp;
 pub mod quarantine;
+pub(crate) mod reading;
 pub mod refusal;
 pub mod reparse;
 pub mod search;

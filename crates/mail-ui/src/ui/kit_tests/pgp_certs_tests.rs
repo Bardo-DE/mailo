@@ -202,7 +202,7 @@ async fn a_certificate_is_trusted_and_the_trust_taken_back() {
     mail_core::client::testing::core::smime::certs::import(
         &store,
         &secrets,
-        pki().root.cert.to_pem().as_bytes(),
+        pki().root.cert.to_pem().unwrap().as_bytes(),
         &|| None,
         jiff::Timestamp::now(),
     )

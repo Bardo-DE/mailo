@@ -43,7 +43,8 @@ mod tests {
     use super::*;
     use mail_domain::testing::account;
 
-    use email_headers::{ListHeaders, ListId, Unsubscribe};
+    use email_headers::mail_parser::MessageParser;
+    use email_headers::{Limits, ListHeaders, ListId, Unsubscribe};
 
     const ONE_CLICK: &str = "List-Id: Rust Weekly <weekly.rust.test>\r\n\
          List-Unsubscribe: <https://lists.rust.test/u/abc>, <mailto:leave@rust.test>\r\n\
@@ -63,11 +64,12 @@ mod tests {
 
     fn offer_from(raw_headers: &str) -> Option<Offer> {
         let bytes = format!("From: news@example.test\r\n{raw_headers}\r\nbody\r\n");
+        let parsed = MessageParser::default().parse(bytes.as_bytes()).unwrap();
         let found = Found {
             message: mail_domain::MessageId::generate(),
             account: account(),
             addressed: vec![address("me@example.test")],
-            list: ListHeaders::from_message(bytes.as_bytes()),
+            list: ListHeaders::from_headers(parsed.root().headers(), &Limits::default()),
         };
         offer_of(
             found,

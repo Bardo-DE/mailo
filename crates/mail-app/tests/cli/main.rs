@@ -10,6 +10,12 @@ mod cli_mail;
 #[path = "../support/sealed.rs"]
 mod sealed;
 use email_crypto::testing::smime as smime_support;
+
+/// The one set of bounds the tests read keys, certificates and messages under.
+fn limits() -> email_crypto::Limits {
+    email_crypto::Limits::default()
+}
+
 // The account the window's tests use too (`mail-app/tests/support/store.rs`).
 #[path = "../support/account.rs"]
 mod store;

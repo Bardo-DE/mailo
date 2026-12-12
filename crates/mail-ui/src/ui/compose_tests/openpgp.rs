@@ -368,7 +368,7 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     let passphrase = "kestrel over the hill";
     let key = email_crypto::openpgp::generate(
         "Me <me@example.test>",
-        jiff::Timestamp::now(),
+        std::time::SystemTime::now(),
         &mut rand::rngs::StdRng::seed_from_u64(81),
     )
     .unwrap()

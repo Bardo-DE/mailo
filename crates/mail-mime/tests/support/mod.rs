@@ -8,6 +8,13 @@ use mail_domain::{
     MessageKey, ReadState, ReceiptRequest, RfcMessageId, SendState, Star, ThreadId,
 };
 
+/// What `raw`'s `Disposition-Notification-To` asks for: parsed once, read under the library's own
+/// limits, as the program reads it.
+pub fn receipt_request(raw: &[u8]) -> Option<email_headers::ReceiptRequest> {
+    let message = mail_parser::MessageParser::default().parse(raw)?;
+    email_headers::ReceiptRequest::from_message(message.root(), &email_headers::Limits::default())
+}
+
 pub fn addr(name: Option<&str>, email: &str) -> Address {
     Address {
         name: name.map(str::to_owned),

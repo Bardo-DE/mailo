@@ -83,7 +83,7 @@ pub fn words(results: &AuthenticationResults) -> String {
     .into_iter()
     .filter_map(|(name, check)| {
         let check = check.as_ref()?;
-        let said = result_word(check.result);
+        let said = check.result.as_str();
         Some(match (&check.domain, check.result) {
             // Whose signature passed is the part that matters: a DKIM pass from a domain that
             // is not the sender's proves only that someone signed it.
@@ -95,21 +95,6 @@ pub fn words(results: &AuthenticationResults) -> String {
     })
     .collect::<Vec<_>>()
     .join(" · ")
-}
-
-fn result_word(verdict: AuthResult) -> &'static str {
-    match verdict {
-        AuthResult::Pass => "pass",
-        AuthResult::Fail => "fail",
-        AuthResult::SoftFail => "softfail",
-        AuthResult::Neutral => "neutral",
-        AuthResult::None => "none",
-        AuthResult::TempError => "temperror",
-        AuthResult::PermError => "permerror",
-        AuthResult::Policy => "policy",
-        // A result word this version of the reader does not know.
-        _ => "unknown",
-    }
 }
 
 /// The one line the reader and the sender card show: what it comes to, and who said so.

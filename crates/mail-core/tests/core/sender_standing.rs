@@ -7,7 +7,8 @@
 //! domain's own word that a server is not its is a warning. Forwarding, fetching into another
 //! mailbox and mailing lists break SPF or DKIM routinely; they must not read as forgery.
 
-use email_headers::{AuthenticationResults, Trusted};
+use email_headers::mail_parser::MessageParser;
+use email_headers::{AuthenticationResults, Limits, Trusted};
 use mail_logic::auth::{Standing, standing};
 
 struct Sample {
@@ -163,8 +164,15 @@ fn the_checks_come_to_what_dmarc_says() {
              To: me@provider.example\r\nSubject: s\r\n\r\nbody\r\n",
             sample.results, sample.from
         );
-        let results = AuthenticationResults::read(raw.as_bytes(), &receiver)
-            .unwrap_or_else(|| panic!("{}: the provider's field is not read", sample.name));
+        let message = MessageParser::default()
+            .parse(raw.as_bytes())
+            .unwrap_or_else(|| panic!("{}: no message", sample.name));
+        let results = AuthenticationResults::from_headers(
+            message.root().headers(),
+            &receiver,
+            &Limits::default(),
+        )
+        .unwrap_or_else(|| panic!("{}: the provider's field is not read", sample.name));
         assert_eq!(
             standing(&results),
             sample.want,

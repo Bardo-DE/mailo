@@ -569,7 +569,7 @@ impl JmapEngine {
         })?;
         let frozen = self.store.blobs().get(raw)?;
         let message = match leaving {
-            Some(at) => email_headers::date::replace(&frozen, at),
+            Some(at) => email_headers::date::replace(&frozen, crate::runtime::crypto::instant(at)),
             None => frozen,
         };
         let resent = email_headers::date::is_resent(&message);

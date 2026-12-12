@@ -95,7 +95,7 @@ mod tests {
                     Trusted::authserv_ids([domain, "google.com".to_owned()])
                 }
                 Some(domain) => Trusted::authserv_ids([domain]),
-                None => Trusted::Topmost,
+                None => Trusted::Unverified,
             };
             assert_eq!(crate::auth::receiver(&plan), believed, "{session}");
         }

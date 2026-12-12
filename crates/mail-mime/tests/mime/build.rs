@@ -1,7 +1,7 @@
 //! A reply's In-Reply-To and References are what the recipient threads on.
 
 use crate::support::{self, addr, at, emails, sender};
-use email_headers::{ReceiptRequest as Asked, ReturnPathCheck};
+use email_headers::ReturnPathCheck;
 use mail_domain::{
     BlobId, DeliveryReport, Draft, Identity, Inline, Message, MessageId, PendingAttachment,
     Priority, ReceiptRequest,
@@ -363,13 +363,13 @@ fn a_draft_that_asks_for_a_receipt_says_so_and_one_that_does_not_does_not() {
         &sent.message,
     ]
     .concat();
-    let ask = Asked::from_message(&with_path).expect("the built message asks");
+    let ask = support::receipt_request(&with_path).expect("the built message asks");
     assert_eq!(ask.notify_to[0].address, "me@example.test");
     assert_eq!(ask.return_path, ReturnPathCheck::Agrees);
 
     let plain = posting(&draft(None, None), &me, None, &[]).unwrap();
     assert!(!String::from_utf8_lossy(&plain.message).contains("Disposition-Notification-To"));
-    assert_eq!(Asked::from_message(&plain.message), None);
+    assert_eq!(support::receipt_request(&plain.message), None);
 }
 
 /// One priority's headers: what `X-Priority` and `Importance` say, or `None` for neither.
@@ -539,15 +539,14 @@ mod enclosed_message {
     fn part(built: &[u8]) -> (String, Vec<u8>) {
         let parsed = mail_parser::MessageParser::default().parse(built).unwrap();
         let part = parsed
-            .parts
-            .iter()
+            .parts()
             .find(|part| {
-                mail_parser::MimeHeaders::content_type(*part)
+                part.content_type()
                     .is_some_and(|ct| ct.ctype() == "message" && ct.subtype() == Some("rfc822"))
             })
             .expect("a message/rfc822 part");
-        let header = built[part.offset_header as usize..part.offset_body as usize].to_vec();
-        let body = built[part.offset_body as usize..part.offset_end as usize].to_vec();
+        let header = built[part.offset_header() as usize..part.offset_body() as usize].to_vec();
+        let body = built[part.offset_body() as usize..part.offset_end() as usize].to_vec();
         (String::from_utf8_lossy(&header).into_owned(), body)
     }
 
@@ -725,7 +724,8 @@ fn a_redirect_is_the_original_beneath_its_resent_block() {
         .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp();
-    let stamped = String::from_utf8(email_headers::date::replace(&post.message, left)).unwrap();
+    let stamped =
+        String::from_utf8(email_headers::date::replace(&post.message, left.into())).unwrap();
     assert!(stamped.starts_with("Resent-Date: Mon, 16 Mar 2026 08:00:00 +0000\r\n"));
     assert!(stamped.contains("Date: Sat, 14 Mar 2026 09:00:00 +0000\r\n"));
 

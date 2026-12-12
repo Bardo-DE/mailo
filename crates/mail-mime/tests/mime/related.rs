@@ -7,7 +7,7 @@
 use crate::support::{draft, sender};
 use mail_domain::{BlobId, Draft, Inline, PendingAttachment};
 use mail_mime::{Disclosure, INLINE_BUDGET, build, embed_inline, parse};
-use mail_parser::{MessageParser, MimeHeaders, PartType};
+use mail_parser::{MessageParser, MessagePart};
 
 /// One of the draft's parts: its name, type and `Content-ID`.
 struct Part {
@@ -137,25 +137,20 @@ fn outline(raw: &[u8]) -> String {
     let parsed = MessageParser::default()
         .parse(raw)
         .expect("the built message parses");
-    fn walk(parsed: &mail_parser::Message<'_>, index: usize) -> String {
-        let part = &parsed.parts[index];
+    fn walk(part: MessagePart<'_>) -> String {
         let ct = part.content_type();
         let kind = ct.map_or("text".to_owned(), |ct| ct.ctype().to_ascii_lowercase());
         let sub = ct
             .and_then(|ct| ct.subtype())
             .map_or("plain".to_owned(), str::to_ascii_lowercase);
-        match &part.body {
-            PartType::Multipart(children) => {
-                let inner: Vec<String> = children
-                    .iter()
-                    .map(|child| walk(parsed, *child as usize))
-                    .collect();
-                format!("{sub}({})", inner.join(", "))
-            }
-            _ => format!("{kind}/{sub}"),
+        if part.is_multipart() {
+            let inner: Vec<String> = part.children().map(walk).collect();
+            format!("{sub}({})", inner.join(", "))
+        } else {
+            format!("{kind}/{sub}")
         }
     }
-    walk(&parsed, 0)
+    walk(parsed.root().root_part())
 }
 
 #[test]
@@ -174,7 +169,7 @@ fn an_image_in_the_body_goes_inside_the_html_s_related_part() {
 
         // RFC 2387 §3.1: a related part says what type its root is.
         let parsed = MessageParser::default().parse(&raw).expect("parses");
-        for part in &parsed.parts {
+        for part in parsed.parts() {
             let related = part.content_type().is_some_and(|ct| {
                 ct.ctype().eq_ignore_ascii_case("multipart")
                     && ct
@@ -190,8 +185,7 @@ fn an_image_in_the_body_goes_inside_the_html_s_related_part() {
         // Each inline part says it is inline and names its Content-ID, and nothing else is.
         let parsed = MessageParser::default().parse(&raw).expect("parses");
         let inline: Vec<&str> = parsed
-            .parts
-            .iter()
+            .parts()
             .filter(|part| part.content_id().is_some())
             .map(|part| {
                 let disposition = part

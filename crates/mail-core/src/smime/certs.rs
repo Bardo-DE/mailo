@@ -8,6 +8,7 @@
 use super::{SmimeError, epoch_changed};
 use crate::pgp::keys::identity_for;
 use crate::runtime::crypto::to_domain;
+use crate::runtime::reading;
 use email_crypto::smime::{self, Certificate, Identity};
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -37,7 +38,7 @@ pub fn cert_for(
     now: Timestamp,
 ) -> Result<Option<(SmimeCert, Certificate)>, SmimeError> {
     for record in store.smime_certs_for(address)? {
-        let Ok(cert) = Certificate::from_der(&record.der) else {
+        let Ok(cert) = Certificate::from_der(&record.der, &reading::crypto()) else {
             continue;
         };
         if record.current_at(now) && cert.can_encrypt() {
@@ -66,7 +67,7 @@ pub fn import(
     password: &dyn Fn() -> Option<String>,
     now: Timestamp,
 ) -> Result<Vec<Imported>, SmimeError> {
-    if let Ok(certs) = smime::read_certs(bytes)
+    if let Ok(certs) = smime::read_certs(bytes, &reading::crypto())
         && !certs.is_empty()
     {
         let mut out = Vec::new();
@@ -83,7 +84,7 @@ pub fn import(
         return Ok(out);
     }
     let password = zeroize::Zeroizing::new(password().ok_or(SmimeError::NoPassword)?);
-    let identity = smime::Identity::from_pkcs12(bytes, password.as_str())?;
+    let identity = smime::Identity::from_pkcs12(bytes, password.as_str(), &reading::crypto())?;
     Ok(vec![import_identity(store, secrets, &identity, now)?])
 }
 
@@ -138,7 +139,7 @@ pub fn find(store: &SqliteStore, named: &str) -> Result<SmimeCert, SmimeError> {
 
 /// The certificate, PEM.
 pub fn export(cert: &SmimeCert) -> Result<String, SmimeError> {
-    Ok(Certificate::from_der(&cert.der)?.to_pem())
+    Ok(Certificate::from_der(&cert.der, &reading::crypto())?.to_pem()?)
 }
 
 /// Trust a certificate as an anchor of the user's own, or take that back.
@@ -203,12 +204,12 @@ pub(crate) fn identity_of(
 ) -> Result<Identity, SmimeError> {
     let key =
         crate::runtime::smime::private_key(secrets, account_of(store, record), record.fingerprint)?;
-    let cert = Certificate::from_der(&record.der)?;
+    let cert = Certificate::from_der(&record.der, &reading::crypto())?;
     let chain = record
         .chain
         .iter()
         // a certificate that does not parse is left out of the chain
-        .filter_map(|der| Certificate::from_der(der).ok())
+        .filter_map(|der| Certificate::from_der(der, &reading::crypto()).ok())
         .collect();
     Ok(Identity::new(key, cert, chain)?)
 }

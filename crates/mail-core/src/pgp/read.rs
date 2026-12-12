@@ -11,11 +11,13 @@ use mail_logic::protection::pgp::Protected;
 use super::keys::unlocking;
 use super::{PgpError, epoch};
 use crate::Logged;
-use crate::runtime::crypto::to_domain;
+use crate::runtime::crypto::{instant, to_domain};
+use crate::runtime::reading;
 use email_crypto::openpgp::{self, KeyId, Keys, PublicKey};
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::protection::Ask;
+use mail_parser::MessageRef;
 use mail_store::{SqliteStore, Store};
 use std::sync::Mutex;
 
@@ -64,7 +66,7 @@ pub fn open_message(
         return Ok(Some(hit));
     }
     let raw = store.blobs().get(raw_id)?;
-    let Some((protected, gossip)) = opened(store, secrets, &raw, ask)? else {
+    let Some((protected, gossip)) = opened(store, secrets, &raw, ask, now)? else {
         return Ok(None);
     };
     if !gossip.is_empty() {
@@ -94,20 +96,35 @@ pub fn open_bytes(
     secrets: &crate::secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
+    now: Timestamp,
 ) -> Result<Option<Protected>, PgpError> {
-    Ok(opened(store, secrets, raw, ask)?.map(|(protected, _)| protected))
+    Ok(opened(store, secrets, raw, ask, now)?.map(|(protected, _)| protected))
 }
 
-/// The message opened, and the gossip found inside it.
+/// The message opened, and the gossip found inside it. The message is parsed once, and the parse
+/// is what the recipients are read from and what is opened.
+///
+/// A message the parser finds no message in, or that `email_crypto` refuses (past a limit, or
+/// with a structure that could be read two ways), is shown as one with no OpenPGP in it, after
+/// saying why in the log.
 fn opened(
     store: &SqliteStore,
     secrets: &crate::secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
+    now: Timestamp,
 ) -> Result<Option<(Protected, Vec<openpgp::autocrypt::Header>)>, PgpError> {
-    let secrets_for = secrets_for(store, secrets, raw, ask)?;
-    let mut keys = Keys::new(Vec::new(), secrets_for);
-    let Some(mut opened) = openpgp::open(raw, &keys) else {
+    let Some(parsed) = reading::parse(raw) else {
+        return Ok(None);
+    };
+    let message = parsed.root();
+    let limits = reading::crypto();
+    let secrets_for = secrets_for(store, secrets, message, ask)?;
+    let mut keys = Keys::new(Vec::new(), secrets_for, instant(now));
+    let Some(mut opened) = openpgp::open(message, &keys, &limits)
+        .or_log("a message's OpenPGP could not be read")
+        .flatten()
+    else {
         return Ok(None);
     };
     // The signer is only known once the message is open, so the certificates are fetched then:
@@ -116,7 +133,10 @@ fn opened(
         let certs = certs_for(store, *issuer)?;
         if !certs.is_empty() {
             keys.public = certs;
-            if let Some(again) = openpgp::open(raw, &keys) {
+            if let Some(again) = openpgp::open(message, &keys, &limits)
+                .or_log("a message's OpenPGP could not be read again with its signer's keys")
+                .flatten()
+            {
                 opened = again;
             }
         }
@@ -153,14 +173,17 @@ fn opened(
     )))
 }
 
-/// The user's secret keys that `raw` is encrypted to, unlocked as far as `ask` allows.
+/// The user's secret keys that `message` is encrypted to, unlocked as far as `ask` allows.
 fn secrets_for(
     store: &SqliteStore,
     secrets: &crate::secrets::Vault,
-    raw: &[u8],
+    message: MessageRef<'_>,
     ask: Ask<'_>,
 ) -> Result<Vec<openpgp::Unlocking>, PgpError> {
-    let Some(to) = openpgp::recipients(raw) else {
+    let Some(to) = openpgp::recipients(message, &reading::crypto())
+        .or_log("the keys a message is encrypted to could not be read")
+        .flatten()
+    else {
         return Ok(Vec::new());
     };
     let mut held: Vec<PgpKey> = Vec::new();
@@ -193,6 +216,6 @@ fn certs_for(store: &SqliteStore, issuer: KeyId) -> Result<Vec<PublicKey>, PgpEr
         .pgp_keys_by_id(issuer)?
         .into_iter()
         // a key that does not parse cannot have signed anything
-        .filter_map(|key| PublicKey::from_bytes(&key.key).ok())
+        .filter_map(|key| PublicKey::from_bytes(&key.key, &reading::crypto()).ok())
         .collect())
 }
