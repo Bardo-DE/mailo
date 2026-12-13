@@ -36,8 +36,11 @@ pub(crate) async fn writer(path: &Path) -> Result<SqlitePool, StoreError> {
     let pool = SqlitePoolOptions::new()
         .min_connections(1)
         .max_connections(1)
-        // A connection to a file does not drop as a network one does: there is nothing to test.
+        // A connection to a file does not drop as a network one does: there is nothing to test,
+        // and nothing gained by closing one that sits idle or has lived long, only a reopening.
         .test_before_acquire(false)
+        .idle_timeout(None)
+        .max_lifetime(None)
         .connect_with(
             options(path)
                 .create_if_missing(true)
@@ -53,7 +56,10 @@ pub(crate) async fn readers(path: &Path) -> Result<SqlitePool, StoreError> {
     let pool = SqlitePoolOptions::new()
         .min_connections(READERS)
         .max_connections(READERS)
+        // As the writer's.
         .test_before_acquire(false)
+        .idle_timeout(None)
+        .max_lifetime(None)
         .connect_with(options(path).read_only(true))
         .await?;
     Ok(pool)

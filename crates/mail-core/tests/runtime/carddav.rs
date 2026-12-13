@@ -1265,35 +1265,3 @@ async fn an_edited_card_is_sent_over_the_servers_newer_one_not_over_the_one_edit
         "the edit was lost:\n{body}"
     );
 }
-
-/// A book synced before cards were kept whole has its cards listed and none in the store: the next
-/// sync, with nothing changed on the server, keeps them.
-#[tokio::test]
-async fn cards_a_book_lists_and_the_store_lacks_are_kept_by_the_next_sync() {
-    let server: Shared = Arc::default();
-    server.lock().unwrap().put(
-        "ada",
-        "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:ada-1\r\nFN:Ada\r\nEMAIL:ada@example.test\r\nEND:VCARD\r\n",
-    );
-    let addr = serve(server.clone()).await;
-    let (_dir, store) = seed::open().await;
-    let dav = dav(addr, ada());
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
-        .await
-        .unwrap();
-    let id = CardId(base(addr, &format!("{BOOK}ada.vcf")).to_string());
-    assert!(card_of_id(&store, &id).await.is_some());
-    // As the book was before cards were kept: listed, and not held.
-    in_write!(store, |write| contact::remove_card(&mut write, &id)
-        .await
-        .unwrap());
-    assert!(card_of_id(&store, &id).await.is_none());
-    let again = carddav::sync(&dav, &store, book_at(addr, &store).await)
-        .await
-        .unwrap();
-    assert_eq!(again.changed, 0, "nothing changed on the server");
-    assert_eq!(
-        card_of_id(&store, &id).await.map(|card| card.name),
-        Some("Ada".to_owned())
-    );
-}

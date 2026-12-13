@@ -182,7 +182,9 @@ pub async fn held_at(
     remotes: &[mail_domain::RemoteRef],
 ) -> Vec<(mail_domain::RemoteRef, mail_domain::MessageId)> {
     let mut read = store.read().await.unwrap();
-    crate::remote::held_at(&mut read, account, remotes).await.unwrap()
+    crate::remote::held_at(&mut read, account, remotes)
+        .await
+        .unwrap()
 }
 
 /// What `account`'s outbox hands out at `now`.
@@ -215,6 +217,11 @@ pub async fn put_folders(store: &Store, account: &AccountId, folders: &[Folder])
         })
         .collect();
     committed!(store, w => crate::folder::replace_listing(&mut w, account, &listing).await.unwrap());
+}
+
+/// Writes `group` as it is, members the book does not hold included, and commits.
+pub async fn put_group(store: &Store, group: &crate::contact::Group) {
+    committed!(store, w => crate::contact::put_group(&mut w, group).await.unwrap());
 }
 
 /// A folder of `account` at `path`, subscribed, that holds mail, with the special use `special`.

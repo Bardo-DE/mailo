@@ -54,7 +54,8 @@ type Heard = Arc<Mutex<Vec<(Instant, String)>>>;
 struct Script {
     next: Mutex<VecDeque<Server>>,
     heard: Heard,
-    opened: Mutex<usize>,
+    /// When each connection was dialled.
+    opened: Mutex<Vec<Instant>>,
 }
 
 impl Script {
@@ -66,7 +67,12 @@ impl Script {
     }
 
     fn opened(&self) -> usize {
-        *self.opened.lock().unwrap()
+        self.opened.lock().unwrap().len()
+    }
+
+    /// When the `n`th connection was dialled.
+    fn opened_at(&self, n: usize) -> Instant {
+        self.opened.lock().unwrap()[n]
     }
 
     /// When the client sent a line starting with `verb` (after its tag), in order.
@@ -88,7 +94,7 @@ impl Script {
 /// A dial that answers each connection with the next of `script`'s servers.
 fn dial(script: Arc<Script>) -> Dial {
     Arc::new(move || {
-        *script.opened.lock().unwrap() += 1;
+        script.opened.lock().unwrap().push(Instant::now());
         let server = script
             .next
             .lock()
@@ -214,6 +220,37 @@ async fn engine(script: Arc<Script>) -> Fixture {
     Fixture { engine, _dir: dir }
 }
 
+/// How far [`stepped`] moves the clock at a time.
+const STEP: Duration = Duration::from_secs(1);
+
+/// Runs `work` on the paused clock, moving it by hand [`STEP`] at a time, with a moment of real
+/// time between steps for the store, which answers on a thread of its own. Left to itself a
+/// paused clock jumps to the next timer whenever the runtime waits, a store read included, and
+/// would end a wait before the engine had spoken.
+async fn stepped<T>(work: impl Future<Output = T>) -> T {
+    // Tokio does not move a paused clock by itself while a blocking task is in flight.
+    let (hold, held) = std::sync::mpsc::channel::<()>();
+    let holding = tokio::task::spawn_blocking(move || held.recv().expect_err("only dropped"));
+    tokio::pin!(work);
+    let out = loop {
+        tokio::select! {
+            biased;
+            out = &mut work => break out,
+            () = tokio::task::yield_now() => {}
+        }
+        std::thread::sleep(Duration::from_millis(2));
+        tokio::select! {
+            biased;
+            out = &mut work => break out,
+            () = tokio::task::yield_now() => {}
+        }
+        tokio::time::advance(STEP).await;
+    };
+    drop(hold);
+    holding.await.unwrap();
+    out
+}
+
 /// RFC 2177: the server may drop a client idle for thirty minutes, and the client re-issues
 /// IDLE within twenty-nine. A wait that nothing interrupts ends the IDLE itself, in protocol,
 /// at [`IDLE_REARM`], and the next wait issues it again on a connection of its own.
@@ -225,9 +262,7 @@ async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
     let cancel = CancellationToken::new();
     let began = Instant::now();
 
-    let woke = it
-        .engine
-        .wait(&inbox(), &cancel, Duration::from_secs(30))
+    let woke = stepped(it.engine.wait(&inbox(), &cancel, Duration::from_secs(30)))
         .await
         .expect("a re-arm is not a failure");
     // A look at the account follows, which is what a quiet wait has always ended in.
@@ -250,10 +285,10 @@ async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
     );
 
     // The next wait parks again, on a new connection.
-    let again = tokio::time::timeout(
+    let again = stepped(tokio::time::timeout(
         Duration::from_secs(60),
         it.engine.wait(&inbox(), &cancel, Duration::from_secs(30)),
-    )
+    ))
     .await;
     assert!(again.is_err(), "the second IDLE ended by itself: {again:?}");
     assert_eq!(script.sent("IDLE").len(), 2, "IDLE was not issued again");
@@ -270,18 +305,21 @@ async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
     let cancel = CancellationToken::new();
     let began = Instant::now();
 
-    let err = it
-        .engine
-        .sync(&inbox(), &cancel, now(), 200)
+    let err = stepped(it.engine.sync(&inbox(), &cancel, now(), 200))
         .await
         .expect_err("a server that never answers does not complete a pass");
+    let stalled = script.opened_at(0).elapsed();
     assert!(
         matches!(err, RuntimeError::Net(NetError::Stalled { .. })),
         "{err:?}"
     );
     assert!(
-        began.elapsed() <= mail_core::runtime::drive::QUIET + Duration::from_secs(1),
-        "stalled only after {:?}",
+        stalled <= mail_core::runtime::drive::QUIET + STEP,
+        "stalled only {stalled:?} after the connection"
+    );
+    assert!(
+        began.elapsed() >= mail_core::runtime::drive::QUIET,
+        "stalled early: {:?}",
         began.elapsed()
     );
     // Not a sign-in to ask for, not a fatal stop: a reconnect, soon.
@@ -292,10 +330,10 @@ async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
     assert!(next.wait <= Duration::from_secs(60), "{next:?}");
 
     // And the next attempt is a new connection, which answers.
-    let parked = tokio::time::timeout(
+    let parked = stepped(tokio::time::timeout(
         Duration::from_secs(60),
         it.engine.wait(&inbox(), &cancel, Duration::from_secs(30)),
-    )
+    ))
     .await;
     assert!(parked.is_err(), "{parked:?}");
     assert_eq!(script.opened(), 2);

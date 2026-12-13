@@ -887,7 +887,15 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
     let now = client.live(Now);
     now.wait();
 
-    let ends = at + jiff::SignedDuration::from_millis(400);
+    // The store keeps a time to the millisecond, so the snooze is set on one, cut down so the
+    // 400 ms the clock is moved by still reaches it.
+    let ends = (at + jiff::SignedDuration::from_millis(400))
+        .round(
+            jiff::TimestampRound::new()
+                .smallest(jiff::Unit::Millisecond)
+                .mode(jiff::RoundMode::Trunc),
+        )
+        .unwrap();
     run(mail_core::act::perform(
         &store,
         thread,
@@ -895,10 +903,12 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
     ))
     .expect("snoozed");
     assert_eq!(run(client.next_clock()), Some(ends));
-    // The clock thread has heard of the snooze (the commit is gathered on a real thread), so it
-    // finds the end of it by the time that comes.
+    // The commit is gathered for a moment of the runtime's time, which here moves only when
+    // moved: 50 ms is past the gathering, so the clock task hears of the snooze and finds its
+    // end, and the rest of the 400 ms then reaches it.
+    client.advance(Duration::from_millis(50));
     settled(&client);
-    client.advance(Duration::from_millis(400));
+    client.advance(Duration::from_millis(350));
 
     until("the clock read again once the snooze ended", || {
         value(&now).is_some_and(|read| *read >= ends)
