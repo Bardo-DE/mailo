@@ -383,16 +383,24 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
         refusals: use_context::<Refusals>(),
         id,
     };
-    // The words, kept with every edit: `edits` moves with each, and only then.
+    // The words, kept with every edit: `edits` moves with each, and only then. The writes take
+    // turns, in the order of the edits, and one whose edit is no longer the latest leaves the
+    // keeping to the latest: so the words kept are the last typed, however the writes are timed.
     let mut kept_at = use_signal(|| 0u64);
+    let turns = use_hook(|| std::sync::Arc::new(tokio::sync::Mutex::new(())));
     use_effect(move || {
         let edits = page.read().edits;
         if edits == *kept_at.peek() {
             return;
         }
         kept_at.set(edits);
-        let doc = page.peek().session.doc.clone();
+        let turns = std::sync::Arc::clone(&turns);
         spawn(async move {
+            let _turn = turns.lock().await;
+            if page.peek().edits != edits {
+                return;
+            }
+            let doc = page.peek().session.doc.clone();
             let client = mail_ui_kit::live::client();
             // Kept, or not: the words stay on the page either way, and the next edit tries again.
             let kept = client
