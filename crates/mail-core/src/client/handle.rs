@@ -244,9 +244,39 @@ impl Client {
     /// What `query` answers now, read here and not kept: for a caller that needs the answer at
     /// once, and once.
     pub async fn read<Q: Query>(&self, query: Q) -> Result<Q::Output, crate::client::ClientError> {
+        self.on_runtime(async move |client| {
+            let shared = &client.0.shared;
+            let mut read = shared.store.read().await?;
+            query.run(&mut read, shared.now()).await
+        })
+        .await
+    }
+
+    /// `work` over this client, run as a task of its runtime, and its answer.
+    ///
+    /// Every call that reads or writes the store runs here and not in its caller's future. The
+    /// caller may be a window's, polled only as it draws: a snapshot or the writer held across
+    /// its frames would keep the store from everyone else, and a caller that stops waiting (a
+    /// page closed) would undo a write half made. A stop waits for it as for every task of the
+    /// client.
+    pub(crate) async fn on_runtime<T, F>(&self, work: impl FnOnce(Client) -> F) -> T
+    where
+        F: Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+    {
         let shared = &self.0.shared;
-        let mut read = shared.store.read().await?;
-        query.run(&mut read, shared.now()).await
+        match shared
+            .tracker
+            .spawn_on(work(self.clone()), &shared.runtime)
+            .await
+        {
+            Ok(answer) => answer,
+            Err(failed) => match failed.try_into_panic() {
+                Ok(panicked) => std::panic::resume_unwind(panicked),
+                // Cancelled: the runtime is gone, and whoever would have been told with it.
+                Err(_) => std::future::pending().await,
+            },
+        }
     }
 
     /// The value `query` answers, kept read. Never reads the store here: a value someone already

@@ -14,7 +14,12 @@ async fn a_copy_open_writes_is_recorded_for_the_quit_to_remove() {
     let (store, _dir) = crate::ui::fixtures::held_and_remote().await;
     let client = crate::ui::fixtures::client(&store);
     let thread = crate::ui::fixtures::thread_like(&store, "quarterly").await;
-    let message = client.stored().thread(thread).await.expect("the thread").messages[0];
+    let message = client
+        .stored()
+        .thread(thread)
+        .await
+        .expect("the thread")
+        .messages[0];
     let scratch = tempfile::tempdir().expect("a scratch folder");
     let root = scratch.path().join(format!("{OPEN_PREFIX}test"));
     std::fs::create_dir_all(&root).expect("Open's folder");

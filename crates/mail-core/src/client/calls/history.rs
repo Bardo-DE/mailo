@@ -18,6 +18,10 @@ impl Client {
 impl History<'_> {
     /// `crate::history::record`.
     pub async fn record(&self, thread: ThreadId, now: Timestamp) {
-        crate::history::record(self.0.store(), thread, now).await
+        self.0
+            .on_runtime(async move |client| {
+                crate::history::record(client.store(), thread, now).await
+            })
+            .await
     }
 }

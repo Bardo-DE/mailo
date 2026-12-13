@@ -231,7 +231,11 @@ async fn scheduling_holds_the_draft_until_its_time_and_cancel_brings_back_the_pa
         SendState::Scheduled { at },
         "the draft is not held for its time"
     );
-    assert_eq!(due_at(&store, far).await, before_all + 1, "nothing was queued");
+    assert_eq!(
+        due_at(&store, far).await,
+        before_all + 1,
+        "nothing was queued"
+    );
     assert_eq!(
         due_at(&store, at - jiff::SignedDuration::from_secs(1)).await,
         before_due,

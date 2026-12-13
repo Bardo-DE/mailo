@@ -328,7 +328,11 @@ impl Window {
             .with_contexts(original.contexts());
         let mut harness = Harness::new(mail_ui::ui::native::root, config);
         harness.advance(ms(300));
-        let client = clients.open(Arc::clone(&store), tokio::runtime::Handle::current());
+        // The lane's own way into the store, not a window's: [`Clients`] counts the windows' only.
+        let client = mail_core::client::Client::open(
+            Arc::clone(&store),
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
+        );
         let mut window = Window {
             harness,
             store,

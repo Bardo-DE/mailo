@@ -59,11 +59,7 @@ async fn asking(store: &Store, openpgp: Option<Mode>) -> Draft {
 }
 
 /// The page for `draft`, with `secrets` as the window's keyring.
-async fn window(
-    client: Client,
-    draft: Draft,
-    secrets: mail_core::client::Vault,
-) -> (Window, Seen) {
+async fn window(client: Client, draft: Draft, secrets: mail_core::client::Vault) -> (Window, Seen) {
     window_with(
         client,
         draft,
@@ -278,10 +274,7 @@ async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
     let text = String::from_utf8_lossy(&sent[0]);
     assert!(!text.contains("multipart/encrypted"), "{text}");
     assert!(text.contains("see you there"), "{text}");
-    assert_eq!(
-        client.stored().draft(draft.id).await.unwrap().openpgp,
-        None
-    );
+    assert_eq!(client.stored().draft(draft.id).await.unwrap().openpgp, None);
 }
 
 // The lookup seam is blocking and runs on a blocking thread, as the window runs the real one;
@@ -363,12 +356,8 @@ async fn no_key_of_ones_own_offers_to_make_one() {
     let (store, _dir) = seeded().await;
     let client = crate::ui::fixtures::client(&store);
     let draft = asking(&store, Some(Mode::Sign)).await;
-    let (mut window, seen) = window(
-        client.clone(),
-        draft,
-        mail_core::client::Vault::in_memory(),
-    )
-    .await;
+    let (mut window, seen) =
+        window(client.clone(), draft, mail_core::client::Vault::in_memory()).await;
     let after = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),

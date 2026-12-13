@@ -25,9 +25,13 @@ impl Receipt<'_> {
         answer: ReceiptAnswer,
         now: Timestamp,
     ) -> Result<Settled, CallError> {
-        let mut write = self.0.store().write().await?;
-        let settled = crate::receipt::answer(&mut write, message, answer, now).await?;
-        write.commit().await?;
-        Ok(settled)
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let settled = crate::receipt::answer(&mut write, message, answer, now).await?;
+                write.commit().await?;
+                Ok(settled)
+            })
+            .await
     }
 }

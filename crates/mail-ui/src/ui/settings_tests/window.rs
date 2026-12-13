@@ -371,7 +371,7 @@ async fn check_for_mail_when_quit_registers_and_unregisters_the_login_item() {
     use mail_ui_model::settings::WhileQuit;
     let built = work().await;
     let item = Arc::new(LoginRecorder::default());
-    let (mut dom, seen) = general_with_login(&built, item.clone());
+    let (mut dom, seen) = general_with_login(&built, item.clone()).await;
     assert_eq!(
         stored(&built).sync.while_quit,
         WhileQuit::Off,
@@ -398,7 +398,7 @@ async fn a_login_item_the_system_refuses_leaves_the_switch_off_and_says_so() {
         refuse: true,
         ..LoginRecorder::default()
     });
-    let (mut dom, seen) = general_with_login(&built, item.clone());
+    let (mut dom, seen) = general_with_login(&built, item.clone()).await;
     let switch = seen.after("aria-label", "Check for mail when quit", "aria-checked")[0];
     click(&mut dom, switch);
     crate::ui::fixtures::settle_quiet(&mut dom).await;

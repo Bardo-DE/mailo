@@ -26,9 +26,14 @@ impl PgpKeys<'_> {
         key: &PgpKey,
         with_secret: WithSecret,
     ) -> Result<(), crate::client::protect::PgpError> {
-        crate::pgp::keys::delete(self.0.store(), secrets, key, with_secret)
+        let (secrets, key) = (secrets.clone(), key.clone());
+        self.0
+            .on_runtime(async move |client| {
+                crate::pgp::keys::delete(client.store(), &secrets, &key, with_secret)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
             .await
-            .map_err(crate::client::protect::PgpError::from)
     }
 
     /// `crate::pgp::keys::export_secret`.
@@ -37,9 +42,14 @@ impl PgpKeys<'_> {
         secrets: &crate::secrets::Vault,
         key: &PgpKey,
     ) -> Result<String, crate::client::protect::PgpError> {
-        crate::pgp::keys::export_secret(self.0.store(), secrets, key)
+        let (secrets, key) = (secrets.clone(), key.clone());
+        self.0
+            .on_runtime(async move |client| {
+                crate::pgp::keys::export_secret(client.store(), &secrets, &key)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
             .await
-            .map_err(crate::client::protect::PgpError::from)
     }
 
     /// `crate::pgp::keys::generate`.
@@ -49,9 +59,14 @@ impl PgpKeys<'_> {
         address: &str,
         now: Timestamp,
     ) -> Result<PgpKey, crate::client::protect::PgpError> {
-        crate::pgp::keys::generate(self.0.store(), secrets, address, now)
+        let (secrets, address) = (secrets.clone(), address.to_owned());
+        self.0
+            .on_runtime(async move |client| {
+                crate::pgp::keys::generate(client.store(), &secrets, &address, now)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
             .await
-            .map_err(crate::client::protect::PgpError::from)
     }
 
     /// `crate::pgp::keys::import`.
@@ -61,16 +76,26 @@ impl PgpKeys<'_> {
         bytes: &[u8],
         now: Timestamp,
     ) -> Result<Vec<Imported>, crate::client::protect::PgpError> {
-        crate::pgp::keys::import(self.0.store(), secrets, bytes, now)
+        let (secrets, bytes) = (secrets.clone(), bytes.to_vec());
+        self.0
+            .on_runtime(async move |client| {
+                crate::pgp::keys::import(client.store(), &secrets, &bytes, now)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
             .await
-            .map_err(crate::client::protect::PgpError::from)
     }
 
     /// `crate::pgp::keys::restore`.
     pub async fn restore(&self, key: &PgpKey) -> Result<(), crate::client::protect::PgpError> {
-        crate::pgp::keys::restore(self.0.store(), key)
+        let key = key.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::pgp::keys::restore(client.store(), &key)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
             .await
-            .map_err(crate::client::protect::PgpError::from)
     }
 
     /// `crate::pgp::keys::verify`.
@@ -78,8 +103,12 @@ impl PgpKeys<'_> {
         &self,
         fingerprint: Fingerprint,
     ) -> Result<(), crate::client::protect::PgpError> {
-        crate::pgp::keys::verify(self.0.store(), fingerprint)
+        self.0
+            .on_runtime(async move |client| {
+                crate::pgp::keys::verify(client.store(), fingerprint)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
             .await
-            .map_err(crate::client::protect::PgpError::from)
     }
 }

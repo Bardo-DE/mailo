@@ -80,7 +80,11 @@ pub(in crate::ui) async fn fetched_inbox(store: &Store, account: &AccountId) {
 }
 
 /// A label of `account` called `name` that the server named, as a sync leaves it.
-pub(in crate::ui) async fn provider_label(store: &Store, account: &AccountId, name: &str) -> LabelId {
+pub(in crate::ui) async fn provider_label(
+    store: &Store,
+    account: &AccountId,
+    name: &str,
+) -> LabelId {
     let label = Label {
         id: LabelId::generate(),
         account: account.clone(),
@@ -147,14 +151,19 @@ impl Filing<'_> {
             },
             attachments: self.attachments,
         };
+        let mailbox = MailboxRef {
+            account: acct_account(),
+            path: "INBOX".to_owned(),
+        };
+        // An ingest with a cursor is of a folder the store holds, as a pass holds it first.
+        mail_core::runtime::pass::hold_folder(store, &mailbox)
+            .await
+            .expect("the Inbox is held");
         mail_core::write::ingest(
             store,
             &acct_account(),
             Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
+                mailbox,
                 validity: UidValidity::Same,
                 cursor: Some(SyncCursor::Pop),
                 messages: vec![Fetched {
@@ -426,10 +435,7 @@ pub(in crate::ui) async fn held_and_remote() -> (Arc<Store>, tempfile::TempDir) 
 }
 
 /// A store holding one message from Ada, `bytes`, whose subject and `Message-ID` are `name`'s.
-pub(in crate::ui) async fn holding(
-    bytes: &[u8],
-    name: &str,
-) -> (Arc<Store>, tempfile::TempDir) {
+pub(in crate::ui) async fn holding(bytes: &[u8], name: &str) -> (Arc<Store>, tempfile::TempDir) {
     let (store, dir) = seeded().await;
     filed(&store, bytes, name, Vec::new()).await;
     (store, dir)

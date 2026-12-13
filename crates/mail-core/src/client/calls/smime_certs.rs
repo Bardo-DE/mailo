@@ -26,9 +26,14 @@ impl SmimeCerts<'_> {
         cert: &SmimeCert,
         with_secret: WithSecret,
     ) -> Result<(), crate::client::protect::SmimeError> {
-        crate::smime::certs::delete(self.0.store(), secrets, cert, with_secret)
+        let (secrets, cert) = (secrets.clone(), cert.clone());
+        self.0
+            .on_runtime(async move |client| {
+                crate::smime::certs::delete(client.store(), &secrets, &cert, with_secret)
+                    .await
+                    .map_err(crate::client::protect::SmimeError::from)
+            })
             .await
-            .map_err(crate::client::protect::SmimeError::from)
     }
 
     /// `crate::smime::certs::import`.
@@ -49,9 +54,14 @@ impl SmimeCerts<'_> {
         &self,
         cert: &SmimeCert,
     ) -> Result<(), crate::client::protect::SmimeError> {
-        crate::smime::certs::restore(self.0.store(), cert)
+        let cert = cert.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::smime::certs::restore(client.store(), &cert)
+                    .await
+                    .map_err(crate::client::protect::SmimeError::from)
+            })
             .await
-            .map_err(crate::client::protect::SmimeError::from)
     }
 
     /// `crate::smime::certs::trust`.
@@ -60,8 +70,12 @@ impl SmimeCerts<'_> {
         fingerprint: Fingerprint,
         trust: KeyTrust,
     ) -> Result<(), crate::client::protect::SmimeError> {
-        crate::smime::certs::trust(self.0.store(), fingerprint, trust)
+        self.0
+            .on_runtime(async move |client| {
+                crate::smime::certs::trust(client.store(), fingerprint, trust)
+                    .await
+                    .map_err(crate::client::protect::SmimeError::from)
+            })
             .await
-            .map_err(crate::client::protect::SmimeError::from)
     }
 }

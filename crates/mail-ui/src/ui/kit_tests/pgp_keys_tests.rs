@@ -276,10 +276,11 @@ async fn deleting_a_key_with_its_secret_is_asked_again_first() {
     assert!(page.contains("can’t be undone"), "{page}");
     assert!(
         crate::ui::fixtures::client(&store)
-        .stored()
-        .pgp_key(mine.fingerprint)
-        .await
-        .unwrap().is_some(),
+            .stored()
+            .pgp_key(mine.fingerprint)
+            .await
+            .unwrap()
+            .is_some(),
         "deleted before the answer"
     );
     assert!(held(&secrets, &mine));
@@ -293,11 +294,14 @@ async fn deleting_a_key_with_its_secret_is_asked_again_first() {
     asked = pick(&mut dom, &seen, &id, mail_ui_model::copy::menus::DELETE).await;
     let mut done = click(&mut dom, alert_button(&asked, None));
     settle(&mut dom, &mut done).await;
-    assert!(crate::ui::fixtures::client(&store)
-        .stored()
-        .pgp_key(mine.fingerprint)
-        .await
-        .unwrap().is_none());
+    assert!(
+        crate::ui::fixtures::client(&store)
+            .stored()
+            .pgp_key(mine.fingerprint)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(
         !held(&secrets, &mine),
         "the secret half is still in the keyring"
@@ -319,21 +323,27 @@ async fn a_key_without_a_secret_is_deleted_at_once() {
     )
     .await;
     settle(&mut dom, &mut done).await;
-    assert!(crate::ui::fixtures::client(&store)
-        .stored()
-        .pgp_key(theirs.fingerprint)
-        .await
-        .unwrap().is_none());
+    assert!(
+        crate::ui::fixtures::client(&store)
+            .stored()
+            .pgp_key(theirs.fingerprint)
+            .await
+            .unwrap()
+            .is_none()
+    );
     // The toast's Undo puts the key back whole.
     mail_ui_kit::motion::Restore::Key(theirs.clone())
         .put_back(&crate::ui::fixtures::client(&store))
         .await
         .unwrap();
-    assert_eq!(crate::ui::fixtures::client(&store)
-        .stored()
-        .pgp_key(theirs.fingerprint)
-        .await
-        .unwrap(), Some(theirs));
+    assert_eq!(
+        crate::ui::fixtures::client(&store)
+            .stored()
+            .pgp_key(theirs.fingerprint)
+            .await
+            .unwrap(),
+        Some(theirs)
+    );
 }
 
 #[tokio::test]
@@ -401,7 +411,8 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
         seen.one("aria-label", "Make a key for me@example.test"),
     );
     settle(&mut dom, &mut made).await;
-    let mine = mail_core::client::testing::core::pgp::own_key(&store, "me@example.test").await
+    let mine = mail_core::client::testing::core::pgp::own_key(&store, "me@example.test")
+        .await
         .unwrap()
         .unwrap();
     assert!(held(&secrets, &mine));
@@ -413,7 +424,8 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
         .stored()
         .pgp_key(bea.fingerprint())
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     let all = seen.merge(made).merge(imported);
     let mut verified = pick(
@@ -426,10 +438,12 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     settle(&mut dom, &mut verified).await;
     assert_eq!(
         crate::ui::fixtures::client(&store)
-        .stored()
-        .pgp_key(bea.fingerprint())
-        .await
-        .unwrap().unwrap().trust,
+            .stored()
+            .pgp_key(bea.fingerprint())
+            .await
+            .unwrap()
+            .unwrap()
+            .trust,
         KeyTrust::Verified
     );
 }

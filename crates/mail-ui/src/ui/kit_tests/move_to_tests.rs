@@ -189,12 +189,11 @@ async fn the_menu_offers_the_accounts_own_folders_and_nothing_else() {
         .map(|d| d.path)
         .collect();
     assert_eq!(offered, [TO, FROM, "收據"]);
-    let keys: Vec<String> = items(
-        &destinations(&crate::ui::fixtures::client(&store), acct_imap()).await,
-    )
-    .into_iter()
-    .map(|item| item.key)
-    .collect();
+    let keys: Vec<String> =
+        items(&destinations(&crate::ui::fixtures::client(&store), acct_imap()).await)
+            .into_iter()
+            .map(|item| item.key)
+            .collect();
     assert_eq!(keys, offered);
     // A POP3-like account, with no listing at all, has nothing to offer.
     let (bare, _dir) = crate::ui::fixtures::seeded().await;

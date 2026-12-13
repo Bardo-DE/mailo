@@ -25,11 +25,15 @@ impl Folder<'_> {
         work: FolderWork,
         now: Timestamp,
     ) -> Result<Applied, Refusal> {
-        let accounts = self
-            .0
-            .net()
-            .roster()
-            .map_err(|e| Refusal::Store(e.to_string()))?;
-        crate::folder::change(self.0.store(), &accounts, account, work, now).await
+        self.0
+            .on_runtime(async move |client| {
+                let accounts = client
+                    .shared_mail()
+                    .roster()
+                    .await
+                    .map_err(|e| Refusal::Store(e.to_string()))?;
+                crate::folder::change(client.store(), &accounts, account, work, now).await
+            })
+            .await
     }
 }

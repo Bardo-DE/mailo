@@ -54,7 +54,7 @@ async fn window() -> Window {
 
 /// How many commits the store has taken: a write of any kind moves it.
 fn changes(store: &Store) -> u64 {
-    *store.generation().borrow()
+    store.generation().borrow().0
 }
 
 #[tokio::test]

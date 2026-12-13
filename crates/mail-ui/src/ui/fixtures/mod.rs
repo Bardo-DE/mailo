@@ -18,6 +18,25 @@ mod store;
 /// (`email_crypto::testing::smime`).
 pub(in crate::ui) use email_crypto::testing::smime as smime_support;
 
+thread_local! {
+    /// The scope of the window last opened on this thread ([`opened`]).
+    static OPENED: std::cell::Cell<Option<dioxus::dioxus_core::ScopeId>> = const { std::cell::Cell::new(None) };
+}
+
+/// Said by the window once what it opens on is read: the scope under `App` that holds the
+/// window's own contexts (fetching, the composer's desk).
+pub(in crate::ui) fn opened_here(scope: dioxus::dioxus_core::ScopeId) {
+    OPENED.set(Some(scope));
+}
+
+/// The scope that holds the window's own contexts, once the window last opened on this thread
+/// has read what it opens on.
+pub(in crate::ui) fn opened() -> dioxus::dioxus_core::ScopeId {
+    OPENED
+        .get()
+        .expect("the window has opened: settle it after its first frame")
+}
+
 /// The one set of bounds the window's tests read keys, certificates and messages under.
 pub(in crate::ui) fn limits() -> email_crypto::Limits {
     email_crypto::Limits::default()
@@ -38,6 +57,6 @@ pub(in crate::ui) use settle::{
     step_clock, step_clock_until_read,
 };
 pub(in crate::ui) use store::{
-    acct_account, client, empty, fetched, gmail_caps, held_and_remote, holding, identify,
-    fetched_inbox, inbox_query, kept_blob, provider_label, put_folders, realistic, seeded,
+    acct_account, client, empty, fetched, fetched_inbox, gmail_caps, held_and_remote, holding,
+    identify, inbox_query, kept_blob, provider_label, put_folders, realistic, seeded,
 };

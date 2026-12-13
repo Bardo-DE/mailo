@@ -24,15 +24,19 @@ impl Pgp<'_> {
         identity: &Identity,
         now: Timestamp,
     ) -> Result<(), crate::client::protect::PgpError> {
-        let mut read = self
-            .0
-            .store()
-            .read()
+        let (draft, identity) = (draft.clone(), identity.clone());
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client
+                    .store()
+                    .read()
+                    .await
+                    .map_err(crate::pgp::PgpError::from)?;
+                crate::pgp::OpenPgp::check(&mut read, &draft, &identity, now)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
             .await
-            .map_err(crate::pgp::PgpError::from)?;
-        crate::pgp::OpenPgp::check(&mut read, draft, identity, now)
-            .await
-            .map_err(crate::client::protect::PgpError::from)
     }
 
     /// `crate::pgp::own_key`.
@@ -40,8 +44,13 @@ impl Pgp<'_> {
         &self,
         address: &str,
     ) -> Result<Option<PgpKey>, crate::client::protect::PgpError> {
-        crate::pgp::own_key(self.0.store(), address)
+        let address = address.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                crate::pgp::own_key(client.store(), &address)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
             .await
-            .map_err(crate::client::protect::PgpError::from)
     }
 }

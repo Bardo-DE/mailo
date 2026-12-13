@@ -28,12 +28,18 @@ impl Print<'_> {
         pages: Pages,
         clock: HourCycle,
     ) -> Result<Printed, CallError> {
-        crate::html_document::document(self.0.store(), id, zone, now, pages, clock)
+        let zone = zone.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::html_document::document(client.store(), id, &zone, now, pages, clock)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::html_document::document_with`.
+    // Runs in the caller's task: `Options` and `Pictures` borrow from the caller.
     pub async fn document_with(
         &self,
         id: uuid::Uuid,

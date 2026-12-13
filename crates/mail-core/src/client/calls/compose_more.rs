@@ -15,9 +15,13 @@ use mail_store::*;
 impl super::compose::Compose<'_> {
     /// `crate::compose::sending_identities`.
     pub async fn sending_identities(&self) -> Vec<Identity> {
-        match self.snapshot().await {
-            Some(mut read) => crate::compose::sending_identities(&mut read).await,
-            None => Vec::new(),
-        }
+        self.0
+            .on_runtime(
+                async move |client| match super::compose::snapshot(&client).await {
+                    Some(mut read) => crate::compose::sending_identities(&mut read).await,
+                    None => Vec::new(),
+                },
+            )
+            .await
     }
 }

@@ -24,15 +24,19 @@ impl Smime<'_> {
         identity: &Identity,
         now: Timestamp,
     ) -> Result<(), crate::client::protect::SmimeError> {
-        let mut read = self
-            .0
-            .store()
-            .read()
+        let (draft, identity) = (draft.clone(), identity.clone());
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client
+                    .store()
+                    .read()
+                    .await
+                    .map_err(crate::smime::SmimeError::from)?;
+                crate::smime::Smime::check(&mut read, &draft, &identity, now)
+                    .await
+                    .map_err(crate::client::protect::SmimeError::from)
+            })
             .await
-            .map_err(crate::smime::SmimeError::from)?;
-        crate::smime::Smime::check(&mut read, draft, identity, now)
-            .await
-            .map_err(crate::client::protect::SmimeError::from)
     }
 
     /// `crate::smime::own_cert`.
@@ -41,8 +45,13 @@ impl Smime<'_> {
         address: &str,
         now: Timestamp,
     ) -> Result<Option<SmimeCert>, crate::client::protect::SmimeError> {
-        crate::smime::own_cert(self.0.store(), address, now)
+        let address = address.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                crate::smime::own_cert(client.store(), &address, now)
+                    .await
+                    .map_err(crate::client::protect::SmimeError::from)
+            })
             .await
-            .map_err(crate::client::protect::SmimeError::from)
     }
 }

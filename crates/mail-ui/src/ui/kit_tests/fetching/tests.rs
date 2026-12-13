@@ -160,16 +160,18 @@ pub(super) async fn window(store: Arc<Store>, passer: Passer) -> (VirtualDom, Se
 }
 
 pub(super) fn fetching(dom: &VirtualDom) -> Fetching {
-    dom.in_scope(ScopeId::APP, consume_context::<Fetching>)
+    dom.in_scope(crate::ui::fixtures::opened(), consume_context::<Fetching>)
 }
 
 pub(super) fn link(dom: &VirtualDom) -> Link {
-    dom.in_scope(ScopeId::APP, || fetching(dom).link(acct_account()))
-        .expect("the account has a link")
+    dom.in_scope(crate::ui::fixtures::opened(), || {
+        fetching(dom).link(acct_account())
+    })
+    .expect("the account has a link")
 }
 
 fn is_running(dom: &VirtualDom) -> bool {
-    dom.in_scope(ScopeId::APP, || {
+    dom.in_scope(crate::ui::fixtures::opened(), || {
         matches!(
             fetching(dom).operation(&acct_account()),
             Some(Operation::Running(_))
@@ -381,7 +383,9 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     )
     .await;
     settle_quiet(&mut dom).await;
-    let added = dom.in_scope(ScopeId::APP, || fetching(&dom).link(acct_later()));
+    let added = dom.in_scope(crate::ui::fixtures::opened(), || {
+        fetching(&dom).link(acct_later())
+    });
     assert!(
         matches!(
             added,
@@ -402,7 +406,8 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     seed::delete_account_row(&store, &acct_later()).await;
     settle_quiet(&mut dom).await;
     assert_eq!(
-        dom.in_scope(ScopeId::APP, || fetching(&dom).link(acct_later())),
+        dom.in_scope(crate::ui::fixtures::opened(), || fetching(&dom)
+            .link(acct_later())),
         None
     );
     assert!(
@@ -426,31 +431,31 @@ async fn arrived(store: &Store) -> MessageId {
     let account = acct_account();
     let id = MessageId::generate();
     let message = Message {
-            id,
-            thread: ThreadId::generate(),
-            account: account.clone(),
-            key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("new@example.test").unwrap()),
-            date: jiff::Timestamp::now() + jiff::SignedDuration::from_mins(1),
-            from: Some(Address {
-                name: Some("Bea".to_owned()),
-                email: "bea@example.test".parse().unwrap(),
-            }),
-            reply_to: vec![],
-            to: vec![],
-            cc: vec![],
-            bcc: vec![],
-            subject: "Lunch?".to_owned(),
-            in_reply_to: None,
-            references: vec![],
-            rfc_message_id: None,
-            read: ReadState::Unread,
-            star: Star::Unstarred,
-            flag: mail_domain::Hue::Red,
-            mailbox: MailboxRole::Inbox,
-            labels: vec![],
-            body: Body::Absent,
-            attachments: vec![],
-        };
+        id,
+        thread: ThreadId::generate(),
+        account: account.clone(),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("new@example.test").unwrap()),
+        date: jiff::Timestamp::now() + jiff::SignedDuration::from_mins(1),
+        from: Some(Address {
+            name: Some("Bea".to_owned()),
+            email: "bea@example.test".parse().unwrap(),
+        }),
+        reply_to: vec![],
+        to: vec![],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Lunch?".to_owned(),
+        in_reply_to: None,
+        references: vec![],
+        rfc_message_id: None,
+        read: ReadState::Unread,
+        star: Star::Unstarred,
+        flag: mail_domain::Hue::Red,
+        mailbox: MailboxRole::Inbox,
+        labels: vec![],
+        body: Body::Absent,
+        attachments: vec![],
+    };
     mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
         &mut write,
         &account,
@@ -495,7 +500,7 @@ async fn new_mail_the_window_fetched_is_announced_while_notifications_are_on() {
             .with_root_context(mail_ui_kit::notices::Notices(recorder.clone()));
         let seen = rebuild_settled(&mut dom).await;
         if !on {
-            dom.in_scope(ScopeId::APP, || {
+            dom.in_scope(crate::ui::fixtures::opened(), || {
                 mail_ui_kit::prefs::change(|settings| {
                     settings.notifications.new_mail = mail_ui_model::settings::NewMail::Off;
                 })

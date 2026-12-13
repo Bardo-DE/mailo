@@ -22,6 +22,10 @@ impl Preview<'_> {
         message: MessageId,
         index: usize,
     ) -> Result<(Kind, Vec<u8>), Unavailable> {
-        crate::attachment_image::load(self.0.store(), message, index).await
+        self.0
+            .on_runtime(async move |client| {
+                crate::attachment_image::load(client.store(), message, index).await
+            })
+            .await
     }
 }

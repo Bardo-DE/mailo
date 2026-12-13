@@ -23,26 +23,43 @@ impl Client {
 impl RulesManage<'_> {
     /// `crate::rules::manage::conversations`.
     pub async fn conversations(&self, account: AccountId, now: Timestamp) -> usize {
-        crate::rules::manage::conversations(self.0.store(), account, now).await
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::conversations(client.store(), account, now).await
+            })
+            .await
     }
 
     /// `crate::rules::manage::delete`.
     pub async fn delete(&self, rule: &Rule) -> Result<(), CallError> {
-        crate::rules::manage::delete(self.0.store(), rule)
+        let rule = rule.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::delete(client.store(), &rule)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::manage::labels`.
     pub async fn labels(&self, account: AccountId) -> Vec<(String, LabelId)> {
-        crate::rules::manage::labels(self.0.store(), account).await
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::labels(client.store(), account).await
+            })
+            .await
     }
 
     /// `crate::rules::manage::listed`.
     pub async fn listed(&self, account: AccountId) -> Result<Vec<ListedRule>, CallError> {
-        crate::rules::manage::listed(self.0.store(), account)
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::listed(client.store(), account)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::manage::matching`.
@@ -52,9 +69,13 @@ impl RulesManage<'_> {
         filter: Filter,
         now: Timestamp,
     ) -> Result<u64, CallError> {
-        crate::rules::manage::matching(self.0.store(), account, filter, now)
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::matching(client.store(), account, filter, now)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::manage::reorder`.
@@ -64,16 +85,25 @@ impl RulesManage<'_> {
         id: RuleId,
         step: Step,
     ) -> Result<(), CallError> {
-        crate::rules::manage::reorder(self.0.store(), account, id, step)
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::reorder(client.store(), account, id, step)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::manage::restore`.
     pub async fn restore(&self, rule: &Rule) -> Result<(), CallError> {
-        crate::rules::manage::restore(self.0.store(), rule)
+        let rule = rule.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::restore(client.store(), &rule)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::manage::run`.
@@ -95,15 +125,25 @@ impl RulesManage<'_> {
         draft: &Draft,
         zone: &jiff::tz::TimeZone,
     ) -> Result<Rule, crate::client::saved::SaveError> {
-        crate::rules::manage::save(self.0.store(), account, draft, zone)
+        let (draft, zone) = (draft.clone(), zone.clone());
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::save(client.store(), account, &draft, &zone)
+                    .await
+                    .map_err(crate::client::saved::SaveError::from)
+            })
             .await
-            .map_err(crate::client::saved::SaveError::from)
     }
 
     /// `crate::rules::manage::switch`.
     pub async fn switch(&self, rule: &Rule, state: RuleState) -> Result<(), CallError> {
-        crate::rules::manage::switch(self.0.store(), rule, state)
+        let rule = rule.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::switch(client.store(), &rule, state)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 }

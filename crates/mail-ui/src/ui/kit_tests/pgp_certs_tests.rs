@@ -137,11 +137,15 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
     settle(&mut dom, &mut asked).await;
     let prompt = "me.p12 is an identity file. Type its password to import it.";
     assert!(markup(&dom).contains(prompt), "{}", markup(&dom));
-    assert!(crate::ui::fixtures::client(&store)
+    assert!(
+        crate::ui::fixtures::client(&store)
             .stored()
             .smime_certs()
             .await
-            .unwrap().is_empty(), "imported unasked");
+            .unwrap()
+            .is_empty(),
+        "imported unasked"
+    );
 
     let typed = type_into(
         &mut dom,
@@ -160,7 +164,8 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
             .stored()
             .smime_certs()
             .await
-            .unwrap().is_empty(),
+            .unwrap()
+            .is_empty(),
         "the identity was not imported"
     );
     assert!(!page.contains(PASSWORD), "the password is in the markup");
@@ -186,11 +191,14 @@ async fn deleting_a_certificate_with_its_private_key_is_asked_again_first() {
 
     let asked = pick(&mut dom, &seen, &id, mail_ui_model::copy::menus::DELETE).await;
     assert!(markup(&dom).contains("private key is deleted too"));
-    assert!(crate::ui::fixtures::client(&store)
+    assert!(
+        crate::ui::fixtures::client(&store)
             .stored()
             .smime_cert(mine.fingerprint)
             .await
-            .unwrap().is_some());
+            .unwrap()
+            .is_some()
+    );
     assert!(holds(&secrets, &mine));
     // Cancel, the alert's default, keeps it.
     click(&mut dom, alert_button(&asked, Some("return")));
@@ -200,11 +208,14 @@ async fn deleting_a_certificate_with_its_private_key_is_asked_again_first() {
     let asked = pick(&mut dom, &seen, &id, mail_ui_model::copy::menus::DELETE).await;
     let mut done = click(&mut dom, alert_button(&asked, None));
     settle(&mut dom, &mut done).await;
-    assert!(crate::ui::fixtures::client(&store)
+    assert!(
+        crate::ui::fixtures::client(&store)
             .stored()
             .smime_cert(mine.fingerprint)
             .await
-            .unwrap().is_none());
+            .unwrap()
+            .is_none()
+    );
     assert!(
         !holds(&secrets, &mine),
         "the private key is still in the keyring"
@@ -313,7 +324,8 @@ async fn the_sheet_says_when_a_key_was_made_and_until_when_it_holds() {
         .stored()
         .pgp_key(key.fingerprint)
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
     assert!(stored.created.is_some(), "a key made here knows when");
     let (dom, _) = sheet(&store, seams_with(secrets)).await;
     let page = markup(&dom);

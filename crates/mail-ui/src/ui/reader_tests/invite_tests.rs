@@ -147,11 +147,12 @@ pub(super) async fn put(store: &Store, calendar: &str, method: &str) -> (ThreadI
     )
     .await
     .expect("the message is written");
-    let thread = mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
-        .await
-        .expect("the message is read")
-        .expect("the message is there")
-        .thread);
+    let thread =
+        mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+            .await
+            .expect("the message is read")
+            .expect("the message is there")
+            .thread);
     (thread, id)
 }
 

@@ -56,10 +56,7 @@ async fn a_person_the_ranker_put_on_top_is_the_books_best_match() {
     assert!(!drawn.is_empty(), "no people for da");
     assert_eq!(drawn, book[..drawn.len()], "the menu and the book disagree");
     // Operators alone name nobody.
-    assert_eq!(
-        people_for(&store, "from:dana").await,
-        Vec::<String>::new()
-    );
+    assert_eq!(people_for(&store, "from:dana").await, Vec::<String>::new());
 }
 
 /// Typed text is the list's search: the panel's rows are people and commands, never mail, even

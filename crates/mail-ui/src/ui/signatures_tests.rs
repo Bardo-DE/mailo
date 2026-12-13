@@ -24,14 +24,13 @@ async fn work_signature(built: &Work) -> Signature {
         .next()
         .expect("the fixture has an account that sends");
     identify(&built.store, account, &address).await;
-    let (identity, _) = mail_core::fixtures::in_read!(built.store, |read| signature::every(
-        &mut read
-    )
-    .await
-    .unwrap())
-    .into_iter()
-    .next()
-    .expect("the fixture sends from an address");
+    let (identity, _) =
+        mail_core::fixtures::in_read!(built.store, |read| signature::every(&mut read)
+            .await
+            .unwrap())
+        .into_iter()
+        .next()
+        .expect("the fixture sends from an address");
     signature::create(&built.store, identity.id, "Work")
         .await
         .unwrap()

@@ -28,16 +28,27 @@ impl Invite<'_> {
         comment: Option<&str>,
         now: Timestamp,
     ) -> Result<Answered, CallError> {
-        let mut write = self.0.store().write().await?;
-        let answered = crate::invite::answer(&mut write, message, attendance, comment, now).await?;
-        write.commit().await?;
-        Ok(answered)
+        let comment = comment.map(str::to_owned);
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let answered =
+                    crate::invite::answer(&mut write, message, attendance, comment.as_deref(), now)
+                        .await?;
+                write.commit().await?;
+                Ok(answered)
+            })
+            .await
     }
 
     /// `crate::invite::export`.
     pub async fn export(&self, message: MessageId) -> Result<Vec<u8>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(crate::invite::export(&mut read, message).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::invite::export(&mut read, message).await?)
+            })
+            .await
     }
 
     /// The event of `message`'s invitation as Add to Calendar puts it in a calendar: with the
@@ -48,15 +59,20 @@ impl Invite<'_> {
         message: MessageId,
         zone: &jiff::tz::TimeZone,
     ) -> Result<account_calendar::Event, CallError> {
-        let mut read = self.0.store().read().await?;
-        let original = crate::compose::message_of(&mut read, message).await?;
-        let answered = match state(&mut read, &original).await? {
-            InviteState::Shown { invite, answered } => answered
-                .filter(|answer| answer.sequence >= invite.sequence)
-                .map(|answer| answer.attendance),
-            _ => None,
-        };
-        Ok(event_of(&mut read, message, answered, zone).await?)
+        let zone = zone.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                let original = crate::compose::message_of(&mut read, message).await?;
+                let answered = match state(&mut read, &original).await? {
+                    InviteState::Shown { invite, answered } => answered
+                        .filter(|answer| answer.sequence >= invite.sequence)
+                        .map(|answer| answer.attendance),
+                    _ => None,
+                };
+                Ok(event_of(&mut read, message, answered, &zone).await?)
+            })
+            .await
     }
 
     /// `crate::invite::event_of`, as `message`'s invitation reads once `attendance` is
@@ -67,22 +83,31 @@ impl Invite<'_> {
         attendance: Attendance,
         zone: &jiff::tz::TimeZone,
     ) -> Result<account_calendar::Event, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(event_of(&mut read, message, Some(attendance), zone).await?)
+        let zone = zone.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(event_of(&mut read, message, Some(attendance), &zone).await?)
+            })
+            .await
     }
 
     /// The `UID` of the event `message` cancels: `NoInvitation` when it cancels none.
     pub async fn cancelled_uid(&self, message: MessageId) -> Result<String, CallError> {
-        let mut read = self.0.store().read().await?;
-        let original = crate::compose::message_of(&mut read, message).await?;
-        match state(&mut read, &original).await? {
-            InviteState::Shown { invite, .. }
-                if invite.kind == mail_domain::pim::Kind::Cancelled =>
-            {
-                Ok(invite.uid)
-            }
-            _ => Err(CoreError::from(InviteError::NoInvitation).into()),
-        }
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                let original = crate::compose::message_of(&mut read, message).await?;
+                match state(&mut read, &original).await? {
+                    InviteState::Shown { invite, .. }
+                        if invite.kind == mail_domain::pim::Kind::Cancelled =>
+                    {
+                        Ok(invite.uid)
+                    }
+                    _ => Err(CoreError::from(InviteError::NoInvitation).into()),
+                }
+            })
+            .await
     }
 
     /// `crate::invite::propose`.
@@ -93,9 +118,16 @@ impl Invite<'_> {
         comment: Option<&str>,
         now: Timestamp,
     ) -> Result<Proposed, CallError> {
-        let mut write = self.0.store().write().await?;
-        let proposed = crate::invite::propose(&mut write, message, start, comment, now).await?;
-        write.commit().await?;
-        Ok(proposed)
+        let comment = comment.map(str::to_owned);
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let proposed =
+                    crate::invite::propose(&mut write, message, start, comment.as_deref(), now)
+                        .await?;
+                write.commit().await?;
+                Ok(proposed)
+            })
+            .await
     }
 }

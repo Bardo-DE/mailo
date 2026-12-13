@@ -152,11 +152,14 @@ pub(in crate::ui) mod tests {
         };
         let surfaces = [
             ("the frame", frame_markup().await),
-            ("the composer", compose_tests::render::drawn_states()),
-            ("the people menu", compose_tests::people::drawn_states()),
+            ("the composer", compose_tests::render::drawn_states().await),
+            (
+                "the people menu",
+                compose_tests::people::drawn_states().await,
+            ),
             (
                 "send later and templates",
-                compose_tests::later_render::drawn_states(),
+                compose_tests::later_render::drawn_states().await,
             ),
             (
                 "the composer's seal bar",

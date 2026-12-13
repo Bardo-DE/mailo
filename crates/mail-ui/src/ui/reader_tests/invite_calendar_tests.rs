@@ -236,13 +236,15 @@ async fn only_an_invitation_to_the_reader_can_be_countered() {
     .await;
     let queued = outbox(&store).await;
     for (case, message) in [("cancelled", gone), ("organised", own)] {
-        let refused = client_over(&store).invite().propose(
-            message,
-            jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24),
-            None,
-            jiff::Timestamp::now(),
-        )
-        .await;
+        let refused = client_over(&store)
+            .invite()
+            .propose(
+                message,
+                jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24),
+                None,
+                jiff::Timestamp::now(),
+            )
+            .await;
         assert!(refused.is_err(), "{case}");
     }
     assert_eq!(outbox(&store).await, queued);

@@ -253,6 +253,7 @@ pub(super) fn answering(calls: Arc<AtomicUsize>) -> Push {
 async fn putting_rules_on_the_server_says_what_the_server_did() {
     let (store, _dir) = crate::ui::fixtures::empty().await;
     let row = own_server(&store).await;
+    let client = crate::ui::fixtures::client(&store);
     let calls = Arc::new(AtomicUsize::new(0));
     let said = put(&client, &row, &answering(calls.clone()), now())
         .await

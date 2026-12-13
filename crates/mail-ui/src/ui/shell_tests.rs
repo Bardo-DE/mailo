@@ -6,10 +6,7 @@ use dioxus::prelude::*;
 use mail_core::client::testing::Store;
 use std::sync::Arc;
 
-async fn page_of(
-    store: Arc<Store>,
-    dirs: Option<mail_ui_kit::appearance::WindowDirs>,
-) -> String {
+async fn page_of(store: Arc<Store>, dirs: Option<mail_ui_kit::appearance::WindowDirs>) -> String {
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
     if let Some(dirs) = dirs {
         dom = dom.with_root_context(dirs);
@@ -283,10 +280,7 @@ async fn follow(
 async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
     dispatching();
     let (store, _dir) = seeded().await;
-    async fn sidebar(
-        store: &std::sync::Arc<Store>,
-        spaces: mail_ui_kit::space::Spaces,
-    ) -> bool {
+    async fn sidebar(store: &std::sync::Arc<Store>, spaces: mail_ui_kit::space::Spaces) -> bool {
         let mut dom = VirtualDom::new(App)
             .with_root_context(crate::ui::fixtures::client(store))
             .with_root_context(spaces);

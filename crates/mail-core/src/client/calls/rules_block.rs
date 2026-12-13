@@ -31,15 +31,24 @@ impl RulesBlockCalls<'_> {
         &self,
         thread: ThreadId,
     ) -> Result<Option<mail_domain::EmailAddress>, CallError> {
-        crate::rules::block::who_to_block(self.0.store(), thread)
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::block::who_to_block(client.store(), thread)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::block::block`.
     pub async fn block(&self, account: AccountId, email: &str) -> Result<Blocked, CallError> {
-        crate::rules::block::block(self.0.store(), account, email)
+        let email = email.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::block::block(client.store(), account, &email)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 }

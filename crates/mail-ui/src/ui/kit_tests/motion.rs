@@ -64,11 +64,17 @@ fn exit_settles() -> std::time::Duration {
 
 /// How many commits the store has taken: a write of any kind moves it.
 fn changes(store: &Store) -> u64 {
-    *store.generation().borrow()
+    store.generation().borrow().0
 }
 
 async fn mailboxes(client: &Client, thread: ThreadId) -> MailboxSet {
-    client.stored().thread(thread).await.unwrap().summary.mailboxes
+    client
+        .stored()
+        .thread(thread)
+        .await
+        .unwrap()
+        .summary
+        .mailboxes
 }
 
 /// The list item (`div.ds-list-item`) of the row whose subject is `subject`, as rendered.
@@ -190,9 +196,7 @@ async fn dragging_a_row_onto_archive_archives_it() {
     )
     .await;
     assert!(
-        !mailboxes(&client, dana)
-            .await
-            .contains(MailboxRole::Inbox),
+        !mailboxes(&client, dana).await.contains(MailboxRole::Inbox),
         "dropping on Archive did not archive"
     );
 }
@@ -331,11 +335,7 @@ async fn dropping_onto_a_saved_search_writes_nothing() {
         before,
         "a drop on a saved search wrote to the store"
     );
-    assert!(
-        mailboxes(&client, dana)
-            .await
-            .contains(MailboxRole::Inbox)
-    );
+    assert!(mailboxes(&client, dana).await.contains(MailboxRole::Inbox));
 }
 
 #[tokio::test]
@@ -393,11 +393,7 @@ async fn the_star_marks_only_starred_rows_and_a_press_unstars_that_one() {
         Star::Unstarred,
         "the press did not unstar it"
     );
-    assert_eq!(
-        star_of(dana).await,
-        Star::Unstarred,
-        "another row changed"
-    );
+    assert_eq!(star_of(dana).await, Star::Unstarred, "another row changed");
 }
 
 /// An undo mid-exit takes the exit back (`Roster::stay`): the row never leaves, so the rows

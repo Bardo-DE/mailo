@@ -15,8 +15,12 @@ use mail_store::*;
 impl super::identity::IdentityCalls<'_> {
     /// `crate::identity::remove_alias`.
     pub async fn remove_alias(&self, id: IdentityId) -> Result<(), CallError> {
-        crate::identity::remove_alias(self.0.store(), id)
+        self.0
+            .on_runtime(async move |client| {
+                crate::identity::remove_alias(client.store(), id)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 }

@@ -462,7 +462,8 @@ async fn a_message_past_the_frames_room_is_rendered_off_the_thread_and_then_draw
     let (store, thread, _dir) = thread_of(&[
         ("short", html_message("short", "<p>the short one</p>")),
         ("long", html_message("long", &long)),
-    ]).await;
+    ])
+    .await;
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store));
     crate::ui::fixtures::rebuild_into(&mut dom);
@@ -532,7 +533,8 @@ async fn plain_text_body_is_rendered_in_sandboxed_iframe() {
     let (store, thread, _dir) = thread_of(&[(
         "plain test",
         text_message("plain test", "text/plain; charset=utf-8", text),
-    )]).await;
+    )])
+    .await;
     let markup = reader_markup(store, thread).await;
     assert!(
         markup.contains("<iframe"),
@@ -604,7 +606,8 @@ async fn an_unusable_route_says_so_in_place_of_load_images() {
 #[tokio::test]
 async fn blocked_remote_images_trigger_consent_banner() {
     let html = "<p>Look at this:</p><img src=\"https://remote.example/pixel.png\">";
-    let (store, thread, _dir) = thread_of(&[("tracker test", html_message("tracker test", html))]).await;
+    let (store, thread, _dir) =
+        thread_of(&[("tracker test", html_message("tracker test", html))]).await;
     let markup = reader_markup(store, thread).await;
     assert!(
         markup.contains(mail_ui_model::copy::status::IMAGES_HIDDEN),
@@ -913,7 +916,9 @@ async fn a_message_too_large_to_read_whole_says_so_under_its_body() {
     let (store, _dir) = crate::ui::fixtures::holding(&deep, "nested").await;
     let thread = thread_like(&store, "nested").await;
     assert!(
-        reader_markup(store, thread).await.contains(mail_ui_model::copy::status::CUT_SHORT),
+        reader_markup(store, thread)
+            .await
+            .contains(mail_ui_model::copy::status::CUT_SHORT),
         "a message read only in part did not say so"
     );
 
@@ -924,7 +929,9 @@ async fn a_message_too_large_to_read_whole_says_so_under_its_body() {
     .await;
     let thread = thread_like(&store, "whole").await;
     assert!(
-        !reader_markup(store, thread).await.contains(mail_ui_model::copy::status::CUT_SHORT),
+        !reader_markup(store, thread)
+            .await
+            .contains(mail_ui_model::copy::status::CUT_SHORT),
         "a whole message said it was cut short"
     );
 }

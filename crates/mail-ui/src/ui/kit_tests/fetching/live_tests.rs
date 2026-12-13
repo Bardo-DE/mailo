@@ -6,10 +6,10 @@ use crate::ui::fixtures::{dispatching, empty, fetched_inbox};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_core::client::schedule::Daemon;
-use mail_core::client::testing::{Store, seed};
 use mail_core::client::testing::core::engine::schedule::Heard;
 use mail_core::client::testing::core::fetch::{Link, Live, Pause, Trigger};
 use mail_core::client::testing::core::sync::report::{AccountReport, Counts, PassEnd};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -158,7 +158,7 @@ impl Script {
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }),
-            pushers: Arc::new(|_, _| vec![acct_account()]),
+            pushers: Arc::new(|_, _| Box::pin(std::future::ready(vec![acct_account()]))),
             daemon: Arc::new(move || {
                 if daemon.load(Ordering::SeqCst) {
                     Daemon::Holding
@@ -231,16 +231,18 @@ async fn eventually(dom: &mut VirtualDom, what: &str, holds: impl Fn(&VirtualDom
 }
 
 fn fetching(dom: &VirtualDom) -> Fetching {
-    dom.in_scope(ScopeId::APP, consume_context::<Fetching>)
+    dom.in_scope(crate::ui::fixtures::opened(), consume_context::<Fetching>)
 }
 
 fn link(dom: &VirtualDom) -> Link {
-    dom.in_scope(ScopeId::APP, || fetching(dom).link(acct_account()))
-        .expect("the account has a link")
+    dom.in_scope(crate::ui::fixtures::opened(), || {
+        fetching(dom).link(acct_account())
+    })
+    .expect("the account has a link")
 }
 
 fn moved(dom: &VirtualDom) -> u64 {
-    dom.in_scope(ScopeId::APP, mail_ui_kit::live::moved_peek)
+    dom.in_scope(crate::ui::fixtures::opened(), mail_ui_kit::live::moved_peek)
 }
 
 fn is_live(dom: &VirtualDom) -> bool {

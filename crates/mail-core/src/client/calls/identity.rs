@@ -28,16 +28,25 @@ impl Client {
 impl IdentityCalls<'_> {
     /// `crate::identity::of_account`.
     pub async fn of_account(&self, account: AccountId) -> Result<Vec<Identity>, CallError> {
-        crate::identity::of_account(self.0.store(), account)
+        self.0
+            .on_runtime(async move |client| {
+                crate::identity::of_account(client.store(), account)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::identity::set_name`.
     pub async fn set_name(&self, account: AccountId, typed: &str) -> Result<Identity, CallError> {
-        crate::identity::set_name(self.0.store(), account, typed)
+        let typed = typed.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                crate::identity::set_name(client.store(), account, &typed)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::identity::add_alias`.
@@ -46,15 +55,25 @@ impl IdentityCalls<'_> {
         account: AccountId,
         typed: &Typed,
     ) -> Result<Identity, CallError> {
-        crate::identity::add_alias(self.0.store(), account, typed)
+        let typed = typed.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::identity::add_alias(client.store(), account, &typed)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::identity::edit`.
     pub async fn edit(&self, id: IdentityId, typed: &Typed) -> Result<Identity, CallError> {
-        crate::identity::edit(self.0.store(), id, typed)
+        let typed = typed.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::identity::edit(client.store(), id, &typed)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 }

@@ -41,8 +41,7 @@ fn titles(items: &[Line<String>]) -> Vec<String> {
 async fn a_new_message_draws_subject_to_the_body_and_the_foot_and_nothing_else() {
     let (store, _dir) = seeded().await;
     let draft = fresh_draft(&store).await;
-    let (mut window, _seen) =
-        Window::open(crate::ui::fixtures::client(&store), draft, None).await;
+    let (mut window, _seen) = Window::open(crate::ui::fixtures::client(&store), draft, None).await;
     let markup = window.render();
     assert!(markup.contains("c-title"), "no subject:\n{markup}");
     assert!(markup.contains(&row("to")), "no To row:\n{markup}");

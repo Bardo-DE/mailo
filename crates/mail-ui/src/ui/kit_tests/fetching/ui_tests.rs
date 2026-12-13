@@ -6,7 +6,7 @@ use super::tests::{
     Ending, Script, account, acct_account, finished, link, passer, refused, unreachable, window,
 };
 use crate::ui::fixtures::{Seen, click, settle_quiet, settle_quiet_seen};
-use dioxus::prelude::{ScopeId, VirtualDom, consume_context};
+use dioxus::prelude::{VirtualDom, consume_context};
 use mail_core::client::testing::core::fetch::{Link, Trigger};
 use std::sync::atomic::Ordering;
 
@@ -97,11 +97,14 @@ async fn a_refused_account_is_asked_about_once_and_signs_in_from_the_dialog_or_t
         join: crate::ui::add_account::Join::Nowhere,
     };
     let asked_for = |dom: &VirtualDom| {
-        dom.in_scope(ScopeId::APP, consume_context::<super::tests::Asked>)
-            .0
-            .lock()
-            .unwrap()
-            .clone()
+        dom.in_scope(
+            crate::ui::fixtures::opened(),
+            consume_context::<super::tests::Asked>,
+        )
+        .0
+        .lock()
+        .unwrap()
+        .clone()
     };
     assert_eq!(
         asked_for(&dom),
@@ -224,7 +227,9 @@ async fn an_account_removed_in_settings_leaves_the_links() {
         .await
         .unwrap_or_else(|why| panic!("{why:?}"));
     settle_quiet_seen(&mut dom).await;
-    let links = dom.in_scope(ScopeId::APP, || super::tests::fetching(&dom).all_links());
+    let links = dom.in_scope(crate::ui::fixtures::opened(), || {
+        super::tests::fetching(&dom).all_links()
+    });
     assert!(links.is_empty(), "its link is still running: {links:?}");
 }
 
@@ -244,7 +249,7 @@ async fn sync_while_a_pass_runs_says_it_is_already_checking() {
         "said unasked"
     );
 
-    dom.in_scope(ScopeId::APP, || {
+    dom.in_scope(crate::ui::fixtures::opened(), || {
         mail_ui_kit::fetching::sync_now(&mail_ui_kit::view::Shell::default());
     });
     // The toast is the UI kit's, and its host lays it out a frame after the push.

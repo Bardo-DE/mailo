@@ -222,7 +222,8 @@ async fn conversation(store: &Store) -> ThreadId {
                 attached: vec![],
             },
         ],
-    ).await
+    )
+    .await
 }
 
 fn now() -> jiff::Timestamp {
@@ -288,26 +289,32 @@ fn squeeze(text: &str) -> String {
 async fn page_per_message_starts_each_message_on_a_page_of_its_own() {
     let (store, _dir) = seeded().await;
     let thread = conversation(&store).await;
-    let flow = open(&printout(
-        &store,
-        Job {
-            thread,
-            pages: Pages::Flow,
-        },
-    ).await);
+    let flow = open(
+        &printout(
+            &store,
+            Job {
+                thread,
+                pages: Pages::Flow,
+            },
+        )
+        .await,
+    );
     assert_eq!(
         flow.page_count(),
         1,
         "a short thread in one flow is one page"
     );
 
-    let apart = open(&printout(
-        &store,
-        Job {
-            thread,
-            pages: Pages::PerMessage,
-        },
-    ).await);
+    let apart = open(
+        &printout(
+            &store,
+            Job {
+                thread,
+                pages: Pages::PerMessage,
+            },
+        )
+        .await,
+    );
     assert_eq!(apart.page_count(), 3, "one page per message");
     let words = [LATIN_WORD, SECOND, THIRD].map(squeeze);
     for (page, own) in words.iter().enumerate() {
@@ -337,7 +344,8 @@ async fn the_latin_and_cjk_text_of_the_thread_can_be_copied_out() {
             thread,
             pages: Pages::Flow,
         },
-    ).await;
+    )
+    .await;
     let doc = open(&bytes);
     let text = all_text(&doc);
     for word in [
@@ -395,7 +403,8 @@ async fn the_inline_image_is_embedded_and_the_remote_one_is_named_not_drawn() {
             thread,
             pages: Pages::Flow,
         },
-    ).await;
+    )
+    .await;
     let doc = open(&bytes);
     let images: Vec<_> = doc.pages().flat_map(|page| page.images()).collect();
     assert_eq!(
@@ -465,7 +474,8 @@ async fn tall(store: &Store, filler: usize) -> Job {
                 attached: vec![],
             },
         ],
-    ).await;
+    )
+    .await;
     Job {
         thread,
         pages: Pages::Flow,
@@ -577,7 +587,8 @@ async fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
                 attached: vec![],
             },
         ],
-    ).await;
+    )
+    .await;
     let html = paper_document(
         &store,
         Job {
@@ -585,7 +596,8 @@ async fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
             pages: Pages::PerMessage,
         },
         &Sources::default(),
-    ).await
+    )
+    .await
     .html;
     assert_eq!(html.matches("data-break-before=\"page\"").count(), 1);
     // Two headers and one attachment list.
@@ -846,14 +858,16 @@ async fn faces_for(subject: &str, body: &str) -> Vec<String> {
             ),
             attached: vec![],
         }],
-    ).await;
+    )
+    .await;
     let bytes = printout(
         &store,
         Job {
             thread,
             pages: Pages::Flow,
         },
-    ).await;
+    )
+    .await;
     open(&bytes)
         .embedded_fonts()
         .into_iter()
@@ -950,7 +964,8 @@ async fn with_a_remote_image(store: &Store) -> ThreadId {
             ),
             attached: vec![],
         }],
-    ).await
+    )
+    .await
 }
 
 /// A fetcher that records every URL asked for and answers each at once with [`photo`], after
@@ -1024,7 +1039,10 @@ async fn with_consent_the_remote_image_prints_from_what_the_readers_fetcher_brou
     let (store, _dir) = seeded().await;
     let thread = with_a_remote_image(&store).await;
     let net = Net::default();
-    let sources = Sources::new(consented(&store, thread).await, ReaderNet(Arc::new(net.clone())));
+    let sources = Sources::new(
+        consented(&store, thread).await,
+        ReaderNet(Arc::new(net.clone())),
+    );
     let bytes = printout_with(&store, one_flow(thread), &sources).await;
     // Asked for once, and the pixel not at all: it would print as nothing.
     assert_eq!(net.asked(), [PHOTO]);

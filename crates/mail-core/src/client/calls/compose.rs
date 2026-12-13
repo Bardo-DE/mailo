@@ -20,21 +20,26 @@ impl Client {
     }
 }
 
-impl Compose<'_> {
-    /// A snapshot for a call that has no error to say: `None`, after saying why, when there is
-    /// none to be had.
-    pub(super) async fn snapshot(&self) -> Option<Read> {
-        self.0
-            .store()
-            .read()
-            .await
-            .or_log("the store could not be read")
-    }
+/// A snapshot for a call that has no error to say: `None`, after saying why, when there is
+/// none to be had.
+pub(super) async fn snapshot(client: &Client) -> Option<Read> {
+    client
+        .store()
+        .read()
+        .await
+        .or_log("the store could not be read")
+}
 
+impl Compose<'_> {
     /// `crate::compose::account_for`.
     pub async fn account_for(&self, wanted: Option<&str>) -> Result<AccountId, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(crate::compose::account_for(&mut read, wanted).await?)
+        let wanted = wanted.map(str::to_owned);
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::compose::account_for(&mut read, wanted.as_deref()).await?)
+            })
+            .await
     }
 
     /// `crate::compose::attach_bytes`.
@@ -45,26 +50,39 @@ impl Compose<'_> {
         bytes: &[u8],
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::attach_bytes(&mut write, draft, name, bytes, now).await?;
-        write.commit().await?;
-        Ok(done)
+        let (name, bytes) = (name.to_owned(), bytes.to_vec());
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done =
+                    crate::compose::attach_bytes(&mut write, draft, &name, &bytes, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::attached_to`.
     pub async fn attached_to(&self, draft: &Draft) -> Vec<(String, String)> {
-        match self.snapshot().await {
-            Some(mut read) => crate::compose::attached_to(&mut read, draft).await,
-            None => Vec::new(),
-        }
+        let draft = draft.clone();
+        self.0
+            .on_runtime(async move |client| match snapshot(&client).await {
+                Some(mut read) => crate::compose::attached_to(&mut read, &draft).await,
+                None => Vec::new(),
+            })
+            .await
     }
 
     /// `crate::compose::discard`.
     pub async fn discard(&self, draft: DraftId) -> Result<String, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::discard(&mut write, draft).await?;
-        write.commit().await?;
-        Ok(done)
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = crate::compose::discard(&mut write, draft).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::draft_forward`.
@@ -75,10 +93,16 @@ impl Compose<'_> {
         body: &str,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::draft_forward(&mut write, message, to, body, now).await?;
-        write.commit().await?;
-        Ok(done)
+        let (to, body) = (to.to_vec(), body.to_owned());
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done =
+                    crate::compose::draft_forward(&mut write, message, &to, &body, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::draft_forward_attached`.
@@ -89,11 +113,17 @@ impl Compose<'_> {
         body: &str,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done =
-            crate::compose::draft_forward_attached(&mut write, message, to, body, now).await?;
-        write.commit().await?;
-        Ok(done)
+        let (to, body) = (to.to_vec(), body.to_owned());
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done =
+                    crate::compose::draft_forward_attached(&mut write, message, &to, &body, now)
+                        .await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::draft_mailto`.
@@ -103,10 +133,15 @@ impl Compose<'_> {
         link: &email_headers::MailtoUri,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::draft_mailto(&mut write, account, link, now).await?;
-        write.commit().await?;
-        Ok(done)
+        let link = link.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = crate::compose::draft_mailto(&mut write, account, &link, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::draft_new`.
@@ -118,10 +153,17 @@ impl Compose<'_> {
         body: &str,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::draft_new(&mut write, account, to, subject, body, now).await?;
-        write.commit().await?;
-        Ok(done)
+        let (to, subject, body) = (to.to_vec(), subject.to_owned(), body.to_owned());
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done =
+                    crate::compose::draft_new(&mut write, account, &to, &subject, &body, now)
+                        .await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::draft_reply`.
@@ -132,10 +174,16 @@ impl Compose<'_> {
         body: &str,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::draft_reply(&mut write, message, scope, body, now).await?;
-        write.commit().await?;
-        Ok(done)
+        let body = body.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done =
+                    crate::compose::draft_reply(&mut write, message, scope, &body, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::identity_of`.
@@ -144,8 +192,12 @@ impl Compose<'_> {
         account: AccountId,
         wanted: Option<IdentityId>,
     ) -> Result<Identity, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(crate::compose::identity_of(&mut read, account, wanted).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::compose::identity_of(&mut read, account, wanted).await?)
+            })
+            .await
     }
 
     /// `crate::compose::move_draft_to`.
@@ -155,10 +207,14 @@ impl Compose<'_> {
         account: AccountId,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::move_draft_to(&mut write, draft, account, now).await?;
-        write.commit().await?;
-        Ok(done)
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = crate::compose::move_draft_to(&mut write, draft, account, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::queue_with`.
@@ -177,18 +233,25 @@ impl Compose<'_> {
 
     /// `crate::compose::save`.
     pub async fn save(&self, draft: &Draft) -> Result<(), CallError> {
-        let mut write = self.0.store().write().await?;
-        crate::compose::save(&mut write, draft).await?;
-        write.commit().await?;
-        Ok(())
+        let draft = draft.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                crate::compose::save(&mut write, &draft).await?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
     }
 
     /// `crate::compose::sending_accounts`.
     pub async fn sending_accounts(&self) -> Vec<(String, AccountId)> {
-        match self.snapshot().await {
-            Some(mut read) => crate::compose::sending_accounts(&mut read).await,
-            None => Vec::new(),
-        }
+        self.0
+            .on_runtime(async move |client| match snapshot(&client).await {
+                Some(mut read) => crate::compose::sending_accounts(&mut read).await,
+                None => Vec::new(),
+            })
+            .await
     }
 
     /// `crate::compose::attach_inline`.
@@ -199,18 +262,28 @@ impl Compose<'_> {
         bytes: &[u8],
         now: Timestamp,
     ) -> Result<(Draft, mail_domain::ContentId), CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::attach_inline(&mut write, draft, name, bytes, now).await?;
-        write.commit().await?;
-        Ok(done)
+        let (name, bytes) = (name.to_owned(), bytes.to_vec());
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done =
+                    crate::compose::attach_inline(&mut write, draft, &name, &bytes, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::copy_myself`.
     pub async fn copy_myself(&self, draft: DraftId, to: Myself) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::copy_myself(&mut write, draft, to).await?;
-        write.commit().await?;
-        Ok(done)
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = crate::compose::copy_myself(&mut write, draft, to).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::draft_again`.
@@ -219,10 +292,14 @@ impl Compose<'_> {
         message: MessageId,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::draft_again(&mut write, message, now).await?;
-        write.commit().await?;
-        Ok(done)
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = crate::compose::draft_again(&mut write, message, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::draft_answer`.
@@ -234,27 +311,47 @@ impl Compose<'_> {
         now: Timestamp,
         placement: mail_logic::signature::Placement,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done =
-            crate::compose::draft_answer(&mut write, message, to, quote, now, placement).await?;
-        write.commit().await?;
-        Ok(done)
+        let selection = match quote {
+            Quote::Whole => None,
+            Quote::Selection(text) => Some(text.to_owned()),
+        };
+        self.0
+            .on_runtime(async move |client| {
+                let quote = match &selection {
+                    None => Quote::Whole,
+                    Some(text) => Quote::Selection(text),
+                };
+                let mut write = client.store().write().await?;
+                let done =
+                    crate::compose::draft_answer(&mut write, message, to, quote, now, placement)
+                        .await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::inline_parts`.
     pub async fn inline_parts(&self, draft: &Draft) -> Vec<mail_domain::mime::ParsedPart> {
-        match self.snapshot().await {
-            Some(mut read) => crate::compose::inline_parts(&mut read, draft).await,
-            None => Vec::new(),
-        }
+        let draft = draft.clone();
+        self.0
+            .on_runtime(async move |client| match snapshot(&client).await {
+                Some(mut read) => crate::compose::inline_parts(&mut read, &draft).await,
+                None => Vec::new(),
+            })
+            .await
     }
 
     /// `crate::compose::keep_on_server`.
     pub async fn keep_on_server(&self, draft: DraftId, now: Timestamp) -> Result<bool, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::keep_on_server(&mut write, draft, now).await?;
-        write.commit().await?;
-        Ok(done)
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = crate::compose::keep_on_server(&mut write, draft, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::move_draft_to_identity`.
@@ -264,10 +361,15 @@ impl Compose<'_> {
         identity: IdentityId,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::move_draft_to_identity(&mut write, draft, identity, now).await?;
-        write.commit().await?;
-        Ok(done)
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = crate::compose::move_draft_to_identity(&mut write, draft, identity, now)
+                    .await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// `crate::compose::queue_sized`.
@@ -308,23 +410,36 @@ impl Compose<'_> {
 
     /// `crate::compose::withdraw_redirect`.
     pub async fn withdraw_redirect(&self, redirected: &Redirected) -> Result<(), CallError> {
-        let mut write = self.0.store().write().await?;
-        crate::compose::withdraw_redirect(&mut write, redirected).await?;
-        write.commit().await?;
-        Ok(())
+        let redirected = redirected.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                crate::compose::withdraw_redirect(&mut write, &redirected).await?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
     }
 
     /// `crate::compose::written_as`.
     pub async fn written_as(&self, message: MessageId) -> Option<Written> {
-        let mut read = self.snapshot().await?;
-        crate::compose::written_as(&mut read, message).await
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = snapshot(&client).await?;
+                crate::compose::written_as(&mut read, message).await
+            })
+            .await
     }
 
     /// `crate::compose::unsend`.
     pub async fn unsend(&self, draft: DraftId, now: Timestamp) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = crate::compose::unsend(&mut write, draft, now).await?;
-        write.commit().await?;
-        Ok(done)
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = crate::compose::unsend(&mut write, draft, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 }

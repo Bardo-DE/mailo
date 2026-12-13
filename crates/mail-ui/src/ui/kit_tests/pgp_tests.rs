@@ -12,14 +12,14 @@ use dioxus_core::VirtualDom;
 use email_crypto::Coverage;
 use email_crypto::openpgp::{self, Fingerprint, KeyId, Options, PublicKey, SecretKey, Unlocking};
 use mail_core::client::message::{Looks, Read};
-use mail_core::client::testing::core::Arrival;
 use mail_core::client::testing::Store;
+use mail_core::client::testing::core::Arrival;
 use mail_domain::*;
 use rand::SeedableRng;
 
 use crate::reader::reading::Reader;
 use crate::ui::fixtures::{
-    Seen, acct_account, click, dispatching, rebuild_into, rebuild_settled, seeded, type_into,
+    Seen, acct_account, click, dispatching, rebuild_settled, seeded, type_into,
 };
 use mail_logic::protection::pgp::Protected;
 use mail_ui_kit::pgp::{Said, Seams, Tone, said};
@@ -627,7 +627,8 @@ async fn a_signed_message_says_who_signed_it_over_its_body() {
     let message = arrive(
         &store,
         sealed(&raw, Operation::Sign, Some(&mine(&secrets, &key)), &[], 21),
-    ).await;
+    )
+    .await;
     let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| mark(page).is_some()).await;
     assert!(looks.reads(Read::Seal) > 0);
@@ -709,7 +710,8 @@ async fn an_encrypted_message_shows_what_it_was_encrypted_to_say() {
     let message = arrive(
         &store,
         sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 26),
-    ).await;
+    )
+    .await;
     assert!(!message.body.text().unwrap_or_default().contains("zebra"));
     let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| {
@@ -766,7 +768,8 @@ async fn locked(
     let message = arrive(
         store,
         sealed(&raw, Operation::Encrypt, None, &[key.public()], seed + 2),
-    ).await;
+    )
+    .await;
     (message, passphrase, key.fingerprint())
 }
 
@@ -909,7 +912,8 @@ async fn a_plain_message_says_nothing_and_every_seal_class_is_styled() {
     let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let plain = arrive(&store, letter("finch", "no openpgp here").into_bytes()).await;
-    let (mut dom, mut seen, looks) = reader_looking(store.clone(), secrets.clone(), plain.thread).await;
+    let (mut dom, mut seen, looks) =
+        reader_looking(store.clone(), secrets.clone(), plain.thread).await;
     let page = until(&mut dom, &mut seen, |_| looks.reads(Read::Seal) > 0).await;
     assert!(!page.contains("class=\"seal"), "{page}");
 

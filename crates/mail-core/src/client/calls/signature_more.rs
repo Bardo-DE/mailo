@@ -15,31 +15,50 @@ use mail_store::*;
 impl super::signature::SignatureCalls<'_> {
     /// `crate::signature::every`.
     pub async fn every(&self) -> Result<Vec<(Identity, Vec<Signature>)>, CallError> {
-        let mut read = self.0.store().read().await?;
-        crate::signature::every(&mut read)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                crate::signature::every(&mut read)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::signature::create`.
     pub async fn create(&self, identity: IdentityId, name: &str) -> Result<Signature, CallError> {
-        crate::signature::create(self.0.store(), identity, name)
+        let name = name.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                crate::signature::create(client.store(), identity, &name)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::signature::write`.
     pub async fn write(&self, id: SignatureId, doc: &Doc) -> Result<Signature, CallError> {
-        crate::signature::write(self.0.store(), id, doc)
+        let doc = doc.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::signature::write(client.store(), id, &doc)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::signature::rename`.
     pub async fn rename(&self, id: SignatureId, name: &str) -> Result<Signature, CallError> {
-        crate::signature::rename(self.0.store(), id, name)
+        let name = name.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                crate::signature::rename(client.store(), id, &name)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::signature::make_default`.
@@ -49,15 +68,23 @@ impl super::signature::SignatureCalls<'_> {
         purpose: SignatureUse,
         default: IsDefault,
     ) -> Result<Signature, CallError> {
-        crate::signature::make_default(self.0.store(), id, purpose, default)
+        self.0
+            .on_runtime(async move |client| {
+                crate::signature::make_default(client.store(), id, purpose, default)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::signature::delete`.
     pub async fn delete(&self, id: SignatureId) -> Result<Signature, CallError> {
-        crate::signature::delete(self.0.store(), id)
+        self.0
+            .on_runtime(async move |client| {
+                crate::signature::delete(client.store(), id)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 }

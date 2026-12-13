@@ -8,6 +8,15 @@ use super::hands::{click, type_text, until};
 use super::seed::ME;
 use super::window::{Window, account};
 
+/// Every address's signatures, as the store keeps them.
+async fn kept(
+    store: &mail_core::Store,
+) -> Vec<(mail_domain::Identity, Vec<mail_domain::Signature>)> {
+    mail_core::fixtures::in_read!(store, |read| mail_core::signature::every(&mut read)
+        .await
+        .expect("the signatures are read"))
+}
+
 /// The editor on a signature's page.
 const EDITOR: &str = ".sig-edit .c-body";
 
@@ -28,15 +37,9 @@ fn a_signature_made_in_settings_signs_a_new_message() {
         let store = window.store.clone();
         // Settings is driven on a thread of its own, which waits on the store by this handle.
         let runtime = tokio::runtime::Handle::current();
-        let signatures = || {
-            runtime.block_on(async {
-                mail_core::fixtures::in_read!(store, |read| mail_core::signature::every(&mut read)
-                    .await
-                    .unwrap())
-            })
-        };
+        let signatures = || runtime.block_on(kept(&store));
         assert!(
-            signatures().iter().all(|(_, kept)| kept.is_empty()),
+            kept(&store).await.iter().all(|(_, kept)| kept.is_empty()),
             "signed before anything was made"
         );
 
@@ -62,7 +65,8 @@ fn a_signature_made_in_settings_signs_a_new_message() {
             });
         });
 
-        let made = signatures()
+        let made = kept(&store)
+            .await
             .into_iter()
             .flat_map(|(_, kept)| kept)
             .collect::<Vec<_>>();

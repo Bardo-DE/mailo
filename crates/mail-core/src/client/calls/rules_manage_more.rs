@@ -17,7 +17,11 @@ use mail_store::*;
 impl super::rules_manage::RulesManage<'_> {
     /// `crate::rules::manage::templates`.
     pub async fn templates(&self, account: AccountId) -> Vec<String> {
-        crate::rules::manage::templates(self.0.store(), account).await
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::templates(client.store(), account).await
+            })
+            .await
     }
 
     /// `crate::rules::manage::apply_to`.
@@ -27,13 +31,23 @@ impl super::rules_manage::RulesManage<'_> {
         sending: Sending,
         now: Timestamp,
     ) -> Result<usize, CallError> {
-        crate::rules::manage::apply_to(self.0.store(), threads, sending, now)
+        let threads = threads.to_vec();
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::apply_to(client.store(), &threads, sending, now)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::manage::would_send`.
     pub async fn would_send(&self, threads: &[mail_domain::ThreadId]) -> bool {
-        crate::rules::manage::would_send(self.0.store(), threads).await
+        let threads = threads.to_vec();
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::would_send(client.store(), &threads).await
+            })
+            .await
     }
 }

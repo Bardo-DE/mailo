@@ -19,16 +19,24 @@ impl Client {
 impl Templates<'_> {
     /// `crate::template::all`.
     pub async fn all(&self) -> Result<Vec<(String, Template)>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(crate::template::all(&mut read).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::template::all(&mut read).await?)
+            })
+            .await
     }
 
     /// `crate::template::delete`.
     pub async fn delete(&self, template: TemplateId) -> Result<String, CallError> {
-        let mut write = self.0.store().write().await?;
-        let name = crate::template::delete(&mut write, template).await?;
-        write.commit().await?;
-        Ok(name)
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let name = crate::template::delete(&mut write, template).await?;
+                write.commit().await?;
+                Ok(name)
+            })
+            .await
     }
 
     /// `crate::template::save`.
@@ -38,10 +46,15 @@ impl Templates<'_> {
         name: &str,
         now: Timestamp,
     ) -> Result<Template, CallError> {
-        let mut write = self.0.store().write().await?;
-        let kept = crate::template::save(&mut write, draft, name, now).await?;
-        write.commit().await?;
-        Ok(kept)
+        let name = name.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let kept = crate::template::save(&mut write, draft, &name, now).await?;
+                write.commit().await?;
+                Ok(kept)
+            })
+            .await
     }
 
     /// `crate::template::start`.
@@ -51,9 +64,14 @@ impl Templates<'_> {
         to: &[Address],
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        let mut write = self.0.store().write().await?;
-        let started = crate::template::start(&mut write, template, to, now).await?;
-        write.commit().await?;
-        Ok(started)
+        let to = to.to_vec();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let started = crate::template::start(&mut write, template, &to, now).await?;
+                write.commit().await?;
+                Ok(started)
+            })
+            .await
     }
 }

@@ -165,12 +165,7 @@ async fn send_with_nobody_to_send_to_queues_nothing_and_marks_the_to_field_inval
     let draft = fresh_draft(&store).await;
     let before = queued(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    let (mut window, seen) = Window::open(
-        client.clone(),
-        draft.clone(),
-        None,
-    )
-    .await;
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
     let mut page = window.page();
     window
         .dom
@@ -222,12 +217,7 @@ async fn an_attachment_mentioned_and_missing_shows_one_bar_until_send_anyway() {
     let draft = fresh_draft(&store).await;
     let before = queued(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    let (mut window, seen) = Window::open(
-        client.clone(),
-        draft.clone(),
-        None,
-    )
-    .await;
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -278,12 +268,7 @@ async fn attach_puts_the_files_the_dialog_chose_on_the_draft() {
     let (dialogs, asked) = Dialogs::answering(vec![agenda, huge]);
 
     let client = crate::ui::fixtures::client(&store);
-    let (mut window, seen) = Window::open(
-        client.clone(),
-        draft.clone(),
-        None,
-    )
-    .await;
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
     window.dom.provide_root_context(dialogs);
     click(
         &mut window.dom,
@@ -326,12 +311,7 @@ async fn autosave_writes_the_documents_two_bodies_once_typing_stops() {
     let (store, _dir) = seeded().await;
     let draft = fresh_draft(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    let (mut window, _seen) = Window::open(
-        client.clone(),
-        draft.clone(),
-        None,
-    )
-    .await;
+    let (mut window, _seen) = Window::open(client.clone(), draft.clone(), None).await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -396,12 +376,7 @@ async fn esc_on_a_draft_with_nothing_in_it_throws_it_away() {
     };
     let draft = fresh_draft(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    let (mut window, seen) = Window::open(
-        client.clone(),
-        draft.clone(),
-        Some(dirs.clone()),
-    )
-    .await;
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), Some(dirs.clone())).await;
     let root_id = seen.one("class", "cpage");
     press(
         &mut window.dom,
@@ -436,12 +411,7 @@ async fn esc_parks_the_draft_in_today_and_the_entry_brings_it_back_exactly() {
     };
     let draft = fresh_draft(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    let (mut window, seen) = Window::open(
-        client.clone(),
-        draft.clone(),
-        Some(dirs.clone()),
-    )
-    .await;
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), Some(dirs.clone())).await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -528,12 +498,7 @@ async fn a_sent_page_folds_away_on_quires_clock() {
     let (store, _dir) = seeded().await;
     let draft = fresh_draft(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    let (mut window, seen) = Window::open(
-        client.clone(),
-        draft.clone(),
-        None,
-    )
-    .await;
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -597,12 +562,7 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
     .unwrap_or_else(|why| panic!("{why}"));
     let draft = fresh_draft(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    let (mut window, seen) = Window::open(
-        client.clone(),
-        draft.clone(),
-        Some(dirs),
-    )
-    .await;
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), Some(dirs)).await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -642,12 +602,7 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
     let draft = fresh_draft(&store).await;
     let before_queue = queued(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    let (mut window, seen) = Window::open(
-        client.clone(),
-        draft.clone(),
-        None,
-    )
-    .await;
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -663,7 +618,11 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
     let markup = window.settled().await;
-    assert_eq!(queued(&store).await, before_queue + 1, "Send queued nothing");
+    assert_eq!(
+        queued(&store).await,
+        before_queue + 1,
+        "Send queued nothing"
+    );
     assert_eq!(
         client
             .stored()

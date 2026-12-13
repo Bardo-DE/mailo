@@ -1,8 +1,7 @@
 //! A read that fails, as a frame shows it.
 
 mod tests {
-    use mail_core::client::testing::Read;
-    use mail_core::client::{Changed, ClientError, Query};
+    use mail_core::client::{Changed, ClientError, Query, Read};
     use mail_ui_kit::live::read_now;
 
     /// A reading that always fails.

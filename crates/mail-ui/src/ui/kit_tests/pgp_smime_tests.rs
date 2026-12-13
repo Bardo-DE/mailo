@@ -553,7 +553,8 @@ async fn an_encrypted_smime_message_shows_its_body_and_lists_what_is_attached_in
             &bea(),
             &[me().cert().clone()],
         ),
-    ).await;
+    )
+    .await;
     assert!(!message.body.text().unwrap_or_default().contains("zebra"));
     let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| {

@@ -9,9 +9,7 @@ use super::*;
 use crate::compose::composer::protection::{Protection, items, label, pick};
 use crate::compose::composer::seal::SealBar;
 use crate::ui::fixtures::smime_support::{Person, identity, pki, rng};
-use crate::ui::fixtures::{
-    Seen, acct_account, click, rebuild_into, seeded, settle_quiet_seen,
-};
+use crate::ui::fixtures::{Seen, acct_account, click, rebuild_into, seeded, settle_quiet_seen};
 use std::sync::Arc;
 
 thread_local! {
@@ -57,11 +55,7 @@ async fn asking(store: &Store, openpgp: Option<Mode>, smime: Option<Mode>) -> Dr
     })
 }
 
-async fn window(
-    client: Client,
-    draft: Draft,
-    secrets: mail_core::client::Vault,
-) -> (Window, Seen) {
+async fn window(client: Client, draft: Draft, secrets: mail_core::client::Vault) -> (Window, Seen) {
     crate::ui::fixtures::dispatching();
     let mut dom = VirtualDom::new_with_props(PageHarness, PageHarnessProps { draft })
         .with_root_context(client)

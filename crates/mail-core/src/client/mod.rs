@@ -37,7 +37,7 @@ pub use error::ClientError;
 pub use fault::{CallError, Fault};
 pub use handle::{Client, ClientConfig, WeakClient};
 pub use live::{Live, Query, Snapshot, bucket_of};
-pub use mail_store::{Generation, Topics};
+pub use mail_store::{Generation, Read, Topics};
 pub use net::{Net, Proof, Reach, SignIn};
 pub use pure::*;
 pub use stored::Stored;

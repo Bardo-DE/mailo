@@ -171,10 +171,7 @@ fn more_names(dom: &mut VirtualDom, seen: &Seen) -> Vec<String> {
 
 /// The reader on `thread`, once its lookups have landed: the names its ⋯ lists, its markup
 /// before the ⋯ was opened, and the lookups it used.
-async fn reader_looking(
-    store: Arc<Store>,
-    thread: ThreadId,
-) -> (Vec<String>, String, Arc<Looks>) {
+async fn reader_looking(store: Arc<Store>, thread: ThreadId) -> (Vec<String>, String, Arc<Looks>) {
     dispatching();
     let looks = Arc::new(Looks::new());
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })

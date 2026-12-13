@@ -34,15 +34,18 @@ async fn writing_to_someone_is_what_replied_means() {
     let before = history(&crate::ui::fixtures::client(&built.store)).await;
     assert!(!before.get("dana@example.com").is_some_and(|d| d.replied));
     // A message sent from the Google account to Dana, as a sync of its Sent folder brings it.
-    let google = mail_domain::id::account_id_from_uuid(uuid::uuid!(
-        "00000000-0000-4000-8000-0000000000b1"
-    ));
-    let raw = crate::ui::fixtures::kept_blob(&built.store, b"Subject: Re: Design review\r\n\r\nyes\r\n").await;
+    let google =
+        mail_domain::id::account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
+    let raw =
+        crate::ui::fixtures::kept_blob(&built.store, b"Subject: Re: Design review\r\n\r\nyes\r\n")
+            .await;
     let message = Message {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: google.clone(),
-        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("sent-to-dana@example.test").unwrap()),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse("sent-to-dana@example.test").unwrap(),
+        ),
         date: jiff::Timestamp::now(),
         from: Some(Address {
             name: None,

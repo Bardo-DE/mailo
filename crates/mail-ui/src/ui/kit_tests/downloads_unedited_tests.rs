@@ -160,11 +160,13 @@ async fn a_message_is_deleted_once_the_store_no_longer_has_it() {
     let (store, _dir) = crate::ui::fixtures::seeded().await;
     let client = crate::ui::fixtures::client(&store);
     let thread = crate::ui::fixtures::thread_like(&store, "hi").await;
-    let here = client.stored().thread(thread).await.expect("the thread").messages[0];
-    assert!(
-        !is_deleted(&client, here).await,
-        "a message in the inbox"
-    );
+    let here = client
+        .stored()
+        .thread(thread)
+        .await
+        .expect("the thread")
+        .messages[0];
+    assert!(!is_deleted(&client, here).await, "a message in the inbox");
     assert!(
         is_deleted(&client, MessageId::generate()).await,
         "a message not stored"
@@ -186,7 +188,12 @@ async fn the_setting_decides_when_the_recorded_copies_go() {
     let (store, _dir) = crate::ui::fixtures::seeded().await;
     let client = crate::ui::fixtures::client(&store);
     let thread = crate::ui::fixtures::thread_like(&store, "hi").await;
-    let message = client.stored().thread(thread).await.expect("the thread").messages[0];
+    let message = client
+        .stored()
+        .thread(thread)
+        .await
+        .expect("the thread")
+        .messages[0];
     let (_scratch, root, _theirs) = folders();
     let first = write(&root, "first.txt", b"one");
     let second = write(&root, "second.txt", b"two");

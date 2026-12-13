@@ -15,6 +15,8 @@ use mail_store::*;
 impl super::sync::Sync<'_> {
     /// `crate::sync::caps_of`.
     pub async fn caps_of(&self, account: AccountId) -> Option<AccountCaps> {
-        crate::sync::caps_of(self.0.store(), account).await
+        self.0
+            .on_runtime(async move |client| crate::sync::caps_of(client.store(), account).await)
+            .await
     }
 }

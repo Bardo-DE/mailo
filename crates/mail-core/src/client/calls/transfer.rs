@@ -21,6 +21,7 @@ impl Client {
 
 impl Transfer<'_> {
     /// `crate::transfer::import_into`.
+    // Runs in the caller's task: `progress` is a borrowed callback.
     pub async fn import_into(
         &self,
         source: &Source,
@@ -36,22 +37,30 @@ impl Transfer<'_> {
 
     /// `crate::transfer::selection_size`.
     pub async fn selection_size(&self, query: &str, now: Timestamp) -> Result<usize, CallError> {
-        crate::transfer::selection_size(self.0.store(), query, now)
+        let query = query.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                crate::transfer::selection_size(client.store(), &query, now)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::transfer::upload_folders`.
     pub async fn upload_folders(&self) -> Vec<Upload> {
-        let Some(mut read) = self
-            .0
-            .store()
-            .read()
+        self.0
+            .on_runtime(async move |client| {
+                let Some(mut read) = client
+                    .store()
+                    .read()
+                    .await
+                    .or_log("the store could not be read for the folders to upload into")
+                else {
+                    return Vec::new();
+                };
+                crate::transfer::upload_folders(&mut read).await
+            })
             .await
-            .or_log("the store could not be read for the folders to upload into")
-        else {
-            return Vec::new();
-        };
-        crate::transfer::upload_folders(&mut read).await
     }
 }

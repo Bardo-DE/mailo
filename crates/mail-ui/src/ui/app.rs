@@ -79,9 +79,13 @@ pub(super) fn App() -> Element {
 /// The window, over the Spaces and Today it opens on.
 #[component]
 fn Opened(boot: Booted) -> Element {
-    // The fixtures draw this with no layout, so every row is mounted (the program windows them).
+    // The fixtures draw this with no layout, so every row is mounted (the program windows them),
+    // and read the window's contexts from here.
     #[cfg(test)]
-    crate::list::pane::mount_every_row();
+    {
+        crate::list::pane::mount_every_row();
+        crate::ui::fixtures::opened_here(dioxus::dioxus_core::current_scope_id());
+    }
     // The places, labels and badges are values the client keeps read (`use_live`), never a read
     // on the thread that draws.
     // The launched look, when `main` provided one. A test that builds `App` with only the
@@ -1357,7 +1361,10 @@ mod tests {
         press(&mut dom, "j", INSIDE_THE_SHELL);
         settle_quiet(&mut dom).await;
         press(&mut dom, "r", INSIDE_THE_SHELL);
-        until(&mut dom, async || draft_count(&client).await > drafts_before).await;
+        until(&mut dom, async || {
+            draft_count(&client).await > drafts_before
+        })
+        .await;
         // Counted across the keystroke, not merely "more than none": `realistic()` seeds a
         // draft of its own, so `drafts > 0` would have been true whatever `r` did.
         assert_eq!(

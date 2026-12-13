@@ -27,17 +27,25 @@ impl FollowUp<'_> {
         at: Option<Timestamp>,
         set: Timestamp,
     ) -> Result<(), CallError> {
-        crate::follow_up::after_queue(self.0.store(), draft, raw, at, set)
+        let (draft, raw) = (draft.clone(), raw.to_vec());
+        self.0
+            .on_runtime(async move |client| {
+                crate::follow_up::after_queue(client.store(), &draft, &raw, at, set)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::follow_up::next_due`.
     pub async fn next_due(&self) -> Option<Timestamp> {
-        crate::follow_up::next_due(self.0.store()).await
+        self.0
+            .on_runtime(async move |client| crate::follow_up::next_due(client.store()).await)
+            .await
     }
 
     /// `crate::follow_up::sweep_and_announce`.
+    // Runs in the caller's task: `notifier` is a borrowed trait object.
     pub async fn sweep_and_announce(
         &self,
         notifier: Option<&dyn Notifier>,

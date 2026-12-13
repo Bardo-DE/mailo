@@ -18,11 +18,16 @@ impl Client {
 impl Act<'_> {
     /// `crate::act::perform`.
     pub async fn perform(&self, thread: ThreadId, op: Op) -> Option<Undo> {
-        crate::act::perform(self.0.store(), thread, op).await
+        self.0
+            .on_runtime(async move |client| crate::act::perform(client.store(), thread, op).await)
+            .await
     }
 
     /// `crate::act::take_back`.
     pub async fn take_back(&self, entry: &Undo) -> bool {
-        crate::act::take_back(self.0.store(), entry).await
+        let entry = entry.clone();
+        self.0
+            .on_runtime(async move |client| crate::act::take_back(client.store(), &entry).await)
+            .await
     }
 }

@@ -48,16 +48,25 @@ fn required<T>(found: Option<T>, what: &'static str) -> Result<T, StoreError> {
 impl Stored<'_> {
     /// The bytes of the blob `hash`, if the store holds it.
     pub async fn blob(&self, hash: mail_domain::BlobHash) -> Result<Option<Vec<u8>>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::blob::get(&mut read, &hash).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::blob::get(&mut read, &hash).await?)
+            })
+            .await
     }
 
     /// Keep `bytes` as a blob, and the hash that names them.
     pub async fn put_blob(&self, bytes: &[u8]) -> Result<mail_domain::BlobHash, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = mail_store::blob::put(&mut write, bytes).await?;
-        write.commit().await?;
-        Ok(done)
+        let bytes = bytes.to_vec();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = mail_store::blob::put(&mut write, &bytes).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     /// The blob holding attachment `index` of `message` decoded, made from the message's own
@@ -68,74 +77,117 @@ impl Stored<'_> {
         message: &Message,
         index: usize,
     ) -> Result<mail_domain::BlobHash, CallError> {
-        let mut transaction = self.0.store().write().await?;
-        let blob = crate::attach::blob_of(&mut transaction, message, index).await?;
-        transaction.commit().await?;
-        Ok(blob)
+        let message = message.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut transaction = client.store().write().await?;
+                let blob = crate::attach::blob_of(&mut transaction, &message, index).await?;
+                transaction.commit().await?;
+                Ok(blob)
+            })
+            .await
     }
 
     pub async fn identity(
         &self,
         id: mail_domain::IdentityId,
     ) -> Result<Option<mail_domain::Identity>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::account::identity(&mut read, id).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::account::identity(&mut read, id).await?)
+            })
+            .await
     }
 
     pub async fn account_prefs(&self, account: AccountId) -> Result<AccountPrefs, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(crate::read::account_prefs(&mut read, &account).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::read::account_prefs(&mut read, &account).await?)
+            })
+            .await
     }
 
     pub async fn signature(
         &self,
         id: mail_domain::SignatureId,
     ) -> Result<mail_domain::Signature, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(required(
-            mail_store::account::signature(&mut read, id).await?,
-            "signature",
-        )?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(required(
+                    mail_store::account::signature(&mut read, id).await?,
+                    "signature",
+                )?)
+            })
+            .await
     }
 
     /// The mailboxes a background watch follows, on every account ([`mail_logic::accounts::followed`]).
     pub async fn followed_folders(&self) -> Result<Vec<mail_domain::MailboxRef>, CallError> {
-        let mut read = self.0.store().read().await?;
-        let mut folders = Vec::new();
-        for account in mail_store::account::list(&mut read).await? {
-            folders.extend(
-                mail_store::folder::list(&mut read, &account.id)
-                    .await?
-                    .into_iter()
-                    .map(|stored| stored.folder),
-            );
-        }
-        Ok(mail_logic::accounts::followed(&folders))
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                let mut folders = Vec::new();
+                for account in mail_store::account::list(&mut read).await? {
+                    folders.extend(
+                        mail_store::folder::list(&mut read, &account.id)
+                            .await?
+                            .into_iter()
+                            .map(|stored| stored.folder),
+                    );
+                }
+                Ok(mail_logic::accounts::followed(&folders))
+            })
+            .await
     }
 
     pub async fn card(&self, id: &CardId) -> Result<Option<Card>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::contact::card(&mut read, id).await?)
+        let id = id.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::contact::card(&mut read, &id).await?)
+            })
+            .await
     }
 
     pub async fn card_of(&self, address: &str) -> Result<Option<Card>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::contact::card_of(&mut read, address).await?)
+        let address = address.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::contact::card_of(&mut read, &address).await?)
+            })
+            .await
     }
 
     pub async fn account(&self, id: AccountId) -> Result<Option<StoredAccount>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::account::get(&mut read, &id).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::account::get(&mut read, &id).await?)
+            })
+            .await
     }
 
     pub async fn list_accounts(&self) -> Result<Vec<StoredAccount>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::account::list(&mut read).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::account::list(&mut read).await?)
+            })
+            .await
     }
 
     pub async fn sender_history(&self) -> Result<Vec<Sender>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::message::senders(&mut read).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::message::senders(&mut read).await?)
+            })
+            .await
     }
 
     /// What the account's server was last seen to support ([`crate::act::caps_here`]).
@@ -144,17 +196,25 @@ impl Stored<'_> {
         account: AccountId,
         now: Timestamp,
     ) -> Result<mail_domain::AccountCaps, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(crate::act::caps_here(&mut read, &account, now).await)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::act::caps_here(&mut read, &account, now).await)
+            })
+            .await
     }
 
     pub async fn folders(&self, account: AccountId) -> Result<Vec<Folder>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::folder::list(&mut read, &account)
-            .await?
-            .into_iter()
-            .map(|stored| stored.folder)
-            .collect())
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::folder::list(&mut read, &account)
+                    .await?
+                    .into_iter()
+                    .map(|stored| stored.folder)
+                    .collect())
+            })
+            .await
     }
 
     /// Write the caller's own changes, atomically, at `now`.
@@ -164,10 +224,15 @@ impl Stored<'_> {
         patch: &Patch,
         now: Timestamp,
     ) -> Result<(), CallError> {
-        let mut write = self.0.store().write().await?;
-        crate::write::apply(&mut write, &account, patch, now).await?;
-        write.commit().await?;
-        Ok(())
+        let patch = patch.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                crate::write::apply(&mut write, &account, &patch, now).await?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
     }
 
     pub async fn put_vacation(
@@ -176,18 +241,28 @@ impl Stored<'_> {
         vacation: Option<&Vacation>,
         now: Timestamp,
     ) -> Result<(), CallError> {
-        let mut write = self.0.store().write().await?;
-        mail_store::rule::put_vacation(&mut write, &account, vacation, now).await?;
-        write.commit().await?;
-        Ok(())
+        let vacation = vacation.cloned();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                mail_store::rule::put_vacation(&mut write, &account, vacation.as_ref(), now)
+                    .await?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
     }
 
     pub async fn thread(&self, id: ThreadId) -> Result<Thread, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(required(
-            crate::read::thread(&mut read, id).await?,
-            "thread",
-        )?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(required(
+                    crate::read::thread(&mut read, id).await?,
+                    "thread",
+                )?)
+            })
+            .await
     }
 
     pub async fn threads(
@@ -195,45 +270,75 @@ impl Stored<'_> {
         query: &Query,
         now: Timestamp,
     ) -> Result<Page<ThreadSummary>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(crate::read::threads(&mut read, query, now).await?)
+        let query = query.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::read::threads(&mut read, &query, now).await?)
+            })
+            .await
     }
 
     pub async fn count(&self, filter: &Filter, now: Timestamp) -> Result<u64, CallError> {
-        let everywhere = Scope {
-            account: None,
-            place: Place::Everywhere,
-        };
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::filter::count(&mut read, filter, &everywhere, now).await?)
+        let filter = filter.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let everywhere = Scope {
+                    account: None,
+                    place: Place::Everywhere,
+                };
+                let mut read = client.store().read().await?;
+                Ok(mail_store::filter::count(&mut read, &filter, &everywhere, now).await?)
+            })
+            .await
     }
 
     pub async fn message(&self, id: MessageId) -> Result<Message, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(required(
-            crate::read::message(&mut read, id).await?,
-            "message",
-        )?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(required(
+                    crate::read::message(&mut read, id).await?,
+                    "message",
+                )?)
+            })
+            .await
     }
 
     pub async fn placed(&self, message: MessageId) -> Result<Vec<Placed>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(crate::read::placed(&mut read, message).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::read::placed(&mut read, message).await?)
+            })
+            .await
     }
 
     pub async fn draft(&self, id: DraftId) -> Result<Draft, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(required(crate::read::draft(&mut read, id).await?, "draft")?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(required(crate::read::draft(&mut read, id).await?, "draft")?)
+            })
+            .await
     }
 
     pub async fn drafts(&self, account: AccountId) -> Result<Vec<Draft>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(crate::read::drafts(&mut read, &account).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::read::drafts(&mut read, &account).await?)
+            })
+            .await
     }
 
     pub async fn offline(&self, account: AccountId) -> Result<Offline, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::message::offline(&mut read, &account).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::message::offline(&mut read, &account).await?)
+            })
+            .await
     }
 
     pub async fn set_account_description(
@@ -241,10 +346,16 @@ impl Stored<'_> {
         account: AccountId,
         description: Option<&str>,
     ) -> Result<(), CallError> {
-        let mut write = self.0.store().write().await?;
-        mail_store::account::set_description(&mut write, &account, description).await?;
-        write.commit().await?;
-        Ok(())
+        let description = description.map(str::to_owned);
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                mail_store::account::set_description(&mut write, &account, description.as_deref())
+                    .await?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
     }
 
     pub async fn set_account_syncing(
@@ -252,10 +363,14 @@ impl Stored<'_> {
         account: AccountId,
         syncing: Syncing,
     ) -> Result<(), CallError> {
-        let mut write = self.0.store().write().await?;
-        mail_store::account::set_syncing(&mut write, &account, syncing).await?;
-        write.commit().await?;
-        Ok(())
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                mail_store::account::set_syncing(&mut write, &account, syncing).await?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
     }
 
     /// Keep `account`'s labels on its server as keywords, or here alone.
@@ -264,10 +379,14 @@ impl Stored<'_> {
         account: AccountId,
         keeps: bool,
     ) -> Result<(), CallError> {
-        let mut write = self.0.store().write().await?;
-        mail_store::account::set_keep_labels(&mut write, &account, keeps).await?;
-        write.commit().await?;
-        Ok(())
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                mail_store::account::set_keep_labels(&mut write, &account, keeps).await?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
     }
 
     pub async fn set_folder_role(
@@ -276,30 +395,52 @@ impl Stored<'_> {
         role: mail_domain::MailboxRole,
         path: Option<&str>,
     ) -> Result<(), CallError> {
-        let mut write = self.0.store().write().await?;
-        mail_store::folder::pick_role(&mut write, &account, role, path).await?;
-        write.commit().await?;
-        Ok(())
+        let path = path.map(str::to_owned);
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                mail_store::folder::pick_role(&mut write, &account, role, path.as_deref()).await?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
     }
 
     pub async fn vacation(&self, account: AccountId) -> Result<Option<Vacation>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::rule::vacation(&mut read, &account).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::rule::vacation(&mut read, &account).await?)
+            })
+            .await
     }
 
     pub async fn rules(&self, account: AccountId) -> Result<Vec<Rule>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::rule::list(&mut read, &account).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::rule::list(&mut read, &account).await?)
+            })
+            .await
     }
 
     pub async fn labels(&self, account: AccountId) -> Result<Vec<Label>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::label::list(&mut read, &account).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::label::list(&mut read, &account).await?)
+            })
+            .await
     }
 
     pub async fn contact(&self, address: &str) -> Result<Option<Contact>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::contact::get(&mut read, address).await?)
+        let address = address.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::contact::get(&mut read, &address).await?)
+            })
+            .await
     }
 
     pub async fn contacts_matching(
@@ -307,8 +448,13 @@ impl Stored<'_> {
         typed: &str,
         k: usize,
     ) -> Result<Vec<Contact>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::contact::suggest(&mut read, typed, k).await?)
+        let typed = typed.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::contact::suggest(&mut read, &typed, k).await?)
+            })
+            .await
     }
 
     pub async fn put_contact(
@@ -317,40 +463,67 @@ impl Stored<'_> {
         name: Option<&str>,
         origin: &Origin,
     ) -> Result<Contact, CallError> {
-        let mut write = self.0.store().write().await?;
-        let done = mail_store::contact::put(&mut write, address, name, origin).await?;
-        write.commit().await?;
-        Ok(done)
+        let (address, name, origin) = (address.to_owned(), name.map(str::to_owned), origin.clone());
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = mail_store::contact::put(&mut write, &address, name.as_deref(), &origin)
+                    .await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
     }
 
     pub async fn group(&self, id: &GroupId) -> Result<Option<Group>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::contact::group(&mut read, id).await?)
+        let id = id.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::contact::group(&mut read, &id).await?)
+            })
+            .await
     }
 
     pub async fn pgp_keys(&self) -> Result<Vec<PgpKey>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::key::pgp::list(&mut read).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::key::pgp::list(&mut read).await?)
+            })
+            .await
     }
 
     pub async fn pgp_key(
         &self,
         fingerprint: openpgp::Fingerprint,
     ) -> Result<Option<PgpKey>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::key::pgp::get(&mut read, fingerprint).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::key::pgp::get(&mut read, fingerprint).await?)
+            })
+            .await
     }
 
     pub async fn smime_certs(&self) -> Result<Vec<SmimeCert>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::key::smime::list(&mut read).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::key::smime::list(&mut read).await?)
+            })
+            .await
     }
 
     pub async fn smime_cert(
         &self,
         fingerprint: smime::Fingerprint,
     ) -> Result<Option<SmimeCert>, CallError> {
-        let mut read = self.0.store().read().await?;
-        Ok(mail_store::key::smime::get(&mut read, fingerprint).await?)
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::key::smime::get(&mut read, fingerprint).await?)
+            })
+            .await
     }
 }

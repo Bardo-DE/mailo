@@ -452,12 +452,8 @@ async fn with_folders() -> (Arc<Store>, tempfile::TempDir, AccountId) {
         subscription: Subscription::Subscribed,
         holds: Holds::Mail,
     };
-    crate::ui::fixtures::put_folders(
-        &store,
-        &imap,
-        vec![folder("INBOX"), folder("Archive/2023")],
-    )
-    .await;
+    crate::ui::fixtures::put_folders(&store, &imap, vec![folder("INBOX"), folder("Archive/2023")])
+        .await;
     (store, dir, imap)
 }
 

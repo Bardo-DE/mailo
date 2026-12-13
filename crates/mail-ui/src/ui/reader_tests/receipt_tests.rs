@@ -102,11 +102,12 @@ async fn put(store: &Store, headers: &str, held: Held) -> (ThreadId, MessageId) 
     )
     .await
     .expect("the message is written");
-    let thread = mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
-        .await
-        .expect("the message is read")
-        .expect("the message is there")
-        .thread);
+    let thread =
+        mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+            .await
+            .expect("the message is read")
+            .expect("the message is there")
+            .thread);
     (thread, id)
 }
 
@@ -655,12 +656,14 @@ async fn an_answer_that_cannot_be_kept_is_said_not_to_have_been() {
     let looks = Looks::new();
     let client = crate::ui::fixtures::client(&store);
     let gone = MessageId::generate();
-    assert!(!answer_one(
-        &looks,
-        &client,
-        gone,
-        ReceiptAnswer::Sent,
-        jiff::Timestamp::now()
-    )
-    .await);
+    assert!(
+        !answer_one(
+            &looks,
+            &client,
+            gone,
+            ReceiptAnswer::Sent,
+            jiff::Timestamp::now()
+        )
+        .await
+    );
 }

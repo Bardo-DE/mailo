@@ -127,7 +127,14 @@ fn open(dom: &VirtualDom) -> Option<BarOpen> {
 /// frame, so the page waits for it.
 async fn composing(dom: &mut VirtualDom) -> Option<mail_domain::DraftId> {
     let drafted = |dom: &VirtualDom| {
-        dom.in_runtime(|| held().shell.peek().composing.as_ref().map(|open| open.draft))
+        dom.in_runtime(|| {
+            held()
+                .shell
+                .peek()
+                .composing
+                .as_ref()
+                .map(|open| open.draft)
+        })
     };
     settle_until(
         dom,

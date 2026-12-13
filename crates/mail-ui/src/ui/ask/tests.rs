@@ -242,10 +242,7 @@ async fn a_window_started_on_an_archive_archives_it_and_offers_undo() {
             break;
         }
     }
-    assert!(
-        !in_inbox().await,
-        "the banner's Archive archived nothing"
-    );
+    assert!(!in_inbox().await, "the banner's Archive archived nothing");
     assert!(
         page.contains("class=\"ds-toast-action\""),
         "no toast with an Undo:\n{page}"

@@ -89,7 +89,7 @@ pub(super) async fn window_with(
     key(&mut dom, "c");
     // The page opens once the client has read its draft.
     settle_quiet(&mut dom).await;
-    let desk = dom.in_scope(dioxus_core::ScopeId::APP, consume_context::<Desk>);
+    let desk = dom.in_scope(crate::ui::fixtures::opened(), consume_context::<Desk>);
     let page = dom.in_runtime(|| {
         desk.current
             .peek()

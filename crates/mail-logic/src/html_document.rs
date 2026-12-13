@@ -42,10 +42,10 @@ pub struct Printed {
 /// the consented messages' printout would draw, and only that list is handed to `fetch`.
 pub struct Pictures<'a> {
     /// Whether the reader's consent to remote images covers this message.
-    pub consented: &'a dyn Fn(MessageId) -> bool,
+    pub consented: &'a (dyn Fn(MessageId) -> bool + Sync),
     /// The images of `urls` that could be fetched, each as a `data:` URI of a raster image.
     /// Blocking.
-    pub fetch: &'a dyn Fn(&[String]) -> BTreeMap<String, String>,
+    pub fetch: &'a (dyn Fn(&[String]) -> BTreeMap<String, String> + Sync),
 }
 
 impl std::fmt::Debug for Pictures<'_> {

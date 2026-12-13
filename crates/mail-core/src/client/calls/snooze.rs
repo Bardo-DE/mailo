@@ -19,8 +19,12 @@ impl Client {
 impl Snooze<'_> {
     /// `crate::snooze::pin`.
     pub async fn pin(&self, thread: ThreadId, now: Timestamp) -> Result<bool, CallError> {
-        crate::snooze::pin(self.0.store(), thread, now)
+        self.0
+            .on_runtime(async move |client| {
+                crate::snooze::pin(client.store(), thread, now)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 }

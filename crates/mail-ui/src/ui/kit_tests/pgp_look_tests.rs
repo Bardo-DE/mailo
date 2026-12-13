@@ -35,7 +35,8 @@ async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_wh
     let message = arrive(
         &store,
         sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 112),
-    ).await;
+    )
+    .await;
     let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| {
         page.contains("the otter map is attached") && page.contains("map.bin")

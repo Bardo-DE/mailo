@@ -145,13 +145,6 @@ impl Net<'_> {
         self.0.shared_mail()
     }
 
-    /// Every account as a value, read now with the person's syncing choices as the program told
-    /// the client where to find them.
-    pub fn roster(&self) -> Result<mail_logic::accounts::Accounts, CallError> {
-        let mail = self.mail();
-        Self::wait(&mail, mail.roster()).map_err(CallError::from)
-    }
-
     /// Where secrets are kept, signing keys among them, as the program told the client.
     pub fn vault(&self) -> crate::secrets::Vault {
         self.mail().vault()

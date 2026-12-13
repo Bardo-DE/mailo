@@ -51,7 +51,7 @@ async fn recent_lists_this_spaces_conversations_newest_first_then_its_drafts() {
         .await
         .into_iter()
         .map(|row| row.key)
-    .collect();
+        .collect();
     assert_eq!(keys, [thread_key(newer), thread_key(older)]);
     let _ = draft;
 }

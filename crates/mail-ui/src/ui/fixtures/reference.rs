@@ -21,7 +21,7 @@ pub(in crate::ui) struct Work {
     pub store: Arc<Store>,
     pub root: tempfile::TempDir,
     /// The folder the store lives in; it goes when the fixture does.
-    pub store_dir: tempfile::TempDir,
+    pub _store_dir: tempfile::TempDir,
     pub dirs: WindowDirs,
     pub dana: ThreadId,
     pub sam: ThreadId,
@@ -296,7 +296,7 @@ pub(in crate::ui) async fn work() -> Work {
         sam: sam.expect("sam"),
         dirs: WindowDirs { config, state },
         root,
-        store_dir: dir,
+        _store_dir: dir,
     }
 }
 
@@ -474,14 +474,19 @@ async fn ingest(
     messages: Vec<Fetched>,
     names: Vec<(RemoteRef, Vec<String>)>,
 ) {
+    let mailbox = MailboxRef {
+        account: account.clone(),
+        path: "INBOX".to_owned(),
+    };
+    // An ingest with a cursor is of a folder the store holds, as a pass holds it first.
+    mail_core::runtime::pass::hold_folder(store, &mailbox)
+        .await
+        .expect("the Inbox is held");
     mail_core::write::ingest(
         store,
-        &account.clone(),
+        &account,
         Ingest {
-            mailbox: MailboxRef {
-                account,
-                path: "INBOX".to_owned(),
-            },
+            mailbox,
             validity: UidValidity::Same,
             cursor: Some(SyncCursor::Pop),
             messages,

@@ -124,7 +124,7 @@ async fn a_row_s_menu_marks_its_sender_and_takes_the_mark_off() {
         seen = quiet(&mut dom, seen.merge(menu).merge(picked)).await;
         let held: Vec<String> = crate::ui::fixtures::client(&built.store)
             .query()
-        .listed_vips()
+            .listed_vips()
             .await
             .unwrap()
             .into_iter()

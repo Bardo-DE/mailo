@@ -24,8 +24,13 @@ impl Attach<'_> {
         index: usize,
         dir: &Path,
     ) -> Result<PathBuf, CallError> {
-        crate::attach::save(self.0.store(), message, index, dir)
+        let dir = dir.to_path_buf();
+        self.0
+            .on_runtime(async move |client| {
+                crate::attach::save(client.store(), message, index, &dir)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 }

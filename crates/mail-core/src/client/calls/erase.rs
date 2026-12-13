@@ -29,10 +29,15 @@ impl Client {
 impl EraseCalls<'_> {
     /// `crate::erase::sweep`.
     pub async fn sweep(&self, policy: &Policy, now: Timestamp) -> Vec<MessageId> {
-        if policy.idle() {
-            return Vec::new();
-        }
-        let accounts = crate::gather::acting_accounts_of(self.0.store()).await;
-        crate::erase::sweep(self.0.store(), &accounts, policy, now).await
+        let policy = *policy;
+        self.0
+            .on_runtime(async move |client| {
+                if policy.idle() {
+                    return Vec::new();
+                }
+                let accounts = crate::gather::acting_accounts_of(client.store()).await;
+                crate::erase::sweep(client.store(), &accounts, &policy, now).await
+            })
+            .await
     }
 }

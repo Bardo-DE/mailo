@@ -43,7 +43,13 @@ async fn store() -> (Arc<Store>, tempfile::TempDir, Vec<ThreadId>) {
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
     assert_ne!(preset.expected_caps.labels, ServerLabels::Supported);
-    seed::add_planned(&store, &acct_imap(), &preset.plan, Some(&preset.expected_caps)).await;
+    seed::add_planned(
+        &store,
+        &acct_imap(),
+        &preset.plan,
+        Some(&preset.expected_caps),
+    )
+    .await;
     let mut old = folder(OLD, Some('/'));
     old.subscription = Subscription::Unsubscribed;
     put_folders(
@@ -179,7 +185,7 @@ async fn window(store: Arc<Store>, fetcher: Fetcher) -> (VirtualDom, Seen) {
 
 /// Where the on-demand fetch of `path` on the account stands, as the window's fetching has it.
 fn folder_state(dom: &mut VirtualDom, path: &str) -> FolderFetch {
-    dom.in_scope(ScopeId::APP, || {
+    dom.in_scope(crate::ui::fixtures::opened(), || {
         consume_context::<mail_ui_kit::fetching::Fetching>().folder(acct_imap(), path)
     })
 }
@@ -286,7 +292,7 @@ async fn opening_fetches_once_per_choice_and_not_again_within_the_minute() {
     );
 
     // Redrawing is not opening.
-    dom.mark_dirty(ScopeId::APP);
+    dom.mark_dirty(crate::ui::fixtures::opened());
     dom.render_immediate(&mut NoOpMutations);
     settle_quiet(&mut dom).await;
     assert_eq!(calls.load(Ordering::SeqCst), 1, "a re-render fetched");
