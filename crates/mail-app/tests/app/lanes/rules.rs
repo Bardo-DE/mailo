@@ -2,9 +2,9 @@
 //! on New Rule…'s page, from its From row, with "Also apply" checked; saving files the message,
 //! and the main window's inbox follows.
 
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_ui_model::copy;
-use std::sync::Arc;
+use tokio::runtime::Handle;
 use ui_harness::Harness;
 
 use super::drive::Drive;
@@ -21,7 +21,7 @@ fn labelled(label: &str) -> String {
 
 /// In Settings → Rules: a rule archiving whatever Edsger sends, made on the page New Rule…
 /// pushes, applied to the mail already here, and kept by Save Rule, which goes back to the list.
-fn make_the_rule(settings: &mut Harness, store: &SqliteStore) {
+fn make_the_rule(settings: &mut Harness, rt: &Handle, store: &Store) {
     // The From row's field, which a new rule opens on.
     let from = format!("input{}", labelled(copy::fields::FROM));
     let save = labelled(copy::aria::SAVE_RULE);
@@ -63,7 +63,9 @@ fn make_the_rule(settings: &mut Harness, store: &SqliteStore) {
     // A run says nothing when it ends: what it did is in the mail, and its bar goes.
     until(settings, "the rule ran to its end", |h| {
         h.count(".meter") == 0
-            && !inbox_at(store, jiff::Timestamp::now()).contains(&ARRIVING.to_owned())
+            && !rt
+                .block_on(inbox_at(store, jiff::Timestamp::now()))
+                .contains(&ARRIVING.to_owned())
     });
     // The fixture's account has no password to reach its server with, so the save's push to it
     // may be refused in a dialog; a run that failed would say so in one of its own.
@@ -76,95 +78,116 @@ fn make_the_rule(settings: &mut Harness, store: &SqliteStore) {
 
 #[test]
 fn a_rule_made_in_settings_files_the_mail_it_matches() {
-    let mut window = Window::open(|_| {});
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
 
-    // A message from Edsger arrives, as a sync stores it, before there is a rule.
-    window.arrives(
-        "agenda1",
-        &format!(
-            "From: Edsger Dijkstra <edsger@example.test>\r\nTo: Me <me@example.test>\r\n\
+        // A message from Edsger arrives, as a sync stores it, before there is a rule.
+        window
+            .arrives(
+                "agenda1",
+                &format!(
+                    "From: Edsger Dijkstra <edsger@example.test>\r\nTo: Me <me@example.test>\r\n\
              Subject: {ARRIVING}\r\nDate: {}\r\nMessage-ID: <agenda1@example.test>\r\n\r\n\
              Items attached below.\r\n",
-            hours_ago(0)
-        ),
-    );
-    window.until("the message shows in the inbox", |h| {
-        row_of(h, ARRIVING).is_some()
-    });
+                    hours_ago(0)
+                ),
+            )
+            .await;
+        window.until("the message shows in the inbox", |h| {
+            row_of(h, ARRIVING).is_some()
+        });
 
-    // The rule, applied to the mail already here: both of Edsger's conversations leave the inbox.
-    let store = Arc::clone(&window.store);
-    window.in_settings(copy::titles::RULES, |settings| {
-        make_the_rule(settings, &store)
+        // The rule, applied to the mail already here: both of Edsger's conversations leave the inbox.
+        let store = std::sync::Arc::clone(&window.store);
+        let rt = Handle::current();
+        window.in_settings(copy::titles::RULES, |settings| {
+            make_the_rule(settings, &rt, &store)
+        });
+        window.until("the main window's inbox follows", |h| {
+            row_of(h, ARRIVING).is_none() && row_of(h, "Notes from the review").is_none()
+        });
+        assert_eq!(
+            window.subjects(),
+            [
+                "Flight to the conference",
+                "The invoice for September",
+                "Lunch on Thursday"
+            ]
+        );
     });
-    window.until("the main window's inbox follows", |h| {
-        row_of(h, ARRIVING).is_none() && row_of(h, "Notes from the review").is_none()
-    });
-    assert_eq!(
-        window.subjects(),
-        [
-            "Flight to the conference",
-            "The invoice for September",
-            "Lunch on Thursday"
-        ]
-    );
 }
 
 /// Block Sender, from the reader's ⋯: a rule that files the sender's mail in Spam, first in the
 /// order, and the conversation in Spam now.
 #[test]
 fn block_sender_makes_a_rule_and_files_the_conversation_in_spam() {
-    use mail_core::Store as _;
-    use mail_domain::{Filter, MailboxRole, RuleAction, TextMatch};
-    let mut window = Window::open(|_| {});
-    let subject = super::window::INBOX[0].1;
-    let sender = super::look::conversation(&window.store, subject)
-        .from
-        .unwrap()
-        .email;
-    window.open_subject(subject);
-    window.click(&format!(
-        ".reader-head [*|aria-label=\"{}\"]",
-        copy::aria::MORE
-    ));
-    window.menu_item(&copy::menus::block_sender(&sender));
-    window.until("the toast says the sender is blocked", |h| {
-        h.text_of(".ds-toast-body") == Some(copy::toasts::blocked(&sender))
-    });
-    let store = window.store.clone();
-    window.until("the conversation is in Spam", |_| {
-        super::look::conversation(&store, subject)
-            .mailboxes
-            .contains(MailboxRole::Spam)
-    });
-    let rules = window.store.rules(super::window::account()).unwrap();
-    let block = rules
-        .iter()
-        .find(|rule| rule.filter == Filter::From(TextMatch::Exact(sender.to_string())))
-        .expect("a rule for the sender");
-    assert_eq!(block.actions, vec![RuleAction::Spam]);
-    assert!(rules.iter().all(|rule| rule.position >= block.position));
-
-    // The one toast's Undo takes back both: the rule and the move to Spam. The toast came up
-    // under a still pointer, which it ignores until the pointer moves, so it moves, as a
-    // person's does on the way to the button.
-    let body = window
-        .harness
-        .centre(".ds-toast-body")
-        .expect("the toast is drawn");
-    window.harness.pointer_move(body);
-    window.click(".ds-toast-action");
-    let store = window.store.clone();
-    window.until("the conversation is out of Spam", |_| {
-        !super::look::conversation(&store, subject)
-            .mailboxes
-            .contains(MailboxRole::Spam)
-    });
-    let rules = window.store.rules(super::window::account()).unwrap();
-    assert!(
-        rules
+    crate::lane(async move {
+        use mail_domain::{Filter, MailboxRole, RuleAction, TextMatch};
+        let mut window = Window::open(async |_| {}).await;
+        let subject = super::window::INBOX[0].1;
+        let sender = super::look::conversation(&window.store, subject)
+            .await
+            .from
+            .unwrap()
+            .email;
+        window.open_subject(subject);
+        window.click(&format!(
+            ".reader-head [*|aria-label=\"{}\"]",
+            copy::aria::MORE
+        ));
+        window.menu_item(&copy::menus::block_sender(&sender));
+        window.until("the toast says the sender is blocked", |h| {
+            h.text_of(".ds-toast-body") == Some(copy::toasts::blocked(&sender))
+        });
+        window
+            .until_stored("the conversation is in Spam", async |client| {
+                super::look::conversation(client.source(), subject)
+                    .await
+                    .mailboxes
+                    .contains(MailboxRole::Spam)
+            })
+            .await;
+        let rules = window
+            .client
+            .stored()
+            .rules(super::window::account())
+            .await
+            .unwrap();
+        let block = rules
             .iter()
-            .all(|rule| rule.filter != Filter::From(TextMatch::Exact(sender.to_string()))),
-        "the rule is still there: {rules:?}"
-    );
+            .find(|rule| rule.filter == Filter::From(TextMatch::Exact(sender.to_string())))
+            .expect("a rule for the sender");
+        assert_eq!(block.actions, vec![RuleAction::Spam]);
+        assert!(rules.iter().all(|rule| rule.position >= block.position));
+
+        // The one toast's Undo takes back both: the rule and the move to Spam. The toast came up
+        // under a still pointer, which it ignores until the pointer moves, so it moves, as a
+        // person's does on the way to the button.
+        let body = window
+            .harness
+            .centre(".ds-toast-body")
+            .expect("the toast is drawn");
+        window.harness.pointer_move(body);
+        window.click(".ds-toast-action");
+        window
+            .until_stored("the conversation is out of Spam", async |client| {
+                !super::look::conversation(client.source(), subject)
+                    .await
+                    .mailboxes
+                    .contains(MailboxRole::Spam)
+            })
+            .await;
+        let rules = window
+            .client
+            .stored()
+            .rules(super::window::account())
+            .await
+            .unwrap();
+        assert!(
+            rules
+                .iter()
+                .all(|rule| rule.filter != Filter::From(TextMatch::Exact(sender.to_string()))),
+            "the rule is still there: {rules:?}"
+        );
+    });
 }

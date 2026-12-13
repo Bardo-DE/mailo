@@ -7,9 +7,9 @@
 use crate::store::acct_account;
 use jiff::Timestamp;
 use mail_app::cli;
+use mail_core::Store;
 use mail_core::snooze;
 use mail_core::{Arrival, absorb};
-use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_ui_kit::view;
 
@@ -21,10 +21,9 @@ fn now() -> Timestamp {
         .timestamp()
 }
 
-fn seeded() -> (SqliteStore, tempfile::TempDir, ThreadId) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
-    mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
+async fn seeded() -> (Store, tempfile::TempDir, ThreadId) {
+    let (dir, store) = mail_core::fixtures::seed::open().await;
+    mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
     absorb(
         &store,
         acct_account(),
@@ -44,8 +43,9 @@ fn seeded() -> (SqliteStore, tempfile::TempDir, ThreadId) {
         false,
         now(),
     )
+    .await
     .unwrap();
-    let thread = listed(&store, Filter::All, now())[0];
+    let thread = listed(&store, Filter::All, now()).await[0];
     (store, dir, thread)
 }
 
@@ -63,14 +63,23 @@ fn query(filter: Filter) -> Query {
     }
 }
 
-fn listed(store: &SqliteStore, filter: Filter, at: Timestamp) -> Vec<ThreadId> {
-    store
-        .threads(&query(filter), at)
-        .unwrap()
-        .items
-        .into_iter()
-        .map(|t| t.id)
-        .collect()
+async fn listed(store: &Store, filter: Filter, at: Timestamp) -> Vec<ThreadId> {
+    let query = query(filter);
+    mail_core::fixtures::in_read!(store, |read| {
+        mail_core::read::threads(&mut read, &query, at)
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
+    })
+}
+
+async fn next_wake(store: &Store, at: Timestamp) -> Option<Timestamp> {
+    mail_core::fixtures::in_read!(store, |read| snooze::next_wake(&mut read, at)
+        .await
+        .unwrap())
 }
 
 /// The inbox as the shell and the CLI list it.
@@ -84,84 +93,111 @@ fn inbox() -> Filter {
 
 #[test]
 fn a_snoozed_conversation_leaves_the_inbox_and_returns_by_itself() {
-    let (store, _dir, thread) = seeded();
-    assert_eq!(
-        listed(&store, inbox(), now()),
-        vec![thread],
-        "it starts here"
-    );
+    crate::lane(async move {
+        let (store, _dir, thread) = seeded().await;
+        assert_eq!(
+            listed(&store, inbox(), now()).await,
+            vec![thread],
+            "it starts here"
+        );
 
-    snooze::snooze(&store, thread, "tomorrow", now()).unwrap();
+        snooze::snooze(&store, thread, "tomorrow", now())
+            .await
+            .unwrap();
 
-    // Gone from the inbox, findable in Snoozed — at the same instant.
-    assert!(
-        listed(&store, inbox(), now()).is_empty(),
-        "still in the inbox"
-    );
-    assert_eq!(
-        listed(&store, mail_logic::mailbox_filter::pending_snooze(), now()),
-        vec![thread]
-    );
+        // Gone from the inbox, findable in Snoozed — at the same instant.
+        assert!(
+            listed(&store, inbox(), now()).await.is_empty(),
+            "still in the inbox"
+        );
+        assert_eq!(
+            listed(&store, mail_logic::mailbox_filter::pending_snooze(), now()).await,
+            vec![thread]
+        );
 
-    // And back on its own. Nothing ran in between: `SnoozeDue` is resolved against `now` at
-    // query time, so the conversation returns whether the client was awake or not.
-    let later = now() + jiff::SignedDuration::from_hours(24 * 2);
-    assert_eq!(
-        listed(&store, inbox(), later),
-        vec![thread],
-        "it did not come back"
-    );
-    assert!(
-        listed(&store, mail_logic::mailbox_filter::pending_snooze(), later).is_empty(),
-        "a due conversation is still listed as snoozed"
-    );
+        // And back on its own. Nothing ran in between: `SnoozeDue` is resolved against `now` at
+        // query time, so the conversation returns whether the client was awake or not.
+        let later = now() + jiff::SignedDuration::from_hours(24 * 2);
+        assert_eq!(
+            listed(&store, inbox(), later).await,
+            vec![thread],
+            "it did not come back"
+        );
+        assert!(
+            listed(&store, mail_logic::mailbox_filter::pending_snooze(), later)
+                .await
+                .is_empty(),
+            "a due conversation is still listed as snoozed"
+        );
+    });
 }
 
 #[test]
 fn the_next_wake_is_the_snooze_still_ahead() {
-    let (store, _dir, thread) = seeded();
-    assert_eq!(snooze::next_wake(&store, now()), None, "nothing snoozed");
-    let at = snooze::snooze(&store, thread, "tomorrow", now()).unwrap();
-    assert_eq!(snooze::next_wake(&store, now()), Some(at));
-    assert_eq!(snooze::next_wake(&store, at), None, "due, so not ahead");
+    crate::lane(async move {
+        let (store, _dir, thread) = seeded().await;
+        assert_eq!(next_wake(&store, now()).await, None, "nothing snoozed");
+        let at = snooze::snooze(&store, thread, "tomorrow", now())
+            .await
+            .unwrap();
+        assert_eq!(next_wake(&store, now()).await, Some(at));
+        assert_eq!(next_wake(&store, at).await, None, "due, so not ahead");
+    });
 }
 
 #[test]
 fn waking_one_brings_it_back_before_its_hour() {
-    let (store, _dir, thread) = seeded();
-    snooze::snooze(&store, thread, "weekend", now()).unwrap();
-    assert!(listed(&store, inbox(), now()).is_empty());
+    crate::lane(async move {
+        let (store, _dir, thread) = seeded().await;
+        snooze::snooze(&store, thread, "weekend", now())
+            .await
+            .unwrap();
+        assert!(listed(&store, inbox(), now()).await.is_empty());
 
-    snooze::wake(&store, thread, now()).unwrap();
+        snooze::wake(&store, thread, now()).await.unwrap();
 
-    assert_eq!(listed(&store, inbox(), now()), vec![thread]);
-    assert!(listed(&store, mail_logic::mailbox_filter::pending_snooze(), now()).is_empty());
+        assert_eq!(listed(&store, inbox(), now()).await, vec![thread]);
+        assert!(
+            listed(&store, mail_logic::mailbox_filter::pending_snooze(), now())
+                .await
+                .is_empty()
+        );
+    });
 }
 
 #[test]
 fn a_time_it_does_not_understand_changes_nothing() {
-    // The failure must not be half-applied: a conversation that stayed in the inbox is better
-    // than one that vanished to an hour nobody chose.
-    let (store, _dir, thread) = seeded();
-    let why = snooze::snooze(&store, thread, "when pigs fly", now())
-        .unwrap_err()
-        .to_string();
-    assert!(why.contains("tomorrow"), "{why}");
-    assert_eq!(listed(&store, inbox(), now()), vec![thread]);
+    crate::lane(async move {
+        // The failure must not be half-applied: a conversation that stayed in the inbox is better
+        // than one that vanished to an hour nobody chose.
+        let (store, _dir, thread) = seeded().await;
+        let why = snooze::snooze(&store, thread, "when pigs fly", now())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains("tomorrow"), "{why}");
+        assert_eq!(listed(&store, inbox(), now()).await, vec![thread]);
+    });
 }
 
 #[test]
 fn snoozing_does_not_archive_it() {
-    // Snooze is thread-level state, not a move. A conversation that came back into a folder it
-    // was never in would be a different bug wearing the same button.
-    let (store, _dir, thread) = seeded();
-    snooze::snooze(&store, thread, "+2h", now()).unwrap();
-    let later = now() + jiff::SignedDuration::from_hours(3);
-    assert_eq!(
-        listed(&store, Filter::InMailbox(MailboxRole::Inbox), later),
-        vec![thread]
-    );
-    assert!(listed(&store, Filter::InMailbox(MailboxRole::Archive), later).is_empty());
+    crate::lane(async move {
+        // Snooze is thread-level state, not a move. A conversation that came back into a folder it
+        // was never in would be a different bug wearing the same button.
+        let (store, _dir, thread) = seeded().await;
+        snooze::snooze(&store, thread, "+2h", now()).await.unwrap();
+        let later = now() + jiff::SignedDuration::from_hours(3);
+        assert_eq!(
+            listed(&store, Filter::InMailbox(MailboxRole::Inbox), later).await,
+            vec![thread]
+        );
+        assert!(
+            listed(&store, Filter::InMailbox(MailboxRole::Archive), later)
+                .await
+                .is_empty()
+        );
+    });
 }
 
 /// The two surfaces must agree about what a place holds.
@@ -211,57 +247,71 @@ mod pinning {
 
     #[test]
     fn pinning_is_a_toggle_and_the_rank_is_when() {
-        let (store, _dir, thread) = seeded();
-        assert_eq!(
-            cli::snooze::pinned(snooze::pin(&store, thread, now()).unwrap()),
-            "pinned\n"
-        );
-        assert_eq!(listed(&store, Filter::Pinned, now()), vec![thread]);
+        crate::lane(async move {
+            let (store, _dir, thread) = seeded().await;
+            assert_eq!(
+                cli::snooze::pinned(snooze::pin(&store, thread, now()).await.unwrap()),
+                "pinned\n"
+            );
+            assert_eq!(listed(&store, Filter::Pinned, now()).await, vec![thread]);
 
-        let summary = store.thread(thread).unwrap().summary;
-        assert_eq!(
-            summary.pin,
-            Pin::Rank(now().as_second()),
-            "the rank is the moment it was pinned, so the newest sorts first"
-        );
+            let summary = mail_core::fixtures::in_read!(store, |read| {
+                mail_core::read::thread(&mut read, thread)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .summary
+            });
+            assert_eq!(
+                summary.pin,
+                Pin::Rank(now().as_second()),
+                "the rank is the moment it was pinned, so the newest sorts first"
+            );
 
-        assert_eq!(
-            cli::snooze::pinned(snooze::pin(&store, thread, now()).unwrap()),
-            "unpinned\n"
-        );
-        assert!(listed(&store, Filter::Pinned, now()).is_empty());
+            assert_eq!(
+                cli::snooze::pinned(snooze::pin(&store, thread, now()).await.unwrap()),
+                "unpinned\n"
+            );
+            assert!(listed(&store, Filter::Pinned, now()).await.is_empty());
+        });
     }
 
     #[test]
     fn a_pinned_conversation_stays_in_the_inbox() {
-        // Unlike snoozing, which takes it away. A pin is a note to yourself about a conversation
-        // you are still dealing with, not a change of where it lives.
-        let (store, _dir, thread) = seeded();
-        snooze::pin(&store, thread, now()).unwrap();
-        assert_eq!(listed(&store, inbox(), now()), vec![thread]);
-        assert_eq!(
-            listed(&store, Filter::InMailbox(MailboxRole::Inbox), now()),
-            vec![thread]
-        );
+        crate::lane(async move {
+            // Unlike snoozing, which takes it away. A pin is a note to yourself about a conversation
+            // you are still dealing with, not a change of where it lives.
+            let (store, _dir, thread) = seeded().await;
+            snooze::pin(&store, thread, now()).await.unwrap();
+            assert_eq!(listed(&store, inbox(), now()).await, vec![thread]);
+            assert_eq!(
+                listed(&store, Filter::InMailbox(MailboxRole::Inbox), now()).await,
+                vec![thread]
+            );
+        });
     }
 
     #[test]
     fn pinning_and_snoozing_are_independent() {
-        // Both are thread-level and neither is a mailbox, so a conversation can be put off *and*
-        // kept in view — and the one that is away must still be away.
-        let (store, _dir, thread) = seeded();
-        snooze::pin(&store, thread, now()).unwrap();
-        snooze::snooze(&store, thread, "tomorrow", now()).unwrap();
+        crate::lane(async move {
+            // Both are thread-level and neither is a mailbox, so a conversation can be put off *and*
+            // kept in view — and the one that is away must still be away.
+            let (store, _dir, thread) = seeded().await;
+            snooze::pin(&store, thread, now()).await.unwrap();
+            snooze::snooze(&store, thread, "tomorrow", now())
+                .await
+                .unwrap();
 
-        assert_eq!(listed(&store, Filter::Pinned, now()), vec![thread]);
-        assert_eq!(
-            listed(&store, mail_logic::mailbox_filter::pending_snooze(), now()),
-            vec![thread]
-        );
-        assert!(
-            listed(&store, inbox(), now()).is_empty(),
-            "pinning brought a snoozed conversation back"
-        );
+            assert_eq!(listed(&store, Filter::Pinned, now()).await, vec![thread]);
+            assert_eq!(
+                listed(&store, mail_logic::mailbox_filter::pending_snooze(), now()).await,
+                vec![thread]
+            );
+            assert!(
+                listed(&store, inbox(), now()).await.is_empty(),
+                "pinning brought a snoozed conversation back"
+            );
+        });
     }
 
     #[test]

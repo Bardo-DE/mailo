@@ -26,17 +26,17 @@ fn letter(word: &str, text: &str) -> String {
 
 #[tokio::test]
 async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_whole() {
-    let (store, dir) = seeded();
+    let (store, dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let key = own_key(&store, &secrets);
+    let key = own_key(&store, &secrets).await;
     let bea = someone_elses("bea@example.test", 111);
     let raw = letter("otter", "the otter map is attached");
     let to = PublicKey::from_bytes(&key.key, &crate::ui::fixtures::limits()).unwrap();
     let message = arrive(
         &store,
         sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 112),
-    );
-    let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread);
+    ).await;
+    let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| {
         page.contains("the otter map is attached") && page.contains("map.bin")
     })
@@ -59,9 +59,9 @@ async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_wh
     assert_eq!(std::fs::read(saved).unwrap(), [0, 1, 2, 3, 4, 5, 6, 7]);
 }
 
-#[test]
-fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let keys = secrets.clone();
     // A key of mine, made elsewhere and not yet here.
@@ -70,7 +70,8 @@ fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
     let message = arrive(
         &store,
         sealed(&raw, Operation::Encrypt, None, &[key.public()], 122),
-    );
+    )
+    .await;
     let body = message.body.raw();
     let looks = Looks::new();
     let Look::Opened(first) = lookup(
@@ -79,7 +80,9 @@ fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
         &keys,
         message.id,
         body,
-    ) else {
+    )
+    .await
+    else {
         panic!("not opened");
     };
     assert!(first.shown.is_none(), "read without the key");
@@ -93,6 +96,7 @@ fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
         key.to_armored_string().unwrap().as_bytes(),
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap();
     let Look::Opened(second) = lookup(
         &looks,
@@ -100,7 +104,9 @@ fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
         &keys,
         message.id,
         body,
-    ) else {
+    )
+    .await
+    else {
         panic!("not opened");
     };
     assert!(looks.reads(Read::Seal) > before, "the old look was kept");

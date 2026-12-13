@@ -15,7 +15,7 @@ use crate::drive;
 use crate::opening::{Open, Wait, open_window};
 use crate::store::{Seed, seeded_with};
 use drive::{Drive, PRIMARY};
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_ui_kit::appearance::WindowDirs;
 use std::sync::Arc;
 
@@ -23,7 +23,7 @@ use std::sync::Arc;
 const CELL: &str = ".em-picker .ds-emoji-cell";
 
 /// One account and its identity: enough for `c` to open a new message.
-fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
+async fn seeded(dir: &std::path::Path) -> Arc<Store> {
     seeded_with(
         dir,
         Seed {
@@ -31,10 +31,11 @@ fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
             ..Seed::default()
         },
     )
+    .await
 }
 
 /// A window over `store` and `dirs`, with a new message open and its body holding the keyboard.
-fn composing_over(store: &Arc<SqliteStore>, dirs: &WindowDirs) -> Harness {
+fn composing_over(store: &Arc<Store>, dirs: &WindowDirs) -> Harness {
     let mut harness = open_window(
         store,
         Open {
@@ -53,9 +54,9 @@ fn composing_over(store: &Arc<SqliteStore>, dirs: &WindowDirs) -> Harness {
 }
 
 /// The window, over a fresh store and fresh directories. The `TempDir` must outlive the rest.
-fn composing() -> (Harness, tempfile::TempDir, Arc<SqliteStore>, WindowDirs) {
+async fn composing() -> (Harness, tempfile::TempDir, Arc<Store>, WindowDirs) {
     let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
+    let store = seeded(dir.path()).await;
     let dirs = WindowDirs {
         config: dir.path().join("config"),
         state: dir.path().join("state"),
@@ -99,53 +100,55 @@ fn first_cell(harness: &Harness) -> Option<String> {
 
 #[test]
 fn a_name_after_a_colon_and_the_picker_put_emoji_in_and_a_new_window_has_the_pick_first() {
-    let (mut harness, _dir, store, dirs) = composing();
+    crate::lane(async move {
+        let (mut harness, _dir, store, dirs) = composing().await;
 
-    // `:smi` offers by name with the body keeping the keyboard; Enter puts the first row in,
-    // making no new line, and one undo takes it out again.
-    type_text(&mut harness, ":smi");
-    settle_until(&mut harness, |h| h.count(".ds-menu-item") > 0);
-    assert!(harness.is_focused(".c-body"), "the body kept the keyboard");
-    harness.key(Key::Enter);
-    settle_until(&mut harness, |h| body(h) == "😊");
-    settle_until(&mut harness, |h| h.count(".ds-menu-item") == 0);
-    assert_eq!(harness.count(".c-body > p"), 1, "Enter made no new line");
-    harness.chord(&[PRIMARY], Key::Char('z'));
-    settle_until(&mut harness, |h| body(h) == ":smi");
-    // An undo says nothing about the caret, so End takes it past the name again.
-    harness.key(Key::End);
-    type_text(&mut harness, "le ");
-    settle_until(&mut harness, |h| body(h).trim_end() == ":smile");
+        // `:smi` offers by name with the body keeping the keyboard; Enter puts the first row in,
+        // making no new line, and one undo takes it out again.
+        type_text(&mut harness, ":smi");
+        settle_until(&mut harness, |h| h.count(".ds-menu-item") > 0);
+        assert!(harness.is_focused(".c-body"), "the body kept the keyboard");
+        harness.key(Key::Enter);
+        settle_until(&mut harness, |h| body(h) == "😊");
+        settle_until(&mut harness, |h| h.count(".ds-menu-item") == 0);
+        assert_eq!(harness.count(".c-body > p"), 1, "Enter made no new line");
+        harness.chord(&[PRIMARY], Key::Char('z'));
+        settle_until(&mut harness, |h| body(h) == ":smi");
+        // An undo says nothing about the caret, so End takes it past the name again.
+        harness.key(Key::End);
+        type_text(&mut harness, "le ");
+        settle_until(&mut harness, |h| body(h).trim_end() == ":smile");
 
-    // `/emoj` › Emoji…: the emoji the name put in is already recent, first in the grid; a click
-    // picks it again and gives the body the keyboard back.
-    open_picker(&mut harness);
-    let first = first_cell(&harness).expect("the first cell is named");
-    harness.click(centre(&harness, CELL));
-    settle_until(&mut harness, |h| h.count(".em-picker") == 0);
-    settle_until(&mut harness, |h| body(h) == ":smile 😊");
-    settle_until(&mut harness, |h| h.is_focused(".c-body"));
-    type_text(&mut harness, "!");
-    settle_until(&mut harness, |h| body(h) == ":smile 😊!");
-    assert!(
-        dirs.state
-            .join(mail_ui::compose::emoji::recent::FILE_NAME)
-            .exists(),
-        "the pick was kept"
-    );
+        // `/emoj` › Emoji…: the emoji the name put in is already recent, first in the grid; a click
+        // picks it again and gives the body the keyboard back.
+        open_picker(&mut harness);
+        let first = first_cell(&harness).expect("the first cell is named");
+        harness.click(centre(&harness, CELL));
+        settle_until(&mut harness, |h| h.count(".em-picker") == 0);
+        settle_until(&mut harness, |h| body(h) == ":smile 😊");
+        settle_until(&mut harness, |h| h.is_focused(".c-body"));
+        type_text(&mut harness, "!");
+        settle_until(&mut harness, |h| body(h) == ":smile 😊!");
+        assert!(
+            dirs.state
+                .join(mail_ui::compose::emoji::recent::FILE_NAME)
+                .exists(),
+            "the pick was kept"
+        );
 
-    // A second window over the same directories opens on the recent tab, holding only that one.
-    drop(harness);
-    let mut harness = composing_over(&store, &dirs);
-    open_picker(&mut harness);
-    assert_eq!(first_cell(&harness), Some(first));
-    assert_eq!(harness.count(CELL), 1, "only what was picked is recent");
-    assert_eq!(
-        harness
-            .text_of(".em-tabs [*|aria-checked=true]")
-            .as_deref()
-            .map(str::trim),
-        Some("🕘"),
-        "the recent tab is the one open"
-    );
+        // A second window over the same directories opens on the recent tab, holding only that one.
+        drop(harness);
+        let mut harness = composing_over(&store, &dirs);
+        open_picker(&mut harness);
+        assert_eq!(first_cell(&harness), Some(first));
+        assert_eq!(harness.count(CELL), 1, "only what was picked is recent");
+        assert_eq!(
+            harness
+                .text_of(".em-tabs [*|aria-checked=true]")
+                .as_deref()
+                .map(str::trim),
+            Some("🕘"),
+            "the recent tab is the one open"
+        );
+    });
 }

@@ -2,20 +2,20 @@
 //! else, a pick files the conversation through `Op::File` with the undo every op has, and a row
 //! dropped on a folder in the sidebar is filed the same way.
 
-use crate::ui::fixtures::settle_quiet;
+use crate::ui::fixtures::{kept_blob, settle_quiet};
 use std::sync::Arc;
 
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 
 use crate::ui::fixtures::{
     FakePointer, INSIDE_THE_SHELL, Seen, chord, click, dispatching, empty, listed_subjects,
-    menu_names, open_row_menu, pick_named, pointer, rebuild_into, row_named,
+    menu_names, open_row_menu, pick_named, pointer, put_folders, rebuild_settled, row_named,
 };
 use mail_ui_kit::fetching::folder_open::Fetcher;
 use mail_ui_kit::move_to::{destinations, folder_label, items};
@@ -40,8 +40,8 @@ fn folder(path: &str, special: Option<SpecialUse>, holds: Holds) -> Folder {
 
 /// A non-Gmail acct_imap() account with folders of its own, special-use ones, a level that holds only
 /// folders, a label of the user's, and two conversations in `FROM`.
-fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
-    let (store, dir) = empty();
+async fn store() -> (Arc<Store>, tempfile::TempDir, Vec<ThreadId>) {
+    let (store, dir) = empty().await;
     let manual = presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -62,56 +62,32 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
         archive: ArchiveMeans::MoveToFolder("Archive".to_owned()),
         ..preset.expected_caps.clone()
     };
-    mail_core::client::testing::seed::seed_account_plan(
+    seed::add_planned(&store, &acct_imap(), &preset.plan, Some(&caps)).await;
+    put_folders(
         &store,
-        acct_imap(),
-        &preset.plan.address,
-        &preset.plan,
-        Some(jiff::Timestamp::now()),
-    );
-    store
-        .put_caps(acct_imap(), &caps, jiff::Timestamp::now())
-        .unwrap();
-    store
-        .put_folders(
-            acct_imap(),
-            vec![
-                folder("INBOX", None, Holds::Mail),
-                folder("Sent", Some(SpecialUse::Sent), Holds::Mail),
-                folder("Trash", Some(SpecialUse::Trash), Holds::Mail),
-                folder("Lists", None, Holds::FoldersOnly),
-                folder(TO, None, Holds::Mail),
-                folder(FROM, None, Holds::Mail),
-                folder("收據", None, Holds::Mail),
-            ],
-        )
-        .unwrap();
-    store
-        .apply(
-            acct_imap(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::LabelUpsert(Label {
-                    id: LabelId::generate(),
-                    account: acct_imap(),
-                    name: "travel".to_owned(),
-                    color: None,
-                    origin: LabelOrigin::User,
-                })],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    let threads = [(1, "Q3 plan draft"), (2, "Budget for the Q3 plan")]
-        .iter()
-        .map(|(uid, subject)| deliver(&store, *uid, subject))
-        .collect();
+        &acct_imap(),
+        vec![
+            folder("INBOX", None, Holds::Mail),
+            folder("Sent", Some(SpecialUse::Sent), Holds::Mail),
+            folder("Trash", Some(SpecialUse::Trash), Holds::Mail),
+            folder("Lists", None, Holds::FoldersOnly),
+            folder(TO, None, Holds::Mail),
+            folder(FROM, None, Holds::Mail),
+            folder("收據", None, Holds::Mail),
+        ],
+    )
+    .await;
+    seed::label(&store, &acct_imap(), "travel").await;
+    let mut threads = Vec::new();
+    for (uid, subject) in [(1, "Q3 plan draft"), (2, "Budget for the Q3 plan")] {
+        threads.push(deliver(&store, uid, subject).await);
+    }
     (store, dir, threads)
 }
 
 /// One unread message the server holds in `FROM`.
-fn deliver(store: &SqliteStore, uid: u32, subject: &str) -> ThreadId {
-    let raw = store.blobs().put(b"x").unwrap();
+async fn deliver(store: &Store, uid: u32, subject: &str) -> ThreadId {
+    let raw = kept_blob(store, b"x").await;
     let thread = ThreadId::generate();
     let message = Message {
         id: MessageId::generate(),
@@ -165,68 +141,74 @@ fn deliver(store: &SqliteStore, uid: u32, subject: &str) -> ThreadId {
         provider_threads: Vec::new(),
         gone: vec![],
     };
-    store
-        .ingest(acct_imap(), ingest, jiff::Timestamp::now())
+    mail_core::write::ingest(store, &acct_imap(), ingest, &[], jiff::Timestamp::now())
+        .await
         .unwrap();
     thread
 }
 
 /// How many conversations the folder at `path` lists: its own place's filter, asked of the store.
-fn in_folder(store: &SqliteStore, path: &str) -> u64 {
+async fn in_folder(store: &Arc<Store>, path: &str) -> u64 {
     let place = folder_filter(&MailboxRef {
         account: acct_imap(),
         path: path.to_owned(),
     });
-    store.count(&place, jiff::Timestamp::now()).unwrap()
+    crate::ui::fixtures::client(store)
+        .stored()
+        .count(&place, jiff::Timestamp::now())
+        .await
+        .unwrap()
 }
 
 /// How many conversations carry the label a move into `path` files under.
-fn filed_in(store: &Arc<SqliteStore>, path: &str) -> u64 {
-    let label = folder_label(&crate::ui::fixtures::client(store), acct_imap(), path).unwrap();
-    store
+async fn filed_in(store: &Arc<Store>, path: &str) -> u64 {
+    let client = crate::ui::fixtures::client(store);
+    let label = folder_label(&client, acct_imap(), path).await.unwrap();
+    client
+        .stored()
         .count(&Filter::HasLabel(label), jiff::Timestamp::now())
+        .await
         .unwrap()
 }
 
 /// Filing moves still waiting for the server.
-fn queued_moves(store: &SqliteStore) -> usize {
-    let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24);
-    store
-        .outbox_due(acct_imap(), later)
-        .unwrap()
+async fn queued_moves(store: &Store) -> usize {
+    seed::outbox_ops(store, &acct_imap())
+        .await
         .iter()
-        .filter(|entry| matches!(entry.op, ProtoOp::File { .. }))
+        .filter(|op| matches!(op, ProtoOp::File { .. }))
         .count()
 }
 
-#[test]
-fn the_menu_offers_the_accounts_own_folders_and_nothing_else() {
-    let (store, _dir, _) = store();
+#[tokio::test]
+async fn the_menu_offers_the_accounts_own_folders_and_nothing_else() {
+    let (store, _dir, _) = store().await;
     let offered: Vec<String> = destinations(&crate::ui::fixtures::client(&store), acct_imap())
+        .await
         .into_iter()
         .map(|d| d.path)
         .collect();
     assert_eq!(offered, [TO, FROM, "收據"]);
-    let keys: Vec<String> = items(&destinations(
-        &crate::ui::fixtures::client(&store),
-        acct_imap(),
-    ))
+    let keys: Vec<String> = items(
+        &destinations(&crate::ui::fixtures::client(&store), acct_imap()).await,
+    )
     .into_iter()
     .map(|item| item.key)
     .collect();
     assert_eq!(keys, offered);
     // A POP3-like account, with no listing at all, has nothing to offer.
-    let (bare, _dir) = crate::ui::fixtures::seeded();
+    let (bare, _dir) = crate::ui::fixtures::seeded().await;
     assert!(
         destinations(
             &crate::ui::fixtures::client(&bare),
             crate::ui::fixtures::acct_account()
         )
+        .await
         .is_empty()
     );
 }
 
-fn window(store: Arc<SqliteStore>) -> (VirtualDom, Seen) {
+async fn window(store: Arc<Store>) -> (VirtualDom, Seen) {
     dispatching();
     let fetcher = Fetcher(Arc::new(|_, account, _, _| {
         Ok(
@@ -243,7 +225,7 @@ fn window(store: Arc<SqliteStore>) -> (VirtualDom, Seen) {
     let mut dom = VirtualDom::new(crate::ui::app::App)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(fetcher);
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     (dom, seen)
 }
 
@@ -267,10 +249,10 @@ async fn open_the_folder(dom: &mut VirtualDom, seen: &Seen) -> Seen {
 
 #[tokio::test]
 async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
-    let (store, _dir, _) = store();
-    let (mut dom, seen) = window(store.clone());
+    let (store, _dir, _) = store().await;
+    let (mut dom, seen) = window(store.clone()).await;
     let listed = open_the_folder(&mut dom, &seen).await;
-    let (from_before, to_before) = (in_folder(&store, FROM), filed_in(&store, TO));
+    let (from_before, to_before) = (in_folder(&store, FROM).await, filed_in(&store, TO).await);
     assert_eq!((from_before, to_before), (2, 0));
 
     let subjects = listed_subjects(&dioxus_ssr::render(&dom));
@@ -311,17 +293,17 @@ async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
     );
     settle_quiet(&mut dom).await;
     assert_eq!(
-        in_folder(&store, FROM),
+        in_folder(&store, FROM).await,
         from_before - 1,
         "it is still listed in {FROM}"
     );
     assert_eq!(
-        filed_in(&store, TO),
+        filed_in(&store, TO).await,
         to_before + 1,
         "it was not filed in {TO}"
     );
     assert_eq!(
-        queued_moves(&store),
+        queued_moves(&store).await,
         1,
         "the server was not asked to move it"
     );
@@ -337,13 +319,13 @@ async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
     );
     settle_quiet(&mut dom).await;
     assert_eq!(
-        in_folder(&store, FROM),
+        in_folder(&store, FROM).await,
         from_before,
         "undo did not bring it back"
     );
-    assert_eq!(filed_in(&store, TO), to_before);
+    assert_eq!(filed_in(&store, TO).await, to_before);
     assert_eq!(
-        queued_moves(&store),
+        queued_moves(&store).await,
         0,
         "the move is still queued after its undo"
     );
@@ -368,13 +350,11 @@ async fn floated(dom: &mut VirtualDom, mut drawn: Seen) -> Seen {
 }
 
 /// The folders of the moves still waiting for the server, oldest first.
-fn queued_folders(store: &SqliteStore) -> Vec<String> {
-    let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24);
-    store
-        .outbox_due(acct_imap(), later)
-        .unwrap()
+async fn queued_folders(store: &Store) -> Vec<String> {
+    seed::outbox_ops(store, &acct_imap())
+        .await
         .into_iter()
-        .filter_map(|entry| match entry.op {
+        .filter_map(|op| match op {
             ProtoOp::File { folder, .. } => Some(folder),
             _ => None,
         })
@@ -382,52 +362,59 @@ fn queued_folders(store: &SqliteStore) -> Vec<String> {
 }
 
 /// Filed into `path`, as a pick in the menu does it, with the undo it hands the toast.
-fn file(store: &Arc<SqliteStore>, thread: ThreadId, path: &str) -> mail_logic::undo::Undo {
-    let label = folder_label(&crate::ui::fixtures::client(store), acct_imap(), path).unwrap();
+async fn file(store: &Arc<Store>, thread: ThreadId, path: &str) -> mail_logic::undo::Undo {
+    let label = folder_label(&crate::ui::fixtures::client(store), acct_imap(), path)
+        .await
+        .unwrap();
     mail_core::client::testing::core::act::perform(store, thread, Op::File(label))
+        .await
         .expect("the move was not made")
 }
 
-#[test]
-fn a_move_taken_back_with_nothing_after_it_never_reaches_the_server() {
-    let (store, _dir, threads) = store();
-    let moved = file(&store, threads[0], TO);
+#[tokio::test]
+async fn a_move_taken_back_with_nothing_after_it_never_reaches_the_server() {
+    let (store, _dir, threads) = store().await;
+    let moved = file(&store, threads[0], TO).await;
     // Another conversation's move, queued later, is not this one's business.
-    file(&store, threads[1], "收據");
-    assert_eq!(queued_folders(&store), [TO, "收據"]);
+    file(&store, threads[1], "收據").await;
+    assert_eq!(queued_folders(&store).await, [TO, "收據"]);
 
-    assert!(mail_core::client::testing::core::act::take_back(
-        &store, &moved
-    ));
-    assert_eq!(queued_folders(&store), ["收據"], "the move is still queued");
-    assert_eq!(filed_in(&store, TO), 0);
+    assert!(mail_core::client::testing::core::act::take_back(&store, &moved).await);
+    assert_eq!(
+        queued_folders(&store).await,
+        ["收據"],
+        "the move is still queued"
+    );
+    assert_eq!(filed_in(&store, TO).await, 0);
 }
 
-#[test]
-fn a_move_with_a_later_one_on_the_same_conversation_stays_queued_when_taken_back() {
-    let (store, _dir, threads) = store();
-    let first = file(&store, threads[0], TO);
-    file(&store, threads[0], "收據");
-    assert_eq!(queued_folders(&store), [TO, "收據"]);
+#[tokio::test]
+async fn a_move_with_a_later_one_on_the_same_conversation_stays_queued_when_taken_back() {
+    let (store, _dir, threads) = store().await;
+    let first = file(&store, threads[0], TO).await;
+    file(&store, threads[0], "收據").await;
+    assert_eq!(queued_folders(&store).await, [TO, "收據"]);
 
-    assert!(mail_core::client::testing::core::act::take_back(
-        &store, &first
-    ));
+    assert!(mail_core::client::testing::core::act::take_back(&store, &first).await);
     // Withdrawing the first would write the state from before it under the second, which was
     // made on top of it. Both go, in the order they were made, and the second is where it ends.
     assert_eq!(
-        queued_folders(&store),
+        queued_folders(&store).await,
         [TO, "收據"],
         "a move with a later one on the same messages was withdrawn"
     );
-    assert_eq!(filed_in(&store, "收據"), 1, "the later move was undone");
     assert_eq!(
-        filed_in(&store, TO),
+        filed_in(&store, "收據").await,
+        1,
+        "the later move was undone"
+    );
+    assert_eq!(
+        filed_in(&store, TO).await,
         0,
         "the undo did not take the first back"
     );
     assert_eq!(
-        in_folder(&store, FROM),
+        in_folder(&store, FROM).await,
         1,
         "the later move left it in {FROM}"
     );
@@ -435,11 +422,14 @@ fn a_move_with_a_later_one_on_the_same_conversation_stays_queued_when_taken_back
 
 #[tokio::test]
 async fn a_row_dropped_on_a_folder_is_filed_there() {
-    let (store, _dir, _) = store();
-    let (mut dom, seen) = window(store.clone());
+    let (store, _dir, _) = store().await;
+    let (mut dom, seen) = window(store.clone()).await;
     let listed = open_the_folder(&mut dom, &seen).await;
-    let (from_before, to_before) = (in_folder(&store, "收據"), filed_in(&store, "收據"));
-    let moving_before = in_folder(&store, FROM);
+    let (from_before, to_before) = (
+        in_folder(&store, "收據").await,
+        filed_in(&store, "收據").await,
+    );
+    let moving_before = in_folder(&store, FROM).await;
     let at = |x: f64, y: f64, held: bool| FakePointer {
         client: (x, y),
         offset: (4.0, 4.0),
@@ -457,13 +447,17 @@ async fn a_row_dropped_on_a_folder_is_filed_there() {
     settle_quiet(&mut dom).await;
 
     assert_eq!(
-        in_folder(&store, FROM),
+        in_folder(&store, FROM).await,
         moving_before - 1,
         "it is still in {FROM}"
     );
-    assert_eq!(filed_in(&store, "收據"), to_before + 1, "it was not filed");
+    assert_eq!(
+        filed_in(&store, "收據").await,
+        to_before + 1,
+        "it was not filed"
+    );
     // The target lists it once the server has moved it; nothing claims that before.
-    assert_eq!(in_folder(&store, "收據"), from_before);
+    assert_eq!(in_folder(&store, "收據").await, from_before);
     let page = dioxus_ssr::render(&dom);
     assert!(!folder_accepts(&page), "the drag outlived the drop: {page}");
 }

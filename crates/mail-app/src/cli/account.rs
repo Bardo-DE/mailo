@@ -314,20 +314,20 @@ fn password_warning_words(warning: PasswordWarning) -> &'static str {
 mod tests {
     use super::{asking, remove};
     use crate::cli::Consent;
-    use mail_core::SqliteStore;
+    use mail_core::Store;
+    use mail_core::fixtures::seed::{self, Table};
 
     use mail_domain::{Endpoint, Incoming, LeaveOnServer, Tls, presets};
 
     const ADDRESS: &str = "me@nowhere.example";
 
-    fn accounts(store: &SqliteStore) -> i64 {
-        mail_core::fixtures::seed::count(store, "accounts")
+    async fn accounts(store: &Store) -> u64 {
+        seed::count(store, Table::Account).await
     }
 
-    #[test]
-    fn without_yes_nothing_is_removed_and_with_it_the_account_goes() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = SqliteStore::in_memory(dir.path()).unwrap();
+    #[tokio::test]
+    async fn without_yes_nothing_is_removed_and_with_it_the_account_goes() {
+        let (_dir, store) = seed::open().await;
         let manual = presets::Manual {
             imap: mail_domain::Endpoint {
                 host: "imap.nowhere.example".to_owned(),
@@ -342,26 +342,26 @@ mod tests {
             login: None,
         };
         let preset = presets::manual(ADDRESS, &manual, jiff::Timestamp::now());
-        mail_core::fixtures::seed::seed_account_plan(
+        seed::add_planned(
             &store,
-            mail_domain::id::new_account_id(),
-            ADDRESS,
+            &mail_domain::id::new_account_id(),
             &preset.plan,
             None,
-        );
+        )
+        .await;
         let store = std::sync::Arc::new(store);
         let mail = mail_os::process::mail(&store, None).with_vault(mail_core::Vault::in_memory());
 
-        let asked = remove(&mail, ADDRESS, Consent::Ask).unwrap_err();
+        let asked = remove(&mail, ADDRESS, Consent::Ask).await.unwrap_err();
         assert!(asked.contains("Nothing was removed"), "{asked}");
         assert!(asked.contains("its 0 messages"), "{asked}");
-        assert_eq!(accounts(&store), 1);
+        assert_eq!(accounts(&store).await, 1);
 
-        let said = remove(&mail, ADDRESS, Consent::Given).unwrap();
+        let said = remove(&mail, ADDRESS, Consent::Given).await.unwrap();
         assert!(said.starts_with("removed me@nowhere.example"), "{said}");
-        assert_eq!(accounts(&store), 0);
+        assert_eq!(accounts(&store).await, 0);
 
-        let again = remove(&mail, ADDRESS, Consent::Given).unwrap_err();
+        let again = remove(&mail, ADDRESS, Consent::Given).await.unwrap_err();
         assert!(again.contains("no account for"), "{again}");
     }
 

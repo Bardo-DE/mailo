@@ -56,20 +56,35 @@ pub(in crate::ui) fn BarAlone(typed: String) -> Element {
 #[component]
 pub(in crate::ui) fn OpenMenus() -> Element {
     let client = mail_ui_kit::live::use_client();
-    let known = client.query().known_labels();
-    let shell = use_signal(|| Shell {
-        labels: known,
-        ..Shell::default()
+    // Read off the frame, as the window reads: the first draw has neither labels nor a
+    // conversation.
+    let loaded = use_resource(move || {
+        let client = client.clone();
+        async move {
+            let known = client.query().known_labels().await;
+            let summary = match client.source().read().await {
+                Ok(mut read) => mail_core::search::StoreSource(&mut read)
+                    .listed(
+                        &Filter::All,
+                        mail_core::client::search::first(1),
+                        jiff::Timestamp::now(),
+                    )
+                    .await
+                    .into_iter()
+                    .next(),
+                Err(why) => panic!("the store could not be read: {why}"),
+            };
+            (known, summary)
+        }
     });
-    let summary = client
-        .source()
-        .listed(
-            &Filter::All,
-            mail_core::client::search::first(1),
-            jiff::Timestamp::now(),
-        )
-        .into_iter()
-        .next();
+    let mut shell = use_signal(Shell::default);
+    use_effect(move || {
+        if let Some((known, _)) = &*loaded.read() {
+            shell.write().labels = known.clone();
+        }
+    });
+    // Nothing is read yet on the first draw: no menu, until there is a conversation to be its.
+    let summary = loaded.read().clone().and_then(|(_, summary)| summary);
     rsx! {
         BarAlone { typed: "dana".to_owned() }
         Ds {

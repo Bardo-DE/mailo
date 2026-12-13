@@ -8,10 +8,10 @@
 use crate::store::acct_account;
 use jiff::Timestamp;
 use mail_app::cli;
+use mail_core::Store;
 use mail_core::fixtures::AccountEngine;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, PassEnd};
-use mail_core::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
@@ -25,24 +25,17 @@ fn now() -> Timestamp {
     Timestamp::from_second(1_700_000_000).unwrap()
 }
 
-fn run(store: &Arc<SqliteStore>, words: &[&str]) -> Result<String, String> {
+async fn run(store: &Arc<Store>, words: &[&str]) -> Result<String, String> {
     let args: Vec<String> = words.iter().map(|w| (*w).to_owned()).collect();
     let command = cli::parse(&args)?;
-    cli::run(&crate::cli_mail::mail_at(store, now()), &command)
+    cli::run(&crate::cli_mail::mail_at(store, now()), &command).await
 }
 
 const ME: &str = "me@example.test";
 
 /// Write an account as `account add` would, without going near a credential.
-fn configure(store: &SqliteStore, id: AccountId, plan: &AccountPlan, caps: &AccountCaps) {
-    mail_core::fixtures::seed::seed_account_plan(
-        store,
-        id.clone(),
-        &plan.address,
-        plan,
-        Some(now()),
-    );
-    store.put_caps(id, caps, now()).unwrap();
+async fn configure(store: &Store, id: AccountId, plan: &AccountPlan, caps: &AccountCaps) {
+    mail_core::fixtures::seed::add_planned(store, &id, plan, Some(caps)).await;
 }
 
 fn plan(port: u16) -> AccountPlan {
@@ -87,16 +80,16 @@ fn caps() -> AccountCaps {
     }
 }
 
-fn store() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
-    configure(&store, acct_account(), &plan(1), &caps());
+async fn store() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = mail_core::fixtures::seed::open().await;
+    configure(&store, acct_account(), &plan(1), &caps()).await;
+    mail_core::fixtures::seed::folders(&store, &acct_account(), &["INBOX"]).await;
     (Arc::new(store), dir)
 }
 
-#[test]
-fn a_rule_is_added_listed_switched_off_and_on_and_removed() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn a_rule_is_added_listed_switched_off_and_on_and_removed() {
+    let (store, _dir) = store().await;
     let said = run(
         &store,
         &[
@@ -111,6 +104,7 @@ fn a_rule_is_added_listed_switched_off_and_on_and_removed() {
             "--stop",
         ],
     )
+    .await
     .unwrap();
     assert!(
         said.contains("added rule \"Bills\" on me@example.test"),
@@ -122,9 +116,10 @@ fn a_rule_is_added_listed_switched_off_and_on_and_removed() {
         &store,
         &["rules", "add", "News", "from:lists.example", "--archive"],
     )
+    .await
     .unwrap();
 
-    let listed = run(&store, &["rules"]).unwrap();
+    let listed = run(&store, &["rules"]).await.unwrap();
     assert_eq!(
         listed,
         "me@example.test:\n  \
@@ -133,41 +128,50 @@ fn a_rule_is_added_listed_switched_off_and_on_and_removed() {
     );
 
     // The same name twice is refused, and says why.
-    let again = run(&store, &["rules", "add", "News", "from:x", "--star"]).unwrap_err();
+    let again = run(&store, &["rules", "add", "News", "from:x", "--star"])
+        .await
+        .unwrap_err();
     assert!(again.contains("already a rule called \"News\""), "{again}");
 
-    run(&store, &["rules", "disable", "Bills"]).unwrap();
+    run(&store, &["rules", "disable", "Bills"]).await.unwrap();
     assert!(
         run(&store, &["rules", "list"])
+            .await
             .unwrap()
             .contains("Bills (disabled)")
     );
-    run(&store, &["rules", "enable", "Bills"]).unwrap();
+    run(&store, &["rules", "enable", "Bills"]).await.unwrap();
     assert!(
         !run(&store, &["rules", "list"])
+            .await
             .unwrap()
             .contains("disabled")
     );
 
-    run(&store, &["rules", "remove", "Bills"]).unwrap();
-    let left: Vec<String> = store
+    run(&store, &["rules", "remove", "Bills"]).await.unwrap();
+    let left: Vec<String> = crate::cli_mail::client(&store)
+        .stored()
         .rules(acct_account())
+        .await
         .unwrap()
         .into_iter()
         .map(|r| r.name)
         .collect();
     assert_eq!(left, ["News"]);
-    let missing = run(&store, &["rules", "remove", "Bills"]).unwrap_err();
+    let missing = run(&store, &["rules", "remove", "Bills"])
+        .await
+        .unwrap_err();
     assert!(missing.contains("no rule \"Bills\""), "{missing}");
 }
 
 /// One message from `from`, held in the inbox with a server address, as a sync leaves it.
-fn held(store: &SqliteStore, uid: u32, from: &str) -> MessageId {
+async fn held(store: &Store, uid: u32, from: &str) -> MessageId {
     let key = format!("{uid}@example.test");
-    let raw = store
-        .blobs()
-        .put(format!("From: {from}\r\n\r\nhi\r\n").as_bytes())
-        .unwrap();
+    let raw = mail_core::fixtures::seed::put_blob(
+        store,
+        format!("From: {from}\r\n\r\nhi\r\n").as_bytes(),
+    )
+    .await;
     let message = Message {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
@@ -198,44 +202,46 @@ fn held(store: &SqliteStore, uid: u32, from: &str) -> MessageId {
         attachments: vec![],
     };
     let id = message.id;
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: None,
-                messages: vec![Fetched {
-                    remote: RemoteRef::Imap {
-                        mailbox: "INBOX".to_owned(),
-                        uidvalidity: 42,
-                        uid,
-                    },
-                    key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: vec![Fetched {
+                remote: RemoteRef::Imap {
+                    mailbox: "INBOX".to_owned(),
+                    uidvalidity: 42,
+                    uid,
+                },
+                key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
+                raw,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     id
 }
 
-#[test]
-fn rules_run_reaches_the_mail_already_here_and_queues_what_the_user_would() {
-    let (store, _dir) = store();
-    let news = held(&store, 1, "news@lists.example");
-    let friend = held(&store, 2, "ada@example.test");
+#[tokio::test]
+async fn rules_run_reaches_the_mail_already_here_and_queues_what_the_user_would() {
+    let (store, _dir) = store().await;
+    let news = held(&store, 1, "news@lists.example").await;
+    let friend = held(&store, 2, "ada@example.test").await;
     run(
         &store,
         &[
@@ -247,29 +253,35 @@ fn rules_run_reaches_the_mail_already_here_and_queues_what_the_user_would() {
             "--archive",
         ],
     )
+    .await
     .unwrap();
 
-    let said = run(&store, &["rules", "run", "News", "--batch", "1"]).unwrap();
+    let said = run(&store, &["rules", "run", "News", "--batch", "1"])
+        .await
+        .unwrap();
     assert!(
         said.contains("2 message(s) looked at, 1 matched, 2 change(s) queued"),
         "{said}"
     );
-    let news = store.message(news).unwrap();
+    let news = crate::cli_mail::client(&store)
+        .stored()
+        .message(news)
+        .await
+        .unwrap();
     assert_eq!(
         (news.mailbox, news.read),
         (MailboxRole::Archive, ReadState::Read)
     );
-    let friend = store.message(friend).unwrap();
+    let friend = crate::cli_mail::client(&store)
+        .stored()
+        .message(friend)
+        .await
+        .unwrap();
     assert_eq!(
         (friend.mailbox, friend.read),
         (MailboxRole::Inbox, ReadState::Unread)
     );
-    let ops: Vec<ProtoOp> = store
-        .outbox_due(acct_account(), now() + jiff::SignedDuration::from_hours(24))
-        .unwrap()
-        .into_iter()
-        .map(|e| e.op)
-        .collect();
+    let ops: Vec<ProtoOp> = mail_core::fixtures::seed::outbox_ops(&store, &acct_account()).await;
     let remote = RemoteRef::Imap {
         mailbox: "INBOX".to_owned(),
         uidvalidity: 42,
@@ -291,13 +303,14 @@ fn rules_run_reaches_the_mail_already_here_and_queues_what_the_user_would() {
     );
 }
 
-#[test]
-fn server_side_rules_and_vacation_are_refused_where_the_provider_has_no_managesieve() {
+#[tokio::test]
+async fn server_side_rules_and_vacation_are_refused_where_the_provider_has_no_managesieve() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
+    let (_store_dir, store) = mail_core::fixtures::seed::open().await;
+    let store = Arc::new(store);
     let gmail =
         presets::preset_for_issuer(mail_domain::OAuthIssuer::Google, "someone@gmail.com", now());
-    configure(&store, acct_account(), &gmail.plan, &gmail.expected_caps);
+    configure(&store, acct_account(), &gmail.plan, &gmail.expected_caps).await;
 
     let body = dir.path().join("away.txt");
     std::fs::write(&body, "Back on Monday.").unwrap();
@@ -312,16 +325,24 @@ fn server_side_rules_and_vacation_are_refused_where_the_provider_has_no_managesi
             body.to_str().unwrap(),
         ],
     )
+    .await
     .unwrap_err();
     assert!(
         refused.contains("Google offers no ManageSieve"),
         "{refused}"
     );
     // Refused before anything was kept: a reply nobody will send is not recorded as on.
-    assert_eq!(store.vacation(acct_account()).unwrap(), None);
+    assert_eq!(
+        crate::cli_mail::client(&store)
+            .stored()
+            .vacation(acct_account())
+            .await
+            .unwrap(),
+        None
+    );
 
     for words in [&["sieve", "push"][..], &["sieve", "status"][..]] {
-        let refused = run(&store, words).unwrap_err();
+        let refused = run(&store, words).await.unwrap_err();
         assert!(refused.contains("rules run in this client"), "{refused}");
     }
     // Rules themselves are still kept, and said to run here.
@@ -329,6 +350,7 @@ fn server_side_rules_and_vacation_are_refused_where_the_provider_has_no_managesi
         &store,
         &["rules", "add", "News", "from:lists.example", "--archive"],
     )
+    .await
     .unwrap();
     assert!(!said.contains("sieve push"), "{said}");
 }
@@ -445,7 +467,7 @@ async fn session(mut sock: tokio::net::TcpStream, drop: Maildrop, heard: Heard) 
     }
 }
 
-fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
+fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
     let auth = ImapAuth {
         username: ME.to_owned(),
         credential: mail_proto::Credential::password("s3cr3t".to_owned()),
@@ -472,7 +494,7 @@ fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
     )
 }
 
-async fn one_pass(port: u16, store: &Arc<SqliteStore>) -> AccountReport {
+async fn one_pass(port: u16, store: &Arc<Store>) -> AccountReport {
     let mut engine = engine(port, store.clone());
     let account = mail_logic::accounts::Configured {
         id: acct_account(),
@@ -514,9 +536,9 @@ async fn a_rule_acts_on_mail_the_pass_it_arrives_and_the_server_hears_it_once() 
     )]));
     let heard: Heard = Arc::default();
     let port = serve(drop.clone(), heard.clone()).await;
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::open(dir.path().join("mail.db"), dir.path()).unwrap());
-    configure(&store, acct_account(), &plan(port), &caps());
+    let (_dir, store) = mail_core::fixtures::seed::open().await;
+    let store = Arc::new(store);
+    configure(&store, acct_account(), &plan(port), &caps()).await;
 
     // A pass before any rule: the old newsletter is simply fetched.
     one_pass(port, &store).await;
@@ -531,6 +553,7 @@ async fn a_rule_acts_on_mail_the_pass_it_arrives_and_the_server_hears_it_once() 
             "--archive",
         ],
     )
+    .await
     .unwrap();
 
     // New mail: one the rule matches, one it does not.

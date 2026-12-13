@@ -5,6 +5,7 @@ use super::*;
 use crate::intents::wire::{Integrity, Invocation, Label, Output, Target};
 use jiff::Timestamp;
 use mail_core::Store;
+use mail_core::fixtures::seed;
 use mail_domain::AccountId;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
 use mail_domain::*;
@@ -18,8 +19,7 @@ fn thread_of(n: u128) -> ThreadId {
     ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + n))
 }
 
-fn message(store: &SqliteStore, n: u128, subject: &str, body: &str) -> Message {
-    let raw = store.blobs().put(body.as_bytes()).expect("blob");
+fn message(n: u128, subject: &str, body: &str) -> Message {
     Message {
         id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
         thread: thread_of(n),
@@ -45,7 +45,7 @@ fn message(store: &SqliteStore, n: u128, subject: &str, body: &str) -> Message {
         labels: vec![],
         body: Body::Present {
             text: Some(body.to_owned()),
-            raw,
+            raw: BlobHash::of(body.as_bytes()),
         },
         attachments: vec![],
     }
@@ -69,14 +69,13 @@ fn caps() -> AccountCaps {
 }
 
 /// A store with one account that can send, and three conversations in its inbox.
-pub(crate) fn world() -> (Provider, Arc<SqliteStore>, tempfile::TempDir) {
-    world_opening(Opener::new(|_, _| Ok(())))
+pub(crate) async fn world() -> (Provider, Arc<Store>, tempfile::TempDir) {
+    world_opening(Opener::new(|_, _| Ok(()))).await
 }
 
 /// The same, opening conversations with `opener`.
-fn world_opening(opener: Opener) -> (Provider, Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).expect("sqlite"));
+async fn world_opening(opener: Opener) -> (Provider, Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = seed::open().await;
     let manual = presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -91,54 +90,53 @@ fn world_opening(opener: Opener) -> (Provider, Arc<SqliteStore>, tempfile::TempD
         login: None,
     };
     let preset = presets::manual("me@example.test", &manual, Timestamp::now());
-    {
-        mail_core::fixtures::seed::seed_account_plan(
-            &store,
-            acct_account(),
-            &preset.plan.address,
-            &preset.plan,
-            None,
-        );
-        mail_core::fixtures::seed::seed_identity_for(
-            &store,
-            IdentityId::generate(),
-            acct_account(),
-            "me@example.test",
-            None,
-        );
-        mail_core::fixtures::seed::seed_caps(
-            &store,
-            acct_account(),
-            &caps(),
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    }
+    seed::add_planned(&store, &acct_account(), &preset.plan, None).await;
+    seed::folders(&store, &acct_account(), &["INBOX"]).await;
+    seed::add_identity(
+        &store,
+        &acct_account(),
+        "me@example.test",
+        IsDefault::Default,
+    )
+    .await;
+    seed::set_caps(&store, &acct_account(), &caps()).await;
     for (n, subject, body) in [
         (1, "Lunch on Friday", "Shall we eat at noon?"),
         (2, "Quarterly report", "The numbers are attached."),
         (3, "Lunch menu", "Soup and bread."),
     ] {
-        let upsert = Change::MessageUpsert(Box::new(message(&store, n, subject, body)));
-        store
-            .apply(
-                acct_account(),
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![upsert],
-                },
-                jiff::Timestamp::now(),
-            )
-            .expect("apply");
+        let message = message(n, subject, body);
+        let held = message.id;
+        let mut write = store.write().await.expect("a write");
+        if let Body::Present { raw, .. } = &message.body {
+            seed::blob(&mut write, *raw).await;
+        }
+        mail_core::write::apply(
+            &mut write,
+            &acct_account(),
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::MessageUpsert(Box::new(message))],
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .expect("apply");
+        write.commit().await.expect("commit");
         // Where the server keeps it, so that what is done here has a server half to queue.
-        mail_core::fixtures::seed::seed_remote_uid(
+        seed::remote_at(
             &store,
-            acct_account(),
-            "INBOX",
-            n as u32,
-            MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
-        );
+            &acct_account(),
+            &RemoteRef::Imap {
+                mailbox: "INBOX".to_owned(),
+                uidvalidity: 1,
+                uid: n as u32,
+            },
+            held,
+        )
+        .await;
     }
+    let store = Arc::new(store);
     let provider = Provider::new(store.clone(), mail_core::Vault::in_memory(), opener);
     (provider, store, dir)
 }
@@ -219,151 +217,188 @@ fn token_of(outcome: &Outcome) -> String {
     }
 }
 
-fn summary(store: &SqliteStore, n: u128) -> ThreadSummary {
-    store.thread(thread_of(n)).expect("thread").summary
+async fn summary(store: &Store, n: u128) -> ThreadSummary {
+    let mut read = store.read().await.expect("a read");
+    mail_core::read::thread(&mut read, thread_of(n))
+        .await
+        .expect("thread")
+        .expect("a thread")
+        .summary
 }
 
-#[test]
-fn archiving_takes_the_conversation_out_of_the_inbox_and_the_token_puts_it_back() {
-    let (provider, store, _dir) = world();
+/// The draft `id`, or nothing when there is none.
+async fn draft_of(store: &Store, id: DraftId) -> Option<Draft> {
+    let mut read = store.read().await.expect("a read");
+    mail_core::read::draft(&mut read, id)
+        .await
+        .expect("a draft")
+}
+
+#[tokio::test]
+async fn archiving_takes_the_conversation_out_of_the_inbox_and_the_token_puts_it_back() {
+    let (provider, store, _dir) = world().await;
     let outcome = provider
         .perform(&call("mail.thread.archive", threads(&[1]), &[]))
+        .await
         .expect("archived");
     assert_eq!(outcome.said.as_deref(), Some("Archived"));
     assert!(
-        !summary(&store, 1).mailboxes.contains(MailboxRole::Inbox),
+        !summary(&store, 1)
+            .await
+            .mailboxes
+            .contains(MailboxRole::Inbox),
         "still in the inbox"
     );
     assert!(
-        summary(&store, 2).mailboxes.contains(MailboxRole::Inbox),
+        summary(&store, 2)
+            .await
+            .mailboxes
+            .contains(MailboxRole::Inbox),
         "only the named one moves"
     );
     // The server is told too, as a click tells it.
-    let queued = store
-        .outbox_due(
-            acct_account(),
-            Timestamp::now() + jiff::SignedDuration::from_hours(24),
-        )
-        .expect("outbox");
+    let queued = seed::outbox_ops(&store, &acct_account()).await;
     assert!(
-        queued.iter().any(|entry| matches!(
-            entry.op,
-            ProtoOp::SetLabels { .. } | ProtoOp::SetMailbox { .. }
-        )),
-        "nothing was queued for the server: {:?}",
-        queued.iter().map(|entry| &entry.op).collect::<Vec<_>>()
+        queued
+            .iter()
+            .any(|op| matches!(op, ProtoOp::SetLabels { .. } | ProtoOp::SetMailbox { .. })),
+        "nothing was queued for the server: {queued:?}"
     );
 
     let token = token_of(&outcome);
-    assert_eq!(provider.undo(&token), Ok(()));
+    assert_eq!(provider.undo(&token).await, Ok(()));
     assert!(
-        summary(&store, 1).mailboxes.contains(MailboxRole::Inbox),
+        summary(&store, 1)
+            .await
+            .mailboxes
+            .contains(MailboxRole::Inbox),
         "not put back"
     );
     assert_eq!(
-        provider.undo(&token),
+        provider.undo(&token).await,
         Err(UndoFault::Gone),
         "a token is used once"
     );
 }
 
 /// Make every write to the outbox fail, as a full disk or a locked database would.
-fn refuse_queueing(store: &SqliteStore) {
-    mail_core::fixtures::seed::refuse_outbox_writes(store);
+async fn refuse_queueing(store: &Store) {
+    seed::refuse_outbox_writes(store).await;
 }
 
-#[test]
-fn an_archive_the_server_cannot_be_told_is_not_done_here_either() {
+#[tokio::test]
+async fn an_archive_the_server_cannot_be_told_is_not_done_here_either() {
     // Queued work that failed to be queued is in no outbox: nothing would retry it or say so,
     // and the next sync would put the conversation back in the inbox without a word.
-    let (provider, store, _dir) = world();
-    refuse_queueing(&store);
+    let (provider, store, _dir) = world().await;
+    refuse_queueing(&store).await;
     assert!(
         provider
             .perform(&call("mail.thread.archive", threads(&[1]), &[]))
+            .await
             .is_err(),
         "the archive said it was done"
     );
     assert!(
-        summary(&store, 1).mailboxes.contains(MailboxRole::Inbox),
+        summary(&store, 1)
+            .await
+            .mailboxes
+            .contains(MailboxRole::Inbox),
         "archived here, while the server was never told"
     );
 }
 
-#[test]
-fn an_undo_the_server_cannot_be_told_is_not_done_here_either() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn an_undo_the_server_cannot_be_told_is_not_done_here_either() {
+    let (provider, store, _dir) = world().await;
     let outcome = provider
         .perform(&call("mail.thread.archive", threads(&[1]), &[]))
+        .await
         .expect("archived");
-    refuse_queueing(&store);
-    assert_eq!(provider.undo(&token_of(&outcome)), Err(UndoFault::Conflict));
+    refuse_queueing(&store).await;
+    assert_eq!(
+        provider.undo(&token_of(&outcome)).await,
+        Err(UndoFault::Conflict)
+    );
     assert!(
-        !summary(&store, 1).mailboxes.contains(MailboxRole::Inbox),
+        !summary(&store, 1)
+            .await
+            .mailboxes
+            .contains(MailboxRole::Inbox),
         "put back here, while the server keeps it archived"
     );
 }
 
-#[test]
-fn one_gesture_on_several_conversations_is_one_undo() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn one_gesture_on_several_conversations_is_one_undo() {
+    let (provider, store, _dir) = world().await;
     let outcome = provider
         .perform(&call("mail.thread.star", threads(&[1, 3]), &[]))
+        .await
         .expect("starred");
     assert_eq!(
         outcome.said.as_deref(),
         Some("Starred \u{b7} 2 conversations")
     );
-    assert_eq!(summary(&store, 1).star, Star::Starred);
-    assert_eq!(summary(&store, 3).star, Star::Starred);
-    assert_eq!(summary(&store, 2).star, Star::Unstarred);
-    assert_eq!(provider.undo(&token_of(&outcome)), Ok(()));
-    assert_eq!(summary(&store, 1).star, Star::Unstarred);
-    assert_eq!(summary(&store, 3).star, Star::Unstarred);
+    assert_eq!(summary(&store, 1).await.star, Star::Starred);
+    assert_eq!(summary(&store, 3).await.star, Star::Starred);
+    assert_eq!(summary(&store, 2).await.star, Star::Unstarred);
+    assert_eq!(provider.undo(&token_of(&outcome)).await, Ok(()));
+    assert_eq!(summary(&store, 1).await.star, Star::Unstarred);
+    assert_eq!(summary(&store, 3).await.star, Star::Unstarred);
 }
 
-#[test]
-fn unstarring_is_the_other_way_and_is_undone_the_same() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn unstarring_is_the_other_way_and_is_undone_the_same() {
+    let (provider, store, _dir) = world().await;
     provider
         .perform(&call("mail.thread.star", threads(&[2]), &[]))
+        .await
         .expect("starred");
     let outcome = provider
         .perform(&call("mail.thread.unstar", threads(&[2]), &[]))
+        .await
         .expect("unstarred");
-    assert_eq!(summary(&store, 2).star, Star::Unstarred);
-    assert_eq!(provider.undo(&token_of(&outcome)), Ok(()));
-    assert_eq!(summary(&store, 2).star, Star::Starred);
+    assert_eq!(summary(&store, 2).await.star, Star::Unstarred);
+    assert_eq!(provider.undo(&token_of(&outcome)).await, Ok(()));
+    assert_eq!(summary(&store, 2).await.star, Star::Starred);
 }
 
-#[test]
-fn a_conversation_that_is_gone_refuses_before_anything_changes() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn a_conversation_that_is_gone_refuses_before_anything_changes() {
+    let (provider, store, _dir) = world().await;
     let gone = Target::Entities(vec![
         id("mail.thread", thread_of(1).as_uuid()),
         id("mail.thread", uuid::Uuid::from_u128(0xdead)),
     ]);
-    let refused = provider.perform(&call("mail.thread.archive", gone, &[]));
+    let refused = provider
+        .perform(&call("mail.thread.archive", gone, &[]))
+        .await;
     assert!(
         matches!(refused, Err(AppRefusal::NotFound(_))),
         "{refused:?}"
     );
     assert!(
-        summary(&store, 1).mailboxes.contains(MailboxRole::Inbox),
+        summary(&store, 1)
+            .await
+            .mailboxes
+            .contains(MailboxRole::Inbox),
         "the first was changed"
     );
 
     let not_a_thread = Target::Entities(vec![id("mail.draft", uuid::Uuid::from_u128(1))]);
-    let refused = provider.perform(&call("mail.thread.archive", not_a_thread, &[]));
+    let refused = provider
+        .perform(&call("mail.thread.archive", not_a_thread, &[]))
+        .await;
     assert!(
         matches!(refused, Err(AppRefusal::NotFound(_))),
         "{refused:?}"
     );
 }
 
-#[test]
-fn a_label_is_put_on_and_taken_off_by_name_and_only_when_it_exists() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn a_label_is_put_on_and_taken_off_by_name_and_only_when_it_exists() {
+    let (provider, store, _dir) = world().await;
     let label = mail_domain::Label {
         id: LabelId::generate(),
         account: acct_account(),
@@ -371,26 +406,30 @@ fn a_label_is_put_on_and_taken_off_by_name_and_only_when_it_exists() {
         color: None,
         origin: LabelOrigin::User,
     };
-    store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::LabelUpsert(label.clone())],
-            },
-            jiff::Timestamp::now(),
-        )
-        .expect("label");
+    let mut write = store.write().await.expect("a write");
+    mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::LabelUpsert(label.clone())],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("label");
+    write.commit().await.expect("commit");
     let outcome = provider
         .perform(&call(
             "mail.thread.label",
             threads(&[2]),
             &[("label", text("work"))],
         ))
+        .await
         .expect("labelled");
-    assert!(summary(&store, 2).labels.contains(&label.id));
-    assert_eq!(provider.undo(&token_of(&outcome)), Ok(()));
-    assert!(!summary(&store, 2).labels.contains(&label.id));
+    assert!(summary(&store, 2).await.labels.contains(&label.id));
+    assert_eq!(provider.undo(&token_of(&outcome)).await, Ok(()));
+    assert!(!summary(&store, 2).await.labels.contains(&label.id));
 
     provider
         .perform(&call(
@@ -398,6 +437,7 @@ fn a_label_is_put_on_and_taken_off_by_name_and_only_when_it_exists() {
             threads(&[2]),
             &[("label", text("Work"))],
         ))
+        .await
         .expect("labelled again");
     provider
         .perform(&call(
@@ -405,25 +445,30 @@ fn a_label_is_put_on_and_taken_off_by_name_and_only_when_it_exists() {
             threads(&[2]),
             &[("label", text("Work"))],
         ))
+        .await
         .expect("unlabelled");
-    assert!(!summary(&store, 2).labels.contains(&label.id));
+    assert!(!summary(&store, 2).await.labels.contains(&label.id));
 
-    let unknown = provider.perform(&call(
-        "mail.thread.label",
-        threads(&[2]),
-        &[("label", text("Nope"))],
-    ));
+    let unknown = provider
+        .perform(&call(
+            "mail.thread.label",
+            threads(&[2]),
+            &[("label", text("Nope"))],
+        ))
+        .await;
     assert!(matches!(unknown, Err(AppRefusal::Failed(_))), "{unknown:?}");
-    let missing = provider.perform(&call("mail.thread.label", threads(&[2]), &[]));
+    let missing = provider
+        .perform(&call("mail.thread.label", threads(&[2]), &[]))
+        .await;
     assert!(
         matches!(missing, Err(AppRefusal::NeedsParam { ref param, .. }) if param == "label"),
         "{missing:?}"
     );
 }
 
-#[test]
-fn snoozing_sets_the_time_and_undo_brings_the_conversation_back() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn snoozing_sets_the_time_and_undo_brings_the_conversation_back() {
+    let (provider, store, _dir) = world().await;
     let until = Timestamp::now().as_second() + 3600;
     let outcome = provider
         .perform(&call(
@@ -434,20 +479,21 @@ fn snoozing_sets_the_time_and_undo_brings_the_conversation_back() {
                 serde_json::json!({ "kind": "date_time", "v": until }),
             )],
         ))
+        .await
         .expect("snoozed");
     assert!(
-        matches!(summary(&store, 1).snooze, Snooze::Until(at) if at.as_second() == until),
+        matches!(summary(&store, 1).await.snooze, Snooze::Until(at) if at.as_second() == until),
         "{:?}",
-        summary(&store, 1).snooze
+        summary(&store, 1).await.snooze
     );
-    assert_eq!(provider.undo(&token_of(&outcome)), Ok(()));
-    assert_eq!(summary(&store, 1).snooze, Snooze::Inactive);
+    assert_eq!(provider.undo(&token_of(&outcome)).await, Ok(()));
+    assert_eq!(summary(&store, 1).await.snooze, Snooze::Inactive);
 }
 
-#[test]
-fn a_search_finds_conversations_by_mailos_own_language() {
-    let (provider, _store, _dir) = world();
-    let hits = provider.search("lunch");
+#[tokio::test]
+async fn a_search_finds_conversations_by_mailos_own_language() {
+    let (provider, _store, _dir) = world().await;
+    let hits = provider.search("lunch").await;
     let subjects: Vec<&str> = hits
         .iter()
         .map(|hit| hit.entity.title.value.as_str())
@@ -462,7 +508,7 @@ fn a_search_finds_conversations_by_mailos_own_language() {
     assert_eq!(json["label"]["integrity"], "untrusted");
     assert_eq!(json["label"]["sources"][0]["kind"], "mail");
 
-    assert!(provider.search("zebra").is_empty());
+    assert!(provider.search("zebra").await.is_empty());
 
     let found = provider
         .perform(&call(
@@ -470,6 +516,7 @@ fn a_search_finds_conversations_by_mailos_own_language() {
             Target::Nothing,
             &[("query", text("report"))],
         ))
+        .await
         .expect("searched");
     assert_eq!(found.said.as_deref(), Some("Found 1 conversation"));
     match found.value.expect("a value").value {
@@ -479,11 +526,12 @@ fn a_search_finds_conversations_by_mailos_own_language() {
     assert_eq!(found.undo, Undoable::No);
 }
 
-#[test]
-fn reading_gives_the_words_as_untrusted_mail_private_to_the_space() {
-    let (provider, _store, _dir) = world();
+#[tokio::test]
+async fn reading_gives_the_words_as_untrusted_mail_private_to_the_space() {
+    let (provider, _store, _dir) = world().await;
     let outcome = provider
         .perform(&call("mail.thread.read", threads(&[2]), &[]))
+        .await
         .expect("read");
     let value = outcome.value.expect("a value");
     match &value.value {
@@ -524,18 +572,18 @@ fn recording() -> (Opened, Opener) {
 
 /// The launcher's Enter on a person: a new message to them goes to the window, and the answer is
 /// nothing to show. The link reads back as the one address, whatever it holds.
-#[test]
-fn opening_a_contact_writes_to_them_in_the_window() {
+#[tokio::test]
+async fn opening_a_contact_writes_to_them_in_the_window() {
     let (opened, opener) = recording();
-    let (provider, store, _dir) = world_opening(opener);
-    befriend(&store);
+    let (provider, store, _dir) = world_opening(opener).await;
+    befriend(&store).await;
     let mut launched = call(
         "mail.contact.open",
         Target::Entities(vec![id("mail.contact", "accounting@example.test")]),
         &[],
     );
     launched.activation = Some("launcher-token-2".to_owned());
-    let outcome = provider.perform(&launched).expect("opened");
+    let outcome = provider.perform(&launched).await.expect("opened");
     assert!(
         outcome.value.is_none() && outcome.said.is_none() && outcome.undo == Undoable::No,
         "{outcome:?}"
@@ -547,11 +595,13 @@ fn opening_a_contact_writes_to_them_in_the_window() {
             Some("launcher-token-2".to_owned())
         )]
     );
-    let nobody = provider.perform(&call(
-        "mail.contact.open",
-        Target::Entities(vec![id("mail.contact", "nobody@example.test")]),
-        &[],
-    ));
+    let nobody = provider
+        .perform(&call(
+            "mail.contact.open",
+            Target::Entities(vec![id("mail.contact", "nobody@example.test")]),
+            &[],
+        ))
+        .await;
     assert!(matches!(nobody, Err(AppRefusal::NotFound(_))), "{nobody:?}");
     assert_eq!(opened.lock().expect("opened").len(), 1);
 
@@ -576,12 +626,13 @@ fn opening_a_contact_writes_to_them_in_the_window() {
 
 /// The launcher's Enter on a mail hit: the conversation goes to the window, and the answer is
 /// nothing to show.
-#[test]
-fn opening_hands_the_conversation_to_the_window_and_answers_nothing() {
+#[tokio::test]
+async fn opening_hands_the_conversation_to_the_window_and_answers_nothing() {
     let (opened, opener) = recording();
-    let (provider, _store, _dir) = world_opening(opener);
+    let (provider, _store, _dir) = world_opening(opener).await;
     let outcome = provider
         .perform(&call("mail.thread.open", threads(&[2]), &[]))
+        .await
         .expect("opened");
     assert_eq!(
         *opened.lock().expect("opened"),
@@ -594,9 +645,13 @@ fn opening_hands_the_conversation_to_the_window_and_answers_nothing() {
     );
     assert_eq!(outcome.follow, crate::intents::wire::Follow::Nothing);
 
-    let gone = provider.perform(&call("mail.thread.open", threads(&[99]), &[]));
+    let gone = provider
+        .perform(&call("mail.thread.open", threads(&[99]), &[]))
+        .await;
     assert!(matches!(gone, Err(AppRefusal::NotFound(_))), "{gone:?}");
-    let two = provider.perform(&call("mail.thread.open", threads(&[1, 2]), &[]));
+    let two = provider
+        .perform(&call("mail.thread.open", threads(&[1, 2]), &[]))
+        .await;
     assert!(matches!(two, Err(AppRefusal::Unsupported)), "{two:?}");
     assert_eq!(
         opened.lock().expect("opened").len(),
@@ -607,7 +662,7 @@ fn opening_hands_the_conversation_to_the_window_and_answers_nothing() {
     // The launcher's token goes to the window with the conversation.
     let mut launched = call("mail.thread.open", threads(&[3]), &[]);
     launched.activation = Some("launcher-token-1".to_owned());
-    provider.perform(&launched).expect("opened");
+    provider.perform(&launched).await.expect("opened");
     assert_eq!(
         opened.lock().expect("opened").last(),
         Some(&(
@@ -617,18 +672,23 @@ fn opening_hands_the_conversation_to_the_window_and_answers_nothing() {
     );
 
     let (failing, _store, _dir) =
-        world_opening(Opener::new(|_, _| Err("no window here".to_owned())));
-    let failed = failing.perform(&call("mail.thread.open", threads(&[1]), &[]));
+        world_opening(Opener::new(|_, _| Err("no window here".to_owned()))).await;
+    let failed = failing
+        .perform(&call("mail.thread.open", threads(&[1]), &[]))
+        .await;
     assert!(
         matches!(failed, Err(AppRefusal::Failed(ref why)) if why == "no window here"),
         "{failed:?}"
     );
 }
 
-#[test]
-fn a_preview_is_the_subject_and_the_newest_messages() {
-    let (provider, _store, _dir) = world();
-    match provider.preview(&id("mail.thread", thread_of(1).as_uuid())) {
+#[tokio::test]
+async fn a_preview_is_the_subject_and_the_newest_messages() {
+    let (provider, _store, _dir) = world().await;
+    match provider
+        .preview(&id("mail.thread", thread_of(1).as_uuid()))
+        .await
+    {
         Preview::Thread { subject, messages } => {
             assert_eq!(subject.value, "Lunch on Friday");
             assert_eq!(messages.len(), 1);
@@ -637,14 +697,16 @@ fn a_preview_is_the_subject_and_the_newest_messages() {
         other => panic!("{other:?}"),
     }
     assert_eq!(
-        provider.preview(&id("mail.thread", uuid::Uuid::from_u128(9))),
+        provider
+            .preview(&id("mail.thread", uuid::Uuid::from_u128(9)))
+            .await,
         Preview::None
     );
 }
 
-#[test]
-fn a_draft_is_saved_and_discarded_by_its_token() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn a_draft_is_saved_and_discarded_by_its_token() {
+    let (provider, store, _dir) = world().await;
     let outcome = provider
         .perform(&call(
             "mail.draft.create",
@@ -655,6 +717,7 @@ fn a_draft_is_saved_and_discarded_by_its_token() {
                 ("body", text("Hi there")),
             ],
         ))
+        .await
         .expect("drafted");
     let draft = match outcome.value.as_ref().expect("a value").value.clone() {
         Output::Entities(ids) => ids[0]
@@ -664,7 +727,7 @@ fn a_draft_is_saved_and_discarded_by_its_token() {
             .expect("a draft id"),
         other => panic!("{other:?}"),
     };
-    let stored = store.draft(draft).expect("saved");
+    let stored = draft_of(&store, draft).await.expect("saved");
     assert_eq!(stored.subject, "Hello");
     assert_eq!(stored.to.len(), 2);
     assert!(stored.text.contains("Hi there"));
@@ -674,13 +737,19 @@ fn a_draft_is_saved_and_discarded_by_its_token() {
         "a draft is sent by nobody"
     );
 
-    assert_eq!(provider.undo(&token_of(&outcome)), Ok(()));
-    assert!(store.draft(draft).is_err(), "the draft is still there");
-    assert_eq!(provider.undo(&token_of(&outcome)), Err(UndoFault::Gone));
+    assert_eq!(provider.undo(&token_of(&outcome)).await, Ok(()));
+    assert!(
+        draft_of(&store, draft).await.is_none(),
+        "the draft is still there"
+    );
+    assert_eq!(
+        provider.undo(&token_of(&outcome)).await,
+        Err(UndoFault::Gone)
+    );
 }
 
-fn no_drafts(store: &SqliteStore) -> bool {
-    mail_core::fixtures::seed::count(store, "drafts") == 0
+async fn no_drafts(store: &Store) -> bool {
+    seed::count(store, seed::Table::Draft).await == 0
 }
 
 fn sent_args() -> Vec<(&'static str, serde_json::Value)> {
@@ -691,11 +760,12 @@ fn sent_args() -> Vec<(&'static str, serde_json::Value)> {
     ]
 }
 
-#[test]
-fn a_send_is_queued_and_can_be_taken_back_to_a_draft_until_it_is_delivered() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn a_send_is_queued_and_can_be_taken_back_to_a_draft_until_it_is_delivered() {
+    let (provider, store, _dir) = world().await;
     let outcome = provider
         .perform(&call("mail.message.send", Target::Nothing, &sent_args()))
+        .await
         .expect("queued");
     assert_eq!(outcome.said.as_deref(), Some("Queued for delivery"));
     let token = token_of(&outcome);
@@ -706,28 +776,31 @@ fn a_send_is_queued_and_can_be_taken_back_to_a_draft_until_it_is_delivered() {
         },
         other => panic!("{other:?}"),
     };
-    assert_eq!(store.draft(draft).expect("kept").state, SendState::Queued);
+    assert_eq!(
+        draft_of(&store, draft).await.expect("kept").state,
+        SendState::Queued
+    );
     assert!(
-        store
-            .outbox_due(
-                acct_account(),
-                Timestamp::now() + jiff::SignedDuration::from_hours(24)
-            )
-            .expect("outbox")
+        seed::outbox_ops(&store, &acct_account())
+            .await
             .iter()
-            .any(|entry| matches!(entry.op, ProtoOp::Submit { .. })),
+            .any(|op| matches!(op, ProtoOp::Submit { .. })),
         "nothing waits in the outbox"
     );
 
-    assert_eq!(provider.undo(&token), Ok(()));
-    assert_eq!(store.draft(draft).expect("kept").state, SendState::Editing);
+    assert_eq!(provider.undo(&token).await, Ok(()));
+    assert_eq!(
+        draft_of(&store, draft).await.expect("kept").state,
+        SendState::Editing
+    );
 }
 
-#[test]
-fn what_a_send_would_send_is_shown_before_it_is() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn what_a_send_would_send_is_shown_before_it_is() {
+    let (provider, store, _dir) = world().await;
     let preview = provider
         .dry_run(&call("mail.message.send", Target::Nothing, &sent_args()))
+        .await
         .expect("a preview");
     match preview {
         Preview::Message { to, subject, body } => {
@@ -740,14 +813,14 @@ fn what_a_send_would_send_is_shown_before_it_is() {
         }
         other => panic!("{other:?}"),
     }
-    assert!(no_drafts(&store), "a preview made a draft");
+    assert!(no_drafts(&store).await, "a preview made a draft");
 }
 
 /// Flow (c): a recipient an agent lifted from a message is shown on the confirmation sheet as
 /// somebody else's words, and what the person typed as theirs.
-#[test]
-fn a_preview_carries_each_arguments_label_on() {
-    let (provider, _store, _dir) = world();
+#[tokio::test]
+async fn a_preview_carries_each_arguments_label_on() {
+    let (provider, _store, _dir) = world().await;
     let preview = provider
         .dry_run(&call_labelled(
             "mail.message.send",
@@ -757,6 +830,7 @@ fn a_preview_carries_each_arguments_label_on() {
                 ("body", text("Noon on Friday."), typed()),
             ],
         ))
+        .await
         .expect("a preview");
     let Preview::Message { to, subject, body } = preview else {
         panic!("{preview:?}");
@@ -776,26 +850,25 @@ fn a_preview_carries_each_arguments_label_on() {
     );
 }
 
-fn befriend(store: &SqliteStore) {
-    store
-        .put_contact(
-            "accounting@example.test",
-            Some("Accounting"),
-            &mail_core::Origin::Manual,
-        )
+async fn befriend(store: &Store) {
+    let mut write = store.write().await.expect("a write");
+    mail_core::contacts::add(&mut write, "accounting@example.test", Some("Accounting"))
+        .await
         .expect("contact");
+    write.commit().await.expect("commit");
 }
 
-#[test]
-fn a_contact_search_finds_people_in_the_book_and_labels_them_the_persons_own() {
-    let (provider, store, _dir) = world();
-    befriend(&store);
+#[tokio::test]
+async fn a_contact_search_finds_people_in_the_book_and_labels_them_the_persons_own() {
+    let (provider, store, _dir) = world().await;
+    befriend(&store).await;
     let outcome = provider
         .perform(&call(
             "mail.contact.search",
             Target::Nothing,
             &[("query", text("account"))],
         ))
+        .await
         .expect("searched");
     assert_eq!(outcome.said.as_deref(), Some("Found 1 contact"));
     let found = outcome.value.expect("a value");
@@ -811,6 +884,7 @@ fn a_contact_search_finds_people_in_the_book_and_labels_them_the_persons_own() {
             Target::Nothing,
             &[("query", text("zebra"))],
         ))
+        .await
         .expect("searched");
     assert_eq!(none.value.map(|v| v.value), Some(Output::Entities(vec![])));
 }
@@ -828,12 +902,13 @@ fn forward_to(contact: &str, label: serde_json::Value, ns: &[u128]) -> Invocatio
 }
 
 /// Flow (a): forward two conversations to a contact, and take both back with one token.
-#[test]
-fn a_forward_queues_one_message_a_conversation_and_one_token_takes_them_all_back() {
-    let (provider, store, _dir) = world();
-    befriend(&store);
+#[tokio::test]
+async fn a_forward_queues_one_message_a_conversation_and_one_token_takes_them_all_back() {
+    let (provider, store, _dir) = world().await;
+    befriend(&store).await;
     let outcome = provider
         .perform(&forward_to("accounting@example.test", typed(), &[1, 2]))
+        .await
         .expect("queued");
     assert_eq!(
         outcome.said.as_deref(),
@@ -844,41 +919,43 @@ fn a_forward_queues_one_message_a_conversation_and_one_token_takes_them_all_back
         panic!("{token}");
     };
     assert_eq!(drafts.len(), 2);
-    let subjects: Vec<String> = drafts
-        .iter()
-        .map(|draft| {
-            let draft = store.draft(*draft).expect("kept");
-            assert_eq!(draft.state, SendState::Queued);
-            assert_eq!(
-                draft
-                    .to
-                    .iter()
-                    .map(|a| a.email.as_str())
-                    .collect::<Vec<_>>(),
-                ["accounting@example.test"]
-            );
-            draft.subject
-        })
-        .collect();
+    let mut subjects = Vec::new();
+    for draft in &drafts {
+        let draft = draft_of(&store, *draft).await.expect("kept");
+        assert_eq!(draft.state, SendState::Queued);
+        assert_eq!(
+            draft
+                .to
+                .iter()
+                .map(|a| a.email.as_str())
+                .collect::<Vec<_>>(),
+            ["accounting@example.test"]
+        );
+        subjects.push(draft.subject);
+    }
     assert_eq!(subjects, ["Fwd: Lunch on Friday", "Fwd: Quarterly report"]);
 
-    assert_eq!(provider.undo(&token), Ok(()));
+    assert_eq!(provider.undo(&token).await, Ok(()));
     for draft in &drafts {
-        assert_eq!(store.draft(*draft).expect("kept").state, SendState::Editing);
+        assert_eq!(
+            draft_of(&store, *draft).await.expect("kept").state,
+            SendState::Editing
+        );
     }
     assert_eq!(
-        provider.undo(&token),
+        provider.undo(&token).await,
         Err(UndoFault::Gone),
         "taken back once"
     );
 }
 
-#[test]
-fn what_a_forward_would_send_is_shown_with_the_mail_labelled_as_mail() {
-    let (provider, store, _dir) = world();
-    befriend(&store);
+#[tokio::test]
+async fn what_a_forward_would_send_is_shown_with_the_mail_labelled_as_mail() {
+    let (provider, store, _dir) = world().await;
+    befriend(&store).await;
     let preview = provider
         .dry_run(&forward_to("accounting@example.test", lifted(), &[2]))
+        .await
         .expect("a preview");
     let Preview::Message { to, subject, body } = preview else {
         panic!("{preview:?}");
@@ -903,30 +980,36 @@ fn what_a_forward_would_send_is_shown_with_the_mail_labelled_as_mail() {
         "the forwarded words are shown"
     );
     assert_eq!(body.label, Label::mail("work"));
-    assert!(no_drafts(&store), "a preview made a draft");
+    assert!(no_drafts(&store).await, "a preview made a draft");
 }
 
-#[test]
-fn a_forward_to_someone_not_in_the_book_or_of_nothing_refuses_and_leaves_nothing() {
-    let (provider, store, _dir) = world();
-    befriend(&store);
-    let stranger = provider.perform(&forward_to("eve@evil.example", typed(), &[1]));
+#[tokio::test]
+async fn a_forward_to_someone_not_in_the_book_or_of_nothing_refuses_and_leaves_nothing() {
+    let (provider, store, _dir) = world().await;
+    befriend(&store).await;
+    let stranger = provider
+        .perform(&forward_to("eve@evil.example", typed(), &[1]))
+        .await;
     assert!(
         matches!(stranger, Err(AppRefusal::NotFound(ref id)) if id.key == "eve@evil.example"),
         "{stranger:?}"
     );
-    let gone = provider.perform(&forward_to("accounting@example.test", typed(), &[1, 99]));
+    let gone = provider
+        .perform(&forward_to("accounting@example.test", typed(), &[1, 99]))
+        .await;
     assert!(matches!(gone, Err(AppRefusal::NotFound(_))), "{gone:?}");
-    let typed_address = provider.perform(&call(
-        "mail.message.forward",
-        threads(&[1]),
-        &[("to", text("accounting@example.test"))],
-    ));
+    let typed_address = provider
+        .perform(&call(
+            "mail.message.forward",
+            threads(&[1]),
+            &[("to", text("accounting@example.test"))],
+        ))
+        .await;
     assert!(
         matches!(typed_address, Err(AppRefusal::NeedsParam { ref param, .. }) if param == "to"),
         "{typed_address:?}"
     );
-    assert!(no_drafts(&store), "a refused forward left a draft");
+    assert!(no_drafts(&store).await, "a refused forward left a draft");
 }
 
 #[test]
@@ -938,50 +1021,58 @@ fn a_token_for_several_messages_reads_back_as_itself() {
     assert_eq!(Token::parse("unsend-x.y"), None);
 }
 
-#[test]
-fn a_send_without_a_recipient_or_a_body_asks_for_them_and_leaves_nothing() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn a_send_without_a_recipient_or_a_body_asks_for_them_and_leaves_nothing() {
+    let (provider, store, _dir) = world().await;
     for (args, wanted) in [
         (vec![("body", text("Hi"))], "to"),
         (vec![("to", text("ada@b.c"))], "body"),
     ] {
-        let refused = provider.perform(&call("mail.message.send", Target::Nothing, &args));
+        let refused = provider
+            .perform(&call("mail.message.send", Target::Nothing, &args))
+            .await;
         assert!(
             matches!(refused, Err(AppRefusal::NeedsParam { ref param, .. }) if param == wanted),
             "{refused:?}"
         );
     }
-    let bad = provider.perform(&call(
-        "mail.message.send",
-        Target::Nothing,
-        &[("to", text("not an address")), ("body", text("Hi"))],
-    ));
+    let bad = provider
+        .perform(&call(
+            "mail.message.send",
+            Target::Nothing,
+            &[("to", text("not an address")), ("body", text("Hi"))],
+        ))
+        .await;
     assert!(matches!(bad, Err(AppRefusal::Failed(_))), "{bad:?}");
-    assert!(no_drafts(&store), "a refused send left a draft");
+    assert!(no_drafts(&store).await, "a refused send left a draft");
 }
 
-#[test]
-fn the_sending_account_is_asked_for_when_there_is_a_choice() {
-    let (provider, store, _dir) = world();
+#[tokio::test]
+async fn the_sending_account_is_asked_for_when_there_is_a_choice() {
+    let (provider, store, _dir) = world().await;
     let other = new_account_id();
-    {
-        mail_core::fixtures::seed::seed_account(&store, other.clone(), "two@example.test");
-    }
-    let refused = provider.perform(&call("mail.message.send", Target::Nothing, &sent_args()));
+    seed::add(&store, &other, "two@example.test").await;
+    let refused = provider
+        .perform(&call("mail.message.send", Target::Nothing, &sent_args()))
+        .await;
     assert!(
         matches!(refused, Err(AppRefusal::NeedsParam { ref param, .. }) if param == "from"),
         "{refused:?}"
     );
     let mut named = sent_args();
     named.push(("from", text("nobody@example.test")));
-    let refused = provider.perform(&call("mail.message.send", Target::Nothing, &named));
+    let refused = provider
+        .perform(&call("mail.message.send", Target::Nothing, &named))
+        .await;
     assert!(matches!(refused, Err(AppRefusal::Failed(_))), "{refused:?}");
 }
 
-#[test]
-fn what_is_not_ours_is_refused_in_words_the_router_reads() {
-    let (provider, _store, _dir) = world();
-    let refused = provider.perform(&call("mail.thread.delete", threads(&[1]), &[]));
+#[tokio::test]
+async fn what_is_not_ours_is_refused_in_words_the_router_reads() {
+    let (provider, _store, _dir) = world().await;
+    let refused = provider
+        .perform(&call("mail.thread.delete", threads(&[1]), &[]))
+        .await;
     assert_eq!(refused, Err(AppRefusal::Unsupported));
     for token in [
         "",
@@ -992,10 +1083,16 @@ fn what_is_not_ours_is_refused_in_words_the_router_reads() {
         "other-1",
         "stack",
     ] {
-        assert_eq!(provider.undo(token), Err(UndoFault::Gone), "{token:?}");
+        assert_eq!(
+            provider.undo(token).await,
+            Err(UndoFault::Gone),
+            "{token:?}"
+        );
     }
     assert_eq!(
-        provider.dry_run(&call("mail.thread.archive", threads(&[1]), &[])),
+        provider
+            .dry_run(&call("mail.thread.archive", threads(&[1]), &[]))
+            .await,
         Ok(Preview::None)
     );
     assert!(
@@ -1012,9 +1109,9 @@ fn what_is_not_ours_is_refused_in_words_the_router_reads() {
     );
 }
 
-#[test]
-fn a_window_less_provider_is_looking_at_nothing() {
-    let (provider, _store, _dir) = world();
+#[tokio::test]
+async fn a_window_less_provider_is_looking_at_nothing() {
+    let (provider, _store, _dir) = world().await;
     let json = serde_json::to_value(provider.context()).expect("json");
     assert_eq!(json["app"], DESKTOP_ID);
     assert_eq!(json["here"], serde_json::json!({ "kind": "nowhere" }));
@@ -1034,11 +1131,16 @@ fn the_window_handoff_answers_from_inside_zbus_executor() {
 
 /// What mail hands the desktop's index is keyed as the intents key the same kinds: a conversation
 /// it finds opens as the conversation, and a person as the person.
-#[test]
-fn what_the_index_is_handed_is_keyed_as_the_intents_key_it() {
-    let (provider, store, _dir) = world();
-    befriend(&store);
-    let found = mail_core::findable::read(&store, Timestamp::now()).expect("read");
+#[tokio::test]
+async fn what_the_index_is_handed_is_keyed_as_the_intents_key_it() {
+    let (provider, store, _dir) = world().await;
+    befriend(&store).await;
+    let found = {
+        let mut read = store.read().await.expect("a read");
+        mail_core::findable::read(&mut read, Timestamp::now())
+            .await
+            .expect("read")
+    };
     let (conversations, contacts): (Vec<_>, Vec<_>) = found
         .values()
         .partition(|f| f.kind == mail_core::findable::Kind::Conversation);
@@ -1046,7 +1148,7 @@ fn what_the_index_is_handed_is_keyed_as_the_intents_key_it() {
     for found in conversations {
         let named = id(crate::intents::wire::kind_of(found.kind), &found.key);
         assert!(
-            matches!(provider.preview(&named), Preview::Thread { .. }),
+            matches!(provider.preview(&named).await, Preview::Thread { .. }),
             "{}",
             found.title
         );
@@ -1054,7 +1156,11 @@ fn what_the_index_is_handed_is_keyed_as_the_intents_key_it() {
     for found in contacts {
         let named = id(crate::intents::wire::kind_of(found.kind), &found.key);
         assert_eq!(
-            provider.contact_address(&named).expect("the person").email,
+            provider
+                .contact_address(&named)
+                .await
+                .expect("the person")
+                .email,
             "accounting@example.test"
         );
     }

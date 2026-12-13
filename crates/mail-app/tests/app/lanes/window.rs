@@ -11,7 +11,7 @@
 //!
 //! Nothing here reads or touches the real store, config, keyring, downloads or network.
 
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_logic::notify::{Notification, Notifier};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::clock::WallClock;
@@ -142,7 +142,8 @@ impl mail_os::login_item::LoginItem for LoginItem {
 /// configuration count they share, the file dialog, where files are saved and the login item.
 #[derive(Clone)]
 struct Shared {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
+    runtime: tokio::runtime::Handle,
     dirs: WindowDirs,
     configured: Configured,
     dialogs: Dialogs,
@@ -159,11 +160,13 @@ struct Shared {
 pub struct Clients(Arc<Mutex<Vec<mail_core::client::WeakClient>>>);
 
 impl Clients {
-    fn open(&self, store: Arc<SqliteStore>) -> mail_core::client::Client {
-        let client = mail_core::client::Client::open(
-            store,
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
-        );
+    fn open(
+        &self,
+        store: Arc<Store>,
+        runtime: tokio::runtime::Handle,
+    ) -> mail_core::client::Client {
+        let client =
+            mail_core::client::Client::open(store, mail_core::client::ClientConfig::new(runtime));
         held(&self.0).push(client.downgrade());
         client
     }
@@ -205,7 +208,8 @@ impl Drop for NoClientLeft {
 impl Shared {
     fn contexts(&self) -> RootContexts {
         mail_ui::ui::native::contexts(
-            self.clients.open(Arc::clone(&self.store)),
+            self.clients
+                .open(Arc::clone(&self.store), self.runtime.clone()),
             mail_ui_kit::view::Appearance::default(),
             None,
             Some(self.dirs.clone()),
@@ -221,7 +225,9 @@ impl Shared {
 /// The window and everything a lane reads back.
 pub struct Window {
     pub harness: Harness,
-    pub store: Arc<SqliteStore>,
+    pub store: Arc<Store>,
+    /// A client of the lane's own, whose calls read what the window stored.
+    pub client: mail_core::client::Client,
     shared: Shared,
     picker: Picker,
     opened: Arc<Opened>,
@@ -243,26 +249,26 @@ impl Window {
     }
 
     /// The window over the seeded store, which `seed` adds to first, first rows drawn.
-    pub fn open(seed: impl FnOnce(&SqliteStore)) -> Window {
-        Window::open_at(jiff::Timestamp::now(), seed)
+    pub async fn open(seed: impl AsyncFnOnce(&Store)) -> Window {
+        Window::open_at(jiff::Timestamp::now(), seed).await
     }
 
     /// [`Window::open`], its wall clock starting at `base` rather than now: a lane whose
     /// expectations are dates holds the clock fixed, so no daylight-saving change falls inside it.
-    pub fn open_at(base: jiff::Timestamp, seed: impl FnOnce(&SqliteStore)) -> Window {
-        Window::open_with(base, seed, |_, contexts| contexts)
+    pub async fn open_at(base: jiff::Timestamp, seed: impl AsyncFnOnce(&Store)) -> Window {
+        Window::open_with(base, seed, |_, contexts| contexts).await
     }
 
     /// [`Window::open_at`], the main window also handed what `with` adds to its contexts, given
     /// the lane's scratch directory (the window's config is its `config`).
-    pub fn open_with(
+    pub async fn open_with(
         base: jiff::Timestamp,
-        seed: impl FnOnce(&SqliteStore),
+        seed: impl AsyncFnOnce(&Store),
         with: impl FnOnce(&std::path::Path, RootContexts) -> RootContexts,
     ) -> Window {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let store = seeded(dir.path());
-        seed(&store);
+        let store = seeded(dir.path()).await;
+        seed(&store).await;
         std::fs::create_dir_all(dir.path().join("saves")).expect("a saves directory");
         std::fs::create_dir_all(dir.path().join("files")).expect("a files directory");
         let picker = Picker::default();
@@ -299,6 +305,7 @@ impl Window {
         let shared = Shared {
             clients: clients.clone(),
             store: Arc::clone(&store),
+            runtime: tokio::runtime::Handle::current(),
             dirs,
             configured: Configured::default(),
             dialogs: picker.dialogs(),
@@ -321,9 +328,11 @@ impl Window {
             .with_contexts(original.contexts());
         let mut harness = Harness::new(mail_ui::ui::native::root, config);
         harness.advance(ms(300));
+        let client = clients.open(Arc::clone(&store), tokio::runtime::Handle::current());
         let mut window = Window {
             harness,
             store,
+            client,
             shared,
             picker,
             opened,
@@ -427,18 +436,16 @@ impl Window {
 
     /// Deliver `raw` into the Inbox from another connection to the store, as `mailo watch`
     /// does in its own process: the window hears of it by the store's data version.
-    pub fn arrives(&self, uidl: &str, raw: &str) {
-        let dir = self.dir.path();
-        let watch = SqliteStore::open(dir.join("mail.db"), dir.join("blobs"))
-            .expect("a second connection to the store");
-        deliver(&watch, uidl, raw);
+    pub async fn arrives(&self, uidl: &str, raw: &str) {
+        let watch = self.second_connection().await;
+        deliver(&watch, uidl, raw).await;
     }
 
     /// Another connection to the store, as `mailo` in a terminal opens: the window hears of
     /// what it writes by the store's data version.
-    pub fn second_connection(&self) -> SqliteStore {
-        let dir = self.dir.path();
-        SqliteStore::open(dir.join("mail.db"), dir.join("blobs"))
+    pub async fn second_connection(&self) -> Store {
+        Store::open(&self.dir.path().join("mail.db"))
+            .await
             .expect("a second connection to the store")
     }
 
@@ -452,9 +459,17 @@ impl Window {
     // --- Reading what the window shows ------------------------------------------------------
 
     /// Wait, as [`Window::until`] does, for the store to say `done`.
-    pub fn until_stored(&mut self, what: &str, done: impl Fn(&SqliteStore) -> bool) {
-        let store = Arc::clone(&self.store);
-        hands::until(&mut self.harness, what, move |_| done(&store));
+    pub async fn until_stored(
+        &mut self,
+        what: &str,
+        done: impl AsyncFn(&mail_core::client::Client) -> bool,
+    ) {
+        let deadline = Instant::now() + super::settle::WAIT_BOUND;
+        while !done(&self.client).await {
+            assert!(Instant::now() < deadline, "{what}\n{}", self.harness.html());
+            self.harness.advance(ms(10));
+            tokio::time::sleep(ms(1)).await;
+        }
     }
 
     /// Wait for the print dialog to have been handed `count` printouts.

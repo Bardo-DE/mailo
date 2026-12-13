@@ -1,11 +1,11 @@
 use crate::ui::fixtures::work;
 use mail_ui_kit::history::history;
 
-#[test]
-fn senders_are_counted_by_conversation_and_matched_whole() {
-    let built = work();
+#[tokio::test]
+async fn senders_are_counted_by_conversation_and_matched_whole() {
+    let built = work().await;
     let _ = (built.root.path(), built.dana, built.sam);
-    let seen = history(&crate::ui::fixtures::client(&built.store));
+    let seen = history(&crate::ui::fixtures::client(&built.store)).await;
 
     let dana = seen.get("Dana@Example.com").expect("Dana has written");
     assert_eq!(dana.threads, 2, "Dana started two conversations");
@@ -27,30 +27,80 @@ fn senders_are_counted_by_conversation_and_matched_whole() {
     );
 }
 
-#[test]
-fn writing_to_someone_is_what_replied_means() {
-    let built = work();
-    let before = history(&crate::ui::fixtures::client(&built.store));
+#[tokio::test]
+async fn writing_to_someone_is_what_replied_means() {
+    use mail_domain::*;
+    let built = work().await;
+    let before = history(&crate::ui::fixtures::client(&built.store)).await;
     assert!(!before.get("dana@example.com").is_some_and(|d| d.replied));
-    // One of the fixture's messages, rewritten as sent from the Google account to Dana.
-    mail_core::client::testing::seed::edit_messages(&built.store, |message| {
-        if message.subject != "Accepted: Design review, Thursday 14:00" {
-            return false;
-        }
-        message.from = Some(mail_domain::Address {
+    // A message sent from the Google account to Dana, as a sync of its Sent folder brings it.
+    let google = mail_domain::id::account_id_from_uuid(uuid::uuid!(
+        "00000000-0000-4000-8000-0000000000b1"
+    ));
+    let raw = crate::ui::fixtures::kept_blob(&built.store, b"Subject: Re: Design review\r\n\r\nyes\r\n").await;
+    let message = Message {
+        id: MessageId::generate(),
+        thread: ThreadId::generate(),
+        account: google.clone(),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("sent-to-dana@example.test").unwrap()),
+        date: jiff::Timestamp::now(),
+        from: Some(Address {
             name: None,
             email: "poh@acme.example".parse().unwrap(),
-        });
-        message.to = vec![mail_domain::Address {
+        }),
+        reply_to: vec![],
+        to: vec![Address {
             name: None,
             email: "Dana@Example.com".parse().unwrap(),
-        }];
-        message.reply_to.clear();
-        message.cc.clear();
-        message.bcc.clear();
-        true
-    });
-    let after = history(&crate::ui::fixtures::client(&built.store));
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Re: Design review".to_owned(),
+        in_reply_to: None,
+        references: vec![],
+        rfc_message_id: mail_domain::RfcMessageId::parse("sent-to-dana@example.test"),
+        read: ReadState::Read,
+        star: Star::Unstarred,
+        flag: mail_domain::Hue::Red,
+        mailbox: MailboxRole::Sent,
+        labels: vec![],
+        body: Body::Present {
+            text: Some("yes".to_owned()),
+            raw,
+        },
+        attachments: vec![],
+    };
+    mail_core::write::ingest(
+        &built.store,
+        &google,
+        Ingest {
+            mailbox: MailboxRef {
+                account: google.clone(),
+                path: "INBOX".to_owned(),
+            },
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: vec![Fetched {
+                remote: RemoteRef::Pop {
+                    uidl: "sent-to-dana".to_owned(),
+                },
+                key: message.key.clone(),
+                raw,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    let after = history(&crate::ui::fixtures::client(&built.store)).await;
     assert!(
         after.get("dana@example.com").is_some_and(|d| d.replied),
         "a message to Dana from one of your accounts did not count"

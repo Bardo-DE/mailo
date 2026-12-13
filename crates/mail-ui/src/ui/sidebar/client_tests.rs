@@ -4,9 +4,8 @@
 use super::super::app::App;
 use crate::ui::fixtures::empty;
 use dioxus::prelude::*;
-use mail_core::client::testing::seed::{seed_account, seed_label};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
-use mail_domain::{LabelId, LabelOrigin};
 use mail_ui_kit::space::{Mail, built};
 use std::time::{Duration, Instant};
 use ui_components::prelude::SpaceLook;
@@ -39,30 +38,12 @@ async fn until(dom: &mut VirtualDom, what: &str, done: impl Fn(&str) -> bool) {
 
 /// A window over two accounts' labels, in a Space of `shown`, with the client the program gives
 /// every window: one reading on threads of its own.
-fn window(
-    shown: Vec<AccountId>,
-) -> (
-    VirtualDom,
-    std::sync::Arc<mail_core::client::testing::SqliteStore>,
-    tempfile::TempDir,
-) {
-    let (store, dir) = empty();
-    seed_account(&store, account(1), "one@example.test");
-    seed_account(&store, account(2), "two@example.test");
-    seed_label(
-        &store,
-        LabelId::generate(),
-        account(1),
-        "Travel",
-        LabelOrigin::User,
-    );
-    seed_label(
-        &store,
-        LabelId::generate(),
-        account(2),
-        "Work",
-        LabelOrigin::User,
-    );
+async fn window(shown: Vec<AccountId>) -> (VirtualDom, std::sync::Arc<Store>, tempfile::TempDir) {
+    let (store, dir) = empty().await;
+    seed::add(&store, &account(1), "one@example.test").await;
+    seed::add(&store, &account(2), "two@example.test").await;
+    seed::label(&store, &account(1), "Travel").await;
+    seed::label(&store, &account(2), "Work").await;
     let spaces = built(
         vec![("Mail".to_owned(), SpaceLook::default(), Mail::of(shown))],
         0,
@@ -82,13 +63,19 @@ fn window(
 /// made through the store beside it — takes its label out of the sidebar.
 #[tokio::test]
 async fn an_account_removed_unannounced_takes_its_label_from_the_sidebar() {
-    let (mut dom, store, _dir) = window(vec![account(1), account(2)]);
+    let (mut dom, store, _dir) = window(vec![account(1), account(2)]).await;
     until(&mut dom, "both labels drawn", |page| {
         drawn(page, "Travel") && drawn(page, "Work")
     })
     .await;
 
-    store.remove_account(account(1)).unwrap();
+    mail_core::client::testing::core::account::remove(
+        &store,
+        &mail_core::client::Vault::in_memory(),
+        account(1),
+    )
+    .await
+    .unwrap();
 
     until(&mut dom, "Travel gone and Work kept", |page| {
         !drawn(page, "Travel") && drawn(page, "Work")
@@ -99,7 +86,7 @@ async fn an_account_removed_unannounced_takes_its_label_from_the_sidebar() {
 /// A Space whose accounts were all taken out draws no account's labels.
 #[tokio::test]
 async fn a_space_with_no_accounts_draws_no_labels() {
-    let (mut dom, _store, _dir) = window(Vec::new());
+    let (mut dom, _store, _dir) = window(Vec::new()).await;
     // Long enough for the client to have read the accounts, and the places to have their labels.
     until(&mut dom, "the places read", |page| {
         page.contains("data-place=\"Inbox\"")
@@ -115,7 +102,7 @@ async fn a_space_with_no_accounts_draws_no_labels() {
 /// A Space of one account draws that account's label and not the other's.
 #[tokio::test]
 async fn a_space_of_one_account_draws_its_labels_only() {
-    let (mut dom, _store, _dir) = window(vec![account(2)]);
+    let (mut dom, _store, _dir) = window(vec![account(2)]).await;
     until(&mut dom, "Work drawn and Travel not", |page| {
         drawn(page, "Work") && !drawn(page, "Travel")
     })

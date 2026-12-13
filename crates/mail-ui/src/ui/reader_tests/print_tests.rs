@@ -6,7 +6,7 @@ use crate::ui::fixtures::{
 };
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_logic::reader::Pages;
 use std::sync::Arc;
@@ -18,21 +18,20 @@ const CSP: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"defaul
                    img-src data:; style-src 'unsafe-inline'\">";
 
 /// A conversation of two messages, the second with a script in it that must not survive.
-fn conversation() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
-    let (store, dir) = seeded();
+async fn conversation() -> (Arc<Store>, ThreadId, tempfile::TempDir) {
+    let (store, dir) = seeded().await;
     let thread = ThreadId::generate();
     let bodies = [
         "Content-Type: text/plain; charset=utf-8\r\n\r\nThe figures are attached.\r\n",
         "Content-Type: text/html; charset=utf-8\r\n\r\n<p>Thanks.</p><script>alert(1)</script>\r\n",
     ];
-    let fetched = bodies
-        .iter()
-        .enumerate()
-        .map(|(index, body)| {
+    let mut fetched = Vec::new();
+    for (index, body) in bodies.iter().enumerate() {
+        {
             let raw = format!(
                 "From: Ada <ada@example.test>\r\nSubject: {SUBJECT}\r\nMIME-Version: 1.0\r\n{body}"
             );
-            let raw = store.blobs().put(raw.as_bytes()).unwrap();
+            let raw = mail_core::client::testing::seed::put_blob(&store, raw.as_bytes()).await;
             let message = Message {
                 id: MessageId::generate(),
                 thread,
@@ -72,37 +71,39 @@ fn conversation() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
                 body: Body::Present { text: None, raw },
                 attachments: vec![],
             };
-            Fetched {
+            fetched.push(Fetched {
                 remote: RemoteRef::Pop {
                     uidl: format!("p{index}"),
                 },
                 key: message.key.clone(),
                 raw,
                 message,
-            }
-        })
-        .collect();
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: fetched,
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+            });
+        }
+    }
+    mail_core::write::ingest(
+        &store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages: fetched,
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the conversation is written");
     (store, thread, dir)
 }
 
@@ -114,9 +115,9 @@ fn now() -> jiff::Timestamp {
         .timestamp()
 }
 
-#[test]
-fn the_two_page_choices_print_differently_and_both_are_safe() {
-    let (store, thread, _dir) = conversation();
+#[tokio::test]
+async fn the_two_page_choices_print_differently_and_both_are_safe() {
+    let (store, thread, _dir) = conversation().await;
     let flow = build(
         &crate::ui::fixtures::client(&store),
         Job {
@@ -127,6 +128,7 @@ fn the_two_page_choices_print_differently_and_both_are_safe() {
         now(),
         mail_logic::when::HourCycle::H23,
     )
+    .await
     .unwrap();
     let apart = build(
         &crate::ui::fixtures::client(&store),
@@ -138,6 +140,7 @@ fn the_two_page_choices_print_differently_and_both_are_safe() {
         now(),
         mail_logic::when::HourCycle::H23,
     )
+    .await
     .unwrap();
     assert_ne!(flow.html, apart.html, "the page choice changed nothing");
     for (name, printed) in [("flow", &flow), ("per message", &apart)] {
@@ -154,9 +157,9 @@ fn the_two_page_choices_print_differently_and_both_are_safe() {
     }
 }
 
-#[test]
-fn save_for_printing_writes_beside_what_is_there_and_says_where() {
-    let (store, thread, _dir) = conversation();
+#[tokio::test]
+async fn save_for_printing_writes_beside_what_is_there_and_says_where() {
+    let (store, thread, _dir) = conversation().await;
     let into = tempfile::tempdir().unwrap();
     let job = Job {
         thread,
@@ -170,7 +173,8 @@ fn save_for_printing_writes_beside_what_is_there_and_says_where() {
         &jiff::tz::TimeZone::UTC,
         now(),
         mail_logic::when::HourCycle::H23,
-    );
+    )
+    .await;
     let second = save_into(
         &crate::ui::fixtures::client(&store),
         job,
@@ -179,7 +183,8 @@ fn save_for_printing_writes_beside_what_is_there_and_says_where() {
         &jiff::tz::TimeZone::UTC,
         now(),
         mail_logic::when::HourCycle::H23,
-    );
+    )
+    .await;
     let one = into.path().join(format!("{SUBJECT}.{SAVED_AS}"));
     let two = into.path().join(format!("{SUBJECT} (2).{SAVED_AS}"));
     assert_eq!(first, Ok(one.clone()));
@@ -196,9 +201,9 @@ fn save_for_printing_writes_beside_what_is_there_and_says_where() {
     }
 }
 
-#[test]
-fn a_thread_that_is_gone_says_so_rather_than_saving_nothing() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn a_thread_that_is_gone_says_so_rather_than_saving_nothing() {
+    let (store, _dir) = seeded().await;
     let into = tempfile::tempdir().unwrap();
     let job = Job {
         thread: ThreadId::generate(),
@@ -213,6 +218,7 @@ fn a_thread_that_is_gone_says_so_rather_than_saving_nothing() {
         now(),
         mail_logic::when::HourCycle::H23,
     )
+    .await
     .unwrap_err();
     assert!(said.starts_with("Couldn’t save for printing:"), "{said}");
     assert_eq!(std::fs::read_dir(into.path()).unwrap().count(), 0);
@@ -221,7 +227,7 @@ fn a_thread_that_is_gone_says_so_rather_than_saving_nothing() {
 #[tokio::test]
 async fn ctrl_p_with_nothing_open_does_nothing_and_with_a_thread_starts_printing() {
     dispatching();
-    let built = work();
+    let built = work().await;
     let dana = built.dana;
     let scripts = Scripts::default();
     let mut dom = VirtualDom::new(App)

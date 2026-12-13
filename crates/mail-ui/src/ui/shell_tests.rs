@@ -1,17 +1,20 @@
 //! The frame, the account tiles, Favourites and the rows, rendered from the real `App`.
 
 use super::app::App;
-use super::fixtures::{dispatching, rebuild_into, seeded, work};
+use super::fixtures::{dispatching, rebuild_into, rebuild_settled, seeded, work};
 use dioxus::prelude::*;
-use mail_core::client::testing::SqliteStore;
+use mail_core::client::testing::Store;
 use std::sync::Arc;
 
-fn page_of(store: Arc<SqliteStore>, dirs: Option<mail_ui_kit::appearance::WindowDirs>) -> String {
+async fn page_of(
+    store: Arc<Store>,
+    dirs: Option<mail_ui_kit::appearance::WindowDirs>,
+) -> String {
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
     if let Some(dirs) = dirs {
         dom = dom.with_root_context(dirs);
     }
-    crate::ui::fixtures::rebuild_into(&mut dom);
+    rebuild_settled(&mut dom).await;
     dioxus_ssr::render(&dom)
 }
 
@@ -55,11 +58,11 @@ fn account_tiles(page: &str) -> Vec<&str> {
 #[tokio::test]
 async fn three_accounts_show_an_all_tile_and_the_microsoft_tile_filters() {
     dispatching();
-    let built = work();
+    let built = work().await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs);
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     assert_eq!(
         account_tiles(&page).len(),
@@ -113,10 +116,10 @@ async fn three_accounts_show_an_all_tile_and_the_microsoft_tile_filters() {
 }
 
 /// One account is one tile, already the list's, and no All.
-#[test]
-fn one_account_has_no_all_tile() {
-    let (store, _dir) = seeded();
-    let page = page_of(store, None);
+#[tokio::test]
+async fn one_account_has_no_all_tile() {
+    let (store, _dir) = seeded().await;
+    let page = page_of(store, None).await;
     assert!(
         !page.contains("All accounts"),
         "a single account still offered All:\n{page}"
@@ -125,26 +128,31 @@ fn one_account_has_no_all_tile() {
 }
 
 /// Favourites is drawn only once a conversation is pinned, and then lists it.
-#[test]
-fn favourites_appear_once_a_conversation_is_pinned() {
-    let (store, _dir) = seeded();
-    let page = page_of(store.clone(), None);
+#[tokio::test]
+async fn favourites_appear_once_a_conversation_is_pinned() {
+    let (store, _dir) = seeded().await;
+    let page = page_of(store.clone(), None).await;
     assert!(
         !page.contains(mail_ui_model::copy::headers::FAVOURITES),
         "Favourites with nothing pinned:\n{page}"
     );
-    let hi = super::fixtures::thread_like(&store, "hi");
+    let hi = super::fixtures::thread_like(&store, "hi").await;
     assert!(
         mail_core::client::testing::core::snooze::pin(&store, hi, jiff::Timestamp::now())
+            .await
             .unwrap_or(false)
     );
-    let page = page_of(store.clone(), None);
+    let page = page_of(store.clone(), None).await;
     assert!(
         page.contains(mail_ui_model::copy::headers::FAVOURITES),
         "no Favourites with a pinned conversation:\n{page}"
     );
-    let subject = mail_core::client::testing::Store::thread(store.as_ref(), hi)
+    let subject = crate::ui::fixtures::client(&store)
+        .stored()
+        .thread(hi)
+        .await
         .map(|thread| thread.summary.subject)
+        // A thread that cannot be read has no subject, and the assertion below then fails.
         .unwrap_or_default();
     assert!(
         page.contains(&format!("data-favourite=\"{subject}\"")),
@@ -154,16 +162,16 @@ fn favourites_appear_once_a_conversation_is_pinned() {
 
 /// A row names its account (its provider's mark, the account in its tip) only while the list
 /// shows more than one: with one, the place already says whose mail it is.
-#[test]
-fn a_row_names_its_account_only_with_several_in_view() {
-    let (store, _dir) = seeded();
-    let one = page_of(store, None);
+#[tokio::test]
+async fn a_row_names_its_account_only_with_several_in_view() {
+    let (store, _dir) = seeded().await;
+    let one = page_of(store, None).await;
     assert!(
         !one.contains("class=\"via\""),
         "one account, and a row names it"
     );
-    let built = work();
-    let several = page_of(built.store, Some(built.dirs));
+    let built = work().await;
+    let several = page_of(built.store, Some(built.dirs)).await;
     assert!(
         several.contains("class=\"via\""),
         "several accounts, and no row names its own"
@@ -174,12 +182,12 @@ fn a_row_names_its_account_only_with_several_in_view() {
     );
 }
 
-#[test]
-fn the_work_rows_carry_the_read_state_the_chip_and_the_more_button() {
-    let built = work();
+#[tokio::test]
+async fn the_work_rows_carry_the_read_state_the_chip_and_the_more_button() {
+    let built = work().await;
     // `root` keeps the temp directory alive; `dana` is the thread the frame opens.
     let _ = (built.root.path(), built.dana);
-    let page = page_of(built.store, Some(built.dirs));
+    let page = page_of(built.store, Some(built.dirs)).await;
     let sam = row_containing(&page, "Notes from the sync review");
     assert!(
         sam.contains("data-emphasis=\"plain\""),
@@ -206,14 +214,14 @@ fn the_work_rows_carry_the_read_state_the_chip_and_the_more_button() {
 #[tokio::test]
 async fn opening_conversations_keeps_shortcuts_for_recent() {
     dispatching();
-    let built = work();
+    let built = work().await;
     // The fixture seeds Today for the screenshot. This test starts from an empty list
     // so the two opens are what the file records.
     std::fs::write(built.dirs.state.join("today.json"), "{\"entries\":[]}\n").unwrap();
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     let first = seen.one(
         "aria-label",
         "Open Re: UIDL stability across a UIDVALIDITY change",
@@ -273,11 +281,10 @@ async fn follow(
 /// accounts, and not otherwise: not before one is scheduled, and not for another Space's.
 #[tokio::test]
 async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
-    use mail_core::client::testing::Store as _;
     dispatching();
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     async fn sidebar(
-        store: &std::sync::Arc<mail_core::client::testing::SqliteStore>,
+        store: &std::sync::Arc<Store>,
         spaces: mail_ui_kit::space::Spaces,
     ) -> bool {
         let mut dom = VirtualDom::new(App)
@@ -310,23 +317,22 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
     );
 
     let now = jiff::Timestamp::now();
-    let draft = mail_core::client::testing::core::compose::draft_new(
-        &store,
-        mine.clone(),
-        &[],
-        "Friday",
-        "",
-        now,
-    )
-    .unwrap_or_else(|why| panic!("{why}"));
-    store
-        .set_send_state(
-            draft.id,
-            &mail_domain::SendState::Scheduled {
+    let client = crate::ui::fixtures::client(&store);
+    let draft = client
+        .compose()
+        .draft_new(mine.clone(), &[], "Friday", "", now)
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
+    client
+        .compose()
+        .save(&mail_domain::Draft {
+            state: mail_domain::SendState::Scheduled {
                 at: now + jiff::SignedDuration::from_hours(24),
             },
-            now,
-        )
+            updated: now,
+            ..draft
+        })
+        .await
         .unwrap_or_else(|why| panic!("{why}"));
     assert!(
         sidebar(&store, over(&mine)).await,
@@ -336,9 +342,10 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
     // the window reaches a Space's accounts through effects whose order a test should not race.
     assert!(
         crate::compose::composer::scheduled(
-            &crate::ui::fixtures::client(&store),
+            &client,
             &mail_ui_kit::space::Scope::Accounts(vec![theirs])
         )
+        .await
         .is_empty(),
         "another Space's message would draw Scheduled"
     );

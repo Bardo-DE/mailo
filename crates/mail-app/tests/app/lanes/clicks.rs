@@ -4,12 +4,10 @@
 //! in when that one does, else the first that does, switched to as ⌘1-9 would. Two accounts, two
 //! Spaces, and nothing reaches the desktop: the store and config are a `TempDir`'s.
 
-use mail_core::{Arrival, SqliteStore, Store as _, absorb};
+use mail_core::{Arrival, Store, absorb};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
-use mail_domain::{
-    Filter, MailboxRef, PageReq, Property, Query, RemoteRef, Sort, SortDir, SyncCursor, ThreadId,
-};
+use mail_domain::{Filter, MailboxRef, RemoteRef, SyncCursor, ThreadId};
 use mail_ui::ui::native::Requests;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::{self, Mail};
@@ -17,6 +15,7 @@ use mail_ui_model::ask::ActivationToken;
 use mail_ui_model::ask::{Inbox, Open, Thread};
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::look::listed;
 use super::seed::with_account;
 use super::window::{Window, account, hours_ago};
 
@@ -32,8 +31,8 @@ const HOME: &str = "me@home.test";
 const SUBJECT: &str = "Dinner on Sunday";
 
 /// Add the home account and deliver [`SUBJECT`] into its Inbox.
-fn with_home(store: &SqliteStore) {
-    with_account(store, home(), HOME);
+async fn with_home(store: &Store) {
+    with_account(store, home(), HOME).await;
     let raw = format!(
         "From: Mum <mum@home.test>\r\nTo: Me <{HOME}>\r\nSubject: {SUBJECT}\r\nDate: {}\r\n\
          Message-ID: <home0@home.test>\r\n\r\nCome round at six.\r\n",
@@ -56,26 +55,14 @@ fn with_home(store: &SqliteStore) {
         false,
         jiff::Timestamp::now(),
     )
+    .await
     .expect("the message is absorbed");
 }
 
 /// The home conversation's id.
-fn dinner(store: &SqliteStore) -> ThreadId {
-    let query = Query {
-        filter: Filter::Account(home()),
-        sort: Sort {
-            property: Property::Date,
-            dir: SortDir::Desc,
-        },
-        page: PageReq {
-            after: None,
-            limit: 10,
-        },
-    };
-    store
-        .threads(&query, jiff::Timestamp::now())
-        .expect("the home account's mail")
-        .items
+async fn dinner(store: &Store) -> ThreadId {
+    listed(store, Filter::Account(home()), jiff::Timestamp::now())
+        .await
         .iter()
         .find(|thread| thread.subject == SUBJECT)
         .map(|thread| thread.id)
@@ -84,7 +71,7 @@ fn dinner(store: &SqliteStore) -> ThreadId {
 
 /// The window over both accounts, with two Spaces: "Work" over `work` and "Home" over `home`,
 /// the window in Work; and the queue a click's request is pushed into.
-fn two_spaces(work: Vec<AccountId>, home: Vec<AccountId>) -> (Window, UnboundedSender<Open>) {
+async fn two_spaces(work: Vec<AccountId>, home: Vec<AccountId>) -> (Window, UnboundedSender<Open>) {
     let (requests, queue): (Requests, UnboundedSender<Open>) = Requests::local();
     let window = Window::open_with(jiff::Timestamp::now(), with_home, move |dir, contexts| {
         let look = ui_components::prelude::SpaceLook::default;
@@ -101,7 +88,8 @@ fn two_spaces(work: Vec<AccountId>, home: Vec<AccountId>) -> (Window, UnboundedS
         };
         space::save(Some(&dirs), &spaces).expect("the Spaces are written");
         contexts.with(requests)
-    });
+    })
+    .await;
     (window, queue)
 }
 
@@ -121,74 +109,80 @@ fn space_stored(window: &Window) -> String {
 /// work account: the window moves to Home and the reader shows the conversation there.
 #[test]
 fn a_click_moves_the_window_to_the_space_that_holds_the_messages_account() {
-    let (mut window, queue) = two_spaces(vec![account()], vec![home()]);
-    assert!(
-        space_shown(&window).contains("Work"),
-        "{}",
-        space_shown(&window)
-    );
-    assert_eq!(
-        window.harness.count(".reader-head h2"),
-        0,
-        "a reader opened unasked"
-    );
+    crate::lane(async move {
+        let (mut window, queue) = two_spaces(vec![account()], vec![home()]).await;
+        assert!(
+            space_shown(&window).contains("Work"),
+            "{}",
+            space_shown(&window)
+        );
+        assert_eq!(
+            window.harness.count(".reader-head h2"),
+            0,
+            "a reader opened unasked"
+        );
 
-    let thread = dinner(&window.store);
-    queue
-        .send(Open::new(Thread(thread), ActivationToken::new("click-1")))
-        .expect("the window's queue");
-    window.until("the reader shows the home conversation", |h| {
-        h.text_of(".reader-head h2")
-            .is_some_and(|heading| heading.contains(SUBJECT))
+        let thread = dinner(&window.store).await;
+        queue
+            .send(Open::new(Thread(thread), ActivationToken::new("click-1")))
+            .expect("the window's queue");
+        window.until("the reader shows the home conversation", |h| {
+            h.text_of(".reader-head h2")
+                .is_some_and(|heading| heading.contains(SUBJECT))
+        });
+        assert!(
+            space_shown(&window).contains("Home"),
+            "{}",
+            space_shown(&window)
+        );
+        assert_eq!(space_stored(&window), "Home", "the switch was not written");
+        assert_eq!(window.subjects(), [SUBJECT], "the list is not Home's Inbox");
     });
-    assert!(
-        space_shown(&window).contains("Home"),
-        "{}",
-        space_shown(&window)
-    );
-    assert_eq!(space_stored(&window), "Home", "the switch was not written");
-    assert_eq!(window.subjects(), [SUBJECT], "the list is not Home's Inbox");
 }
 
 /// The same click while the window is in a Space that holds the home account too: it stays.
 #[test]
 fn a_click_stays_in_the_space_the_window_is_in_when_it_holds_the_account() {
-    let (mut window, queue) = two_spaces(vec![account(), home()], vec![home()]);
-    let thread = dinner(&window.store);
-    queue
-        .send(Open::new(Thread(thread), None))
-        .expect("the window's queue");
-    window.until("the reader shows the home conversation", |h| {
-        h.text_of(".reader-head h2")
-            .is_some_and(|heading| heading.contains(SUBJECT))
+    crate::lane(async move {
+        let (mut window, queue) = two_spaces(vec![account(), home()], vec![home()]).await;
+        let thread = dinner(&window.store).await;
+        queue
+            .send(Open::new(Thread(thread), None))
+            .expect("the window's queue");
+        window.until("the reader shows the home conversation", |h| {
+            h.text_of(".reader-head h2")
+                .is_some_and(|heading| heading.contains(SUBJECT))
+        });
+        assert!(
+            space_shown(&window).contains("Work"),
+            "{}",
+            space_shown(&window)
+        );
+        assert_eq!(space_stored(&window), "Work");
     });
-    assert!(
-        space_shown(&window).contains("Work"),
-        "{}",
-        space_shown(&window)
-    );
-    assert_eq!(space_stored(&window), "Work");
 }
 
 /// A summary's click asks for the home account's inbox, from Work with a work conversation open:
 /// the window moves to Home and shows its Inbox, nothing open.
 #[test]
 fn a_summarys_click_shows_its_accounts_inbox_in_the_space_that_holds_it() {
-    let (mut window, queue) = two_spaces(vec![account()], vec![home()]);
-    window.click(".list .ds-thread");
-    window.until("a work conversation is open", |h| {
-        h.count(".reader-head h2") == 1
-    });
-    queue
-        .send(Open::new(Inbox(home()), None))
-        .expect("the window's queue");
-    window.until("the window is in Home", |h| {
-        h.text_of(".ds-space-head")
-            .is_some_and(|name| name.contains("Home"))
-    });
-    window.until("Home's Inbox, nothing open", |h| {
-        h.count(".reader-head h2") == 0
-            && h.text_of(".list .ds-thread-sub")
-                .is_some_and(|subject| subject.contains(SUBJECT))
+    crate::lane(async move {
+        let (mut window, queue) = two_spaces(vec![account()], vec![home()]).await;
+        window.click(".list .ds-thread");
+        window.until("a work conversation is open", |h| {
+            h.count(".reader-head h2") == 1
+        });
+        queue
+            .send(Open::new(Inbox(home()), None))
+            .expect("the window's queue");
+        window.until("the window is in Home", |h| {
+            h.text_of(".ds-space-head")
+                .is_some_and(|name| name.contains("Home"))
+        });
+        window.until("Home's Inbox, nothing open", |h| {
+            h.count(".reader-head h2") == 0
+                && h.text_of(".list .ds-thread-sub")
+                    .is_some_and(|subject| subject.contains(SUBJECT))
+        });
     });
 }

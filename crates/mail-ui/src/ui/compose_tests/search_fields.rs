@@ -7,28 +7,15 @@ use crate::compose::composer::page::Float;
 use crate::compose::composer::templates::{
     EMOJI_KEY, START_KEY, every, page_slash_items, save_named, template_rows,
 };
-use crate::ui::fixtures::{Seen, acct_account, chord, drain_seen, seeded, type_into};
+use crate::ui::fixtures::{Seen, chord, drain_seen, seeded, settle_quiet_seen, type_into};
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use mail_ui_model::copy;
 
 /// The window with the composer open on a fresh draft.
-fn opened() -> (
-    Window,
-    Seen,
-    std::sync::Arc<mail_core::client::testing::SqliteStore>,
-    tempfile::TempDir,
-) {
-    let (store, dir) = seeded();
-    let draft = mail_core::client::testing::core::compose::draft_new(
-        &store,
-        acct_account(),
-        &[],
-        "",
-        "",
-        jiff::Timestamp::now(),
-    )
-    .unwrap_or_else(|why| panic!("a new draft: {why}"));
-    let (window, seen) = Window::open(crate::ui::fixtures::client(&store), draft, None);
+async fn opened() -> (Window, Seen, std::sync::Arc<Store>, tempfile::TempDir) {
+    let (store, dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let (window, seen) = Window::open(crate::ui::fixtures::client(&store), draft, None).await;
     (window, seen, store, dir)
 }
 
@@ -36,7 +23,7 @@ fn opened() -> (
 /// Escape, on the empty field, that reaches the popover.
 #[tokio::test]
 async fn escape_in_the_emoji_search_clears_the_text_before_it_closes_the_picker() {
-    let (mut window, _seen, _store, _dir) = opened();
+    let (mut window, _seen, _store, _dir) = opened().await;
     let page = window.page();
     window.dom.in_runtime(|| {
         let mut page = page;
@@ -94,24 +81,26 @@ fn the_slash_menus_own_rows_narrow_fuzzily_like_the_rest() {
 }
 
 /// ⌘K and the composer list the same templates: same order, same labels, same marks.
-#[test]
-fn the_search_bar_and_the_composer_list_the_same_template_rows() {
-    let (window, _seen, store, _dir) = opened();
+#[tokio::test]
+async fn the_search_bar_and_the_composer_list_the_same_template_rows() {
+    let (window, _seen, store, _dir) = opened().await;
     let client = crate::ui::fixtures::client(&store);
     let page = window.page();
     for name in ["Weekly notes", "Introduction", "Weekend plans"] {
-        window.dom.in_runtime(|| {
+        let mut taken = window.dom.in_runtime(|| {
             let mut page = page;
             let mut write = page.write();
             write.subject = name.to_owned();
             write.float = Float::SaveTemplate(name.to_owned());
-            save_named(&client, &mut write, jiff::Timestamp::now())
-                .unwrap_or_else(|why| panic!("{why}"));
+            write.clone()
         });
+        save_named(&client, &mut taken, jiff::Timestamp::now())
+            .await
+            .unwrap_or_else(|why| panic!("{why}"));
     }
     for typed in ["", "wee", "notes", "zzz"] {
-        let bar = crate::ui::command::templates::rows(&client, typed);
-        let composer = template_rows(&every(&client), typed);
+        let bar = crate::ui::command::templates::rows(&every(&client).await, typed);
+        let composer = template_rows(&every(&client).await, typed);
         assert_eq!(bar, composer, "the two lists differ for {typed:?}");
         if typed == "wee" {
             assert_eq!(bar.len(), 2, "{bar:?}");
@@ -124,19 +113,25 @@ fn the_search_bar_and_the_composer_list_the_same_template_rows() {
 /// closes the list on the empty one.
 #[tokio::test]
 async fn escape_in_the_template_list_clears_the_text_before_it_closes_the_list() {
-    let (mut window, _seen, store, _dir) = opened();
+    let (mut window, _seen, store, _dir) = opened().await;
     let client = crate::ui::fixtures::client(&store);
     let page = window.page();
-    window.dom.in_runtime(|| {
+    let mut taken = window.dom.in_runtime(|| {
         let mut page = page;
         let mut write = page.write();
         write.subject = "Weekly notes".to_owned();
         write.float = Float::SaveTemplate("Weekly notes".to_owned());
-        save_named(&client, &mut write, jiff::Timestamp::now())
-            .unwrap_or_else(|why| panic!("{why}"));
-        write.float = Float::Templates { active: 0 };
+        write.clone()
     });
-    let seen = drain_seen(&mut window.dom);
+    save_named(&client, &mut taken, jiff::Timestamp::now())
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
+    window.dom.in_runtime(|| {
+        let mut page = page;
+        page.write().float = Float::Templates { active: 0 };
+    });
+    // The list is read from the client, so it is drawn a moment after the float opens.
+    let seen = settle_quiet_seen(&mut window.dom).await;
     let field = *seen
         .all("aria-label", copy::menus::START_FROM_A_TEMPLATE)
         .last()

@@ -1,11 +1,11 @@
 use super::{Age, candidates};
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    INSIDE_THE_SHELL, PRIMARY, chord, click, dispatching, pick_named, rebuild_into, settle,
-    thread_like, work,
+    INSIDE_THE_SHELL, PRIMARY, chord, click, dispatching, pick_named, rebuild_settled, settle,
+    settle_quiet, thread_like, work,
 };
 use dioxus::prelude::*;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_kit::clock::WallClock;
 use std::sync::Arc;
@@ -13,17 +13,20 @@ use std::sync::Arc;
 /// The fixture's one read conversation that nobody starred: Sam's notes are read but starred.
 const ACCEPTED: &str = "Accepted: Design review, Thursday 14:00";
 
-fn subjects(store: &Arc<SqliteStore>, scope: Option<Filter>, age: Age) -> Vec<String> {
+async fn subjects(store: &Arc<Store>, scope: Option<Filter>, age: Age) -> Vec<String> {
     let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 30);
     candidates(&crate::ui::fixtures::client(store), scope, age, later)
+        .await
         .into_iter()
         .map(|summary| summary.subject)
         .collect()
 }
 
-fn in_inbox(store: &SqliteStore, thread: ThreadId) -> bool {
-    store
+async fn in_inbox(store: &Arc<Store>, thread: ThreadId) -> bool {
+    crate::ui::fixtures::client(store)
+        .stored()
         .thread(thread)
+        .await
         .unwrap()
         .summary
         .mailboxes
@@ -32,30 +35,35 @@ fn in_inbox(store: &SqliteStore, thread: ThreadId) -> bool {
 
 /// Read and old enough is offered; unread, starred, or pinned is not, and neither is anything
 /// younger than the age chosen.
-#[test]
-fn only_old_read_conversations_nobody_marked_are_offered() {
-    let built = work();
+#[tokio::test]
+async fn only_old_read_conversations_nobody_marked_are_offered() {
+    let built = work().await;
     let store = built.store.clone();
-    assert_eq!(subjects(&store, None, Age::OneWeek), [ACCEPTED]);
+    assert_eq!(subjects(&store, None, Age::OneWeek).await, [ACCEPTED]);
     // Thirty days on, nothing in the fixture is three months old.
-    assert!(subjects(&store, None, Age::ThreeMonths).is_empty());
-    let accepted = thread_like(&store, "Accepted");
+    assert!(subjects(&store, None, Age::ThreeMonths).await.is_empty());
+    let accepted = thread_like(&store, "Accepted").await;
     assert!(
         mail_core::client::testing::core::snooze::pin(&store, accepted, jiff::Timestamp::now())
+            .await
             .unwrap_or(false)
     );
     assert!(
-        subjects(&store, None, Age::OneWeek).is_empty(),
+        subjects(&store, None, Age::OneWeek).await.is_empty(),
         "a pinned conversation is offered"
     );
 }
 
 /// Another Space's accounts are not tidied.
-#[test]
-fn only_the_spaces_accounts_are_offered() {
-    let built = work();
+#[tokio::test]
+async fn only_the_spaces_accounts_are_offered() {
+    let built = work().await;
     let elsewhere = Filter::Account(mail_domain::id::new_account_id());
-    assert!(subjects(&built.store, Some(elsewhere), Age::OneWeek).is_empty());
+    assert!(
+        subjects(&built.store, Some(elsewhere), Age::OneWeek)
+            .await
+            .is_empty()
+    );
 }
 
 /// From the sidebar's menu, the sheet counts what its button archives; the button archives
@@ -63,20 +71,21 @@ fn only_the_spaces_accounts_are_offered() {
 #[tokio::test]
 async fn the_sheet_archives_what_it_lists_and_undo_restores_it() {
     dispatching();
-    let built = work();
+    let built = work().await;
     let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 30);
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(WallClock::new(move || later));
-    let seen = rebuild_into(&mut dom);
-    let accepted = thread_like(&built.store, "Accepted");
+    let seen = rebuild_settled(&mut dom).await;
+    let accepted = thread_like(&built.store, "Accepted").await;
     let listed: Vec<ThreadId> = candidates(
         &crate::ui::fixtures::client(&built.store),
         None,
         Age::default(),
         later,
     )
+    .await
     .into_iter()
     .map(|summary| summary.id)
     .collect();
@@ -106,9 +115,16 @@ async fn the_sheet_archives_what_it_lists_and_undo_restores_it() {
         .unwrap_or_else(|| panic!("no {button:?} button"));
     let clicked = click(&mut dom, archive);
     let _ = settle(&mut dom, clicked);
-    assert!(!in_inbox(&built.store, accepted), "it was not archived");
+    settle_quiet(&mut dom).await;
+    assert!(
+        !in_inbox(&built.store, accepted).await,
+        "it was not archived"
+    );
     for thread in [built.dana, built.sam] {
-        assert!(in_inbox(&built.store, thread), "more than it listed went");
+        assert!(
+            in_inbox(&built.store, thread).await,
+            "more than it listed went"
+        );
     }
     assert!(
         !dioxus_ssr::render(&dom).contains(&button),
@@ -121,8 +137,9 @@ async fn the_sheet_archives_what_it_lists_and_undo_restores_it() {
         PRIMARY,
         dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
+    settle_quiet(&mut dom).await;
     assert!(
-        in_inbox(&built.store, accepted),
+        in_inbox(&built.store, accepted).await,
         "undo did not bring it back"
     );
 }

@@ -6,34 +6,26 @@ use super::folder_act::{load, perform, refused};
 use super::folder_tests::{acct_imap, acct_pop, folder, shape};
 use super::folder_tree::{Show, arrange};
 use crate::ui::fixtures::{
-    chord, click, dispatching, empty, later, rebuild_into, right_click, type_into,
+    chord, click, dispatching, empty, fetched, kept_blob, later, put_folders, rebuild_settled,
+    right_click, type_into,
 };
 use dioxus::prelude::*;
 use dioxus_core::ElementId;
 use mail_core::client::testing::core::act::take_back;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::folder::Refusal;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use std::sync::Arc;
 
-fn configure(store: &SqliteStore, id: AccountId, preset: presets::Preset) {
-    mail_core::client::testing::seed::seed_account_plan(
-        store,
-        id.clone(),
-        &preset.plan.address,
-        &preset.plan,
-        Some(jiff::Timestamp::now()),
-    );
-    store
-        .put_caps(id, &preset.expected_caps, jiff::Timestamp::now())
-        .unwrap();
+async fn configure(store: &Store, id: AccountId, preset: presets::Preset) {
+    seed::add_planned(store, &id, &preset.plan, Some(&preset.expected_caps)).await;
 }
 
 /// One acct_imap() account whose folders have been listed, nested and with a special use among them.
-fn imap_store() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let (store, dir) = empty();
+async fn imap_store() -> (Arc<Store>, tempfile::TempDir) {
+    let (store, dir) = empty().await;
     let manual = presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -51,37 +43,32 @@ fn imap_store() -> (Arc<SqliteStore>, tempfile::TempDir) {
         &store,
         acct_imap(),
         presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now()),
-    );
+    )
+    .await;
     let mut sent = folder("Sent", Some('/'));
     sent.special = Some(SpecialUse::Sent);
     let mut old = folder("Old news", Some('/'));
     old.subscription = Subscription::Unsubscribed;
-    store
-        .put_folders(
-            acct_imap(),
-            vec![
-                folder("INBOX", Some('/')),
-                sent,
-                folder("Projects", Some('/')),
-                folder("Projects/2026", Some('/')),
-                folder("收據", Some('/')),
-                old,
-            ],
-        )
-        .unwrap();
+    put_folders(
+        &store,
+        &acct_imap(),
+        vec![
+            folder("INBOX", Some('/')),
+            sent,
+            folder("Projects", Some('/')),
+            folder("Projects/2026", Some('/')),
+            folder("收據", Some('/')),
+            old,
+        ],
+    )
+    .await;
     // Its folders were listed by a pass, so it has been fetched: the list is not waiting for a
     // first mail, which would draw its placeholder rows beside the menus these tests open.
-    mail_core::client::testing::seed::seed_sync_state(
-        &store,
-        acct_imap(),
-        "INBOX",
-        &SyncCursor::Pop,
-        None,
-    );
+    fetched(&store, &acct_imap(), "INBOX").await;
     (store, dir)
 }
 
-fn add_pop(store: &SqliteStore) {
+async fn add_pop(store: &Store) {
     let manual = presets::ManualPop3 {
         pop3: mail_domain::Endpoint {
             host: "pop.nowhere.example".to_owned(),
@@ -99,16 +86,18 @@ fn add_pop(store: &SqliteStore) {
         store,
         acct_pop(),
         presets::manual_pop3("you@nowhere.example", &manual),
-    );
+    )
+    .await;
 }
 
-fn drawn(store: &Arc<SqliteStore>) -> String {
+async fn drawn(store: &Arc<Store>) -> String {
     arrange(
         &load(
             &mail_ui_kit::live::read_now(
                 &crate::ui::fixtures::client(store),
                 mail_core::client::query::Accounts,
-            ),
+            )
+            .await,
             &mail_ui_kit::space::Scope::Accounts(vec![acct_imap()]),
         ),
         Show::Followed,
@@ -117,17 +106,12 @@ fn drawn(store: &Arc<SqliteStore>) -> String {
     .unwrap_or_default()
 }
 
-#[test]
-fn made_renamed_and_deleted_through_the_window_and_each_undone() {
-    let (store, _dir) = imap_store();
-    let before = drawn(&store);
+#[tokio::test]
+async fn made_renamed_and_deleted_through_the_window_and_each_undone() {
+    let (store, _dir) = imap_store().await;
+    let before = drawn(&store).await;
     assert_eq!(before, "Projects (2026), 收據");
-    let queued = |store: &SqliteStore| {
-        store
-            .outbox_due(acct_imap(), jiff::Timestamp::now())
-            .unwrap()
-            .len()
-    };
+    let queued = async |store: &Store| seed::outbox_ops(store, &acct_imap()).await.len();
 
     let create = FolderWork::Create {
         path: "Projects/Receipts".to_owned(),
@@ -138,9 +122,10 @@ fn made_renamed_and_deleted_through_the_window_and_each_undone() {
         create,
         Some('/'),
     )
+    .await
     .unwrap();
     assert_eq!(made.said, "Folder “Receipts” made");
-    assert_eq!(drawn(&store), "Projects (2026, Receipts), 收據");
+    assert_eq!(drawn(&store).await, "Projects (2026, Receipts), 收據");
 
     let rename = FolderWork::Rename {
         from: "Projects/Receipts".to_owned(),
@@ -152,9 +137,10 @@ fn made_renamed_and_deleted_through_the_window_and_each_undone() {
         rename,
         Some('/'),
     )
+    .await
     .unwrap();
     assert_eq!(moved.said, "“Receipts” renamed to “Bills”");
-    assert_eq!(drawn(&store), "Projects (2026, Bills), 收據");
+    assert_eq!(drawn(&store).await, "Projects (2026, Bills), 收據");
 
     let delete = FolderWork::Delete {
         path: "Projects/Bills".to_owned(),
@@ -166,24 +152,20 @@ fn made_renamed_and_deleted_through_the_window_and_each_undone() {
         delete,
         Some('/'),
     )
+    .await
     .unwrap();
     assert_eq!(gone.said, "Folder “Bills” deleted");
-    assert_eq!(drawn(&store), "Projects (2026), 收據");
-    assert_eq!(queued(&store), 3, "each was queued for the server");
+    assert_eq!(drawn(&store).await, "Projects (2026), 收據");
+    assert_eq!(queued(&store).await, 3, "each was queued for the server");
 
     // Undone newest first, as ⌘Z does, and each tells the server the reverse.
-    assert!(take_back(&store, gone.undo.as_ref().unwrap()));
-    assert_eq!(drawn(&store), "Projects (2026, Bills), 收據");
-    assert!(take_back(&store, moved.undo.as_ref().unwrap()));
-    assert_eq!(drawn(&store), "Projects (2026, Receipts), 收據");
-    assert!(take_back(&store, made.undo.as_ref().unwrap()));
-    assert_eq!(drawn(&store), before);
-    let sent: Vec<ProtoOp> = store
-        .outbox_due(acct_imap(), jiff::Timestamp::now())
-        .unwrap()
-        .into_iter()
-        .map(|entry| entry.op)
-        .collect();
+    assert!(take_back(&store, gone.undo.as_ref().unwrap()).await);
+    assert_eq!(drawn(&store).await, "Projects (2026, Bills), 收據");
+    assert!(take_back(&store, moved.undo.as_ref().unwrap()).await);
+    assert_eq!(drawn(&store).await, "Projects (2026, Receipts), 收據");
+    assert!(take_back(&store, made.undo.as_ref().unwrap()).await);
+    assert_eq!(drawn(&store).await, before);
+    let sent: Vec<ProtoOp> = seed::outbox_ops(&store, &acct_imap()).await;
     assert_eq!(
         sent[3..],
         [
@@ -202,9 +184,9 @@ fn made_renamed_and_deleted_through_the_window_and_each_undone() {
     );
 }
 
-#[test]
-fn following_is_undone_too_and_a_refusal_changes_nothing() {
-    let (store, _dir) = imap_store();
+#[tokio::test]
+async fn following_is_undone_too_and_a_refusal_changes_nothing() {
+    let (store, _dir) = imap_store().await;
     let stop = FolderWork::Subscribe {
         path: "收據".to_owned(),
         subscription: Subscription::Unsubscribed,
@@ -215,16 +197,14 @@ fn following_is_undone_too_and_a_refusal_changes_nothing() {
         stop,
         Some('/'),
     )
+    .await
     .unwrap();
     assert_eq!(done.said, "Stopped following “收據”");
-    assert_eq!(drawn(&store), "Projects (2026)");
-    assert!(take_back(&store, done.undo.as_ref().unwrap()));
-    assert_eq!(drawn(&store), "Projects (2026), 收據");
+    assert_eq!(drawn(&store).await, "Projects (2026)");
+    assert!(take_back(&store, done.undo.as_ref().unwrap()).await);
+    assert_eq!(drawn(&store).await, "Projects (2026), 收據");
 
-    let before = store
-        .outbox_due(acct_imap(), jiff::Timestamp::now())
-        .unwrap()
-        .len();
+    let before = seed::outbox_ops(&store, &acct_imap()).await.len();
     let taken = FolderWork::Create {
         path: "Projects".to_owned(),
     };
@@ -234,6 +214,7 @@ fn following_is_undone_too_and_a_refusal_changes_nothing() {
         taken,
         Some('/'),
     )
+    .await
     .unwrap_err();
     assert_eq!(
         refused(&refusal),
@@ -249,25 +230,20 @@ fn following_is_undone_too_and_a_refusal_changes_nothing() {
         sent,
         Some('/'),
     )
+    .await
     .unwrap_err();
     assert!(refused(&refusal).contains("Sent folder"), "{refusal}");
-    assert_eq!(
-        store
-            .outbox_due(acct_imap(), jiff::Timestamp::now())
-            .unwrap()
-            .len(),
-        before
-    );
+    assert_eq!(seed::outbox_ops(&store, &acct_imap()).await.len(), before);
 }
 
-#[test]
-fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
-    let (store, _dir) = imap_store();
+#[tokio::test]
+async fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
+    let (store, _dir) = imap_store().await;
     let mailbox = MailboxRef {
         account: acct_imap(),
         path: "收據".to_owned(),
     };
-    let raw = store.blobs().put(b"x").unwrap();
+    let raw = kept_blob(&store, b"x").await;
     let message = Message {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
@@ -294,33 +270,35 @@ fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
         body: Body::Absent,
         attachments: vec![],
     };
-    store
-        .ingest(
-            acct_imap(),
-            Ingest {
-                mailbox: mailbox.clone(),
-                validity: UidValidity::Same,
-                cursor: None,
-                messages: vec![Fetched {
-                    remote: RemoteRef::Imap {
-                        mailbox: "收據".to_owned(),
-                        uidvalidity: 1,
-                        uid: 7,
-                    },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    mail_core::write::ingest(
+        &store,
+        &acct_imap(),
+        Ingest {
+            mailbox: mailbox.clone(),
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: vec![Fetched {
+                remote: RemoteRef::Imap {
+                    mailbox: "收據".to_owned(),
+                    uidvalidity: 1,
+                    uid: 7,
+                },
+                key: message.key.clone(),
+                raw,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     let asked = perform(
         &crate::ui::fixtures::client(&store),
         acct_imap(),
@@ -330,6 +308,7 @@ fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
         },
         Some('/'),
     )
+    .await
     .unwrap_err();
     assert!(matches!(
         asked,
@@ -344,24 +323,25 @@ fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
         },
         Some('/'),
     )
+    .await
     .unwrap();
     assert_eq!(done.said, "Folder “收據” deleted with its mail");
     assert_eq!(done.undo, None, "a name comes back, the mail would not");
-    assert_eq!(drawn(&store), "Projects (2026)");
+    assert_eq!(drawn(&store).await, "Projects (2026)");
 }
 
 // ---- the section on the frame ------------------------------------------------------------
 
-fn frame(store: Arc<SqliteStore>) -> String {
+async fn frame(store: Arc<Store>) -> String {
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-    crate::ui::fixtures::rebuild_into(&mut dom);
+    rebuild_settled(&mut dom).await;
     dioxus_ssr::render(&dom)
 }
 
 #[tokio::test]
 async fn the_section_draws_nested_folders_and_leaves_out_places_and_unfollowed_ones() {
-    let (store, _dir) = imap_store();
-    let page = frame(store);
+    let (store, _dir) = imap_store().await;
+    let page = frame(store).await;
     assert!(page.contains(">Folders"), "{page}");
     for name in ["Projects", "Projects/2026", "收據"] {
         assert!(
@@ -393,18 +373,18 @@ async fn the_section_draws_nested_folders_and_leaves_out_places_and_unfollowed_o
 
 #[tokio::test]
 async fn a_pop3_scope_has_no_section() {
-    let (store, _dir) = empty();
-    add_pop(&store);
-    let page = frame(store);
+    let (store, _dir) = empty().await;
+    add_pop(&store).await;
+    let page = frame(store).await;
     assert!(!page.contains(">Folders"), "{page}");
 }
 
 #[tokio::test]
 async fn the_menu_and_the_field_are_the_shared_ones_and_styled() {
     dispatching();
-    let (store, _dir) = imap_store();
+    let (store, _dir) = imap_store().await;
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     // A folder's menu is its right-click, as a place's is.
     let mut seen = right_click(&mut dom, seen.folder("Projects"));
     // the UI kit's menu floats in the root's overlay, drawn on the render after it is asked for.
@@ -447,10 +427,10 @@ async fn the_menu_and_the_field_are_the_shared_ones_and_styled() {
 }
 
 /// The window with `Projects`' menu open and its Rename picked, and the rename field.
-async fn renaming_projects() -> (VirtualDom, ElementId, Arc<SqliteStore>, tempfile::TempDir) {
-    let (store, dir) = imap_store();
+async fn renaming_projects() -> (VirtualDom, ElementId, Arc<Store>, tempfile::TempDir) {
+    let (store, dir) = imap_store().await;
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     let mut seen = right_click(&mut dom, seen.folder("Projects"));
     for _ in 0..8 {
         dom.process_events();
@@ -488,10 +468,13 @@ async fn a_rename_is_written_in_the_name_s_place_and_enter_makes_it() {
     );
     type_into(&mut dom, field, "Plans");
     chord(&mut dom, "Enter", Modifiers::empty(), field);
+    crate::ui::fixtures::settle_quiet(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     assert!(editing_markup(&page).is_none(), "Enter left the field");
-    let paths: Vec<String> = store
+    let paths: Vec<String> = crate::ui::fixtures::client(&store)
+        .stored()
         .folders(acct_imap())
+        .await
         .unwrap()
         .into_iter()
         .map(|folder| folder.path)
@@ -502,7 +485,7 @@ async fn a_rename_is_written_in_the_name_s_place_and_enter_makes_it() {
 
 #[tokio::test]
 async fn several_accounts_are_each_named_over_their_folders() {
-    let (store, _dir) = imap_store();
+    let (store, _dir) = imap_store().await;
     let other = account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000f3"));
     let manual = presets::Manual {
         imap: mail_domain::Endpoint {
@@ -521,13 +504,14 @@ async fn several_accounts_are_each_named_over_their_folders() {
         &store,
         other.clone(),
         presets::manual("me@elsewhere.example", &manual, jiff::Timestamp::now()),
-    );
+    )
+    .await;
     let mut lists = folder("Lists", Some('.'));
     lists.account = other.clone();
     let mut inbox = folder("INBOX", Some('.'));
     inbox.account = other.clone();
-    store.put_folders(other, vec![inbox, lists]).unwrap();
-    let page = frame(store);
+    put_folders(&store, &other, vec![inbox, lists]).await;
+    let page = frame(store).await;
     assert!(page.contains("me@elsewhere.example"), "{page}");
     let offences = crate::ui::style::tests::markup_offences(&page);
     assert!(offences.is_empty(), "the markup lint: {offences:#?}");

@@ -9,9 +9,9 @@ use jiff::{
     Timestamp,
     tz::{Offset, TimeZone},
 };
+use mail_core::Store;
 use mail_core::query;
 use mail_core::{Arrival, absorb};
-use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_ui_kit::view;
 
@@ -176,10 +176,9 @@ mod what_the_store_returns {
             .timestamp()
     }
 
-    fn seeded() -> (SqliteStore, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = SqliteStore::in_memory(dir.path()).unwrap();
-        mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
+    async fn seeded() -> (Store, tempfile::TempDir) {
+        let (dir, store) = mail_core::fixtures::seed::open().await;
+        mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
 
         let mail: [(&str, &str, &str, &str); 3] = [
             (
@@ -224,90 +223,93 @@ mod what_the_store_returns {
                 false,
                 now(),
             )
+            .await
             .unwrap();
         }
         (store, dir)
     }
 
-    fn found(store: &SqliteStore, search: &str) -> Vec<String> {
-        store
-            .threads(
-                &Query {
-                    filter: parse(search),
-                    sort: Sort {
-                        property: Property::Date,
-                        dir: SortDir::Desc,
-                    },
-                    page: PageReq {
-                        after: None,
-                        limit: 50,
-                    },
-                },
-                now(),
-            )
-            .unwrap()
-            .items
-            .into_iter()
-            .map(|t| t.subject)
-            .collect()
+    async fn found(store: &Store, search: &str) -> Vec<String> {
+        let query = Query {
+            filter: parse(search),
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
+            },
+            page: PageReq {
+                after: None,
+                limit: 50,
+            },
+        };
+        mail_core::fixtures::in_read!(store, |read| {
+            mail_core::read::threads(&mut read, &query, now())
+                .await
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|t| t.subject)
+                .collect()
+        })
     }
 
     /// One store, every question. The rows are in the order the store lists them: newest first.
     #[test]
     fn the_store_answers_what_was_parsed() {
-        const LUNCH: &str = "lunch on friday";
-        const INVOICE: &str = "the invoice";
-        const DIGEST: &str = "weekly digest";
-        const CASES: &[(&str, &str, &[&str])] = &[
-            ("a sender narrows to that sender", "from:ada", &[LUNCH]),
-            ("another sender", "from:bob", &[INVOICE]),
-            (
-                "a negated sender removes only that one",
-                "-from:newsletter",
-                &[LUNCH, INVOICE],
-            ),
-            // Both true: one thread. One true, one not: nothing.
-            ("two terms, both true", "from:ada subject:lunch", &[LUNCH]),
-            ("two terms, one true", "from:ada subject:invoice", &[]),
-            // The digest is from last August; the other two are from this September.
-            ("after a date", "after:2026-01-01", &[LUNCH, INVOICE]),
-            ("before a date", "before:2026-01-01", &[DIGEST]),
-            // Exclusive on `before`: the 22nd's mail is not "before the 22nd". Inclusive on
-            // `after`, read in Taipei: the 21st's mail is not "after the 22nd".
-            (
-                "before is exclusive",
-                "before:2026-09-22",
-                &[INVOICE, DIGEST],
-            ),
-            ("after is inclusive", "after:2026-09-22", &[LUNCH]),
-            (
-                "the thing that was the only search still works",
-                "invoice",
-                &[INVOICE],
-            ),
-            // The query this whole parser exists for: "from Bob, about the invoice".
-            (
-                "a field and a word together",
-                "from:bob invoice",
-                &[INVOICE],
-            ),
-            (
-                "a field and a word, the wrong sender",
-                "from:ada invoice",
-                &[],
-            ),
-            // The cost of not refusing an unknown field: it becomes text. What it must not do is
-            // become `All` and show the whole mailbox as if it had matched.
-            (
-                "a typo finds nothing rather than everything",
-                "frm:ada",
-                &[],
-            ),
-        ];
-        let (store, _dir) = seeded();
-        for (name, search, want) in CASES {
-            assert_eq!(found(&store, search), *want, "{name}: {search:?}");
-        }
+        crate::lane(async move {
+            const LUNCH: &str = "lunch on friday";
+            const INVOICE: &str = "the invoice";
+            const DIGEST: &str = "weekly digest";
+            const CASES: &[(&str, &str, &[&str])] = &[
+                ("a sender narrows to that sender", "from:ada", &[LUNCH]),
+                ("another sender", "from:bob", &[INVOICE]),
+                (
+                    "a negated sender removes only that one",
+                    "-from:newsletter",
+                    &[LUNCH, INVOICE],
+                ),
+                // Both true: one thread. One true, one not: nothing.
+                ("two terms, both true", "from:ada subject:lunch", &[LUNCH]),
+                ("two terms, one true", "from:ada subject:invoice", &[]),
+                // The digest is from last August; the other two are from this September.
+                ("after a date", "after:2026-01-01", &[LUNCH, INVOICE]),
+                ("before a date", "before:2026-01-01", &[DIGEST]),
+                // Exclusive on `before`: the 22nd's mail is not "before the 22nd". Inclusive on
+                // `after`, read in Taipei: the 21st's mail is not "after the 22nd".
+                (
+                    "before is exclusive",
+                    "before:2026-09-22",
+                    &[INVOICE, DIGEST],
+                ),
+                ("after is inclusive", "after:2026-09-22", &[LUNCH]),
+                (
+                    "the thing that was the only search still works",
+                    "invoice",
+                    &[INVOICE],
+                ),
+                // The query this whole parser exists for: "from Bob, about the invoice".
+                (
+                    "a field and a word together",
+                    "from:bob invoice",
+                    &[INVOICE],
+                ),
+                (
+                    "a field and a word, the wrong sender",
+                    "from:ada invoice",
+                    &[],
+                ),
+                // The cost of not refusing an unknown field: it becomes text. What it must not do is
+                // become `All` and show the whole mailbox as if it had matched.
+                (
+                    "a typo finds nothing rather than everything",
+                    "frm:ada",
+                    &[],
+                ),
+            ];
+            let (store, _dir) = seeded().await;
+            for (name, search, want) in CASES {
+                assert_eq!(found(&store, search).await, *want, "{name}: {search:?}");
+            }
+        });
     }
 }
 
@@ -420,10 +422,9 @@ mod a_label_typed_into_the_window_finds_the_mail {
     }
 
     /// Two messages, one of them labelled `travel` by the server.
-    fn seeded() -> (SqliteStore, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = SqliteStore::in_memory(dir.path()).unwrap();
-        mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
+    async fn seeded() -> (Store, tempfile::TempDir) {
+        let (dir, store) = mail_core::fixtures::seed::open().await;
+        mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
 
         for (n, subject) in ["flight to taipei", "the invoice"].iter().enumerate() {
             let raw = format!(
@@ -448,64 +449,75 @@ mod a_label_typed_into_the_window_finds_the_mail {
                 false,
                 now(),
             )
+            .await
             .unwrap();
         }
         // What a Gmail sync reports: the complete label set for one message.
-        store
-            .ingest(
-                acct_account(),
-                Ingest {
-                    mailbox: MailboxRef {
-                        account: acct_account(),
-                        path: "INBOX".to_owned(),
-                    },
-                    validity: UidValidity::Same,
-                    cursor: None,
-                    messages: vec![],
-                    flags: vec![],
-                    flag_colors: Vec::new(),
-                    labels: vec![],
-                    label_names: vec![(
-                        RemoteRef::Pop {
-                            uidl: "u0".to_owned(),
-                        },
-                        vec!["travel".to_owned()],
-                    )],
-                    provider_threads: Vec::new(),
-                    gone: vec![],
+        mail_core::write::ingest(
+            &store,
+            &acct_account(),
+            Ingest {
+                mailbox: MailboxRef {
+                    account: acct_account(),
+                    path: "INBOX".to_owned(),
                 },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
+                validity: UidValidity::Same,
+                cursor: None,
+                messages: vec![],
+                flags: vec![],
+                flag_colors: Vec::new(),
+                labels: vec![],
+                label_names: vec![(
+                    RemoteRef::Pop {
+                        uidl: "u0".to_owned(),
+                    },
+                    vec!["travel".to_owned()],
+                )],
+                provider_threads: Vec::new(),
+                gone: vec![],
+            },
+            &[],
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
         (store, dir)
     }
 
-    fn subjects(store: &SqliteStore, typed: &str) -> Vec<String> {
+    async fn known_labels(store: &Store) -> Vec<(String, LabelId)> {
+        mail_core::fixtures::in_read!(store, |read| query::known_labels(&mut read).await)
+    }
+
+    async fn subjects(store: &Store, typed: &str) -> Vec<String> {
         let shell = view::Shell {
             search: typed.to_owned(),
-            labels: query::known_labels(store),
+            labels: known_labels(store).await,
             ..Default::default()
         };
-        store
-            .threads(&shell.query(50), now())
-            .unwrap()
-            .items
-            .into_iter()
-            .map(|t| t.subject)
-            .collect()
+        let query = shell.query(50);
+        mail_core::fixtures::in_read!(store, |read| {
+            mail_core::read::threads(&mut read, &query, now())
+                .await
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|t| t.subject)
+                .collect()
+        })
     }
 
     /// The index has to survive the sync that creates it, which is the whole point of rebuilding
     /// it each time the store moves rather than once at startup.
     #[test]
     fn a_label_that_did_not_exist_at_startup_is_found_once_it_does() {
-        let (store, _dir) = seeded();
-        let at_startup = query::known_labels(&store);
-        assert!(!at_startup.iter().any(|(name, _)| name == "receipts"));
+        crate::lane(async move {
+            let (store, _dir) = seeded().await;
+            let at_startup = known_labels(&store).await;
+            assert!(!at_startup.iter().any(|(name, _)| name == "receipts"));
 
-        store
-            .ingest(
-                acct_account(),
+            mail_core::write::ingest(
+                &store,
+                &acct_account(),
                 Ingest {
                     mailbox: MailboxRef {
                         account: acct_account(),
@@ -526,10 +538,16 @@ mod a_label_typed_into_the_window_finds_the_mail {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
+                &[],
                 jiff::Timestamp::now(),
             )
+            .await
             .unwrap();
 
-        assert_eq!(subjects(&store, "label:receipts"), vec!["the invoice"]);
+            assert_eq!(
+                subjects(&store, "label:receipts").await,
+                vec!["the invoice"]
+            );
+        });
     }
 }

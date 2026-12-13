@@ -1,5 +1,4 @@
 use crate::reader::reading::peek::part::{LEFT_OPEN_FOR, OPEN_PREFIX, sweep_in, write_for_open};
-use mail_core::client::testing::Store as _;
 use mail_ui_kit::downloads::unedited;
 use mail_ui_kit::view::Viewing;
 use mail_ui_model::settings::RemoveUnedited;
@@ -7,20 +6,22 @@ use std::time::SystemTime;
 
 /// Open writes a copy of the part and records it: the quit removes it, unedited, under When
 /// Mailo Quits. Without the record the copy stays for ever.
-#[test]
-fn a_copy_open_writes_is_recorded_for_the_quit_to_remove() {
+#[tokio::test]
+async fn a_copy_open_writes_is_recorded_for_the_quit_to_remove() {
     let _alone = unedited::RUN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (store, _dir) = crate::ui::fixtures::held_and_remote();
+    let (store, _dir) = crate::ui::fixtures::held_and_remote().await;
     let client = crate::ui::fixtures::client(&store);
-    let thread = crate::ui::fixtures::thread_like(&store, "quarterly");
-    let message = store.thread(thread).expect("the thread").messages[0];
+    let thread = crate::ui::fixtures::thread_like(&store, "quarterly").await;
+    let message = client.stored().thread(thread).await.expect("the thread").messages[0];
     let scratch = tempfile::tempdir().expect("a scratch folder");
     let root = scratch.path().join(format!("{OPEN_PREFIX}test"));
     std::fs::create_dir_all(&root).expect("Open's folder");
 
-    let path = write_for_open(&client, &root, Viewing::of(message, 0)).expect("written");
+    let path = write_for_open(&client, &root, Viewing::of(message, 0))
+        .await
+        .expect("written");
     assert!(path.starts_with(&root) && path.exists(), "{path:?}");
     unedited::remove_on_quit(RemoveUnedited::WhenMailoQuits);
     assert!(!path.exists(), "the copy Open wrote was not recorded");

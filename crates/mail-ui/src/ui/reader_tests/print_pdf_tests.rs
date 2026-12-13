@@ -8,7 +8,7 @@ use crate::reader::print::native_print::{
 use crate::reader::print::paper::{self, Cjk, Families, PICTURES_NOTE, Paper};
 use crate::reader::print::{Job, build};
 use crate::ui::fixtures::{acct_account, seeded};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_logic::html_document::Printed;
 use mail_logic::reader::{Pages, Script};
@@ -42,18 +42,17 @@ struct Seed {
 }
 
 /// `seeds` stored as one conversation, a day apart and in order. Returns its thread.
-fn thread_of(store: &SqliteStore, seeds: Vec<Seed>) -> ThreadId {
+async fn thread_of(store: &Store, seeds: Vec<Seed>) -> ThreadId {
     let thread = ThreadId::generate();
     let tag = thread.as_uuid().simple().to_string();
-    let fetched = seeds
-        .into_iter()
-        .enumerate()
-        .map(|(index, seed)| {
+    let mut fetched = Vec::new();
+    for (index, seed) in seeds.into_iter().enumerate() {
+        {
             let raw = format!(
                 "From: {}\r\nSubject: {}\r\nMIME-Version: 1.0\r\n{}",
                 seed.from, seed.subject, seed.mime
             );
-            let raw = store.blobs().put(raw.as_bytes()).unwrap();
+            let raw = mail_core::client::testing::seed::put_blob(store, raw.as_bytes()).await;
             let key = format!("paper{index}.{tag}@example.test");
             let message = Message {
                 id: MessageId::generate(),
@@ -109,37 +108,39 @@ fn thread_of(store: &SqliteStore, seeds: Vec<Seed>) -> ThreadId {
                     })
                     .collect(),
             };
-            Fetched {
+            fetched.push(Fetched {
                 remote: RemoteRef::Pop {
                     uidl: format!("p{index}.{tag}"),
                 },
                 key: message.key.clone(),
                 raw,
                 message,
-            }
-        })
-        .collect();
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: fetched,
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+            });
+        }
+    }
+    mail_core::write::ingest(
+        store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages: fetched,
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the conversation is written");
     thread
 }
 
@@ -171,7 +172,7 @@ fn base64(bytes: &[u8]) -> String {
 
 /// Three messages: HTML in Latin and CJK with an inline (`cid:`) PNG, a remote image and two
 /// attachments listed; then two plain replies, one with CJK.
-fn conversation(store: &SqliteStore) -> ThreadId {
+async fn conversation(store: &Store) -> ThreadId {
     let html = format!(
         "<p>The {LATIN_WORD} report is ready. {CJK_WORDS}。</p>\
          <p><img src=\"cid:chart@example.test\" alt=\"Chart\" width=\"240\" height=\"90\"></p>\
@@ -221,7 +222,7 @@ fn conversation(store: &SqliteStore) -> ThreadId {
                 attached: vec![],
             },
         ],
-    )
+    ).await
 }
 
 fn now() -> jiff::Timestamp {
@@ -234,7 +235,7 @@ fn now() -> jiff::Timestamp {
 
 /// `job` as the document Print makes, on A4 with Traditional Chinese first, fetching through
 /// `sources`.
-fn paper_document(store: &Arc<SqliteStore>, job: Job, sources: &Sources) -> Printed {
+async fn paper_document(store: &Arc<Store>, job: Job, sources: &Sources) -> Printed {
     made(
         &crate::ui::fixtures::client(store),
         job,
@@ -244,17 +245,18 @@ fn paper_document(store: &Arc<SqliteStore>, job: Job, sources: &Sources) -> Prin
         now(),
         mail_logic::when::HourCycle::H23,
     )
+    .await
     .unwrap()
 }
 
 /// `job` as the PDF Print makes, on A4 with Traditional Chinese first, with no consent.
-fn printout(store: &Arc<SqliteStore>, job: Job) -> Vec<u8> {
-    printout_with(store, job, &Sources::default())
+async fn printout(store: &Arc<Store>, job: Job) -> Vec<u8> {
+    printout_with(store, job, &Sources::default()).await
 }
 
 /// [`printout`], with the remote images `sources` consents to.
-fn printout_with(store: &Arc<SqliteStore>, job: Job, sources: &Sources) -> Vec<u8> {
-    paper::pdf(&paper_document(store, job, sources), &Paper::plain()).unwrap()
+async fn printout_with(store: &Arc<Store>, job: Job, sources: &Sources) -> Vec<u8> {
+    paper::pdf(&paper_document(store, job, sources).await, &Paper::plain()).unwrap()
 }
 
 fn open(bytes: &[u8]) -> pdfrum::Document {
@@ -282,17 +284,17 @@ fn squeeze(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
-#[test]
-fn page_per_message_starts_each_message_on_a_page_of_its_own() {
-    let (store, _dir) = seeded();
-    let thread = conversation(&store);
+#[tokio::test]
+async fn page_per_message_starts_each_message_on_a_page_of_its_own() {
+    let (store, _dir) = seeded().await;
+    let thread = conversation(&store).await;
     let flow = open(&printout(
         &store,
         Job {
             thread,
             pages: Pages::Flow,
         },
-    ));
+    ).await);
     assert_eq!(
         flow.page_count(),
         1,
@@ -305,7 +307,7 @@ fn page_per_message_starts_each_message_on_a_page_of_its_own() {
             thread,
             pages: Pages::PerMessage,
         },
-    ));
+    ).await);
     assert_eq!(apart.page_count(), 3, "one page per message");
     let words = [LATIN_WORD, SECOND, THIRD].map(squeeze);
     for (page, own) in words.iter().enumerate() {
@@ -325,17 +327,17 @@ fn page_per_message_starts_each_message_on_a_page_of_its_own() {
     }
 }
 
-#[test]
-fn the_latin_and_cjk_text_of_the_thread_can_be_copied_out() {
-    let (store, _dir) = seeded();
-    let thread = conversation(&store);
+#[tokio::test]
+async fn the_latin_and_cjk_text_of_the_thread_can_be_copied_out() {
+    let (store, _dir) = seeded().await;
+    let thread = conversation(&store).await;
     let bytes = printout(
         &store,
         Job {
             thread,
             pages: Pages::Flow,
         },
-    );
+    ).await;
     let doc = open(&bytes);
     let text = all_text(&doc);
     for word in [
@@ -383,17 +385,17 @@ fn the_latin_and_cjk_text_of_the_thread_can_be_copied_out() {
     );
 }
 
-#[test]
-fn the_inline_image_is_embedded_and_the_remote_one_is_named_not_drawn() {
-    let (store, _dir) = seeded();
-    let thread = conversation(&store);
+#[tokio::test]
+async fn the_inline_image_is_embedded_and_the_remote_one_is_named_not_drawn() {
+    let (store, _dir) = seeded().await;
+    let thread = conversation(&store).await;
     let bytes = printout(
         &store,
         Job {
             thread,
             pages: Pages::Flow,
         },
-    );
+    ).await;
     let doc = open(&bytes);
     let images: Vec<_> = doc.pages().flat_map(|page| page.images()).collect();
     assert_eq!(
@@ -424,7 +426,7 @@ fn the_inline_image_is_embedded_and_the_remote_one_is_named_not_drawn() {
 
 /// A thread whose first message is `filler` paragraphs and four attachments, and whose second
 /// has a tall header, so that one of the two blocks meets page 1's end for some `filler`.
-fn tall(store: &SqliteStore, filler: usize) -> Job {
+async fn tall(store: &Store, filler: usize) -> Job {
     let paragraphs: Vec<String> = (1..=filler)
         .map(|n| format!("Filler paragraph {n}, which takes one line."))
         .collect();
@@ -463,7 +465,7 @@ fn tall(store: &SqliteStore, filler: usize) -> Job {
                 attached: vec![],
             },
         ],
-    );
+    ).await;
     Job {
         thread,
         pages: Pages::Flow,
@@ -507,19 +509,18 @@ fn cut(doc: &pdfrum::Document) -> Vec<&'static str> {
         .collect()
 }
 
-#[test]
-fn a_header_or_an_attachment_list_is_never_cut_by_a_page_end() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn a_header_or_an_attachment_list_is_never_cut_by_a_page_end() {
+    let (store, _dir) = seeded().await;
     // From well inside page 1 to past its end, two paragraphs (about 66 px) at a time: each
     // block is taller than a step, so for some count each one meets the page's end.
     let counts: Vec<usize> = (12..=30).step_by(2).collect();
-    let jobs: Vec<(usize, String)> = counts
-        .iter()
-        .map(|&filler| {
-            let printed = paper_document(&store, tall(&store, filler), &Sources::default());
-            (filler, printed.html)
-        })
-        .collect();
+    let mut jobs: Vec<(usize, String)> = Vec::new();
+    for &filler in &counts {
+        let job = tall(&store, filler).await;
+        let printed = paper_document(&store, job, &Sources::default()).await;
+        jobs.push((filler, printed.html));
+    }
     // The same documents without the keep-together markers, to show each count is a real test.
     let unmarked = |html: &str| html.replace(" data-break-inside=\"avoid\"", "");
     let results: Vec<(usize, Vec<&str>, Vec<&str>)> = std::thread::scope(|scope| {
@@ -552,10 +553,10 @@ fn a_header_or_an_attachment_list_is_never_cut_by_a_page_end() {
     }
 }
 
-#[test]
-fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
+#[tokio::test]
+async fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
     // A subject spelling out the tags, markers and all, arrives escaped and marks nothing.
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let sly = "<article class=\"message new-page\" data-break-before=\"page\"> \
                <header class=\"headers\" data-break-inside=\"avoid\">";
     let thread = thread_of(
@@ -576,7 +577,7 @@ fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
                 attached: vec![],
             },
         ],
-    );
+    ).await;
     let html = paper_document(
         &store,
         Job {
@@ -584,7 +585,7 @@ fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
             pages: Pages::PerMessage,
         },
         &Sources::default(),
-    )
+    ).await
     .html;
     assert_eq!(html.matches("data-break-before=\"page\"").count(), 1);
     // Two headers and one attachment list.
@@ -606,6 +607,7 @@ fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
         now(),
         mail_logic::when::HourCycle::H23,
     )
+    .await
     .unwrap()
     .html;
     assert_eq!(plain.matches("data-break-before=\"page\"").count(), 1);
@@ -830,8 +832,8 @@ fn embeds(fonts: &[String], region: Cjk) -> bool {
 
 /// A one-message thread of `subject` and a plain `body`, as a PDF on A4 with Traditional Chinese
 /// first: the names of the faces it embeds.
-fn faces_for(subject: &str, body: &str) -> Vec<String> {
-    let (store, _dir) = seeded();
+async fn faces_for(subject: &str, body: &str) -> Vec<String> {
+    let (store, _dir) = seeded().await;
     let thread = thread_of(
         &store,
         vec![Seed {
@@ -844,14 +846,14 @@ fn faces_for(subject: &str, body: &str) -> Vec<String> {
             ),
             attached: vec![],
         }],
-    );
+    ).await;
     let bytes = printout(
         &store,
         Job {
             thread,
             pages: Pages::Flow,
         },
-    );
+    ).await;
     open(&bytes)
         .embedded_fonts()
         .into_iter()
@@ -859,8 +861,8 @@ fn faces_for(subject: &str, body: &str) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn japanese_and_korean_mail_print_in_their_own_faces_on_a_chinese_locale() {
+#[tokio::test]
+async fn japanese_and_korean_mail_print_in_their_own_faces_on_a_chinese_locale() {
     // On every platform: the message is set in its own region's faces and in no Chinese one.
     // Windows and macOS have their own faces for each region (Yu Gothic, Malgun Gothic,
     // Hiragino, …), which the stacks name after Noto's.
@@ -883,7 +885,7 @@ fn japanese_and_korean_mail_print_in_their_own_faces_on_a_chinese_locale() {
         ),
     ];
     for (subject, body, region, cjk) in cases {
-        let fonts = faces_for(subject, body);
+        let fonts = faces_for(subject, body).await;
         assert!(
             embeds(&fonts, cjk),
             "no {region} face was embedded: {fonts:?}"
@@ -930,7 +932,7 @@ fn photo() -> Vec<u8> {
 }
 
 /// A thread of one HTML message with the photo in it, and a tracking pixel.
-fn with_a_remote_image(store: &SqliteStore) -> ThreadId {
+async fn with_a_remote_image(store: &Store) -> ThreadId {
     let html = format!(
         "<p>Our team.</p>\
          <p><img src=\"{PHOTO}\" alt=\"{PHOTO_ALT}\" width=\"200\" height=\"100\"></p>\
@@ -948,7 +950,7 @@ fn with_a_remote_image(store: &SqliteStore) -> ThreadId {
             ),
             attached: vec![],
         }],
-    )
+    ).await
 }
 
 /// A fetcher that records every URL asked for and answers each at once with [`photo`], after
@@ -985,9 +987,14 @@ impl Net {
 }
 
 /// The consent the reader writes when it shows `thread` with its images allowed.
-fn consented(store: &SqliteStore, thread: ThreadId) -> Consent {
+async fn consented(store: &Arc<Store>, thread: ThreadId) -> Consent {
     let consent = Consent::new();
-    let messages = store.thread(thread).unwrap().messages;
+    let messages = crate::ui::fixtures::client(store)
+        .stored()
+        .thread(thread)
+        .await
+        .expect("the thread is read")
+        .messages;
     consent.hold(
         consent.holder(),
         thread,
@@ -1012,13 +1019,13 @@ fn one_flow(thread: ThreadId) -> Job {
     }
 }
 
-#[test]
-fn with_consent_the_remote_image_prints_from_what_the_readers_fetcher_brought() {
-    let (store, _dir) = seeded();
-    let thread = with_a_remote_image(&store);
+#[tokio::test(flavor = "multi_thread")]
+async fn with_consent_the_remote_image_prints_from_what_the_readers_fetcher_brought() {
+    let (store, _dir) = seeded().await;
+    let thread = with_a_remote_image(&store).await;
     let net = Net::default();
-    let sources = Sources::new(consented(&store, thread), ReaderNet(Arc::new(net.clone())));
-    let bytes = printout_with(&store, one_flow(thread), &sources);
+    let sources = Sources::new(consented(&store, thread).await, ReaderNet(Arc::new(net.clone())));
+    let bytes = printout_with(&store, one_flow(thread), &sources).await;
     // Asked for once, and the pixel not at all: it would print as nothing.
     assert_eq!(net.asked(), [PHOTO]);
     assert_eq!(drawn(&bytes), [(200, 100)], "the photo is drawn");
@@ -1032,19 +1039,19 @@ fn with_consent_the_remote_image_prints_from_what_the_readers_fetcher_brought() 
     assert!(!String::from_utf8_lossy(&bytes).contains("team.png"));
 }
 
-#[test]
-fn without_consent_nothing_is_fetched_and_the_remote_image_is_named() {
-    let (store, _dir) = seeded();
-    let thread = with_a_remote_image(&store);
-    let other = with_a_remote_image(&store);
+#[tokio::test(flavor = "multi_thread")]
+async fn without_consent_nothing_is_fetched_and_the_remote_image_is_named() {
+    let (store, _dir) = seeded().await;
+    let thread = with_a_remote_image(&store).await;
+    let other = with_a_remote_image(&store).await;
     let cases = [
         ("no consent", Consent::new()),
-        ("another thread's consent", consented(&store, other)),
+        ("another thread's consent", consented(&store, other).await),
     ];
     for (name, consent) in cases {
         let net = Net::default();
         let sources = Sources::new(consent, ReaderNet(Arc::new(net.clone())));
-        let bytes = printout_with(&store, one_flow(thread), &sources);
+        let bytes = printout_with(&store, one_flow(thread), &sources).await;
         assert!(net.asked().is_empty(), "{name}: fetched {:?}", net.asked());
         assert!(drawn(&bytes).is_empty(), "{name}: an image was drawn");
         let text = all_text(&open(&bytes));
@@ -1058,11 +1065,11 @@ fn without_consent_nothing_is_fetched_and_the_remote_image_is_named() {
     }
 }
 
-#[test]
-fn consent_taken_back_while_the_image_is_coming_prints_it_named() {
-    let (store, _dir) = seeded();
-    let thread = with_a_remote_image(&store);
-    let consent = consented(&store, thread);
+#[tokio::test(flavor = "multi_thread")]
+async fn consent_taken_back_while_the_image_is_coming_prints_it_named() {
+    let (store, _dir) = seeded().await;
+    let thread = with_a_remote_image(&store).await;
+    let consent = consented(&store, thread).await;
     let net = Net {
         before: Some(Arc::new({
             let consent = consent.clone();
@@ -1074,7 +1081,7 @@ fn consent_taken_back_while_the_image_is_coming_prints_it_named() {
         ..Net::default()
     };
     let sources = Sources::new(consent, ReaderNet(Arc::new(net.clone())));
-    let bytes = printout_with(&store, one_flow(thread), &sources);
+    let bytes = printout_with(&store, one_flow(thread), &sources).await;
     assert_eq!(net.asked(), [PHOTO], "asked while the consent stood");
     assert!(drawn(&bytes).is_empty(), "drawn after the consent was gone");
     assert!(all_text(&open(&bytes)).contains(&squeeze(PHOTO_ALT)));
@@ -1097,15 +1104,15 @@ fn recorder(answer: fn() -> Result<PrintOutcome, PrintError>) -> (Printer, Seen)
     (printer, seen)
 }
 
-#[test]
-fn print_hands_the_pdf_to_the_dialog_and_says_what_became_of_it() {
-    let (store, _dir) = seeded();
-    let thread = conversation(&store);
+#[tokio::test]
+async fn print_hands_the_pdf_to_the_dialog_and_says_what_became_of_it() {
+    let (store, _dir) = seeded().await;
+    let thread = conversation(&store).await;
     let job = Job {
         thread,
         pages: Pages::Flow,
     };
-    let expected_len = printout(&store, job).len();
+    let expected_len = printout(&store, job).await.len();
     type Answer = fn() -> Result<PrintOutcome, PrintError>;
     let cases: [(Answer, String); 4] = [
         (
@@ -1138,16 +1145,17 @@ fn print_hands_the_pdf_to_the_dialog_and_says_what_became_of_it() {
                 now: now(),
                 clock: mail_logic::when::HourCycle::H23,
             },
-        );
+        )
+        .await;
         assert_eq!(got, words);
         let seen = seen.lock().unwrap().clone();
         assert_eq!(seen, vec![(expected_len, SUBJECT.to_owned())]);
     }
 }
 
-#[test]
-fn a_thread_that_is_gone_is_said_and_no_dialog_opens() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn a_thread_that_is_gone_is_said_and_no_dialog_opens() {
+    let (store, _dir) = seeded().await;
     let (printer, seen) = recorder(|| Ok(PrintOutcome::Printed));
     let got = print_through(
         &crate::ui::fixtures::client(&store),
@@ -1163,7 +1171,8 @@ fn a_thread_that_is_gone_is_said_and_no_dialog_opens() {
             now: now(),
             clock: mail_logic::when::HourCycle::H23,
         },
-    );
+    )
+    .await;
     assert!(got.starts_with("Couldn’t print:"), "{got}");
     assert!(seen.lock().unwrap().is_empty());
 }

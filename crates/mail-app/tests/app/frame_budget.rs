@@ -23,12 +23,14 @@
 use crate::store::acct_account;
 use email_sanitize::RemoteImages;
 use jiff::Timestamp;
+use mail_core::Store;
+use mail_core::client::{Client, ClientConfig};
 use mail_core::query;
-use mail_core::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::reader::SanitizePolicy;
 use mail_ui_kit::view;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Messages in the generated store. Larger than the mailbox this was designed around, because
@@ -67,10 +69,15 @@ fn raw_message(n: i64) -> Vec<u8> {
     .into_bytes()
 }
 
-fn generated() -> (SqliteStore, tempfile::TempDir) {
+async fn generated() -> (Client, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::open(dir.path().join("bench.db"), dir.path()).unwrap();
-    mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
+    let store = Store::open(&dir.path().join("bench.db")).await.unwrap();
+    mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
+    mail_core::fixtures::seed::folders(&store, &acct_account(), &["INBOX"]).await;
+    let client = Client::open(
+        Arc::new(store),
+        ClientConfig::new(tokio::runtime::Handle::current()),
+    );
 
     // One long conversation, so the reader has something real to open, then the rest as
     // singletons — which is what a mailbox mostly is.
@@ -79,7 +86,11 @@ fn generated() -> (SqliteStore, tempfile::TempDir) {
         let mut messages = Vec::with_capacity(500);
         for i in 0..500 {
             let n = batch * 500 + i;
-            let raw = store.blobs().put(&raw_message(n)).unwrap();
+            let raw = client
+                .stored()
+                .put_blob(&raw_message(n))
+                .await
+                .expect("the blob is kept");
             let key = format!("m{n}@example.test");
             let message = Message {
                 id: MessageId::generate(),
@@ -125,57 +136,70 @@ fn generated() -> (SqliteStore, tempfile::TempDir) {
                 message,
             });
         }
-        store
-            .ingest(
-                acct_account(),
-                Ingest {
-                    mailbox: MailboxRef {
-                        account: acct_account(),
-                        path: "INBOX".to_owned(),
-                    },
-                    validity: UidValidity::Same,
-                    cursor: Some(SyncCursor::Pop),
-                    messages,
-                    flags: vec![],
-                    flag_colors: Vec::new(),
-                    labels: vec![],
-                    label_names: Vec::new(),
-                    provider_threads: Vec::new(),
-                    gone: vec![],
+        mail_core::write::ingest(
+            client.source(),
+            &acct_account(),
+            Ingest {
+                mailbox: MailboxRef {
+                    account: acct_account(),
+                    path: "INBOX".to_owned(),
                 },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
+                validity: UidValidity::Same,
+                cursor: Some(SyncCursor::Pop),
+                messages,
+                flags: vec![],
+                flag_colors: Vec::new(),
+                labels: vec![],
+                label_names: Vec::new(),
+                provider_threads: Vec::new(),
+                gone: vec![],
+            },
+            &[],
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
     }
-    (store, dir)
+    (client, dir)
 }
 
 /// The real database, when one is named, or a generated one.
-fn subject() -> (SqliteStore, Option<tempfile::TempDir>, String) {
+async fn subject() -> (Client, Option<tempfile::TempDir>, String) {
     match std::env::var_os("MAILO_BENCH_DB") {
         Some(path) => {
             let path = std::path::PathBuf::from(path);
-            let blobs = path
-                .parent()
-                .unwrap_or(std::path::Path::new("."))
-                .join("blobs");
-            let store = SqliteStore::open(&path, blobs).expect("that database opens");
-            let count: i64 = mail_core::fixtures::seed::count(&store, "messages");
+            let store = Store::open(&path).await.expect("that database opens");
+            let count =
+                mail_core::fixtures::seed::count(&store, mail_core::fixtures::seed::Table::Message)
+                    .await;
+            let client = Client::open(
+                Arc::new(store),
+                ClientConfig::new(tokio::runtime::Handle::current()),
+            );
             (
-                store,
+                client,
                 None,
                 format!("{} ({count} messages)", path.display()),
             )
         }
         None => {
-            let (store, dir) = generated();
-            (store, Some(dir), format!("generated ({MESSAGES} messages)"))
+            let (client, dir) = generated().await;
+            (
+                client,
+                Some(dir),
+                format!("generated ({MESSAGES} messages)"),
+            )
         }
     }
 }
 
-fn accounts(store: &SqliteStore) -> Vec<AccountId> {
-    mail_core::fixtures::seed::account_ids(store)
+async fn accounts(store: &Store) -> Vec<AccountId> {
+    mail_core::fixtures::seed::account_ids(store).await
+}
+
+/// The labels the search box resolves `label:` against.
+async fn known_labels(store: &Store) -> Vec<(String, LabelId)> {
+    mail_core::fixtures::in_read!(store, |read| query::known_labels(&mut read).await)
 }
 
 fn page(limit: u32, filter: Filter) -> Query {
@@ -189,67 +213,20 @@ fn page(limit: u32, filter: Filter) -> Query {
     }
 }
 
-/// Run `body` a few times and return the median, which is what a user experiences.
-fn timed(times: usize, mut body: impl FnMut()) -> Duration {
-    let mut runs: Vec<Duration> = Vec::with_capacity(times);
-    for _ in 0..times {
-        let start = Instant::now();
-        body();
-        runs.push(start.elapsed());
-    }
-    runs.sort();
-    runs[runs.len() / 2]
-}
-
-#[test]
-#[ignore = "a measurement, not a check; run with --ignored --nocapture"]
-fn what_one_frame_of_the_window_costs() {
-    let frames = mail_core::message::Frames::plain();
-    let (store, _dir, what) = subject();
-    let now = Timestamp::now();
-    println!("\n  against {what}\n");
-
-    // 1. The list. One query for the whole visible list, deliberately — see `ui::App`.
-    let list = timed(7, || {
-        store
-            .threads(
-                &page(50, mail_logic::mailbox_filter::for_role(MailboxRole::Inbox)),
-                now,
-            )
-            .unwrap();
-    });
-
-    // 2. The badges: one count per place, every time the store moves.
-    let places = view::default_places();
-    let badges = timed(7, || {
-        for place in &places {
-            if let view::Source::Mail(filter) = &place.source {
-                store.count(filter, now).unwrap();
-            }
-        }
-    });
-
-    // 3. The label index, re-read every time the store moves.
-    let labels = timed(7, || {
-        let _ = query::known_labels(&store);
-    });
-
-    // 4. The drafts list.
-    let drafts = timed(7, || {
-        for account in accounts(&store) {
-            store.drafts(account).unwrap();
-        }
-    });
-
-    // 5. The open conversation: a blob read, a full MIME parse, sanitize, and inline embed,
-    //    per message, on every render.
-    // The longest conversation in the newest few hundred. Deliberately not `Filter::All` over
-    // one page: that returns the *newest* 200 by date, and a fixture's long thread may be the
-    // oldest — which is how this first reported a one-message reader on a store built to have a
-    // forty-message one.
-    let mut candidates = store.threads(&page(500, Filter::All), now).unwrap().items;
+/// The longest conversation in the newest few hundred. Deliberately not `Filter::All` over
+/// one page: that returns the *newest* 200 by date, and a fixture's long thread may be the
+/// oldest — which is how this first reported a one-message reader on a store built to have a
+/// forty-message one.
+async fn longest(client: &Client, now: Timestamp) -> ThreadSummary {
+    let mut candidates = client
+        .stored()
+        .threads(&page(500, Filter::All), now)
+        .await
+        .unwrap()
+        .items;
     candidates.extend(
-        store
+        client
+            .stored()
             .threads(
                 &Query {
                     sort: Sort {
@@ -260,79 +237,163 @@ fn what_one_frame_of_the_window_costs() {
                 },
                 now,
             )
+            .await
             .unwrap()
             .items,
     );
-    let longest = candidates
+    candidates
         .into_iter()
         .max_by_key(|t| t.message_count)
-        .expect("the store has mail");
-    let loaded = store.thread(longest.id).unwrap();
-    let messages: Vec<Message> = loaded
-        .messages
-        .iter()
-        .filter_map(|id| store.message(*id).ok())
-        .collect();
-    let reader = timed(5, || {
-        for message in &messages {
-            let _ = frames.rendered(&store, message, policy());
-        }
-    });
+        .expect("the store has mail")
+}
 
-    // 6. A search keystroke: parse plus query, which is what each character costs.
-    //
-    // The needle is taken from the store's own subjects rather than written here. A word that
-    // matches nothing is answered by FTS almost instantly, so a fixed needle measures how fast
-    // this mailbox says "no" — which was the first number this printed against a real database,
-    // and it was not the question.
-    let index = query::known_labels(&store);
-    let needle = messages
-        .iter()
-        .flat_map(|m| m.subject.split_whitespace())
-        .find(|word| word.chars().count() > 4)
-        .unwrap_or("widgets")
-        .to_owned();
-    let search = timed(7, || {
-        let filter = mail_logic::query::parse_with(
-            &needle,
-            &jiff::tz::TimeZone::system(),
-            &mail_logic::query::named(&index),
+/// The messages of `thread`, as the reader loads them.
+async fn messages_of(client: &Client, thread: ThreadId) -> Vec<Message> {
+    let loaded = client.stored().thread(thread).await.unwrap();
+    let mut messages = Vec::with_capacity(loaded.messages.len());
+    for id in &loaded.messages {
+        messages.push(
+            client
+                .stored()
+                .message(*id)
+                .await
+                .expect("the message is stored"),
         );
-        store.threads(&page(50, filter), now).unwrap();
+    }
+    messages
+}
+
+/// Run `body` a few times and return the median, which is what a user experiences.
+async fn timed(times: usize, mut body: impl AsyncFnMut()) -> Duration {
+    let mut runs: Vec<Duration> = Vec::with_capacity(times);
+    for _ in 0..times {
+        let start = Instant::now();
+        body().await;
+        runs.push(start.elapsed());
+    }
+    runs.sort();
+    runs[runs.len() / 2]
+}
+
+#[test]
+#[ignore = "a measurement, not a check; run with --ignored --nocapture"]
+fn what_one_frame_of_the_window_costs() {
+    crate::lane(async move {
+        let frames = mail_core::message::Frames::plain();
+        let (client, _dir, what) = subject().await;
+        let store = client.source();
+        let now = Timestamp::now();
+        println!("\n  against {what}\n");
+
+        // 1. The list. One query for the whole visible list, deliberately — see `ui::App`.
+        let list = timed(7, async || {
+            client
+                .stored()
+                .threads(
+                    &page(50, mail_logic::mailbox_filter::for_role(MailboxRole::Inbox)),
+                    now,
+                )
+                .await
+                .unwrap();
+        })
+        .await;
+
+        // 2. The badges: one count per place, every time the store moves.
+        let places = view::default_places();
+        let badges = timed(7, async || {
+            for place in &places {
+                if let view::Source::Mail(filter) = &place.source {
+                    client.stored().count(filter, now).await.unwrap();
+                }
+            }
+        })
+        .await;
+
+        // 3. The label index, re-read every time the store moves.
+        let labels = timed(7, async || {
+            known_labels(store).await;
+        })
+        .await;
+
+        // 4. The drafts list.
+        let drafts = timed(7, async || {
+            for account in accounts(store).await {
+                client.stored().drafts(account).await.unwrap();
+            }
+        })
+        .await;
+
+        // 5. The open conversation: a blob read, a full MIME parse, sanitize, and inline embed,
+        //    per message, on every render.
+        let longest = longest(&client, now).await;
+        let messages = messages_of(&client, longest.id).await;
+        let reader = timed(5, async || {
+            for message in &messages {
+                let _ = frames.rendered(store, message, policy()).await;
+            }
+        })
+        .await;
+
+        // 6. A search keystroke: parse plus query, which is what each character costs.
+        //
+        // The needle is taken from the store's own subjects rather than written here. A word that
+        // matches nothing is answered by FTS almost instantly, so a fixed needle measures how fast
+        // this mailbox says "no" — which was the first number this printed against a real database,
+        // and it was not the question.
+        let index = known_labels(store).await;
+        let needle = messages
+            .iter()
+            .flat_map(|m| m.subject.split_whitespace())
+            .find(|word| word.chars().count() > 4)
+            .unwrap_or("widgets")
+            .to_owned();
+        let search = timed(7, async || {
+            let filter = mail_logic::query::parse_with(
+                &needle,
+                &jiff::tz::TimeZone::system(),
+                &mail_logic::query::named(&index),
+            );
+            client
+                .stored()
+                .threads(&page(50, filter), now)
+                .await
+                .unwrap();
+        })
+        .await;
+
+        let ms = |d: Duration| format!("{:>8.2} ms", d.as_secs_f64() * 1000.0);
+        println!("  list of 50            {}", ms(list));
+        println!("  six badge counts      {}", ms(badges));
+        println!("  label index           {}", ms(labels));
+        println!("  drafts                {}", ms(drafts));
+        println!("  reader ({:>3} messages) {}", messages.len(), ms(reader));
+        println!(
+            "  search {needle:?}{}{}",
+            " ".repeat(14usize.saturating_sub(needle.len())),
+            ms(search)
+        );
+
+        // Two different totals, because these do not all happen at the same moments and adding them
+        // together was the first thing this file got wrong.
+        //
+        // The badges are counted by the client, which reads again only when the store moves (see
+        // `ui::App`), so typing does not recount anything. What a keystroke re-runs is the memo that
+        // reads `Shell::search`: the list, or the search that replaces it, plus the open
+        // conversation's reader, which re-renders with everything else.
+        let keystroke = search + reader;
+        // A sync landing moves the store, which re-runs all of it at once.
+        let moved = list + badges + labels + drafts + reader;
+        println!(
+            "\n  a keystroke, reading    {}  ({:.1} frames at 60 Hz)",
+            ms(keystroke),
+            keystroke.as_secs_f64() / (1.0 / 60.0)
+        );
+        println!(
+            "  a sync landing          {}  ({:.1} frames at 60 Hz)\n",
+            ms(moved),
+            moved.as_secs_f64() / (1.0 / 60.0)
+        );
     });
-
-    let ms = |d: Duration| format!("{:>8.2} ms", d.as_secs_f64() * 1000.0);
-    println!("  list of 50            {}", ms(list));
-    println!("  six badge counts      {}", ms(badges));
-    println!("  label index           {}", ms(labels));
-    println!("  drafts                {}", ms(drafts));
-    println!("  reader ({:>3} messages) {}", messages.len(), ms(reader));
-    println!(
-        "  search {needle:?}{}{}",
-        " ".repeat(14usize.saturating_sub(needle.len())),
-        ms(search)
-    );
-
-    // Two different totals, because these do not all happen at the same moments and adding them
-    // together was the first thing this file got wrong.
-    //
-    // The badges are counted by the client, which reads again only when the store moves (see
-    // `ui::App`), so typing does not recount anything. What a keystroke re-runs is the memo that
-    // reads `Shell::search`: the list, or the search that replaces it, plus the open
-    // conversation's reader, which re-renders with everything else.
-    let keystroke = search + reader;
-    // A sync landing moves the store, which re-runs all of it at once.
-    let moved = list + badges + labels + drafts + reader;
-    println!(
-        "\n  a keystroke, reading    {}  ({:.1} frames at 60 Hz)",
-        ms(keystroke),
-        keystroke.as_secs_f64() / (1.0 / 60.0)
-    );
-    println!(
-        "  a sync landing          {}  ({:.1} frames at 60 Hz)\n",
-        ms(moved),
-        moved.as_secs_f64() / (1.0 / 60.0)
-    );
 }
 
 /// The one thing here that is a check rather than a measurement.
@@ -343,30 +404,40 @@ fn what_one_frame_of_the_window_costs() {
 #[test]
 #[ignore = "a measurement, not a check; run with --ignored --nocapture"]
 fn rendering_the_same_message_twice_does_not_cost_twice() {
-    let frames = mail_core::message::Frames::plain();
-    let (store, _dir, _) = subject();
-    let message = store
-        .threads(&page(1, Filter::All), Timestamp::now())
-        .unwrap()
-        .items
-        .first()
-        .and_then(|t| store.thread(t.id).ok())
-        .and_then(|loaded| loaded.messages.first().copied())
-        .and_then(|id| store.message(id).ok())
-        .expect("the store has mail");
+    crate::lane(async move {
+        let frames = mail_core::message::Frames::plain();
+        let (client, _dir, _) = subject().await;
+        let store = client.source();
+        let first = client
+            .stored()
+            .threads(&page(1, Filter::All), Timestamp::now())
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .next()
+            .expect("the store has mail");
+        let message = messages_of(&client, first.id)
+            .await
+            .into_iter()
+            .next()
+            .expect("the store has mail");
 
-    let once = timed(5, || {
-        let _ = frames.rendered(&store, &message, policy());
+        let once = timed(5, async || {
+            let _ = frames.rendered(store, &message, policy()).await;
+        })
+        .await;
+        let twice = timed(5, async || {
+            let _ = frames.rendered(store, &message, policy()).await;
+            let _ = frames.rendered(store, &message, policy()).await;
+        })
+        .await;
+        println!(
+            "\n  one render {:.2} ms, two renders {:.2} ms\n",
+            once.as_secs_f64() * 1000.0,
+            twice.as_secs_f64() * 1000.0
+        );
     });
-    let twice = timed(5, || {
-        let _ = frames.rendered(&store, &message, policy());
-        let _ = frames.rendered(&store, &message, policy());
-    });
-    println!(
-        "\n  one render {:.2} ms, two renders {:.2} ms\n",
-        once.as_secs_f64() * 1000.0,
-        twice.as_secs_f64() * 1000.0
-    );
 }
 
 /// The reader's real path for the longest conversation in the store: `Frames::rendered` for every
@@ -378,53 +449,33 @@ fn rendering_the_same_message_twice_does_not_cost_twice() {
 #[test]
 #[ignore = "a measurement, not a check; run with --ignored --nocapture"]
 fn opening_a_long_conversation() {
-    let frames = mail_core::message::Frames::plain();
-    let (store, _dir, what) = subject();
-    let now = Timestamp::now();
-    let mut candidates = store.threads(&page(500, Filter::All), now).unwrap().items;
-    candidates.extend(
-        store
-            .threads(
-                &Query {
-                    sort: Sort {
-                        property: Property::Date,
-                        dir: SortDir::Asc,
-                    },
-                    ..page(500, Filter::All)
-                },
-                now,
-            )
-            .unwrap()
-            .items,
-    );
-    let longest = candidates
-        .into_iter()
-        .max_by_key(|t| t.message_count)
-        .expect("the store has mail");
-    let messages: Vec<Message> = store
-        .thread(longest.id)
-        .unwrap()
-        .messages
-        .iter()
-        .filter_map(|id| store.message(*id).ok())
-        .collect();
+    crate::lane(async move {
+        let frames = mail_core::message::Frames::plain();
+        let (client, _dir, what) = subject().await;
+        let store = client.source();
+        let now = Timestamp::now();
+        let longest = longest(&client, now).await;
+        let messages = messages_of(&client, longest.id).await;
 
-    let cold = timed(5, || {
-        for message in &messages {
-            let _ = frames.uncached(&store, message, policy());
-        }
+        let cold = timed(5, async || {
+            for message in &messages {
+                let _ = frames.uncached(store, message, policy()).await;
+            }
+        })
+        .await;
+        // Everything the cold run produced is in the cache by now, if there is one.
+        let warm = timed(5, async || {
+            for message in &messages {
+                let _ = frames.rendered(store, message, policy()).await;
+            }
+        })
+        .await;
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        println!(
+            "\n  against {what}\n  reader, {} messages: cold {:.2} ms, warm {:.2} ms\n",
+            messages.len(),
+            ms(cold),
+            ms(warm)
+        );
     });
-    // Everything the cold run produced is in the cache by now, if there is one.
-    let warm = timed(5, || {
-        for message in &messages {
-            let _ = frames.rendered(&store, message, policy());
-        }
-    });
-    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
-    println!(
-        "\n  against {what}\n  reader, {} messages: cold {:.2} ms, warm {:.2} ms\n",
-        messages.len(),
-        ms(cold),
-        ms(warm)
-    );
 }

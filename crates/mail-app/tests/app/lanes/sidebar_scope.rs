@@ -8,7 +8,9 @@
 //! - each tile pressed, then another Space;
 //! - every message read, then every message deleted.
 
-use mail_core::{Arrival, SqliteStore, Store};
+use mail_core::client::Client;
+use mail_core::fixtures::seed;
+use mail_core::{Arrival, Store};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -37,7 +39,7 @@ fn other() -> AccountId {
 }
 
 /// One message into `account`'s IMAP folder `path`, the `uid`th there.
-fn deliver_to(store: &SqliteStore, account: AccountId, path: &str, uid: u32, subject: &str) {
+async fn deliver_to(store: &Store, account: AccountId, path: &str, uid: u32, subject: &str) {
     let raw = format!(
         "From: Sam <sam@example.test>\r\nTo: <{YOU}>\r\nSubject: {subject}\r\nDate: {}\r\n\
          Message-ID: <{path}{uid}@example.test>\r\n\r\nThe body of {subject}.\r\n",
@@ -71,75 +73,82 @@ fn deliver_to(store: &SqliteStore, account: AccountId, path: &str, uid: u32, sub
         false,
         jiff::Timestamp::now(),
     )
+    .await
     .expect("the message is absorbed");
 }
 
+/// The conversations `query` lists.
+async fn listed(store: &Store, query: Query) -> Vec<ThreadSummary> {
+    mail_core::fixtures::in_read!(store, |read| {
+        mail_core::read::threads(&mut read, &query, jiff::Timestamp::now())
+            .await
+            .expect("the conversations")
+            .items
+    })
+}
+
 /// Every conversation of `account`'s.
-fn threads_of(store: &SqliteStore, account: AccountId) -> Vec<ThreadId> {
-    store
-        .threads(
-            &Query {
-                filter: Filter::Account(account),
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 100,
-                },
+async fn threads_of(store: &Store, account: AccountId) -> Vec<ThreadId> {
+    listed(
+        store,
+        Query {
+            filter: Filter::Account(account),
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
             },
-            jiff::Timestamp::now(),
-        )
-        .expect("the conversations")
-        .items
-        .into_iter()
-        .map(|summary| summary.id)
-        .collect()
+            page: PageReq {
+                after: None,
+                limit: 100,
+            },
+        },
+    )
+    .await
+    .into_iter()
+    .map(|summary| summary.id)
+    .collect()
 }
 
 /// The conversation called `subject`.
-fn thread_called(store: &SqliteStore, subject: &str) -> ThreadId {
-    store
-        .threads(
-            &Query {
-                filter: Filter::Subject(TextMatch::Contains(subject.to_owned())),
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 1,
-                },
+async fn thread_called(store: &Store, subject: &str) -> ThreadId {
+    listed(
+        store,
+        Query {
+            filter: Filter::Subject(TextMatch::Contains(subject.to_owned())),
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
             },
-            jiff::Timestamp::now(),
-        )
-        .expect("the conversations")
-        .items
-        .first()
-        .map(|summary| summary.id)
-        .unwrap_or_else(|| panic!("no conversation called {subject:?}"))
+            page: PageReq {
+                after: None,
+                limit: 1,
+            },
+        },
+    )
+    .await
+    .first()
+    .map(|summary| summary.id)
+    .unwrap_or_else(|| panic!("no conversation called {subject:?}"))
 }
 
 /// `op` on `thread`, as the window would do it.
-fn act(store: &SqliteStore, thread: ThreadId, op: Op) {
+async fn act(store: &Store, thread: ThreadId, op: Op) {
     // The undo is the window's; nothing here takes it back.
-    let _ = mail_core::act::perform(store, thread, op);
+    let _ = mail_core::act::perform(store, thread, op).await;
 }
 
 /// The first account's Travel label on its first conversation, and a second account, an IMAP
 /// one whose folders have been listed, with a Work label on its inbox conversation and a
 /// conversation in Projects.
-fn two_accounts(store: &SqliteStore) {
-    let travel = store.create_label(account(), TRAVEL).expect("Travel");
+async fn two_accounts(store: &Store) {
+    let travel = seed::label(store, &account(), TRAVEL).await;
     act(
         store,
-        thread_called(store, super::window::INBOX[0].1),
+        thread_called(store, super::window::INBOX[0].1).await,
         Op::Label(travel, Membership::In),
-    );
+    )
+    .await;
 
-    crate::store::add_account(store, other(), YOU);
     let manual = mail_domain::presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -154,35 +163,21 @@ fn two_accounts(store: &SqliteStore) {
         login: None,
     };
     let preset = mail_domain::presets::manual(YOU, &manual, jiff::Timestamp::now());
-    store
-        .set_account_plan(other(), &preset.plan)
-        .expect("the plan");
-    store
-        .put_caps(other(), &preset.expected_caps, jiff::Timestamp::now())
-        .expect("the capabilities");
-    let folder = |path: &str| Folder {
-        account: other(),
-        path: path.to_owned(),
-        delimiter: Some('/'),
-        special: None,
-        subscription: Subscription::Subscribed,
-        holds: Holds::Mail,
-    };
-    store
-        .put_folders(other(), vec![folder("INBOX"), folder(PROJECTS)])
-        .expect("the folders");
-    deliver_to(store, other(), "INBOX", 1, "The quarterly plan");
-    deliver_to(store, other(), PROJECTS, 1, "The project brief");
-    let work = store.create_label(other(), WORK).expect("Work");
+    seed::add_planned(store, &other(), &preset.plan, Some(&preset.expected_caps)).await;
+    seed::folders(store, &other(), &["INBOX", PROJECTS]).await;
+    deliver_to(store, other(), "INBOX", 1, "The quarterly plan").await;
+    deliver_to(store, other(), PROJECTS, 1, "The project brief").await;
+    let work = seed::label(store, &other(), WORK).await;
     act(
         store,
-        thread_called(store, "The quarterly plan"),
+        thread_called(store, "The quarterly plan").await,
         Op::Label(work, Membership::In),
-    );
+    )
+    .await;
 }
 
 /// The window over [`two_accounts`], with a Space of both and a Space of the first alone.
-fn opened() -> Window {
+async fn opened() -> Window {
     Window::open_with(jiff::Timestamp::now(), two_accounts, |dir, contexts| {
         let look = ui_components::prelude::SpaceLook::default();
         let spaces = space::built(
@@ -203,6 +198,7 @@ fn opened() -> Window {
         space::save(Some(&dirs), &spaces).expect("the Spaces are written");
         contexts
     })
+    .await
 }
 
 /// How the sidebar draws one label or folder.
@@ -259,11 +255,12 @@ fn seen(h: &Harness) -> Side {
 
 /// What the store says the sidebar should draw for `scope`: each label and folder of the
 /// accounts in it, badged with its unread conversations in those accounts.
-fn expected(store: &SqliteStore, scope: &[AccountId]) -> Side {
+async fn expected(client: &Client, scope: &[AccountId]) -> Side {
     let now = jiff::Timestamp::now();
+    let stored = client.stored();
     let accounts = Filter::Or(scope.iter().cloned().map(Filter::Account).collect());
-    let unread = |place: Filter| {
-        let n = store
+    let unread = async |place: Filter| {
+        let n = stored
             .count(
                 &Filter::And(vec![
                     accounts.clone(),
@@ -272,6 +269,7 @@ fn expected(store: &SqliteStore, scope: &[AccountId]) -> Side {
                 ]),
                 now,
             )
+            .await
             .expect("a count");
         if n == 0 {
             Drawn::Plain
@@ -279,44 +277,54 @@ fn expected(store: &SqliteStore, scope: &[AccountId]) -> Side {
             Drawn::Badged(n.to_string())
         }
     };
-    let label = |name: &'static str| {
-        let found = scope.iter().find_map(|account| {
-            store
+    let label = async |name: &'static str| {
+        let mut found = None;
+        for account in scope {
+            found = stored
                 .labels(account.clone())
+                .await
                 .expect("the labels")
                 .into_iter()
-                .find(|label| label.name == name)
-        });
-        let drawn = found.map_or(Drawn::Not, |label| unread(Filter::HasLabel(label.id)));
+                .find(|label| label.name == name);
+            if found.is_some() {
+                break;
+            }
+        }
+        let drawn = match found {
+            Some(label) => unread(Filter::HasLabel(label.id)).await,
+            None => Drawn::Not,
+        };
         (name, drawn)
     };
-    let projects = if scope.contains(&other())
-        && store
+    let held = scope.contains(&other())
+        && stored
             .folders(other())
+            .await
             .expect("the folders")
             .iter()
-            .any(|folder| folder.path == PROJECTS)
-    {
+            .any(|folder| folder.path == PROJECTS);
+    let projects = if held {
         unread(Filter::InFolder(MailboxRef {
             account: other(),
             path: PROJECTS.to_owned(),
         }))
+        .await
     } else {
         Drawn::Not
     };
     Side {
-        labels: vec![label(TRAVEL), label(WORK)],
+        labels: vec![label(TRAVEL).await, label(WORK).await],
         folders: vec![(PROJECTS, projects)],
     }
 }
 
 /// Wait for the sidebar to draw what the store says for `scope`, and say what it drew if not.
-fn draws_for(window: &mut Window, what: &str, scope: &[AccountId]) -> Side {
-    let want = expected(&window.store, scope);
+async fn draws_for(window: &mut Window, what: &str, scope: &[AccountId]) -> Side {
+    let want = expected(&window.client, scope).await;
     let deadline = std::time::Instant::now() + crate::settle::WAIT_BOUND;
     while std::time::Instant::now() < deadline && seen(&window.harness) != want {
         window.harness.advance(ms(10));
-        std::thread::sleep(ms(1));
+        tokio::time::sleep(ms(1)).await;
     }
     assert_eq!(seen(&window.harness), want, "{what}");
     want
@@ -341,134 +349,151 @@ fn take_out(window: &mut Window, address: &str) {
 }
 
 /// A connection of the store's own, as `mailo` in a terminal opens.
-fn terminal(window: &Window) -> SqliteStore {
-    window.second_connection()
+async fn terminal(window: &Window) -> Store {
+    window.second_connection().await
 }
 
 #[test]
 fn accounts_removed_from_the_space_take_their_labels_folders_and_badges() {
-    let mut window = opened();
-    let both = draws_for(
-        &mut window,
-        "both accounts' labels and folder",
-        &[account(), other()],
-    );
-    assert_eq!(
-        both.labels,
-        [
-            (TRAVEL, Drawn::Badged("1".to_owned())),
-            (WORK, Drawn::Badged("1".to_owned()))
-        ],
-        "the seed is not what this lane means"
-    );
-    assert_eq!(both.folders, [(PROJECTS, Drawn::Badged("1".to_owned()))]);
+    crate::lane(async move {
+        let mut window = opened().await;
+        let both = draws_for(
+            &mut window,
+            "both accounts' labels and folder",
+            &[account(), other()],
+        )
+        .await;
+        assert_eq!(
+            both.labels,
+            [
+                (TRAVEL, Drawn::Badged("1".to_owned())),
+                (WORK, Drawn::Badged("1".to_owned()))
+            ],
+            "the seed is not what this lane means"
+        );
+        assert_eq!(both.folders, [(PROJECTS, Drawn::Badged("1".to_owned()))]);
 
-    take_out(&mut window, ME);
-    draws_for(&mut window, "only the second account's", &[other()]);
-    take_out(&mut window, YOU);
-    let none = draws_for(&mut window, "nothing, with no account in the Space", &[]);
-    assert!(
-        none.labels.iter().all(|(_, drawn)| *drawn == Drawn::Not),
-        "{none:?}"
-    );
-    no_badge_is_left(&mut window);
+        take_out(&mut window, ME);
+        draws_for(&mut window, "only the second account's", &[other()]).await;
+        take_out(&mut window, YOU);
+        let none = draws_for(&mut window, "nothing, with no account in the Space", &[]).await;
+        assert!(
+            none.labels.iter().all(|(_, drawn)| *drawn == Drawn::Not),
+            "{none:?}"
+        );
+        no_badge_is_left(&mut window);
+    });
 }
 
 #[test]
 fn accounts_removed_from_the_app_take_their_labels_folders_and_badges() {
-    let mut window = opened();
-    draws_for(
-        &mut window,
-        "both accounts' labels and folder",
-        &[account(), other()],
-    );
+    crate::lane(async move {
+        let mut window = opened().await;
+        draws_for(
+            &mut window,
+            "both accounts' labels and folder",
+            &[account(), other()],
+        )
+        .await;
 
-    let terminal = terminal(&window);
-    terminal
-        .remove_account(other())
-        .expect("the store")
-        .expect("the account was there");
-    assert!(
-        window.store.labels(other()).expect("the labels").is_empty(),
-        "the removed account's labels stayed in the store"
-    );
-    draws_for(&mut window, "only the first account's", &[account()]);
+        let terminal = terminal(&window).await;
+        mail_core::account::remove(&terminal, &mail_core::Vault::in_memory(), other())
+            .await
+            .expect("the account was there");
+        assert!(
+            window
+                .client
+                .stored()
+                .labels(other())
+                .await
+                .expect("the labels")
+                .is_empty(),
+            "the removed account's labels stayed in the store"
+        );
+        draws_for(&mut window, "only the first account's", &[account()]).await;
 
-    terminal
-        .remove_account(account())
-        .expect("the store")
-        .expect("the account was there");
-    draws_for(&mut window, "nothing, with no account left", &[]);
-    no_badge_is_left(&mut window);
+        mail_core::account::remove(&terminal, &mail_core::Vault::in_memory(), account())
+            .await
+            .expect("the account was there");
+        draws_for(&mut window, "nothing, with no account left", &[]).await;
+        no_badge_is_left(&mut window);
+    });
 }
 
 #[test]
 fn pressing_a_tile_or_another_space_draws_that_scope_alone() {
-    let mut window = opened();
-    draws_for(&mut window, "both accounts'", &[account(), other()]);
+    crate::lane(async move {
+        let mut window = opened().await;
+        draws_for(&mut window, "both accounts'", &[account(), other()]).await;
 
-    window.click(&tile(ME));
-    draws_for(&mut window, "the first account's tile", &[account()]);
-    window.click(&tile(YOU));
-    draws_for(&mut window, "the second account's tile", &[other()]);
+        window.click(&tile(ME));
+        draws_for(&mut window, "the first account's tile", &[account()]).await;
+        window.click(&tile(YOU));
+        draws_for(&mut window, "the second account's tile", &[other()]).await;
 
-    window.click(".ds-spaces-dot-hold:nth-child(2)");
-    window.harness.advance(ms(100));
-    draws_for(&mut window, "the Space of the first account", &[account()]);
-    window.click(".ds-spaces-dot-hold:nth-child(1)");
-    draws_for(&mut window, "both again", &[account(), other()]);
+        window.click(".ds-spaces-dot-hold:nth-child(2)");
+        window.harness.advance(ms(100));
+        draws_for(&mut window, "the Space of the first account", &[account()]).await;
+        window.click(".ds-spaces-dot-hold:nth-child(1)");
+        draws_for(&mut window, "both again", &[account(), other()]).await;
+    });
 }
 
 /// Every conversation of both accounts'.
-fn every(store: &SqliteStore) -> Vec<ThreadId> {
-    [account(), other()]
-        .into_iter()
-        .flat_map(|account| threads_of(store, account))
-        .collect()
+async fn every(store: &Store) -> Vec<ThreadId> {
+    let mut every = threads_of(store, account()).await;
+    every.extend(threads_of(store, other()).await);
+    every
 }
 
 #[test]
 fn reading_then_deleting_every_message_clears_every_badge_and_keeps_the_labels() {
-    let mut window = opened();
-    draws_for(&mut window, "both accounts'", &[account(), other()]);
+    crate::lane(async move {
+        let mut window = opened().await;
+        draws_for(&mut window, "both accounts'", &[account(), other()]).await;
 
-    let terminal = terminal(&window);
-    for thread in every(&terminal) {
-        act(&terminal, thread, Op::SetRead(ReadState::Read));
-    }
-    let read = draws_for(
-        &mut window,
-        "every badge gone once read",
-        &[account(), other()],
-    );
-    // Labels the person or the server made stay with no mail, as Gmail keeps them.
-    assert_eq!(read.labels, [(TRAVEL, Drawn::Plain), (WORK, Drawn::Plain)]);
-    assert_eq!(read.folders, [(PROJECTS, Drawn::Plain)]);
+        let terminal = terminal(&window).await;
+        for thread in every(&terminal).await {
+            act(&terminal, thread, Op::SetRead(ReadState::Read)).await;
+        }
+        let read = draws_for(
+            &mut window,
+            "every badge gone once read",
+            &[account(), other()],
+        )
+        .await;
+        // Labels the person or the server made stay with no mail, as Gmail keeps them.
+        assert_eq!(read.labels, [(TRAVEL, Drawn::Plain), (WORK, Drawn::Plain)]);
+        assert_eq!(read.folders, [(PROJECTS, Drawn::Plain)]);
 
-    for thread in every(&terminal) {
-        act(&terminal, thread, Op::Trash);
-    }
-    let deleted = draws_for(
-        &mut window,
-        "still none once deleted",
-        &[account(), other()],
-    );
-    assert_eq!(deleted, read);
-    no_badge_is_left(&mut window);
+        for thread in every(&terminal).await {
+            act(&terminal, thread, Op::Trash).await;
+        }
+        let deleted = draws_for(
+            &mut window,
+            "still none once deleted",
+            &[account(), other()],
+        )
+        .await;
+        assert_eq!(deleted, read);
+        no_badge_is_left(&mut window);
+    });
 }
 
 #[test]
 #[ignore = "gap: a label's list and badge count its conversations in Trash; leaving them out \
             is per conversation, and a conversation is in Trash when any message of it is"]
 fn deleting_unread_mail_takes_its_labels_badges() {
-    let mut window = opened();
-    draws_for(&mut window, "both accounts'", &[account(), other()]);
+    crate::lane(async move {
+        let mut window = opened().await;
+        draws_for(&mut window, "both accounts'", &[account(), other()]).await;
 
-    let terminal = terminal(&window);
-    for thread in every(&terminal) {
-        act(&terminal, thread, Op::Trash);
-    }
-    window.until("no label badged once its mail is deleted", |h| {
-        seen(h).labels == [(TRAVEL, Drawn::Plain), (WORK, Drawn::Plain)]
+        let terminal = terminal(&window).await;
+        for thread in every(&terminal).await {
+            act(&terminal, thread, Op::Trash).await;
+        }
+        window.until("no label badged once its mail is deleted", |h| {
+            seen(h).labels == [(TRAVEL, Drawn::Plain), (WORK, Drawn::Plain)]
+        });
     });
 }

@@ -1,25 +1,189 @@
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use std::sync::Arc;
 
-/// `account` sending as `email` under `identity`: the default identity a fixture's account is
-/// stored without.
-pub(in crate::ui) fn identify(
-    store: &SqliteStore,
-    identity: IdentityId,
-    account: AccountId,
-    email: &str,
-) {
-    mail_core::client::testing::seed::seed_identity_for(store, identity, account, email, None);
+/// `account` sending as `email`: the default identity a fixture's account is stored without. The
+/// store picks the identity's id, which is returned.
+pub(in crate::ui) async fn identify(store: &Store, account: AccountId, email: &str) -> IdentityId {
+    seed::add_identity(store, &account, email, IsDefault::Default).await
+}
+
+/// `bytes` kept as a blob of `store`, and the hash that names them.
+pub(in crate::ui) async fn kept_blob(store: &Store, bytes: &[u8]) -> BlobHash {
+    seed::put_blob(store, bytes).await
+}
+
+/// `folders` stored as `account`'s, as a pass that listed them leaves them.
+pub(in crate::ui) async fn put_folders(store: &Store, account: &AccountId, folders: Vec<Folder>) {
+    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        account,
+        &Patch {
+            id: ChangeId::generate(),
+            changes: folders.into_iter().map(Change::FolderUpsert).collect(),
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
+}
+
+/// `account`'s folder `path` marked as fetched, as a pass that read it leaves it: the list is not
+/// waiting for a first mail.
+///
+/// The folder must be held already ([`put_folders`]), as a listing leaves it; [`fetched_inbox`] is
+/// for an account no listing has reached.
+pub(in crate::ui) async fn fetched(store: &Store, account: &AccountId, path: &str) {
+    mail_core::write::ingest(
+        store,
+        account,
+        Ingest {
+            mailbox: MailboxRef {
+                account: account.clone(),
+                path: path.to_owned(),
+            },
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages: vec![],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the folder is marked fetched");
+}
+
+/// `account`'s Inbox listed and marked fetched, as the first pass over a server leaves it.
+pub(in crate::ui) async fn fetched_inbox(store: &Store, account: &AccountId) {
+    put_folders(
+        store,
+        account,
+        vec![Folder {
+            account: account.clone(),
+            path: "INBOX".to_owned(),
+            delimiter: Some('/'),
+            special: Some(SpecialUse::Inbox),
+            subscription: Subscription::Subscribed,
+            holds: Holds::Mail,
+        }],
+    )
+    .await;
+    fetched(store, account, "INBOX").await;
+}
+
+/// A label of `account` called `name` that the server named, as a sync leaves it.
+pub(in crate::ui) async fn provider_label(store: &Store, account: &AccountId, name: &str) -> LabelId {
+    let label = Label {
+        id: LabelId::generate(),
+        account: account.clone(),
+        name: name.to_owned(),
+        color: None,
+        origin: LabelOrigin::Provider,
+    };
+    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        account,
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::LabelUpsert(label.clone())],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
+    label.id
+}
+
+/// One message of the inbox written the way a sync writes it: from `from` (name, address), with
+/// `subject`, `text` and the bytes `raw` keeping, `attachments`, and the POP address `uidl`.
+struct Filing<'a> {
+    id: &'a str,
+    from: (&'a str, &'a str),
+    subject: &'a str,
+    text: &'a str,
+    raw: BlobHash,
+    date: jiff::Timestamp,
+    read: ReadState,
+    attachments: Vec<Attachment>,
+    uidl: &'a str,
+}
+
+impl Filing<'_> {
+    async fn file(self, store: &Store) {
+        let message = Message {
+            id: MessageId::generate(),
+            thread: ThreadId::generate(),
+            account: acct_account(),
+            key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(self.id).unwrap()),
+            date: self.date,
+            from: Some(Address {
+                name: Some(self.from.0.to_owned()),
+                email: self.from.1.parse().unwrap(),
+            }),
+            reply_to: vec![],
+            to: vec![],
+            cc: vec![],
+            bcc: vec![],
+            subject: self.subject.to_owned(),
+            in_reply_to: None,
+            references: vec![],
+            rfc_message_id: mail_domain::RfcMessageId::parse(self.id),
+            read: self.read,
+            star: Star::Unstarred,
+            flag: mail_domain::Hue::Red,
+            mailbox: MailboxRole::Inbox,
+            labels: vec![],
+            body: Body::Present {
+                text: Some(self.text.to_owned()),
+                raw: self.raw,
+            },
+            attachments: self.attachments,
+        };
+        mail_core::write::ingest(
+            store,
+            &acct_account(),
+            Ingest {
+                mailbox: MailboxRef {
+                    account: acct_account(),
+                    path: "INBOX".to_owned(),
+                },
+                validity: UidValidity::Same,
+                cursor: Some(SyncCursor::Pop),
+                messages: vec![Fetched {
+                    remote: RemoteRef::Pop {
+                        uidl: self.uidl.to_owned(),
+                    },
+                    key: message.key.clone(),
+                    raw: self.raw,
+                    message,
+                }],
+                flags: vec![],
+                flag_colors: Vec::new(),
+                labels: vec![],
+                label_names: Vec::new(),
+                provider_threads: Vec::new(),
+                gone: vec![],
+            },
+            &[],
+            jiff::Timestamp::now(),
+        )
+        .await
+        .expect("the fixture's message is written");
+    }
 }
 
 pub(in crate::ui) fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a1"))
 }
 
-/// A store with one account, one message and one draft, so the panes have something to draw.
 /// What was actually observed against the user's Gmail account.
 pub(in crate::ui) fn gmail_caps() -> AccountCaps {
     AccountCaps {
@@ -38,122 +202,73 @@ pub(in crate::ui) fn gmail_caps() -> AccountCaps {
     }
 }
 
-pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    let identity = IdentityId::generate();
-    {
-        mail_core::client::testing::seed::seed_account(&store, acct_account(), "me@example.test");
-        identify(&store, identity, acct_account(), "me@example.test");
-        // Capabilities, because `account add` always writes them and a fixture without them is a
-        // state the application cannot reach. Gmail's own: archiving means dropping the inbox
-        // label, and labels are the server's. This is what decides whether an operation performed
-        // in the window has a server half at all.
-        mail_core::client::testing::seed::seed_caps(
-            &store,
-            acct_account(),
-            &gmail_caps(),
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    }
+/// A store with one account, one message and one draft, so the panes have something to draw.
+pub(in crate::ui) async fn seeded() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
+    // Capabilities, because `account add` always writes them and a fixture without them is a
+    // state the application cannot reach. Gmail's own: archiving means dropping the inbox
+    // label, and labels are the server's. This is what decides whether an operation performed
+    // in the window has a server half at all.
+    seed::set_caps(&store, &acct_account(), &gmail_caps()).await;
+    let identity = identify(&store, acct_account(), "me@example.test").await;
 
-    let raw = store
-        .blobs()
-        .put(b"From: ada@example.test\r\nSubject: hi\r\n\r\nbody\r\n")
-        .unwrap();
-    let message = Message {
-        id: MessageId::generate(),
-        thread: ThreadId::generate(),
-        account: acct_account(),
-        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m1@example.test").unwrap()),
+    let raw = kept_blob(
+        &store,
+        b"From: ada@example.test\r\nSubject: hi\r\n\r\nbody\r\n",
+    )
+    .await;
+    Filing {
+        id: "m1@example.test",
+        from: ("Ada", "ada@example.test"),
+        subject: "hi",
+        text: "body",
+        raw,
         date: jiff::Timestamp::now(),
-        from: Some(Address {
-            name: Some("Ada".to_owned()),
+        read: ReadState::Unread,
+        attachments: vec![],
+        uidl: "u1",
+    }
+    .file(&store)
+    .await;
+
+    let draft = Draft {
+        id: DraftId::generate(),
+        account: acct_account(),
+        identity,
+        to: vec![Address {
+            name: None,
             email: "ada@example.test".parse().unwrap(),
-        }),
-        reply_to: vec![],
-        to: vec![],
+        }],
         cc: vec![],
         bcc: vec![],
-        subject: "hi".to_owned(),
+        subject: "Re: hi".to_owned(),
         in_reply_to: None,
-        references: vec![],
-        rfc_message_id: mail_domain::RfcMessageId::parse("m1@example.test"),
-        read: ReadState::Unread,
-        star: Star::Unstarred,
-        flag: mail_domain::Hue::Red,
-        mailbox: MailboxRole::Inbox,
-        labels: vec![],
-        body: Body::Present {
-            text: Some("body".to_owned()),
-            raw,
-        },
+        forward_of: None,
+        text: "typing".to_owned(),
+        html: None,
         attachments: vec![],
+        receipt: ReceiptRequest::Unrequested,
+        openpgp: None,
+        smime: None,
+        priority: mail_domain::Priority::Normal,
+        delivery: mail_domain::DeliveryReport::Unrequested,
+        automatic: false,
+        state: SendState::Editing,
+        updated: jiff::Timestamp::now(),
     };
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: vec![Fetched {
-                    remote: RemoteRef::Pop {
-                        uidl: "u1".to_owned(),
-                    },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-
-    store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(Draft {
-                    id: DraftId::generate(),
-                    account: acct_account(),
-                    identity,
-                    to: vec![Address {
-                        name: None,
-                        email: "ada@example.test".parse().unwrap(),
-                    }],
-                    cc: vec![],
-                    bcc: vec![],
-                    subject: "Re: hi".to_owned(),
-                    in_reply_to: None,
-                    forward_of: None,
-                    text: "typing".to_owned(),
-                    html: None,
-                    attachments: vec![],
-                    receipt: ReceiptRequest::Unrequested,
-                    openpgp: None,
-                    smime: None,
-                    priority: mail_domain::Priority::Normal,
-                    delivery: mail_domain::DeliveryReport::Unrequested,
-                    automatic: false,
-                    state: SendState::Editing,
-                    updated: jiff::Timestamp::now(),
-                }))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
     (store, dir)
 }
 
@@ -162,8 +277,8 @@ pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
 /// The fixture above holds one message from "Ada" with the subject "hi", which is a size
 /// nothing can be wrong at. Real mail has long subjects, long display names, CJK text that
 /// has no spaces to break at, and enough rows to fill the pane.
-pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let (store, dir) = seeded();
+pub(in crate::ui) async fn realistic() -> (Arc<Store>, tempfile::TempDir) {
+    let (store, dir) = seeded().await;
     // An account as a program could have written it, with a server to tell: what decides whether
     // an operation has a server half is the account's plan and its capabilities together.
     let plan = AccountPlan {
@@ -184,13 +299,7 @@ pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
         },
         identities: Vec::new(),
     };
-    mail_core::client::testing::seed::seed_account_plan(
-        &store,
-        acct_account(),
-        "me@example.test",
-        &plan,
-        None,
-    );
+    seed::add_planned(&store, &acct_account(), &plan, None).await;
     let rows: [(&str, &str, &str, bool); 6] = [
         (
             "校園資訊網路中心",
@@ -251,71 +360,25 @@ pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
         } else {
             subject.as_bytes().to_vec()
         };
-        let raw = store.blobs().put(&bytes).unwrap();
-        let message = Message {
-            id: MessageId::generate(),
-            thread: ThreadId::generate(),
-            account: acct_account(),
-            key: MessageKey::Rfc(
-                mail_domain::RfcMessageId::parse(&format!("real{n}@example.test")).unwrap(),
-            ),
+        let raw = kept_blob(&store, &bytes).await;
+        Filing {
+            id: &format!("real{n}@example.test"),
+            from: (*name, *email),
+            subject,
+            text: subject,
+            raw,
             // Spread over days, so the date column has more than one shape in it.
             date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(n as i64 * 19),
-            from: Some(Address {
-                name: Some((*name).to_owned()),
-                email: email.parse().unwrap(),
-            }),
-            reply_to: vec![],
-            to: vec![],
-            cc: vec![],
-            bcc: vec![],
-            subject: (*subject).to_owned(),
-            in_reply_to: None,
-            references: vec![],
-            rfc_message_id: mail_domain::RfcMessageId::parse(&format!("real{n}@example.test")),
             read: if *read {
                 ReadState::Read
             } else {
                 ReadState::Unread
             },
-            star: Star::Unstarred,
-            flag: mail_domain::Hue::Red,
-            mailbox: MailboxRole::Inbox,
-            labels: vec![],
-            body: Body::Present {
-                text: Some((*subject).to_owned()),
-                raw,
-            },
             attachments: vec![],
-        };
-        store
-            .ingest(
-                acct_account(),
-                Ingest {
-                    mailbox: MailboxRef {
-                        account: acct_account(),
-                        path: "INBOX".to_owned(),
-                    },
-                    validity: UidValidity::Same,
-                    cursor: Some(SyncCursor::Pop),
-                    messages: vec![Fetched {
-                        remote: RemoteRef::Pop {
-                            uidl: format!("real{n}"),
-                        },
-                        key: message.key.clone(),
-                        raw,
-                        message,
-                    }],
-                    flags: vec![],
-                    flag_colors: Vec::new(),
-                    labels: vec![],
-                    label_names: Vec::new(),
-                    provider_threads: Vec::new(),
-                    gone: vec![],
-                },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
+            uidl: &format!("real{n}"),
+        }
+        .file(&store)
+        .await;
     }
     (store, dir)
 }
@@ -324,18 +387,17 @@ pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
 ///
 /// The first thing anyone sees, and the one state the fixtures never covered because every
 /// one of them seeds an account before rendering.
-pub(in crate::ui) fn empty() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    (store, dir)
+pub(in crate::ui) async fn empty() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = seed::open().await;
+    (Arc::new(store), dir)
 }
 
 /// A message with one attachment already stored and one still on the server.
 ///
 /// Save and Download are different actions, and a mailbox of held parts cannot show that.
-pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let (store, dir) = seeded();
-    let notes = store.blobs().put(b"notes").unwrap();
+pub(in crate::ui) async fn held_and_remote() -> (Arc<Store>, tempfile::TempDir) {
+    let (store, dir) = seeded().await;
+    let notes = kept_blob(&store, b"notes").await;
     filed(
         &store,
         b"From: ada@example.test\r\nSubject: quarterly figures\r\n\r\nsee attached\r\n",
@@ -358,79 +420,38 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
                 inline: Inline::Attached,
             },
         ],
-    );
+    )
+    .await;
     (store, dir)
 }
 
 /// A store holding one message from Ada, `bytes`, whose subject and `Message-ID` are `name`'s.
-pub(in crate::ui) fn holding(bytes: &[u8], name: &str) -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let (store, dir) = seeded();
-    filed(&store, bytes, name, Vec::new());
+pub(in crate::ui) async fn holding(
+    bytes: &[u8],
+    name: &str,
+) -> (Arc<Store>, tempfile::TempDir) {
+    let (store, dir) = seeded().await;
+    filed(&store, bytes, name, Vec::new()).await;
     (store, dir)
 }
 
 /// `bytes` filed in the inbox as a message from Ada with `attachments`, its subject `name`'s
 /// figures and its `Message-ID` `name@example.test`.
-fn filed(store: &SqliteStore, bytes: &[u8], name: &str, attachments: Vec<Attachment>) {
-    let raw = store.blobs().put(bytes).unwrap();
-    let id = format!("{name}@example.test");
-    let message = Message {
-        id: MessageId::generate(),
-        thread: ThreadId::generate(),
-        account: acct_account(),
-        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&id).unwrap()),
+async fn filed(store: &Store, bytes: &[u8], name: &str, attachments: Vec<Attachment>) {
+    let raw = kept_blob(store, bytes).await;
+    Filing {
+        id: &format!("{name}@example.test"),
+        from: ("Ada", "ada@example.test"),
+        subject: &format!("{name} figures"),
+        text: "see attached",
+        raw,
         date: jiff::Timestamp::now(),
-        from: Some(Address {
-            name: Some("Ada".to_owned()),
-            email: "ada@example.test".parse().unwrap(),
-        }),
-        reply_to: vec![],
-        to: vec![],
-        cc: vec![],
-        bcc: vec![],
-        subject: format!("{name} figures"),
-        in_reply_to: None,
-        references: vec![],
-        rfc_message_id: mail_domain::RfcMessageId::parse(&id),
         read: ReadState::Unread,
-        star: Star::Unstarred,
-        flag: mail_domain::Hue::Red,
-        mailbox: MailboxRole::Inbox,
-        labels: vec![],
-        body: Body::Present {
-            text: Some("see attached".to_owned()),
-            raw,
-        },
         attachments,
-    };
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: vec![Fetched {
-                    remote: RemoteRef::Pop {
-                        uidl: name.to_owned(),
-                    },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+        uidl: name,
+    }
+    .file(store)
+    .await;
 }
 
 pub(in crate::ui) fn inbox_query() -> Query {
@@ -447,11 +468,26 @@ pub(in crate::ui) fn inbox_query() -> Query {
     }
 }
 
-/// A client over `store` that reads where it is asked, as a test's window reads.
-pub(in crate::ui) fn client(store: &Arc<SqliteStore>) -> mail_core::client::Client {
-    mail_core::client::Client::inline(
-        store.clone(),
-        mail_core::client::testing::core::mail::Clock::system(),
-        mail_core::client::testing::shared_runtime(),
-    )
+thread_local! {
+    /// The clients a test has opened, by the store each reads.
+    static CLIENTS: std::cell::RefCell<Vec<(Arc<Store>, mail_core::client::Client)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The client over `store` that reads where it is asked, as a test's window reads. Called inside
+/// the test's runtime. A test asks for it where it needs it, and every ask of one store is the
+/// same client: a client stops its tasks when the last of it is dropped, which waits for the
+/// runtime its caller is blocking.
+pub(in crate::ui) fn client(store: &Arc<Store>) -> mail_core::client::Client {
+    CLIENTS.with_borrow_mut(|held| {
+        if let Some((_, client)) = held.iter().find(|(kept, _)| Arc::ptr_eq(kept, store)) {
+            return client.clone();
+        }
+        let client = mail_core::client::Client::open(
+            store.clone(),
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
+        );
+        held.push((store.clone(), client.clone()));
+        client
+    })
 }

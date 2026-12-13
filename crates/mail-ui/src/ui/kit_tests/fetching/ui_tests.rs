@@ -22,9 +22,9 @@ fn tag_with<'a>(page: &'a str, needle: &str) -> &'a str {
 
 #[tokio::test]
 async fn a_new_account_with_no_mail_shows_placeholder_rows_and_no_caption() {
-    let (store, _dir) = account(false);
+    let (store, _dir) = account(false).await;
     let (passer, _script) = passer();
-    let (mut dom, _seen) = window(store, passer);
+    let (mut dom, _seen) = window(store, passer).await;
     assert_eq!(link(&dom), Link::Fresh);
     settle_quiet(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
@@ -45,9 +45,9 @@ async fn a_new_account_with_no_mail_shows_placeholder_rows_and_no_caption() {
 
 /// A window whose one account ended its first manual pass with `ending`, and what it drew.
 async fn after_a_pass(ending: Ending) -> (VirtualDom, Seen, Script, tempfile::TempDir) {
-    let (store, dir) = account(true);
+    let (store, dir) = account(true).await;
     let (passer, script) = passer();
-    let (mut dom, _seen) = window(store, passer);
+    let (mut dom, _seen) = window(store, passer).await;
     super::tests::fetching(&dom).sync_all(Trigger::Manual);
     settle_quiet(&mut dom).await;
     script.release.lock().unwrap().send(ending).unwrap();
@@ -169,9 +169,9 @@ async fn a_warning_is_said_by_the_sync_mark_and_not_over_the_list() {
 
 #[tokio::test]
 async fn the_sync_button_is_busy_while_a_pass_runs_and_not_after() {
-    let (store, _dir) = account(true);
+    let (store, _dir) = account(true).await;
     let (passer, script) = passer();
-    let (mut dom, seen) = window(store, passer);
+    let (mut dom, seen) = window(store, passer).await;
     let button = &format!("aria-label=\"{}\"", mail_ui_model::copy::aria::SYNC_NOW);
     let page = dioxus_ssr::render(&dom);
     assert!(
@@ -206,13 +206,13 @@ async fn the_sync_button_is_busy_while_a_pass_runs_and_not_after() {
 /// An account removed in the Settings window, which moves the store, leaves this window's links.
 #[tokio::test]
 async fn an_account_removed_in_settings_leaves_the_links() {
-    let (store, _dir) = account(true);
+    let (store, _dir) = account(true).await;
     let (passer, script) = passer();
     crate::ui::fixtures::dispatching();
     let mut dom = VirtualDom::new(crate::ui::app::App)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(passer);
-    let _ = crate::ui::fixtures::rebuild_into(&mut dom);
+    let _ = crate::ui::fixtures::rebuild_settled(&mut dom).await;
     super::tests::fetching(&dom).sync_all(Trigger::Manual);
     settle_quiet(&mut dom).await;
     script.release.lock().unwrap().send(unreachable).unwrap();
@@ -232,9 +232,9 @@ async fn an_account_removed_in_settings_leaves_the_links() {
 /// visible reads as a broken button, which is what a pass stuck on a silent server looked like.
 #[tokio::test]
 async fn sync_while_a_pass_runs_says_it_is_already_checking() {
-    let (store, _dir) = account(true);
+    let (store, _dir) = account(true).await;
     let (passer, script) = passer();
-    let (mut dom, _seen) = window(store, passer);
+    let (mut dom, _seen) = window(store, passer).await;
     super::tests::fetching(&dom).sync_all(Trigger::Manual);
     settle_quiet(&mut dom).await;
     assert!(link(&dom).is_busy(), "no pass running: {:?}", link(&dom));

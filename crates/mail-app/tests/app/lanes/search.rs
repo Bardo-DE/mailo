@@ -7,7 +7,9 @@
 //! when that is pressed in the search's header, or at once when Settings says so. A search the panel leaves behind is
 //! the list's header until it is cleared, by its × or Esc.
 
-use mail_core::{Arrival, Searched, ServerHits, SqliteStore, Store, absorb};
+use mail_core::client::query::Views;
+use mail_core::fixtures::seed;
+use mail_core::{Arrival, Searched, ServerHits, Store, absorb};
 use mail_domain::{
     AccountPlan, AuthPlan, Change, Endpoint, GroupKey, Incoming, MailboxRef, MessageId, Outgoing,
     ReadState, RemoteRef, SaslMech, Tls, Username,
@@ -35,7 +37,7 @@ const SAID: &str = ".list-head .search-server .search-server-said";
 type Gate = Arc<Mutex<mpsc::Receiver<()>>>;
 
 /// The account as an IMAP account, which a server can be searched on.
-fn on_imap(store: &SqliteStore) {
+async fn on_imap(store: &Store) {
     with_incoming(
         store,
         Incoming::Imap(Endpoint {
@@ -43,16 +45,17 @@ fn on_imap(store: &SqliteStore) {
             port: 993,
             tls: Tls::Implicit,
         }),
-    );
+    )
+    .await;
 }
 
 /// The account as a local one, which has no server to search.
-fn on_local(store: &SqliteStore) {
-    with_incoming(store, Incoming::Local);
+async fn on_local(store: &Store) {
+    with_incoming(store, Incoming::Local).await;
 }
 
 /// The account planned with `incoming`.
-fn with_incoming(store: &SqliteStore, incoming: Incoming) {
+async fn with_incoming(store: &Store, incoming: Incoming) {
     let plan = AccountPlan {
         address: ME.to_owned(),
         incoming,
@@ -67,13 +70,19 @@ fn with_incoming(store: &SqliteStore, incoming: Incoming) {
         },
         identities: Vec::new(),
     };
-    store.set_account_plan(account(), &plan).expect("the plan");
+    // The account is there already: this replaces its plan and leaves its capabilities.
+    seed::add_planned(store, &account(), &plan, None).await;
 }
 
 /// A server that holds [`HIT`] in its All Mail: asked, it is kept here as headers and marked
 /// found, as the protocol drivers' search keeps what it finds. Records each line it was asked, and
-/// answers once `gate`, if there is one, lets it.
-fn server(asked: Arc<Mutex<Vec<String>>>, gate: Option<Gate>) -> ServerSearcher {
+/// answers once `gate`, if there is one, lets it. The search runs on a thread of the blocking pool,
+/// as the window's does, and waits on `runtime` for the store.
+fn server(
+    asked: Arc<Mutex<Vec<String>>>,
+    gate: Option<Gate>,
+    runtime: tokio::runtime::Handle,
+) -> ServerSearcher {
     ServerSearcher(Arc::new(move |client, account, input, now| {
         if let Some(gate) = &gate {
             #[expect(
@@ -104,65 +113,67 @@ fn server(asked: Arc<Mutex<Vec<String>>>, gate: Option<Gate>) -> ServerSearcher 
             remote: remote.clone(),
             raw: head.into_bytes(),
         };
-        let patch = absorb(
-            &store,
-            account.clone(),
-            mailbox,
-            None,
-            vec![arrival],
-            true,
-            now,
-        )
-        .map_err(|e| e.to_string())?;
-        let new: Vec<MessageId> = patch
-            .changes
-            .iter()
-            .filter_map(|change| match change {
-                Change::MessageUpsert(message) => Some(message.id),
-                _ => None,
-            })
-            .collect();
-        store
-            .mark_found(account.clone(), &new, now)
+        runtime.block_on(async {
+            let patch = absorb(
+                &store,
+                account.clone(),
+                mailbox,
+                None,
+                vec![arrival],
+                true,
+                now,
+            )
+            .await
             .map_err(|e| e.to_string())?;
-        let messages = store
-            .held_at(account, &[remote])
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|(_, id)| id)
-            .collect();
-        Ok(Searched::Found(ServerHits {
-            messages,
-            fetched: new.len(),
-            more: 0,
-        }))
+            let new: Vec<MessageId> = patch
+                .changes
+                .iter()
+                .filter_map(|change| match change {
+                    Change::MessageUpsert(message) => Some(message.id),
+                    _ => None,
+                })
+                .collect();
+            seed::mark_found(&store, &account, &new, now).await;
+            let messages = seed::held_at(&store, &account, &[remote])
+                .await
+                .into_iter()
+                .map(|(_, id)| id)
+                .collect();
+            Ok(Searched::Found(ServerHits {
+                messages,
+                fetched: new.len(),
+                more: 0,
+            }))
+        })
     }))
 }
 
 /// The window over an IMAP account, with [`server`] as its server's search, and `settings`
 /// written first.
-fn open(
+async fn open(
     asked: &Arc<Mutex<Vec<String>>>,
     settings: impl FnOnce(&mut mail_ui_model::settings::MailSettings),
 ) -> Window {
-    open_gated(asked, None, settings)
+    open_gated(asked, None, settings).await
 }
 
 /// [`open`], the server answering only when `gate` lets it.
-fn open_gated(
+async fn open_gated(
     asked: &Arc<Mutex<Vec<String>>>,
     gate: Option<Gate>,
     settings: impl FnOnce(&mut mail_ui_model::settings::MailSettings),
 ) -> Window {
     let asked = Arc::clone(asked);
+    let runtime = tokio::runtime::Handle::current();
     Window::open_with(jiff::Timestamp::now(), on_imap, move |dir, contexts| {
         mail_ui_model::settings::change(
             &mail_ui_model::settings::root_for(&dir.join("config")),
             settings,
         )
         .expect("the settings are written");
-        contexts.with(server(asked, gate))
+        contexts.with(server(asked, gate, runtime))
     })
+    .await
 }
 
 /// The rows' subjects, top to bottom: a row still sliding out is the previous answer's.
@@ -215,153 +226,162 @@ fn put_away(window: &mut Window) {
 
 #[test]
 fn the_search_panel_filters_the_list_saves_a_view_and_offers_the_server() {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let mut window = open(&asked, |_| {});
+    crate::lane(async move {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut window = open(&asked, |_| {}).await;
 
-    // ⌘K, typed letters, then Escape twice.
-    search(&mut window, "arch");
-    window.until("the panel is up", |h| {
-        h.count(".ds-search-card .ds-menu") == 1
-    });
-    assert_eq!(window.harness.count(".ds-palette"), 0, "a palette is drawn");
-    assert_eq!(window.harness.attr(FIELD, "value").as_deref(), Some("arch"));
-    window.press(&[], Key::Escape, 1);
-    assert_eq!(window.harness.attr(FIELD, "value").as_deref(), Some(""));
-    assert!(
-        window.harness.is_focused(FIELD),
-        "the first Escape left the field"
-    );
-    window.press(&[], Key::Escape, 1);
-    window.until("the second Escape closes it", |h| {
-        h.count(".ds-search-card") == 0 && h.is_focused(".app")
-    });
-
-    // The magnifier, and typing that filters the rows; out again, the rows back.
-    window.click(".list-head .bar .ds-button");
-    window.until("the magnifier brings it up", |h| h.is_focused(FIELD));
-    window.type_text("invoice");
-    window.until("only the invoice is listed", |h| {
-        h.count(".list .ds-thread") == 1 && super::look::row_of(h, INBOX[1].1).is_some()
-    });
-    window.press(&[], Key::Escape, 2);
-    window.until("the rows come back", |h| {
-        h.count(".list .ds-thread") == INBOX.len() && h.count(".ds-search-card") == 0
-    });
-
-    // ⌘K over an open conversation.
-    window.open_subject(INBOX[0].1);
-    window.press(&[PRIMARY], Key::Char('k'), 1);
-    window.until("⌘K brings it up", |h| h.is_focused(FIELD));
-    window.press(&[], Key::Escape, 2);
-
-    // Two read, two not; then in:inbox kept as a view, grouped unread first.
-    for (_, subject) in &INBOX[..2] {
-        window.open_subject(subject);
-        window.until_stored("it is read", |store| {
-            conversation(store, subject).read == ReadState::Read
+        // ⌘K, typed letters, then Escape twice.
+        search(&mut window, "arch");
+        window.until("the panel is up", |h| {
+            h.count(".ds-search-card .ds-menu") == 1
         });
-    }
-    let place = |name: &str| format!("[*|data-place=\"{name}\"]");
-    search(&mut window, "in:inbox");
-    window.harness.advance(ms(800));
-    put_away(&mut window);
-    window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
-    window.until("the sheet opens", |h| h.count(".sheet-form") == 1);
-    window.click(".sheet-form input");
-    window.press(&[PRIMARY], Key::Char('a'), 1);
-    window.type_text("Mine");
-    window.click("[*|data-view=group]");
-    window.click(".ds-menu .ds-menu-item:nth-child(3)");
-    window.click("[*|data-view=save]");
-    window.until("the sheet closes", |h| h.count(".sheet-form") == 0);
-    let views = window.store.views().expect("the views");
-    assert_eq!(views.len(), 1);
-    assert_eq!(views[0].name, "Mine");
-    assert_eq!(views[0].group_by, Some(GroupKey::Read));
-    window.until("the view is a place, and shown", |h| {
-        h.count(&place("Mine")) == 1 && h.count(".list-head .search-face") == 0
-    });
-    assert_eq!(
-        lines(&window),
-        [
-            format!("# {}", copy::headers::UNREAD),
-            INBOX[2].1.to_owned(),
-            INBOX[3].1.to_owned(),
-            format!("# {}", copy::headers::READ),
-            INBOX[0].1.to_owned(),
-            INBOX[1].1.to_owned(),
-        ]
-    );
+        assert_eq!(window.harness.count(".ds-palette"), 0, "a palette is drawn");
+        assert_eq!(window.harness.attr(FIELD, "value").as_deref(), Some("arch"));
+        window.press(&[], Key::Escape, 1);
+        assert_eq!(window.harness.attr(FIELD, "value").as_deref(), Some(""));
+        assert!(
+            window.harness.is_focused(FIELD),
+            "the first Escape left the field"
+        );
+        window.press(&[], Key::Escape, 1);
+        window.until("the second Escape closes it", |h| {
+            h.count(".ds-search-card") == 0 && h.is_focused(".app")
+        });
 
-    // Deleted from its editor, it leaves the sidebar and the store.
-    window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::EDIT_VIEW));
-    window.until("the editor opens", |h| h.count(".sheet-form") == 1);
-    window.click("[*|data-view=delete]");
-    window.until("the view goes", |h| {
-        h.count(".sheet-form") == 0 && h.count(&place("Mine")) == 0
-    });
-    window.until_stored("the view leaves the store", |store| {
-        store.views().expect("the views").is_empty()
-    });
+        // The magnifier, and typing that filters the rows; out again, the rows back.
+        window.click(".list-head .bar .ds-button");
+        window.until("the magnifier brings it up", |h| h.is_focused(FIELD));
+        window.type_text("invoice");
+        window.until("only the invoice is listed", |h| {
+            h.count(".list .ds-thread") == 1 && super::look::row_of(h, INBOX[1].1).is_some()
+        });
+        window.press(&[], Key::Escape, 2);
+        window.until("the rows come back", |h| {
+            h.count(".list .ds-thread") == INBOX.len() && h.count(".ds-search-card") == 0
+        });
 
-    // A search that finds nothing here offers the server from the header, asked only once that
-    // is pressed; the footer of the list is gone.
-    window.click(&place("Inbox"));
-    search(&mut window, "spreadsheet");
-    window.harness.advance(ms(400));
-    put_away(&mut window);
-    window.until("the whole word has settled, with the offer", |h| {
-        h.count(OFFER) == 1
-            && h.attr(".search-server", "data-line").as_deref() == Some("spreadsheet")
+        // ⌘K over an open conversation.
+        window.open_subject(INBOX[0].1);
+        window.press(&[PRIMARY], Key::Char('k'), 1);
+        window.until("⌘K brings it up", |h| h.is_focused(FIELD));
+        window.press(&[], Key::Escape, 2);
+
+        // Two read, two not; then in:inbox kept as a view, grouped unread first.
+        for (_, subject) in &INBOX[..2] {
+            window.open_subject(subject);
+            window
+                .until_stored("it is read", async |client| {
+                    conversation(client.source(), subject).await.read == ReadState::Read
+                })
+                .await;
+        }
+        let place = |name: &str| format!("[*|data-place=\"{name}\"]");
+        search(&mut window, "in:inbox");
+        window.harness.advance(ms(800));
+        put_away(&mut window);
+        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
+        window.until("the sheet opens", |h| h.count(".sheet-form") == 1);
+        window.click(".sheet-form input");
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        window.type_text("Mine");
+        window.click("[*|data-view=group]");
+        window.click(".ds-menu .ds-menu-item:nth-child(3)");
+        window.click("[*|data-view=save]");
+        window.until("the sheet closes", |h| h.count(".sheet-form") == 0);
+        let views = window.client.read(Views).await.expect("the views");
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].name, "Mine");
+        assert_eq!(views[0].group_by, Some(GroupKey::Read));
+        window.until("the view is a place, and shown", |h| {
+            h.count(&place("Mine")) == 1 && h.count(".list-head .search-face") == 0
+        });
+        assert_eq!(
+            lines(&window),
+            [
+                format!("# {}", copy::headers::UNREAD),
+                INBOX[2].1.to_owned(),
+                INBOX[3].1.to_owned(),
+                format!("# {}", copy::headers::READ),
+                INBOX[0].1.to_owned(),
+                INBOX[1].1.to_owned(),
+            ]
+        );
+
+        // Deleted from its editor, it leaves the sidebar and the store.
+        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::EDIT_VIEW));
+        window.until("the editor opens", |h| h.count(".sheet-form") == 1);
+        window.click("[*|data-view=delete]");
+        window.until("the view goes", |h| {
+            h.count(".sheet-form") == 0 && h.count(&place("Mine")) == 0
+        });
+        window
+            .until_stored("the view leaves the store", async |client| {
+                client.read(Views).await.expect("the views").is_empty()
+            })
+            .await;
+
+        // A search that finds nothing here offers the server from the header, asked only once that
+        // is pressed; the footer of the list is gone.
+        window.click(&place("Inbox"));
+        search(&mut window, "spreadsheet");
+        window.harness.advance(ms(400));
+        put_away(&mut window);
+        window.until("the whole word has settled, with the offer", |h| {
+            h.count(OFFER) == 1
+                && h.attr(".search-server", "data-line").as_deref() == Some("spreadsheet")
+        });
+        assert_eq!(window.harness.count(".server-search"), 0, "a footer");
+        assert!(rows(&window).is_empty(), "something here matched");
+        assert!(asked.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+        window.click(OFFER);
+        window.until("the server's hit is the one row", |h| {
+            h.count(".list .ds-thread") == 1 && super::look::row_of(h, HIT).is_some()
+        });
+        assert_eq!(
+            *asked.lock().unwrap_or_else(|e| e.into_inner()),
+            ["spreadsheet"]
+        );
+        let server = copy::headers::FROM_SERVER;
+        assert!(
+            window.harness.html().contains(server),
+            "no heading says where"
+        );
+        assert_eq!(
+            window.harness.count(&format!("[*|data-chip=\"{server}\"]")),
+            0,
+            "the row repeats its heading"
+        );
     });
-    assert_eq!(window.harness.count(".server-search"), 0, "a footer");
-    assert!(rows(&window).is_empty(), "something here matched");
-    assert!(asked.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
-    window.click(OFFER);
-    window.until("the server's hit is the one row", |h| {
-        h.count(".list .ds-thread") == 1 && super::look::row_of(h, HIT).is_some()
-    });
-    assert_eq!(
-        *asked.lock().unwrap_or_else(|e| e.into_inner()),
-        ["spreadsheet"]
-    );
-    let server = copy::headers::FROM_SERVER;
-    assert!(
-        window.harness.html().contains(server),
-        "no heading says where"
-    );
-    assert_eq!(
-        window.harness.count(&format!("[*|data-chip=\"{server}\"]")),
-        0,
-        "the row repeats its heading"
-    );
 }
 
 #[test]
 fn turned_on_in_settings_the_server_is_asked_once_as_the_search_is_shown() {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let mut window = open(&asked, |settings| {
-        settings.search.server_automatically = mail_ui_model::settings::ServerSearch::On;
+    crate::lane(async move {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut window = open(&asked, |settings| {
+            settings.search.server_automatically = mail_ui_model::settings::ServerSearch::On;
+        })
+        .await;
+        search(&mut window, "spreadsheet");
+        window.until("the server's hit is listed unasked", |h| {
+            super::look::row_of(h, HIT).is_some()
+        });
+        // A prefix asked while the line was typed can be what listed it: wait for the whole line.
+        let recorded = Arc::clone(&asked);
+        window.until("the whole line is asked", move |_| {
+            recorded
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|line| line == "spreadsheet")
+        });
+        window.harness.advance(ms(1500));
+        assert_eq!(window.harness.count(".server-search"), 0, "a footer");
+        let asked = asked.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut once = asked.clone();
+        once.dedup();
+        assert_eq!(once, asked, "a line asked twice: {asked:?}");
     });
-    search(&mut window, "spreadsheet");
-    window.until("the server's hit is listed unasked", |h| {
-        super::look::row_of(h, HIT).is_some()
-    });
-    // A prefix asked while the line was typed can be what listed it: wait for the whole line.
-    let recorded = Arc::clone(&asked);
-    window.until("the whole line is asked", move |_| {
-        recorded
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .any(|line| line == "spreadsheet")
-    });
-    window.harness.advance(ms(1500));
-    assert_eq!(window.harness.count(".server-search"), 0, "a footer");
-    let asked = asked.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let mut once = asked.clone();
-    once.dedup();
-    assert_eq!(once, asked, "a line asked twice: {asked:?}");
 }
 
 /// While a search narrows the list and the panel is down, the search is the list's header: the
@@ -370,94 +390,97 @@ fn turned_on_in_settings_the_server_is_asked_once_as_the_search_is_shown() {
 /// over it; the ×, or Esc in the list, lets go of it and the place's header comes back.
 #[test]
 fn a_search_shown_is_the_lists_header_until_it_is_cleared() {
-    let mut window = Window::open(|store| {
-        let raw = format!(
-            "From: Ada Lovelace <ada@example.test>\r\nTo: {ME}\r\nSubject: Lunch on Friday?\r\n\
+    crate::lane(async move {
+        let mut window = Window::open(async |store| {
+            let raw = format!(
+                "From: Ada Lovelace <ada@example.test>\r\nTo: {ME}\r\nSubject: Lunch on Friday?\r\n\
              Date: {}\r\nMessage-ID: <lunch@example.test>\r\n\r\nShall we?\r\n",
-            super::window::hours_ago(1)
+                super::window::hours_ago(1)
+            );
+            super::window::deliver(store, "lunch", &raw).await;
+        })
+        .await;
+        let all = INBOX.len() + 1;
+        let named = |name: &str| format!(".list-head [*|aria-label=\"{name}\"]");
+        let face = ".list-head .search-face";
+        let applied = |window: &mut Window| {
+            search(window, "from:ada lunch");
+            window.harness.advance(ms(800));
+            window.press(&[], Key::Enter, 1);
+            window.until("Return leaves the search in the list", |h| {
+                h.count(".ds-search-card") == 0 && h.count(face) == 1
+            });
+            window.until("only Ada's lunch is listed", |h| {
+                h.count(".list .ds-thread") == 1
+            });
+        };
+
+        applied(&mut window);
+        let h = &window.harness;
+        assert_eq!(
+            h.attr(face, "aria-label").as_deref(),
+            Some(copy::aria::EDIT_SEARCH)
         );
-        super::window::deliver(store, "lunch", &raw);
-    });
-    let all = INBOX.len() + 1;
-    let named = |name: &str| format!(".list-head [*|aria-label=\"{name}\"]");
-    let face = ".list-head .search-face";
-    let applied = |window: &mut Window| {
-        search(window, "from:ada lunch");
-        window.harness.advance(ms(800));
-        window.press(&[], Key::Enter, 1);
-        window.until("Return leaves the search in the list", |h| {
-            h.count(".ds-search-card") == 0 && h.count(face) == 1
+        assert_eq!(
+            h.text_of(&format!("{face} .ds-chip"))
+                .as_deref()
+                .map(str::trim),
+            Some("from:ada")
+        );
+        assert_eq!(
+            h.text_of(&format!("{face} .search-words"))
+                .as_deref()
+                .map(str::trim),
+            Some("lunch")
+        );
+        assert_eq!(
+            h.text_of(&format!("{face} .search-scope"))
+                .as_deref()
+                .map(str::trim),
+            Some(copy::status::SEARCHED_ALL_MAIL)
+        );
+        assert_eq!(h.count(&named(copy::aria::SAVE_AS_VIEW)), 1);
+        assert_eq!(h.count(&named(copy::aria::CLEAR_SEARCH)), 1);
+        assert_eq!(h.count(&named(copy::aria::NEW_MESSAGE)), 0, "New Message");
+        assert_eq!(h.count(&named(copy::aria::MORE)), 0, "the ⋯");
+        assert_eq!(h.count(".list-head .list-title"), 0, "the place's title");
+        // The search takes the header's width but for the server, Filter, Save as View and the ×.
+        let head = h.rect(".list-head").expect("the header");
+        let shown = h.rect(face).expect("the search");
+        assert!(
+            shown.size.width.0 >= head.size.width.0 * 0.6 - 0.5,
+            "{shown:?} in {head:?}"
+        );
+
+        // A press on it brings the panel back over the search.
+        window.click(face);
+        window.until("the panel comes back over it", |h| {
+            h.is_focused(FIELD) && h.attr(FIELD, "value").as_deref() == Some("from:ada lunch")
         });
-        window.until("only Ada's lunch is listed", |h| {
-            h.count(".list .ds-thread") == 1
+        put_away(&mut window);
+        assert_eq!(
+            window.harness.count(face),
+            1,
+            "the search went with the panel"
+        );
+
+        // The × lets go of it: the place's header and its rows come back.
+        window.click(&named(copy::aria::CLEAR_SEARCH));
+        window.until("the × gives the place back", |h| {
+            h.count(face) == 0
+                && h.count(&named(copy::aria::NEW_MESSAGE)) == 1
+                && h.count(&named(copy::aria::MORE)) == 1
+                && h.count(".list .ds-thread") == all
         });
-    };
 
-    applied(&mut window);
-    let h = &window.harness;
-    assert_eq!(
-        h.attr(face, "aria-label").as_deref(),
-        Some(copy::aria::EDIT_SEARCH)
-    );
-    assert_eq!(
-        h.text_of(&format!("{face} .ds-chip"))
-            .as_deref()
-            .map(str::trim),
-        Some("from:ada")
-    );
-    assert_eq!(
-        h.text_of(&format!("{face} .search-words"))
-            .as_deref()
-            .map(str::trim),
-        Some("lunch")
-    );
-    assert_eq!(
-        h.text_of(&format!("{face} .search-scope"))
-            .as_deref()
-            .map(str::trim),
-        Some(copy::status::SEARCHED_ALL_MAIL)
-    );
-    assert_eq!(h.count(&named(copy::aria::SAVE_AS_VIEW)), 1);
-    assert_eq!(h.count(&named(copy::aria::CLEAR_SEARCH)), 1);
-    assert_eq!(h.count(&named(copy::aria::NEW_MESSAGE)), 0, "New Message");
-    assert_eq!(h.count(&named(copy::aria::MORE)), 0, "the ⋯");
-    assert_eq!(h.count(".list-head .list-title"), 0, "the place's title");
-    // The search takes the header's width but for the server, Filter, Save as View and the ×.
-    let head = h.rect(".list-head").expect("the header");
-    let shown = h.rect(face).expect("the search");
-    assert!(
-        shown.size.width.0 >= head.size.width.0 * 0.6 - 0.5,
-        "{shown:?} in {head:?}"
-    );
-
-    // A press on it brings the panel back over the search.
-    window.click(face);
-    window.until("the panel comes back over it", |h| {
-        h.is_focused(FIELD) && h.attr(FIELD, "value").as_deref() == Some("from:ada lunch")
-    });
-    put_away(&mut window);
-    assert_eq!(
-        window.harness.count(face),
-        1,
-        "the search went with the panel"
-    );
-
-    // The × lets go of it: the place's header and its rows come back.
-    window.click(&named(copy::aria::CLEAR_SEARCH));
-    window.until("the × gives the place back", |h| {
-        h.count(face) == 0
-            && h.count(&named(copy::aria::NEW_MESSAGE)) == 1
-            && h.count(&named(copy::aria::MORE)) == 1
-            && h.count(".list .ds-thread") == all
-    });
-
-    // So does Esc in the list, with nothing open.
-    applied(&mut window);
-    window.press(&[], Key::Escape, 1);
-    window.until("Esc gives the place back", |h| {
-        h.count(face) == 0
-            && h.count(&named(copy::aria::NEW_MESSAGE)) == 1
-            && h.count(".list .ds-thread") == all
+        // So does Esc in the list, with nothing open.
+        applied(&mut window);
+        window.press(&[], Key::Escape, 1);
+        window.until("Esc gives the place back", |h| {
+            h.count(face) == 0
+                && h.count(&named(copy::aria::NEW_MESSAGE)) == 1
+                && h.count(".list .ds-thread") == all
+        });
     });
 }
 
@@ -465,132 +488,140 @@ fn a_search_shown_is_the_lists_header_until_it_is_cleared() {
 /// and not otherwise: not over a plain account, not once the search is cleared.
 #[test]
 fn the_header_offers_the_server_only_while_a_searchable_account_is_searched() {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let mut window = open(&asked, |_| {});
-    let any = ".list-head .search-server";
-    assert_eq!(window.harness.count(any), 0, "offered with no search");
-    search(&mut window, "lunch");
-    window.harness.advance(ms(400));
-    put_away(&mut window);
-    window.until("the offer is in the header", |h| h.count(OFFER) == 1);
-    assert_eq!(
-        window.harness.attr(OFFER, "aria-label").as_deref(),
-        Some(copy::aria::SEARCH_ON_SERVER)
-    );
-    window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::CLEAR_SEARCH));
-    window.until("the offer goes with the search", |h| h.count(any) == 0);
+    crate::lane(async move {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut window = open(&asked, |_| {}).await;
+        let any = ".list-head .search-server";
+        assert_eq!(window.harness.count(any), 0, "offered with no search");
+        search(&mut window, "lunch");
+        window.harness.advance(ms(400));
+        put_away(&mut window);
+        window.until("the offer is in the header", |h| h.count(OFFER) == 1);
+        assert_eq!(
+            window.harness.attr(OFFER, "aria-label").as_deref(),
+            Some(copy::aria::SEARCH_ON_SERVER)
+        );
+        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::CLEAR_SEARCH));
+        window.until("the offer goes with the search", |h| h.count(any) == 0);
 
-    let mut plain = Window::open(on_local);
-    search(&mut plain, "lunch");
-    plain.harness.advance(ms(400));
-    put_away(&mut plain);
-    plain.until("the search is the header", |h| {
-        h.count(".list-head .search-face") == 1
+        let mut plain = Window::open(on_local).await;
+        search(&mut plain, "lunch");
+        plain.harness.advance(ms(400));
+        put_away(&mut plain);
+        plain.until("the search is the header", |h| {
+            h.count(".list-head .search-face") == 1
+        });
+        assert_eq!(plain.harness.count(any), 0, "offered with no server to ask");
     });
-    assert_eq!(plain.harness.count(any), 0, "offered with no server to ask");
 }
 
 /// Pressed, the header says the server is being asked, then what it found; the offer comes back
 /// as "again".
 #[test]
 fn the_header_says_the_server_is_asked_and_then_what_it_found() {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let (release, gate) = mpsc::channel();
-    let mut window = open_gated(&asked, Some(Arc::new(Mutex::new(gate))), |_| {});
-    search(&mut window, "spreadsheet");
-    window.harness.advance(ms(400));
-    put_away(&mut window);
-    window.until("the offer is in the header", |h| h.count(OFFER) == 1);
-    window.click(OFFER);
-    window.until("the header says it is asking", |h| {
-        h.text_of(SAID)
-            .is_some_and(|said| said.contains("Searching") && said.contains("on the server"))
+    crate::lane(async move {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (release, gate) = mpsc::channel();
+        let mut window = open_gated(&asked, Some(Arc::new(Mutex::new(gate))), |_| {}).await;
+        search(&mut window, "spreadsheet");
+        window.harness.advance(ms(400));
+        put_away(&mut window);
+        window.until("the offer is in the header", |h| h.count(OFFER) == 1);
+        window.click(OFFER);
+        window.until("the header says it is asking", |h| {
+            h.text_of(SAID)
+                .is_some_and(|said| said.contains("Searching") && said.contains("on the server"))
+        });
+        assert_eq!(window.harness.count(&format!("{SAID} .pending")), 1);
+        release.send(()).expect("the server waits");
+        window.until("the header says what it found", |h| {
+            h.text_of(SAID)
+                .is_some_and(|said| said.contains("1 conversation found"))
+        });
+        window.until("the offer is to search again", |h| {
+            h.attr(OFFER, "aria-label").as_deref() == Some(copy::aria::SEARCH_ON_SERVER_AGAIN)
+        });
+        assert_eq!(window.harness.count(".server-search"), 0, "a footer");
+        assert_eq!(
+            *asked.lock().unwrap_or_else(|e| e.into_inner()),
+            ["spreadsheet"]
+        );
     });
-    assert_eq!(window.harness.count(&format!("{SAID} .pending")), 1);
-    release.send(()).expect("the server waits");
-    window.until("the header says what it found", |h| {
-        h.text_of(SAID)
-            .is_some_and(|said| said.contains("1 conversation found"))
-    });
-    window.until("the offer is to search again", |h| {
-        h.attr(OFFER, "aria-label").as_deref() == Some(copy::aria::SEARCH_ON_SERVER_AGAIN)
-    });
-    assert_eq!(window.harness.count(".server-search"), 0, "a footer");
-    assert_eq!(
-        *asked.lock().unwrap_or_else(|e| e.into_inner()),
-        ["spreadsheet"]
-    );
 }
 
 /// The chips the header draws are the parser's own reading of a line with quotes and operators.
 #[test]
 fn the_headers_chips_are_the_parsers_tokens() {
-    let mut window = Window::open(|_| {});
-    let line = "from:ada subject:\"lunch plans\" \"on friday\" is:unread";
-    search(&mut window, line);
-    window.harness.advance(ms(800));
-    put_away(&mut window);
-    window.until("the search is the header", |h| {
-        h.count(".list-head .search-face .ds-chip") == 3
-    });
-    let parsed = mail_core::client::search::parse(
-        line,
-        &jiff::tz::TimeZone::UTC,
-        &mail_logic::query::unnamed,
-    );
-    let drawn: Vec<String> = (1..=3)
-        .filter_map(|n| {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let line = "from:ada subject:\"lunch plans\" \"on friday\" is:unread";
+        search(&mut window, line);
+        window.harness.advance(ms(800));
+        put_away(&mut window);
+        window.until("the search is the header", |h| {
+            h.count(".list-head .search-face .ds-chip") == 3
+        });
+        let parsed = mail_core::client::search::parse(
+            line,
+            &jiff::tz::TimeZone::UTC,
+            &mail_logic::query::unnamed,
+        );
+        let drawn: Vec<String> = (1..=3)
+            .filter_map(|n| {
+                window
+                    .harness
+                    .text_of(&format!(".list-head .search-face .ds-chip:nth-child({n})"))
+            })
+            .map(|text| text.trim().to_owned())
+            .collect();
+        assert_eq!(drawn, parsed.operator_tokens);
+        assert_eq!(
             window
                 .harness
-                .text_of(&format!(".list-head .search-face .ds-chip:nth-child({n})"))
-        })
-        .map(|text| text.trim().to_owned())
-        .collect();
-    assert_eq!(drawn, parsed.operator_tokens);
-    assert_eq!(
-        window
-            .harness
-            .text_of(".list-head .search-face .search-words")
-            .as_deref()
-            .map(str::trim),
-        Some("\"on friday\"")
-    );
+                .text_of(".list-head .search-face .search-words")
+                .as_deref()
+                .map(str::trim),
+            Some("\"on friday\"")
+        );
+    });
 }
 
 /// The panel's chips act: a press on an offered operator types it, the keyboard staying in the
 /// field; once the search holds it, its remove button takes it out with its value.
 #[test]
 fn the_panels_chips_type_an_operator_and_take_one_out() {
-    let mut window = Window::open(|_| {});
-    let tokens = ".ds-search-card .ds-text-field-tokens";
-    let first = format!("{tokens} .ds-chip:nth-child(1)");
-    search(&mut window, "");
-    window.until("the syntax is offered, each chip a button", |h| {
-        h.text_of(&format!("{first} .ds-chip-press"))
-            .is_some_and(|chip| chip.trim() == "from:")
-            && h.count(&format!("{tokens} .ds-chip-remove")) == 0
-    });
-    window.click(&format!("{first} .ds-chip-press"));
-    window.until("the press types from:", |h| {
-        h.attr(FIELD, "value").as_deref() == Some("from:")
-    });
-    window.until("the keyboard is still in the field", |h| {
-        h.is_focused(FIELD)
-    });
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let tokens = ".ds-search-card .ds-text-field-tokens";
+        let first = format!("{tokens} .ds-chip:nth-child(1)");
+        search(&mut window, "");
+        window.until("the syntax is offered, each chip a button", |h| {
+            h.text_of(&format!("{first} .ds-chip-press"))
+                .is_some_and(|chip| chip.trim() == "from:")
+                && h.count(&format!("{tokens} .ds-chip-remove")) == 0
+        });
+        window.click(&format!("{first} .ds-chip-press"));
+        window.until("the press types from:", |h| {
+            h.attr(FIELD, "value").as_deref() == Some("from:")
+        });
+        window.until("the keyboard is still in the field", |h| {
+            h.is_focused(FIELD)
+        });
 
-    window.type_text("ada lunch");
-    window.harness.advance(ms(800));
-    window.until("from:ada is held, with a remove button", |h| {
-        h.text_of(&first)
-            .is_some_and(|chip| chip.contains("from:ada"))
-            && h.count(&format!("{tokens} .ds-chip-remove")) == 1
-            && h.count(&format!("{tokens} .ds-chip-press")) == 0
-    });
-    window.click(&format!("{first} .ds-chip-remove"));
-    window.until("from:ada is taken out, its value with it", |h| {
-        h.attr(FIELD, "value").as_deref() == Some("lunch")
-    });
-    window.until("the keyboard is still in the field", |h| {
-        h.is_focused(FIELD)
+        window.type_text("ada lunch");
+        window.harness.advance(ms(800));
+        window.until("from:ada is held, with a remove button", |h| {
+            h.text_of(&first)
+                .is_some_and(|chip| chip.contains("from:ada"))
+                && h.count(&format!("{tokens} .ds-chip-remove")) == 1
+                && h.count(&format!("{tokens} .ds-chip-press")) == 0
+        });
+        window.click(&format!("{first} .ds-chip-remove"));
+        window.until("from:ada is taken out, its value with it", |h| {
+            h.attr(FIELD, "value").as_deref() == Some("lunch")
+        });
+        window.until("the keyboard is still in the field", |h| {
+            h.is_focused(FIELD)
+        });
     });
 }

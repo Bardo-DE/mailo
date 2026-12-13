@@ -7,7 +7,7 @@
 //! The window is `mail_ui::ui::native::root` over a store seeded in a `TempDir`, with an
 //! `Original` whose fetcher and browser are recorders: nothing here touches the network.
 
-use mail_core::{Arrival, SqliteStore, absorb};
+use mail_core::{Arrival, Store, absorb};
 use mail_domain::*;
 use mail_ui_kit::original::{Browse, Fetch, Original};
 use mail_ui_model::copy;
@@ -50,8 +50,8 @@ fn letter(date: &str) -> String {
 
 /// Newest first: the message carrying a calendar, a card and a forward; the letter with links; a
 /// photo and a PDF.
-fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
-    let store = with_account(dir);
+async fn seeded(dir: &std::path::Path) -> Arc<Store> {
+    let store = with_account(dir).await;
     let now = jiff::Timestamp::now();
     let date = |hours: i64| {
         jiff::fmt::rfc2822::to_string(
@@ -106,6 +106,7 @@ fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
         false,
         now,
     )
+    .await
     .unwrap();
     Arc::new(store)
 }
@@ -126,13 +127,13 @@ impl Browse for Opened {
 }
 
 /// The window as `launch` wires it, over the seeded store, a link opened from it going to `browse`.
-fn open(browse: Opened) -> (Harness, tempfile::TempDir) {
+async fn open(browse: Opened) -> (Harness, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let original = Original::new(Arc::new(NoFetch), Arc::new(browse));
     let contexts = mail_ui::ui::native::contexts(
         mail_core::client::Client::open(
-            seeded(dir.path()),
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
+            seeded(dir.path()).await,
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,
@@ -199,85 +200,87 @@ fn titled(harness: &mut Harness, title: &str) {
 /// Space on a tile that has the keyboard opens it too.
 #[test]
 fn a_calendar_a_card_and_a_forward_open_in_peek_and_the_arrows_move_between_them() {
-    let (mut harness, _dir) = open(Opened::default());
-    let harness = &mut harness;
-    open_row(harness, 1);
-    until(harness, "the strip", |h| {
-        h.count(".attachments .att-tile") == 3
-    });
-    let tile = format!("{} .att-mark", item(1));
-    until(harness, "the calendar's tile", |h| h.count(&tile) == 1);
-    let at = centre(harness, &tile);
-    harness.click(at);
-    titled(harness, "Design review");
-    assert_eq!(
-        harness.attr(PEEK, "aria-label").as_deref(),
-        Some("invite.ics")
-    );
-    let facts = harness.text_of(".ds-peek .peek-own").unwrap_or_default();
-    assert!(facts.contains("Room 4"), "the event's place: {facts}");
+    crate::lane(async move {
+        let (mut harness, _dir) = open(Opened::default()).await;
+        let harness = &mut harness;
+        open_row(harness, 1);
+        until(harness, "the strip", |h| {
+            h.count(".attachments .att-tile") == 3
+        });
+        let tile = format!("{} .att-mark", item(1));
+        until(harness, "the calendar's tile", |h| h.count(&tile) == 1);
+        let at = centre(harness, &tile);
+        harness.click(at);
+        titled(harness, "Design review");
+        assert_eq!(
+            harness.attr(PEEK, "aria-label").as_deref(),
+            Some("invite.ics")
+        );
+        let facts = harness.text_of(".ds-peek .peek-own").unwrap_or_default();
+        assert!(facts.contains("Room 4"), "the event's place: {facts}");
 
-    harness.key(Key::Right);
-    titled(harness, "Ada Lovelace");
-    let facts = harness.text_of(".ds-peek .peek-own").unwrap_or_default();
-    assert!(
-        facts.contains("ada@example.test"),
-        "the card's address: {facts}"
-    );
+        harness.key(Key::Right);
+        titled(harness, "Ada Lovelace");
+        let facts = harness.text_of(".ds-peek .peek-own").unwrap_or_default();
+        assert!(
+            facts.contains("ada@example.test"),
+            "the card's address: {facts}"
+        );
 
-    harness.key(Key::Right);
-    titled(harness, "Lunch on Friday");
-    let text = harness
-        .text_of(".ds-peek .peek-own-text")
-        .unwrap_or_default();
-    assert_eq!(text, "See you at noon.", "the forward's text");
-    let facts = harness.text_of(".ds-peek .peek-own").unwrap_or_default();
-    assert!(
-        facts.contains("Grace <grace@example.test>"),
-        "the forward's sender: {facts}"
-    );
+        harness.key(Key::Right);
+        titled(harness, "Lunch on Friday");
+        let text = harness
+            .text_of(".ds-peek .peek-own-text")
+            .unwrap_or_default();
+        assert_eq!(text, "See you at noon.", "the forward's text");
+        let facts = harness.text_of(".ds-peek .peek-own").unwrap_or_default();
+        assert!(
+            facts.contains("Grace <grace@example.test>"),
+            "the forward's sender: {facts}"
+        );
 
-    harness.key(Key::Right);
-    harness.advance(ms(300));
-    assert_eq!(
-        harness.text_of(OWN_TITLE).as_deref(),
-        Some("Lunch on Friday"),
-        "the right arrow moved past the last attachment"
-    );
-    harness.key(Key::Left);
-    titled(harness, "Ada Lovelace");
+        harness.key(Key::Right);
+        harness.advance(ms(300));
+        assert_eq!(
+            harness.text_of(OWN_TITLE).as_deref(),
+            Some("Lunch on Friday"),
+            "the right arrow moved past the last attachment"
+        );
+        harness.key(Key::Left);
+        titled(harness, "Ada Lovelace");
 
-    harness.key(Key::Escape);
-    until(harness, "Peek to close", |h| h.count(PEEK) == 0);
-    assert_eq!(
-        harness.count(".attachments .att-tile"),
-        3,
-        "Esc closed the conversation along with Peek"
-    );
+        harness.key(Key::Escape);
+        until(harness, "Peek to close", |h| h.count(PEEK) == 0);
+        assert_eq!(
+            harness.count(".attachments .att-tile"),
+            3,
+            "Esc closed the conversation along with Peek"
+        );
 
-    // The tiles are on the keyboard's path: Tab reaches one, and Space opens it in Peek; Peek's
-    // close tool closes it.
-    let tile = format!("{} .att-mark", item(2));
-    until(harness, "the card's tile", |h| h.count(&tile) == 1);
-    for _ in 0..120 {
-        if harness.is_focused(&tile) {
-            break;
+        // The tiles are on the keyboard's path: Tab reaches one, and Space opens it in Peek; Peek's
+        // close tool closes it.
+        let tile = format!("{} .att-mark", item(2));
+        until(harness, "the card's tile", |h| h.count(&tile) == 1);
+        for _ in 0..120 {
+            if harness.is_focused(&tile) {
+                break;
+            }
+            harness.key(Key::Tab);
+            harness.advance(ms(20));
         }
-        harness.key(Key::Tab);
-        harness.advance(ms(20));
-    }
-    assert!(
-        harness.is_focused(&tile),
-        "Tab never reached the card's tile:\n{}",
-        harness.html()
-    );
-    assert_eq!(harness.count(PEEK), 0, "Peek opened on Tab");
-    harness.key(Key::Space);
-    titled(harness, "Ada Lovelace");
-    // The head shares the close tool's row; the tool still takes the press.
-    let at = centre(harness, ".ds-peek-tools .ds-button");
-    harness.click(at);
-    until(harness, "Peek to close", |h| h.count(PEEK) == 0);
+        assert!(
+            harness.is_focused(&tile),
+            "Tab never reached the card's tile:\n{}",
+            harness.html()
+        );
+        assert_eq!(harness.count(PEEK), 0, "Peek opened on Tab");
+        harness.key(Key::Space);
+        titled(harness, "Ada Lovelace");
+        // The head shares the close tool's row; the tool still takes the press.
+        let at = centre(harness, ".ds-peek-tools .ds-button");
+        harness.click(at);
+        until(harness, "Peek to close", |h| h.count(PEEK) == 0);
+    });
 }
 
 const MENU_ITEM: &str = ".ds-menu .ds-menu-item";
@@ -308,67 +311,69 @@ fn preview_link(harness: &mut Harness, selector: &str) {
 /// Primary+Return go there, through the window's opener, and close it.
 #[test]
 fn a_links_card_shows_where_it_goes_and_warns_when_its_text_lies() {
-    let opened = Opened::default();
-    let (mut harness, _dir) = open(opened.clone());
-    let harness = &mut harness;
-    open_row(harness, 2);
-    until(harness, "the letter's frame", |h| {
-        h.frame(FRAME)
-            .is_some_and(|f| f.text().contains("the agenda"))
+    crate::lane(async move {
+        let opened = Opened::default();
+        let (mut harness, _dir) = open(opened.clone()).await;
+        let harness = &mut harness;
+        open_row(harness, 2);
+        until(harness, "the letter's frame", |h| {
+            h.frame(FRAME)
+                .is_some_and(|f| f.text().contains("the agenda"))
+        });
+
+        preview_link(harness, "#honest");
+        assert_eq!(
+            harness.attr(PEEK, "aria-label").as_deref(),
+            Some(copy::aria::LINK_DESTINATION)
+        );
+        assert_eq!(
+            harness.text_of(".peek-link-title").as_deref(),
+            Some("the agenda")
+        );
+        assert_eq!(
+            harness.text_of(".peek-link-site").as_deref(),
+            Some("example.test")
+        );
+        assert_eq!(harness.text_of(".peek-link-url").as_deref(), Some(HONEST));
+        assert_eq!(
+            harness.count(".peek-link .ds-inline-banner"),
+            0,
+            "an honest link warned"
+        );
+        harness.key(Key::Escape);
+        until(harness, "Peek to close", |h| h.count(PEEK) == 0);
+        assert!(opened.0.lock().unwrap().is_empty(), "Esc opened the link");
+
+        preview_link(harness, "#honest");
+        harness.chord(&[PRIMARY], Key::Enter);
+        until(harness, "Peek to close", |h| h.count(PEEK) == 0);
+        assert_eq!(*opened.0.lock().unwrap(), vec![HONEST.to_owned()]);
+
+        preview_link(harness, "#lying");
+        assert_eq!(
+            harness.text_of(".peek-link-site").as_deref(),
+            Some("attacker.test")
+        );
+        let warning = harness
+            .text_of(".peek-link .ds-inline-banner")
+            .unwrap_or_default();
+        assert!(
+            warning.contains(&copy::errors::link_goes_elsewhere(
+                "attacker.test",
+                "bank.com"
+            )),
+            "the lying link's warning: {warning:?}"
+        );
+        let open_link = (1..=2)
+            .map(|n| format!(".peek-link-actions .ds-button:nth-of-type({n})"))
+            .find(|b| harness.text_of(b).as_deref() == Some(copy::controls::OPEN_LINK))
+            .expect("Open Link");
+        let at = centre(harness, &open_link);
+        harness.click(at);
+        until(harness, "Peek to close", |h| h.count(PEEK) == 0);
+        assert_eq!(
+            *opened.0.lock().unwrap(),
+            vec![HONEST.to_owned(), LYING.to_owned()]
+        );
     });
-
-    preview_link(harness, "#honest");
-    assert_eq!(
-        harness.attr(PEEK, "aria-label").as_deref(),
-        Some(copy::aria::LINK_DESTINATION)
-    );
-    assert_eq!(
-        harness.text_of(".peek-link-title").as_deref(),
-        Some("the agenda")
-    );
-    assert_eq!(
-        harness.text_of(".peek-link-site").as_deref(),
-        Some("example.test")
-    );
-    assert_eq!(harness.text_of(".peek-link-url").as_deref(), Some(HONEST));
-    assert_eq!(
-        harness.count(".peek-link .ds-inline-banner"),
-        0,
-        "an honest link warned"
-    );
-    harness.key(Key::Escape);
-    until(harness, "Peek to close", |h| h.count(PEEK) == 0);
-    assert!(opened.0.lock().unwrap().is_empty(), "Esc opened the link");
-
-    preview_link(harness, "#honest");
-    harness.chord(&[PRIMARY], Key::Enter);
-    until(harness, "Peek to close", |h| h.count(PEEK) == 0);
-    assert_eq!(*opened.0.lock().unwrap(), vec![HONEST.to_owned()]);
-
-    preview_link(harness, "#lying");
-    assert_eq!(
-        harness.text_of(".peek-link-site").as_deref(),
-        Some("attacker.test")
-    );
-    let warning = harness
-        .text_of(".peek-link .ds-inline-banner")
-        .unwrap_or_default();
-    assert!(
-        warning.contains(&copy::errors::link_goes_elsewhere(
-            "attacker.test",
-            "bank.com"
-        )),
-        "the lying link's warning: {warning:?}"
-    );
-    let open_link = (1..=2)
-        .map(|n| format!(".peek-link-actions .ds-button:nth-of-type({n})"))
-        .find(|b| harness.text_of(b).as_deref() == Some(copy::controls::OPEN_LINK))
-        .expect("Open Link");
-    let at = centre(harness, &open_link);
-    harness.click(at);
-    until(harness, "Peek to close", |h| h.count(PEEK) == 0);
-    assert_eq!(
-        *opened.0.lock().unwrap(),
-        vec![HONEST.to_owned(), LYING.to_owned()]
-    );
 }

@@ -44,56 +44,61 @@ fn sort_by(window: &mut Window, name: &str) {
 
 #[test]
 fn the_list_sorts_from_its_more_menu_and_keeps_the_order() {
-    let mut window = Window::open(|_| {});
-    let newest: Vec<String> = INBOX.iter().map(|(_, s)| (*s).to_owned()).collect();
-    window.until("the inbox is newest first", |h| subjects(h) == newest);
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let newest: Vec<String> = INBOX.iter().map(|(_, s)| (*s).to_owned()).collect();
+        window.until("the inbox is newest first", |h| subjects(h) == newest);
 
-    sort_by(&mut window, copy::menus::sort_key(Property::Subject));
-    let want = a_to_z();
-    window.until("the inbox is A to Z", |h| subjects(h) == want);
+        sort_by(&mut window, copy::menus::sort_key(Property::Subject));
+        let want = a_to_z();
+        window.until("the inbox is A to Z", |h| subjects(h) == want);
 
-    let [_, z_to_a] = copy::menus::sort_dirs(Property::Subject);
-    sort_by(&mut window, z_to_a);
-    let want: Vec<String> = a_to_z().into_iter().rev().collect();
-    window.until("the inbox is Z to A", |h| subjects(h) == want);
+        let [_, z_to_a] = copy::menus::sort_dirs(Property::Subject);
+        sort_by(&mut window, z_to_a);
+        let want: Vec<String> = a_to_z().into_iter().rev().collect();
+        window.until("the inbox is Z to A", |h| subjects(h) == want);
 
-    // The order is written a moment after the choice, off the drawing thread.
-    let root = mail_ui_model::settings::root_for(&window.dirs().config);
-    let want = Some(ListOrder(Sort {
-        property: Property::Subject,
-        dir: SortDir::Desc,
-    }));
-    window.until("the order is kept under the inbox's id", move |_| {
-        mail_ui_model::settings::load(&root)
-            .window
-            .sorts
-            .get(&INBOX_ID)
-            == want.as_ref()
+        // The order is written a moment after the choice, off the drawing thread.
+        let root = mail_ui_model::settings::root_for(&window.dirs().config);
+        let want = Some(ListOrder(Sort {
+            property: Property::Subject,
+            dir: SortDir::Desc,
+        }));
+        window.until("the order is kept under the inbox's id", move |_| {
+            mail_ui_model::settings::load(&root)
+                .window
+                .sorts
+                .get(&INBOX_ID)
+                == want.as_ref()
+        });
+
+        // Back to the date, which runs newest first when picked.
+        sort_by(&mut window, copy::menus::sort_key(Property::Date));
+        window.until("the inbox is newest first again", |h| subjects(h) == newest);
     });
-
-    // Back to the date, which runs newest first when picked.
-    sort_by(&mut window, copy::menus::sort_key(Property::Date));
-    window.until("the inbox is newest first again", |h| subjects(h) == newest);
 }
 
 #[test]
 fn a_kept_order_is_the_list_s_when_the_window_opens() {
-    let kept = Sort {
-        property: Property::Subject,
-        dir: SortDir::Asc,
-    };
-    let mut window = Window::open_with(
-        jiff::Timestamp::now(),
-        |_| {},
-        |dir, contexts| {
-            let root = mail_ui_model::settings::root_for(&dir.join("config"));
-            mail_ui_model::settings::change(&root, |settings| {
-                settings.window.sorts.insert(INBOX_ID, ListOrder(kept));
-            })
-            .expect("settings.toml is written");
-            contexts
-        },
-    );
-    let want = a_to_z();
-    window.until("the inbox opens A to Z", |h| subjects(h) == want);
+    crate::lane(async move {
+        let kept = Sort {
+            property: Property::Subject,
+            dir: SortDir::Asc,
+        };
+        let mut window = Window::open_with(
+            jiff::Timestamp::now(),
+            async |_| {},
+            |dir, contexts| {
+                let root = mail_ui_model::settings::root_for(&dir.join("config"));
+                mail_ui_model::settings::change(&root, |settings| {
+                    settings.window.sorts.insert(INBOX_ID, ListOrder(kept));
+                })
+                .expect("settings.toml is written");
+                contexts
+            },
+        )
+        .await;
+        let want = a_to_z();
+        window.until("the inbox opens A to Z", |h| subjects(h) == want);
+    });
 }

@@ -2,7 +2,8 @@
 //! search panel's rows, an open menu's items, and the outbox's submissions.
 
 use jiff::Timestamp;
-use mail_core::{SqliteStore, Store};
+use mail_core::Store;
+use mail_core::client::Client;
 use mail_domain::{
     DraftId, Filter, MailboxRole, PageReq, Property, ProtoOp, Query, Sort, SortDir, TextMatch,
     ThreadSummary,
@@ -88,30 +89,32 @@ pub struct Queued {
     pub raw: String,
 }
 
-/// Every submission in the outbox, due or not.
-pub fn queued(store: &SqliteStore) -> Vec<Queued> {
-    let far = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 3650);
-    store
-        .outbox_due(account(), far)
-        .expect("the outbox reads")
-        .into_iter()
-        .filter_map(|entry| match entry.op {
-            ProtoOp::Submit {
+/// Every submission in the outbox, due or not, read through `client`.
+pub async fn queued(client: &Client) -> Vec<Queued> {
+    let ops = mail_core::fixtures::seed::outbox_ops(client.source(), &account()).await;
+    let mut submissions = Vec::new();
+    for op in ops {
+        if let ProtoOp::Submit {
+            draft,
+            raw,
+            rcpt_to,
+            ..
+        } = op
+        {
+            let bytes = client
+                .stored()
+                .blob(raw)
+                .await
+                .expect("the submission's bytes read")
+                .expect("the submission's bytes");
+            submissions.push(Queued {
                 draft,
-                raw,
                 rcpt_to,
-                ..
-            } => {
-                let bytes = store.blobs().get(raw).expect("the submission's bytes");
-                Some(Queued {
-                    draft,
-                    rcpt_to,
-                    raw: String::from_utf8_lossy(&bytes).into_owned(),
-                })
-            }
-            _ => None,
-        })
-        .collect()
+                raw: String::from_utf8_lossy(&bytes).into_owned(),
+            });
+        }
+    }
+    submissions
 }
 
 /// `raw` read as mail is read: its text, its HTML and its attachments, decoded.
@@ -120,7 +123,7 @@ pub fn parsed(raw: &str) -> mail_domain::mime::Parsed {
 }
 
 /// The conversations `filter` lists at `at`, newest first.
-pub fn listed(store: &SqliteStore, filter: Filter, at: Timestamp) -> Vec<ThreadSummary> {
+pub async fn listed(store: &Store, filter: Filter, at: Timestamp) -> Vec<ThreadSummary> {
     let query = Query {
         filter,
         sort: Sort {
@@ -132,16 +135,22 @@ pub fn listed(store: &SqliteStore, filter: Filter, at: Timestamp) -> Vec<ThreadS
             limit: 50,
         },
     };
-    store.threads(&query, at).expect("the store lists").items
+    mail_core::fixtures::in_read!(store, |read| {
+        mail_core::read::threads(&mut read, &query, at)
+            .await
+            .expect("the store lists")
+            .items
+    })
 }
 
 /// The conversation whose subject is `subject`, as stored now.
-pub fn conversation(store: &SqliteStore, subject: &str) -> ThreadSummary {
+pub async fn conversation(store: &Store, subject: &str) -> ThreadSummary {
     let found = listed(
         store,
         Filter::Subject(TextMatch::Contains(subject.to_owned())),
         Timestamp::now(),
-    );
+    )
+    .await;
     found
         .into_iter()
         .find(|thread| thread.subject == subject)
@@ -149,12 +158,13 @@ pub fn conversation(store: &SqliteStore, subject: &str) -> ThreadSummary {
 }
 
 /// The subjects the Inbox lists at `at`, as the window and the CLI ask for it.
-pub fn inbox_at(store: &SqliteStore, at: Timestamp) -> Vec<String> {
+pub async fn inbox_at(store: &Store, at: Timestamp) -> Vec<String> {
     listed(
         store,
         mail_logic::mailbox_filter::for_role(MailboxRole::Inbox),
         at,
     )
+    .await
     .into_iter()
     .map(|thread| thread.subject)
     .collect()

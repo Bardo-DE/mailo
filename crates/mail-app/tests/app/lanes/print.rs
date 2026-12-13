@@ -15,7 +15,7 @@ const APART: usize = 2;
 const SAVE: usize = 4;
 
 /// A second message in the review's conversation, so a printout has two to lay out.
-fn answered(store: &mail_core::SqliteStore) {
+async fn answered(store: &mail_core::Store) {
     let subject = INBOX[3].1;
     deliver(
         store,
@@ -27,7 +27,8 @@ fn answered(store: &mail_core::SqliteStore) {
              Agreed on every point.\r\n",
             hours_ago(0)
         ),
-    );
+    )
+    .await;
 }
 
 /// The pages of `pdf`.
@@ -60,54 +61,56 @@ fn toast(window: &mut Window) -> String {
 
 #[test]
 fn each_print_row_hands_its_own_printout_over_and_save_as_pdf_writes_one() {
-    let mut window = Window::open(answered);
-    let subject = INBOX[3].1;
-    window.open_subject(subject);
-    window.until("both messages are in the reader", |h| {
-        h.count(".reader article.frame") == 2
+    crate::lane(async move {
+        let mut window = Window::open(answered).await;
+        let subject = INBOX[3].1;
+        window.open_subject(subject);
+        window.until("both messages are in the reader", |h| {
+            h.count(".reader article.frame") == 2
+        });
+
+        print(&mut window, FLOW);
+        window.until_printed("the print dialog is handed the conversation", 1);
+        assert!(
+            !toast(&mut window).trim().is_empty(),
+            "no word of how it ended"
+        );
+        print(&mut window, APART);
+        window.until_printed("the print dialog is handed each message", 2);
+        let printed = window.printed();
+        assert_eq!(printed.len(), 2, "not two printouts");
+        let (flow, apart) = (&printed[0], &printed[1]);
+        assert!(flow.0.starts_with(b"%PDF"), "the first printout is no PDF");
+        assert_eq!(flow.1, subject);
+        assert_eq!(apart.1, subject);
+        assert!(
+            pages(&apart.0) >= 2 && pages(&apart.0) > pages(&flow.0),
+            "each message did not get pages of its own: {} against {}",
+            pages(&apart.0),
+            pages(&flow.0)
+        );
+
+        print(&mut window, SAVE);
+        let saves = window.saves();
+        window.until("the toast says where it saved it", |h| {
+            h.text_of(".ds-toast-body")
+                .is_some_and(|toast| toast.contains(&*saves.to_string_lossy()))
+        });
+        let saved: Vec<_> = std::fs::read_dir(window.saves())
+            .expect("the save directory")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .collect();
+        assert_eq!(saved.len(), 1, "{saved:?}");
+        let bytes = std::fs::read(&saved[0]).expect("the saved PDF");
+        assert!(bytes.starts_with(b"%PDF"), "not a PDF: {:?}", saved[0]);
+        assert_eq!(window.printed().len(), 2, "saving opened the print dialog");
+
+        // ⌘P hands the open conversation over as one flowing printout.
+        window.press(&[PRIMARY], Key::Char('p'), 1);
+        window.until_printed("⌘P hands the conversation over", 3);
+        let printed = window.printed();
+        assert_eq!(printed[2].1, subject);
+        assert_eq!(pages(&printed[2].0), pages(&printed[0].0));
     });
-
-    print(&mut window, FLOW);
-    window.until_printed("the print dialog is handed the conversation", 1);
-    assert!(
-        !toast(&mut window).trim().is_empty(),
-        "no word of how it ended"
-    );
-    print(&mut window, APART);
-    window.until_printed("the print dialog is handed each message", 2);
-    let printed = window.printed();
-    assert_eq!(printed.len(), 2, "not two printouts");
-    let (flow, apart) = (&printed[0], &printed[1]);
-    assert!(flow.0.starts_with(b"%PDF"), "the first printout is no PDF");
-    assert_eq!(flow.1, subject);
-    assert_eq!(apart.1, subject);
-    assert!(
-        pages(&apart.0) >= 2 && pages(&apart.0) > pages(&flow.0),
-        "each message did not get pages of its own: {} against {}",
-        pages(&apart.0),
-        pages(&flow.0)
-    );
-
-    print(&mut window, SAVE);
-    let saves = window.saves();
-    window.until("the toast says where it saved it", |h| {
-        h.text_of(".ds-toast-body")
-            .is_some_and(|toast| toast.contains(&*saves.to_string_lossy()))
-    });
-    let saved: Vec<_> = std::fs::read_dir(window.saves())
-        .expect("the save directory")
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .collect();
-    assert_eq!(saved.len(), 1, "{saved:?}");
-    let bytes = std::fs::read(&saved[0]).expect("the saved PDF");
-    assert!(bytes.starts_with(b"%PDF"), "not a PDF: {:?}", saved[0]);
-    assert_eq!(window.printed().len(), 2, "saving opened the print dialog");
-
-    // ⌘P hands the open conversation over as one flowing printout.
-    window.press(&[PRIMARY], Key::Char('p'), 1);
-    window.until_printed("⌘P hands the conversation over", 3);
-    let printed = window.printed();
-    assert_eq!(printed[2].1, subject);
-    assert_eq!(pages(&printed[2].0), pages(&printed[0].0));
 }

@@ -8,35 +8,43 @@ use crate::ui::settings_tests::window::opened_on;
 use crate::ui::signatures::row_id;
 use dioxus::dioxus_core::VirtualDom;
 use mail_core::client::testing::core::signature;
-use mail_domain::{IdentityId, Signature};
+use mail_domain::Signature;
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
 
 /// A signature called "Work" on the fixture's first address that sends, made before the window
 /// opens.
-fn work_signature(built: &Work) -> Signature {
+async fn work_signature(built: &Work) -> Signature {
     // The reference fixture's accounts are plans without identities, as an account is stored.
-    let (address, account) =
-        mail_core::client::testing::core::compose::sending_accounts(&built.store)
-            .into_iter()
-            .next()
-            .expect("the fixture has an account that sends");
-    identify(&built.store, IdentityId::generate(), account, &address);
-    let (identity, _) = signature::every(&built.store)
-        .unwrap()
+    let (address, account) = crate::ui::fixtures::client(&built.store)
+        .compose()
+        .sending_accounts()
+        .await
         .into_iter()
         .next()
-        .expect("the fixture sends from an address");
-    signature::create(&built.store, identity.id, "Work").unwrap()
+        .expect("the fixture has an account that sends");
+    identify(&built.store, account, &address).await;
+    let (identity, _) = mail_core::fixtures::in_read!(built.store, |read| signature::every(
+        &mut read
+    )
+    .await
+    .unwrap())
+    .into_iter()
+    .next()
+    .expect("the fixture sends from an address");
+    signature::create(&built.store, identity.id, "Work")
+        .await
+        .unwrap()
 }
 
 /// The Settings window on Signatures, with `made`'s account pushed from its row in the list and
 /// then its page from its row.
-fn pushed(built: &Work, made: &Signature) -> (VirtualDom, Seen) {
-    let (mut dom, seen) = opened_on(built, PageId::SIGNATURES);
-    let account = built
-        .store
+async fn pushed(built: &Work, made: &Signature) -> (VirtualDom, Seen) {
+    let (mut dom, seen) = opened_on(built, PageId::SIGNATURES).await;
+    let account = crate::ui::fixtures::client(&built.store)
+        .stored()
         .identity(made.identity)
+        .await
         .unwrap()
         .expect("the signature's identity")
         .account;
@@ -56,15 +64,20 @@ fn pushed(built: &Work, made: &Signature) -> (VirtualDom, Seen) {
 /// signature back as it was.
 #[tokio::test]
 async fn a_deleted_signature_is_said_with_an_undo_that_puts_it_back() {
-    let built = work();
-    let made = work_signature(&built);
-    let (mut dom, seen) = pushed(&built, &made);
+    let built = work().await;
+    let made = work_signature(&built).await;
+    let (mut dom, seen) = pushed(&built, &made).await;
     click(
         &mut dom,
         seen.one("aria-label", &copy::aria::delete_signature("Work")),
     );
     let _ = drain_seen(&mut dom);
-    assert!(built.store.signature(made.id).is_err(), "not deleted");
+    let client = crate::ui::fixtures::client(&built.store);
+    settle_quiet(&mut dom).await;
+    assert!(
+        client.stored().signature(made.id).await.is_err(),
+        "not deleted"
+    );
 
     // The toast is the UI kit's, laid out a frame after the push.
     let mut page = String::new();
@@ -83,21 +96,22 @@ async fn a_deleted_signature_is_said_with_an_undo_that_puts_it_back() {
 
     // What the Undo puts back.
     mail_ui_kit::motion::Restore::Signature(made.clone())
-        .put_back(&crate::ui::fixtures::client(&built.store))
+        .put_back(&client)
+        .await
         .unwrap();
-    assert_eq!(built.store.signature(made.id).unwrap(), made);
+    assert_eq!(client.stored().signature(made.id).await.unwrap(), made);
 }
 
 /// A name the store will not keep (the signature went from under the page) is said under the
 /// words, rather than lost in silence.
 #[tokio::test]
 async fn a_name_the_store_refuses_is_said_on_the_page() {
-    let built = work();
-    let made = work_signature(&built);
-    let (mut dom, seen) = pushed(&built, &made);
+    let built = work().await;
+    let made = work_signature(&built).await;
+    let (mut dom, seen) = pushed(&built, &made).await;
     assert!(!dioxus_ssr::render(&dom).contains(copy::errors::NOT_KEPT_HERE));
 
-    built.store.delete_signature(made.id).unwrap();
+    signature::delete(&built.store, made.id).await.unwrap();
     let name = seen.one("aria-placeholder", mail_domain::UNNAMED_SIGNATURE);
     type_into(&mut dom, name, "Home");
     let _ = drain_seen(&mut dom);

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::archive::maildir::INFO;
 use mail_domain::id::new_account_id;
@@ -25,10 +25,8 @@ fn now() -> jiff::Timestamp {
     jiff::Timestamp::from_second(1_700_000_000).unwrap()
 }
 
-fn fresh_store() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path().join("blobs")).unwrap());
-    (store, dir)
+async fn fresh_store() -> (Arc<Store>, tempfile::TempDir) {
+    crate::ui::fixtures::empty().await
 }
 
 fn message(id: &str, subject: &str) -> String {
@@ -74,8 +72,10 @@ fn an_mbox(under: &Path) -> PathBuf {
 }
 
 /// Every message the account holds, by subject.
-fn subjects(store: &SqliteStore, account: AccountId) -> Vec<String> {
-    let page = store
+async fn subjects(store: &Arc<Store>, account: AccountId) -> Vec<String> {
+    let client = crate::ui::fixtures::client(store);
+    let page = client
+        .stored()
         .threads(
             &Query {
                 filter: Filter::Account(account),
@@ -90,19 +90,20 @@ fn subjects(store: &SqliteStore, account: AccountId) -> Vec<String> {
             },
             now(),
         )
+        .await
         .unwrap();
-    let mut out: Vec<String> = page
-        .items
-        .iter()
-        .flat_map(|t| store.thread(t.id).unwrap().messages)
-        .map(|id| store.message(id).unwrap().subject)
-        .collect();
+    let mut out = Vec::new();
+    for thread in &page.items {
+        for id in client.stored().thread(thread.id).await.unwrap().messages {
+            out.push(client.stored().message(id).await.unwrap().subject);
+        }
+    }
     out.sort();
     out
 }
 
-fn the_local_account(store: &SqliteStore) -> AccountId {
-    let local = mail_core::client::testing::core::sync::local_accounts(store);
+async fn the_local_account(store: &Store) -> AccountId {
+    let local = mail_core::client::testing::core::sync::local_accounts(store).await;
     assert_eq!(local.len(), 1, "one local account: {local:?}");
     local[0].clone()
 }
@@ -119,9 +120,9 @@ fn looked_mail(path: &Path) -> (Source, usize, String) {
     }
 }
 
-#[test]
-fn a_maildir_is_counted_then_imported_into_local_folders() {
-    let (store, dir) = fresh_store();
+#[tokio::test]
+async fn a_maildir_is_counted_then_imported_into_local_folders() {
+    let (store, dir) = fresh_store().await;
     let root = a_maildir(dir.path());
     let (source, count, said) = looked_mail(&root);
     assert_eq!(
@@ -129,7 +130,11 @@ fn a_maildir_is_counted_then_imported_into_local_folders() {
         mail_core::client::testing::source(&Maildir, root.clone())
     );
     assert_eq!((count, said.as_str()), (3, "Maildir, 3 messages"));
-    assert!(mail_core::client::testing::core::sync::local_accounts(&store).is_empty());
+    assert!(
+        mail_core::client::testing::core::sync::local_accounts(&store)
+            .await
+            .is_empty()
+    );
 
     let mut seen = Vec::new();
     let done = import_now(
@@ -139,6 +144,7 @@ fn a_maildir_is_counted_then_imported_into_local_folders() {
         now(),
         &mut |so_far| seen.push(so_far.read),
     )
+    .await
     .unwrap();
     assert_eq!((done.total.read, done.total.added), (3, 3));
     assert_eq!(
@@ -147,16 +153,16 @@ fn a_maildir_is_counted_then_imported_into_local_folders() {
     );
     assert_eq!(done.queued, None, "local mail waits for no upload");
     assert_eq!(seen.last(), Some(&3), "progress reached the end: {seen:?}");
-    let account = the_local_account(&store);
+    let account = the_local_account(&store).await;
     assert_eq!(
-        subjects(&store, account),
+        subjects(&store, account).await,
         vec!["a receipt", "fresh", "starred"]
     );
 }
 
-#[test]
-fn an_mbox_is_counted_then_imported_into_local_folders_once() {
-    let (store, dir) = fresh_store();
+#[tokio::test]
+async fn an_mbox_is_counted_then_imported_into_local_folders_once() {
+    let (store, dir) = fresh_store().await;
     let path = an_mbox(dir.path());
     let (source, count, said) = looked_mail(&path);
     assert_eq!(
@@ -172,14 +178,15 @@ fn an_mbox_is_counted_then_imported_into_local_folders_once() {
         now(),
         &mut |_| {},
     )
+    .await
     .unwrap();
     assert_eq!(
         done.said,
         "2 message(s) read; 2 kept in local folders; 0 already there"
     );
-    let account = the_local_account(&store);
+    let account = the_local_account(&store).await;
     assert_eq!(
-        subjects(&store, account.clone()),
+        subjects(&store, account.clone()).await,
         vec!["Re: lunch", "lunch"]
     );
 
@@ -190,23 +197,25 @@ fn an_mbox_is_counted_then_imported_into_local_folders_once() {
         now(),
         &mut |_| {},
     )
+    .await
     .unwrap();
     assert_eq!(
         again.said,
         "2 message(s) read; 0 kept in local folders; 2 already there"
     );
-    assert_eq!(subjects(&store, account).len(), 2);
+    assert_eq!(subjects(&store, account).await.len(), 2);
 }
 
-#[test]
-fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
-    let built = crate::ui::fixtures::work();
+#[tokio::test]
+async fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
+    let built = crate::ui::fixtures::work().await;
     let out = tempfile::tempdir().unwrap();
-    let chosen =
-        mail_core::client::testing::core::export::select(&built.store, "inbox", now()).unwrap();
+    let chosen = mail_core::client::testing::core::export::select(&built.store, "inbox", now())
+        .await
+        .unwrap();
     assert!(!chosen.is_empty(), "the fixture's inbox has mail");
     assert_eq!(
-        work::counted(&crate::ui::fixtures::client(&built.store), "inbox", now()),
+        work::counted(&crate::ui::fixtures::client(&built.store), "inbox", now()).await,
         Counted::Some(chosen.len())
     );
     for format in writers() {
@@ -219,6 +228,7 @@ fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
             now(),
             &mut |_| {},
         )
+        .await
         .unwrap_or_else(|why| panic!("{format:?}: {why}"));
         assert!(
             path.exists(),
@@ -237,7 +247,7 @@ fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
             "{format:?}: {said}"
         );
 
-        let (again, _kept) = fresh_store();
+        let (again, _kept) = fresh_store().await;
         // A directory of loose files is imported one at a time; the directory as a whole is
         // not a Maildir.
         if format.slug() == "eml" {
@@ -251,6 +261,7 @@ fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
                     now(),
                     &mut |_| {},
                 )
+                .await
                 .unwrap()
                 .total
                 .read;
@@ -266,6 +277,7 @@ fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
             now(),
             &mut |_| {},
         )
+        .await
         .unwrap();
         assert_eq!(back.total.read, done.written, "{format:?}");
         assert_eq!(back.total.added, done.written, "{format:?}");
@@ -357,8 +369,8 @@ fn counts_are_read_with_their_thousands_apart() {
     }
 }
 
-#[test]
-fn the_export_opens_on_the_search_or_the_place_being_shown() {
+#[tokio::test]
+async fn the_export_opens_on_the_search_or_the_place_being_shown() {
     let mut shell = Shell::default();
     let place =
         |shell: &Shell| mail_ui_kit::view::place_name(&shell.places[shell.selected]).to_owned();
@@ -382,24 +394,18 @@ fn the_export_opens_on_the_search_or_the_place_being_shown() {
     shell.search = "from:dana has:attachment".to_owned();
     assert_eq!(prefill(&shell), "from:dana has:attachment");
     // What the field opens with means what the place lists.
-    let built = crate::ui::fixtures::work();
+    let built = crate::ui::fixtures::work().await;
     assert!(matches!(
-        work::counted(&crate::ui::fixtures::client(&built.store), "is:kept", now()),
+        work::counted(&crate::ui::fixtures::client(&built.store), "is:kept", now()).await,
         Counted::Some(n) if n > 0
     ));
 }
 
 /// An empty store with one IMAP account whose folders are listed, and a POP3 account.
-fn with_folders() -> (Arc<SqliteStore>, tempfile::TempDir, AccountId) {
-    let (store, dir) = fresh_store();
-    let add = |id: AccountId, plan: &AccountPlan| {
-        mail_core::client::testing::seed::seed_account_plan(
-            &store,
-            id.clone(),
-            &plan.address,
-            plan,
-            Some(now()),
-        );
+async fn with_folders() -> (Arc<Store>, tempfile::TempDir, AccountId) {
+    let (store, dir) = fresh_store().await;
+    let add = async |id: AccountId, plan: AccountPlan| {
+        seed::add_planned(&store, &id, &plan, None).await;
     };
     let imap = new_account_id();
     let manual = presets::Manual {
@@ -417,8 +423,9 @@ fn with_folders() -> (Arc<SqliteStore>, tempfile::TempDir, AccountId) {
     };
     add(
         imap.clone(),
-        &presets::manual("me@nowhere.example", &manual, now()).plan,
-    );
+        presets::manual("me@nowhere.example", &manual, now()).plan,
+    )
+    .await;
     let pop = presets::ManualPop3 {
         pop3: mail_domain::Endpoint {
             host: "pop.nowhere.example".to_owned(),
@@ -434,8 +441,9 @@ fn with_folders() -> (Arc<SqliteStore>, tempfile::TempDir, AccountId) {
     };
     add(
         new_account_id(),
-        &presets::manual_pop3("pop@nowhere.example", &pop).plan,
-    );
+        presets::manual_pop3("pop@nowhere.example", &pop).plan,
+    )
+    .await;
     let folder = |path: &str| Folder {
         account: imap.clone(),
         path: path.to_owned(),
@@ -444,15 +452,18 @@ fn with_folders() -> (Arc<SqliteStore>, tempfile::TempDir, AccountId) {
         subscription: Subscription::Subscribed,
         holds: Holds::Mail,
     };
-    store
-        .put_folders(imap.clone(), vec![folder("INBOX"), folder("Archive/2023")])
-        .unwrap();
+    crate::ui::fixtures::put_folders(
+        &store,
+        &imap,
+        vec![folder("INBOX"), folder("Archive/2023")],
+    )
+    .await;
     (store, dir, imap)
 }
 
-#[test]
-fn imported_mail_goes_to_local_folders_or_an_imap_accounts_folder() {
-    let (store, _dir, imap) = with_folders();
+#[tokio::test]
+async fn imported_mail_goes_to_local_folders_or_an_imap_accounts_folder() {
+    let (store, _dir, imap) = with_folders().await;
     let folder = |path: &str| Dest::Folder {
         account: imap.clone(),
         address: "me@nowhere.example".to_owned(),
@@ -460,13 +471,15 @@ fn imported_mail_goes_to_local_folders_or_an_imap_accounts_folder() {
     };
     let wanted = vec![Dest::Local, folder("Archive/2023"), folder("INBOX")];
     assert_eq!(
-        work::destinations(&crate::ui::fixtures::client(&store)),
+        work::destinations(&crate::ui::fixtures::client(&store)).await,
         wanted
     );
     // Local folders are somewhere to import into, never an account to upload to.
-    mail_core::client::testing::core::account::local(&store, now()).unwrap();
+    mail_core::client::testing::core::account::local(&store, now())
+        .await
+        .unwrap();
     assert_eq!(
-        work::destinations(&crate::ui::fixtures::client(&store)),
+        work::destinations(&crate::ui::fixtures::client(&store)).await,
         wanted
     );
     let labels: Vec<String> = wanted.iter().map(Dest::label).collect();

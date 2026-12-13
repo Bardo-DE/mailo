@@ -24,7 +24,7 @@ use crate::native::ms;
 use crate::store::acct_account;
 use crate::store::{Seed, seeded_with};
 use drive::{Drive, PRIMARY};
-use mail_core::{SqliteStore, Store};
+use mail_core::Store;
 use mail_domain::*;
 use mail_ui::ui::native::MessageOpen;
 use mail_ui_kit::window::{Ask, OpenWindow, Windows};
@@ -68,7 +68,7 @@ impl Recorder {
 }
 
 /// A store in `dir` with one account, its identity and capabilities, and [`INBOX`].
-fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
+async fn seeded(dir: &std::path::Path) -> Arc<Store> {
     seeded_with(
         dir,
         Seed {
@@ -77,10 +77,11 @@ fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
             ..Seed::default()
         },
     )
+    .await
 }
 
 /// The conversation whose subject is `subject`, as the store has it.
-fn thread(store: &SqliteStore, subject: &str) -> ThreadSummary {
+async fn thread(store: &Store, subject: &str) -> ThreadSummary {
     let query = Query {
         filter: Filter::Account(acct_account()),
         sort: Sort {
@@ -92,31 +93,50 @@ fn thread(store: &SqliteStore, subject: &str) -> ThreadSummary {
             limit: 100,
         },
     };
-    store
-        .threads(&query, jiff::Timestamp::now())
-        .unwrap()
-        .items
+    let found = mail_core::fixtures::in_read!(store, |read| {
+        mail_core::read::threads(&mut read, &query, jiff::Timestamp::now())
+            .await
+            .unwrap()
+            .items
+    });
+    found
         .into_iter()
         .find(|thread| thread.subject == subject)
         .unwrap_or_else(|| panic!("no conversation {subject:?}"))
 }
 
+/// Advance `harness`, as [`settle_until`] does, until `done` holds of the store. The store is
+/// read between steps, so the wait is one the harness's thread can make while the client's
+/// tasks run.
+async fn settle_stored(harness: &mut Harness, what: &str, done: impl AsyncFn() -> bool) {
+    let deadline = std::time::Instant::now() + settle::WAIT_BOUND;
+    while !done().await {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{what}:\n{}",
+            harness.html()
+        );
+        harness.advance(ms(10));
+        tokio::time::sleep(ms(1)).await;
+    }
+}
+
 /// What every window of the app is handed: the store, no directories, and a printer that never
 /// opens a dialog.
-fn window_contexts(store: &Arc<SqliteStore>) -> RootContexts {
+fn window_contexts(store: &Arc<Store>) -> RootContexts {
     let printer = mail_ui::reader::print::Printer::with_dialog(|_, _| Ok(PrintOutcome::Cancelled));
     window_contexts_printing(store, printer)
 }
 
 /// [`window_contexts`] with `printer`, for a test that reads what the window prints.
 fn window_contexts_printing(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     printer: mail_ui::reader::print::Printer,
 ) -> RootContexts {
     mail_ui::ui::native::contexts(
         mail_core::client::Client::open(
             Arc::clone(store),
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,
@@ -128,13 +148,13 @@ fn window_contexts_printing(
 
 /// The main window over `store`, first frame drawn, its "Open in new window" going to the
 /// recorder it returns.
-fn main_window(store: &Arc<SqliteStore>) -> (Harness, Arc<Recorder>) {
+fn main_window(store: &Arc<Store>) -> (Harness, Arc<Recorder>) {
     main_window_on(Clock::Virtual, store)
 }
 
 /// [`main_window`] on `clock`. Two windows in one test share the thread's one installed clock, so
 /// a test that drives both runs them on the wall clock; a test with one window runs it virtually.
-fn main_window_on(clock: Clock, store: &Arc<SqliteStore>) -> (Harness, Arc<Recorder>) {
+fn main_window_on(clock: Clock, store: &Arc<Store>) -> (Harness, Arc<Recorder>) {
     let recorder = Arc::new(Recorder::default());
     let windows: Arc<dyn OpenWindow> = recorder.clone();
     let config = HarnessConfig::new(VIEW)
@@ -148,12 +168,12 @@ fn main_window_on(clock: Clock, store: &Arc<SqliteStore>) -> (Harness, Arc<Recor
 }
 
 /// `thread`'s own window over `store`, as the UI kit opens it, first frame drawn.
-fn message_window(store: &Arc<SqliteStore>, thread: ThreadId) -> Harness {
+fn message_window(store: &Arc<Store>, thread: ThreadId) -> Harness {
     message_window_on(Clock::Virtual, store, thread)
 }
 
 /// [`message_window`] on `clock`; see [`main_window_on`].
-fn message_window_on(clock: Clock, store: &Arc<SqliteStore>, thread: ThreadId) -> Harness {
+fn message_window_on(clock: Clock, store: &Arc<Store>, thread: ThreadId) -> Harness {
     let config = HarnessConfig::new(WINDOW)
         .with_net(NetPolicy::Local)
         .with_clock(clock)
@@ -213,9 +233,9 @@ fn press_open_in_window(harness: &mut Harness) {
     settle_until(harness, |h| h.count(".ds-menu") == 0);
 }
 
-fn asked_for(store: &SqliteStore, subject: &str) -> Vec<Ask> {
+async fn asked_for(store: &Store, subject: &str) -> Vec<Ask> {
     vec![Ask {
-        thread: thread(store, subject).id,
+        thread: thread(store, subject).await.id,
         title: subject.to_owned(),
     }]
 }
@@ -225,148 +245,180 @@ fn asked_for(store: &SqliteStore, subject: &str) -> Vec<Ask> {
 /// window. A row's menu has no window row: the reader's ⋯ holds it.
 #[test]
 fn the_reader_s_menu_and_shift_enter_ask_for_a_window_of_its_own() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let (mut harness, recorder) = main_window(&store);
-    let mut want = Vec::<Ask>::new();
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let (mut harness, recorder) = main_window(&store);
+        let mut want = Vec::<Ask>::new();
 
-    // The reader's ⋯, View, its window row.
-    click_row(&mut harness, 2);
-    assert_eq!(recorder.asked(), want, "opening a row asked for a window");
-    let more = centre(&mut harness, ".reader-head [*|aria-label=\"More\"]");
-    harness.click(more);
-    harness.advance(ms(300));
-    crate::row_menu::press_menu_item(&mut harness, "View");
-    press_open_in_window(&mut harness);
-    want.extend(asked_for(&store, INBOX[1].1));
-    assert_eq!(recorder.asked(), want, "the reader's menu");
-    assert_eq!(harness.count(".ds-menu"), 0, "the pick left the menu open");
+        // The reader's ⋯, View, its window row.
+        click_row(&mut harness, 2);
+        assert_eq!(recorder.asked(), want, "opening a row asked for a window");
+        let more = centre(&mut harness, ".reader-head [*|aria-label=\"More\"]");
+        harness.click(more);
+        harness.advance(ms(300));
+        crate::row_menu::press_menu_item(&mut harness, "View");
+        press_open_in_window(&mut harness);
+        want.extend(asked_for(&store, INBOX[1].1).await);
+        assert_eq!(recorder.asked(), want, "the reader's menu");
+        assert_eq!(harness.count(".ds-menu"), 0, "the pick left the menu open");
 
-    // Shift+Enter.
-    click_row(&mut harness, 1);
-    // Enter alone opens no window.
-    harness.key(Key::Enter);
-    harness.advance(ms(100));
-    assert_eq!(recorder.asked(), want, "Enter alone asked for a window");
-    harness.chord(&[Key::Shift], Key::Enter);
-    want.extend(asked_for(&store, INBOX[0].1));
-    settle_until(&mut harness, |_| recorder.asked() == want);
+        // Shift+Enter.
+        click_row(&mut harness, 1);
+        // Enter alone opens no window.
+        harness.key(Key::Enter);
+        harness.advance(ms(100));
+        assert_eq!(recorder.asked(), want, "Enter alone asked for a window");
+        harness.chord(&[Key::Shift], Key::Enter);
+        want.extend(asked_for(&store, INBOX[0].1).await);
+        settle_until(&mut harness, |_| recorder.asked() == want);
+    });
 }
 
 #[test]
 fn the_window_s_root_draws_the_reader_for_its_conversation_and_nothing_else() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let lunch = thread(&store, INBOX[2].1).id;
-    let harness = message_window(&store, lunch);
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let lunch = thread(&store, INBOX[2].1).await.id;
+        let harness = message_window(&store, lunch);
 
-    assert_eq!(
-        harness.text_of(".reader-head h2").as_deref(),
-        Some(INBOX[2].1)
-    );
-    let frame = harness
-        .frame("article.frame iframe.html")
-        .expect("the frame has a document");
-    assert!(
-        frame.html().contains("The body of Lunch on Thursday."),
-        "{}",
-        frame.html()
-    );
-    assert_eq!(
-        harness.count(".ds-list, .ds-virtual-list"),
-        0,
-        "the window drew a list"
-    );
-    assert_eq!(harness.count(".side"), 0, "the window drew the sidebar");
-    // The window is the page: no View, so no peek and no second "Open in new window".
-    for tool in ["View", "Side peek", "Centre peek", "Full page"] {
         assert_eq!(
-            harness.count(&format!(".reader-head [*|aria-label=\"{tool}\"]")),
-            0,
-            "{tool} is drawn"
+            harness.text_of(".reader-head h2").as_deref(),
+            Some(INBOX[2].1)
         );
-    }
-    assert_eq!(
-        harness.count(".reader > .ds-inline-banner"),
-        0,
-        "nothing has happened to it yet"
-    );
-    // Its consent starts empty, whatever the other window has granted.
-    assert_eq!(harness.count(".consent"), 0);
+        let frame = harness
+            .frame("article.frame iframe.html")
+            .expect("the frame has a document");
+        assert!(
+            frame.html().contains("The body of Lunch on Thursday."),
+            "{}",
+            frame.html()
+        );
+        assert_eq!(
+            harness.count(".ds-list, .ds-virtual-list"),
+            0,
+            "the window drew a list"
+        );
+        assert_eq!(harness.count(".side"), 0, "the window drew the sidebar");
+        // The window is the page: no View, so no peek and no second "Open in new window".
+        for tool in ["View", "Side peek", "Centre peek", "Full page"] {
+            assert_eq!(
+                harness.count(&format!(".reader-head [*|aria-label=\"{tool}\"]")),
+                0,
+                "{tool} is drawn"
+            );
+        }
+        assert_eq!(
+            harness.count(".reader > .ds-inline-banner"),
+            0,
+            "nothing has happened to it yet"
+        );
+        // Its consent starts empty, whatever the other window has granted.
+        assert_eq!(harness.count(".consent"), 0);
+    });
 }
 
 #[test]
 fn the_window_follows_what_the_main_window_does_to_its_conversation() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let invoice = thread(&store, INBOX[1].1).id;
-    let (mut main, _) = main_window_on(Clock::Wall, &store);
-    let mut window = message_window_on(Clock::Wall, &store, invoice);
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let invoice = thread(&store, INBOX[1].1).await.id;
+        let (mut main, _) = main_window_on(Clock::Wall, &store);
+        let mut window = message_window_on(Clock::Wall, &store, invoice);
 
-    click_row(&mut main, 2);
+        click_row(&mut main, 2);
 
-    // Archived in the main window: the second window says where it went.
-    main.key(Key::Char('e'));
-    settle_until(&mut main, |_| {
-        !thread(&store, INBOX[1].1)
-            .mailboxes
-            .contains(MailboxRole::Inbox)
-    });
-    settle_until(&mut window, |h| {
-        h.text_of(".reader > .ds-inline-banner .ds-inline-banner-body")
-            .is_some_and(|note| note.contains("Archived"))
-    });
+        // Archived in the main window: the second window says where it went.
+        main.key(Key::Char('e'));
+        settle_stored(
+            &mut main,
+            "the store to move the conversation",
+            async || {
+                !thread(&store, INBOX[1].1)
+                    .await
+                    .mailboxes
+                    .contains(MailboxRole::Inbox)
+            },
+        )
+        .await;
+        settle_until(&mut window, |h| {
+            h.text_of(".reader > .ds-inline-banner .ds-inline-banner-body")
+                .is_some_and(|note| note.contains("Archived"))
+        });
 
-    // Taken back in the main window: the note goes.
-    main.chord(&[PRIMARY], Key::Char('z'));
-    settle_until(&mut main, |_| {
-        thread(&store, INBOX[1].1)
-            .mailboxes
-            .contains(MailboxRole::Inbox)
+        // Taken back in the main window: the note goes.
+        main.chord(&[PRIMARY], Key::Char('z'));
+        settle_stored(
+            &mut main,
+            "the store to move the conversation",
+            async || {
+                thread(&store, INBOX[1].1)
+                    .await
+                    .mailboxes
+                    .contains(MailboxRole::Inbox)
+            },
+        )
+        .await;
+        settle_until(&mut window, |h| h.count(".reader > .ds-inline-banner") == 0);
     });
-    settle_until(&mut window, |h| h.count(".reader > .ds-inline-banner") == 0);
 }
 
 #[test]
 fn an_archive_in_the_window_reaches_the_main_list_and_its_own_ctrl_z_takes_it_back() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let lunch = thread(&store, INBOX[2].1).id;
-    let (mut main, _) = main_window_on(Clock::Wall, &store);
-    let mut window = message_window_on(Clock::Wall, &store, lunch);
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let lunch = thread(&store, INBOX[2].1).await.id;
+        let (mut main, _) = main_window_on(Clock::Wall, &store);
+        let mut window = message_window_on(Clock::Wall, &store, lunch);
 
-    window.key(Key::Char('e'));
-    settle_until(&mut window, |_| {
-        !thread(&store, INBOX[2].1)
-            .mailboxes
-            .contains(MailboxRole::Inbox)
-    });
-    // The window says so, with the toast whose undo is this window's.
-    settle_until(&mut window, |h| {
-        h.text_of(".reader > .ds-inline-banner .ds-inline-banner-body")
-            .is_some_and(|note| note.contains("Archived"))
-    });
-    assert!(
-        window
-            .text_of(".ds-toast")
-            .unwrap_or_default()
-            .contains("Archived"),
-        "{:?}",
-        window.text_of(".ds-toast")
-    );
-    // And the main window's inbox lets the row go.
-    settle_until(&mut main, |h| {
-        h.count(".list .ds-thread") == INBOX.len() - 1
-    });
+        window.key(Key::Char('e'));
+        settle_stored(
+            &mut window,
+            "the store to move the conversation",
+            async || {
+                !thread(&store, INBOX[2].1)
+                    .await
+                    .mailboxes
+                    .contains(MailboxRole::Inbox)
+            },
+        )
+        .await;
+        // The window says so, with the toast whose undo is this window's.
+        settle_until(&mut window, |h| {
+            h.text_of(".reader > .ds-inline-banner .ds-inline-banner-body")
+                .is_some_and(|note| note.contains("Archived"))
+        });
+        assert!(
+            window
+                .text_of(".ds-toast")
+                .unwrap_or_default()
+                .contains("Archived"),
+            "{:?}",
+            window.text_of(".ds-toast")
+        );
+        // And the main window's inbox lets the row go.
+        settle_until(&mut main, |h| {
+            h.count(".list .ds-thread") == INBOX.len() - 1
+        });
 
-    window.chord(&[PRIMARY], Key::Char('z'));
-    settle_until(&mut window, |_| {
-        thread(&store, INBOX[2].1)
-            .mailboxes
-            .contains(MailboxRole::Inbox)
+        window.chord(&[PRIMARY], Key::Char('z'));
+        settle_stored(
+            &mut window,
+            "the store to move the conversation",
+            async || {
+                thread(&store, INBOX[2].1)
+                    .await
+                    .mailboxes
+                    .contains(MailboxRole::Inbox)
+            },
+        )
+        .await;
+        settle_until(&mut window, |h| h.count(".reader > .ds-inline-banner") == 0);
+        settle_until(&mut main, |h| h.count(".list .ds-thread") == INBOX.len());
     });
-    settle_until(&mut window, |h| h.count(".reader > .ds-inline-banner") == 0);
-    settle_until(&mut main, |h| h.count(".list .ds-thread") == INBOX.len());
 }
 
 /// ⌘P prints the conversation in a window of its own as it does in the main one: the print
@@ -375,82 +427,88 @@ fn an_archive_in_the_window_reaches_the_main_list_and_its_own_ctrl_z_takes_it_ba
 /// once tested Ctrl only and left ⌘P dead.
 #[test]
 fn command_p_prints_the_conversation_in_a_window_of_its_own() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let lunch = thread(&store, INBOX[2].1).id;
-    let dialogs = Arc::new(AtomicUsize::new(0));
-    let printer = mail_ui::reader::print::Printer::with_dialog({
-        let dialogs = Arc::clone(&dialogs);
-        move |_, _| {
-            dialogs.fetch_add(1, Ordering::SeqCst);
-            Ok(PrintOutcome::Cancelled)
-        }
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let lunch = thread(&store, INBOX[2].1).await.id;
+        let dialogs = Arc::new(AtomicUsize::new(0));
+        let printer = mail_ui::reader::print::Printer::with_dialog({
+            let dialogs = Arc::clone(&dialogs);
+            move |_, _| {
+                dialogs.fetch_add(1, Ordering::SeqCst);
+                Ok(PrintOutcome::Cancelled)
+            }
+        });
+        let config = HarnessConfig::new(WINDOW)
+            .with_net(NetPolicy::Local)
+            .with_clock(Clock::Wall)
+            .with_contexts(window_contexts_printing(&store, printer).with(MessageOpen(lunch)));
+        let mut window = Harness::new(mail_ui::ui::native::message_root, config);
+        window.advance(ms(300));
+        settle_until(&mut window, |h| h.count(".reader-head h2") == 1);
+
+        // Ctrl+P is not the print chord on this keymap.
+        window.chord(&[Key::Ctrl], Key::Char('p'));
+        window.advance(ms(500));
+        assert_eq!(dialogs.load(Ordering::SeqCst), 0, "Ctrl+P printed");
+
+        window.chord(&[PRIMARY], Key::Char('p'));
+        settle_until(&mut window, |_| dialogs.load(Ordering::SeqCst) == 1);
     });
-    let config = HarnessConfig::new(WINDOW)
-        .with_net(NetPolicy::Local)
-        .with_clock(Clock::Wall)
-        .with_contexts(window_contexts_printing(&store, printer).with(MessageOpen(lunch)));
-    let mut window = Harness::new(mail_ui::ui::native::message_root, config);
-    window.advance(ms(300));
-    settle_until(&mut window, |h| h.count(".reader-head h2") == 1);
-
-    // Ctrl+P is not the print chord on this keymap.
-    window.chord(&[Key::Ctrl], Key::Char('p'));
-    window.advance(ms(500));
-    assert_eq!(dialogs.load(Ordering::SeqCst), 0, "Ctrl+P printed");
-
-    window.chord(&[PRIMARY], Key::Char('p'));
-    settle_until(&mut window, |_| dialogs.load(Ordering::SeqCst) == 1);
 }
 
 /// ⌘F in a conversation's window of its own brings up the search card over it, finding in the
 /// conversation, as it does in the main window; Escape on the empty field takes it away again.
 #[test]
 fn command_f_finds_in_a_window_of_its_own() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let lunch = thread(&store, INBOX[2].1).id;
-    let mut window = message_window(&store, lunch);
-    assert_eq!(
-        window.count(".ds-search-card"),
-        0,
-        "the card was up at the start"
-    );
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let lunch = thread(&store, INBOX[2].1).await.id;
+        let mut window = message_window(&store, lunch);
+        assert_eq!(
+            window.count(".ds-search-card"),
+            0,
+            "the card was up at the start"
+        );
 
-    window.chord(&[PRIMARY], Key::Char('f'));
-    settle_until(&mut window, |h| h.count(".ds-search-card") == 1);
-    assert_eq!(window.count(".find-bar"), 0, "a find bar is drawn");
-    settle_until(&mut window, |h| h.is_focused(".ds-search-card input"));
+        window.chord(&[PRIMARY], Key::Char('f'));
+        settle_until(&mut window, |h| h.count(".ds-search-card") == 1);
+        assert_eq!(window.count(".find-bar"), 0, "a find bar is drawn");
+        settle_until(&mut window, |h| h.is_focused(".ds-search-card input"));
 
-    window.key(Key::Escape);
-    settle_until(&mut window, |h| h.count(".ds-search-card") == 0);
+        window.key(Key::Escape);
+        settle_until(&mut window, |h| h.count(".ds-search-card") == 0);
+    });
 }
 
 /// ⇧⌘H in a conversation's window of its own shows the headers in a sheet over it, read off the
 /// thread that draws, and Escape closes the sheet.
 #[test]
 fn show_all_headers_opens_a_sheet_in_a_window_of_its_own() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let lunch = thread(&store, INBOX[2].1).id;
-    let mut window = message_window(&store, lunch);
-    assert_eq!(
-        window.count(".raw-sheet"),
-        0,
-        "the sheet was open at the start"
-    );
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let lunch = thread(&store, INBOX[2].1).await.id;
+        let mut window = message_window(&store, lunch);
+        assert_eq!(
+            window.count(".raw-sheet"),
+            0,
+            "the sheet was open at the start"
+        );
 
-    window.chord(&[PRIMARY, Key::Shift], Key::Char('h'));
-    settle_until(&mut window, |h| h.count(".raw-sheet") == 1);
-    // Read in a task: the sheet says so, then shows the text or why there is none.
-    settle_until(&mut window, |h| {
-        h.count(".raw-text") == 1
-            || h.text_of(".raw-sheet")
-                .is_some_and(|text| text.contains("downloaded"))
+        window.chord(&[PRIMARY, Key::Shift], Key::Char('h'));
+        settle_until(&mut window, |h| h.count(".raw-sheet") == 1);
+        // Read in a task: the sheet says so, then shows the text or why there is none.
+        settle_until(&mut window, |h| {
+            h.count(".raw-text") == 1
+                || h.text_of(".raw-sheet")
+                    .is_some_and(|text| text.contains("downloaded"))
+        });
+
+        window.key(Key::Escape);
+        settle_until(&mut window, |h| h.count(".raw-sheet") == 0);
     });
-
-    window.key(Key::Escape);
-    settle_until(&mut window, |h| h.count(".raw-sheet") == 0);
 }
 
 /// A banner's click, or `mailo open` from a terminal, reaches the running window over the session
@@ -461,50 +519,52 @@ fn show_all_headers_opens_a_sheet_in_a_window_of_its_own() {
 #[cfg(not(any(target_os = "macos", windows)))]
 #[test]
 fn a_request_from_outside_opens_the_conversation_in_the_running_window() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let (requests, queue) = mail_ui::ui::native::Requests::local();
-    let recorder = Arc::new(Recorder::default());
-    let windows: Arc<dyn OpenWindow> = recorder.clone();
-    let config = HarnessConfig::new(VIEW)
-        .with_net(NetPolicy::Local)
-        .with_clock(Clock::Virtual)
-        .with_contexts(
-            window_contexts(&store)
-                .with(Windows(windows))
-                .with(requests),
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let (requests, queue) = mail_ui::ui::native::Requests::local();
+        let recorder = Arc::new(Recorder::default());
+        let windows: Arc<dyn OpenWindow> = recorder.clone();
+        let config = HarnessConfig::new(VIEW)
+            .with_net(NetPolicy::Local)
+            .with_clock(Clock::Virtual)
+            .with_contexts(
+                window_contexts(&store)
+                    .with(Windows(windows))
+                    .with(requests),
+            );
+        let mut harness = Harness::new(mail_ui::ui::native::root, config);
+        harness.advance(ms(300));
+        settle_until(&mut harness, |h| h.count(".list .ds-thread") == INBOX.len());
+        assert_eq!(
+            harness.count(".reader-head h2"),
+            0,
+            "a reader opened unasked"
         );
-    let mut harness = Harness::new(mail_ui::ui::native::root, config);
-    harness.advance(ms(300));
-    settle_until(&mut harness, |h| h.count(".list .ds-thread") == INBOX.len());
-    assert_eq!(
-        harness.count(".reader-head h2"),
-        0,
-        "a reader opened unasked"
-    );
 
-    let invoice = thread(&store, INBOX[1].1).id;
-    queue
-        .send(mail_ui_model::ask::Open::new(
-            mail_ui_model::ask::Thread(invoice),
-            mail_ui_model::ask::ActivationToken::new("xdg-activation-1"),
-        ))
-        .unwrap();
-    settle_until(&mut harness, |h| h.count(".reader-head h2") == 1);
-    let heading = harness.text_of(".reader-head h2").unwrap_or_default();
-    assert!(heading.contains(INBOX[1].1), "{heading:?}");
-    assert!(
-        recorder.asked().is_empty(),
-        "a window of its own was opened: {:?}",
-        recorder.asked()
-    );
+        let invoice = thread(&store, INBOX[1].1).await.id;
+        queue
+            .send(mail_ui_model::ask::Open::new(
+                mail_ui_model::ask::Thread(invoice),
+                mail_ui_model::ask::ActivationToken::new("xdg-activation-1"),
+            ))
+            .unwrap();
+        settle_until(&mut harness, |h| h.count(".reader-head h2") == 1);
+        let heading = harness.text_of(".reader-head h2").unwrap_or_default();
+        assert!(heading.contains(INBOX[1].1), "{heading:?}");
+        assert!(
+            recorder.asked().is_empty(),
+            "a window of its own was opened: {:?}",
+            recorder.asked()
+        );
 
-    // A request to raise the window itself changes nothing.
-    queue.send(mail_ui_model::ask::Open::raise()).unwrap();
-    harness.advance(ms(300));
-    assert_eq!(
-        harness.text_of(".reader-head h2").unwrap_or_default(),
-        heading
-    );
-    assert!(recorder.asked().is_empty());
+        // A request to raise the window itself changes nothing.
+        queue.send(mail_ui_model::ask::Open::raise()).unwrap();
+        harness.advance(ms(300));
+        assert_eq!(
+            harness.text_of(".reader-head h2").unwrap_or_default(),
+            heading
+        );
+        assert!(recorder.asked().is_empty());
+    });
 }

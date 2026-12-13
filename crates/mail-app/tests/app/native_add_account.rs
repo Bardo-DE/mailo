@@ -7,7 +7,7 @@
 
 use account_core::{Credential, SecretText};
 use mail_accounts::discover::{Failed, Found, Gap, Source};
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_domain::presets;
 use mail_ui::ui::native::{AddAccountOpened, AddAccountWiring, add_account_root};
 use mail_ui_model::add_account::provider::{Request, Seams};
@@ -146,9 +146,9 @@ struct Window {
     _dir: tempfile::TempDir,
 }
 
-fn open(script: Script, prefill: Option<&str>) -> Window {
+async fn open(script: Script, prefill: Option<&str>) -> Window {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
+    let store = Arc::new(Store::open(&dir.path().join("mail.db")).await.unwrap());
     let log = Arc::new(Log::default());
     let opened = Arc::new(Mutex::new(Vec::new()));
     let seen = opened.clone();
@@ -159,10 +159,9 @@ fn open(script: Script, prefill: Option<&str>) -> Window {
     let wiring = AddAccountWiring::new(seams(&script, &log), browse);
     let config = HarnessConfig::new(VIEW)
         .with_clock(Clock::Virtual)
-        .with_context(mail_core::client::Client::inline(
+        .with_context(mail_core::client::Client::open(
             store,
-            mail_core::mail::Clock::system(),
-            mail_core::client::testing::shared_runtime(),
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ))
         .with_context(environment(ui_components::prelude::Theme::Light))
         .with_context(AddAccountOpened::new(wiring, prefill.map(str::to_owned)));
@@ -280,7 +279,7 @@ fn no_servers() -> Script {
 }
 
 /// The sheet after a password sign-in whose add fails with `fault`, the server's words `said`.
-fn add_fails(fault: mail_ui_model::add_account::provider::AddFault, said: &str) -> Window {
+async fn add_fails(fault: mail_ui_model::add_account::provider::AddFault, said: &str) -> Window {
     use mail_ui_model::add_account::provider::AddError;
     let script = Script {
         add: Err(AddError {
@@ -289,7 +288,7 @@ fn add_fails(fault: mail_ui_model::add_account::provider::AddFault, said: &str) 
         }),
         ..Script::default()
     };
-    let mut w = open(script, Some("ada@example.test"));
+    let mut w = open(script, Some("ada@example.test")).await;
     on_step(&mut w, "providers");
     type_text(&mut w, "fast");
     w.harness.key(Key::Enter);
@@ -307,52 +306,54 @@ fn add_fails(fault: mail_ui_model::add_account::provider::AddFault, said: &str) 
 /// review between. Both steps pass the markup lint.
 #[test]
 fn a_whole_password_add_looks_nothing_up_from_the_list_and_passes_the_lint() {
-    let mut w = open(Script::default(), None);
-    on_step(&mut w, "providers");
-    let providers = w.harness.html();
-    assert!(
-        w.log.lookups.lock().unwrap().is_empty(),
-        "the list looked something up"
-    );
-    let list = asked(&w);
-    assert_eq!(list.len(), 1, "{list:?}");
-
-    type_text(&mut w, "fast");
-    w.harness.key(Key::Enter);
-    on_step(&mut w, "sign-in");
-    let form = w.harness.html();
-    let short = *asked(&w).last().unwrap();
-    assert!(short.height < list[0].height, "{short:?} against {list:?}");
-    for (name, html) in [("providers", providers), ("sign-in", form)] {
-        let offences = lint(&html);
-        assert!(offences.is_empty(), "the lint on {name}: {offences:#?}");
-    }
-
-    type_text(&mut w, "ada@example.test");
-    w.harness.key(Key::Tab);
-    type_text(&mut w, SECRET);
-    assert!(
-        !w.harness.html().contains(SECRET),
-        "the password reached the markup"
-    );
-    w.harness.key(Key::Enter);
-    let log = w.log.clone();
-    until(&mut w, "the add did not happen", |h| {
-        assert_ne!(
-            step_of(h).as_deref(),
-            Some("review"),
-            "an empty review was drawn"
+    crate::lane(async move {
+        let mut w = open(Script::default(), None).await;
+        on_step(&mut w, "providers");
+        let providers = w.harness.html();
+        assert!(
+            w.log.lookups.lock().unwrap().is_empty(),
+            "the list looked something up"
         );
-        !log.adds.lock().unwrap().is_empty()
+        let list = asked(&w);
+        assert_eq!(list.len(), 1, "{list:?}");
+
+        type_text(&mut w, "fast");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "sign-in");
+        let form = w.harness.html();
+        let short = *asked(&w).last().unwrap();
+        assert!(short.height < list[0].height, "{short:?} against {list:?}");
+        for (name, html) in [("providers", providers), ("sign-in", form)] {
+            let offences = lint(&html);
+            assert!(offences.is_empty(), "the lint on {name}: {offences:#?}");
+        }
+
+        type_text(&mut w, "ada@example.test");
+        w.harness.key(Key::Tab);
+        type_text(&mut w, SECRET);
+        assert!(
+            !w.harness.html().contains(SECRET),
+            "the password reached the markup"
+        );
+        w.harness.key(Key::Enter);
+        let log = w.log.clone();
+        until(&mut w, "the add did not happen", |h| {
+            assert_ne!(
+                step_of(h).as_deref(),
+                Some("review"),
+                "an empty review was drawn"
+            );
+            !log.adds.lock().unwrap().is_empty()
+        });
+        assert_eq!(
+            *w.log.adds.lock().unwrap(),
+            [(
+                "ada@example.test".to_owned(),
+                Some(SECRET.to_owned()),
+                false
+            )]
+        );
     });
-    assert_eq!(
-        *w.log.adds.lock().unwrap(),
-        [(
-            "ada@example.test".to_owned(),
-            Some(SECRET.to_owned()),
-            false
-        )]
-    );
 }
 
 /// A browser provider opens the page in the browser and shows it to copy; the first action
@@ -360,60 +361,62 @@ fn a_whole_password_add_looks_nothing_up_from_the_list_and_passes_the_lint() {
 /// no client for the provider, the failure offers no Try Again, and Back goes back to the list.
 #[test]
 fn a_whole_browser_add_opens_the_page_copies_the_link_and_adds_when_signed_in() {
-    let mut w = open(Script::default(), None);
-    on_step(&mut w, "providers");
-    type_text(&mut w, "google");
-    w.harness.key(Key::Enter);
-    on_step(&mut w, "sign-in");
-    type_text(&mut w, "ada@gmail.com");
-    w.harness.key(Key::Enter);
-    on_step(&mut w, "browser");
-    assert_eq!(
-        *w.opened.lock().unwrap(),
-        [AUTHORIZE],
-        "the browser was opened with the page"
-    );
-    // `html()` serialises the document, where a text node's `&` is written `&amp;`.
-    assert!(
-        w.harness.html().contains(&AUTHORIZE.replace('&', "&amp;")),
-        "the page is shown to copy"
-    );
-    click_text(&mut w, ".ds-acc-actions > :nth-child(1)");
-    assert_eq!(w.harness.clipboard_text().as_deref(), Some(AUTHORIZE));
-    click_text(&mut w, ".ds-acc-actions > :nth-child(3)");
-    let opened = w.opened.clone();
-    until(&mut w, "the page was not opened again", |_| {
-        opened.lock().unwrap().len() == 2
-    });
-    w.script.release.notify_one();
-    let log = w.log.clone();
-    until(&mut w, "the add did not happen", |_| {
-        !log.adds.lock().unwrap().is_empty()
-    });
-    assert_eq!(
-        *w.log.adds.lock().unwrap(),
-        [("ada@gmail.com".to_owned(), None, true)]
-    );
+    crate::lane(async move {
+        let mut w = open(Script::default(), None).await;
+        on_step(&mut w, "providers");
+        type_text(&mut w, "google");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "sign-in");
+        type_text(&mut w, "ada@gmail.com");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "browser");
+        assert_eq!(
+            *w.opened.lock().unwrap(),
+            [AUTHORIZE],
+            "the browser was opened with the page"
+        );
+        // `html()` serialises the document, where a text node's `&` is written `&amp;`.
+        assert!(
+            w.harness.html().contains(&AUTHORIZE.replace('&', "&amp;")),
+            "the page is shown to copy"
+        );
+        click_text(&mut w, ".ds-acc-actions > :nth-child(1)");
+        assert_eq!(w.harness.clipboard_text().as_deref(), Some(AUTHORIZE));
+        click_text(&mut w, ".ds-acc-actions > :nth-child(3)");
+        let opened = w.opened.clone();
+        until(&mut w, "the page was not opened again", |_| {
+            opened.lock().unwrap().len() == 2
+        });
+        w.script.release.notify_one();
+        let log = w.log.clone();
+        until(&mut w, "the add did not happen", |_| {
+            !log.adds.lock().unwrap().is_empty()
+        });
+        assert_eq!(
+            *w.log.adds.lock().unwrap(),
+            [("ada@gmail.com".to_owned(), None, true)]
+        );
 
-    let script = Script {
-        client: false,
-        ..Script::default()
-    };
-    let mut w = open(script, None);
-    on_step(&mut w, "providers");
-    type_text(&mut w, "google");
-    w.harness.key(Key::Enter);
-    on_step(&mut w, "sign-in");
-    type_text(&mut w, "ada@gmail.com");
-    w.harness.key(Key::Enter);
-    on_step(&mut w, "failed");
-    assert_eq!(
-        w.harness.count(".ds-acc-actions > :nth-child(3)"),
-        0,
-        "a retry that cannot help is offered"
-    );
-    click_text(&mut w, ".ds-acc-actions > :nth-child(1)");
-    on_step(&mut w, "providers");
+        let script = Script {
+            client: false,
+            ..Script::default()
+        };
+        let mut w = open(script, None).await;
+        on_step(&mut w, "providers");
+        type_text(&mut w, "google");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "sign-in");
+        type_text(&mut w, "ada@gmail.com");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "failed");
+        assert_eq!(
+            w.harness.count(".ds-acc-actions > :nth-child(3)"),
+            0,
+            "a retry that cannot help is offered"
+        );
+        click_text(&mut w, ".ds-acc-actions > :nth-child(1)");
+        on_step(&mut w, "providers");
+    });
 }
 
 /// Escape ends the sheet having looked up and added nothing. An add that fails offers Try
@@ -421,55 +424,57 @@ fn a_whole_browser_add_opens_the_page_copies_the_link_and_adds_when_signed_in() 
 /// login says the server's words under a sentence of its own, in a window grown to hold them.
 #[test]
 fn escape_cancels_and_a_failed_add_says_why_and_tries_again() {
-    let mut w = open(Script::default(), None);
-    on_step(&mut w, "providers");
-    type_text(&mut w, "fast");
-    w.harness.key(Key::Enter);
-    on_step(&mut w, "sign-in");
-    type_text(&mut w, "ada@example.test");
-    w.harness.key(Key::Escape);
-    on_step(&mut w, "none");
-    assert!(w.log.lookups.lock().unwrap().is_empty());
-    assert!(w.log.adds.lock().unwrap().is_empty());
+    crate::lane(async move {
+        let mut w = open(Script::default(), None).await;
+        on_step(&mut w, "providers");
+        type_text(&mut w, "fast");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "sign-in");
+        type_text(&mut w, "ada@example.test");
+        w.harness.key(Key::Escape);
+        on_step(&mut w, "none");
+        assert!(w.log.lookups.lock().unwrap().is_empty());
+        assert!(w.log.adds.lock().unwrap().is_empty());
 
-    use mail_ui_model::add_account::provider::AddFault;
-    let said = "mail.example.test did not accept the sign-in as ada@example.test: \
+        use mail_ui_model::add_account::provider::AddFault;
+        let said = "mail.example.test did not accept the sign-in as ada@example.test: \
                 -ERR [AUTH] Authentication failed.";
-    let mut w = add_fails(AddFault::Unsaved, said);
-    let unsaved = w.harness.text_of(".ds-acc-caption");
-    click_text(&mut w, ".ds-acc-actions > :nth-child(3)");
-    on_step(&mut w, "sign-in");
-    let html = w.harness.html();
-    assert!(
-        html.contains("ada@example.test"),
-        "the address was not kept"
-    );
-    assert!(!html.contains(SECRET), "the password survived the failure");
+        let mut w = add_fails(AddFault::Unsaved, said).await;
+        let unsaved = w.harness.text_of(".ds-acc-caption");
+        click_text(&mut w, ".ds-acc-actions > :nth-child(3)");
+        on_step(&mut w, "sign-in");
+        let html = w.harness.html();
+        assert!(
+            html.contains("ada@example.test"),
+            "the address was not kept"
+        );
+        assert!(!html.contains(SECRET), "the password survived the failure");
 
-    let mut w = add_fails(AddFault::Refused, said);
-    let refused = w.harness.text_of(".ds-acc-caption");
-    assert!(
-        refused.as_deref().is_some_and(|s| !s.is_empty()),
-        "no sentence for a refusal"
-    );
-    assert_ne!(refused, unsaved, "a refused login is not a failure to save");
-    assert_eq!(
-        w.harness.text_of(".add-account-detail").as_deref(),
-        Some(said),
-        "the server's words under the sentence"
-    );
-    assert!(
-        !w.harness.html().contains(SECRET),
-        "the password reached the markup"
-    );
-    w.harness.advance(Duration::from_millis(300));
-    let failed = asked(&w).last().copied().unwrap();
-    let detail = w.harness.rect(".add-account-detail").unwrap();
-    let bottom = detail.origin.y.0 + detail.size.height.0;
-    assert!(
-        bottom <= failed.height as f32,
-        "{failed:?} has no room for what ends at {bottom}"
-    );
+        let mut w = add_fails(AddFault::Refused, said).await;
+        let refused = w.harness.text_of(".ds-acc-caption");
+        assert!(
+            refused.as_deref().is_some_and(|s| !s.is_empty()),
+            "no sentence for a refusal"
+        );
+        assert_ne!(refused, unsaved, "a refused login is not a failure to save");
+        assert_eq!(
+            w.harness.text_of(".add-account-detail").as_deref(),
+            Some(said),
+            "the server's words under the sentence"
+        );
+        assert!(
+            !w.harness.html().contains(SECRET),
+            "the password reached the markup"
+        );
+        w.harness.advance(Duration::from_millis(300));
+        let failed = asked(&w).last().copied().unwrap();
+        let detail = w.harness.rect(".add-account-detail").unwrap();
+        let bottom = detail.origin.y.0 + detail.size.height.0;
+        assert!(
+            bottom <= failed.height as f32,
+            "{failed:?} has no room for what ends at {bottom}"
+        );
+    });
 }
 
 /// When the lookup finds nothing, the person types the servers: a larger form, IMAP first with
@@ -478,120 +483,124 @@ fn escape_cancels_and_a_failed_add_says_why_and_tries_again() {
 /// was typed. A port that is no number is marked on its field and nothing is sent.
 #[test]
 fn a_whole_add_of_typed_servers_follows_the_protocol_and_refuses_a_wrong_port() {
-    let mut w = open(no_servers(), None);
-    to_server_form(&mut w);
-    let imap = w.harness.html();
-    assert!(
-        imap.contains("imap.example.test") && imap.contains("smtp.example.test"),
-        "{imap}"
-    );
-    assert!(!imap.contains(SECRET), "the password reached the markup");
-    assert_eq!(w.log.lookups.lock().unwrap().len(), 1);
-    let server = *asked(&w).last().unwrap();
+    crate::lane(async move {
+        let mut w = open(no_servers(), None).await;
+        to_server_form(&mut w);
+        let imap = w.harness.html();
+        assert!(
+            imap.contains("imap.example.test") && imap.contains("smtp.example.test"),
+            "{imap}"
+        );
+        assert!(!imap.contains(SECRET), "the password reached the markup");
+        assert_eq!(w.log.lookups.lock().unwrap().len(), 1);
+        let server = *asked(&w).last().unwrap();
 
-    pick_protocol(&mut w, 3);
-    let jmap = w.harness.html();
-    assert!(
-        !jmap.contains("smtp.example.test"),
-        "JMAP has an outgoing part:\n{jmap}"
-    );
-    assert!(
-        asked(&w).last().unwrap().height < server.height,
-        "the window kept its height"
-    );
-    for (name, html) in [("imap", imap), ("jmap", jmap)] {
-        let offences = lint(&html);
-        assert!(offences.is_empty(), "the lint on {name}: {offences:#?}");
-    }
-    pick_protocol(&mut w, 1);
-    assert_eq!(*asked(&w).last().unwrap(), server, "and back");
+        pick_protocol(&mut w, 3);
+        let jmap = w.harness.html();
+        assert!(
+            !jmap.contains("smtp.example.test"),
+            "JMAP has an outgoing part:\n{jmap}"
+        );
+        assert!(
+            asked(&w).last().unwrap().height < server.height,
+            "the window kept its height"
+        );
+        for (name, html) in [("imap", imap), ("jmap", jmap)] {
+            let offences = lint(&html);
+            assert!(offences.is_empty(), "the lint on {name}: {offences:#?}");
+        }
+        pick_protocol(&mut w, 1);
+        assert_eq!(*asked(&w).last().unwrap(), server, "and back");
 
-    pick_protocol(&mut w, 2);
-    let html = w.harness.html();
-    assert!(
-        html.contains("pop.example.test") && html.contains("995"),
-        "{html}"
-    );
-    assert_eq!(
-        w.log.lookups.lock().unwrap().len(),
-        1,
-        "a pick looks nothing up"
-    );
-    // After a pick the keyboard is on nothing: Return belongs to the field clicked into.
-    click_text(&mut w, ".add-account-step input");
-    w.harness.key(Key::Enter);
-    let log = w.log.clone();
-    until(&mut w, "the add did not happen", |_| {
-        !log.adds.lock().unwrap().is_empty()
+        pick_protocol(&mut w, 2);
+        let html = w.harness.html();
+        assert!(
+            html.contains("pop.example.test") && html.contains("995"),
+            "{html}"
+        );
+        assert_eq!(
+            w.log.lookups.lock().unwrap().len(),
+            1,
+            "a pick looks nothing up"
+        );
+        // After a pick the keyboard is on nothing: Return belongs to the field clicked into.
+        click_text(&mut w, ".add-account-step input");
+        w.harness.key(Key::Enter);
+        let log = w.log.clone();
+        until(&mut w, "the add did not happen", |_| {
+            !log.adds.lock().unwrap().is_empty()
+        });
+        assert_eq!(
+            *w.log.adds.lock().unwrap(),
+            [(
+                "ada@example.test".to_owned(),
+                Some(SECRET.to_owned()),
+                false
+            )]
+        );
+        let setup = w.log.setups.lock().unwrap()[0].clone();
+        assert!(
+            setup.contains("Pop3") && setup.contains("pop.example.test") && setup.contains("995"),
+            "{setup}"
+        );
+
+        // The port has a usual answer, so it waits under Advanced.
+        let mut w = open(no_servers(), None).await;
+        to_server_form(&mut w);
+        click_text(&mut w, ".ds-disclosure-trigger");
+        w.harness.advance(Duration::from_millis(300));
+        let port = ".ds-disclosure input";
+        click_text(&mut w, port);
+        type_text(&mut w, "x");
+        w.harness.key(Key::Enter);
+        w.harness.advance(Duration::from_millis(300));
+        assert_eq!(
+            w.harness.attr(port, "aria-invalid").as_deref(),
+            Some("true"),
+            "the port is not marked:\n{}",
+            w.harness.html()
+        );
+        assert_eq!(
+            step_of(&w.harness).as_deref(),
+            Some("sign-in"),
+            "something was sent"
+        );
+        assert!(w.log.adds.lock().unwrap().is_empty());
     });
-    assert_eq!(
-        *w.log.adds.lock().unwrap(),
-        [(
-            "ada@example.test".to_owned(),
-            Some(SECRET.to_owned()),
-            false
-        )]
-    );
-    let setup = w.log.setups.lock().unwrap()[0].clone();
-    assert!(
-        setup.contains("Pop3") && setup.contains("pop.example.test") && setup.contains("995"),
-        "{setup}"
-    );
-
-    // The port has a usual answer, so it waits under Advanced.
-    let mut w = open(no_servers(), None);
-    to_server_form(&mut w);
-    click_text(&mut w, ".ds-disclosure-trigger");
-    w.harness.advance(Duration::from_millis(300));
-    let port = ".ds-disclosure input";
-    click_text(&mut w, port);
-    type_text(&mut w, "x");
-    w.harness.key(Key::Enter);
-    w.harness.advance(Duration::from_millis(300));
-    assert_eq!(
-        w.harness.attr(port, "aria-invalid").as_deref(),
-        Some("true"),
-        "the port is not marked:\n{}",
-        w.harness.html()
-    );
-    assert_eq!(
-        step_of(&w.harness).as_deref(),
-        Some("sign-in"),
-        "something was sent"
-    );
-    assert!(w.log.adds.lock().unwrap().is_empty());
 }
 
 /// An input method's preedit is drawn in the field before it is the field's text: the
 /// placeholder goes as composing starts, stays gone while it runs, and the commit is the text.
 #[test]
 fn pinyin_being_composed_hides_the_placeholder_and_its_commit_is_the_text() {
-    let mut w = open(Script::default(), None);
-    on_step(&mut w, "providers");
-    type_text(&mut w, "fast");
-    w.harness.key(Key::Enter);
-    on_step(&mut w, "sign-in");
-    const PLACEHOLDER: &str = ".ds-input-placeholder";
-    let before = w.harness.count(PLACEHOLDER);
-    assert!(before > 0, "the sign-in fields have no placeholder");
-    w.harness.ime_start();
-    w.harness.ime_update("ni", 2);
-    w.harness.advance(Duration::from_millis(100));
-    assert_eq!(
-        w.harness.count(PLACEHOLDER),
-        before - 1,
-        "the placeholder stayed over the preedit"
-    );
-    w.harness.ime_commit("你");
-    w.harness.ime_end();
-    w.harness.advance(Duration::from_millis(100));
-    assert_eq!(
-        w.harness.count(PLACEHOLDER),
-        before - 1,
-        "the committed text has the placeholder over it"
-    );
-    assert!(
-        w.harness.html().contains("value=\"你\""),
-        "the commit is not the text"
-    );
+    crate::lane(async move {
+        let mut w = open(Script::default(), None).await;
+        on_step(&mut w, "providers");
+        type_text(&mut w, "fast");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "sign-in");
+        const PLACEHOLDER: &str = ".ds-input-placeholder";
+        let before = w.harness.count(PLACEHOLDER);
+        assert!(before > 0, "the sign-in fields have no placeholder");
+        w.harness.ime_start();
+        w.harness.ime_update("ni", 2);
+        w.harness.advance(Duration::from_millis(100));
+        assert_eq!(
+            w.harness.count(PLACEHOLDER),
+            before - 1,
+            "the placeholder stayed over the preedit"
+        );
+        w.harness.ime_commit("你");
+        w.harness.ime_end();
+        w.harness.advance(Duration::from_millis(100));
+        assert_eq!(
+            w.harness.count(PLACEHOLDER),
+            before - 1,
+            "the committed text has the placeholder over it"
+        );
+        assert!(
+            w.harness.html().contains("value=\"你\""),
+            "the commit is not the text"
+        );
+    });
 }

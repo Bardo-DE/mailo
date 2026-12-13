@@ -3,8 +3,8 @@
 
 use crate::ui::fixtures::{Seen, Work, click, work};
 use dioxus::dioxus_core::VirtualDom;
-use mail_core::client::testing::Store as _;
 use mail_core::client::testing::core::offline;
+use mail_core::client::testing::seed;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::offline::Keep;
@@ -13,8 +13,8 @@ use ui_components::prelude::Check;
 
 const ADDRESS: &str = "poh@acme.example";
 
-fn opened(built: &Work) -> (VirtualDom, Seen) {
-    crate::ui::settings_tests::account::pushed(built)
+async fn opened(built: &Work) -> (VirtualDom, Seen) {
+    crate::ui::settings_tests::account::pushed(built).await
 }
 
 fn label() -> String {
@@ -41,8 +41,9 @@ fn shown(page: &str) -> Check {
     }
 }
 
-fn account(built: &Work) -> AccountId {
+async fn account(built: &Work) -> AccountId {
     account_rows(&crate::ui::fixtures::client(&built.store))
+        .await
         .into_iter()
         .find(|row| row.address == ADDRESS)
         .map(|row| row.id)
@@ -50,8 +51,10 @@ fn account(built: &Work) -> AccountId {
 }
 
 /// A large message rebuilt from its parts, its 2 MB attachment still on the server.
-fn with_a_part_on_the_server(built: &Work, id: AccountId) {
-    let raw = built.store.blobs().put(b"rebuilt").unwrap();
+async fn with_a_part_on_the_server(built: &Work, id: AccountId) {
+    let raw = seed::hash(7);
+    mail_core::fixtures::in_write!(built.store, |write| seed::blob(&mut write, raw).await);
+    seed::folders(&built.store, &id, &["INBOX"]).await;
     let message = Message {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
@@ -89,46 +92,48 @@ fn with_a_part_on_the_server(built: &Work, id: AccountId) {
             inline: Inline::Attached,
         }],
     };
-    built
-        .store
-        .ingest(
-            id.clone(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: id,
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: None,
-                messages: vec![Fetched {
-                    remote: RemoteRef::Imap {
-                        mailbox: "INBOX".to_owned(),
-                        uidvalidity: 1,
-                        uid: 9_001,
-                    },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        &built.store,
+        &id,
+        Ingest {
+            mailbox: MailboxRef {
+                account: id.clone(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: vec![Fetched {
+                remote: RemoteRef::Imap {
+                    mailbox: "INBOX".to_owned(),
+                    uidvalidity: 1,
+                    uid: 9_001,
+                },
+                key: message.key.clone(),
+                raw,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
 async fn the_switch_keeps_the_setting_per_account_and_draws_no_count() {
-    let built = work();
-    let id = account(&built);
-    let before = built.store.offline(id.clone()).unwrap();
-    with_a_part_on_the_server(&built, id.clone());
-    let counted = built.store.offline(id.clone()).unwrap();
+    let built = work().await;
+    let id = account(&built).await;
+    let client = crate::ui::fixtures::client(&built.store);
+    let before = client.stored().offline(id.clone()).await.unwrap();
+    with_a_part_on_the_server(&built, id.clone()).await;
+    let counted = client.stored().offline(id.clone()).await.unwrap();
     assert_eq!(
         (counted.messages, counted.held, counted.parts_remote),
         (before.messages + 1, before.held, before.parts_remote + 1),
@@ -141,7 +146,7 @@ async fn the_switch_keeps_the_setting_per_account_and_draws_no_count() {
         Keep::Bodies,
         "off by default"
     );
-    let (mut dom, seen) = opened(&built);
+    let (mut dom, seen) = opened(&built).await;
     let page = dioxus_ssr::render(&dom);
     assert_eq!(shown(&page), Check::Off);
     // How much is here is `mailo offline`'s to say: the page draws no caption.
@@ -158,7 +163,8 @@ async fn the_switch_keeps_the_setting_per_account_and_draws_no_count() {
         "On was not kept"
     );
     assert_eq!(shown(&dioxus_ssr::render(&dom)), Check::On);
-    for other in account_rows(&crate::ui::fixtures::client(&built.store))
+    for other in account_rows(&client)
+        .await
         .iter()
         .filter(|row| row.id != id)
     {
@@ -180,9 +186,9 @@ async fn the_switch_keeps_the_setting_per_account_and_draws_no_count() {
 
 #[tokio::test]
 async fn the_switch_opens_on_what_was_kept() {
-    let built = work();
-    let id = account(&built);
+    let built = work().await;
+    let id = account(&built).await;
     offline::save(&built.dirs.config, id, Keep::Everything).unwrap_or_else(|why| panic!("{why}"));
-    let (dom, _) = opened(&built);
+    let (dom, _) = opened(&built).await;
     assert_eq!(shown(&dioxus_ssr::render(&dom)), Check::On);
 }

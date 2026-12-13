@@ -9,7 +9,7 @@ use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_core::client::message::{Looks, Read};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_kit::files::SaveDir;
 use mail_ui_kit::view::Shell;
@@ -74,7 +74,7 @@ pub(super) fn request(sequence: u32) -> String {
 
 /// A message from Ada carrying `calendar` as the alternative calendar servers send, in its own
 /// thread. Returns the thread and the message.
-pub(super) fn put(store: &SqliteStore, calendar: &str, method: &str) -> (ThreadId, MessageId) {
+pub(super) async fn put(store: &Store, calendar: &str, method: &str) -> (ThreadId, MessageId) {
     let rfc = format!("{}@example.test", uuid::Uuid::new_v4());
     let bytes = format!(
         "From: Ada Lovelace <ada@example.test>\r\nTo: {ME}\r\n\
@@ -85,7 +85,7 @@ pub(super) fn put(store: &SqliteStore, calendar: &str, method: &str) -> (ThreadI
          --alt\r\nContent-Type: text/calendar; charset=UTF-8; method={method}\r\n\r\n\
          {calendar}--alt--\r\n"
     );
-    let raw = store.blobs().put(bytes.as_bytes()).unwrap();
+    let raw = mail_core::client::testing::seed::put_blob(store, bytes.as_bytes()).await;
     let id = MessageId::generate();
     let message = Message {
         id,
@@ -119,63 +119,85 @@ pub(super) fn put(store: &SqliteStore, calendar: &str, method: &str) -> (ThreadI
         },
         attachments: vec![],
     };
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: vec![Fetched {
-                    remote: RemoteRef::Pop { uidl: rfc },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    (store.message(id).unwrap().thread, id)
-}
-
-pub(super) fn far() -> jiff::Timestamp {
-    jiff::Timestamp::now() + jiff::SignedDuration::from_hours(8760)
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages: vec![Fetched {
+                remote: RemoteRef::Pop { uidl: rfc },
+                key: message.key.clone(),
+                raw,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the message is written");
+    let thread = mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+        .await
+        .expect("the message is read")
+        .expect("the message is there")
+        .thread);
+    (thread, id)
 }
 
 /// Every submission waiting in the outbox, as its frozen bytes.
-pub(super) fn submissions(store: &SqliteStore) -> Vec<String> {
-    store
-        .outbox_due(acct_account(), far())
-        .unwrap()
-        .into_iter()
-        .filter_map(|entry| match entry.op {
-            ProtoOp::Submit { raw, .. } => {
-                Some(String::from_utf8(store.blobs().get(raw).unwrap()).unwrap())
-            }
-            _ => None,
-        })
-        .collect()
+pub(super) async fn submissions(store: &Arc<Store>) -> Vec<String> {
+    let client = crate::ui::fixtures::client(store);
+    let mut sent = Vec::new();
+    for op in mail_core::client::testing::seed::outbox_ops(store, &acct_account()).await {
+        if let ProtoOp::Submit { raw, .. } = op {
+            let bytes = client
+                .stored()
+                .blob(raw)
+                .await
+                .expect("the frozen bytes are read")
+                .expect("the frozen bytes are kept");
+            sent.push(String::from_utf8(bytes).expect("the frozen bytes are text"));
+        }
+    }
+    sent
 }
 
 /// What is queued for the server beyond flags: opening a conversation marks it read, which is
 /// not an answer.
-pub(super) fn outbox(store: &SqliteStore) -> usize {
-    store
-        .outbox_due(acct_account(), far())
-        .unwrap()
+pub(super) async fn outbox(store: &Store) -> usize {
+    mail_core::client::testing::seed::outbox_ops(store, &acct_account())
+        .await
         .iter()
-        .filter(|entry| !matches!(entry.op, ProtoOp::SetFlags { .. }))
+        .filter(|op| !matches!(op, ProtoOp::SetFlags { .. }))
         .count()
+}
+
+/// The answer the store keeps to the invitation in `message`, if it keeps one.
+pub(super) async fn invite_answer(store: &Store, message: MessageId) -> Option<InviteAnswer> {
+    mail_core::fixtures::in_read!(store, |read| {
+        let original = mail_core::read::message(&mut read, message)
+            .await
+            .expect("the message is read")
+            .expect("the message is there");
+        match mail_core::invite::state(&mut read, &original)
+            .await
+            .expect("the state is read")
+        {
+            mail_core::invite::InviteState::Shown { answered, .. } => answered,
+            _ => None,
+        }
+    })
 }
 
 #[derive(Clone)]
@@ -202,7 +224,7 @@ pub(super) fn markup(dom: &VirtualDom) -> String {
 /// The reader on `thread`, saving into `saves`, once its lookups have landed, and the lookups it
 /// used.
 async fn reader_looking(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     thread: ThreadId,
     saves: &std::path::Path,
 ) -> (VirtualDom, Seen, String, Arc<Looks>) {
@@ -220,7 +242,7 @@ async fn reader_looking(
 
 /// [`reader_looking`], without the lookups.
 async fn reader_on(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     thread: ThreadId,
     saves: &std::path::Path,
 ) -> (VirtualDom, Seen, String) {
@@ -230,9 +252,9 @@ async fn reader_on(
 
 #[tokio::test]
 async fn opening_an_invitation_shows_the_card_and_answers_nothing() {
-    let (store, dir) = seeded();
-    let (thread, message) = put(&store, &request(0), "REQUEST");
-    let queued = outbox(&store);
+    let (store, dir) = seeded().await;
+    let (thread, message) = put(&store, &request(0), "REQUEST").await;
+    let queued = outbox(&store).await;
     let (_, _, page, looks) = reader_looking(store.clone(), thread, dir.path()).await;
     // It was looked at and shown: the assertions below are about a reader that did its work.
     assert!(looks.reads(Read::Invite) > 0, "the card never looked");
@@ -242,14 +264,14 @@ async fn opening_an_invitation_shows_the_card_and_answers_nothing() {
     let card = page.find("class=\"invite\"").unwrap();
     assert!(card < page.find("You are invited to Design review.").unwrap());
     assert!(card > page.find("class=\"reader-body\"").unwrap());
-    assert_eq!(store.invite_answer(message).unwrap(), None);
-    assert_eq!(outbox(&store), queued, "opening queued something");
+    assert_eq!(invite_answer(&store, message).await, None);
+    assert_eq!(outbox(&store).await, queued, "opening queued something");
 }
 
 #[tokio::test]
 async fn the_invitation_is_one_row_of_three_answers_and_details() {
-    let (store, dir) = seeded();
-    let (thread, _) = put(&store, &request(0), "REQUEST");
+    let (store, dir) = seeded().await;
+    let (thread, _) = put(&store, &request(0), "REQUEST").await;
     let (mut dom, seen, page) = reader_on(store.clone(), thread, dir.path()).await;
     // At rest: the answers and the disclosure, and none of what the disclosure holds.
     let row = page
@@ -295,21 +317,21 @@ async fn the_invitation_is_one_row_of_three_answers_and_details() {
 
 #[tokio::test]
 async fn accept_with_a_note_queues_one_reply_and_change_answer_queues_another() {
-    let (store, dir) = seeded();
-    let (thread, message) = put(&store, &request(0), "REQUEST");
-    let before = submissions(&store).len();
+    let (store, dir) = seeded().await;
+    let (thread, message) = put(&store, &request(0), "REQUEST").await;
+    let before = submissions(&store).await.len();
     let (mut dom, seen, _) = reader_on(store.clone(), thread, dir.path()).await;
 
     // Choosing an answer opens its note, and sends nothing yet.
     let mut seen = click(&mut dom, answer(&seen, 0));
     settle_for(&mut dom, &mut seen, Duration::from_millis(50)).await;
-    assert_eq!(submissions(&store).len(), before, "choosing sent");
+    assert_eq!(submissions(&store).await.len(), before, "choosing sent");
     let field = seen.one("aria-placeholder", "Add a note (optional)");
     type_into(&mut dom, field, "See you there");
     let mut seen = chord(&mut dom, "Enter", Modifiers::empty(), field);
     settle_for(&mut dom, &mut seen, Duration::from_millis(400)).await;
 
-    let sent = submissions(&store);
+    let sent = submissions(&store).await;
     assert_eq!(
         sent.len(),
         before + 1,
@@ -319,7 +341,7 @@ async fn accept_with_a_note_queues_one_reply_and_change_answer_queues_another() 
     let reply = sent.last().unwrap();
     assert!(reply.contains("METHOD:REPLY"), "{reply}");
     assert!(reply.contains("PARTSTAT=ACCEPTED"), "{reply}");
-    let kept = store.invite_answer(message).unwrap().unwrap();
+    let kept = invite_answer(&store, message).await.unwrap();
     assert_eq!(kept.attendance, Attendance::Accepted);
     assert_eq!(kept.comment.as_deref(), Some("See you there"));
     let page = markup(&dom);
@@ -335,11 +357,11 @@ async fn accept_with_a_note_queues_one_reply_and_change_answer_queues_another() 
     settle_for(&mut dom, &mut seen, Duration::from_millis(400)).await;
     let _ = seen;
 
-    let sent = submissions(&store);
+    let sent = submissions(&store).await;
     assert_eq!(sent.len(), before + 2, "a second answer, queued");
     assert!(sent.iter().any(|raw| raw.contains("PARTSTAT=DECLINED")));
     assert_eq!(
-        store.invite_answer(message).unwrap().unwrap().attendance,
+        invite_answer(&store, message).await.unwrap().attendance,
         Attendance::Declined
     );
     assert!(markup(&dom).contains(">You declined</span>"));
@@ -347,9 +369,9 @@ async fn accept_with_a_note_queues_one_reply_and_change_answer_queues_another() 
 
 #[tokio::test]
 async fn escape_takes_the_note_back_and_sends_nothing() {
-    let (store, dir) = seeded();
-    let (thread, message) = put(&store, &request(0), "REQUEST");
-    let before = submissions(&store).len();
+    let (store, dir) = seeded().await;
+    let (thread, message) = put(&store, &request(0), "REQUEST").await;
+    let before = submissions(&store).await.len();
     let (mut dom, seen, _) = reader_on(store.clone(), thread, dir.path()).await;
     let mut seen = click(&mut dom, answer(&seen, 1));
     settle_for(&mut dom, &mut seen, Duration::from_millis(50)).await;
@@ -357,13 +379,13 @@ async fn escape_takes_the_note_back_and_sends_nothing() {
     let mut seen = chord(&mut dom, "Escape", Modifiers::empty(), field);
     settle_for(&mut dom, &mut seen, Duration::from_millis(100)).await;
     assert!(!markup(&dom).contains("Add a note"), "the note stayed open");
-    assert_eq!(submissions(&store).len(), before);
-    assert_eq!(store.invite_answer(message).unwrap(), None);
+    assert_eq!(submissions(&store).await.len(), before);
+    assert_eq!(invite_answer(&store, message).await, None);
 }
 
 #[tokio::test]
 async fn a_cancellation_and_an_organisers_own_invitation_offer_nothing_to_press() {
-    let (store, dir) = seeded();
+    let (store, dir) = seeded().await;
     let cancelled = ics(
         "CANCEL",
         1,
@@ -384,8 +406,8 @@ async fn a_cancellation_and_an_organisers_own_invitation_offer_nothing_to_press(
         ("cancelled", cancelled, "CANCEL", "Cancelled"),
         ("organiser", mine, "REQUEST", "You organised this event."),
     ] {
-        let (thread, _) = put(&store, &calendar, method);
-        let queued = outbox(&store);
+        let (thread, _) = put(&store, &calendar, method).await;
+        let queued = outbox(&store).await;
         let (_, seen, page) = reader_on(store.clone(), thread, dir.path()).await;
         assert!(page.contains(says), "{case}: {page}");
         for label in ["Accept", "Maybe", "Decline", "Send answer", "Change answer"] {
@@ -396,15 +418,15 @@ async fn a_cancellation_and_an_organisers_own_invitation_offer_nothing_to_press(
                 "{case}: {label}"
             );
         }
-        assert_eq!(outbox(&store), queued, "{case}");
+        assert_eq!(outbox(&store).await, queued, "{case}");
     }
 }
 
 #[tokio::test]
 async fn save_ics_writes_the_event_beside_what_is_there_and_never_over_it() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let saves = tempfile::tempdir().unwrap();
-    let (thread, _) = put(&store, &request(0), "REQUEST");
+    let (thread, _) = put(&store, &request(0), "REQUEST").await;
     let (mut dom, seen, _) = reader_on(store.clone(), thread, saves.path()).await;
     // The file is one of the Details, which open on a press.
     let mut seen = click(
@@ -439,17 +461,18 @@ async fn save_ics_writes_the_event_beside_what_is_there_and_never_over_it() {
     assert!(body.contains("METHOD:REQUEST"), "{body}");
 }
 
-#[test]
-fn saving_names_the_file_for_the_event() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn saving_names_the_file_for_the_event() {
+    let (store, _dir) = seeded().await;
     let saves = tempfile::tempdir().unwrap();
-    let (_, message) = put(&store, &request(0), "REQUEST");
+    let (_, message) = put(&store, &request(0), "REQUEST").await;
     let saved = crate::reader::invite::save_ics(
         &crate::ui::fixtures::client(&store),
         message,
         "Design review",
         saves.path(),
     )
+    .await
     .unwrap();
     assert_eq!(saved, saves.path().join("Design review.ics"));
     let unnamed = crate::reader::invite::save_ics(
@@ -458,14 +481,15 @@ fn saving_names_the_file_for_the_event() {
         "(no title)",
         saves.path(),
     )
+    .await
     .unwrap();
     assert!(unnamed.ends_with("invitation.ics"), "{unnamed:?}");
 }
 
-#[test]
-fn the_answer_says_who_it_goes_to() {
-    let (store, _dir) = seeded();
-    let (_, message) = put(&store, &request(0), "REQUEST");
+#[tokio::test]
+async fn the_answer_says_who_it_goes_to() {
+    let (store, _dir) = seeded().await;
+    let (_, message) = put(&store, &request(0), "REQUEST").await;
     let (said, card) = crate::reader::invite::answer(
         &Looks::new(),
         &crate::ui::fixtures::client(&store),
@@ -475,6 +499,7 @@ fn the_answer_says_who_it_goes_to() {
         jiff::Timestamp::now(),
         mail_logic::when::HourCycle::H23,
     )
+    .await
     .unwrap();
     assert_eq!(said, "Queued your answer (tentative) to ada@example.test");
     assert!(matches!(

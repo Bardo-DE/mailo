@@ -1,11 +1,11 @@
 use crate::reader::reading::{Reader, initial};
 use crate::ui::fixtures::{
     click, dispatching, held_and_remote, reader_markup, realistic, rebuild_into, seeded,
-    thread_like,
+    settle_quiet, settle_quiet_seen, thread_like,
 };
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_kit::view::Shell;
 use std::sync::Arc;
@@ -76,9 +76,9 @@ async fn the_reader_does_not_offer_to_load_images_a_message_does_not_have() {
     // The offer sat above every conversation in the mailbox — plain text included — because
     // nothing asked whether anything had been blocked. A control that is always on screen is
     // furniture, and this one asks the user to make network requests on a sender's behalf.
-    let (store, _dir) = realistic();
-    let thread = thread_like(&store, "rust-lang");
-    let markup = reader_markup(store, thread);
+    let (store, _dir) = realistic().await;
+    let thread = thread_like(&store, "rust-lang").await;
+    let markup = reader_markup(store, thread).await;
 
     assert!(
         markup.contains("Tracking issue"),
@@ -108,9 +108,9 @@ async fn the_reader_does_not_offer_to_load_images_a_message_does_not_have() {
 #[tokio::test]
 async fn the_reader_offers_to_load_images_when_it_blocked_some() {
     // And the other direction, so the gate is not simply "never".
-    let (store, _dir) = realistic();
-    let thread = thread_like(&store, "receipt");
-    let markup = reader_markup(store, thread);
+    let (store, _dir) = realistic().await;
+    let thread = thread_like(&store, "receipt").await;
+    let markup = reader_markup(store, thread).await;
 
     assert!(
         markup.contains(mail_ui_model::copy::controls::LOAD_IMAGES),
@@ -147,11 +147,11 @@ async fn showing_images_removes_the_consent_button() {
     // The bar asks with one button; the click takes the bar away, and the blocked URL is what
     // the click is allowed to reveal.
     dispatching();
-    let (store, _dir) = realistic();
-    let thread = thread_like(&store, "receipt");
+    let (store, _dir) = realistic().await;
+    let thread = thread_like(&store, "receipt").await;
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store));
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_into(&mut dom).merge(settle_quiet_seen(&mut dom).await);
     let before = dioxus_ssr::render(&dom);
     assert_eq!(
         consent_buttons(&before),
@@ -165,6 +165,7 @@ async fn showing_images_removes_the_consent_button() {
 
     let id = seen.one("aria-label", mail_ui_model::copy::controls::LOAD_IMAGES);
     click(&mut dom, id);
+    settle_quiet(&mut dom).await;
     let after = dioxus_ssr::render(&dom);
     // Once shown, images say nothing more: the bar goes with the question it asked.
     assert!(
@@ -218,9 +219,9 @@ fn tile_has(tile: &str, name: &str, size: &str, action: &str) -> Result<(), Stri
 
 #[tokio::test]
 async fn a_held_part_offers_save_and_a_remote_part_offers_download() {
-    let (store, _dir) = held_and_remote();
-    let thread = thread_like(&store, "quarterly");
-    let markup = reader_markup(store, thread);
+    let (store, _dir) = held_and_remote().await;
+    let thread = thread_like(&store, "quarterly").await;
+    let markup = reader_markup(store, thread).await;
     let tiles = attachment_tiles(&markup);
     assert_eq!(tiles.len(), 2, "expected two tiles:\n{markup}");
     let mut failures = Vec::new();
@@ -246,7 +247,7 @@ async fn a_held_part_offers_save_and_a_remote_part_offers_download() {
 #[tokio::test]
 async fn older_messages_are_one_line_and_a_press_opens_one() {
     dispatching();
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let thread = ThreadId::generate();
     // Newest first, as `add_from` dates them. All read, so only the last is open of itself.
     add_read(
@@ -267,10 +268,11 @@ async fn older_messages_are_one_line_and_a_press_opens_one() {
                 html_message("oldest", "<p>oldest words</p>"),
             ),
         ],
-    );
+    )
+    .await;
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store));
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_into(&mut dom).merge(settle_quiet_seen(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     assert_eq!(page.matches("class=\"fold-line\"").count(), 2, "{page}");
     assert_eq!(page.matches("<iframe").count(), 1, "{page}");
@@ -287,6 +289,7 @@ async fn older_messages_are_one_line_and_a_press_opens_one() {
     );
     assert_eq!(lines.len(), 2, "{page}");
     click(&mut dom, lines[0]);
+    settle_quiet(&mut dom).await;
     let after = dioxus_ssr::render(&dom);
     assert_eq!(after.matches("class=\"fold-line\"").count(), 1, "{after}");
     assert_eq!(after.matches("<iframe").count(), 2, "{after}");
@@ -311,49 +314,49 @@ pub(super) fn text_message(subject: &str, content_type: &str, body: &str) -> Vec
 /// One thread whose messages are `parts`: `(subject, raw)`.
 ///
 /// The directory is part of the return so the store's files outlive the call.
-pub(super) fn thread_of(
+pub(super) async fn thread_of(
     parts: &[(&str, Vec<u8>)],
-) -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
-    let (store, dir) = seeded();
-    let thread = add_thread(&store, "body", parts);
+) -> (Arc<Store>, ThreadId, tempfile::TempDir) {
+    let (store, dir) = seeded().await;
+    let thread = add_thread(&store, "body", parts).await;
     (store, thread, dir)
 }
 
 /// A new thread of `parts` in `store`, its messages keyed `{tag}{index}@example.test`.
-pub(super) fn add_thread(store: &SqliteStore, tag: &str, parts: &[(&str, Vec<u8>)]) -> ThreadId {
+pub(super) async fn add_thread(store: &Store, tag: &str, parts: &[(&str, Vec<u8>)]) -> ThreadId {
     let thread = ThreadId::generate();
-    add_to(store, thread, tag, parts);
+    add_to(store, thread, tag, parts).await;
     thread
 }
 
 /// `parts` arriving in `thread`, keyed `{tag}{index}@example.test`: a tag no other call used.
-pub(super) fn add_to(store: &SqliteStore, thread: ThreadId, tag: &str, parts: &[(&str, Vec<u8>)]) {
+pub(super) async fn add_to(store: &Store, thread: ThreadId, tag: &str, parts: &[(&str, Vec<u8>)]) {
     let ada = Address {
         name: Some("Ada".to_owned()),
         email: "ada@example.test".parse().unwrap(),
     };
-    add_from(store, thread, tag, &ada, parts);
+    add_from(store, thread, tag, &ada, parts).await;
 }
 
 /// [`add_to`], each message stored as from `from`.
-pub(super) fn add_from(
-    store: &SqliteStore,
+pub(super) async fn add_from(
+    store: &Store,
     thread: ThreadId,
     tag: &str,
     from: &Address,
     parts: &[(&str, Vec<u8>)],
 ) {
-    add_as(store, thread, tag, from, parts, ReadState::Unread);
+    add_as(store, thread, tag, from, parts, ReadState::Unread).await;
 }
 
 /// [`add_to`], every message read already.
-fn add_read(store: &SqliteStore, thread: ThreadId, tag: &str, parts: &[(&str, Vec<u8>)]) {
-    add_as(store, thread, tag, &ada(), parts, ReadState::Read);
+async fn add_read(store: &Store, thread: ThreadId, tag: &str, parts: &[(&str, Vec<u8>)]) {
+    add_as(store, thread, tag, &ada(), parts, ReadState::Read).await;
 }
 
 /// [`add_from`], each message stored as `read`.
-fn add_as(
-    store: &SqliteStore,
+async fn add_as(
+    store: &Store,
     thread: ThreadId,
     tag: &str,
     from: &Address,
@@ -364,7 +367,7 @@ fn add_as(
     // and a second message under that key is the same message to the store.
     let mut fetched = Vec::new();
     for (index, (subject, bytes)) in parts.iter().enumerate() {
-        let raw = store.blobs().put(bytes).unwrap();
+        let raw = mail_core::client::testing::seed::put_blob(store, bytes).await;
         let message = Message {
             id: MessageId::generate(),
             thread,
@@ -402,27 +405,29 @@ fn add_as(
             message,
         });
     }
-    store
-        .ingest(
-            crate::ui::fixtures::acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: crate::ui::fixtures::acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: fetched,
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        store,
+        &crate::ui::fixtures::acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: crate::ui::fixtures::acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages: fetched,
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the messages are written");
 }
 
 pub(super) fn iframe_srcdoc(page: &str) -> String {
@@ -457,10 +462,20 @@ async fn a_message_past_the_frames_room_is_rendered_off_the_thread_and_then_draw
     let (store, thread, _dir) = thread_of(&[
         ("short", html_message("short", "<p>the short one</p>")),
         ("long", html_message("long", &long)),
-    ]);
+    ]).await;
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store));
     crate::ui::fixtures::rebuild_into(&mut dom);
+    // The thread is read; the long message is still being rendered off the thread when the
+    // first frame has the short one drawn.
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut crate::ui::fixtures::Seen::default(),
+        std::time::Duration::from_millis(5),
+        std::time::Duration::from_secs(10),
+        |dom| dioxus_ssr::render(dom).contains("<iframe"),
+    )
+    .await;
     let first = dioxus_ssr::render(&dom);
     assert_eq!(first.matches("<iframe").count(), 1, "{first}");
     assert!(iframe_srcdoc(&first).contains("the short one"), "{first}");
@@ -489,8 +504,8 @@ async fn a_message_past_the_frames_room_is_rendered_off_the_thread_and_then_draw
 #[tokio::test]
 async fn the_frame_renders_html_body_in_sandboxed_iframe() {
     let html = "<p>Hello <b>world</b></p><script>alert('xss')</script>";
-    let (store, thread, _dir) = thread_of(&[("html test", html_message("html test", html))]);
-    let markup = reader_markup(store, thread);
+    let (store, thread, _dir) = thread_of(&[("html test", html_message("html test", html))]).await;
+    let markup = reader_markup(store, thread).await;
     assert!(
         markup.contains("<iframe"),
         "no iframe in reader markup:\n{markup}"
@@ -517,8 +532,8 @@ async fn plain_text_body_is_rendered_in_sandboxed_iframe() {
     let (store, thread, _dir) = thread_of(&[(
         "plain test",
         text_message("plain test", "text/plain; charset=utf-8", text),
-    )]);
-    let markup = reader_markup(store, thread);
+    )]).await;
+    let markup = reader_markup(store, thread).await;
     assert!(
         markup.contains("<iframe"),
         "no iframe in reader markup:\n{markup}"
@@ -563,7 +578,7 @@ async fn an_unusable_route_says_so_in_place_of_load_images() {
         RouteProblem::Proxy,
     ] {
         let (store, thread, _dir) =
-            thread_of(&[("tracker test", html_message("tracker test", html))]);
+            thread_of(&[("tracker test", html_message("tracker test", html))]).await;
         let mut dom = VirtualDom::new_with_props(
             OpenRouted,
             OpenRoutedProps {
@@ -573,6 +588,7 @@ async fn an_unusable_route_says_so_in_place_of_load_images() {
         )
         .with_root_context(crate::ui::fixtures::client(&store));
         crate::ui::fixtures::rebuild_into(&mut dom);
+        settle_quiet(&mut dom).await;
         let markup = dioxus_ssr::render(&dom);
         assert!(
             markup.contains(mail_ui_model::copy::status::images_not_routed(problem)),
@@ -588,8 +604,8 @@ async fn an_unusable_route_says_so_in_place_of_load_images() {
 #[tokio::test]
 async fn blocked_remote_images_trigger_consent_banner() {
     let html = "<p>Look at this:</p><img src=\"https://remote.example/pixel.png\">";
-    let (store, thread, _dir) = thread_of(&[("tracker test", html_message("tracker test", html))]);
-    let markup = reader_markup(store, thread);
+    let (store, thread, _dir) = thread_of(&[("tracker test", html_message("tracker test", html))]).await;
+    let markup = reader_markup(store, thread).await;
     assert!(
         markup.contains(mail_ui_model::copy::status::IMAGES_HIDDEN),
         "banner missing:\n{markup}"
@@ -652,19 +668,28 @@ fn OpenConfigured(thread: ThreadId) -> Element {
 }
 
 /// One message from `from` in a thread of its own, opened under `dirs`' settings.
-fn open_configured(
+async fn open_configured(
     dirs: &mail_ui_kit::appearance::WindowDirs,
     from: &Address,
     raw: Vec<u8>,
 ) -> (VirtualDom, crate::ui::fixtures::Seen, tempfile::TempDir) {
     dispatching();
-    let (store, dir) = seeded();
+    let (store, dir) = seeded().await;
     let thread = ThreadId::generate();
-    add_from(&store, thread, "images", from, &[("pixel", raw)]);
+    add_from(&store, thread, "images", from, &[("pixel", raw)]).await;
     let mut dom = VirtualDom::new_with_props(OpenConfigured, OpenConfiguredProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(dirs.clone());
-    let seen = rebuild_into(&mut dom);
+    let mut seen = rebuild_into(&mut dom);
+    // The reader has its thread once its frame is drawn; the sender's checks come after.
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut seen,
+        std::time::Duration::from_millis(5),
+        std::time::Duration::from_secs(10),
+        |dom| dioxus_ssr::render(dom).contains("<iframe"),
+    )
+    .await;
     (dom, seen, dir)
 }
 
@@ -698,7 +723,7 @@ async fn always_opens_with_images_and_no_blocked_banner() {
     let (_config, dirs) = configured(|settings| {
         settings.reading.remote_images = mail_ui_model::settings::LoadRemoteImages::Always;
     });
-    let (dom, _seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(false));
+    let (dom, _seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(false)).await;
     let markup = dioxus_ssr::render(&dom);
     assert!(loaded_pixel(&markup), "Always still blocked:\n{markup}");
     assert!(
@@ -720,7 +745,7 @@ async fn a_trusted_sender_opens_with_images_once_the_checks_land() {
         settings.reading.remote_images = mail_ui_model::settings::LoadRemoteImages::Trusted;
         settings.reading.trusted_image_senders = vec!["ada@example.test".to_owned()];
     });
-    let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true));
+    let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true)).await;
     let first = dioxus_ssr::render(&dom);
     assert!(
         first.contains(mail_ui_model::copy::status::IMAGES_HIDDEN),
@@ -747,7 +772,7 @@ async fn an_untrusted_sender_still_asks_and_is_offered_trust() {
         settings.reading.remote_images = mail_ui_model::settings::LoadRemoteImages::Trusted;
         settings.reading.trusted_image_senders = vec!["someone@else.example".to_owned()];
     });
-    let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true));
+    let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true)).await;
     let first = dioxus_ssr::render(&dom);
     assert!(
         !first.contains("Always Load from"),
@@ -784,7 +809,7 @@ async fn a_trusted_address_that_cannot_be_believed_still_asks() {
         (spoofed, pixel_from_ada(true), "a spoofed display name"),
         (ada(), pixel_from_ada(false), "no DMARC pass"),
     ] {
-        let (mut dom, mut seen, _dir) = open_configured(&dirs, &from, raw);
+        let (mut dom, mut seen, _dir) = open_configured(&dirs, &from, raw).await;
         let markup = settle(&mut dom, &mut seen).await;
         assert!(
             markup.contains(mail_ui_model::copy::status::IMAGES_HIDDEN),
@@ -810,7 +835,7 @@ async fn always_load_from_trusts_the_sender_and_shows_the_images() {
     // Under the default, Ask: the press trusts Ada and moves the setting to Trusted, so it means
     // something for her next message too.
     let (_config, dirs) = configured(|_| {});
-    let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true));
+    let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true)).await;
     let before = settle(&mut dom, &mut seen).await;
     assert!(
         before.contains(mail_ui_model::copy::status::IMAGES_HIDDEN),
@@ -820,6 +845,7 @@ async fn always_load_from_trusts_the_sender_and_shows_the_images() {
         &mut dom,
         seen.one("aria-label", "Always Load from ada@example.test"),
     );
+    settle_quiet(&mut dom).await;
     let settings = stored(&dirs);
     assert_eq!(
         settings.reading.trusted_image_senders,
@@ -837,7 +863,7 @@ async fn always_load_from_trusts_the_sender_and_shows_the_images() {
     );
 
     // And the next message from her opens with them, without a press, once its checks land.
-    let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true));
+    let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true)).await;
     let next = settle(&mut dom, &mut seen).await;
     assert!(loaded_pixel(&next), "her next message still asked:\n{next}");
 }
@@ -849,10 +875,16 @@ fn count(markup: &str, needle: &str) -> usize {
 
 #[tokio::test]
 async fn a_message_has_one_header_its_avatar_name_date_and_whom_it_went_to() {
-    let (store, _dir) = realistic();
-    let thread = thread_like(&store, "rust-lang");
-    let messages = store.thread(thread).unwrap().messages.len();
-    let markup = reader_markup(store, thread);
+    let (store, _dir) = realistic().await;
+    let thread = thread_like(&store, "rust-lang").await;
+    let messages = crate::ui::fixtures::client(&store)
+        .stored()
+        .thread(thread)
+        .await
+        .expect("the thread is read")
+        .messages
+        .len();
+    let markup = reader_markup(store, thread).await;
     assert_eq!(messages, 1, "the fixture's thread is one message");
     // One header, Mail's: the avatar, the name, the date at the line's end (the To line is
     // `header`'s own test: this fixture's mail names no recipient).
@@ -878,20 +910,21 @@ async fn a_message_too_large_to_read_whole_says_so_under_its_body() {
         );
     }
     deep.extend_from_slice(b"Content-Type: text/plain\r\n\r\nthe bottom\r\n");
-    let (store, _dir) = crate::ui::fixtures::holding(&deep, "nested");
-    let thread = thread_like(&store, "nested");
+    let (store, _dir) = crate::ui::fixtures::holding(&deep, "nested").await;
+    let thread = thread_like(&store, "nested").await;
     assert!(
-        reader_markup(store, thread).contains(mail_ui_model::copy::status::CUT_SHORT),
+        reader_markup(store, thread).await.contains(mail_ui_model::copy::status::CUT_SHORT),
         "a message read only in part did not say so"
     );
 
     let (store, _dir) = crate::ui::fixtures::holding(
         b"From: ada@example.test\r\nSubject: whole figures\r\n\r\nall of it\r\n",
         "whole",
-    );
-    let thread = thread_like(&store, "whole");
+    )
+    .await;
+    let thread = thread_like(&store, "whole").await;
     assert!(
-        !reader_markup(store, thread).contains(mail_ui_model::copy::status::CUT_SHORT),
+        !reader_markup(store, thread).await.contains(mail_ui_model::copy::status::CUT_SHORT),
         "a whole message said it was cut short"
     );
 }

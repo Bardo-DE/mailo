@@ -7,7 +7,7 @@ use super::sections::COMMANDS;
 use super::*;
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    INSIDE_THE_SHELL, Seen, chord, click, dispatching, drain_seen, rebuild_into, type_into, work,
+    INSIDE_THE_SHELL, Seen, chord, click, dispatching, drain_seen, rebuild_settled, type_into, work,
 };
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus_core::{ElementId, VirtualDom};
@@ -15,21 +15,21 @@ use mail_ui_kit::host::{Ask, Recorder};
 use mail_ui_model::copy::menus;
 
 /// The window over the reference fixture, with a recorder for what it asks of its host.
-fn window(recorder: &Recorder) -> (VirtualDom, crate::ui::fixtures::Work, Seen) {
+async fn window(recorder: &Recorder) -> (VirtualDom, crate::ui::fixtures::Work, Seen) {
     dispatching();
-    let built = work();
+    let built = work().await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(recorder.host());
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     (dom, built, seen)
 }
 
 #[tokio::test]
 async fn command_k_brings_up_the_panel_with_the_keyboard_in_its_field() {
     let recorder = Recorder::default();
-    let (mut dom, _built, _seen) = window(&recorder);
+    let (mut dom, _built, _seen) = window(&recorder).await;
     chord(
         &mut dom,
         "k",
@@ -56,7 +56,7 @@ async fn command_k_brings_up_the_panel_with_the_keyboard_in_its_field() {
 #[tokio::test]
 async fn a_press_on_the_toolbars_magnifier_brings_up_the_panel() {
     let recorder = Recorder::default();
-    let (mut dom, _built, seen) = window(&recorder);
+    let (mut dom, _built, seen) = window(&recorder).await;
     click(&mut dom, seen.one("aria-label", BOX_LABEL));
     assert!(
         recorder.asked().contains(&Ask::FocusAll(FIELD)),
@@ -73,7 +73,7 @@ async fn a_press_on_the_toolbars_magnifier_brings_up_the_panel() {
 #[tokio::test]
 async fn the_toolbar_holds_only_a_magnifier_and_the_sidebar_has_no_field() {
     let recorder = Recorder::default();
-    let (dom, _built, _seen) = window(&recorder);
+    let (dom, _built, _seen) = window(&recorder).await;
     let page = dioxus_ssr::render(&dom);
     assert!(
         !has(&page, "class=\"ds-command-pill"),
@@ -101,7 +101,7 @@ async fn the_toolbar_holds_only_a_magnifier_and_the_sidebar_has_no_field() {
 #[tokio::test]
 async fn return_on_a_search_leaves_it_in_the_list_until_it_is_cleared() {
     let recorder = Recorder::default();
-    let (mut dom, _built, _seen) = window(&recorder);
+    let (mut dom, _built, _seen) = window(&recorder).await;
     chord(
         &mut dom,
         "k",
@@ -133,7 +133,10 @@ async fn return_on_a_search_leaves_it_in_the_list_until_it_is_cleared() {
         "{:?}",
         recorder.asked()
     );
-    let page = dioxus_ssr::render(&dom);
+    let page = until(&mut dom, "Return", |page| {
+        has(page, "Keyset cursors, not offsets")
+    })
+    .await;
     assert!(
         !has(&page, "class=\"ds-search-card\""),
         "the panel stayed up"
@@ -166,7 +169,7 @@ async fn return_on_a_search_leaves_it_in_the_list_until_it_is_cleared() {
 #[tokio::test]
 async fn tidy_up_is_a_command() {
     let recorder = Recorder::default();
-    let (mut dom, _built, _seen) = window(&recorder);
+    let (mut dom, _built, _seen) = window(&recorder).await;
     chord(
         &mut dom,
         "k",
@@ -186,7 +189,10 @@ async fn tidy_up_is_a_command() {
     })
     .await;
     let _ = chord(&mut dom, "Enter", Modifiers::empty(), field).merge(drain_seen(&mut dom));
-    let page = dioxus_ssr::render(&dom);
+    let page = until(&mut dom, "Enter", |page| {
+        has(page, "data-answer=\"archive\"")
+    })
+    .await;
     assert!(
         !has(&page, "class=\"ds-search-card\""),
         "the panel stayed up:\n{page}"

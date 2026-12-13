@@ -6,6 +6,7 @@ use crate::settings::window::syncing::{
 };
 use crate::ui::fixtures::{Work, work};
 use mail_core::client::testing::core::offline;
+use mail_core::client::testing::seed;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::offline::{Every, Remove, Window};
@@ -14,8 +15,9 @@ use mail_ui_model::copy;
 
 const ADDRESS: &str = "poh@acme.example";
 
-fn account(built: &Work) -> AccountId {
+async fn account(built: &Work) -> AccountId {
     account_rows(&crate::ui::fixtures::client(&built.store))
+        .await
         .into_iter()
         .find(|row| row.address == ADDRESS)
         .map(|row| row.id)
@@ -23,7 +25,7 @@ fn account(built: &Work) -> AccountId {
 }
 
 /// The fixture's account, made a POP3 one.
-fn as_pop3(built: &Work, id: AccountId) {
+async fn as_pop3(built: &Work, id: AccountId) {
     let plan = AccountPlan {
         incoming: Incoming::Pop3 {
             endpoint: Endpoint {
@@ -34,16 +36,17 @@ fn as_pop3(built: &Work, id: AccountId) {
             leave: LeaveOnServer::Keep,
         },
         ..account_rows(&crate::ui::fixtures::client(&built.store))
+            .await
             .into_iter()
             .find(|row| row.id == id)
             .map(|row| row.plan)
             .unwrap_or_else(|| panic!("the fixture has no {ADDRESS}"))
     };
-    built.store.set_account_plan(id, &plan).unwrap();
+    seed::add_planned(&built.store, &id, &plan, None).await;
 }
 
-fn page(built: &Work) -> String {
-    let (dom, _) = crate::ui::settings_tests::account::pushed(built);
+async fn page(built: &Work) -> String {
+    let (dom, _) = crate::ui::settings_tests::account::pushed(built).await;
     dioxus_ssr::render(&dom)
 }
 
@@ -87,9 +90,9 @@ fn each_choice_is_named_as_the_menu_offers_it() {
 
 #[tokio::test]
 async fn the_menus_open_on_what_was_kept_and_only_pop3_removes_from_the_server() {
-    let built = work();
-    let id = account(&built);
-    let shown = page(&built);
+    let built = work().await;
+    let id = account(&built).await;
+    let shown = page(&built).await;
     assert!(shown.contains(copy::fields::CHECK_FOR_NEW_MAIL), "{shown}");
     assert!(shown.contains(copy::fields::DOWNLOAD_MAIL_FROM), "{shown}");
     assert!(
@@ -97,14 +100,14 @@ async fn the_menus_open_on_what_was_kept_and_only_pop3_removes_from_the_server()
         "an IMAP account has no server copies to remove:\n{shown}"
     );
 
-    as_pop3(&built, id.clone());
+    as_pop3(&built, id.clone()).await;
     offline::change(&built.dirs.config, |kept| {
         kept.with_every(id.clone(), Every::Minutes(15))
             .with_window(id.clone(), Window::Days(90))
             .with_remove(id.clone(), Remove::AfterDays(7))
     })
     .unwrap_or_else(|why| panic!("{why}"));
-    let shown = page(&built);
+    let shown = page(&built).await;
     assert!(shown.contains(copy::fields::REMOVE_FROM_SERVER), "{shown}");
     for kept in ["Every 15 minutes", "The last 90 days", "After one week"] {
         assert!(shown.contains(kept), "{kept} is not shown:\n{shown}");

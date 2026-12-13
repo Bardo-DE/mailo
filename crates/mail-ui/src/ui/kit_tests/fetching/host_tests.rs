@@ -11,14 +11,15 @@ fn at(second: i64) -> jiff::Timestamp {
         + jiff::SignedDuration::from_secs(second)
 }
 
-#[test]
-fn mail_with_no_stamp_is_a_fetched_account_current_as_of_now() {
-    let (store, _dir) = crate::ui::fixtures::seeded();
+#[tokio::test]
+async fn mail_with_no_stamp_is_a_fetched_account_current_as_of_now() {
+    let (store, _dir) = crate::ui::fixtures::seeded().await;
     let link = mail_core::client::testing::core::engine::schedule::probe(
         &store,
-        crate::ui::fixtures::acct_account(),
+        &crate::ui::fixtures::acct_account(),
         at(0),
-    );
+    )
+    .await;
     assert_eq!(
         link,
         Link::Current {

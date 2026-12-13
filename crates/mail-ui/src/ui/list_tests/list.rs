@@ -4,25 +4,24 @@ use super::super::app::App;
 use crate::ui::fixtures::{acct_account, dispatching, seeded};
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use searching_in_the_window::listed;
 use std::sync::Arc;
 
 /// Render until `landed` holds for the page, doing the tree's pending work in between.
 ///
-/// The list is computed on a blocking thread, and a search waits for the box to
-/// be still first, so one render after a keystroke shows what was on screen *before* it. That
-/// is the right behaviour in a window, where a blank pane between keystrokes is worse than a
-/// stale one, and the wrong thing to assert against. So the test waits for the condition it
-/// asserts, never for a number of polls: counting polls guessed how fast the blocking thread
-/// is, and under a loaded `cargo test --workspace` the guess was wrong.
+/// The list is read off the frame, and a search waits for the box to be still first, so one
+/// render after a keystroke shows what was on screen *before* it. That is the right behaviour in a
+/// window, where a blank pane between keystrokes is worse than a stale one, and the wrong thing
+/// to assert against. So the test waits for the condition it asserts, never for a number of
+/// polls: counting polls guessed how fast the read is, and under a loaded `cargo test
+/// --workspace` the guess was wrong.
 ///
-/// The tests run on a paused clock. It cannot move while the list is fetched on its blocking
-/// thread (tokio holds it for `spawn_blocking`), so the bound below is only reached when the
-/// tree goes idle without ever showing the condition.
+/// The tests run on a paused clock, which a store is not opened on: the bound below is the
+/// machine's own time, not the clock's, which moves on while the store is waited for.
 async fn until(dom: &mut VirtualDom, landed: impl Fn(&str) -> bool) -> String {
-    let start = tokio::time::Instant::now();
+    let start = std::time::Instant::now();
     loop {
         dom.render_immediate(&mut NoOpMutations);
         let page = dioxus_ssr::render(dom);
@@ -48,45 +47,49 @@ async fn until(dom: &mut VirtualDom, landed: impl Fn(&str) -> bool) -> String {
 mod searching_in_the_window {
     use super::*;
 
-    fn labelled() -> (Arc<SqliteStore>, tempfile::TempDir) {
-        let (store, dir) = seeded();
+    async fn labelled() -> (Arc<Store>, tempfile::TempDir) {
+        let (store, dir) = seeded().await;
         // The way a Gmail sync reports it: the complete label set for one remote message.
         // Writing `labels` and `message_labels` by hand looked equivalent and was not —
         // `Filter::HasLabel` reads `thread_summary.labels`, a materialized union that only
         // the ingest path rewrites, so the rows were there and no search could see them.
-        store
-            .ingest(
-                acct_account(),
-                Ingest {
-                    mailbox: MailboxRef {
-                        account: acct_account(),
-                        path: "INBOX".to_owned(),
-                    },
-                    validity: UidValidity::Same,
-                    cursor: None,
-                    messages: vec![],
-                    flags: vec![],
-                    flag_colors: Vec::new(),
-                    labels: vec![],
-                    label_names: vec![(
-                        RemoteRef::Pop {
-                            uidl: "u1".to_owned(),
-                        },
-                        vec!["travel".to_owned()],
-                    )],
-                    provider_threads: Vec::new(),
-                    gone: vec![],
+        mail_core::write::ingest(
+            &store,
+            &acct_account(),
+            Ingest {
+                mailbox: MailboxRef {
+                    account: acct_account(),
+                    path: "INBOX".to_owned(),
                 },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
+                validity: UidValidity::Same,
+                cursor: None,
+                messages: vec![],
+                flags: vec![],
+                flag_colors: Vec::new(),
+                labels: vec![],
+                label_names: vec![(
+                    RemoteRef::Pop {
+                        uidl: "u1".to_owned(),
+                    },
+                    vec!["travel".to_owned()],
+                )],
+                provider_threads: Vec::new(),
+                gone: vec![],
+            },
+            &[],
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
         (store, dir)
     }
 
     /// Mount `App`, type `typed` into its search panel, let the field go still, and return the
     /// page once `landed` holds for it.
-    async fn typing(store: Arc<SqliteStore>, typed: &str, landed: impl Fn(&str) -> bool) -> String {
+    async fn typing(store: Arc<Store>, typed: &str, landed: impl Fn(&str) -> bool) -> String {
         dispatching();
+        // After the store is open: its pool waits on a timer, which a paused clock would fire at once.
+        tokio::time::pause();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
         crate::ui::fixtures::rebuild_into(&mut dom);
         #[expect(
@@ -147,9 +150,9 @@ mod searching_in_the_window {
 
     /// A label's name finds the conversation that bears it, and the box itself still shows what
     /// was typed, so this is a search and not a filter that silently rewrites the query.
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_label_name_finds_the_conversation_that_bears_it_and_the_box_keeps_it() {
-        let (store, _dir) = labelled();
+        let (store, _dir) = labelled().await;
         let page = typing(store, "label:travel", |page| listed(page) == ["hi"]).await;
         assert_eq!(
             listed(&page),
@@ -165,9 +168,9 @@ mod searching_in_the_window {
 
     /// The control. Without it the test above would pass on a window that ignores the search
     /// box entirely and shows the Inbox whatever is typed.
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_label_nothing_bears_finds_nothing() {
-        let (store, _dir) = labelled();
+        let (store, _dir) = labelled().await;
         let page = typing(store, "label:nosuchlabel", |page| listed(page).is_empty()).await;
         assert!(
             listed(&page).is_empty(),
@@ -187,7 +190,7 @@ async fn the_unread_filter_key_waits_for_an_open_menu() {
     use dioxus::html::input_data::keyboard_types::Modifiers;
 
     dispatching();
-    let built = work();
+    let built = work().await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());

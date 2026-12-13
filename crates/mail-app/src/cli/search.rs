@@ -78,7 +78,8 @@ pub(super) async fn search(
 #[cfg(test)]
 mod tests {
     use jiff::Timestamp;
-    use mail_core::{Clock, SqliteStore, Store};
+    use mail_core::fixtures::seed;
+    use mail_core::{Clock, Store};
     use mail_domain::AccountId;
     use mail_domain::*;
     use mail_logic::search::Affinity;
@@ -122,47 +123,49 @@ mod tests {
             labels: vec![],
             body: Body::Present {
                 text: Some(body.to_owned()),
-                raw: BlobHash::of(&n.to_le_bytes()),
+                raw: BlobHash::of(body.as_bytes()),
             },
             attachments: vec![],
         }
     }
 
-    /// A sqlite store with one account, so `mailo search` and the window's pipeline see the same rows.
-    fn sqlite_with(rows: &[(&str, &str, i64)]) -> (Arc<SqliteStore>, tempfile::TempDir) {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let store = SqliteStore::in_memory(dir.path()).expect("sqlite");
-        mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
+    /// A store with one account, so `mailo search` and the window's pipeline see the same rows.
+    async fn sqlite_with(rows: &[(&str, &str, i64)]) -> (Arc<Store>, tempfile::TempDir) {
+        let (dir, store) = seed::open().await;
+        seed::add(&store, &acct_account(), "me@example.test").await;
+        let mut write = store.write().await.expect("a write");
         for (i, (subject, body, secs)) in rows.iter().enumerate() {
-            let raw = store.blobs().put(body.as_bytes()).expect("blob");
-            let mut message = message(i as u128, subject, body, *secs);
-            if let Body::Present { raw: slot, .. } = &mut message.body {
-                *slot = raw;
+            let message = message(i as u128, subject, body, *secs);
+            if let Body::Present { raw, .. } = &message.body {
+                seed::blob(&mut write, *raw).await;
             }
-            store
-                .apply(
-                    acct_account(),
-                    &Patch {
-                        id: ChangeId::generate(),
-                        changes: vec![Change::MessageUpsert(Box::new(message))],
-                    },
-                    jiff::Timestamp::now(),
-                )
-                .expect("sqlite apply");
+            mail_core::write::apply(
+                &mut write,
+                &acct_account(),
+                &Patch {
+                    id: ChangeId::generate(),
+                    changes: vec![Change::MessageUpsert(Box::new(message))],
+                },
+                jiff::Timestamp::now(),
+            )
+            .await
+            .expect("apply");
         }
+        write.commit().await.expect("commit");
         (Arc::new(store), dir)
     }
 
     /// `mailo search` prints the list box's answer: its top results first, marked `top`, then the
     /// other matches newest first. Asked of the pipeline, not restated, so the two cannot drift.
-    #[test]
-    fn cli_search_prints_the_windows_top_results_then_the_rest_newest_first() {
+    #[tokio::test]
+    async fn cli_search_prints_the_windows_top_results_then_the_rest_newest_first() {
         let (store, _dir) = sqlite_with(&[
             ("compose a reply", "please compose this", 10),
             ("bravo", "compose the note", 20),
             ("charlie", "nothing to see", 30),
             ("delta", "do compose it", 40),
-        ]);
+        ])
+        .await;
         let now = at(10_000);
         let mail = mail_os::process::mail(&store, None).with_clock(Clock::following(move || now));
         let out = crate::cli::run(
@@ -172,6 +175,7 @@ mod tests {
                 limit: 20,
             },
         )
+        .await
         .expect("search");
         let id = |line: &str| line.split_whitespace().next_back().unwrap_or("").to_owned();
         let top: Vec<String> = out
@@ -185,15 +189,17 @@ mod tests {
             .map(id)
             .collect();
 
+        let mut read = store.read().await.expect("a read");
         let window = mail_logic::search::search_list(
             "compose",
-            &mail_core::search::StoreSource(&*store),
+            &mut mail_core::search::StoreSource(&mut read),
             &Affinity::default(),
             &jiff::tz::TimeZone::system(),
             &mail_logic::query::unnamed,
             mail_logic::search::first(100),
             now,
         )
+        .await
         .expect("not a pattern");
         let window_top: Vec<String> = window
             .top

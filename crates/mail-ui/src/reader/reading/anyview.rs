@@ -210,40 +210,18 @@ fn file_name(claimed: &str) -> FileName {
 mod tests {
     use super::*;
     use anyview_core::FormatKind;
-    use mail_core::client::testing::SqliteStore;
-
-    fn client(dir: &std::path::Path) -> Arc<SqliteStore> {
-        std::fs::create_dir_all(dir.join("blobs")).unwrap();
-        Arc::new(SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap())
-    }
-
-    fn as_client(store: &Arc<SqliteStore>) -> mail_core::client::Client {
-        mail_core::client::Client::inline(
-            store.clone(),
-            mail_core::client::testing::core::mail::Clock::system(),
-            mail_core::client::testing::shared_runtime(),
-        )
-    }
 
     /// Bytes that differ from one position to the next.
     fn counting(len: usize) -> Vec<u8> {
         (0..len).map(|n| (n % 251) as u8).collect()
     }
 
-    fn bytes_of(client: &Arc<SqliteStore>, data: &[u8], limit: u64) -> BlobBytes {
-        let blob = client.blobs().put(data).unwrap();
-        BlobBytes::new(as_client(client), blob, data.len() as u64, limit)
-    }
-
     #[test]
     fn a_part_reads_as_the_bytes_that_were_stored_at_any_offset() {
-        let dir = tempfile::tempdir().unwrap();
-        let client = client(dir.path());
-        // One in the database, one in a file (the client keeps 32 KiB and under inline), and one
-        // shorter than the front that is read without loading the rest.
+        // One shorter than the front, one a little longer, and one well past it.
         for len in [100, 20_000, 70_000] {
             let data = counting(len);
-            let part = bytes_of(&client, &data, 1 << 20);
+            let part = BlobBytes::new(data.clone(), 1 << 20);
             assert_eq!(part.len(), ByteLen(len as u64), "{len}");
             assert_eq!(
                 part.read_range(0..len as u64).unwrap(),
@@ -263,10 +241,8 @@ mod tests {
 
     #[test]
     fn reads_at_and_past_the_end_give_what_is_left_and_then_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let client = client(dir.path());
         let data = counting(70_000);
-        let part = bytes_of(&client, &data, 1 << 20);
+        let part = BlobBytes::new(data.clone(), 1 << 20);
         let mut buf = [0u8; 64];
         assert_eq!(part.read_at(69_990, &mut buf).unwrap(), 10);
         assert_eq!(buf[..10], data[69_990..]);
@@ -276,46 +252,43 @@ mod tests {
     }
 
     #[test]
-    fn the_front_is_read_without_loading_the_part_and_the_rest_only_within_the_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let client = client(dir.path());
+    fn the_front_is_read_without_the_whole_and_the_rest_only_within_the_limit() {
         let data = counting(70_000);
-        let part = bytes_of(&client, &data, 50_000);
+        let part = BlobBytes::new(data.clone(), 50_000);
         // What sniffing reads comes from the front, whatever the limit.
         assert_eq!(part.read_range(0..4096).unwrap(), data[..4096]);
-        assert!(part.cached().is_none(), "a front read loaded the part");
+        assert!(part.whole.is_none(), "a part over the limit was kept whole");
         // Past it needs the whole, and the whole is over the limit.
         let refused = part.read_range(60_000..60_010).unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::FileTooLarge);
-        assert!(part.cached().is_none());
-        // Within the limit it is loaded once and then served from memory.
-        let part = bytes_of(&client, &data, 80_000);
+        // Within the limit it is kept whole and served from memory.
+        let part = BlobBytes::new(data.clone(), 80_000);
         assert_eq!(
             part.read_range(60_000..60_010).unwrap(),
             data[60_000..60_010]
         );
-        assert!(part.cached().is_some());
+        assert!(part.whole.is_some());
     }
 
-    #[test]
-    fn a_part_that_is_not_in_the_store_is_an_error_not_a_panic() {
-        let dir = tempfile::tempdir().unwrap();
-        let client = client(dir.path());
-        let part = BlobBytes::new(as_client(&client), BlobHash::of(b"part"), 70_000, 1 << 20);
-        assert!(part.read_range(0..16).is_err());
-        assert!(part.read_range(60_000..60_010).is_err());
+    #[tokio::test]
+    async fn a_part_that_is_not_in_the_store_is_an_error_not_a_panic() {
+        let (_dir, store) = mail_core::client::testing::seed::open().await;
+        let client = Client::open(
+            Arc::new(store),
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
+        );
+        let seen = see(&client, MessageId::generate(), 0).await;
+        assert!(matches!(seen, Seen::Failed(_)), "{seen:?}");
     }
 
     #[test]
     fn anyview_peeks_at_a_stored_picture_through_the_adapter() {
-        let dir = tempfile::tempdir().unwrap();
-        let client = client(dir.path());
         let picture = image::RgbImage::from_pixel(64, 32, image::Rgb([30, 120, 200]));
         let mut png = Vec::new();
         picture
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
-        let part = bytes_of(&client, &png, BUDGET.bytes.0);
+        let part = BlobBytes::new(png.clone(), BUDGET.bytes.0);
         let input = Input::new(
             file_name("beach.png"),
             FileStamp {

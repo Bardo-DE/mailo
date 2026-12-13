@@ -6,6 +6,18 @@
 
 // The helpers the tests share, declared once.
 use mail_ui::testing::drive;
+
+/// Runs a lane on a runtime of its own, as `#[tokio::test(flavor = "multi_thread")]` would, but
+/// outside tokio's cooperative budget. A lane drives the window's frames from inside its own
+/// task, and the window's timers would spend that task's budget and then answer "not yet" for
+/// ever; the program's window runs on a thread of its own, outside any task, with no budget.
+fn lane(body: impl Future<Output = ()>) {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime for a lane")
+        .block_on(tokio::task::unconstrained(body));
+}
 #[path = "../support/latency_inbox.rs"]
 mod latency_inbox;
 #[path = "../support/native.rs"]

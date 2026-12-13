@@ -4,12 +4,12 @@
 
 use crate::ui::app::App;
 use crate::ui::fixtures::settle_quiet;
-use crate::ui::fixtures::{Seen, click, dispatching, empty, rebuild_into};
+use crate::ui::fixtures::{Seen, click, dispatching, empty, fetched_inbox, rebuild_settled};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_core::client::testing::core::fetch::{Count, Event, First, Link, Step, Trigger};
 use mail_core::client::testing::core::sync::report::{AccountReport, Counts, PassEnd, Progress};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -24,8 +24,8 @@ pub(super) fn acct_account() -> AccountId {
 }
 
 /// A store with one IMAP account. With `fetched`, an earlier pass is on record for it.
-pub(super) fn account(fetched: bool) -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let (store, dir) = empty();
+pub(super) async fn account(fetched: bool) -> (Arc<Store>, tempfile::TempDir) {
+    let (store, dir) = empty().await;
     let manual = presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -40,29 +40,16 @@ pub(super) fn account(fetched: bool) -> (Arc<SqliteStore>, tempfile::TempDir) {
         login: None,
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
-    mail_core::client::testing::seed::seed_account_plan(
+    seed::add_planned(
         &store,
-        acct_account(),
-        &preset.plan.address,
+        &acct_account(),
         &preset.plan,
-        Some(jiff::Timestamp::now()),
-    );
+        Some(&preset.expected_caps),
+    )
+    .await;
     if fetched {
-        mail_core::client::testing::seed::seed_sync_state(
-            &store,
-            acct_account(),
-            "INBOX",
-            &SyncCursor::Pop,
-            None,
-        );
+        fetched_inbox(&store, &acct_account()).await;
     }
-    store
-        .put_caps(
-            acct_account(),
-            &preset.expected_caps,
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
     (store, dir)
 }
 
@@ -158,7 +145,7 @@ impl crate::ui::add_account::OpenAddAccount for Asked {
     }
 }
 
-pub(super) fn window(store: Arc<SqliteStore>, passer: Passer) -> (VirtualDom, Seen) {
+pub(super) async fn window(store: Arc<Store>, passer: Passer) -> (VirtualDom, Seen) {
     dispatching();
     let asked = Asked::default();
     let mut dom = VirtualDom::new(App)
@@ -168,7 +155,7 @@ pub(super) fn window(store: Arc<SqliteStore>, passer: Passer) -> (VirtualDom, Se
             asked.clone(),
         )))
         .with_root_context(asked);
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     (dom, seen)
 }
 
@@ -192,9 +179,9 @@ fn is_running(dom: &VirtualDom) -> bool {
 
 #[tokio::test]
 async fn pressing_sync_runs_one_pass_that_reports_and_ends() {
-    let (store, _dir) = account(true);
+    let (store, _dir) = account(true).await;
     let (passer, script) = passer();
-    let (mut dom, seen) = window(store, passer);
+    let (mut dom, seen) = window(store, passer).await;
     assert!(
         matches!(link(&dom), Link::Current { .. }),
         "{:?}",
@@ -253,9 +240,9 @@ async fn pressing_sync_runs_one_pass_that_reports_and_ends() {
 
 #[tokio::test]
 async fn a_refused_sign_in_stops_that_account_until_it_is_signed_in_again() {
-    let (store, _dir) = account(true);
+    let (store, _dir) = account(true).await;
     let (passer, script) = passer();
-    let (mut dom, _seen) = window(store, passer);
+    let (mut dom, _seen) = window(store, passer).await;
     let fetching = fetching(&dom);
     fetching.sync_all(Trigger::Manual);
     settle_quiet(&mut dom).await;
@@ -303,9 +290,9 @@ async fn a_refused_sign_in_stops_that_account_until_it_is_signed_in_again() {
 
 #[tokio::test]
 async fn a_first_pass_that_fails_is_still_the_first_when_it_is_tried_again() {
-    let (store, _dir) = account(false);
+    let (store, _dir) = account(false).await;
     let (passer, script) = passer();
-    let (mut dom, _seen) = window(store, passer);
+    let (mut dom, _seen) = window(store, passer).await;
     assert_eq!(link(&dom), Link::Fresh);
     let fetching = fetching(&dom);
     fetching.sync_all(Trigger::Manual);
@@ -361,13 +348,13 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     fn acct_later() -> AccountId {
         account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000ca"))
     }
-    let (store, _dir) = account(true);
+    let (store, _dir) = account(true).await;
     let (passer, script) = passer();
     dispatching();
     let mut dom = VirtualDom::new(Probe)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(passer);
-    crate::ui::fixtures::rebuild_into(&mut dom);
+    crate::ui::fixtures::rebuild_settled(&mut dom).await;
     settle_quiet(&mut dom).await;
     assert!(matches!(link(&dom), Link::Current { .. }));
 
@@ -386,16 +373,13 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
         login: None,
     };
     let preset = presets::manual("two@other.example", &manual, jiff::Timestamp::now());
-    mail_core::client::testing::seed::seed_account_plan(
+    seed::add_planned(
         &store,
-        acct_later(),
-        &preset.plan.address,
+        &acct_later(),
         &preset.plan,
-        Some(jiff::Timestamp::now()),
-    );
-    store
-        .put_caps(acct_later(), &preset.expected_caps, jiff::Timestamp::now())
-        .unwrap();
+        Some(&preset.expected_caps),
+    )
+    .await;
     settle_quiet(&mut dom).await;
     let added = dom.in_scope(ScopeId::APP, || fetching(&dom).link(acct_later()));
     assert!(
@@ -415,7 +399,7 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     );
 
     // Gone: its link goes, and the pass it was running is cancelled and forgotten.
-    mail_core::client::testing::seed::delete_account_row(&store, acct_later());
+    seed::delete_account_row(&store, &acct_later()).await;
     settle_quiet(&mut dom).await;
     assert_eq!(
         dom.in_scope(ScopeId::APP, || fetching(&dom).link(acct_later())),
@@ -437,16 +421,16 @@ impl mail_logic::notify::Notifier for Recorder {
     }
 }
 
-/// A pass that stores one new message in the inbox, a minute after it started, and says so.
-fn arriving() -> Passer {
-    Passer(Arc::new(|store, started, account, _hooks| {
-        let id = MessageId::generate();
-        let message = Message {
+/// A message in the inbox that arrived a minute from now.
+async fn arrived(store: &Store) -> MessageId {
+    let account = acct_account();
+    let id = MessageId::generate();
+    let message = Message {
             id,
             thread: ThreadId::generate(),
             account: account.clone(),
             key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("new@example.test").unwrap()),
-            date: started + jiff::SignedDuration::from_mins(1),
+            date: jiff::Timestamp::now() + jiff::SignedDuration::from_mins(1),
             from: Some(Address {
                 name: Some("Bea".to_owned()),
                 email: "bea@example.test".parse().unwrap(),
@@ -467,16 +451,24 @@ fn arriving() -> Passer {
             body: Body::Absent,
             attachments: vec![],
         };
-        store
-            .apply(
-                account.clone(),
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![Change::MessageUpsert(Box::new(message))],
-                },
-                jiff::Timestamp::now(),
-            )
-            .map_err(|e| e.to_string())?;
+    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        &account,
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::MessageUpsert(Box::new(message))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
+    id
+}
+
+/// A pass that says the message `id`, stored before it ran, arrived. The pass is a blocking seam
+/// that cannot await the store, so the message is written first.
+fn arriving(id: MessageId) -> Passer {
+    Passer(Arc::new(move |_store, _started, account, _hooks| {
         Ok(vec![PassEnd::Finished(AccountReport {
             account,
             address: "me@nowhere.example".to_owned(),
@@ -494,14 +486,14 @@ fn arriving() -> Passer {
 #[tokio::test]
 async fn new_mail_the_window_fetched_is_announced_while_notifications_are_on() {
     for on in [true, false] {
-        let (store, _dir) = account(true);
+        let (store, _dir) = account(true).await;
         let recorder = Arc::new(Recorder::default());
         dispatching();
         let mut dom = VirtualDom::new(App)
             .with_root_context(crate::ui::fixtures::client(&store))
-            .with_root_context(arriving())
+            .with_root_context(arriving(arrived(&store).await))
             .with_root_context(mail_ui_kit::notices::Notices(recorder.clone()));
-        let seen = rebuild_into(&mut dom);
+        let seen = rebuild_settled(&mut dom).await;
         if !on {
             dom.in_scope(ScopeId::APP, || {
                 mail_ui_kit::prefs::change(|settings| {

@@ -4,7 +4,7 @@ use super::open_thread;
 use crate::ui::app::App;
 use crate::ui::fixtures::{dispatching, realistic, rebuild_into, settle_quiet, thread_like};
 use dioxus::dioxus_core::VirtualDom;
-use mail_core::client::testing::{SqliteStore, Store as _};
+use mail_core::client::testing::Store;
 use mail_domain::ThreadId;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::ask::{Archive, Mailto, Open, Thread};
@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 /// The window, started on `open`, painted until `marker` is on the page (or eight settles have
 /// passed): what an ask does once shown is done after the first draw.
-async fn started_on(store: &Arc<SqliteStore>, open: Open, marker: &str) -> String {
+async fn started_on(store: &Arc<Store>, open: Open, marker: &str) -> String {
     dispatching();
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(store))
@@ -45,30 +45,31 @@ fn open_thread_selects_the_inbox_and_opens_the_conversation() {
     assert!(!shell.show_remote_images, "consent carried over");
 }
 
-#[test]
-fn a_window_started_on_a_thread_opens_it_in_the_reader() {
-    let (store, _dir) = realistic();
-    let thread = thread_like(&store, "supervision meeting");
-    let paint = |start: Option<Open>| {
+#[tokio::test]
+async fn a_window_started_on_a_thread_opens_it_in_the_reader() {
+    let (store, _dir) = realistic().await;
+    let thread = thread_like(&store, "supervision meeting").await;
+    let paint = async |start: Option<Open>| {
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
         if let Some(start) = start {
             dom = dom.with_root_context(start);
         }
         crate::ui::fixtures::rebuild_into(&mut dom);
+        settle_quiet(&mut dom).await;
         dioxus_ssr::render(&dom)
     };
     let heading =
         "data-style=\"title\">Re: Re: Re: Fwd: supervision meeting — moved to Thursday</span></h2>";
 
-    let plain = paint(None);
+    let plain = paint(None).await;
     assert!(
         !plain.contains(heading),
         "a reader opened unasked:\n{plain}"
     );
-    let inbox = paint(Some(Open::raise()));
+    let inbox = paint(Some(Open::raise())).await;
     assert!(!inbox.contains(heading), "{inbox}");
 
-    let opened = paint(Some(Open::new(Thread(thread), None)));
+    let opened = paint(Some(Open::new(Thread(thread), None))).await;
     assert!(
         opened.contains(heading),
         "the reader is not on it:\n{opened}"
@@ -77,11 +78,16 @@ fn a_window_started_on_a_thread_opens_it_in_the_reader() {
 
 /// A window started from a click (`mailo open`, nothing running to hand it to) opens on the Space
 /// that holds the conversation's account, not the one it was left in.
-#[test]
-fn a_window_started_on_a_thread_opens_in_the_space_that_holds_its_account() {
-    let (store, _dir) = realistic();
-    let thread = thread_like(&store, "supervision meeting");
-    let Ok(account) = store.thread(thread).map(|thread| thread.summary.account) else {
+#[tokio::test]
+async fn a_window_started_on_a_thread_opens_in_the_space_that_holds_its_account() {
+    let (store, _dir) = realistic().await;
+    let thread = thread_like(&store, "supervision meeting").await;
+    let Ok(account) = crate::ui::fixtures::client(&store)
+        .stored()
+        .thread(thread)
+        .await
+        .map(|thread| thread.summary.account)
+    else {
         panic!("the fixture's conversation");
     };
     let spaces = mail_ui_kit::space::built(
@@ -99,12 +105,13 @@ fn a_window_started_on_a_thread_opens_in_the_space_that_holds_its_account() {
         ],
         0,
     );
-    let paint = |start: Open| {
+    let paint = async |start: Open| {
         let mut dom = VirtualDom::new(App)
             .with_root_context(crate::ui::fixtures::client(&store))
             .with_root_context(spaces.clone())
             .with_root_context(start);
         crate::ui::fixtures::rebuild_into(&mut dom);
+        settle_quiet(&mut dom).await;
         dioxus_ssr::render(&dom)
     };
     let head = |html: &str| {
@@ -114,9 +121,9 @@ fn a_window_started_on_a_thread_opens_in_the_space_that_holds_its_account() {
             .unwrap_or_default()
     };
 
-    let plain = paint(Open::raise());
+    let plain = paint(Open::raise()).await;
     assert!(head(&plain).contains("Elsewhere"), "{}", head(&plain));
-    let opened = paint(Open::new(Thread(thread), None));
+    let opened = paint(Open::new(Thread(thread), None)).await;
     assert!(
         head(&opened).contains("Supervision"),
         "not in the Space that holds it: {}",
@@ -130,20 +137,24 @@ fn a_window_started_on_a_thread_opens_in_the_space_that_holds_its_account() {
 
 /// A `mailto:` link saves the draft it asks for, from the first sending account, and sends
 /// nothing.
-#[test]
-fn a_mailto_link_saves_the_draft_it_asks_for() {
-    let (store, _dir) = realistic();
-    let accounts = mail_core::client::testing::core::compose::sending_accounts(&store);
+#[tokio::test]
+async fn a_mailto_link_saves_the_draft_it_asks_for() {
+    let (store, _dir) = realistic().await;
+    let client = crate::ui::fixtures::client(&store);
+    let accounts = client.compose().sending_accounts().await;
     let Some(account) = accounts.first().map(|(_, id)| id.clone()) else {
         panic!("the fixture has no sending account");
     };
-    let drafts = || {
-        store
+    let drafts = async || {
+        client
+            .stored()
             .drafts(account.clone())
+            .await
+            // A failed read counts no drafts, and the assertion on the count then fails.
             .map(|d| d.len())
             .unwrap_or_default()
     };
-    let drafts_before = drafts();
+    let drafts_before = drafts().await;
 
     let Some(link) = Mailto::parse(
         "mailto:someone@example.org?cc=other@example.org&subject=Lunch%20on%20Friday&body=Free%3F",
@@ -151,12 +162,12 @@ fn a_mailto_link_saves_the_draft_it_asks_for() {
         panic!("not read as a mailto link");
     };
     let now = jiff::Timestamp::from_second(1_790_000_000).unwrap_or_default();
-    let id = match link.draft(&crate::ui::fixtures::client(&store), now) {
+    let id = match link.draft(&client, now).await {
         Ok(id) => id,
         Err(why) => panic!("no draft: {why}"),
     };
 
-    let draft = match store.draft(id) {
+    let draft = match client.stored().draft(id).await {
         Ok(draft) => draft,
         Err(why) => panic!("the draft was not saved: {why}"),
     };
@@ -169,13 +180,13 @@ fn a_mailto_link_saves_the_draft_it_asks_for() {
     assert!(draft.bcc.is_empty());
     assert_eq!(draft.subject, "Lunch on Friday");
     assert!(draft.text.starts_with("Free?"), "{:?}", draft.text);
-    assert_eq!(drafts(), drafts_before + 1);
+    assert_eq!(drafts().await, drafts_before + 1);
 }
 
 /// A window started from a `mailto:` link saves its draft and opens the composer on it.
 #[tokio::test]
 async fn a_window_started_from_a_mailto_link_opens_the_composer_on_its_draft() {
-    let (store, _dir) = realistic();
+    let (store, _dir) = realistic().await;
     // The composer's subject field holding the link's subject, and its recipient chip.
     let subject = r#"aria-label="Subject" aria-placeholder="Subject" value="Lunch on Friday""#;
     let chip = r#"aria-label="Remove someone""#;
@@ -205,18 +216,21 @@ async fn a_window_started_on_an_archive_archives_it_and_offers_undo() {
     };
     use mail_domain::MailboxRole;
     dispatching();
-    let built = work();
-    let in_inbox = |store: &mail_core::client::testing::SqliteStore| {
-        store
+    let built = work().await;
+    let client = crate::ui::fixtures::client(&built.store);
+    let in_inbox = async || {
+        client
+            .stored()
             .thread(built.dana)
+            .await
             .unwrap()
             .summary
             .mailboxes
             .contains(MailboxRole::Inbox)
     };
-    assert!(in_inbox(&built.store));
+    assert!(in_inbox().await);
     let mut dom = VirtualDom::new(App)
-        .with_root_context(crate::ui::fixtures::client(&built.store))
+        .with_root_context(client.clone())
         .with_root_context(built.dirs.clone())
         .with_root_context(Open::new(Archive(built.dana), None));
     let _seen = rebuild_into(&mut dom);
@@ -224,12 +238,12 @@ async fn a_window_started_on_an_archive_archives_it_and_offers_undo() {
     for _ in 0..8 {
         settle_quiet(&mut dom).await;
         page = dioxus_ssr::render(&dom);
-        if !in_inbox(&built.store) && page.contains("ds-toast-action") {
+        if !in_inbox().await && page.contains("ds-toast-action") {
             break;
         }
     }
     assert!(
-        !in_inbox(&built.store),
+        !in_inbox().await,
         "the banner's Archive archived nothing"
     );
     assert!(
@@ -242,14 +256,20 @@ async fn a_window_started_on_an_archive_archives_it_and_offers_undo() {
         PRIMARY,
         dioxus::dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
-    assert!(in_inbox(&built.store), "Undo did not put it back");
+    for _ in 0..8 {
+        settle_quiet(&mut dom).await;
+        if in_inbox().await {
+            break;
+        }
+    }
+    assert!(in_inbox().await, "Undo did not put it back");
 }
 
 /// A link's `bcc` is a recipient nobody else will see, chosen by whoever wrote the link: the
 /// composer opens with that row shown and the address in it, never folded away.
 #[tokio::test]
 async fn a_mailto_links_hidden_recipient_is_shown_in_the_composer() {
-    let (store, _dir) = realistic();
+    let (store, _dir) = realistic().await;
     let Some(link) = Mailto::parse("mailto:someone@example.org?bcc=hidden@example.org") else {
         panic!("not read as a mailto link");
     };

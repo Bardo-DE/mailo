@@ -5,6 +5,7 @@
 //! dragging a row's grip; an account's page names it, pauses it and shows its servers without
 //! editing them; and every page keeps the button size rule.
 
+use mail_core::fixtures::seed;
 use mail_ui_kit::keymap;
 use mail_ui_kit::space;
 use mail_ui_kit::view::Shortcut;
@@ -62,181 +63,196 @@ fn drag(settings: &mut Harness, from: Point, to: Point, during: impl FnOnce(&mut
 
 #[test]
 fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_spaces() {
-    let mut window = Window::open(|_| {});
-    let dirs = window.dirs();
-    let inbox = |window: &Window| inbox_at(&window.store, jiff::Timestamp::now()).len();
-    window.open_subject(INBOX[0].1);
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let dirs = window.dirs();
+        let inbox =
+            async |window: &Window| inbox_at(&window.store, jiff::Timestamp::now()).await.len();
+        window.open_subject(INBOX[0].1);
 
-    // A key another action holds is refused, and nothing is kept; a free one is.
-    window.in_settings(copy::titles::KEYBOARD, |settings| {
-        sizes_hold(settings, copy::titles::KEYBOARD);
-        let recorder = format!("{ARCHIVE} .ds-shortcut-field-well");
-        click(settings, &recorder);
-        settings.key(Key::Char('s'));
-        until(settings, "the key is refused", |h| {
-            h.count(".ds-alert") == 1
+        // A key another action holds is refused, and nothing is kept; a free one is.
+        window.in_settings(copy::titles::KEYBOARD, |settings| {
+            sizes_hold(settings, copy::titles::KEYBOARD);
+            let recorder = format!("{ARCHIVE} .ds-shortcut-field-well");
+            click(settings, &recorder);
+            settings.key(Key::Char('s'));
+            until(settings, "the key is refused", |h| {
+                h.count(".ds-alert") == 1
+            });
+            settings.key(Key::Escape);
+            until(settings, "Escape closes the refusal", |h| {
+                h.count(".ds-alert") == 0
+            });
+            assert!(
+                !dirs.config.join(keymap::FILE_NAME).exists(),
+                "a refused key was kept"
+            );
+            click(settings, &recorder);
+            settings.key(Key::Char('x'));
+            until(settings, "the free key is kept", |_| {
+                keymap::load(&dirs.config).keys(Shortcut::Archive) == ["x"]
+            });
         });
-        settings.key(Key::Escape);
-        until(settings, "Escape closes the refusal", |h| {
-            h.count(".ds-alert") == 0
-        });
-        assert!(
-            !dirs.config.join(keymap::FILE_NAME).exists(),
-            "a refused key was kept"
+
+        // The main window, open all along: the old key does nothing, and the new one archives.
+        window.press(&[], Key::Char('e'), 1);
+        window.harness.advance(ms(600));
+        assert_eq!(
+            inbox(&window).await,
+            INBOX.len(),
+            "the old key still archived"
         );
-        click(settings, &recorder);
-        settings.key(Key::Char('x'));
-        until(settings, "the free key is kept", |_| {
-            keymap::load(&dirs.config).keys(Shortcut::Archive) == ["x"]
-        });
-    });
-
-    // The main window, open all along: the old key does nothing, and the new one archives.
-    window.press(&[], Key::Char('e'), 1);
-    window.harness.advance(ms(600));
-    assert_eq!(inbox(&window), INBOX.len(), "the old key still archived");
-    window.press(&[], Key::Char('x'), 1);
-    window.until("the new key archives", |h| row_of(h, INBOX[0].1).is_none());
-    window.until_stored("the new key's archive is written", |store| {
-        inbox_at(store, jiff::Timestamp::now()).len() == INBOX.len() - 1
-    });
-
-    // Reset puts the shipped key back, and with nothing changed there is nothing to restore.
-    window.in_settings(copy::titles::KEYBOARD, |settings| {
-        click(settings, &format!("{ARCHIVE} .ds-button"));
-        until(settings, "Archive is as it ships", |h| {
-            h.count(&format!("{ARCHIVE} .ds-button")) == 0
-                && !h
-                    .text_of(".settings-page")
-                    .is_some_and(|page| page.contains(copy::controls::RESTORE_DEFAULTS))
-        });
-    });
-    assert_eq!(keymap::load(&dirs.config), keymap::Keymap::default());
-    // The rows below the archived one heal up first.
-    window.harness.advance(ms(600));
-    window.open_subject(INBOX[1].1);
-    window.press(&[], Key::Char('x'), 1);
-    window.harness.advance(ms(600));
-    assert_eq!(
-        inbox(&window),
-        INBOX.len() - 1,
-        "the reset key still archived"
-    );
-    window.press(&[], Key::Char('e'), 1);
-    window.until("the shipped key archives again", |h| {
-        row_of(h, INBOX[1].1).is_none()
-    });
-
-    // The account's row pushes its page, the keyboard on its back button; Escape and ⌘[ come
-    // back to the row; Escape on the Remove question answers it and stays on the page.
-    window.in_settings(copy::titles::ACCOUNTS, |settings| {
-        let row = account_row();
-        until(settings, "the account is listed", |h| h.count(&row) == 1);
-        sizes_hold(settings, copy::titles::ACCOUNTS);
-        click(settings, &row);
-        until(settings, "its page is pushed", at_account);
-        until(settings, "the back button has the keyboard", |h| {
-            h.is_focused(BACK)
-        });
-        settings.key(Key::Escape);
-        until(settings, "Escape comes back", at_accounts);
-        until(settings, "the row has the keyboard", |h| h.is_focused(&row));
-        click(settings, &row);
-        until(settings, "its page is pushed again", |h| {
-            at_account(h) && h.is_focused(BACK)
-        });
-        settings.chord(&[Key::Super], Key::Char('['));
-        until(settings, "⌘[ comes back", at_accounts);
-        click(settings, &row);
-        until(settings, "its page is pushed a third time", at_account);
-        // Remove Account… is the page's last part, below the servers and the folders.
-        scroll_to(settings, ".settings-scroll", ".acct-actions button");
-        click(settings, ".acct-actions button");
-        until(settings, "Remove asks", |h| h.count(".ds-alert") == 1);
-        settings.advance(ms(400));
-        settings.key(Key::Escape);
-        until(settings, "Escape answers it", |h| h.count(".ds-alert") == 0);
-        settings.advance(ms(400));
-        assert!(at_account(settings), "Escape went back past the page");
-    });
-
-    // Home's grip, dropped on Travel's row: Home goes last, the rows it passes making room.
-    let three = space::built(
-        ["Home", "Work", "Travel"]
-            .into_iter()
-            .map(|name| {
-                let look = ui_components::prelude::SpaceLook::default();
-                (name.to_owned(), look, space::Mail::default())
+        window.press(&[], Key::Char('x'), 1);
+        window.until("the new key archives", |h| row_of(h, INBOX[0].1).is_none());
+        window
+            .until_stored("the new key's archive is written", async |client| {
+                inbox_at(client.source(), jiff::Timestamp::now())
+                    .await
+                    .len()
+                    == INBOX.len() - 1
             })
-            .collect(),
-        0,
-    );
-    space::save(Some(&dirs), &three).expect("the Spaces are written");
-    window.in_settings(copy::titles::SPACES, |settings| {
-        until(settings, "each Space's row has its grip", |h| {
-            h.count(".ds-list-grip") == 3
-        });
-        let from = centre(settings, &format!("{} .ds-list-grip", space_row(1)));
-        let to = centre(settings, &space_row(3));
-        drag(settings, from, to, |held| {
-            assert_eq!(held.count("[*|data-drag=\"lifted\"]"), 1, "no row lifted");
-            assert_eq!(held.count("[*|data-drag=\"moved\"]"), 2, "no room made");
-        });
-        until(settings, "the list is redrawn in its new order", |h| {
-            h.count("[*|data-drag]") == 0
-        });
-        // The row itself is still a press that opens the Space's page.
-        click(settings, &format!("{} .ds-row", space_row(1)));
-        until(settings, "Work's page opens", |h| {
-            h.count("[*|value=\"Work\"]") == 1
-        });
-    });
-    let names: Vec<String> = space::stored(&dirs)
-        .expect("the Spaces are stored")
-        .list()
-        .iter()
-        .map(|one| one.name.clone())
-        .collect();
-    assert_eq!(names, ["Work", "Travel", "Home"]);
+            .await;
 
-    // Every page keeps the button size rule.
-    for page in [copy::titles::GENERAL, copy::titles::RULES] {
-        window.in_settings(page, |settings| {
-            settings.advance(ms(300));
-            sizes_hold(settings, page);
+        // Reset puts the shipped key back, and with nothing changed there is nothing to restore.
+        window.in_settings(copy::titles::KEYBOARD, |settings| {
+            click(settings, &format!("{ARCHIVE} .ds-button"));
+            until(settings, "Archive is as it ships", |h| {
+                h.count(&format!("{ARCHIVE} .ds-button")) == 0
+                    && !h
+                        .text_of(".settings-page")
+                        .is_some_and(|page| page.contains(copy::controls::RESTORE_DEFAULTS))
+            });
         });
-    }
+        assert_eq!(keymap::load(&dirs.config), keymap::Keymap::default());
+        // The rows below the archived one heal up first.
+        window.harness.advance(ms(600));
+        window.open_subject(INBOX[1].1);
+        window.press(&[], Key::Char('x'), 1);
+        window.harness.advance(ms(600));
+        assert_eq!(
+            inbox(&window).await,
+            INBOX.len() - 1,
+            "the reset key still archived"
+        );
+        window.press(&[], Key::Char('e'), 1);
+        window.until("the shipped key archives again", |h| {
+            row_of(h, INBOX[1].1).is_none()
+        });
+
+        // The account's row pushes its page, the keyboard on its back button; Escape and ⌘[ come
+        // back to the row; Escape on the Remove question answers it and stays on the page.
+        window.in_settings(copy::titles::ACCOUNTS, |settings| {
+            let row = account_row();
+            until(settings, "the account is listed", |h| h.count(&row) == 1);
+            sizes_hold(settings, copy::titles::ACCOUNTS);
+            click(settings, &row);
+            until(settings, "its page is pushed", at_account);
+            until(settings, "the back button has the keyboard", |h| {
+                h.is_focused(BACK)
+            });
+            settings.key(Key::Escape);
+            until(settings, "Escape comes back", at_accounts);
+            until(settings, "the row has the keyboard", |h| h.is_focused(&row));
+            click(settings, &row);
+            until(settings, "its page is pushed again", |h| {
+                at_account(h) && h.is_focused(BACK)
+            });
+            settings.chord(&[Key::Super], Key::Char('['));
+            until(settings, "⌘[ comes back", at_accounts);
+            click(settings, &row);
+            until(settings, "its page is pushed a third time", at_account);
+            // Remove Account… is the page's last part, below the servers and the folders.
+            scroll_to(settings, ".settings-scroll", ".acct-actions button");
+            click(settings, ".acct-actions button");
+            until(settings, "Remove asks", |h| h.count(".ds-alert") == 1);
+            settings.advance(ms(400));
+            settings.key(Key::Escape);
+            until(settings, "Escape answers it", |h| h.count(".ds-alert") == 0);
+            settings.advance(ms(400));
+            assert!(at_account(settings), "Escape went back past the page");
+        });
+
+        // Home's grip, dropped on Travel's row: Home goes last, the rows it passes making room.
+        let three = space::built(
+            ["Home", "Work", "Travel"]
+                .into_iter()
+                .map(|name| {
+                    let look = ui_components::prelude::SpaceLook::default();
+                    (name.to_owned(), look, space::Mail::default())
+                })
+                .collect(),
+            0,
+        );
+        space::save(Some(&dirs), &three).expect("the Spaces are written");
+        window.in_settings(copy::titles::SPACES, |settings| {
+            until(settings, "each Space's row has its grip", |h| {
+                h.count(".ds-list-grip") == 3
+            });
+            let from = centre(settings, &format!("{} .ds-list-grip", space_row(1)));
+            let to = centre(settings, &space_row(3));
+            drag(settings, from, to, |held| {
+                assert_eq!(held.count("[*|data-drag=\"lifted\"]"), 1, "no row lifted");
+                assert_eq!(held.count("[*|data-drag=\"moved\"]"), 2, "no room made");
+            });
+            until(settings, "the list is redrawn in its new order", |h| {
+                h.count("[*|data-drag]") == 0
+            });
+            // The row itself is still a press that opens the Space's page.
+            click(settings, &format!("{} .ds-row", space_row(1)));
+            until(settings, "Work's page opens", |h| {
+                h.count("[*|value=\"Work\"]") == 1
+            });
+        });
+        let names: Vec<String> = space::stored(&dirs)
+            .expect("the Spaces are stored")
+            .list()
+            .iter()
+            .map(|one| one.name.clone())
+            .collect();
+        assert_eq!(names, ["Work", "Travel", "Home"]);
+
+        // Every page keeps the button size rule.
+        for page in [copy::titles::GENERAL, copy::titles::RULES] {
+            window.in_settings(page, |settings| {
+                settings.advance(ms(300));
+                sizes_hold(settings, page);
+            });
+        }
+    });
 }
 
 /// The list's ⋯ menu is kept: snippets hidden and grouping by date are written to
 /// `settings.toml`, and the next window opens with them.
 #[test]
 fn the_list_opens_the_way_it_was_left() {
-    use mail_ui_model::settings::{GroupByDate, LabelChips, Snippets, load, root_for, store};
-    let options = format!("[aria-label=\"{}\"]", copy::aria::MORE);
-    let mut window = Window::open(|_| {});
-    window.click(&options);
-    super::hands::menu_item(&mut window.harness, copy::menus::HIDE_SNIPPETS);
-    super::hands::menu_item(&mut window.harness, copy::menus::GROUP_BY_DATE);
-    let kept = load(&root_for(&window.dirs().config));
-    assert_eq!(kept.window.snippets, Snippets::Off);
-    assert_eq!(kept.window.label_chips, LabelChips::On);
-    assert_eq!(kept.window.group_by_date, GroupByDate::On);
+    crate::lane(async move {
+        use mail_ui_model::settings::{GroupByDate, LabelChips, Snippets, load, root_for, store};
+        let options = format!("[aria-label=\"{}\"]", copy::aria::MORE);
+        let mut window = Window::open(async |_| {}).await;
+        window.click(&options);
+        super::hands::menu_item(&mut window.harness, copy::menus::HIDE_SNIPPETS);
+        super::hands::menu_item(&mut window.harness, copy::menus::GROUP_BY_DATE);
+        let kept = load(&root_for(&window.dirs().config));
+        assert_eq!(kept.window.snippets, Snippets::Off);
+        assert_eq!(kept.window.label_chips, LabelChips::On);
+        assert_eq!(kept.window.group_by_date, GroupByDate::On);
 
-    let mut next = Window::open_with(
-        jiff::Timestamp::now(),
-        |_| {},
-        |dir, contexts| {
-            store(root_for(&dir.join("config")))
-                .save(&kept)
-                .expect("settings written");
-            contexts
-        },
-    );
-    next.click(&options);
-    until(&mut next.harness, "the menu offers snippets back", |h| {
-        super::look::menu_item_of(h, copy::menus::SHOW_SNIPPETS).is_some()
-            && super::look::menu_item_of(h, copy::menus::HIDE_LABELS).is_some()
+        let mut next = Window::open_with(
+            jiff::Timestamp::now(),
+            async |_| {},
+            |dir, contexts| {
+                store(root_for(&dir.join("config")))
+                    .save(&kept)
+                    .expect("settings written");
+                contexts
+            },
+        )
+        .await;
+        next.click(&options);
+        until(&mut next.harness, "the menu offers snippets back", |h| {
+            super::look::menu_item_of(h, copy::menus::SHOW_SNIPPETS).is_some()
+                && super::look::menu_item_of(h, copy::menus::HIDE_LABELS).is_some()
+        });
     });
 }
 
@@ -244,42 +260,44 @@ fn the_list_opens_the_way_it_was_left() {
 /// handed to the login item (a recorder here, never the system's) and kept in `settings.toml`.
 #[test]
 fn check_for_mail_when_quit_starts_and_stops_the_login_item() {
-    let mut window = Window::open(|_| {});
-    let dirs = window.dirs();
-    let root = mail_ui_model::settings::root_for(&dirs.config);
-    let while_quit = move || mail_ui_model::settings::load(&root).sync.while_quit;
-    assert_eq!(while_quit(), mail_ui_model::settings::WhileQuit::Off);
-    let switch = "[*|aria-label=\"Check for mail when quit\"][*|aria-checked]";
-    let login = window.login_item();
-    window.in_settings(copy::titles::GENERAL, |settings| {
-        until(settings, "the switch is drawn, off", |h| {
-            h.count(&format!("{switch}[*|aria-checked=\"false\"]")) == 1
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let dirs = window.dirs();
+        let root = mail_ui_model::settings::root_for(&dirs.config);
+        let while_quit = move || mail_ui_model::settings::load(&root).sync.while_quit;
+        assert_eq!(while_quit(), mail_ui_model::settings::WhileQuit::Off);
+        let switch = "[*|aria-label=\"Check for mail when quit\"][*|aria-checked]";
+        let login = window.login_item();
+        window.in_settings(copy::titles::GENERAL, |settings| {
+            until(settings, "the switch is drawn, off", |h| {
+                h.count(&format!("{switch}[*|aria-checked=\"false\"]")) == 1
+            });
+            click(settings, switch);
+            until(settings, "the switch is on", |h| {
+                h.count(&format!("{switch}[*|aria-checked=\"true\"]")) == 1
+            });
+            // The login item is asked off the thread that draws.
+            until(settings, "the login item is asked", |_| {
+                login.asked().len() == 1
+            });
         });
-        click(settings, switch);
-        until(settings, "the switch is on", |h| {
-            h.count(&format!("{switch}[*|aria-checked=\"true\"]")) == 1
+        assert_eq!(while_quit(), mail_ui_model::settings::WhileQuit::On);
+        assert_eq!(window.login_asked(), ["register"]);
+        window.in_settings(copy::titles::GENERAL, |settings| {
+            until(settings, "the switch is drawn, on", |h| {
+                h.count(&format!("{switch}[*|aria-checked=\"true\"]")) == 1
+            });
+            click(settings, switch);
+            until(settings, "the switch is off", |h| {
+                h.count(&format!("{switch}[*|aria-checked=\"false\"]")) == 1
+            });
+            until(settings, "the login item is asked", |_| {
+                login.asked().len() == 2
+            });
         });
-        // The login item is asked off the thread that draws.
-        until(settings, "the login item is asked", |_| {
-            login.asked().len() == 1
-        });
+        assert_eq!(while_quit(), mail_ui_model::settings::WhileQuit::Off);
+        assert_eq!(window.login_asked(), ["register", "unregister"]);
     });
-    assert_eq!(while_quit(), mail_ui_model::settings::WhileQuit::On);
-    assert_eq!(window.login_asked(), ["register"]);
-    window.in_settings(copy::titles::GENERAL, |settings| {
-        until(settings, "the switch is drawn, on", |h| {
-            h.count(&format!("{switch}[*|aria-checked=\"true\"]")) == 1
-        });
-        click(settings, switch);
-        until(settings, "the switch is off", |h| {
-            h.count(&format!("{switch}[*|aria-checked=\"false\"]")) == 1
-        });
-        until(settings, "the login item is asked", |_| {
-            login.asked().len() == 2
-        });
-    });
-    assert_eq!(while_quit(), mail_ui_model::settings::WhileQuit::Off);
-    assert_eq!(window.login_asked(), ["register", "unregister"]);
 }
 
 /// The lane's account as Add Account would have kept one typed by hand: IMAP and SMTP, a
@@ -313,66 +331,73 @@ fn typed_by_hand() -> mail_domain::AccountPlan {
 /// type into: editing them is the accounts service's server editor's.
 #[test]
 fn an_account_s_page_names_pauses_and_shows_its_servers() {
-    let plan = typed_by_hand();
-    let mut window = Window::open(|store| {
-        store
-            .set_account_plan(account(), &plan)
-            .expect("the plan is written");
-    });
-    let store = std::sync::Arc::clone(&window.store);
-    window.in_settings(copy::titles::ACCOUNTS, |settings| {
-        let row = account_row();
-        click(settings, &row);
-        until(settings, "its page is pushed", at_account);
-        sizes_hold(settings, copy::titles::ACCOUNTS);
+    crate::lane(async move {
+        let plan = typed_by_hand();
+        let mut window = Window::open(async |store| {
+            seed::add_planned(store, &account(), &plan, None).await;
+        })
+        .await;
+        let client = window.client.clone();
+        let rt = tokio::runtime::Handle::current();
+        window.in_settings(copy::titles::ACCOUNTS, |settings| {
+            let row = account_row();
+            click(settings, &row);
+            until(settings, "its page is pushed", at_account);
+            sizes_hold(settings, copy::titles::ACCOUNTS);
 
-        click(settings, "#acct-description");
-        type_text(settings, "Work mail");
-        settings.key(Key::Tab);
-        settings.advance(ms(100));
-        until(settings, "the description is kept", |_| {
-            store
-                .account_prefs(account())
-                .ok()
-                .and_then(|prefs| prefs.description)
-                == Some("Work mail".to_owned())
-        });
+            click(settings, "#acct-description");
+            type_text(settings, "Work mail");
+            settings.key(Key::Tab);
+            settings.advance(ms(100));
+            until(settings, "the description is kept", |_| {
+                rt.block_on(client.stored().account_prefs(account()))
+                    .ok()
+                    .and_then(|prefs| prefs.description)
+                    == Some("Work mail".to_owned())
+            });
 
-        let switch = format!(
-            ".ds-toggle[*|aria-label=\"{}\"]",
-            copy::fields::account::SYNC_THIS_ACCOUNT
-        );
-        click(settings, &switch);
-        until(settings, "the account is paused", |h| {
-            h.attr(&switch, "aria-checked").as_deref() == Some("false")
-                && store
-                    .account_prefs(account())
-                    .is_ok_and(|prefs| prefs.syncing == mail_core::Syncing::Paused)
-        });
-        until(settings, "the page says what paused means", |h| {
-            h.html().contains(copy::status::account::PAUSED_HELP)
-        });
-
-        let page = settings.html();
-        assert!(
-            page.contains("imap.example.test"),
-            "the incoming server is shown: {page}"
-        );
-        for field in ["#acct-in-host", "#acct-in-port", "#acct-save-servers"] {
-            assert_eq!(
-                settings.count(field),
-                0,
-                "{field}: the servers are edited here"
+            let switch = format!(
+                ".ds-toggle[*|aria-label=\"{}\"]",
+                copy::fields::account::SYNC_THIS_ACCOUNT
             );
-        }
+            click(settings, &switch);
+            until(settings, "the account is paused", |h| {
+                h.attr(&switch, "aria-checked").as_deref() == Some("false")
+                    && rt
+                        .block_on(client.stored().account_prefs(account()))
+                        .is_ok_and(|prefs| prefs.syncing == mail_core::client::Syncing::Paused)
+            });
+            until(settings, "the page says what paused means", |h| {
+                h.html().contains(copy::status::account::PAUSED_HELP)
+            });
+
+            let page = settings.html();
+            assert!(
+                page.contains("imap.example.test"),
+                "the incoming server is shown: {page}"
+            );
+            for field in ["#acct-in-host", "#acct-in-port", "#acct-save-servers"] {
+                assert_eq!(
+                    settings.count(field),
+                    0,
+                    "{field}: the servers are edited here"
+                );
+            }
+        });
+        window.until("the sidebar names the account by its description", |h| {
+            h.html().contains("Work mail")
+        });
+        // The stored plan carries the account's identities, which the typed one does not.
+        let kept = window
+            .client
+            .stored()
+            .account(account())
+            .await
+            .expect("the account is read")
+            .map(|kept| mail_domain::AccountPlan {
+                identities: Vec::new(),
+                ..kept.plan
+            });
+        assert_eq!(kept, Some(plan), "the page changed the servers");
     });
-    window.until("the sidebar names the account by its description", |h| {
-        h.html().contains("Work mail")
-    });
-    let kept = window
-        .store
-        .account(account())
-        .expect("the account is read")
-        .and_then(|kept| kept.plan.ok());
-    assert_eq!(kept, Some(plan), "the page changed the servers");
 }

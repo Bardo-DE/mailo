@@ -13,7 +13,7 @@ use crate::ui::fixtures::{
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_core::client::message::{Looks, Read};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_logic::unsubscribe::offer_of;
 use mail_logic::unsubscribe::{Found, Outcome};
@@ -40,13 +40,13 @@ enum Held {
 }
 
 /// One message from `sender` in its own thread, with `headers` in its stored bytes.
-fn put(store: &SqliteStore, sender: &str, headers: &str, held: Held) -> ThreadId {
+async fn put(store: &Store, sender: &str, headers: &str, held: Held) -> ThreadId {
     let rfc = format!("{}@example.test", uuid::Uuid::new_v4());
     let bytes = format!(
         "From: {sender}\r\nTo: me@example.test\r\nSubject: news\r\nMessage-ID: <{rfc}>\r\n\
          {headers}\r\nthis week's news\r\n"
     );
-    let raw = store.blobs().put(bytes.as_bytes()).unwrap();
+    let raw = mail_core::client::testing::seed::put_blob(store, bytes.as_bytes()).await;
     let id = MessageId::generate();
     let message = Message {
         id,
@@ -83,34 +83,40 @@ fn put(store: &SqliteStore, sender: &str, headers: &str, held: Held) -> ThreadId
         },
         attachments: vec![],
     };
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: vec![Fetched {
-                    remote: RemoteRef::Pop { uidl: rfc },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages: vec![Fetched {
+                remote: RemoteRef::Pop { uidl: rfc },
+                key: message.key.clone(),
+                raw,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the message is written");
     // The ingest threads it; ask the store which thread it landed in.
-    store.message(id).unwrap().thread
+    mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+        .await
+        .expect("the message is read")
+        .expect("the message is there")
+        .thread)
 }
 
 fn address(email: &str) -> Address {
@@ -166,7 +172,7 @@ fn more_names(dom: &mut VirtualDom, seen: &Seen) -> Vec<String> {
 /// The reader on `thread`, once its lookups have landed: the names its ⋯ lists, its markup
 /// before the ⋯ was opened, and the lookups it used.
 async fn reader_looking(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     thread: ThreadId,
 ) -> (Vec<String>, String, Arc<Looks>) {
     dispatching();
@@ -183,10 +189,10 @@ async fn reader_looking(
 
 #[tokio::test]
 async fn the_more_menu_offers_unsubscribe_only_when_the_thread_has_a_way_out() {
-    let (store, _dir) = seeded();
-    let listed = put(&store, "weekly@rust.test", MAILTO, Held::Body);
-    let quiet = put(&store, "quiet@example.test", NO_WAY_OUT, Held::Body);
-    let unfetched = put(&store, "later@example.test", ONE_CLICK, Held::HeadersOnly);
+    let (store, _dir) = seeded().await;
+    let listed = put(&store, "weekly@rust.test", MAILTO, Held::Body).await;
+    let quiet = put(&store, "quiet@example.test", NO_WAY_OUT, Held::Body).await;
+    let unfetched = put(&store, "later@example.test", ONE_CLICK, Held::HeadersOnly).await;
 
     let (names, markup, _) = reader_looking(store.clone(), listed).await;
     assert!(names.iter().any(|name| name == UNSUBSCRIBE), "{names:?}");
@@ -211,9 +217,9 @@ async fn the_answer_for_one_thread_is_never_offered_under_the_next() {
     // The same reader, moved to another thread, must ask again: the lookout is keyed on the
     // thread and its bodies, and its answer is read back only under that key.
     dispatching();
-    let (store, _dir) = seeded();
-    let listed = put(&store, "weekly@rust.test", MAILTO, Held::Body);
-    let quiet = put(&store, "quiet@example.test", NO_WAY_OUT, Held::Body);
+    let (store, _dir) = seeded().await;
+    let listed = put(&store, "weekly@rust.test", MAILTO, Held::Body).await;
+    let quiet = put(&store, "quiet@example.test", NO_WAY_OUT, Held::Body).await;
     let mut dom = VirtualDom::new_with_props(Moving, MovingProps { first: listed })
         .with_root_context(crate::ui::fixtures::client(&store));
     let mut seen = rebuild_into(&mut dom);
@@ -291,11 +297,11 @@ fn the_alert_says_what_each_way_out_will_do() {
     assert!(!web.contains("data-role=\"destructive\""), "{web}");
 }
 
-#[test]
-fn a_web_page_is_never_given_a_client() {
+#[tokio::test]
+async fn a_web_page_is_never_given_a_client() {
     // `leave` asks for a client only when it could use one. A page returns first, so there is
     // no request to make and nothing to make it with.
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let offer = offer_from(WEB).unwrap();
     assert_eq!(ask(&offer).and_then(|asked| asked.action()), None);
     let outcome = leave(
@@ -312,14 +318,14 @@ fn a_web_page_is_never_given_a_client() {
     );
 }
 
-#[test]
-fn archive_all_takes_the_senders_inbox_and_nothing_else() {
-    let (store, _dir) = seeded();
-    let first = put(&store, "weekly@rust.test", ONE_CLICK, Held::Body);
-    let second = put(&store, "weekly@rust.test", ONE_CLICK, Held::Body);
-    let other = put(&store, "quiet@example.test", NO_WAY_OUT, Held::Body);
+#[tokio::test]
+async fn archive_all_takes_the_senders_inbox_and_nothing_else() {
+    let (store, _dir) = seeded().await;
+    let first = put(&store, "weekly@rust.test", ONE_CLICK, Held::Body).await;
+    let second = put(&store, "weekly@rust.test", ONE_CLICK, Held::Body).await;
+    let other = put(&store, "quiet@example.test", NO_WAY_OUT, Held::Body).await;
 
-    let undone = archive_from(&crate::ui::fixtures::client(&store), "weekly@rust.test");
+    let undone = archive_from(&crate::ui::fixtures::client(&store), "weekly@rust.test").await;
     let archived: Vec<ThreadId> = undone.iter().filter_map(|undo| undo.thread).collect();
     assert!(
         archived.contains(&first) && archived.contains(&second),
@@ -328,38 +334,65 @@ fn archive_all_takes_the_senders_inbox_and_nothing_else() {
     assert!(!archived.contains(&other));
 }
 
-#[test]
-fn archive_all_is_one_undo_for_the_whole_list() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    #[derive(Clone)]
-    struct Handed(Arc<SqliteStore>, Arc<AtomicUsize>);
-    #[component]
-    fn Archiver() -> Element {
-        let Handed(store, entries) = consume_context::<Handed>();
-        let shell = use_signal(Shell::default);
-        use_hook(|| {
+thread_local! {
+    /// The shell the archiving page was drawn with, which the test reads the undo from.
+    static ARCHIVER_SHELL: std::cell::Cell<Option<Signal<Shell>>> = const { std::cell::Cell::new(None) };
+}
+
+#[derive(Clone)]
+struct Handed(Arc<Store>);
+
+#[component]
+fn Archiver() -> Element {
+    let Handed(store) = consume_context::<Handed>();
+    let client = crate::ui::fixtures::client(&store);
+    let shell = use_signal(Shell::default);
+    ARCHIVER_SHELL.with(|slot| slot.set(Some(shell)));
+    use_hook(|| {
+        spawn(async move {
             crate::reader::unsubscribe::archive_list(
-                &crate::ui::fixtures::client(&store),
+                &client,
                 shell,
                 "weekly@rust.test",
                 "Rust Weekly",
-            );
-            entries.store(shell.peek().undo.len(), Ordering::SeqCst);
-        });
-        rsx! {}
+            )
+            .await;
+        })
+    });
+    rsx! {}
+}
+
+#[tokio::test]
+async fn archive_all_is_one_undo_for_the_whole_list() {
+    dispatching();
+    let (store, _dir) = seeded().await;
+    let mut listed = Vec::new();
+    for _ in 0..2 {
+        listed.push(put(&store, "weekly@rust.test", ONE_CLICK, Held::Body).await);
     }
-    let (store, _dir) = seeded();
-    let listed: Vec<ThreadId> = (0..2)
-        .map(|_| put(&store, "weekly@rust.test", ONE_CLICK, Held::Body))
-        .collect();
-    let entries = Arc::new(AtomicUsize::new(usize::MAX));
-    let mut dom = VirtualDom::new(Archiver)
-        .with_root_context(crate::ui::fixtures::client(&store))
-        .with_root_context(Handed(store.clone(), entries.clone()));
-    crate::ui::fixtures::rebuild_into(&mut dom);
-    assert_eq!(entries.load(Ordering::SeqCst), 1, "one list, one undo");
+    let mut dom = VirtualDom::new(Archiver).with_root_context(Handed(store.clone()));
+    let mut seen = rebuild_into(&mut dom);
+    let shell = ARCHIVER_SHELL
+        .with(std::cell::Cell::get)
+        .expect("the page drew");
+    // The undo is kept once the client has archived the list.
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut seen,
+        Duration::from_millis(50),
+        Duration::from_secs(10),
+        |dom| dom.in_runtime(|| !shell.peek().undo.is_empty()),
+    )
+    .await;
+    crate::ui::fixtures::settle_quiet(&mut dom).await;
+    assert_eq!(
+        dom.in_runtime(|| shell.peek().undo.len()),
+        1,
+        "one list, one undo"
+    );
+    let client = crate::ui::fixtures::client(&store);
     for thread in listed {
-        let loaded = store.thread(thread).unwrap();
+        let loaded = client.stored().thread(thread).await.unwrap();
         assert!(!loaded.summary.mailboxes.contains(MailboxRole::Inbox));
     }
 }
@@ -368,8 +401,8 @@ fn archive_all_is_one_undo_for_the_whole_list() {
 async fn the_list_does_not_read_a_list_header() {
     // The lookup reads a stored blob. The list draws rows; it may not reach it. Only the open reader does.
     dispatching();
-    let (store, _dir) = seeded();
-    let thread = put(&store, "weekly@rust.test", MAILTO, Held::Body);
+    let (store, _dir) = seeded().await;
+    let thread = put(&store, "weekly@rust.test", MAILTO, Held::Body).await;
     let looks = Arc::new(Looks::new());
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&store))

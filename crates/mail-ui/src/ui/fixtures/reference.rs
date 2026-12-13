@@ -5,20 +5,23 @@
 //! institution or a real person's mailbox.
 
 use super::store::gmail_caps;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::{self, Pinned};
 use mail_ui_kit::today::{self, Today};
+use std::collections::HashMap;
 use std::sync::Arc;
 use ui_components::prelude::{SpaceLook, Theme};
 use ui_components::style::space::palette::Dot;
 
 pub(in crate::ui) struct Work {
-    pub store: Arc<SqliteStore>,
+    pub store: Arc<Store>,
     pub root: tempfile::TempDir,
+    /// The folder the store lives in; it goes when the fixture does.
+    pub store_dir: tempfile::TempDir,
     pub dirs: WindowDirs,
     pub dana: ThreadId,
     pub sam: ThreadId,
@@ -50,11 +53,12 @@ struct Mail {
 }
 
 /// The Work Space, its file, and a state directory for Today.
-pub(in crate::ui) fn work() -> Work {
+pub(in crate::ui) async fn work() -> Work {
     let root = tempfile::tempdir().unwrap();
     let config = root.path().join("config");
     let state = root.path().join("state");
-    let store = Arc::new(SqliteStore::in_memory(root.path()).unwrap());
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
     let monday = {
         let today = i64::from(jiff::Zoned::now().weekday().to_monday_zero_offset());
         if today == 0 { 7 } else { today }
@@ -216,16 +220,17 @@ pub(in crate::ui) fn work() -> Work {
             false,
         ),
     ] {
-        insert_account(&store, id, address, host, graph);
+        insert_account(&store, id, address, host, graph).await;
     }
     let mut dana = None;
     let mut sam = None;
+    let mut known = HashMap::new();
     for account in [acct_google(), acct_microsoft(), acct_fastmail()] {
         let batch: Vec<&Mail> = mail.iter().filter(|item| item.account == account).collect();
-        let built = build(&store, &batch);
+        let built = build(&store, &mut known, &batch).await;
         dana = dana.or(built.dana);
         sam = sam.or(built.sam);
-        ingest(&store, account, built.messages, built.names);
+        ingest(&store, account, built.messages, built.names).await;
     }
     let work = SpaceLook {
         grain: ui_components::prelude::Grain(35),
@@ -291,10 +296,11 @@ pub(in crate::ui) fn work() -> Work {
         sam: sam.expect("sam"),
         dirs: WindowDirs { config, state },
         root,
+        store_dir: dir,
     }
 }
 
-fn insert_account(store: &SqliteStore, id: AccountId, address: &str, host: &str, graph: bool) {
+async fn insert_account(store: &Store, id: AccountId, address: &str, host: &str, graph: bool) {
     let plan = AccountPlan {
         address: address.to_owned(),
         incoming: Incoming::Imap(Endpoint {
@@ -317,14 +323,7 @@ fn insert_account(store: &SqliteStore, id: AccountId, address: &str, host: &str,
         },
         identities: Vec::new(),
     };
-    mail_core::client::testing::seed::seed_account_plan(store, id.clone(), address, &plan, None);
-    mail_core::client::testing::seed::seed_caps(
-        store,
-        id.clone(),
-        &gmail_caps(),
-        jiff::Timestamp::now(),
-    )
-    .unwrap();
+    seed::add_planned(store, &id, &plan, Some(&gmail_caps())).await;
 }
 
 fn at(days: i64, hour: u32, min: u32) -> jiff::Timestamp {
@@ -343,29 +342,19 @@ fn at(days: i64, hour: u32, min: u32) -> jiff::Timestamp {
     .timestamp()
 }
 
-fn ensure_label(store: &SqliteStore, account: AccountId, name: &str) -> LabelId {
-    if let Ok(labels) = store.labels(account.clone())
-        && let Some(found) = labels.into_iter().find(|label| label.name == name)
-    {
-        return found.id;
+/// The label of `account` called `name`, made the first time it is asked for: `known` holds the
+/// ones already made.
+async fn ensure_label(
+    store: &Store,
+    known: &mut HashMap<(AccountId, &'static str), LabelId>,
+    account: &AccountId,
+    name: &'static str,
+) -> LabelId {
+    if let Some(id) = known.get(&(account.clone(), name)) {
+        return *id;
     }
-    let id = LabelId::generate();
-    store
-        .apply(
-            account.clone(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::LabelUpsert(Label {
-                    id,
-                    account,
-                    name: name.to_owned(),
-                    color: None,
-                    origin: LabelOrigin::User,
-                })],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    let id = seed::label(store, account, name).await;
+    known.insert((account.clone(), name), id);
     id
 }
 
@@ -376,7 +365,11 @@ struct BuiltMail {
     sam: Option<ThreadId>,
 }
 
-fn build(store: &SqliteStore, batch: &[&Mail]) -> BuiltMail {
+async fn build(
+    store: &Store,
+    known: &mut HashMap<(AccountId, &'static str), LabelId>,
+    batch: &[&Mail],
+) -> BuiltMail {
     let mut messages = Vec::new();
     let mut names = Vec::new();
     let mut dana = None;
@@ -386,7 +379,7 @@ fn build(store: &SqliteStore, batch: &[&Mail]) -> BuiltMail {
             "From: {} <{}>\r\nSubject: {}\r\n\r\n{}\r\n",
             item.name, item.email, item.subject, item.body
         );
-        let raw = store.blobs().put(bytes.as_bytes()).unwrap();
+        let raw = super::store::kept_blob(store, bytes.as_bytes()).await;
         let remote = RemoteRef::Pop {
             uidl: format!("w-{n}-{}", item.account),
         };
@@ -396,6 +389,10 @@ fn build(store: &SqliteStore, batch: &[&Mail]) -> BuiltMail {
         }
         if item.subject == "Notes from the sync review" {
             sam = Some(thread);
+        }
+        let mut labels = Vec::new();
+        for name in item.labels {
+            labels.push(ensure_label(store, known, &item.account, *name).await);
         }
         let message = Message {
             flag: mail_domain::Hue::Red,
@@ -430,11 +427,7 @@ fn build(store: &SqliteStore, batch: &[&Mail]) -> BuiltMail {
                 Star::Unstarred
             },
             mailbox: MailboxRole::Inbox,
-            labels: item
-                .labels
-                .iter()
-                .map(|name| ensure_label(store, item.account.clone(), name))
-                .collect(),
+            labels,
             body: Body::Present {
                 text: Some(item.body.to_owned()),
                 raw,
@@ -475,31 +468,33 @@ fn build(store: &SqliteStore, batch: &[&Mail]) -> BuiltMail {
     }
 }
 
-fn ingest(
-    store: &SqliteStore,
+async fn ingest(
+    store: &Store,
     account: AccountId,
     messages: Vec<Fetched>,
     names: Vec<(RemoteRef, Vec<String>)>,
 ) {
-    store
-        .ingest(
-            account.clone(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account,
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages,
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: names,
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        store,
+        &account.clone(),
+        Ingest {
+            mailbox: MailboxRef {
+                account,
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages,
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: names,
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the fixture's mail is written");
 }

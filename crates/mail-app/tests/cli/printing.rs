@@ -6,7 +6,7 @@
 use crate::store::acct_account;
 use jiff::Timestamp;
 use mail_app::cli::{self as cli, Command, PrintTo};
-use mail_core::{SqliteStore, Store};
+use mail_core::Store;
 use mail_domain::*;
 use mail_logic::reader::Pages;
 use std::sync::Arc;
@@ -19,13 +19,12 @@ fn args(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| (*word).to_owned()).collect()
 }
 
-fn exercise(store: &Arc<SqliteStore>, command: &Command) -> Result<String, String> {
-    cli::run(&crate::cli_mail::mail_at(store, at(10_000)), command)
+async fn exercise(store: &Arc<Store>, command: &Command) -> Result<String, String> {
+    cli::run(&crate::cli_mail::mail_at(store, at(10_000)), command).await
 }
 
-fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
+async fn seeded() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = mail_core::fixtures::seed::open().await;
     let plan = mail_domain::presets::manual_pop3(
         "me@example.test",
         &mail_domain::presets::ManualPop3 {
@@ -43,19 +42,14 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
         },
     )
     .plan;
-    mail_core::fixtures::seed::seed_account_plan(
-        &store,
-        acct_account(),
-        "me@example.test",
-        &plan,
-        None,
-    );
+    mail_core::fixtures::seed::add_planned(&store, &acct_account(), &plan, None).await;
+    mail_core::fixtures::seed::folders(&store, &acct_account(), &["INBOX"]).await;
     (Arc::new(store), dir)
 }
 
 /// Store a message saying `text`, in `thread` or a new one. Returns its id and thread.
-fn stored(
-    store: &SqliteStore,
+async fn stored(
+    store: &Store,
     n: i64,
     subject: &str,
     text: &str,
@@ -66,7 +60,7 @@ fn stored(
         "From: sender{n}@example.test\r\nTo: me@example.test\r\nSubject: {subject}\r\n\
          Message-ID: <{rfc_id}>\r\n\r\n{text}\r\n"
     );
-    let raw = store.blobs().put(raw_bytes.as_bytes()).unwrap();
+    let raw = mail_core::fixtures::seed::put_blob(store, raw_bytes.as_bytes()).await;
     let id = MessageId::generate();
     let message = Message {
         id,
@@ -100,35 +94,42 @@ fn stored(
         },
         attachments: vec![],
     };
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: vec![Fetched {
-                    remote: RemoteRef::Pop {
-                        uidl: format!("u{n}"),
-                    },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    let thread = store.message(id).unwrap().thread;
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages: vec![Fetched {
+                remote: RemoteRef::Pop {
+                    uidl: format!("u{n}"),
+                },
+                key: message.key.clone(),
+                raw,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    let thread =
+        mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+            .await
+            .unwrap()
+            .expect("the message was ingested")
+            .thread);
     (id, thread)
 }
 
@@ -166,17 +167,25 @@ fn print_parses_its_id_and_options_in_any_order() {
     assert!(cli::parse(&args(&["print", id, "--landscape"])).is_err());
 }
 
-#[test]
-fn a_thread_id_prints_every_message_oldest_first() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn a_thread_id_prints_every_message_oldest_first() {
+    let (store, _dir) = seeded().await;
     // Stored out of order: the printout is ordered by date, not by arrival.
-    let (_, thread) = stored(&store, 30, "Plan", "second reply", None);
-    stored(&store, 10, "Plan", "the first word", Some(thread));
-    stored(&store, 20, "Re: Plan", "a reply", Some(thread));
-    let messages = store.thread(thread).unwrap().messages.len();
+    let (_, thread) = stored(&store, 30, "Plan", "second reply", None).await;
+    stored(&store, 10, "Plan", "the first word", Some(thread)).await;
+    stored(&store, 20, "Re: Plan", "a reply", Some(thread)).await;
+    let messages =
+        mail_core::fixtures::in_read!(store, |read| mail_core::read::thread(&mut read, thread)
+            .await
+            .unwrap()
+            .expect("the thread was ingested")
+            .messages
+            .len());
     assert_eq!(messages, 3, "the three share a thread");
 
-    let html = exercise(&store, &print(*thread.as_uuid(), PrintTo::Stdout)).unwrap();
+    let html = exercise(&store, &print(*thread.as_uuid(), PrintTo::Stdout))
+        .await
+        .unwrap();
     assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
     let first = html.find("the first word").unwrap();
     let second = html.find("a reply").unwrap();
@@ -185,38 +194,46 @@ fn a_thread_id_prints_every_message_oldest_first() {
     assert_eq!(html.matches("<article").count(), 3);
 }
 
-#[test]
-fn a_message_id_prints_that_message_alone() {
-    let (store, _dir) = seeded();
-    let (message, thread) = stored(&store, 10, "Plan", "the first word", None);
-    stored(&store, 20, "Re: Plan", "a reply", Some(thread));
+#[tokio::test]
+async fn a_message_id_prints_that_message_alone() {
+    let (store, _dir) = seeded().await;
+    let (message, thread) = stored(&store, 10, "Plan", "the first word", None).await;
+    stored(&store, 20, "Re: Plan", "a reply", Some(thread)).await;
 
-    let html = exercise(&store, &print(*message.as_uuid(), PrintTo::Unsaid)).unwrap();
+    let html = exercise(&store, &print(*message.as_uuid(), PrintTo::Unsaid))
+        .await
+        .unwrap();
     assert_eq!(html.matches("<article").count(), 1);
     assert!(html.contains("the first word") && !html.contains("a reply"));
 }
 
-#[test]
-fn an_unknown_id_is_an_error_that_says_so() {
-    let (store, _dir) = seeded();
-    let err = exercise(&store, &print(uuid::Uuid::new_v4(), PrintTo::Stdout)).unwrap_err();
+#[tokio::test]
+async fn an_unknown_id_is_an_error_that_says_so() {
+    let (store, _dir) = seeded().await;
+    let err = exercise(&store, &print(uuid::Uuid::new_v4(), PrintTo::Stdout))
+        .await
+        .unwrap_err();
     assert!(err.contains("neither a message nor a thread"), "{err}");
 }
 
-#[test]
-fn printing_into_a_directory_names_the_file_from_the_subject_and_never_overwrites() {
-    let (store, _dir) = seeded();
-    let (message, _) = stored(&store, 10, "Q3/Q4 figures", "numbers", None);
+#[tokio::test]
+async fn printing_into_a_directory_names_the_file_from_the_subject_and_never_overwrites() {
+    let (store, _dir) = seeded().await;
+    let (message, _) = stored(&store, 10, "Q3/Q4 figures", "numbers", None).await;
     let out = tempfile::tempdir().unwrap();
     let into = PrintTo::Into(out.path().to_owned());
 
-    let said = exercise(&store, &print(*message.as_uuid(), into.clone())).unwrap();
+    let said = exercise(&store, &print(*message.as_uuid(), into.clone()))
+        .await
+        .unwrap();
     let first = out.path().join("Q3-Q4 figures.html");
     assert_eq!(said, format!("wrote {}\n", first.display()));
     assert!(std::fs::read_to_string(&first).unwrap().contains("numbers"));
 
     std::fs::write(&first, "mine").unwrap();
-    let said = exercise(&store, &print(*message.as_uuid(), into)).unwrap();
+    let said = exercise(&store, &print(*message.as_uuid(), into))
+        .await
+        .unwrap();
     let second = out.path().join("Q3-Q4 figures (2).html");
     assert_eq!(said, format!("wrote {}\n", second.display()));
     assert_eq!(std::fs::read_to_string(&first).unwrap(), "mine");
@@ -227,10 +244,10 @@ fn printing_into_a_directory_names_the_file_from_the_subject_and_never_overwrite
     );
 }
 
-#[test]
-fn out_writes_the_file_it_names() {
-    let (store, _dir) = seeded();
-    let (message, _) = stored(&store, 10, "Plan", "the first word", None);
+#[tokio::test]
+async fn out_writes_the_file_it_names() {
+    let (store, _dir) = seeded().await;
+    let (message, _) = stored(&store, 10, "Plan", "the first word", None).await;
     let out = tempfile::tempdir().unwrap();
     let path = out.path().join("chosen.html");
 
@@ -238,6 +255,7 @@ fn out_writes_the_file_it_names() {
         &store,
         &print(*message.as_uuid(), PrintTo::File(path.clone())),
     )
+    .await
     .unwrap();
     assert_eq!(said, format!("wrote {}\n", path.display()));
     assert!(

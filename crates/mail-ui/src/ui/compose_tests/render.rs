@@ -6,8 +6,8 @@ use base64::Engine as _;
 use super::*;
 use crate::compose::composer::page::{Float, Fold, Guard, RowShown, When};
 use crate::ui::app::App;
-use crate::ui::fixtures::{key, work};
-use mail_core::client::testing::SqliteStore;
+use crate::ui::fixtures::{key, settle_quiet, work};
+use mail_core::client::testing::Store;
 use mail_logic::editor::{Check, Doc, ImageRef, Level, Object, ParaKind, Range, Table};
 use std::sync::Arc;
 
@@ -70,49 +70,66 @@ fn composed(page: &mut Page) {
 type Dress = Box<dyn FnOnce(&mut Page)>;
 
 /// The window with the composer open, laid out by the real app.
-fn window_with_page(dress: impl FnOnce(&mut Page)) -> (String, tempfile::TempDir) {
-    window_with(|page, _| dress(page))
+async fn window_with_page(dress: impl FnOnce(&mut Page)) -> (String, tempfile::TempDir) {
+    window_with(async |mut page, _| dress(&mut page.write())).await
 }
 
-/// The same, with the store to dress the page from.
-pub(super) fn window_with(
-    dress: impl FnOnce(&mut Page, &Arc<SqliteStore>),
+/// The same, with the page as a signal and the store to dress it from.
+pub(super) async fn window_with(
+    dress: impl AsyncFnOnce(Signal<Page>, &Arc<Store>),
 ) -> (String, tempfile::TempDir) {
     crate::ui::fixtures::dispatching();
-    let built = work();
-    with_identities(&built);
+    let built = work().await;
+    with_identities(&built).await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
     crate::ui::fixtures::rebuild_into(&mut dom);
+    settle_quiet(&mut dom).await;
     key(&mut dom, "c");
+    // The page opens once the client has read its draft.
+    settle_quiet(&mut dom).await;
     let desk = dom.in_scope(dioxus_core::ScopeId::APP, consume_context::<Desk>);
-    let mut page = dom.in_runtime(|| {
+    let page = dom.in_runtime(|| {
         desk.current
             .peek()
             .unwrap_or_else(|| panic!("c opened no page"))
     });
-    dom.in_runtime(|| dress(&mut page.write(), &built.store));
-    crate::ui::fixtures::drain(&mut dom);
+    {
+        let _runtime = dioxus_core::RuntimeGuard::new(dom.runtime());
+        dress(page, &built.store).await;
+    }
+    settle_quiet(&mut dom).await;
     (dioxus_ssr::render(&dom), built.root)
 }
 
-/// The Work Space's accounts have no identity rows; `account add` writes one for each.
-pub(super) fn with_identities(built: &crate::ui::fixtures::Work) {
-    for row in mail_ui_kit::data::account_rows(&crate::ui::fixtures::client(&built.store)) {
+/// The Work Space's accounts have no identity rows; `account add` writes one for each, signed
+/// "Ada".
+pub(super) async fn with_identities(built: &crate::ui::fixtures::Work) {
+    let rows = mail_ui_kit::data::account_rows(&crate::ui::fixtures::client(&built.store)).await;
+    for row in rows {
         let (account, address) = (row.id, row.address);
-        mail_core::client::testing::seed::seed_identity_for(
+        mail_core::client::testing::seed::add_identity(
             &built.store,
-            IdentityId::generate(),
-            account,
+            &account,
             &address,
-            Some("Ada"),
-        );
+            IsDefault::Default,
+        )
+        .await;
+        mail_core::fixtures::in_write!(built.store, |write| {
+            mail_core::client::testing::core::compose::set_signature(
+                &mut write,
+                account.clone(),
+                Some("Ada"),
+            )
+            .await
+            .unwrap_or_else(|why| panic!("a signature: {why}"))
+        });
     }
 }
 
 /// Every state the composer draws, each in the window, for the style lint in `style::tests`.
-pub(in crate::ui) fn drawn_states() -> String {
+pub(in crate::ui) async fn drawn_states() -> String {
     let states: Vec<Dress> = vec![
         Box::new(composed),
         Box::new(|page: &mut Page| {
@@ -166,17 +183,18 @@ pub(in crate::ui) fn drawn_states() -> String {
         Box::new(|page: &mut Page| page.float = Float::SaveTemplate("Weekly".to_owned())),
         Box::new(|page: &mut Page| page.float = Float::Templates { active: 0 }),
     ];
-    states
-        .into_iter()
-        .map(|dress| window_with_page(dress).0)
-        .collect()
+    let mut drawn = String::new();
+    for dress in states {
+        drawn.push_str(&window_with_page(dress).await.0);
+    }
+    drawn
 }
 
 /// Every kind of node, marked for the UI kit's `EditSurface`: `data-edit-node` on each, every object
 /// an atom, the surface itself `.c-body`, and no `contenteditable` and no wire at all.
 #[tokio::test]
 async fn the_composed_message_draws_every_kind_of_node_on_the_surface() {
-    let (markup, _root) = window_with_page(composed);
+    let (markup, _root) = window_with_page(composed).await;
     for needle in [
         r#"<h2 data-edit-node="0">"#,
         r#"<ul><li data-edit-node="2">"#,

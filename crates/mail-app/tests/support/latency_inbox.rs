@@ -1,8 +1,8 @@
 //! The inbox `native_latency` times against: one account, [`THREADS`] conversations of a few
 //! kilobytes of HTML each, and the window's configuration over it.
 
-use mail_core::SqliteStore;
-use mail_core::{Arrival, absorb};
+use mail_core::fixtures::seed;
+use mail_core::{Arrival, Store, absorb};
 use mail_domain::*;
 use mail_ui_kit::appearance::WindowDirs;
 use std::sync::Arc;
@@ -38,19 +38,18 @@ fn raw(n: usize, date: &str) -> Vec<u8> {
 }
 
 /// A store in `dir` with one account and [`THREADS`] conversations of one message each.
-pub fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
-    std::fs::create_dir_all(dir.join("blobs")).unwrap();
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap();
-    {
-        mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
-        mail_core::fixtures::seed::seed_identity_for(
-            &store,
-            IdentityId::generate(),
-            acct_account(),
-            "me@example.test",
-            None,
-        );
-    }
+pub async fn seeded(dir: &std::path::Path) -> Arc<Store> {
+    let store = Store::open(&dir.join("mail.db"))
+        .await
+        .expect("the store opens");
+    seed::add(&store, &acct_account(), "me@example.test").await;
+    seed::add_identity(
+        &store,
+        &acct_account(),
+        "me@example.test",
+        IsDefault::Default,
+    )
+    .await;
     let now = jiff::Timestamp::now();
     let arrivals = (0..THREADS)
         .map(|n| {
@@ -79,11 +78,12 @@ pub fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
         false,
         now,
     )
+    .await
     .unwrap();
     Arc::new(store)
 }
 
-pub fn config(store: &Arc<SqliteStore>, dir: &std::path::Path) -> HarnessConfig {
+pub fn config(store: &Arc<Store>, dir: &std::path::Path) -> HarnessConfig {
     let dirs = WindowDirs {
         config: dir.join("config"),
         state: dir.join("state"),
@@ -92,7 +92,7 @@ pub fn config(store: &Arc<SqliteStore>, dir: &std::path::Path) -> HarnessConfig 
     let contexts = mail_ui::ui::native::contexts(
         mail_core::client::Client::open(
             Arc::clone(store),
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,

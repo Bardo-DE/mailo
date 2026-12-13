@@ -1,4 +1,4 @@
-//! `mailo import` and `mailo export` against a real `SqliteStore` and real files in a temporary
+//! `mailo import` and `mailo export` against a real store and real files in a temporary
 //! directory: formats in, the local-only account, idempotency, a search out, and the local
 //! account's absence from everything that talks to a server.
 
@@ -6,11 +6,11 @@ use jiff::Timestamp;
 use mail_app::cli;
 use mail_core::ClientRegistry;
 use mail_core::Environment;
+use mail_core::Store;
 use mail_core::compose;
 use mail_core::export;
 use mail_core::import;
 use mail_core::sync;
-use mail_core::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::archive::maildir::INFO;
 use mail_domain::archive::mbox;
@@ -22,10 +22,9 @@ fn now() -> Timestamp {
     Timestamp::from_second(1_700_000_000).unwrap()
 }
 
-fn fresh_store() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path().join("blobs")).unwrap());
-    (store, dir)
+async fn fresh_store() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = mail_core::fixtures::seed::open().await;
+    (Arc::new(store), dir)
 }
 
 /// A small Takeout-style mbox: a thread of two, one of them unread in the inbox, the other
@@ -64,15 +63,18 @@ fn write(dir: &std::path::Path, name: &str, bytes: &[u8]) -> std::path::PathBuf 
     path
 }
 
-fn local_account(store: &SqliteStore) -> AccountId {
+async fn local_account(store: &Store) -> AccountId {
     sync::local_accounts(store)
+        .await
         .into_iter()
         .next()
         .expect("the local account exists after an import")
 }
 
-fn every_message(store: &SqliteStore, account: AccountId) -> Vec<Message> {
-    let page = store
+async fn every_message(store: &Arc<Store>, account: AccountId) -> Vec<Message> {
+    let client = crate::cli_mail::client(store);
+    let stored = client.stored();
+    let page = stored
         .threads(
             &Query {
                 filter: Filter::Account(account),
@@ -87,36 +89,41 @@ fn every_message(store: &SqliteStore, account: AccountId) -> Vec<Message> {
             },
             now(),
         )
+        .await
         .unwrap();
-    let mut out: Vec<Message> = page
-        .items
-        .iter()
-        .flat_map(|t| store.thread(t.id).unwrap().messages)
-        .map(|id| store.message(id).unwrap())
-        .collect();
+    let mut out = Vec::new();
+    for summary in &page.items {
+        for id in stored.thread(summary.id).await.unwrap().messages {
+            out.push(stored.message(id).await.unwrap());
+        }
+    }
     out.sort_by_key(|m| m.date);
     out
 }
 
-#[test]
-fn a_takeout_mbox_lands_in_local_folders_threaded_labelled_and_only_once() {
-    let (store, dir) = fresh_store();
+#[tokio::test]
+async fn a_takeout_mbox_lands_in_local_folders_threaded_labelled_and_only_once() {
+    let (store, dir) = fresh_store().await;
     let path = write(dir.path(), "All mail.mbox", TAKEOUT.as_bytes());
     let source = import::detect(&path).unwrap();
     assert_eq!(source, import::Source::new(&import::Mbox, path.clone()));
 
-    let first = import::into_local(&store, &source, now(), &mut quiet).unwrap();
+    let first = import::into_local(&store, &source, now(), &mut quiet)
+        .await
+        .unwrap();
     assert_eq!((first.read, first.added, first.already), (2, 2, 0));
 
-    let again = import::into_local(&store, &source, now(), &mut quiet).unwrap();
+    let again = import::into_local(&store, &source, now(), &mut quiet)
+        .await
+        .unwrap();
     assert_eq!(
         (again.read, again.added, again.already),
         (2, 0, 2),
         "re-importing the same file keeps nothing twice"
     );
 
-    let account = local_account(&store);
-    let messages = every_message(&store, account.clone());
+    let account = local_account(&store).await;
+    let messages = every_message(&store, account.clone()).await;
     assert_eq!(messages.len(), 2);
     let (lunch, reply) = (&messages[0], &messages[1]);
     assert_eq!(
@@ -128,8 +135,10 @@ fn a_takeout_mbox_lands_in_local_folders_threaded_labelled_and_only_once() {
     assert_eq!(reply.mailbox, MailboxRole::Archive);
     assert_eq!(reply.read, ReadState::Read);
     assert_eq!(reply.star, Star::Starred);
-    let names: Vec<String> = store
+    let names: Vec<String> = crate::cli_mail::client(&store)
+        .stored()
         .labels(account)
+        .await
         .unwrap()
         .into_iter()
         .filter(|l| reply.labels.contains(&l.id))
@@ -141,7 +150,7 @@ fn a_takeout_mbox_lands_in_local_folders_threaded_labelled_and_only_once() {
     let Body::Present { raw, .. } = &lunch.body else {
         panic!("imported with a body")
     };
-    let bytes = store.blobs().get(*raw).unwrap();
+    let bytes = mail_core::fixtures::seed::blob_bytes(&store, raw).await;
     let text = String::from_utf8_lossy(&bytes);
     assert!(
         text.contains("\r\nFrom the archive, a quoted line.\r\n"),
@@ -149,13 +158,13 @@ fn a_takeout_mbox_lands_in_local_folders_threaded_labelled_and_only_once() {
     );
 
     // And it is searchable like any other mail.
-    let found = export::select(&store, "noon", now()).unwrap();
+    let found = export::select(&store, "noon", now()).await.unwrap();
     assert_eq!(found, vec![reply.id]);
 }
 
-#[test]
-fn a_maildir_keeps_its_flags_and_its_folders() {
-    let (store, dir) = fresh_store();
+#[tokio::test]
+async fn a_maildir_keeps_its_flags_and_its_folders() {
+    let (store, dir) = fresh_store().await;
     let root = dir.path().join("Mail");
     for sub in [
         "cur",
@@ -196,15 +205,18 @@ fn a_maildir_keeps_its_flags_and_its_folders() {
 
     let source = import::detect(&root).unwrap();
     assert_eq!(source, import::Source::new(&import::Maildir, root.clone()));
-    let total = import::into_local(&store, &source, now(), &mut quiet).unwrap();
+    let total = import::into_local(&store, &source, now(), &mut quiet)
+        .await
+        .unwrap();
     assert_eq!(total.added, 4);
 
-    let account = local_account(&store);
+    let account = local_account(&store).await;
+    let messages = every_message(&store, account.clone()).await;
     let by_subject = |subject: &str| {
-        every_message(&store, account.clone())
-            .into_iter()
+        messages
+            .iter()
             .find(|m| m.subject == subject)
-            .unwrap()
+            .unwrap_or_else(|| panic!("{subject} was imported"))
     };
     assert_eq!(by_subject("fresh").read, ReadState::Unread);
     assert_eq!(by_subject("fresh").mailbox, MailboxRole::Inbox);
@@ -215,9 +227,9 @@ fn a_maildir_keeps_its_flags_and_its_folders() {
     assert_eq!(by_subject("sent one").mailbox, MailboxRole::Sent);
 }
 
-#[test]
-fn a_single_eml_is_one_message_even_in_crlf() {
-    let (store, dir) = fresh_store();
+#[tokio::test]
+async fn a_single_eml_is_one_message_even_in_crlf() {
+    let (store, dir) = fresh_store().await;
     let path = write(
         dir.path(),
         "note.eml",
@@ -225,16 +237,20 @@ fn a_single_eml_is_one_message_even_in_crlf() {
     );
     let source = import::detect(&path).unwrap();
     assert_eq!(source, import::Source::new(&import::Eml, path.clone()));
-    let first = import::into_local(&store, &source, now(), &mut quiet).unwrap();
+    let first = import::into_local(&store, &source, now(), &mut quiet)
+        .await
+        .unwrap();
     assert_eq!(first.added, 1);
     // No Message-ID: the identity is a digest that includes the bytes, so it still dedupes.
-    let again = import::into_local(&store, &source, now(), &mut quiet).unwrap();
+    let again = import::into_local(&store, &source, now(), &mut quiet)
+        .await
+        .unwrap();
     assert_eq!((again.added, again.already), (0, 1));
 }
 
-#[test]
-fn a_thunderbird_profile_lands_in_local_folders_once_without_its_deleted_mail() {
-    let (store, dir) = fresh_store();
+#[tokio::test]
+async fn a_thunderbird_profile_lands_in_local_folders_once_without_its_deleted_mail() {
+    let (store, dir) = fresh_store().await;
     let profile = dir.path().join("abcd1234.default-release");
     let local = profile.join("Mail").join("Local Folders");
     std::fs::create_dir_all(local.join("Receipts.sbd")).unwrap();
@@ -260,16 +276,20 @@ fn a_thunderbird_profile_lands_in_local_folders_once_without_its_deleted_mail() 
         source,
         import::Source::new(&import::Thunderbird, profile.clone())
     );
-    let first = import::into_local(&store, &source, now(), &mut quiet).unwrap();
+    let first = import::into_local(&store, &source, now(), &mut quiet)
+        .await
+        .unwrap();
     assert_eq!(
         (first.read, first.added),
         (2, 2),
         "the deleted one is left behind"
     );
-    let again = import::into_local(&store, &source, now(), &mut quiet).unwrap();
+    let again = import::into_local(&store, &source, now(), &mut quiet)
+        .await
+        .unwrap();
     assert_eq!((again.added, again.already), (0, 2));
 
-    let messages = every_message(&store, local_account(&store));
+    let messages = every_message(&store, local_account(&store).await).await;
     let by_subject = |subject: &str| {
         messages
             .iter()
@@ -290,13 +310,15 @@ fn a_thunderbird_profile_lands_in_local_folders_once_without_its_deleted_mail() 
     assert_eq!(receipt.labels.len(), 1);
 }
 
-#[test]
-fn a_search_exports_to_mbox_and_reads_back_the_same_bytes() {
-    let (store, dir) = fresh_store();
+#[tokio::test]
+async fn a_search_exports_to_mbox_and_reads_back_the_same_bytes() {
+    let (store, dir) = fresh_store().await;
     let path = write(dir.path(), "in.mbox", TAKEOUT.as_bytes());
-    import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet).unwrap();
+    import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet)
+        .await
+        .unwrap();
 
-    let chosen = export::select(&store, "from:bob", now()).unwrap();
+    let chosen = export::select(&store, "from:bob", now()).await.unwrap();
     assert_eq!(chosen.len(), 1, "only Bob's message, not the thread");
     let out = dir.path().join("out.mbox");
     let done = export::export(
@@ -307,6 +329,7 @@ fn a_search_exports_to_mbox_and_reads_back_the_same_bytes() {
         now(),
         &mut |_| {},
     )
+    .await
     .unwrap();
     assert_eq!(done.written, 1);
 
@@ -328,17 +351,20 @@ fn a_search_exports_to_mbox_and_reads_back_the_same_bytes() {
             now(),
             &mut |_| {}
         )
+        .await
         .is_err()
     );
 }
 
-#[test]
-fn everything_exports_to_a_maildir_that_imports_back_as_the_same_mail() {
-    let (store, dir) = fresh_store();
+#[tokio::test]
+async fn everything_exports_to_a_maildir_that_imports_back_as_the_same_mail() {
+    let (store, dir) = fresh_store().await;
     let path = write(dir.path(), "in.mbox", TAKEOUT.as_bytes());
-    import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet).unwrap();
+    import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet)
+        .await
+        .unwrap();
 
-    let all = export::select(&store, "all", now()).unwrap();
+    let all = export::select(&store, "all", now()).await.unwrap();
     let root = dir.path().join("Exported");
     let done = export::export(
         &store,
@@ -348,6 +374,7 @@ fn everything_exports_to_a_maildir_that_imports_back_as_the_same_mail() {
         now(),
         &mut |_| {},
     )
+    .await
     .unwrap();
     assert_eq!(done.written, 2);
     // The archived message went to its label's folder, flagged read and starred.
@@ -362,11 +389,13 @@ fn everything_exports_to_a_maildir_that_imports_back_as_the_same_mail() {
     );
 
     // Importing the export into a fresh store gives the same messages back.
-    let (fresh, _fresh_dir) = fresh_store();
-    let total =
-        import::into_local(&fresh, &import::detect(&root).unwrap(), now(), &mut quiet).unwrap();
+    let (fresh, _fresh_dir) = fresh_store().await;
+    let total = import::into_local(&fresh, &import::detect(&root).unwrap(), now(), &mut quiet)
+        .await
+        .unwrap();
     assert_eq!(total.added, 2);
-    let reply = every_message(&fresh, local_account(&fresh))
+    let reply = every_message(&fresh, local_account(&fresh).await)
+        .await
         .into_iter()
         .find(|m| m.subject.starts_with("Re:"))
         .unwrap();
@@ -383,6 +412,7 @@ fn everything_exports_to_a_maildir_that_imports_back_as_the_same_mail() {
         now(),
         &mut |_| {},
     )
+    .await
     .unwrap();
     assert_eq!(done.written, 2);
     assert_eq!(std::fs::read_dir(emls).unwrap().count(), 2);
@@ -391,8 +421,8 @@ fn everything_exports_to_a_maildir_that_imports_back_as_the_same_mail() {
 /// An export is someone's mail: every file it writes, in each format, is its owner's alone
 /// whatever the umask, as an attachment saved to disk is.
 #[cfg(unix)]
-#[test]
-fn every_file_an_export_writes_is_its_owner_s_alone() {
+#[tokio::test]
+async fn every_file_an_export_writes_is_its_owner_s_alone() {
     use std::os::unix::fs::PermissionsExt as _;
     fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
@@ -404,10 +434,12 @@ fn every_file_an_export_writes_is_its_owner_s_alone() {
             }
         }
     }
-    let (store, dir) = fresh_store();
+    let (store, dir) = fresh_store().await;
     let path = write(dir.path(), "in.mbox", TAKEOUT.as_bytes());
-    import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet).unwrap();
-    let all = export::select(&store, "all", now()).unwrap();
+    import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet)
+        .await
+        .unwrap();
+    let all = export::select(&store, "all", now()).await.unwrap();
     let out = dir.path().join("out");
     let targets = [
         export::Target::new(&export::MboxWriter, out.join("all.mbox")),
@@ -424,6 +456,7 @@ fn every_file_an_export_writes_is_its_owner_s_alone() {
             now(),
             &mut |_| {},
         )
+        .await
         .unwrap();
         assert_eq!(done.written, 2);
     }
@@ -437,11 +470,11 @@ fn every_file_an_export_writes_is_its_owner_s_alone() {
     }
 }
 
-#[test]
-fn a_message_with_no_body_yet_is_skipped_and_counted() {
-    let (store, _dir) = fresh_store();
+#[tokio::test]
+async fn a_message_with_no_body_yet_is_skipped_and_counted() {
+    let (store, _dir) = fresh_store().await;
     let account = new_account_id();
-    mail_core::fixtures::seed::seed_account(&store, account.clone(), "ada@example.test");
+    mail_core::fixtures::seed::add(&store, &account, "ada@example.test").await;
     let message = Message {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
@@ -470,21 +503,23 @@ fn a_message_with_no_body_yet_is_skipped_and_counted() {
         body: Body::Absent,
         attachments: vec![],
     };
-    store
-        .import(
-            account,
-            Import {
-                messages: vec![Kept {
-                    key: message.key.clone(),
-                    raw: BlobHash::of(b"raw message"),
-                    message,
-                    labels: vec![],
-                }],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    let chosen = export::select(&store, "inbox", now()).unwrap();
+    let raw = mail_core::fixtures::seed::put_blob(&store, b"raw message").await;
+    mail_core::fixtures::in_write!(store, |write| mail_core::write::import(
+        &mut write,
+        &account,
+        Import {
+            messages: vec![Kept {
+                key: message.key.clone(),
+                raw,
+                message,
+                labels: vec![],
+            }],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
+    let chosen = export::select(&store, "inbox", now()).await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let target = export::Target::new(&export::EmlWriter, dir.path().join("out"));
     let done = export::export(
@@ -495,6 +530,7 @@ fn a_message_with_no_body_yet_is_skipped_and_counted() {
         now(),
         &mut |_| {},
     )
+    .await
     .unwrap();
     assert_eq!((done.written, done.absent), (0, 1));
     assert!(mail_os::said::export::said(&done, &target.path).contains("mailo sync"));
@@ -504,11 +540,12 @@ fn a_message_with_no_body_yet_is_skipped_and_counted() {
 /// server an empty part marked so. Fetching the attachment later marks it held and leaves the
 /// stored message as it was, so the attachments alone no longer say the bytes are a stand-in.
 /// Exported, it would be an `.eml` with an empty PDF under the original's name.
-#[test]
-fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_once_its_parts_are_here() {
-    let (store, _dir) = fresh_store();
+#[tokio::test]
+async fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_once_its_parts_are_here()
+ {
+    let (store, _dir) = fresh_store().await;
     let account = new_account_id();
-    mail_core::fixtures::seed::seed_account(&store, account.clone(), "ada@example.test");
+    mail_core::fixtures::seed::add(&store, &account, "ada@example.test").await;
     let rebuilt =
         b"From: a@example.test\r\nSubject: The report\r\nMessage-ID: <r@example.test>\r\n\
         MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"mix\"\r\n\r\n\
@@ -516,8 +553,8 @@ fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_once_its
         --mix\r\nContent-Type: application/pdf\r\n\
         Content-Disposition: attachment; filename=\"report.pdf\"\r\n\
         X-Mailo-Remote-Section: 2\r\nX-Mailo-Remote-Octets: 2000000\r\n\r\n\r\n--mix--\r\n";
-    let raw = store.blobs().put(rebuilt).unwrap();
-    let pdf = store.blobs().put(b"%PDF-1.4").unwrap();
+    let raw = mail_core::fixtures::seed::put_blob(&store, rebuilt).await;
+    let pdf = mail_core::fixtures::seed::put_blob(&store, b"%PDF-1.4").await;
     let message = Message {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
@@ -554,21 +591,22 @@ fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_once_its
             inline: Inline::Attached,
         }],
     };
-    store
-        .import(
-            account,
-            Import {
-                messages: vec![Kept {
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                    labels: vec![],
-                }],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    let chosen = export::select(&store, "inbox", now()).unwrap();
+    mail_core::fixtures::in_write!(store, |write| mail_core::write::import(
+        &mut write,
+        &account,
+        Import {
+            messages: vec![Kept {
+                key: message.key.clone(),
+                raw,
+                message,
+                labels: vec![],
+            }],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
+    let chosen = export::select(&store, "inbox", now()).await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let target = export::Target::new(&export::EmlWriter, dir.path().join("out"));
     let done = export::export(
@@ -579,55 +617,67 @@ fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_once_its
         now(),
         &mut |_| {},
     )
+    .await
     .unwrap();
     assert_eq!((done.written, done.partial), (0, 1));
 }
 
-#[test]
-fn sync_never_touches_the_local_account() {
-    let (store, dir) = fresh_store();
+#[tokio::test]
+async fn sync_never_touches_the_local_account() {
+    let (store, dir) = fresh_store().await;
     let path = write(dir.path(), "in.mbox", TAKEOUT.as_bytes());
-    import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet).unwrap();
-    let before = every_message(&store, local_account(&store));
+    import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet)
+        .await
+        .unwrap();
+    let before = every_message(&store, local_account(&store).await).await;
 
     // A vault with no keyring: asking it for a credential would end the pass in an error.
-    let ends = mail_os::process::block_on(sync::run_with(
+    let ends = sync::run_with(
         store.clone(),
         mail_core::Vault::unavailable(),
         &ClientRegistry::default(),
-        &mail_core::gather::accounts(&store, &Default::default()).unwrap(),
+        &mail_core::gather::accounts(&store, &Default::default())
+            .await
+            .unwrap(),
         now(),
         Default::default(),
-    ))
+    )
+    .await
     .unwrap();
     assert!(ends.is_empty(), "an account with no server was passed over");
     let said = cli::sync::run_text(
-        &mail_core::gather::accounts(&store, &Default::default()).unwrap(),
+        &mail_core::gather::accounts(&store, &Default::default())
+            .await
+            .unwrap(),
         &ends,
     );
     assert!(said.contains("kept on this computer"), "{said}");
-    assert_eq!(every_message(&store, local_account(&store)), before);
+    assert_eq!(
+        every_message(&store, local_account(&store).await).await,
+        before
+    );
 
     // No folder work, and no sending.
     let listed = cli::run(
         &crate::cli_mail::mail_at(&store, now()),
         &cli::Command::FolderList { account: None },
     )
+    .await
     .unwrap();
     assert!(listed.contains("only labels"), "{listed}");
     // An identity by hand: the local account has none, which is the point, but a draft row
     // must name one.
-    let identity = IdentityId::generate();
-    mail_core::fixtures::seed::seed_identity_for(
+    let local = local_account(&store).await;
+    let identity = mail_core::fixtures::seed::add_identity(
         &store,
-        identity,
-        local_account(&store),
+        &local,
         "me@example.test",
-        None,
-    );
+        IsDefault::Default,
+    )
+    .await;
     let draft = Draft {
         id: DraftId::generate(),
-        account: local_account(&store),
+        account: local.clone(),
         identity,
         to: vec![Address {
             name: None,
@@ -650,17 +700,19 @@ fn sync_never_touches_the_local_account() {
         delivery: mail_domain::DeliveryReport::Unrequested,
         automatic: false,
     };
-    store
-        .apply(
-            draft.account.clone(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        &draft.account,
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
     let refused = compose::send(&store, draft.id, now())
+        .await
         .unwrap_err()
         .to_string();
     assert!(refused.contains("no server to send from"), "{refused}");

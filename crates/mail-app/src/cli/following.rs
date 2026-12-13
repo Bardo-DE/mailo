@@ -89,9 +89,9 @@ pub fn follow_accounts(
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_burst_of_writes_is_one_look_and_looks_keep_their_distance() {
-        let (tx, written) = std::sync::mpsc::channel();
+    #[tokio::test]
+    async fn a_burst_of_writes_is_one_look_and_looks_keep_their_distance() {
+        let (tx, mut written) = broadcast::channel(64);
         let gap = Duration::from_millis(150);
         let every = Duration::from_secs(30);
         let start = Instant::now();
@@ -99,9 +99,9 @@ mod tests {
         let mut looks = 0;
         for _ in 0..3 {
             for _ in 0..50 {
-                tx.send(()).unwrap();
+                tx.send(Topics::everything()).unwrap();
             }
-            wait_to_look(&written, looked, every, gap);
+            wait_to_look(&mut written, looked, every, gap).await;
             looked = Some(Instant::now());
             looks += 1;
             assert!(written.try_recv().is_err(), "the burst was taken as one");

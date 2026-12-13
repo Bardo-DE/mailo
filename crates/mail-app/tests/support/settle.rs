@@ -3,7 +3,7 @@
 //! The tests run the harness on [`Clock::Virtual`](ui_harness::Clock::Virtual): `advance` moves
 //! the harness's own clock, so what a timer, a hold or an animation has done depends only on what
 //! the test did, never on how loaded the machine is. What that clock cannot reach is work off the
-//! harness's thread: the store's reads run on a blocking thread, which takes real time however far
+//! harness's thread: the store's reads run on the client's runtime, which takes real time however far
 //! the virtual clock moves. [`settle_until`] is how a test waits for that work: it advances a
 //! little virtual time per step, lets the other threads run, and gives up only on a bound of the
 //! machine's own time, so a slow runner waits longer instead of failing.

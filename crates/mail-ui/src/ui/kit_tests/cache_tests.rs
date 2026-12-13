@@ -1,55 +1,52 @@
 use email_sanitize::RemoteImages;
 use mail_core::client::message::Frames;
-use mail_core::client::testing::Store;
 use mail_domain::Message;
 use mail_logic::reader::SanitizePolicy;
 
-#[test]
-fn warming_a_conversation_makes_opening_it_a_lookup() {
-    let (client, _dir) = crate::ui::fixtures::realistic();
-    let thread = crate::ui::fixtures::thread_like(&client, "rust-lang/rust");
-    let messages: Vec<Message> = client
-        .thread(thread)
-        .unwrap()
-        .messages
-        .iter()
-        .map(|id| client.message(*id).unwrap())
-        .collect();
+#[tokio::test]
+async fn warming_a_conversation_makes_opening_it_a_lookup() {
+    let (store, _dir) = crate::ui::fixtures::realistic().await;
+    let client = crate::ui::fixtures::client(&store);
+    let thread = crate::ui::fixtures::thread_like(&store, "rust-lang/rust").await;
+    let mut messages: Vec<Message> = Vec::new();
+    for id in client.stored().thread(thread).await.unwrap().messages {
+        messages.push(client.stored().message(id).await.unwrap());
+    }
     let policy = SanitizePolicy::FRAME;
     assert!(
         messages.iter().any(|m| m.body.raw().is_some()),
         "the fixture has bodies"
     );
     let frames = Frames::plain();
-    crate::ui::fixtures::client(&client)
+    client
         .framing(&frames)
-        .warm_now(&[thread], policy, || true);
+        .warm_now(&[thread], policy, || true)
+        .await;
     for message in messages.iter().filter(|m| m.body.raw().is_some()) {
         let had = frames.peek(message, policy).expect("warmed");
         assert_eq!(
             *had,
-            crate::ui::fixtures::client(&client)
-                .framing(&frames)
-                .uncached(message, policy)
+            client.framing(&frames).uncached(message, policy).await
         );
     }
 }
 
-#[test]
-fn warming_that_is_no_longer_wanted_stops() {
-    let (client, _dir) = crate::ui::fixtures::realistic();
-    let thread = crate::ui::fixtures::thread_like(&client, "rust-lang/rust");
-    let message = client
-        .message(client.thread(thread).unwrap().messages[0])
-        .unwrap();
+#[tokio::test]
+async fn warming_that_is_no_longer_wanted_stops() {
+    let (store, _dir) = crate::ui::fixtures::realistic().await;
+    let client = crate::ui::fixtures::client(&store);
+    let thread = crate::ui::fixtures::thread_like(&store, "rust-lang/rust").await;
+    let first = client.stored().thread(thread).await.unwrap().messages[0];
+    let message = client.stored().message(first).await.unwrap();
     let policy = SanitizePolicy {
         remote_images: RemoteImages::Allowed,
         version: u32::MAX,
         ..SanitizePolicy::FRAME
     };
     let frames = Frames::plain();
-    crate::ui::fixtures::client(&client)
+    client
         .framing(&frames)
-        .warm_now(&[thread], policy, || false);
+        .warm_now(&[thread], policy, || false)
+        .await;
     assert_eq!(frames.peek(&message, policy), None);
 }

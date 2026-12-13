@@ -9,12 +9,29 @@
 //! `mail_core::testing::fake_clients`) would start a sign-in instead, and wait on a browser.
 
 use jiff::Timestamp;
-use mail_core::{ClientRegistry, Clock, Mail, SqliteStore};
+use mail_core::{ClientRegistry, Clock, Mail, Store};
 use std::sync::Arc;
 
 /// The handle over `store`, at `now`, with no OAuth client at hand.
-pub fn mail_at(store: &Arc<SqliteStore>, now: Timestamp) -> Mail {
+pub fn mail_at(store: &Arc<Store>, now: Timestamp) -> Mail {
     mail_os::process::mail(store, None)
         .with_clients(ClientRegistry::default())
         .with_clock(Clock::following(move || now))
+}
+
+/// The plan of the account stored at `address`, if one is.
+pub async fn plan_of(store: &Arc<Store>, address: &str) -> Option<mail_domain::AccountPlan> {
+    let roster = mail_os::process::mail(store, None).roster().await.unwrap();
+    roster
+        .by_address(address)
+        .map(|account| account.plan.clone())
+}
+
+/// A client over `store`, for reading back what a command wrote through the calls a window
+/// makes. Made inside the test's runtime.
+pub fn client(store: &Arc<Store>) -> mail_core::client::Client {
+    mail_core::client::Client::open(
+        store.clone(),
+        mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
+    )
 }

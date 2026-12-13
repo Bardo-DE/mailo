@@ -7,11 +7,11 @@ use ui_components::prelude::*;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::*;
 
-use crate::ui::fixtures::{Seen, click, dispatching, drain_seen, rebuild_into};
+use crate::ui::fixtures::{Seen, click, dispatching, drain_seen, rebuild_settled};
 use mail_ui_kit::files::work::{Dest, Looked, import_now, look};
 use mail_ui_kit::files::{FilesSheet, Phase, Report};
 use mail_ui_kit::view::{FileSheet, Shell};
@@ -19,7 +19,7 @@ use mail_ui_kit::view::{FileSheet, Shell};
 /// The first render, then the ones after it, keeping every attribute they set: a the UI kit sheet is
 /// drawn a frame after the one that asked for it, on the UI kit's clock.
 async fn landed(dom: &mut VirtualDom) -> Seen {
-    let mut seen = rebuild_into(dom);
+    let mut seen = rebuild_settled(dom).await;
     for _ in 0..40 {
         let quiet = std::time::Duration::from_millis(150);
         if tokio::time::timeout(quiet, dom.wait_for_work())
@@ -52,7 +52,7 @@ fn Sheet(open: FileSheet) -> Element {
 }
 
 /// The sheet over `store`, suggesting and starting in `saves` rather than the downloads directory.
-fn sheet(store: &Arc<SqliteStore>, saves: &Path, open: FileSheet) -> VirtualDom {
+fn sheet(store: &Arc<Store>, saves: &Path, open: FileSheet) -> VirtualDom {
     VirtualDom::new_with_props(Sheet, SheetProps { open })
         .with_root_context(crate::ui::fixtures::client(store))
         .with_root_context(mail_ui_kit::files::SaveDir(saves.to_owned()))
@@ -96,7 +96,7 @@ fn a_maildir(under: &Path) -> PathBuf {
 }
 
 /// Keep `root`'s mail in local folders, as the sheet's Import does.
-fn import_locally(store: &Arc<SqliteStore>, root: &Path) -> AccountId {
+async fn import_locally(store: &Arc<Store>, root: &Path) -> AccountId {
     let Looked::Mail { source, .. } = look(root) else {
         panic!("{} is not mail", root.display());
     };
@@ -107,14 +107,17 @@ fn import_locally(store: &Arc<SqliteStore>, root: &Path) -> AccountId {
         jiff::Timestamp::now(),
         &mut |_| {},
     )
+    .await
     .unwrap();
-    mail_core::client::testing::core::account::local(store, jiff::Timestamp::now()).unwrap()
+    mail_core::client::testing::core::account::local(store, jiff::Timestamp::now())
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
 async fn the_import_sheet_says_what_is_at_the_path_and_where_it_goes() {
     dispatching();
-    let (store, dir) = crate::ui::fixtures::seeded();
+    let (store, dir) = crate::ui::fixtures::seeded().await;
     let root = a_maildir(dir.path());
     let mut dom = sheet(
         &store,
@@ -142,7 +145,7 @@ async fn the_import_sheet_says_what_is_at_the_path_and_where_it_goes() {
 #[tokio::test]
 async fn the_import_sheet_refuses_in_words() {
     dispatching();
-    let (store, dir) = crate::ui::fixtures::seeded();
+    let (store, dir) = crate::ui::fixtures::seeded().await;
     let gone = dir.path().join("gone.mbox");
     let mut dom = sheet(
         &store,
@@ -170,7 +173,7 @@ async fn the_import_sheet_refuses_in_words() {
 }
 
 /// Both sheets, the destination menu open, and every phase of a run.
-async fn every_state(store: &Arc<SqliteStore>, root: &Path) -> String {
+async fn every_state(store: &Arc<Store>, root: &Path) -> String {
     let mut import = sheet(
         store,
         root,
@@ -190,16 +193,16 @@ async fn every_state(store: &Arc<SqliteStore>, root: &Path) -> String {
             query: "inbox".to_owned(),
         },
     );
-    crate::ui::fixtures::rebuild_into(&mut export);
+    crate::ui::fixtures::rebuild_settled(&mut export).await;
     let mut phases = VirtualDom::new(Phases);
-    crate::ui::fixtures::rebuild_into(&mut phases);
+    crate::ui::fixtures::rebuild_settled(&mut phases).await;
     dioxus_ssr::render(&import) + &dioxus_ssr::render(&export) + &dioxus_ssr::render(&phases)
 }
 
 /// Every state the sheets draw, for the style lint in `style::tests`.
 pub(in crate::ui) async fn drawn_states() -> String {
     dispatching();
-    let (store, dir) = crate::ui::fixtures::seeded();
+    let (store, dir) = crate::ui::fixtures::seeded().await;
     let markup = every_state(&store, &a_maildir(dir.path())).await;
     for class in ["ds-progress", "role=\"alert\""] {
         assert!(markup.contains(class), "{class} was not drawn");
@@ -218,10 +221,11 @@ fn syncs(page: &str) -> bool {
 #[tokio::test]
 async fn local_folders_leak_no_address_and_have_nothing_to_sync() {
     dispatching();
-    let (store, dir) = crate::ui::fixtures::seeded();
-    let local = import_locally(&store, &a_maildir(dir.path()));
+    let (store, dir) = crate::ui::fixtures::seeded().await;
+    let local = import_locally(&store, &a_maildir(dir.path())).await;
     // One Space showing every account, the IMAP one among them.
     let known = mail_ui_kit::data::known_accounts(&crate::ui::fixtures::client(&store))
+        .await
         .expect("the accounts");
     let everything = mail_ui_kit::space::built(
         vec![(
@@ -256,31 +260,30 @@ async fn local_folders_leak_no_address_and_have_nothing_to_sync() {
     assert!(!syncs(&page), "local folders offered a sync");
 
     // Local folders alone: nothing in the window syncs.
-    let (only, dir) = crate::ui::fixtures::empty();
-    import_locally(&only, &a_maildir(dir.path()));
-    let page = crate::ui::fixtures::markup(only);
+    let (only, dir) = crate::ui::fixtures::empty().await;
+    import_locally(&only, &a_maildir(dir.path())).await;
+    let page = crate::ui::fixtures::markup(only).await;
     assert!(!syncs(&page), "local folders alone offered a sync: {page}");
 }
 
-#[test]
-fn local_folders_send_nothing_and_tell_no_server() {
-    let (store, dir) = crate::ui::fixtures::seeded();
-    let sending_before = mail_core::client::testing::core::compose::sending_accounts(&store);
-    let local = import_locally(&store, &a_maildir(dir.path()));
-    assert_eq!(
-        mail_core::client::testing::core::compose::sending_accounts(&store),
-        sending_before
-    );
+#[tokio::test]
+async fn local_folders_send_nothing_and_tell_no_server() {
+    let (store, dir) = crate::ui::fixtures::seeded().await;
+    let client = crate::ui::fixtures::client(&store);
+    let sending_before = client.compose().sending_accounts().await;
+    let local = import_locally(&store, &a_maildir(dir.path())).await;
+    assert_eq!(client.compose().sending_accounts().await, sending_before);
     assert!(
-        mail_core::client::testing::core::compose::account_for(
-            &store,
-            Some(presets::LOCAL_FOLDERS)
-        )
-        .is_err(),
+        client
+            .compose()
+            .account_for(Some(presets::LOCAL_FOLDERS))
+            .await
+            .is_err(),
         "local folders were offered as a From"
     );
 
-    let thread = store
+    let thread = client
+        .stored()
         .threads(
             &Query {
                 filter: Filter::Account(local.clone()),
@@ -295,20 +298,22 @@ fn local_folders_send_nothing_and_tell_no_server() {
             },
             jiff::Timestamp::now(),
         )
+        .await
         .unwrap()
         .items[0]
         .clone();
     assert_eq!(thread.star, Star::Unstarred);
-    assert!(mail_ui_kit::ops::apply_op(
-        &crate::ui::fixtures::client(&store),
-        thread.id,
-        OpKind::Star
-    ));
-    let starred = store.thread(thread.id).unwrap().summary.star;
+    assert!(mail_ui_kit::ops::apply_op(&client, thread.id, OpKind::Star).await);
+    let starred = client
+        .stored()
+        .thread(thread.id)
+        .await
+        .unwrap()
+        .summary
+        .star;
     assert_eq!(starred, Star::Starred, "starring local mail works");
-    let far = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(87600);
     assert!(
-        store.outbox_due(local, far).unwrap().is_empty(),
+        seed::outbox_ops(&store, &local).await.is_empty(),
         "local folders' outbox is never drained, so nothing is put in it"
     );
 }

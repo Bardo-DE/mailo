@@ -2,7 +2,8 @@
 
 mod tests {
     use crate::ui::fixtures::{acct_account, gmail_caps, inbox_query, realistic};
-    use mail_core::client::testing::{SqliteStore, Store};
+    use mail_core::client::Client;
+    use mail_core::client::testing::seed;
     use mail_domain::*;
     use mail_ui_kit::ops::apply_op;
 
@@ -16,9 +17,11 @@ mod tests {
     mod what_the_server_is_told {
         use super::*;
 
-        fn first_thread(client: &SqliteStore) -> ThreadId {
+        async fn first_thread(client: &Client) -> ThreadId {
             client
+                .stored()
                 .threads(&inbox_query(), jiff::Timestamp::now())
+                .await
                 .unwrap()
                 .items
                 .first()
@@ -26,23 +29,17 @@ mod tests {
                 .id
         }
 
-        #[test]
-        fn archiving_in_the_window_reaches_the_server() {
+        #[tokio::test]
+        async fn archiving_in_the_window_reaches_the_server() {
             // The conversation used to be archived here and nowhere else: still in the inbox on
             // the phone, and back in this one on the next full sync.
-            let (client, _dir) = realistic();
-            let thread = first_thread(&client);
+            let (store, _dir) = realistic().await;
+            let client = crate::ui::fixtures::client(&store);
+            let thread = first_thread(&client).await;
 
-            assert!(apply_op(
-                &crate::ui::fixtures::client(&client),
-                thread,
-                OpKind::Archive
-            ));
+            assert!(apply_op(&client, thread, OpKind::Archive).await);
 
-            let queued = client
-                .outbox_due(acct_account(), jiff::Timestamp::now())
-                .unwrap();
-            let intents: Vec<&ProtoOp> = queued.iter().map(|entry| &entry.op).collect();
+            let intents: Vec<ProtoOp> = seed::outbox_ops(&store, &acct_account()).await;
             assert!(
                 intents.iter().any(|op| matches!(
                     op,
@@ -55,87 +52,61 @@ mod tests {
             );
         }
 
-        #[test]
-        fn marking_read_reaches_the_server_too() {
+        #[tokio::test]
+        async fn marking_read_reaches_the_server_too() {
             // This one produces a remote intent whatever the capabilities say, so it was lost
             // purely to the dropped field — mail read here stayed bold everywhere else.
-            let (client, _dir) = realistic();
-            let thread = first_thread(&client);
+            let (store, _dir) = realistic().await;
+            let client = crate::ui::fixtures::client(&store);
+            let thread = first_thread(&client).await;
 
-            assert!(apply_op(
-                &crate::ui::fixtures::client(&client),
-                thread,
-                OpKind::MarkRead
-            ));
+            assert!(apply_op(&client, thread, OpKind::MarkRead).await);
 
-            let queued = client
-                .outbox_due(acct_account(), jiff::Timestamp::now())
-                .unwrap();
+            let queued = seed::outbox_ops(&store, &acct_account()).await;
             assert!(
                 queued
                     .iter()
-                    .any(|entry| matches!(&entry.op, ProtoOp::SetFlags { read: Some(_), .. })),
-                "the flag never left this machine: {:?}",
-                queued.iter().map(|e| &e.op).collect::<Vec<_>>()
+                    .any(|op| matches!(op, ProtoOp::SetFlags { read: Some(_), .. })),
+                "the flag never left this machine: {queued:?}"
             );
         }
 
-        #[test]
-        fn an_account_that_files_nothing_queues_nothing() {
+        #[tokio::test]
+        async fn an_account_that_files_nothing_queues_nothing() {
             // The control, and the reason this was invisible: on a POP3 account
             // `ArchiveMeans::LocalOnly` is the truth and archiving really is local. The account
             // tested against most was the one where the hardcoded value happened to be right.
-            let (client, _dir) = realistic();
+            let (store, _dir) = realistic().await;
+            let client = crate::ui::fixtures::client(&store);
             let local_only = AccountCaps {
                 labels: ServerLabels::LocalOnly,
                 archive: ArchiveMeans::LocalOnly,
                 ..gmail_caps()
             };
-            mail_core::client::testing::seed::seed_caps(
-                &client,
-                acct_account(),
-                &local_only,
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
-            let thread = first_thread(&client);
+            seed::set_caps(&store, &acct_account(), &local_only).await;
+            let thread = first_thread(&client).await;
 
-            assert!(apply_op(
-                &crate::ui::fixtures::client(&client),
-                thread,
-                OpKind::Archive
-            ));
-            let queued = client
-                .outbox_due(acct_account(), jiff::Timestamp::now())
-                .unwrap();
+            assert!(apply_op(&client, thread, OpKind::Archive).await);
+            let queued = seed::outbox_ops(&store, &acct_account()).await;
             assert!(
                 !queued
                     .iter()
-                    .any(|entry| matches!(&entry.op, ProtoOp::SetMailbox { .. })),
+                    .any(|op| matches!(op, ProtoOp::SetMailbox { .. })),
                 "a POP3 account has nowhere to file anything"
             );
         }
 
-        #[test]
-        fn a_pin_has_no_server_half_and_queues_nothing() {
+        #[tokio::test]
+        async fn a_pin_has_no_server_half_and_queues_nothing() {
             // Pin and snooze are this application's own state. Queueing them would ask the
             // server to do something it has no word for.
-            let (client, _dir) = realistic();
-            let thread = first_thread(&client);
+            let (store, _dir) = realistic().await;
+            let client = crate::ui::fixtures::client(&store);
+            let thread = first_thread(&client).await;
 
-            assert!(apply_op(
-                &crate::ui::fixtures::client(&client),
-                thread,
-                OpKind::Pin
-            ));
-            let queued = client
-                .outbox_due(acct_account(), jiff::Timestamp::now())
-                .unwrap();
-            assert!(
-                queued.is_empty(),
-                "{:?}",
-                queued.iter().map(|e| &e.op).collect::<Vec<_>>()
-            );
+            assert!(apply_op(&client, thread, OpKind::Pin).await);
+            let queued = seed::outbox_ops(&store, &acct_account()).await;
+            assert!(queued.is_empty(), "{queued:?}");
         }
     }
 }

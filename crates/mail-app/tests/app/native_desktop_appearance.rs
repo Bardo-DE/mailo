@@ -6,7 +6,7 @@
 //! `~/.config`, and nothing reaches the session bus.
 
 use crate::settle::settle_until;
-use mail_core::SqliteStore;
+use mail_core::Store as MailStore;
 use mail_ui::ui::native::DesktopSettings;
 use settings_store_fs::{ConfigRoot, Store};
 use settings_types::AppName;
@@ -50,56 +50,59 @@ fn stamps(harness: &Harness) -> (String, String, String) {
 
 #[test]
 fn a_change_to_the_desktops_appearance_restyles_the_running_window() {
-    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let config = dir.path().join("config");
-    let data = dir.path().join("data");
-    std::fs::create_dir_all(data.join("blobs")).unwrap_or_else(|e| panic!("{e}"));
-    let mail = SqliteStore::open(data.join("mail.db"), data.join("blobs"))
-        .unwrap_or_else(|e| panic!("{e}"));
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let config = dir.path().join("config");
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap_or_else(|e| panic!("{e}"));
+        let mail = MailStore::open(&data.join("mail.db"))
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
 
-    let store = desktop(&config);
-    saved(&store, Theme::Light, Accent::Blue, Motion::Standard);
+        let store = desktop(&config);
+        saved(&store, Theme::Light, Accent::Blue, Motion::Standard);
 
-    let contexts = mail_ui::ui::native::contexts(
-        mail_core::client::Client::open(
-            Arc::new(mail),
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
-        ),
-        mail_ui_kit::view::Appearance::default(),
-        None,
-        None,
-        mail_ui_model::ask::Open::raise(),
-    )
-    .with(DesktopSettings {
-        root: ConfigRoot::Scratch(config.clone()),
-        prefs: SystemSettingsSource::Fixed(SystemSettings::default()),
+        let contexts = mail_ui::ui::native::contexts(
+            mail_core::client::Client::open(
+                Arc::new(mail),
+                mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
+            ),
+            mail_ui_kit::view::Appearance::default(),
+            None,
+            None,
+            mail_ui_model::ask::Open::raise(),
+        )
+        .with(DesktopSettings {
+            root: ConfigRoot::Scratch(config.clone()),
+            prefs: SystemSettingsSource::Fixed(SystemSettings::default()),
+        });
+        let config = HarnessConfig::new(VIEW)
+            .with_net(NetPolicy::Local)
+            .with_clock(Clock::Virtual)
+            .with_contexts(contexts);
+        let mut harness = Harness::new(mail_ui::ui::native::live_root, config);
+
+        settle_until(&mut harness, |h| stamps(h).0 == "light");
+        assert_eq!(
+            stamps(&harness),
+            (
+                "light".into(),
+                Accent::Blue.slug().into(),
+                "standard".into()
+            ),
+            "the file's look, on the first frame it can be read"
+        );
+
+        // The dark-mode switch: another program saves the one file.
+        saved(&store, Theme::Dark, Accent::Blue, Motion::Standard);
+        settle_until(&mut harness, |h| stamps(h).0 == "dark");
+
+        // The accent and motion follow the same way, with the theme kept.
+        saved(&store, Theme::Dark, Accent::Green, Motion::Reduced);
+        settle_until(&mut harness, |h| stamps(h).1 == Accent::Green.slug());
+        assert_eq!(
+            stamps(&harness),
+            ("dark".into(), Accent::Green.slug().into(), "reduced".into())
+        );
     });
-    let config = HarnessConfig::new(VIEW)
-        .with_net(NetPolicy::Local)
-        .with_clock(Clock::Virtual)
-        .with_contexts(contexts);
-    let mut harness = Harness::new(mail_ui::ui::native::live_root, config);
-
-    settle_until(&mut harness, |h| stamps(h).0 == "light");
-    assert_eq!(
-        stamps(&harness),
-        (
-            "light".into(),
-            Accent::Blue.slug().into(),
-            "standard".into()
-        ),
-        "the file's look, on the first frame it can be read"
-    );
-
-    // The dark-mode switch: another program saves the one file.
-    saved(&store, Theme::Dark, Accent::Blue, Motion::Standard);
-    settle_until(&mut harness, |h| stamps(h).0 == "dark");
-
-    // The accent and motion follow the same way, with the theme kept.
-    saved(&store, Theme::Dark, Accent::Green, Motion::Reduced);
-    settle_until(&mut harness, |h| stamps(h).1 == Accent::Green.slug());
-    assert_eq!(
-        stamps(&harness),
-        ("dark".into(), Accent::Green.slug().into(), "reduced".into())
-    );
 }

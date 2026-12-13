@@ -1,23 +1,17 @@
 //! What the window's data hooks make of the accounts and the places the client keeps read: they
 //! seed a store, so they run beside the window's fixtures.
 
-use mail_core::client::Syncing;
-use mail_core::client::testing::SqliteStore;
+use mail_core::client::{Client, Syncing};
 use mail_domain::*;
 use mail_ui_kit::data::*;
 use mail_ui_kit::view::Listing;
 
 /// The conversations a listing asks for, as the client reads them: for a test that checks what
 /// a place lists.
-fn list_for(
-    store: &mail_core::client::testing::SqliteStore,
-    listing: Listing,
-    now: jiff::Timestamp,
-) -> Vec<ThreadSummary> {
-    use mail_core::client::Query as _;
-    mail_ui_kit::list_search::Request::Place(listing)
-        .asked()
-        .run(store, now)
+async fn list_for(client: &Client, listing: Listing) -> Vec<ThreadSummary> {
+    client
+        .read(mail_ui_kit::list_search::Request::Place(listing).asked())
+        .await
         .expect("listed")
         .threads
 }
@@ -28,31 +22,34 @@ mod tests {
 
     /// What a window draws from the accounts the client keeps read is what asking the store
     /// account by account gives, preferences included: a description, a pause.
-    #[test]
-    fn the_accounts_the_client_keeps_read_make_the_rows_the_store_gives() {
-        let built = work();
+    #[tokio::test]
+    async fn the_accounts_the_client_keeps_read_make_the_rows_the_store_gives() {
+        let built = work().await;
         let client = crate::ui::fixtures::client(&built.store);
-        let asked = account_rows(&client);
+        let asked = account_rows(&client).await;
         assert!(asked.len() > 1, "the fixture has several accounts");
         client
             .stored()
             .set_account_description(asked[0].id.clone(), Some("Work"))
+            .await
             .expect("described");
         client
             .stored()
             .set_account_syncing(asked[1].id.clone(), Syncing::Paused)
+            .await
             .expect("paused");
-        let asked = account_rows(&client);
+        let asked = account_rows(&client).await;
         assert_eq!(asked[0].description.as_deref(), Some("Work"));
         assert_eq!(asked[1].syncing, Syncing::Paused);
 
-        let kept = mail_ui_kit::live::read_now(&client, mail_core::client::query::Accounts);
+        let kept = mail_ui_kit::live::read_now(&client, mail_core::client::query::Accounts).await;
         assert!(rows_of(&kept) == asked, "the kept accounts make other rows");
     }
 
-    #[test]
-    fn the_history_place_lists_what_was_opened_and_nothing_before() {
-        let (store, _dir) = seeded();
+    #[tokio::test]
+    async fn the_history_place_lists_what_was_opened_and_nothing_before() {
+        let (store, _dir) = seeded().await;
+        let client = crate::ui::fixtures::client(&store);
         let mut shell = Shell::default();
         let history = shell
             .places
@@ -61,11 +58,11 @@ mod tests {
             .expect("there is a History place");
         shell.select(history);
         let now = jiff::Timestamp::now();
-        assert!(list_for(&store, shell.listing(PAGE), now).is_empty());
+        assert!(list_for(&client, shell.listing(PAGE)).await.is_empty());
 
-        let hi = thread_like(&store, "hi");
-        mail_core::client::testing::core::history::record(&store, hi, now);
-        let listed = list_for(&store, shell.listing(PAGE), now);
+        let hi = thread_like(&store, "hi").await;
+        mail_core::client::testing::core::history::record(&store, hi, now).await;
+        let listed = list_for(&client, shell.listing(PAGE)).await;
         assert_eq!(
             listed.iter().map(|summary| summary.id).collect::<Vec<_>>(),
             [hi]
@@ -73,11 +70,11 @@ mod tests {
     }
 }
 /// What the client counts for `filter`, the way the sidebar asks for a badge: none for none.
-fn count_badges(store: &SqliteStore, filters: &[Option<Filter>]) -> Vec<Option<u64>> {
-    use mail_core::client::Query as _;
+async fn count_badges(client: &Client, filters: &[Option<Filter>]) -> Vec<Option<u64>> {
     let asked: Vec<Filter> = filters.iter().flatten().cloned().collect();
-    let counted = mail_core::client::query::Counts(asked)
-        .run(store, jiff::Timestamp::now())
+    let counted = client
+        .read(mail_core::client::query::Counts(asked))
+        .await
         .expect("counted");
     filters
         .iter()
@@ -93,14 +90,10 @@ mod badge_tests {
     use std::collections::BTreeSet;
 
     /// The rows `shell` lists for the place it has selected, when that place lists threads.
-    fn listed(
-        store: &SqliteStore,
-        shell: &Shell,
-        now: jiff::Timestamp,
-    ) -> Option<Vec<ThreadSummary>> {
+    async fn listed(client: &Client, shell: &Shell) -> Option<Vec<ThreadSummary>> {
         match shell.listing(1000) {
             listing @ (Listing::Threads(_) | Listing::Inbox { .. }) => {
-                Some(list_for(store, listing, now))
+                Some(list_for(client, listing).await)
             }
             _ => None,
         }
@@ -110,16 +103,16 @@ mod badge_tests {
     /// one), each place's badge is the number of unread conversations opening it lists. A
     /// badge counted over every account beside a list of one said Trash held a message that
     /// was in another account's Trash.
-    #[test]
-    fn every_badge_counts_the_unread_its_place_lists_in_every_scope() {
-        let work = crate::ui::fixtures::work();
-        let store = &work.store;
-        let now = jiff::Timestamp::now();
+    #[tokio::test]
+    async fn every_badge_counts_the_unread_its_place_lists_in_every_scope() {
+        let work = crate::ui::fixtures::work().await;
+        let client = crate::ui::fixtures::client(&work.store);
         let mut shell = Shell {
             places: default_places(),
             ..Shell::default()
         };
-        let every: Vec<ThreadSummary> = list_for(store, Listing::Threads(shell.query(1000)), now);
+        let every: Vec<ThreadSummary> =
+            list_for(&client, Listing::Threads(shell.query(1000))).await;
         let accounts: BTreeSet<_> = every.iter().map(|row| row.account.clone()).collect();
         assert!(
             accounts.len() > 1,
@@ -143,7 +136,7 @@ mod badge_tests {
                     continue;
                 }
                 shell.selected = index;
-                let Some(rows) = listed(store, &shell, now) else {
+                let Some(rows) = listed(&client, &shell).await else {
                     continue;
                 };
                 let unread = rows
@@ -151,11 +144,13 @@ mod badge_tests {
                     .filter(|row| row.read == ReadState::Unread)
                     .count() as u64;
                 let badge = count_badges(
-                    store,
+                    &client,
                     &[scoped_unread_filter(&place.source, shell.account_filter())],
-                )[0]
-                .unwrap_or(0);
-                let unscoped = count_badges(store, &[scoped_unread_filter(&place.source, None)])[0]
+                )
+                .await[0]
+                    .unwrap_or(0);
+                let unscoped = count_badges(&client, &[scoped_unread_filter(&place.source, None)])
+                    .await[0]
                     .unwrap_or(0);
                 differed |= unscoped != badge;
                 assert_eq!(
@@ -197,10 +192,10 @@ mod quick_tests {
     /// In every place that lists conversations, the toggles keep exactly the rows of the whole
     /// list each toggle's filter fits, in the same order; every page deep is the start of that
     /// list; and the sidebar's badge does not move.
-    #[test]
-    fn the_toggles_narrow_each_place_and_page_it_as_the_store_does() {
-        let work = crate::ui::fixtures::work();
-        let store = &work.store;
+    #[tokio::test]
+    async fn the_toggles_narrow_each_place_and_page_it_as_the_store_does() {
+        let work = crate::ui::fixtures::work().await;
+        let client = crate::ui::fixtures::client(&work.store);
         let now = jiff::Timestamp::now();
         let mut narrowed = 0;
         for (index, place) in default_places().iter().enumerate() {
@@ -209,14 +204,15 @@ mod quick_tests {
             }
             let mut shell = Shell::default();
             shell.select(index);
-            let whole = list_for(store, shell.listing(1000), now);
-            let badge = |shell: &Shell| {
+            let whole = list_for(&client, shell.listing(1000)).await;
+            let badge = async |shell: &Shell| {
                 count_badges(
-                    store,
+                    &client,
                     &[scoped_unread_filter(&place.source, shell.account_filter())],
                 )
+                .await
             };
-            let badge_before = badge(&shell);
+            let badge_before = badge(&shell).await;
             for line in combinations() {
                 shell.search = line.clone();
                 let fits = |row: &&ThreadSummary| {
@@ -233,13 +229,13 @@ mod quick_tests {
                     })
                 };
                 let want: Vec<ThreadId> = whole.iter().filter(fits).map(|row| row.id).collect();
-                let got = list_for(store, shell.listing(1000), now);
+                let got = list_for(&client, shell.listing(1000)).await;
                 assert_eq!(ids(&got), want, "{:?} {:?}", place.source, quick::on(&line));
                 if want.len() < whole.len() {
                     narrowed += 1;
                 }
                 for depth in 1..=want.len() as u32 {
-                    let page = list_for(store, shell.listing(depth), now);
+                    let page = list_for(&client, shell.listing(depth)).await;
                     assert_eq!(
                         ids(&page),
                         want[..depth as usize],
@@ -248,7 +244,7 @@ mod quick_tests {
                         quick::on(&line)
                     );
                 }
-                assert_eq!(badge(&shell), badge_before, "{:?}", place.source);
+                assert_eq!(badge(&shell).await, badge_before, "{:?}", place.source);
             }
         }
         assert!(

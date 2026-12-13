@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use mail_core::client::testing::core::contacts::Origin;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::*;
 
 use crate::ui::fixtures::acct_account;
+use mail_core::client::Client;
 use mail_ui_kit::book;
 
 /// The user's own address. It is on every message they sent, so the book learns it as theirs.
@@ -62,104 +63,115 @@ fn message(n: u128, day: i64, mailbox: MailboxRole, from: Address, to: Vec<Addre
     }
 }
 
-fn deliver(store: &SqliteStore, m: &Message) {
+async fn deliver(store: &Store, m: &Message) {
     let path = if m.mailbox == MailboxRole::Sent {
         "Sent"
     } else {
         "INBOX"
     };
     let uid = (m.id.as_uuid().as_u128() % 1_000_000) as u32;
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: path.to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: None,
-                messages: vec![Fetched {
-                    remote: RemoteRef::Imap {
-                        mailbox: path.to_owned(),
-                        uidvalidity: 7,
-                        uid,
-                    },
-                    key: m.key.clone(),
-                    raw: BlobHash::of(b"raw message"),
-                    message: m.clone(),
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: path.to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap_or_else(|why| panic!("ingest {}: {why}", m.subject));
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: vec![Fetched {
+                remote: RemoteRef::Imap {
+                    mailbox: path.to_owned(),
+                    uidvalidity: 7,
+                    uid,
+                },
+                key: m.key.clone(),
+                raw: BlobHash::of(b"raw message"),
+                message: m.clone(),
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap_or_else(|why| panic!("ingest {}: {why}", m.subject));
 }
 
 /// A store whose book holds one of each: an entry added by hand, one written to, one heard
 /// from, a no-reply sender and the user's own address — every one of them matching "da".
-pub(in crate::ui) fn the_book() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap_or_else(|why| panic!("a temp dir: {why}"));
-    let store = SqliteStore::in_memory(dir.path()).unwrap_or_else(|why| panic!("a store: {why}"));
-    {
-        mail_core::client::testing::seed::seed_account(&store, acct_account(), ME);
-        mail_core::client::testing::seed::seed_identity_for(
-            &store,
-            IdentityId::generate(),
-            acct_account(),
-            ME,
-            Some("Dave"),
-        );
-    }
+pub(in crate::ui) async fn the_book() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = seed::open().await;
+    seed::add(&store, &acct_account(), ME).await;
+    seed::add_identity(&store, &acct_account(), ME, IsDefault::Default).await;
+    seed::folders(&store, &acct_account(), &["INBOX", "Sent"]).await;
     let me = || addr(Some("Dave"), ME);
     let sent = |n, day, to: &str, name| {
         message(n, day, MailboxRole::Sent, me(), vec![addr(Some(name), to)])
     };
     let got = |n, day, from: Address| message(n, day, MailboxRole::Inbox, from, vec![me()]);
-    deliver(&store, &sent(1, 1, WRITTEN, "Daniel Brook"));
-    deliver(&store, &sent(2, 2, WRITTEN, "Daniel Brook"));
-    deliver(&store, &got(3, 3, addr(Some("Dana Okafor"), HEARD)));
-    deliver(&store, &got(4, 4, addr(Some("Daily Digest"), NO_REPLY)));
+    deliver(&store, &sent(1, 1, WRITTEN, "Daniel Brook")).await;
+    deliver(&store, &sent(2, 2, WRITTEN, "Daniel Brook")).await;
+    deliver(&store, &got(3, 3, addr(Some("Dana Okafor"), HEARD))).await;
+    deliver(&store, &got(4, 4, addr(Some("Daily Digest"), NO_REPLY))).await;
     // A copy the user sent themselves.
-    deliver(&store, &got(5, 5, me()));
-    store
-        .put_contact(ADDED, Some("Dara Quinn"), &Origin::Manual)
-        .unwrap_or_else(|why| panic!("a contact by hand: {why}"));
+    deliver(&store, &got(5, 5, me())).await;
+    mail_core::fixtures::in_write!(store, |write| {
+        mail_core::client::testing::core::contacts::add(&mut write, ADDED, Some("Dara Quinn"))
+            .await
+            .unwrap_or_else(|why| panic!("a contact by hand: {why}"))
+    });
     (Arc::new(store), dir)
 }
 
-fn named(store: &SqliteStore, address: &str) -> Option<(Option<String>, Origin)> {
-    store
+async fn named(client: &Client, address: &str) -> Option<(Option<String>, Origin)> {
+    client
+        .stored()
         .contact(address)
+        .await
         .unwrap_or_else(|why| panic!("read {address}: {why}"))
         .map(|contact| (contact.name, contact.origin))
+}
+
+/// How many contacts the book offers.
+async fn offered(client: &Client) -> usize {
+    client
+        .stored()
+        .contacts_matching("", 1_000_000)
+        .await
+        .unwrap_or_else(|why| panic!("read the book: {why}"))
+        .len()
 }
 
 /// A card as another client exports it: vCard 3.0, folded, with a name in Chinese.
 const CARD: &str = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:王小明\r\nN:王;小明;;;\r\n\
                     EMAIL;TYPE=INTERNET:xiaoming.wang@example.test\r\nEND:VCARD\r\n";
 
-#[test]
-fn a_name_in_chinese_survives_import_then_export() {
-    let (store, _dir) = the_book();
+#[tokio::test]
+async fn a_name_in_chinese_survives_import_then_export() {
+    let (store, _dir) = the_book().await;
+    let client = crate::ui::fixtures::client(&store);
     let out = tempfile::tempdir().unwrap_or_else(|why| panic!("a temp dir: {why}"));
-    let before = store.contacts().unwrap_or_default().len();
+    let before = offered(&client).await;
 
-    let said = book::import(&crate::ui::fixtures::client(&store), CARD.as_bytes())
+    let said = book::import(&client, CARD.as_bytes())
+        .await
         .unwrap_or_else(|why| panic!("import: {why}"));
     assert!(said.contains("imported 1 addresses from 1 cards"), "{said}");
-    assert_eq!(store.contacts().unwrap_or_default().len(), before + 1);
+    assert_eq!(offered(&client).await, before + 1);
     assert_eq!(
-        named(&store, "xiaoming.wang@example.test"),
+        named(&client, "xiaoming.wang@example.test").await,
         Some((Some("王小明".to_owned()), Origin::Manual))
     );
 
-    let first = book::export(&crate::ui::fixtures::client(&store), out.path())
+    let first = book::export(&client, out.path())
+        .await
         .unwrap_or_else(|why| panic!("export: {why}"));
     assert_eq!(first, out.path().join(book::EXPORT_NAME));
     let text = std::fs::read_to_string(&first).unwrap_or_else(|why| panic!("read back: {why}"));
@@ -167,7 +179,8 @@ fn a_name_in_chinese_survives_import_then_export() {
     assert!(text.contains("xiaoming.wang@example.test"), "{text}");
 
     // A second export never writes over the first.
-    let second = book::export(&crate::ui::fixtures::client(&store), out.path())
+    let second = book::export(&client, out.path())
+        .await
         .unwrap_or_else(|why| panic!("export again: {why}"));
     assert_ne!(second, first);
     assert_eq!(
@@ -177,30 +190,35 @@ fn a_name_in_chinese_survives_import_then_export() {
     );
 
     // And the file read back into an empty book gives the same name.
-    let (fresh, _fresh_dir) = the_book();
-    book::import(&crate::ui::fixtures::client(&fresh), text.as_bytes())
+    let (fresh, _fresh_dir) = the_book().await;
+    let fresh = crate::ui::fixtures::client(&fresh);
+    book::import(&fresh, text.as_bytes())
+        .await
         .unwrap_or_else(|why| panic!("re-import: {why}"));
     assert_eq!(
-        named(&fresh, "xiaoming.wang@example.test"),
+        named(&fresh, "xiaoming.wang@example.test").await,
         Some((Some("王小明".to_owned()), Origin::Manual))
     );
 }
 
 /// Timing, not correctness, so not run by default: `cargo test -p mail-ui suggestion_is_cheap
 /// -- --ignored --nocapture`. What the composer's decision to ask on every keystroke rests on.
-#[test]
+#[tokio::test]
 #[ignore = "prints how long a suggestion takes at ten thousand contacts"]
-fn a_suggestion_is_cheap_enough_for_every_keystroke() {
-    let (store, _dir) = the_book();
+async fn a_suggestion_is_cheap_enough_for_every_keystroke() {
+    let (store, _dir) = the_book().await;
+    let client = crate::ui::fixtures::client(&store);
     let mut held = 0;
     for size in [1_000, 10_000] {
         for n in held..size {
-            store
+            client
+                .stored()
                 .put_contact(
                     &format!("person{n}@host{}.example.test", n % 50),
                     Some(&format!("Person {n} Surname{}", n % 300)),
                     &Origin::Manual,
                 )
+                .await
                 .unwrap_or_else(|why| panic!("contact {n}: {why}"));
         }
         held = size;
@@ -208,7 +226,7 @@ fn a_suggestion_is_cheap_enough_for_every_keystroke() {
             let started = std::time::Instant::now();
             let rounds = 50u32;
             for _ in 0..rounds {
-                let _ = book::suggest(&crate::ui::fixtures::client(&store), typed);
+                let _ = book::suggest(&client, typed).await;
             }
             println!(
                 "{size:>6} {typed:>14}: {:?} per suggestion",

@@ -1038,19 +1038,19 @@ mod tests {
     use super::App;
     use crate::ui::fixtures::{
         FakeKey, INSIDE_THE_SHELL, acct_account, dispatching, drain, empty, inbox_query, markup,
-        press, realistic, seeded,
+        press, realistic, rebuild_settled, seeded, settle_quiet, settle_until_read,
     };
     use dioxus::prelude::*;
     use dioxus_core::{NoOpMutations, VirtualDom};
-    use mail_core::client::testing::Store;
+    use mail_core::client::Client;
 
     #[tokio::test]
     async fn the_first_run_offers_a_way_to_add_an_account() {
         // A database with no account looked exactly like an empty mailbox: six folders, a Sync
         // button and "Nothing here." A new person needs a way out, and it is a button in the
         // window, not a command to type in a terminal.
-        let (client, _dir) = empty();
-        let markup = markup(client);
+        let (store, _dir) = empty().await;
+        let markup = markup(store).await;
 
         assert!(markup.contains("No account"), "{markup}");
         assert!(
@@ -1078,9 +1078,9 @@ mod tests {
         // The pencil, ⌘N and `c` did nothing at all with no account to send from: the reason
         // went to the terminal. The window says it, and offers the way out.
         dispatching();
-        let (store, _dir) = empty();
+        let (store, _dir) = empty().await;
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        crate::ui::fixtures::rebuild_into(&mut dom);
+        rebuild_settled(&mut dom).await;
         assert!(
             !dioxus_ssr::render(&dom).contains("No account to send from"),
             "the alert is up before anything asked for a message"
@@ -1089,6 +1089,7 @@ mod tests {
         press(&mut dom, "c", INSIDE_THE_SHELL);
         // The alert is a the UI kit sheet: placed in the root's overlay by an effect, drawn after.
         drain(&mut dom);
+        settle_quiet(&mut dom).await;
 
         let page = dioxus_ssr::render(&dom);
         assert!(page.contains("No account to send from"), "{page}");
@@ -1102,8 +1103,8 @@ mod tests {
     async fn a_configured_account_with_an_empty_folder_is_not_told_to_add_an_account() {
         // The other direction. `seeded()` has one account and mail in the inbox, so nothing on
         // the page should be setup advice: not the "No account" the first run shows.
-        let (client, _dir) = seeded();
-        let shown = without_styles(&markup(client));
+        let (store, _dir) = seeded().await;
+        let shown = without_styles(&markup(store).await);
         assert!(!shown.contains("No account"), "{shown}");
     }
 
@@ -1188,31 +1189,54 @@ mod tests {
         );
     }
 
+    /// How many conversations the Inbox lists.
+    async fn inbox_count(client: &Client) -> usize {
+        client
+            .stored()
+            .threads(&inbox_query(), jiff::Timestamp::now())
+            .await
+            .unwrap()
+            .items
+            .len()
+    }
+
+    /// How many drafts the fixture's account holds.
+    async fn draft_count(client: &Client) -> usize {
+        client.stored().drafts(acct_account()).await.unwrap().len()
+    }
+
+    /// Render until `holds`, for as long as the window's own work takes.
+    async fn until(dom: &mut VirtualDom, holds: impl AsyncFn() -> bool) {
+        settle_until_read(
+            dom,
+            &mut crate::ui::fixtures::Seen::default(),
+            std::time::Duration::from_millis(80),
+            std::time::Duration::from_secs(10),
+            async |_| holds().await,
+        )
+        .await;
+    }
+
     #[tokio::test]
     async fn a_keystroke_reaches_the_store() {
         // Whether a keydown delivered to the shell reaches the handler, the decision, and the
         // database.
         // `j` opens the first conversation and `e` archives it.
         dispatching();
-        let (store, _dir) = realistic();
-        let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        crate::ui::fixtures::rebuild_into(&mut dom);
+        let (store, _dir) = realistic().await;
+        let client = crate::ui::fixtures::client(&store);
+        let mut dom = VirtualDom::new(App).with_root_context(client.clone());
+        rebuild_settled(&mut dom).await;
 
-        let before = store
-            .threads(&inbox_query(), jiff::Timestamp::now())
-            .unwrap()
-            .items
-            .len();
+        let before = inbox_count(&client).await;
         assert!(before > 1, "the fixture should have something to move");
 
         press(&mut dom, "j", INSIDE_THE_SHELL);
+        settle_quiet(&mut dom).await;
         press(&mut dom, "e", INSIDE_THE_SHELL);
+        until(&mut dom, async || inbox_count(&client).await < before).await;
 
-        let after = store
-            .threads(&inbox_query(), jiff::Timestamp::now())
-            .unwrap()
-            .items
-            .len();
+        let after = inbox_count(&client).await;
         assert_eq!(
             after,
             before - 1,
@@ -1225,15 +1249,18 @@ mod tests {
         // Forwarding was modelled in `mail-domain` and reachable from no surface at all. This is
         // the shell's half: `j` to open a conversation, `f` to carry it somewhere else.
         dispatching();
-        let (store, _dir) = realistic();
-        let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        crate::ui::fixtures::rebuild_into(&mut dom);
-        let before = store.drafts(acct_account()).unwrap().len();
+        let (store, _dir) = realistic().await;
+        let client = crate::ui::fixtures::client(&store);
+        let mut dom = VirtualDom::new(App).with_root_context(client.clone());
+        rebuild_settled(&mut dom).await;
+        let before = draft_count(&client).await;
 
         press(&mut dom, "j", INSIDE_THE_SHELL);
+        settle_quiet(&mut dom).await;
         press(&mut dom, "f", INSIDE_THE_SHELL);
+        until(&mut dom, async || draft_count(&client).await > before).await;
 
-        let drafts = store.drafts(acct_account()).unwrap();
+        let drafts = client.stored().drafts(acct_account()).await.unwrap();
         assert_eq!(drafts.len(), before + 1, "`f` opened nothing");
         let made = drafts
             .iter()
@@ -1258,15 +1285,17 @@ mod tests {
         // conversation under the cursor; this one has no conversation, which is why it is also
         // the only shortcut that does anything at all in an empty mailbox.
         dispatching();
-        let (store, _dir) = realistic();
-        let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        crate::ui::fixtures::rebuild_into(&mut dom);
-        let before = store.drafts(acct_account()).unwrap().len();
+        let (store, _dir) = realistic().await;
+        let client = crate::ui::fixtures::client(&store);
+        let mut dom = VirtualDom::new(App).with_root_context(client.clone());
+        rebuild_settled(&mut dom).await;
+        let before = draft_count(&client).await;
 
         // No `j` first, deliberately: nothing is open and nothing needs to be.
         press(&mut dom, "c", INSIDE_THE_SHELL);
+        until(&mut dom, async || draft_count(&client).await > before).await;
 
-        let drafts = store.drafts(acct_account()).unwrap();
+        let drafts = client.stored().drafts(acct_account()).await.unwrap();
         assert_eq!(drafts.len(), before + 1, "`c` opened nothing");
         let made = drafts
             .iter()
@@ -1290,10 +1319,11 @@ mod tests {
         // Attaching from the window: what this asserts is the existence of the control, a button
         // that opens the native dialog (`ui::pick`); `composer::tests::life` presses it.
         dispatching();
-        let (store, _dir) = realistic();
+        let (store, _dir) = realistic().await;
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        crate::ui::fixtures::rebuild_into(&mut dom);
+        rebuild_settled(&mut dom).await;
         press(&mut dom, "c", INSIDE_THE_SHELL);
+        settle_quiet(&mut dom).await;
 
         let page = dioxus_ssr::render(&dom);
         assert!(
@@ -1305,8 +1335,8 @@ mod tests {
     #[tokio::test]
     async fn the_sidebar_offers_a_way_to_write() {
         // The button, for anyone who does not know the key.
-        let (client, _dir) = realistic();
-        assert!(markup(client).contains(&format!(
+        let (store, _dir) = realistic().await;
+        assert!(markup(store).await.contains(&format!(
             "aria-label=\"{}\"",
             mail_ui_model::copy::aria::NEW_MESSAGE
         )));
@@ -1318,34 +1348,30 @@ mod tests {
         // only against the pure function: open a conversation, start a reply, and then "e" is a
         // letter someone is writing rather than Archive.
         dispatching();
-        let (store, _dir) = realistic();
-        let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        crate::ui::fixtures::rebuild_into(&mut dom);
+        let (store, _dir) = realistic().await;
+        let client = crate::ui::fixtures::client(&store);
+        let mut dom = VirtualDom::new(App).with_root_context(client.clone());
+        rebuild_settled(&mut dom).await;
 
-        let drafts_before = store.drafts(acct_account()).unwrap().len();
+        let drafts_before = draft_count(&client).await;
         press(&mut dom, "j", INSIDE_THE_SHELL);
+        settle_quiet(&mut dom).await;
         press(&mut dom, "r", INSIDE_THE_SHELL);
+        until(&mut dom, async || draft_count(&client).await > drafts_before).await;
         // Counted across the keystroke, not merely "more than none": `realistic()` seeds a
         // draft of its own, so `drafts > 0` would have been true whatever `r` did.
         assert_eq!(
-            store.drafts(acct_account()).unwrap().len(),
+            draft_count(&client).await,
             drafts_before + 1,
             "`r` did not open a reply, so the rest of this proves nothing"
         );
 
-        let before = store
-            .threads(&inbox_query(), jiff::Timestamp::now())
-            .unwrap()
-            .items
-            .len();
+        let before = inbox_count(&client).await;
         press(&mut dom, "e", INSIDE_THE_SHELL);
+        settle_quiet(&mut dom).await;
 
         assert_eq!(
-            store
-                .threads(&inbox_query(), jiff::Timestamp::now())
-                .unwrap()
-                .items
-                .len(),
+            inbox_count(&client).await,
             before,
             "an \"e\" typed into a reply archived the conversation behind it"
         );
@@ -1357,8 +1383,8 @@ mod tests {
         // can never hold focus is never called. This asserts the one half of that which markup
         // can carry; the other half is the host's, which gives `.app` the keyboard when it
         // mounts and after a press that left it nowhere (`ui/host/native.rs`).
-        let (client, _dir) = seeded();
-        let markup = markup(client);
+        let (store, _dir) = seeded().await;
+        let markup = markup(store).await;
         let root = shell_markup(&markup);
         let tag = &root[..root.find('>').unwrap_or(root.len())];
         assert!(
@@ -1371,8 +1397,8 @@ mod tests {
     async fn the_shell_draws_the_mail_it_holds() {
         // `rebuild_in_place` only proved the components run. This is the first assertion in the
         // project about what they actually put on the page.
-        let (client, _dir) = realistic();
-        let markup = markup(client);
+        let (store, _dir) = realistic().await;
+        let markup = markup(store).await;
 
         for expected in [
             "Inbox",
@@ -1401,9 +1427,9 @@ mod tests {
         // A second render is where hook-order mistakes surface: hooks are matched between
         // renders by call order, so a component whose hook count changes corrupts every index
         // after it, and the first render alone would never show it.
-        let (store, _dir) = seeded();
+        let (store, _dir) = seeded().await;
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        crate::ui::fixtures::rebuild_into(&mut dom);
+        rebuild_settled(&mut dom).await;
         for _ in 0..3 {
             dom.mark_dirty(dioxus_core::ScopeId::APP);
             dom.render_immediate(&mut NoOpMutations);
@@ -1477,9 +1503,9 @@ mod tests {
         use crate::ui::fixtures::{click, key};
 
         dispatching();
-        let (store, _dir) = realistic();
+        let (store, _dir) = realistic().await;
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        crate::ui::fixtures::rebuild_into(&mut dom);
+        rebuild_settled(&mut dom).await;
         let mut seen = crate::ui::fixtures::Seen::default();
 
         let mut failures = Vec::new();

@@ -2,7 +2,7 @@
 //! says, and the Space menu's Add Account end to end with a sign-in of the test's.
 
 use crate::ui::fixtures::settle_quiet_seen;
-use crate::ui::fixtures::{dispatching, empty, rebuild_into};
+use crate::ui::fixtures::{dispatching, empty, rebuild_settled};
 use account_provider::Issuer;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
@@ -224,7 +224,7 @@ impl SignInDirectly for Fake {
 }
 
 /// Keep `address` as a Google account, as the sign-in's add does (here with no sign-in to keep).
-async fn keep_account(store: &mail_core::client::testing::SqliteStore, address: &str) {
+async fn keep_account(store: &mail_core::client::testing::Store, address: &str) {
     let now = jiff::Timestamp::now();
     let preset =
         mail_domain::presets::preset_for_issuer(mail_domain::OAuthIssuer::Google, address, now);
@@ -289,7 +289,7 @@ fn names(rows: &[(String, AddPick)]) -> Vec<&str> {
 #[tokio::test]
 async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
     dispatching();
-    let (store, _dir) = empty();
+    let (store, _dir) = empty().await;
     let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
         Issuer::Google,
     ])));
@@ -298,7 +298,7 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(DirectSignIns(fake.clone()))
         .with_root_context(AddAccountWindows(Arc::new(windows.clone())));
-    let _ = rebuild_into(&mut dom);
+    let _ = rebuild_settled(&mut dom).await;
     settle_quiet_seen(&mut dom).await;
 
     // Add Account is a menu: Google, which has a client, then Other Account….
@@ -357,7 +357,7 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
 /// The page once a Google account added in the browser, joining the Space `join` names, is told.
 async fn added_joining(join: Join) -> String {
     dispatching();
-    let (store, _dir) = empty();
+    let (store, _dir) = empty().await;
     let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
         Issuer::Google,
     ])));
@@ -365,7 +365,7 @@ async fn added_joining(join: Join) -> String {
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(DirectSignIns(fake.clone()))
         .with_root_context(AddAccountWindows(Arc::new(Windows::default())));
-    let _ = rebuild_into(&mut dom);
+    let _ = rebuild_settled(&mut dom).await;
     settle_quiet_seen(&mut dom).await;
     dom.in_scope(ScopeId::APP, || {
         mail_ui_kit::add_account::direct::start(Issuer::Google, Mode::Add, join)
@@ -400,7 +400,7 @@ async fn an_account_added_joins_the_space_it_was_added_from_or_none() {
 #[tokio::test]
 async fn other_account_and_a_provider_without_a_client_open_the_window() {
     dispatching();
-    let (store, _dir) = empty();
+    let (store, _dir) = empty().await;
     let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
         Issuer::Google,
     ])));
@@ -409,7 +409,7 @@ async fn other_account_and_a_provider_without_a_client_open_the_window() {
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(DirectSignIns(fake.clone()))
         .with_root_context(AddAccountWindows(Arc::new(windows.clone())));
-    let _ = rebuild_into(&mut dom);
+    let _ = rebuild_settled(&mut dom).await;
     settle_quiet_seen(&mut dom).await;
     pick_add(&dom, "Other Account\u{2026}");
     settle_quiet_seen(&mut dom).await;
@@ -435,7 +435,7 @@ async fn other_account_and_a_provider_without_a_client_open_the_window() {
 #[tokio::test]
 async fn with_clients_at_hand_add_account_names_google_and_microsoft() {
     dispatching();
-    let (store, _dir) = empty();
+    let (store, _dir) = empty().await;
     // Both stand-ins at hand, as an installation with both clients has: each is named, and a pick goes
     // to the sign-in (here the test's recorder), never to the window.
     let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients()));
@@ -444,7 +444,7 @@ async fn with_clients_at_hand_add_account_names_google_and_microsoft() {
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(DirectSignIns(fake.clone()))
         .with_root_context(AddAccountWindows(Arc::new(windows.clone())));
-    let _ = rebuild_into(&mut dom);
+    let _ = rebuild_settled(&mut dom).await;
     settle_quiet_seen(&mut dom).await;
     assert_eq!(
         names(&add_rows(&dom)),
@@ -474,14 +474,14 @@ async fn a_root_without_the_programs_sign_in_offers_no_redirect_and_reaches_noth
         ("the main window, with a recorder for the window", true),
     ];
     for (name, recorded) in CASES {
-        let (store, _dir) = empty();
+        let (store, _dir) = empty().await;
         let windows = Windows::default();
         let mut dom = VirtualDom::new(crate::ui::app::App)
             .with_root_context(crate::ui::fixtures::client(&store));
         if *recorded {
             dom = dom.with_root_context(AddAccountWindows(Arc::new(windows.clone())));
         }
-        let _ = rebuild_into(&mut dom);
+        let _ = rebuild_settled(&mut dom).await;
         settle_quiet_seen(&mut dom).await;
         let offered = dom.in_scope(ScopeId::APP, offered_redirects);
         assert!(offered.is_empty(), "{name}: offered {offered:?}");

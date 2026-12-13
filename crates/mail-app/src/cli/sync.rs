@@ -163,8 +163,10 @@ fn meaning(diagnosis: mail_proto::Diagnosis) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    fn accounts_of(store: &mail_core::SqliteStore) -> mail_logic::accounts::Accounts {
-        mail_core::gather::accounts(store, &Default::default()).unwrap()
+    async fn accounts_of(store: &mail_core::Store) -> mail_logic::accounts::Accounts {
+        mail_core::gather::accounts(store, &Default::default())
+            .await
+            .unwrap()
     }
 
     use super::*;
@@ -220,8 +222,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_run_reads_as_each_account_in_turn() {
+    #[tokio::test]
+    async fn a_run_reads_as_each_account_in_turn() {
         let failed = PassEnd::Failed {
             account: acct_account(),
             address: "bob@example.test".to_owned(),
@@ -232,11 +234,10 @@ mod tests {
             pause: Pause::Unreachable,
             offer: None,
         };
-        let dir = tempfile::tempdir().unwrap();
-        let store = mail_core::SqliteStore::in_memory(dir.path()).unwrap();
+        let (_dir, store) = mail_core::fixtures::seed::open().await;
         assert_eq!(
             run_text(
-                &accounts_of(&store),
+                &accounts_of(&store).await,
                 &[finished(Counts::default(), Vec::new()), failed]
             ),
             "ada@example.test: 0 headers, 0 bodies, 0 queued operations settled, 0 sent\n\
@@ -244,11 +245,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn syncing_with_no_accounts_explains_how_to_add_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = mail_core::SqliteStore::in_memory(dir.path()).unwrap();
-        let out = run_text(&accounts_of(&store), &[]);
+    #[tokio::test]
+    async fn syncing_with_no_accounts_explains_how_to_add_one() {
+        let (_dir, store) = mail_core::fixtures::seed::open().await;
+        let out = run_text(&accounts_of(&store).await, &[]);
         assert!(out.contains("mailo account add"), "{out}");
     }
 
@@ -300,10 +300,9 @@ mod tests {
         assert_eq!(folder_text(&failed, "INBOX").unwrap_err(), "not signed in");
     }
 
-    #[test]
-    fn a_pass_refused_its_sign_in_is_told_how_to_sign_in_and_another_is_not() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = mail_core::SqliteStore::in_memory(dir.path()).unwrap();
+    #[tokio::test]
+    async fn a_pass_refused_its_sign_in_is_told_how_to_sign_in_and_another_is_not() {
+        let (_dir, store) = mail_core::fixtures::seed::open().await;
         let ended = |retry| PassEnd::Failed {
             account: acct_account(),
             address: "ada@example.test".to_owned(),
@@ -315,10 +314,13 @@ mod tests {
             offer: None,
         };
         assert_eq!(
-            sign_in_hint(&accounts_of(&store), &ended(Retry::NeedsReauth)),
+            sign_in_hint(&accounts_of(&store).await, &ended(Retry::NeedsReauth)),
             "  sign in again with `mailo account add ada@example.test`\n"
         );
-        assert_eq!(sign_in_hint(&accounts_of(&store), &ended(Retry::Now)), "");
+        assert_eq!(
+            sign_in_hint(&accounts_of(&store).await, &ended(Retry::Now)),
+            ""
+        );
         let silent = Trouble {
             mailbox: None,
             retry: Retry::NeedsReauth,
@@ -326,7 +328,7 @@ mod tests {
         };
         assert!(
             sign_in_hint(
-                &accounts_of(&store),
+                &accounts_of(&store).await,
                 &finished(Counts::default(), vec![silent])
             )
             .contains("mailo account add")

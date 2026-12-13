@@ -3,10 +3,10 @@
 //! account's own address, and picking it moves the draft to it; the alias is removed on the same
 //! page, and the draft written as it goes back to the account's own address.
 
-use mail_core::{SqliteStore, Store};
+use mail_core::client::Client;
 use mail_domain::{IdentityId, IsDefault};
 use mail_ui_model::copy;
-use std::sync::Arc;
+use tokio::runtime::Handle;
 use ui_harness::Harness;
 
 use super::drive::{Key, PRIMARY};
@@ -29,8 +29,12 @@ fn input(label: &str) -> String {
 }
 
 /// The account's own identity and its aliases, as the store has them.
-fn kept(store: &SqliteStore) -> (mail_domain::Identity, Vec<mail_domain::Identity>) {
-    let all = store.identities(account()).expect("the identities read");
+async fn kept(client: &Client) -> (mail_domain::Identity, Vec<mail_domain::Identity>) {
+    let all = client
+        .identities()
+        .of_account(account())
+        .await
+        .expect("the identities read");
     let own = all
         .iter()
         .find(|one| one.default == IsDefault::Default)
@@ -41,6 +45,11 @@ fn kept(store: &SqliteStore) -> (mail_domain::Identity, Vec<mail_domain::Identit
         .filter(|one| one.default == IsDefault::Alternate)
         .collect();
     (own, aliases)
+}
+
+/// [`kept`], read from a thread of the Settings window, which is not one of the runtime's.
+fn kept_there(rt: &Handle, client: &Client) -> (mail_domain::Identity, Vec<mail_domain::Identity>) {
+    rt.block_on(kept(client))
 }
 
 /// Push the account's page in Settings › Accounts.
@@ -63,76 +72,83 @@ fn fill(settings: &mut Harness, label: &str, text: &str) {
 
 #[test]
 fn an_alias_added_in_settings_is_offered_in_from_and_removed_again() {
-    let mut window = Window::open(|_| {});
-    let store = Arc::clone(&window.store);
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let client = window.client.clone();
+        let rt = Handle::current();
 
-    // The account's own address is given a name, and an alias is added beside it.
-    window.in_settings(copy::titles::ACCOUNTS, |settings| {
-        account_page(settings);
-        fill(settings, copy::fields::FULL_NAME, "Ada Lovelace\n");
-        until(settings, "the name is kept", |_| {
-            kept(&store).0.from.name.as_deref() == Some("Ada Lovelace")
+        // The account's own address is given a name, and an alias is added beside it.
+        window.in_settings(copy::titles::ACCOUNTS, |settings| {
+            account_page(settings);
+            fill(settings, copy::fields::FULL_NAME, "Ada Lovelace\n");
+            until(settings, "the name is kept", |_| {
+                kept_there(&rt, &client).0.from.name.as_deref() == Some("Ada Lovelace")
+            });
+
+            let add = "#account-add-alias";
+            scroll_to(settings, SCROLLER, add);
+            click(settings, add);
+            fill(settings, copy::fields::NAME, "The Press Desk");
+            fill(settings, copy::fields::EMAIL, ALIAS);
+            let save = labelled(copy::controls::SAVE);
+            scroll_to(settings, SCROLLER, &save);
+            click(settings, &save);
+            until(settings, "the alias is kept and its fields close", |h| {
+                kept_there(&rt, &client).1.len() == 1 && h.count(&input(copy::fields::EMAIL)) == 0
+            });
+        });
+        let (own, aliases) = kept(&client).await;
+        let alias = aliases[0].clone();
+        assert_eq!(alias.from.email, ALIAS);
+        assert_eq!(alias.from.name.as_deref(), Some("The Press Desk"));
+        assert_eq!(alias.reply_to, None, "a blank Reply-To is none");
+
+        // A new message offers the alias in From, and picking it sends from it.
+        window.press(&[], Key::Char('c'), 1);
+        window.until("c opens a composer", |h| h.count(".cpage .c-body") == 1);
+        let from = ".c-props [*|data-row=from] button";
+        window.until("From is offered, with two addresses to send as", |h| {
+            h.count(from) == 1
+        });
+        window.click(from);
+        window.menu_item(ALIAS);
+        let from_alias = async |client: &Client, id: IdentityId| {
+            client
+                .stored()
+                .drafts(account())
+                .await
+                .expect("the drafts read")
+                .iter()
+                .any(|draft| draft.identity == id)
+        };
+        window
+            .until_stored("the draft leaves from the alias", async |client| {
+                from_alias(client, alias.id).await
+            })
+            .await;
+        window.until("From says the alias", |h| {
+            h.text_of(from).is_some_and(|said| said.contains(ALIAS))
         });
 
-        let add = "#account-add-alias";
-        scroll_to(settings, SCROLLER, add);
-        click(settings, add);
-        fill(settings, copy::fields::NAME, "The Press Desk");
-        fill(settings, copy::fields::EMAIL, ALIAS);
-        let save = labelled(copy::controls::SAVE);
-        scroll_to(settings, SCROLLER, &save);
-        click(settings, &save);
-        until(settings, "the alias is kept and its fields close", |h| {
-            kept(&store).1.len() == 1 && h.count(&input(copy::fields::EMAIL)) == 0
+        // The alias is removed on the account's page; the draft written as it is the account's own.
+        window.in_settings(copy::titles::ACCOUNTS, |settings| {
+            account_page(settings);
+            let row = format!("#account-alias-{}", alias.id);
+            scroll_to(settings, SCROLLER, &row);
+            click(settings, &row);
+            let remove = labelled(copy::controls::REMOVE_ALIAS);
+            scroll_to(settings, SCROLLER, &remove);
+            click(settings, &remove);
+            until(
+                settings,
+                "the alias is gone from the store and the page",
+                |h| kept_there(&rt, &client).1.is_empty() && h.count(&row) == 0,
+            );
         });
-    });
-    let (own, aliases) = kept(&store);
-    let alias = aliases[0].clone();
-    assert_eq!(alias.from.email, ALIAS);
-    assert_eq!(alias.from.name.as_deref(), Some("The Press Desk"));
-    assert_eq!(alias.reply_to, None, "a blank Reply-To is none");
-
-    // A new message offers the alias in From, and picking it sends from it.
-    window.press(&[], Key::Char('c'), 1);
-    window.until("c opens a composer", |h| h.count(".cpage .c-body") == 1);
-    let from = ".c-props [*|data-row=from] button";
-    window.until("From is offered, with two addresses to send as", |h| {
-        h.count(from) == 1
-    });
-    window.click(from);
-    window.menu_item(ALIAS);
-    let from_alias = |store: &SqliteStore, id: IdentityId| {
-        store
-            .drafts(account())
-            .expect("the drafts read")
-            .iter()
-            .any(|draft| draft.identity == id)
-    };
-    window.until_stored("the draft leaves from the alias", move |store| {
-        from_alias(store, alias.id)
-    });
-    window.until("From says the alias", |h| {
-        h.text_of(from).is_some_and(|said| said.contains(ALIAS))
-    });
-
-    // The alias is removed on the account's page; the draft written as it is the account's own.
-    window.in_settings(copy::titles::ACCOUNTS, |settings| {
-        account_page(settings);
-        let row = format!("#account-alias-{}", alias.id);
-        scroll_to(settings, SCROLLER, &row);
-        click(settings, &row);
-        let remove = labelled(copy::controls::REMOVE_ALIAS);
-        scroll_to(settings, SCROLLER, &remove);
-        click(settings, &remove);
-        until(
-            settings,
-            "the alias is gone from the store and the page",
-            |h| kept(&store).1.is_empty() && h.count(&row) == 0,
+        assert!(
+            !from_alias(&window.client, alias.id).await,
+            "a draft still names the removed alias"
         );
+        assert!(from_alias(&window.client, own.id).await);
     });
-    assert!(
-        !from_alias(&window.store, alias.id),
-        "a draft still names the removed alias"
-    );
-    assert!(from_alias(&window.store, own.id));
 }

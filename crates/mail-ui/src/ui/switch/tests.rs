@@ -1,7 +1,8 @@
 use super::{recall_of, restore};
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    INSIDE_THE_SHELL, Scripts, Work, chord, dispatching, rebuild_into, root_attr, work,
+    INSIDE_THE_SHELL, Scripts, Work, chord, dispatching, rebuild_into, rebuild_settled, root_attr,
+    work,
 };
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
@@ -131,8 +132,8 @@ async fn drawn_when(dom: &mut VirtualDom, done: impl Fn(&str) -> bool) -> String
 #[tokio::test]
 async fn ctrl_2_repaints_the_frame_and_scopes_the_list() {
     dispatching();
-    let built = work();
-    let ids = mail_ui_kit::data::accounts(&crate::ui::fixtures::client(&built.store));
+    let built = work().await;
+    let ids = mail_ui_kit::data::accounts(&crate::ui::fixtures::client(&built.store)).await;
     let home = SpaceLook {
         theme: Theme::Light,
         ..dotted(PRESETS[4].dots)
@@ -144,7 +145,7 @@ async fn ctrl_2_repaints_the_frame_and_scopes_the_list() {
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(scripts.document());
-    let _ = rebuild_into(&mut dom);
+    let _ = rebuild_settled(&mut dom).await;
     let before = rows(&dioxus_ssr::render(&dom));
 
     let _ = chord(
@@ -287,12 +288,12 @@ async fn the_first_frame_and_a_switch_paint_a_space_the_same() {
     ];
     for (name, look, scheme) in cases {
         let want = FrameVars::of(&look, scheme).style_attr();
-        let built = work();
+        let built = work().await;
         with_second(&built, "Other", look.clone(), Mail::default());
         let mut dom = app_on(&built);
         let switched = switch_to(&mut dom, "2");
 
-        let opened = work();
+        let opened = work().await;
         let other = with_second(&opened, "Other", look.clone(), Mail::default());
         let mut stored = space::load(&opened.dirs);
         stored.select(other);
@@ -321,7 +322,7 @@ async fn the_first_frame_and_a_switch_paint_a_space_the_same() {
 #[tokio::test]
 async fn a_switch_keeps_the_old_gradient_behind_the_new_one() {
     dispatching();
-    let built = work();
+    let built = work().await;
     let work_look = space::load(&built.dirs).current().look.clone();
     let home = dotted(PRESETS[2].dots);
     with_second(&built, "Home", home.clone(), Mail::default());
@@ -353,7 +354,7 @@ async fn a_switch_keeps_the_old_gradient_behind_the_new_one() {
 #[tokio::test]
 async fn no_space_writes_an_accent_before_or_after_a_switch() {
     dispatching();
-    let built = work();
+    let built = work().await;
     let dotted = SpaceLook {
         theme: Theme::Dark,
         ..dotted(PRESETS[1].dots)

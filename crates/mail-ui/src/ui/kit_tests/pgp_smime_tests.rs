@@ -7,7 +7,7 @@
 
 use email_crypto::Coverage;
 use email_crypto::smime::{Certificate, Fingerprint, Identity, Options};
-use mail_core::client::testing::SqliteStore;
+use mail_core::client::testing::Store;
 use mail_domain::*;
 
 use super::pgp_tests::{ME, arrive, lines, reader, reader_looking, seals, shows, until};
@@ -33,7 +33,7 @@ pub(super) fn identity_file() -> Vec<u8> {
 }
 
 /// The user's identity imported, its private key in `secrets`.
-pub(super) fn with_identity(store: &SqliteStore, secrets: &mail_core::client::Vault) -> SmimeCert {
+pub(super) async fn with_identity(store: &Store, secrets: &mail_core::client::Vault) -> SmimeCert {
     let given = || Some(PASSWORD.to_owned());
     mail_core::client::testing::core::smime::certs::import(
         store,
@@ -42,13 +42,14 @@ pub(super) fn with_identity(store: &SqliteStore, secrets: &mail_core::client::Va
         &given,
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap()
     .remove(0)
     .cert
 }
 
 /// The test authority's root, imported and trusted, as a user of it would have it.
-pub(super) fn trust_root(store: &SqliteStore, secrets: &mail_core::client::Vault) {
+pub(super) async fn trust_root(store: &Store, secrets: &mail_core::client::Vault) {
     mail_core::client::testing::core::smime::certs::import(
         store,
         secrets,
@@ -56,12 +57,14 @@ pub(super) fn trust_root(store: &SqliteStore, secrets: &mail_core::client::Vault
         &|| None,
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap();
     mail_core::client::testing::core::smime::certs::trust(
         store,
         pki().root.cert.fingerprint(),
         KeyTrust::Verified,
     )
+    .await
     .unwrap();
 }
 
@@ -381,12 +384,12 @@ fn each_certificate_problem_is_named_in_amber_and_says_what_it_means() {
 
 #[tokio::test]
 async fn a_good_smime_signature_says_who_signed_and_their_certificate() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    trust_root(&store, &secrets);
+    trust_root(&store, &secrets).await;
     let raw = letter("owl", "the owl note is signed");
-    let message = arrive(&store, sealed(&raw, Operation::Sign, &bea(), &[]));
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let message = arrive(&store, sealed(&raw, Operation::Sign, &bea(), &[])).await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| {
         // The signature's own row leaves once the seal is read, fading out before it is gone.
         super::pgp_tests::mark(page).is_some()
@@ -426,15 +429,15 @@ async fn a_good_smime_signature_says_who_signed_and_their_certificate() {
 
 #[tokio::test]
 async fn a_changed_smime_message_is_said_on_the_danger_ground() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    trust_root(&store, &secrets);
+    trust_root(&store, &secrets).await;
     let raw = letter("heron", "pay the heron invoice");
     let signed = String::from_utf8(sealed(&raw, Operation::Sign, &bea(), &[])).unwrap();
     assert!(signed.contains("pay the heron invoice"));
     let tampered = signed.replace("pay the heron invoice", "pay the forged invoice");
-    let message = arrive(&store, tampered.into_bytes());
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let message = arrive(&store, tampered.into_bytes()).await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| shows(page, "seal-line bad")).await;
     let said = lines(&page);
     assert_eq!(
@@ -480,13 +483,13 @@ fn forged(signed: &str) -> String {
 
 #[tokio::test]
 async fn a_forged_smime_signature_is_said_on_the_danger_ground() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    trust_root(&store, &secrets);
+    trust_root(&store, &secrets).await;
     let raw = letter("lynx", "the lynx is signed by bea");
     let signed = String::from_utf8(sealed(&raw, Operation::Sign, &bea(), &[])).unwrap();
-    let message = arrive(&store, forged(&signed).into_bytes());
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let message = arrive(&store, forged(&signed).into_bytes()).await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| shows(page, "seal-line bad")).await;
     let said = lines(&page);
     assert_eq!(
@@ -501,13 +504,13 @@ async fn a_forged_smime_signature_is_said_on_the_danger_ground() {
 
 #[tokio::test]
 async fn a_signature_from_an_authority_nobody_trusts_is_amber_and_says_why() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    trust_root(&store, &secrets);
+    trust_root(&store, &secrets).await;
     let stranger = identity(stranger_pki(), &Person::new("Carol", &[BEA], 13, 1003));
     let raw = letter("crane", "the crane is signed by a stranger");
-    let message = arrive(&store, sealed(&raw, Operation::Sign, &stranger, &[]));
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let message = arrive(&store, sealed(&raw, Operation::Sign, &stranger, &[])).await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| {
         shows(page, "seal-line warn") && super::pgp_tests::mark(page).is_some()
     })
@@ -537,10 +540,10 @@ async fn a_signature_from_an_authority_nobody_trusts_is_amber_and_says_why() {
 
 #[tokio::test]
 async fn an_encrypted_smime_message_shows_its_body_and_lists_what_is_attached_inside() {
-    let (store, dir) = seeded();
+    let (store, dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    trust_root(&store, &secrets);
-    with_identity(&store, &secrets);
+    trust_root(&store, &secrets).await;
+    with_identity(&store, &secrets).await;
     let raw = letter("zebra", "the zebra is under the mat");
     let message = arrive(
         &store,
@@ -550,9 +553,9 @@ async fn an_encrypted_smime_message_shows_its_body_and_lists_what_is_attached_in
             &bea(),
             &[me().cert().clone()],
         ),
-    );
+    ).await;
     assert!(!message.body.text().unwrap_or_default().contains("zebra"));
-    let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread);
+    let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| {
         page.contains("the zebra is under the mat") && super::pgp_tests::mark(page).is_some()
     })

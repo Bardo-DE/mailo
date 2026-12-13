@@ -4,7 +4,7 @@
 
 use super::calendar_fake_tests::Fake;
 use super::invite_tests::{
-    ME, Open, OpenProps, Saves, far, ics, markup, outbox, put, request, submissions,
+    ME, Open, OpenProps, Saves, ics, invite_answer, markup, outbox, put, request, submissions,
 };
 use crate::reader::calendar::Calendars;
 use crate::reader::calendar::flow::{self, Added, Kept};
@@ -13,7 +13,7 @@ use crate::ui::fixtures::{Seen, click, dispatching, rebuild_into, seeded, settle
 use account_calendar::When;
 use dioxus::dioxus_core::VirtualDom;
 use mail_core::client::message::Looks;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_model::copy::controls;
 use std::sync::Arc;
@@ -37,8 +37,8 @@ fn desk() -> (Arc<Fake>, Calendars) {
 
 #[tokio::test]
 async fn add_puts_the_event_in_the_chosen_calendar_as_the_organiser_sent_it() {
-    let (store, _dir) = seeded();
-    let (_, message) = put(&store, &request(0), "REQUEST");
+    let (store, _dir) = seeded().await;
+    let (_, message) = put(&store, &request(0), "REQUEST").await;
     let (fake, calendars) = desk();
 
     let added = flow::add(&calendars, &client_over(&store), message, "home")
@@ -68,8 +68,8 @@ async fn add_puts_the_event_in_the_chosen_calendar_as_the_organiser_sent_it() {
 
 #[tokio::test]
 async fn add_falls_back_to_the_first_calendar_that_takes_events_and_says_when_there_is_none() {
-    let (store, _dir) = seeded();
-    let (_, message) = put(&store, &request(0), "REQUEST");
+    let (store, _dir) = seeded().await;
+    let (_, message) = put(&store, &request(0), "REQUEST").await;
     let (fake, calendars) = desk();
     // An id the store no longer has, and an empty one: the first writable calendar.
     for wanted in ["gone", "", "holidays"] {
@@ -95,8 +95,8 @@ async fn add_falls_back_to_the_first_calendar_that_takes_events_and_says_when_th
 
 #[tokio::test]
 async fn an_answer_updates_an_event_that_is_in_the_calendar_and_never_adds_one() {
-    let (store, _dir) = seeded();
-    let (_, message) = put(&store, &request(0), "REQUEST");
+    let (store, _dir) = seeded().await;
+    let (_, message) = put(&store, &request(0), "REQUEST").await;
     let (fake, calendars) = desk();
 
     let kept = flow::follow(
@@ -150,9 +150,9 @@ async fn an_answer_updates_an_event_that_is_in_the_calendar_and_never_adds_one()
 
 #[tokio::test]
 async fn a_cancellation_takes_the_event_out_of_the_calendar_that_has_it() {
-    let (store, _dir) = seeded();
-    let (_, invitation) = put(&store, &request(0), "REQUEST");
-    let (_, cancellation) = put(&store, &cancelled(), "CANCEL");
+    let (store, _dir) = seeded().await;
+    let (_, invitation) = put(&store, &request(0), "REQUEST").await;
+    let (_, cancellation) = put(&store, &cancelled(), "CANCEL").await;
     let (fake, calendars) = desk();
 
     assert_eq!(
@@ -175,11 +175,11 @@ async fn a_cancellation_takes_the_event_out_of_the_calendar_that_has_it() {
     );
 }
 
-#[test]
-fn a_proposed_time_queues_a_counter_and_records_no_answer() {
-    let (store, _dir) = seeded();
-    let (_, message) = put(&store, &request(0), "REQUEST");
-    let before = submissions(&store).len();
+#[tokio::test]
+async fn a_proposed_time_queues_a_counter_and_records_no_answer() {
+    let (store, _dir) = seeded().await;
+    let (_, message) = put(&store, &request(0), "REQUEST").await;
+    let before = submissions(&store).await.len();
     let start = flow::local_time("2026-10-06 09:30").unwrap();
 
     let sent = client_over(&store)
@@ -190,10 +190,11 @@ fn a_proposed_time_queues_a_counter_and_records_no_answer() {
             Some("Tuesday suits me better"),
             jiff::Timestamp::now(),
         )
+        .await
         .unwrap();
 
     assert_eq!(sent.to, ["ada@example.test"]);
-    let queued = submissions(&store);
+    let queued = submissions(&store).await;
     assert_eq!(queued.len(), before + 1);
     let counter = queued.last().unwrap();
     assert!(counter.contains("method=\"COUNTER\""), "{counter}");
@@ -213,13 +214,13 @@ fn a_proposed_time_queues_a_counter_and_records_no_answer() {
         "{counter}"
     );
     assert!(counter.contains("Tuesday suits me better"), "{counter}");
-    assert_eq!(store.invite_answer(message).unwrap(), None);
+    assert_eq!(invite_answer(&store, message).await, None);
 }
 
-#[test]
-fn only_an_invitation_to_the_reader_can_be_countered() {
-    let (store, _dir) = seeded();
-    let (_, gone) = put(&store, &cancelled(), "CANCEL");
+#[tokio::test]
+async fn only_an_invitation_to_the_reader_can_be_countered() {
+    let (store, _dir) = seeded().await;
+    let (_, gone) = put(&store, &cancelled(), "CANCEL").await;
     let (_, own) = put(
         &store,
         &ics(
@@ -231,18 +232,20 @@ fn only_an_invitation_to_the_reader_can_be_countered() {
             "",
         ),
         "REQUEST",
-    );
-    let queued = outbox(&store);
+    )
+    .await;
+    let queued = outbox(&store).await;
     for (case, message) in [("cancelled", gone), ("organised", own)] {
         let refused = client_over(&store).invite().propose(
             message,
             jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24),
             None,
             jiff::Timestamp::now(),
-        );
+        )
+        .await;
         assert!(refused.is_err(), "{case}");
     }
-    assert_eq!(outbox(&store), queued);
+    assert_eq!(outbox(&store).await, queued);
 }
 
 #[test]
@@ -261,7 +264,7 @@ fn a_typed_time_is_read_in_the_readers_zone_or_refused() {
 
 /// The reader on `thread` with `calendars` in its root context, once its lookups have landed.
 async fn reader_with(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     thread: ThreadId,
     saves: &std::path::Path,
     calendars: Option<Calendars>,
@@ -281,8 +284,8 @@ async fn reader_with(
 
 #[tokio::test]
 async fn a_window_with_no_calendar_offers_none_and_one_with_a_calendar_adds_on_a_press() {
-    let (store, dir) = seeded();
-    let (thread, _) = put(&store, &request(0), "REQUEST");
+    let (store, dir) = seeded().await;
+    let (thread, _) = put(&store, &request(0), "REQUEST").await;
 
     // Without a calendar in the window nothing about calendars is drawn.
     let (dom, _) = reader_with(store.clone(), thread, dir.path(), None).await;
@@ -302,6 +305,5 @@ async fn a_window_with_no_calendar_offers_none_and_one_with_a_calendar_adds_on_a
         [("work".to_owned(), "review-7@example.test".to_owned())]
     );
     // Nothing was answered or sent by it.
-    assert_eq!(outbox(&store), 0);
-    let _ = far;
+    assert_eq!(outbox(&store).await, 0);
 }

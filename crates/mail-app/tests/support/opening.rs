@@ -1,13 +1,13 @@
 //! The window under test, opened one way in every native test.
 //!
-//! Each test file used to build its own `HarnessConfig` over `mail_ui::ui::native::contexts`,
+//! Each test file built its own `HarnessConfig` over `mail_ui::ui::native::contexts`,
 //! and the copies differed in a handful of choices: the viewport, the root component, the
 //! directories, the clock, what else the window is handed, and what the first frame waits for.
 //! Those are the fields of [`Open`]; the rest is written here once.
 
 use crate::settle::settle_until;
 use dioxus::prelude::Element;
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_ui_kit::appearance::WindowDirs;
 use std::sync::Arc;
 use std::time::Duration;
@@ -66,14 +66,14 @@ impl Default for Open<'_> {
 }
 
 /// A window over `store`, as `how` says, its first frame drawn.
-pub fn open_window(store: &Arc<SqliteStore>, how: Open) -> Harness {
+pub fn open_window(store: &Arc<Store>, how: Open) -> Harness {
     let printer = how.printer.unwrap_or_else(|| {
         mail_ui::reader::print::Printer::with_dialog(|_, _| Ok(PrintOutcome::Cancelled))
     });
     let mut contexts = mail_ui::ui::native::contexts(
         mail_core::client::Client::open(
             Arc::clone(store),
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
         mail_ui_kit::view::Appearance::default(),
         how.spaces,

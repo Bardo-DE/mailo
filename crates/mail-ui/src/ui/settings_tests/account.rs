@@ -5,10 +5,10 @@
 
 use crate::settings::window::account::Seams;
 use crate::ui::fixtures::{
-    INSIDE_THE_SHELL, Seen, Work, click, dispatching, drain_seen, press, rebuild_into, work,
+    INSIDE_THE_SHELL, Seen, Work, click, dispatching, press, rebuild_into, work,
 };
 use crate::ui::settings::settings_root;
-use crate::ui::settings_tests::window::opened_on;
+use crate::ui::settings_tests::window::{opened_on, settled};
 use dioxus::dioxus_core::VirtualDom;
 use mail_domain::AccountId;
 use mail_proto::Storage;
@@ -21,8 +21,9 @@ use std::time::Duration;
 /// The account the tests open.
 const ADDRESS: &str = "poh@acme.example";
 
-fn poh(built: &Work) -> AccountId {
+async fn poh(built: &Work) -> AccountId {
     account_rows(&crate::ui::fixtures::client(&built.store))
+        .await
         .into_iter()
         .find(|row| row.address == ADDRESS)
         .map(|row| row.id)
@@ -30,10 +31,12 @@ fn poh(built: &Work) -> AccountId {
 }
 
 /// The Settings window on Accounts with `ADDRESS`'s page pushed by its row.
-pub(in crate::ui) fn pushed(built: &Work) -> (VirtualDom, Seen) {
-    let (mut dom, seen) = opened_on(built, PageId::ACCOUNTS);
+pub(in crate::ui) async fn pushed(built: &Work) -> (VirtualDom, Seen) {
+    let (mut dom, seen) = opened_on(built, PageId::ACCOUNTS).await;
     let row = seen.one("aria-label", &format!("Details for {ADDRESS}"));
-    let seen = seen.merge(click(&mut dom, row)).merge(drain_seen(&mut dom));
+    let seen = seen
+        .merge(click(&mut dom, row))
+        .merge(settled(&mut dom).await);
     (dom, seen)
 }
 
@@ -79,8 +82,8 @@ fn alert_confirm(seen: &Seen) -> dioxus::dioxus_core::ElementId {
 
 #[tokio::test]
 async fn an_account_s_row_pushes_its_page_under_a_back_button_to_accounts() {
-    let built = work();
-    let (dom, _) = opened_on(&built, PageId::ACCOUNTS);
+    let built = work().await;
+    let (dom, _) = opened_on(&built, PageId::ACCOUNTS).await;
     let page = dioxus_ssr::render(&dom);
     assert!(!on_account_page(&page), "pushed before a click: {page}");
     assert!(
@@ -104,7 +107,7 @@ async fn an_account_s_row_pushes_its_page_under_a_back_button_to_accounts() {
         );
     }
 
-    let (dom, _) = pushed(&built);
+    let (dom, _) = pushed(&built).await;
     let page = dioxus_ssr::render(&dom);
     assert!(on_account_page(&page), "no back button: {page}");
     assert!(
@@ -134,10 +137,10 @@ async fn an_account_s_row_pushes_its_page_under_a_back_button_to_accounts() {
 
 #[tokio::test]
 async fn the_back_button_goes_back_to_the_list() {
-    let built = work();
-    let (mut dom, seen) = pushed(&built);
+    let built = work().await;
+    let (mut dom, seen) = pushed(&built).await;
     click(&mut dom, seen.one("aria-label", "Back to Accounts"));
-    let _ = drain_seen(&mut dom);
+    let _ = settled(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     assert!(
         !on_account_page(&page),
@@ -147,23 +150,27 @@ async fn the_back_button_goes_back_to_the_list() {
 
 #[tokio::test]
 async fn remove_asks_then_removes_the_account_and_goes_back_to_the_list() {
-    let built = work();
-    let before = account_rows(&crate::ui::fixtures::client(&built.store)).len();
-    let (mut dom, seen) = pushed(&built);
+    let built = work().await;
+    let before = account_rows(&crate::ui::fixtures::client(&built.store))
+        .await
+        .len();
+    let (mut dom, seen) = pushed(&built).await;
     let ask = seen.one("aria-label", &format!("Remove {ADDRESS}"));
-    let asked = click(&mut dom, ask).merge(drain_seen(&mut dom));
+    let asked = click(&mut dom, ask).merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(&format!("Remove {ADDRESS}?")), "{page}");
     assert!(page.contains("Mail on the server isn’t deleted."), "{page}");
     assert_eq!(
-        account_rows(&crate::ui::fixtures::client(&built.store)).len(),
+        account_rows(&crate::ui::fixtures::client(&built.store))
+            .await
+            .len(),
         before,
         "removed unasked"
     );
 
     // Escape while the question is up stays on the page.
     press(&mut dom, "Escape", INSIDE_THE_SHELL);
-    let _ = drain_seen(&mut dom);
+    let _ = settled(&mut dom).await;
     assert!(on_account_page(&dioxus_ssr::render(&dom)));
 
     click(&mut dom, alert_confirm(&asked));
@@ -172,7 +179,7 @@ async fn remove_asks_then_removes_the_account_and_goes_back_to_the_list() {
         !on_account_page(page) && !page.contains(&gone)
     })
     .await;
-    let left = account_rows(&crate::ui::fixtures::client(&built.store));
+    let left = account_rows(&crate::ui::fixtures::client(&built.store)).await;
     assert_eq!(left.len(), before - 1);
     assert!(
         left.iter().all(|row| row.address != ADDRESS),
@@ -184,15 +191,15 @@ async fn remove_asks_then_removes_the_account_and_goes_back_to_the_list() {
 
 #[tokio::test]
 async fn the_window_opens_on_the_account_s_page_the_main_window_asks_for() {
-    let built = work();
+    let built = work().await;
     let asked = SettingsAsked::default();
-    asked.ask(SettingsAt::Account(poh(&built)));
+    asked.ask(SettingsAt::Account(poh(&built).await));
     crate::ui::fixtures::dispatching();
     let mut dom = VirtualDom::new(settings_root)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(asked.clone());
-    let _ = crate::ui::fixtures::rebuild_into(&mut dom).merge(drain_seen(&mut dom));
+    let _ = crate::ui::fixtures::rebuild_into(&mut dom).merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("data-page=\"Accounts\""), "{page}");
     assert!(on_account_page(&page), "not pushed: {page}");
@@ -200,16 +207,16 @@ async fn the_window_opens_on_the_account_s_page_the_main_window_asks_for() {
 
     // Asked again while open, after going back.
     press(&mut dom, "Escape", INSIDE_THE_SHELL);
-    let _ = drain_seen(&mut dom);
+    let _ = settled(&mut dom).await;
     assert!(!on_account_page(&dioxus_ssr::render(&dom)));
-    asked.ask(SettingsAt::Account(poh(&built)));
+    asked.ask(SettingsAt::Account(poh(&built).await));
     let (turned, page) = until(&mut dom, on_account_page).await;
     assert!(turned, "it did not turn: {page}");
 }
 
 #[tokio::test]
 async fn the_page_says_how_much_storage_the_server_counts_once_it_has_said() {
-    let built = work();
+    let built = work().await;
     let asked: Arc<Mutex<Vec<AccountId>>> = Arc::default();
     let seams = Seams {
         storage: Arc::new({
@@ -228,20 +235,20 @@ async fn the_page_says_how_much_storage_the_server_counts_once_it_has_said() {
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(seams);
-    let seen = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
+    let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
     let seen = click(
         &mut dom,
         seen.one("aria-label", mail_ui_model::copy::titles::ACCOUNTS),
     )
-    .merge(drain_seen(&mut dom));
+    .merge(settled(&mut dom).await);
     // The list asks no server: only an account's own page does.
     assert!(asked.lock().unwrap().is_empty());
     let row = seen.one("aria-label", &format!("Details for {ADDRESS}"));
-    let _ = click(&mut dom, row).merge(drain_seen(&mut dom));
+    let _ = click(&mut dom, row).merge(settled(&mut dom).await);
     let storage = mail_ui_model::copy::fields::account::STORAGE;
     let (shown, page) = until(&mut dom, |page| page.contains(storage)).await;
     assert!(shown, "no storage row: {page}");
-    assert_eq!(*asked.lock().unwrap(), vec![poh(&built)]);
+    assert_eq!(*asked.lock().unwrap(), vec![poh(&built).await]);
     // Under the servers, before the keys.
     let at = |drawn: &str| {
         page.find(drawn)
@@ -256,7 +263,7 @@ async fn the_page_says_how_much_storage_the_server_counts_once_it_has_said() {
 #[tokio::test]
 async fn an_account_waiting_to_sign_in_is_not_asked_for_its_storage() {
     use mail_ui_kit::need::{Need, Needing};
-    let built = work();
+    let built = work().await;
     let asked: Arc<Mutex<Vec<AccountId>>> = Arc::default();
     let seams = Seams {
         storage: Arc::new({
@@ -268,21 +275,21 @@ async fn an_account_waiting_to_sign_in_is_not_asked_for_its_storage() {
         }),
     };
     let needing = Needing::default();
-    needing.say(vec![(poh(&built), Need::SignIn)]);
+    needing.say(vec![(poh(&built).await, Need::SignIn)]);
     dispatching();
     let mut dom = VirtualDom::new(settings_root)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(seams)
         .with_root_context(needing);
-    let seen = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
+    let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
     let seen = click(
         &mut dom,
         seen.one("aria-label", mail_ui_model::copy::titles::ACCOUNTS),
     )
-    .merge(drain_seen(&mut dom));
+    .merge(settled(&mut dom).await);
     let row = seen.one("aria-label", &format!("Details for {ADDRESS}"));
-    let _ = click(&mut dom, row).merge(drain_seen(&mut dom));
+    let _ = click(&mut dom, row).merge(settled(&mut dom).await);
     let _ = until(&mut dom, on_account_page).await;
     assert!(
         asked.lock().unwrap().is_empty(),
@@ -294,7 +301,7 @@ async fn an_account_waiting_to_sign_in_is_not_asked_for_its_storage() {
 /// the page's ask for its storage is one.
 #[tokio::test]
 async fn a_paused_account_is_not_asked_for_its_storage() {
-    let built = work();
+    let built = work().await;
     let asked: Arc<Mutex<Vec<AccountId>>> = Arc::default();
     let seams = Seams {
         storage: Arc::new({
@@ -307,21 +314,22 @@ async fn a_paused_account_is_not_asked_for_its_storage() {
     };
     crate::ui::fixtures::client(&built.store)
         .stored()
-        .set_account_syncing(poh(&built), mail_core::client::Syncing::Paused)
+        .set_account_syncing(poh(&built).await, mail_core::client::Syncing::Paused)
+        .await
         .unwrap();
     dispatching();
     let mut dom = VirtualDom::new(settings_root)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(seams);
-    let seen = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
+    let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
     let seen = click(
         &mut dom,
         seen.one("aria-label", mail_ui_model::copy::titles::ACCOUNTS),
     )
-    .merge(drain_seen(&mut dom));
+    .merge(settled(&mut dom).await);
     let row = seen.one("aria-label", &format!("Details for {ADDRESS}"));
-    let _ = click(&mut dom, row).merge(drain_seen(&mut dom));
+    let _ = click(&mut dom, row).merge(settled(&mut dom).await);
     let _ = until(&mut dom, on_account_page).await;
     assert!(
         asked.lock().unwrap().is_empty(),
@@ -331,11 +339,11 @@ async fn a_paused_account_is_not_asked_for_its_storage() {
 
 /// The page is opened again and again; a server's answer is kept for a while, and a failure is
 /// asked again.
-#[test]
-fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
-    let built = work();
+#[tokio::test]
+async fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
+    let built = work().await;
     let client = crate::ui::fixtures::client(&built.store);
-    let account = poh(&built);
+    let account = poh(&built).await;
     let calls = Arc::new(Mutex::new(0usize));
     let ask = |fail_first: bool| -> crate::settings::window::account::ReadStorage {
         let calls = calls.clone();
@@ -384,9 +392,9 @@ fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
 /// A server that does not answer is not waited for for good.
 #[tokio::test]
 async fn a_server_that_does_not_answer_in_time_leaves_storage_unsaid() {
-    let built = work();
+    let built = work().await;
     let client = crate::ui::fixtures::client(&built.store);
-    let account = poh(&built);
+    let account = poh(&built).await;
     let slow: crate::settings::window::account::ReadStorage = Arc::new(|_, _| {
         std::thread::sleep(Duration::from_millis(600));
         Ok(Some(Storage { used: 1, limit: 2 }))
@@ -419,9 +427,9 @@ async fn a_server_that_does_not_answer_in_time_leaves_storage_unsaid() {
 
 #[tokio::test]
 async fn without_a_server_to_ask_the_page_says_nothing_of_storage() {
-    let built = work();
-    let (mut dom, _) = pushed(&built);
-    let _ = drain_seen(&mut dom);
+    let built = work().await;
+    let (mut dom, _) = pushed(&built).await;
+    let _ = settled(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     assert!(on_account_page(&page), "{page}");
     assert!(

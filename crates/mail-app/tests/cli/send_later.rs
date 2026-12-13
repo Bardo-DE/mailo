@@ -8,14 +8,12 @@ use crate::store::acct_account;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_app::cli;
+use mail_core::Store;
 use mail_core::compose;
+use mail_core::fixtures::{in_read, in_write};
 use mail_core::template;
-use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use std::sync::Arc;
-
-const IDENTITY: IdentityId =
-    IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
 
 /// Thursday 24 September 2026, 17:00 UTC.
 fn now() -> Timestamp {
@@ -34,24 +32,21 @@ fn args(s: &str) -> Vec<String> {
     s.split(' ').map(str::to_owned).collect()
 }
 
-fn exercise(store: &Arc<SqliteStore>, command: &cli::Command) -> Result<String, String> {
-    cli::run(&crate::cli_mail::mail_at(store, now()), command)
+async fn exercise(store: &Arc<Store>, command: &cli::Command) -> Result<String, String> {
+    cli::run(&crate::cli_mail::mail_at(store, now()), command).await
 }
 
 /// A store with one account that can send.
-fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
-    {
-        mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
-        mail_core::fixtures::seed::seed_identity_for(
-            &store,
-            IDENTITY,
-            acct_account(),
-            "me@example.test",
-            None,
-        );
-    }
+async fn seeded() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = mail_core::fixtures::seed::open().await;
+    mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
+    mail_core::fixtures::seed::add_identity(
+        &store,
+        &acct_account(),
+        "me@example.test",
+        IsDefault::Default,
+    )
+    .await;
     (Arc::new(store), dir)
 }
 
@@ -62,21 +57,81 @@ fn someone() -> Vec<Address> {
     }]
 }
 
-fn a_draft(store: &SqliteStore) -> Draft {
-    compose::draft_new(
-        store,
+async fn a_draft(store: &Store) -> Draft {
+    in_write!(store, |write| compose::draft_new(
+        &mut write,
         acct_account(),
         &someone(),
         "the plan",
         "see you there",
         now(),
     )
-    .unwrap()
+    .await
+    .unwrap())
 }
 
-fn submissions(store: &SqliteStore) -> Vec<mail_core::OutboxEntry> {
-    let far = now() + jiff::SignedDuration::from_hours(24 * 3650);
-    store.outbox_due(acct_account(), far).unwrap()
+async fn submissions(store: &Store) -> Vec<crate::sealed::Submission> {
+    crate::sealed::submissions(store, acct_account(), now()).await
+}
+
+/// The draft as the store holds it.
+async fn stored_draft(store: &Store, id: DraftId) -> Option<Draft> {
+    in_read!(store, |read| mail_core::read::draft(&mut read, id)
+        .await
+        .unwrap())
+}
+
+/// Every draft of every account.
+async fn all_drafts(store: &Store) -> Vec<Draft> {
+    in_read!(store, |read| compose::drafts(&mut read).await.unwrap())
+}
+
+/// Every template of every account.
+async fn all_templates(store: &Store) -> Vec<Template> {
+    in_read!(store, |read| template::all(&mut read).await.unwrap())
+        .into_iter()
+        .map(|(_, template)| template)
+        .collect()
+}
+
+async fn save_draft(store: &Store, draft: &Draft) {
+    in_write!(store, |write| compose::save(&mut write, draft)
+        .await
+        .unwrap());
+}
+
+async fn attach_bytes(store: &Store, draft: DraftId, name: &str, bytes: &[u8]) -> Draft {
+    in_write!(store, |write| compose::attach_bytes(
+        &mut write,
+        draft,
+        name,
+        bytes,
+        now()
+    )
+    .await
+    .unwrap())
+}
+
+async fn save_template(store: &Store, draft: DraftId, name: &str) -> Template {
+    in_write!(store, |write| template::save(
+        &mut write,
+        draft,
+        name,
+        now()
+    )
+    .await
+    .unwrap())
+}
+
+async fn start_template(store: &Store, template: TemplateId, to: &[Address]) -> Draft {
+    in_write!(store, |write| template::start(
+        &mut write,
+        template,
+        to,
+        now()
+    )
+    .await
+    .unwrap())
 }
 
 mod parsing {
@@ -249,12 +304,13 @@ mod parsing {
 mod sending_later {
     use super::*;
 
-    #[test]
-    fn a_send_at_a_time_is_held_until_then_and_the_draft_says_when() {
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
-        let held =
-            compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc()).unwrap();
+    #[tokio::test]
+    async fn a_send_at_a_time_is_held_until_then_and_the_draft_says_when() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
+        let held = compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc())
+            .await
+            .unwrap();
         let out = cli::compose::scheduled(&held, now(), &utc(), mail_logic::when::HourCycle::H23);
         assert!(out.contains("Tomorrow 09:00"), "{out}");
         assert!(out.contains(&format!("mailo unsend {}", draft.id)), "{out}");
@@ -265,23 +321,31 @@ mod sending_later {
             .unwrap()
             .timestamp();
         assert_eq!(
-            store.draft(draft.id).unwrap().state,
+            stored_draft(&store, draft.id).await.unwrap().state,
             SendState::Scheduled { at: leaves }
         );
         assert!(
-            store
-                .outbox_due(acct_account(), leaves - jiff::SignedDuration::from_secs(1))
-                .unwrap()
-                .is_empty(),
+            mail_core::fixtures::seed::outbox_due(
+                &store,
+                &acct_account(),
+                leaves - jiff::SignedDuration::from_secs(1)
+            )
+            .await
+            .is_empty(),
             "it would leave early"
         );
-        assert_eq!(store.outbox_due(acct_account(), leaves).unwrap().len(), 1);
+        assert_eq!(
+            mail_core::fixtures::seed::outbox_due(&store, &acct_account(), leaves)
+                .await
+                .len(),
+            1
+        );
     }
 
-    #[test]
-    fn the_command_reads_the_time_the_way_snooze_does() {
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
+    #[tokio::test]
+    async fn the_command_reads_the_time_the_way_snooze_does() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
         exercise(
             &store,
             &cli::Command::Send {
@@ -289,22 +353,28 @@ mod sending_later {
                 at: Some("+2h".to_owned()),
             },
         )
+        .await
         .unwrap();
         assert_eq!(
-            store.draft(draft.id).unwrap().state,
+            stored_draft(&store, draft.id)
+                .await
+                .expect("the draft is stored")
+                .state,
             SendState::Scheduled {
                 at: now() + jiff::SignedDuration::from_hours(2)
             }
         );
     }
 
-    #[test]
-    fn drafts_lists_it_as_scheduled_with_its_time() {
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
-        compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc()).unwrap();
+    #[tokio::test]
+    async fn drafts_lists_it_as_scheduled_with_its_time() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
+        compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc())
+            .await
+            .unwrap();
         let listed = cli::compose::drafts_in(
-            &compose::drafts(&store).unwrap(),
+            &all_drafts(&store).await,
             now(),
             &utc(),
             mail_logic::when::HourCycle::H23,
@@ -313,29 +383,39 @@ mod sending_later {
         assert!(listed.contains("leaves Tomorrow 09:00"), "{listed}");
     }
 
-    #[test]
-    fn a_time_that_has_passed_is_refused_and_an_existing_schedule_kept() {
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
-        compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc()).unwrap();
+    #[tokio::test]
+    async fn a_time_that_has_passed_is_refused_and_an_existing_schedule_kept() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
+        compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc())
+            .await
+            .unwrap();
         let err = compose::send_later_in(&store, draft.id, "2026-09-01", now(), &utc())
+            .await
             .expect_err("the past")
             .to_string();
         assert!(err.contains("already passed"), "{err}");
         assert!(matches!(
-            store.draft(draft.id).unwrap().state,
+            stored_draft(&store, draft.id)
+                .await
+                .expect("the draft is stored")
+                .state,
             SendState::Scheduled { .. }
         ));
-        assert_eq!(submissions(&store).len(), 1);
+        assert_eq!(submissions(&store).await.len(), 1);
     }
 
-    #[test]
-    fn scheduling_again_moves_it_rather_than_sending_it_twice() {
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
-        compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc()).unwrap();
-        compose::send_later_in(&store, draft.id, "2026-09-26 09:00", now(), &utc()).unwrap();
-        let queued = submissions(&store);
+    #[tokio::test]
+    async fn scheduling_again_moves_it_rather_than_sending_it_twice() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
+        compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc())
+            .await
+            .unwrap();
+        compose::send_later_in(&store, draft.id, "2026-09-26 09:00", now(), &utc())
+            .await
+            .unwrap();
+        let queued = submissions(&store).await;
         assert_eq!(queued.len(), 1, "two submissions of one message");
         assert_eq!(
             queued[0].next_attempt,
@@ -347,89 +427,126 @@ mod sending_later {
         );
     }
 
-    #[test]
-    fn sending_a_queued_draft_again_leaves_one_submission() {
+    #[tokio::test]
+    async fn sending_a_queued_draft_again_leaves_one_submission() {
         // Before this, a second `mailo send` put a second submission beside the first, and the
         // recipient got the message twice.
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
-        compose::send(&store, draft.id, now()).unwrap();
-        compose::send(&store, draft.id, now()).unwrap();
-        assert_eq!(submissions(&store).len(), 1);
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
+        compose::send(&store, draft.id, now()).await.unwrap();
+        compose::send(&store, draft.id, now()).await.unwrap();
+        assert_eq!(submissions(&store).await.len(), 1);
         // And sending now a message that was scheduled sends it now.
-        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc()).unwrap();
-        compose::send(&store, draft.id, now()).unwrap();
-        let queued = submissions(&store);
+        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc())
+            .await
+            .unwrap();
+        compose::send(&store, draft.id, now()).await.unwrap();
+        let queued = submissions(&store).await;
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].next_attempt, now());
-        assert_eq!(store.draft(draft.id).unwrap().state, SendState::Queued);
+        assert_eq!(
+            stored_draft(&store, draft.id)
+                .await
+                .expect("the draft is stored")
+                .state,
+            SendState::Queued
+        );
     }
 
-    #[test]
-    fn unsend_takes_a_scheduled_send_back_to_an_editable_draft() {
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
-        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc()).unwrap();
-        let out = exercise(&store, &cli::Command::Unsend { draft: draft.id }).unwrap();
+    #[tokio::test]
+    async fn unsend_takes_a_scheduled_send_back_to_an_editable_draft() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
+        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc())
+            .await
+            .unwrap();
+        let out = exercise(&store, &cli::Command::Unsend { draft: draft.id })
+            .await
+            .unwrap();
         assert!(out.contains("draft again"), "{out}");
-        assert!(submissions(&store).is_empty(), "it would still have gone");
-        let back = store.draft(draft.id).unwrap();
+        assert!(
+            submissions(&store).await.is_empty(),
+            "it would still have gone"
+        );
+        let back = stored_draft(&store, draft.id)
+            .await
+            .expect("the draft is stored");
         assert_eq!(back.state, SendState::Editing);
         assert_eq!(back.subject, draft.subject);
         assert_eq!(back.text, draft.text);
         // Editable again: attaching is refused only for a send on its way.
-        compose::attach_bytes(&store, draft.id, "notes.txt", b"hello", now()).unwrap();
+        attach_bytes(&store, draft.id, "notes.txt", b"hello").await;
     }
 
-    #[test]
-    fn a_scheduled_send_cannot_be_edited_or_discarded_underneath_the_outbox() {
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
-        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc()).unwrap();
-        assert!(compose::attach_bytes(&store, draft.id, "late.txt", b"x", now()).is_err());
-        assert!(compose::discard(&store, draft.id).is_err());
-        assert_eq!(submissions(&store).len(), 1);
-    }
-
-    #[test]
-    fn once_it_is_on_the_wire_it_cannot_be_taken_back() {
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
-        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc()).unwrap();
-        // What the engine writes as it hands the message over.
-        store
-            .set_send_state(draft.id, &SendState::Sending, now())
+    #[tokio::test]
+    async fn a_scheduled_send_cannot_be_edited_or_discarded_underneath_the_outbox() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
+        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc())
+            .await
             .unwrap();
-        let err = exercise(&store, &cli::Command::Unsend { draft: draft.id }).unwrap_err();
+        let mut write = store.write().await.unwrap();
+        assert!(
+            compose::attach_bytes(&mut write, draft.id, "late.txt", b"x", now())
+                .await
+                .is_err()
+        );
+        assert!(compose::discard(&mut write, draft.id).await.is_err());
+        drop(write);
+        assert_eq!(submissions(&store).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn once_it_is_on_the_wire_it_cannot_be_taken_back() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
+        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc())
+            .await
+            .unwrap();
+        // What the engine writes as it hands the message over.
+        let sending = Draft {
+            state: SendState::Sending,
+            ..stored_draft(&store, draft.id)
+                .await
+                .expect("the draft is stored")
+        };
+        save_draft(&store, &sending).await;
+        let err = exercise(&store, &cli::Command::Unsend { draft: draft.id })
+            .await
+            .unwrap_err();
         assert!(err.contains("already being sent"), "{err}");
-        assert_eq!(submissions(&store).len(), 1);
+        assert_eq!(submissions(&store).await.len(), 1);
     }
 }
 
 mod templates {
     use super::*;
 
-    #[test]
-    fn a_draft_kept_as_a_template_starts_new_drafts_and_stays() {
-        let (store, _dir) = seeded();
-        let mut draft = a_draft(&store);
+    #[tokio::test]
+    async fn a_draft_kept_as_a_template_starts_new_drafts_and_stays() {
+        let (store, _dir) = seeded().await;
+        let mut draft = a_draft(&store).await;
         draft.cc = vec![Address {
             name: None,
             email: "lead@example.test".parse().unwrap(),
         }];
-        compose::save(&store, &draft).unwrap();
-        let draft =
-            compose::attach_bytes(&store, draft.id, "plan.txt", b"the plan", now()).unwrap();
+        save_draft(&store, &draft).await;
+        let draft = attach_bytes(&store, draft.id, "plan.txt", b"the plan").await;
 
-        let kept = template::save(&store, draft.id, "weekly", now()).unwrap();
+        let kept = save_template(&store, draft.id, "weekly").await;
         assert_eq!(kept.name, "weekly");
-        assert!(store.draft(draft.id).is_ok(), "the draft stays a draft");
+        assert!(
+            stored_draft(&store, draft.id).await.is_some(),
+            "the draft stays a draft"
+        );
 
-        let first = template::start(&store, kept.id, &[], now()).unwrap();
-        let second = template::start(&store, kept.id, &[], now()).unwrap();
+        let first = start_template(&store, kept.id, &[]).await;
+        let second = start_template(&store, kept.id, &[]).await;
         assert_ne!(first.id, second.id);
         for started in [&first, &second] {
-            let stored = store.draft(started.id).unwrap();
+            let stored = stored_draft(&store, started.id)
+                .await
+                .expect("the draft is stored");
             assert_eq!(stored.to, draft.to);
             assert_eq!(stored.cc, draft.cc);
             assert_eq!(stored.subject, draft.subject);
@@ -438,36 +555,43 @@ mod templates {
             assert_eq!(stored.identity, draft.identity);
             assert_eq!(stored.state, SendState::Editing);
         }
-        assert_eq!(store.template(kept.id).unwrap(), kept, "the template moved");
+        assert_eq!(
+            all_templates(&store)
+                .await
+                .into_iter()
+                .find(|held| held.id == kept.id),
+            Some(kept),
+            "the template moved"
+        );
         // Templates are not drafts, and do not show up among them.
-        assert_eq!(store.drafts(acct_account()).unwrap().len(), 3);
+        assert_eq!(all_drafts(&store).await.len(), 3);
     }
 
-    #[test]
-    fn to_replaces_the_templates_own_recipients() {
-        let (store, _dir) = seeded();
-        let kept = template::save(&store, a_draft(&store).id, "", now()).unwrap();
+    #[tokio::test]
+    async fn to_replaces_the_templates_own_recipients() {
+        let (store, _dir) = seeded().await;
+        let kept = save_template(&store, a_draft(&store).await.id, "").await;
         let other = vec![Address {
             name: None,
             email: "someone-else@example.test".parse().unwrap(),
         }];
-        let started = template::start(&store, kept.id, &other, now()).unwrap();
+        let started = start_template(&store, kept.id, &other).await;
         assert_eq!(started.to, other);
     }
 
-    #[test]
-    fn a_draft_from_a_template_can_be_sent() {
-        let (store, _dir) = seeded();
-        let kept = template::save(&store, a_draft(&store).id, "", now()).unwrap();
-        let started = template::start(&store, kept.id, &[], now()).unwrap();
-        compose::send(&store, started.id, now()).unwrap();
-        assert_eq!(submissions(&store).len(), 1);
+    #[tokio::test]
+    async fn a_draft_from_a_template_can_be_sent() {
+        let (store, _dir) = seeded().await;
+        let kept = save_template(&store, a_draft(&store).await.id, "").await;
+        let started = start_template(&store, kept.id, &[]).await;
+        compose::send(&store, started.id, now()).await.unwrap();
+        assert_eq!(submissions(&store).await.len(), 1);
     }
 
-    #[test]
-    fn through_the_command_line() {
-        let (store, _dir) = seeded();
-        let draft = a_draft(&store);
+    #[tokio::test]
+    async fn through_the_command_line() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
 
         let saved = exercise(
             &store,
@@ -476,12 +600,17 @@ mod templates {
                 name: "weekly report".to_owned(),
             },
         )
+        .await
         .unwrap();
-        let kept = store.templates(acct_account()).unwrap();
+        let kept: Vec<Template> = all_templates(&store)
+            .await
+            .into_iter()
+            .filter(|held| held.account == acct_account())
+            .collect();
         assert_eq!(kept.len(), 1);
         assert!(saved.contains(&kept[0].id.to_string()), "{saved}");
 
-        let listed = exercise(&store, &cli::Command::TemplateList).unwrap();
+        let listed = exercise(&store, &cli::Command::TemplateList).await.unwrap();
         assert!(listed.contains("weekly report"), "{listed}");
         assert!(listed.contains(&kept[0].id.to_string()), "{listed}");
 
@@ -492,11 +621,15 @@ mod templates {
                 to: Vec::new(),
             },
         )
+        .await
         .unwrap();
         // The new draft's id comes first, so a script can take it from the first line.
         let first = used.lines().next().unwrap();
         let id: uuid::Uuid = first.strip_prefix("draft ").unwrap().parse().unwrap();
-        assert!(store.draft(DraftId::from_uuid(id)).is_ok(), "{used}");
+        assert!(
+            stored_draft(&store, DraftId::from_uuid(id)).await.is_some(),
+            "{used}"
+        );
 
         let deleted = exercise(
             &store,
@@ -504,10 +637,12 @@ mod templates {
                 template: kept[0].id,
             },
         )
+        .await
         .unwrap();
         assert!(deleted.contains("weekly report"), "{deleted}");
         assert!(
             exercise(&store, &cli::Command::TemplateList)
+                .await
                 .unwrap()
                 .contains("no templates")
         );
@@ -518,6 +653,7 @@ mod templates {
                     template: kept[0].id,
                 },
             )
+            .await
             .is_err(),
             "deleting it twice is not reported as done"
         );

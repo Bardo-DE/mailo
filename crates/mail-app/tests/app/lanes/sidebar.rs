@@ -7,8 +7,9 @@
 //! puts a conversation in a folder of its account and leaves it where it was, so both list it,
 //! and Ctrl-Z takes the copy back.
 
-use mail_core::{SqliteStore, Store};
-use mail_domain::{AccountCaps, ArchiveMeans, Folder, Holds, ProtoOp, Subscription, presets};
+use mail_core::Store;
+use mail_core::fixtures::seed;
+use mail_domain::{AccountCaps, ArchiveMeans, ProtoOp, presets};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAt, SettingsWindows};
 use mail_ui_kit::space::{self, Mail};
@@ -30,7 +31,7 @@ const PROJECTS: &str = "Projects";
 const RECEIPTS: &str = "Receipts";
 
 /// The account as an IMAP account whose folders have been listed.
-fn with_folders(store: &SqliteStore) {
+async fn with_folders(store: &Store) {
     let manual = presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -45,26 +46,9 @@ fn with_folders(store: &SqliteStore) {
         login: None,
     };
     let preset = presets::manual(ME, &manual, jiff::Timestamp::now());
-    store
-        .set_account_plan(account(), &preset.plan)
-        .expect("the plan");
-    store
-        .put_caps(account(), &preset.expected_caps, jiff::Timestamp::now())
-        .expect("the capabilities");
-    let folder = |path: &str| Folder {
-        account: account(),
-        path: path.to_owned(),
-        delimiter: Some('/'),
-        special: None,
-        subscription: Subscription::Subscribed,
-        holds: Holds::Mail,
-    };
-    store
-        .put_folders(
-            account(),
-            vec![folder("INBOX"), folder(PROJECTS), folder(RECEIPTS)],
-        )
-        .expect("the folders");
+    // The account is there already: this replaces its plan and its capabilities.
+    seed::add_planned(store, &account(), &preset.plan, Some(&preset.expected_caps)).await;
+    seed::folders(store, &account(), &["INBOX", PROJECTS, RECEIPTS]).await;
 }
 
 /// Every place the window asked the Settings window to open at.
@@ -96,147 +80,152 @@ fn last_row(window: &Window) -> String {
 
 #[test]
 fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
-    let asks = Arc::new(Asks::default());
-    let first = Arc::new(Mutex::new(None));
-    let mut window = Window::open_with(jiff::Timestamp::now(), with_folders, {
-        let asks = Arc::clone(&asks);
-        let first = Arc::clone(&first);
-        move |dir, contexts| {
-            let two = space::built(
-                (1..=2)
-                    .map(|n| {
-                        let look = ui_components::prelude::SpaceLook::default();
-                        (format!("Space {n}"), look, Mail::of(vec![account()]))
-                    })
-                    .collect(),
-                0,
-            );
-            *first.lock().unwrap_or_else(|e| e.into_inner()) = Some(two.current().id);
-            let dirs = WindowDirs {
-                config: dir.join("config"),
-                state: dir.join("state"),
-            };
-            space::save(Some(&dirs), &two).expect("the Spaces are written");
-            contexts.with(SettingsWindows(asks as Arc<dyn OpenSettings>))
-        }
-    });
-    assert_eq!(spaces_drawn(&window), 2, "not two Spaces");
+    crate::lane(async move {
+        let asks = Arc::new(Asks::default());
+        let first = Arc::new(Mutex::new(None));
+        let mut window = Window::open_with(jiff::Timestamp::now(), with_folders, {
+            let asks = Arc::clone(&asks);
+            let first = Arc::clone(&first);
+            move |dir, contexts| {
+                let two = space::built(
+                    (1..=2)
+                        .map(|n| {
+                            let look = ui_components::prelude::SpaceLook::default();
+                            (format!("Space {n}"), look, Mail::of(vec![account()]))
+                        })
+                        .collect(),
+                    0,
+                );
+                *first.lock().unwrap_or_else(|e| e.into_inner()) = Some(two.current().id);
+                let dirs = WindowDirs {
+                    config: dir.join("config"),
+                    state: dir.join("state"),
+                };
+                space::save(Some(&dirs), &two).expect("the Spaces are written");
+                contexts.with(SettingsWindows(asks as Arc<dyn OpenSettings>))
+            }
+        })
+        .await;
+        assert_eq!(spaces_drawn(&window), 2, "not two Spaces");
 
-    // The account's tile: its own menu, and not the Space's around it as well.
-    let tile = format!(
-        "[*|role=\"group\"][*|aria-label=\"{}\"] [*|aria-label=\"{ME}\"]",
-        copy::aria::ACCOUNTS_IN_SPACE
-    );
-    right_click(&mut window, &tile);
-    assert_eq!(window.harness.count(".ds-menu"), 1, "two menus opened");
-    assert_eq!(
-        menu_names(&window.harness),
-        [
-            copy::menus::SYNC_NOW,
-            copy::menus::REMOVE_FROM_SPACE,
-            copy::menus::ACCOUNT_SETTINGS
-        ]
-    );
-    window.press(&[], Key::Escape, 1);
-    window.until("Escape closes it", |h| h.count(".ds-menu") == 0);
+        // The account's tile: its own menu, and not the Space's around it as well.
+        let tile = format!(
+            "[*|role=\"group\"][*|aria-label=\"{}\"] [*|aria-label=\"{ME}\"]",
+            copy::aria::ACCOUNTS_IN_SPACE
+        );
+        right_click(&mut window, &tile);
+        assert_eq!(window.harness.count(".ds-menu"), 1, "two menus opened");
+        assert_eq!(
+            menu_names(&window.harness),
+            [
+                copy::menus::SYNC_NOW,
+                copy::menus::REMOVE_FROM_SPACE,
+                copy::menus::ACCOUNT_SETTINGS
+            ]
+        );
+        window.press(&[], Key::Escape, 1);
+        window.until("Escape closes it", |h| h.count(".ds-menu") == 0);
 
-    // The Space's name: a left click opens nothing, a right click its menu, whose Edit Space…
-    // asks Settings for the Space's page and opens nothing here.
-    let name = ".ds-space-head";
-    window.click(name);
-    assert_eq!(
-        window.harness.count(".ds-menu"),
-        0,
-        "a left click opened a menu"
-    );
-    right_click(&mut window, name);
-    window.click(".ds-menu-item:first-child");
-    window.until("the menu goes", |h| h.count(".ds-menu") == 0);
-    assert_eq!(window.harness.count(".ds-sheet"), 0, "a sheet opened here");
-    let first = first
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .expect("the first Space");
-    assert_eq!(
-        *asks.0.lock().unwrap_or_else(|e| e.into_inner()),
-        [Some(SettingsAt::Space(first))]
-    );
+        // The Space's name: a left click opens nothing, a right click its menu, whose Edit Space…
+        // asks Settings for the Space's page and opens nothing here.
+        let name = ".ds-space-head";
+        window.click(name);
+        assert_eq!(
+            window.harness.count(".ds-menu"),
+            0,
+            "a left click opened a menu"
+        );
+        right_click(&mut window, name);
+        window.click(".ds-menu-item:first-child");
+        window.until("the menu goes", |h| h.count(".ds-menu") == 0);
+        assert_eq!(window.harness.count(".ds-sheet"), 0, "a sheet opened here");
+        let first = first
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .expect("the first Space");
+        assert_eq!(
+            *asks.0.lock().unwrap_or_else(|e| e.into_inner()),
+            [Some(SettingsAt::Space(first))]
+        );
 
-    // Delete Space… asks; Escape keeps the Space; asked again and confirmed, it goes.
-    let asking = ".ds-alert[*|data-style=critical]";
-    right_click(&mut window, name);
-    assert_eq!(last_row(&window), copy::controls::DELETE_SPACE);
-    menu_item(&mut window.harness, copy::controls::DELETE_SPACE);
-    window.until("it asks", |h| h.count(asking) == 1);
-    window.press(&[], Key::Escape, 1);
-    window.until("Escape closes the question", |h| h.count(asking) == 0);
-    assert_eq!(spaces_drawn(&window), 2, "Escape removed the Space");
-    right_click(&mut window, name);
-    menu_item(&mut window.harness, copy::controls::DELETE_SPACE);
-    window.until("it asks again", |h| h.count(asking) == 1);
-    window.click(&format!(
-        "{asking} .ds-alert-slot:nth-child(1) > .ds-button"
-    ));
-    window.until("the Space goes", |h| {
-        h.count(asking) == 0 && h.count(".ds-spaces-dots > *") == 0
-    });
-
-    // The one Space left offers no Delete.
-    right_click(&mut window, name);
-    assert_eq!(last_row(&window), copy::controls::NEW_SPACE);
-    window.press(&[], Key::Escape, 1);
-    window.until("the menu goes", |h| h.count(".ds-menu") == 0);
-
-    // A folder's rename, begun from its menu: Escape ends it, and so does going to another
-    // folder, and neither writes the name.
-    let renaming = format!(
-        ".ds-row input[*|aria-label=\"{}\"]",
-        copy::fields::FOLDER_NAME
-    );
-    let begin = |window: &mut Window| {
-        right_click(window, &format!(".ds-row[*|data-place=\"{PROJECTS}\"]"));
-        menu_item(&mut window.harness, copy::menus::RENAME);
-        window.until("the rename field has its name selected", |h| {
-            h.count(".ds-menu") == 0
-                && h.is_focused(&renaming)
-                && h.selected_text(&renaming).as_deref() == Some(PROJECTS)
+        // Delete Space… asks; Escape keeps the Space; asked again and confirmed, it goes.
+        let asking = ".ds-alert[*|data-style=critical]";
+        right_click(&mut window, name);
+        assert_eq!(last_row(&window), copy::controls::DELETE_SPACE);
+        menu_item(&mut window.harness, copy::controls::DELETE_SPACE);
+        window.until("it asks", |h| h.count(asking) == 1);
+        window.press(&[], Key::Escape, 1);
+        window.until("Escape closes the question", |h| h.count(asking) == 0);
+        assert_eq!(spaces_drawn(&window), 2, "Escape removed the Space");
+        right_click(&mut window, name);
+        menu_item(&mut window.harness, copy::controls::DELETE_SPACE);
+        window.until("it asks again", |h| h.count(asking) == 1);
+        window.click(&format!(
+            "{asking} .ds-alert-slot:nth-child(1) > .ds-button"
+        ));
+        window.until("the Space goes", |h| {
+            h.count(asking) == 0 && h.count(".ds-spaces-dots > *") == 0
         });
-    };
-    let folders = |window: &Window| -> Vec<String> {
-        window
-            .store
-            .folders(account())
-            .expect("the folders")
-            .into_iter()
-            .map(|folder| folder.path)
-            .collect()
-    };
-    begin(&mut window);
-    window.press(&[], Key::Escape, 1);
-    window.until("Escape ends it", |h| h.count(&renaming) == 0);
-    assert!(folders(&window).contains(&PROJECTS.to_owned()));
-    begin(&mut window);
-    window.click(&format!(".ds-row[*|data-place=\"{RECEIPTS}\"]"));
-    window.until("going elsewhere ends it", |h| h.count(&renaming) == 0);
-    assert!(folders(&window).contains(&PROJECTS.to_owned()));
 
-    // Hide Sidebar, a row of the foot's menu, leaves a way back at the head of the list.
-    let more = format!(
-        ".ds-spaces-foot [*|aria-label=\"{}\"]",
-        copy::aria::SIDEBAR_MENU
-    );
-    let show = format!(".list-head [*|aria-label=\"{}\"]", copy::aria::SHOW_SIDEBAR);
-    assert_eq!(
-        window.harness.count(&show),
-        0,
-        "a way back with the sidebar shown"
-    );
-    window.click(&more);
-    menu_item(&mut window.harness, copy::menus::HIDE_SIDEBAR);
-    window.until("the sidebar hides", |h| h.count(&show) == 1);
-    window.click(&show);
-    window.until("the sidebar comes back", |h| {
-        h.count(&show) == 0 && h.rect(".side").is_some_and(|r| r.size.width.0 > 100.0)
+        // The one Space left offers no Delete.
+        right_click(&mut window, name);
+        assert_eq!(last_row(&window), copy::controls::NEW_SPACE);
+        window.press(&[], Key::Escape, 1);
+        window.until("the menu goes", |h| h.count(".ds-menu") == 0);
+
+        // A folder's rename, begun from its menu: Escape ends it, and so does going to another
+        // folder, and neither writes the name.
+        let renaming = format!(
+            ".ds-row input[*|aria-label=\"{}\"]",
+            copy::fields::FOLDER_NAME
+        );
+        let begin = |window: &mut Window| {
+            right_click(window, &format!(".ds-row[*|data-place=\"{PROJECTS}\"]"));
+            menu_item(&mut window.harness, copy::menus::RENAME);
+            window.until("the rename field has its name selected", |h| {
+                h.count(".ds-menu") == 0
+                    && h.is_focused(&renaming)
+                    && h.selected_text(&renaming).as_deref() == Some(PROJECTS)
+            });
+        };
+        let folders = async |window: &Window| -> Vec<String> {
+            window
+                .client
+                .stored()
+                .folders(account())
+                .await
+                .expect("the folders")
+                .into_iter()
+                .map(|folder| folder.path)
+                .collect()
+        };
+        begin(&mut window);
+        window.press(&[], Key::Escape, 1);
+        window.until("Escape ends it", |h| h.count(&renaming) == 0);
+        assert!(folders(&window).await.contains(&PROJECTS.to_owned()));
+        begin(&mut window);
+        window.click(&format!(".ds-row[*|data-place=\"{RECEIPTS}\"]"));
+        window.until("going elsewhere ends it", |h| h.count(&renaming) == 0);
+        assert!(folders(&window).await.contains(&PROJECTS.to_owned()));
+
+        // Hide Sidebar, a row of the foot's menu, leaves a way back at the head of the list.
+        let more = format!(
+            ".ds-spaces-foot [*|aria-label=\"{}\"]",
+            copy::aria::SIDEBAR_MENU
+        );
+        let show = format!(".list-head [*|aria-label=\"{}\"]", copy::aria::SHOW_SIDEBAR);
+        assert_eq!(
+            window.harness.count(&show),
+            0,
+            "a way back with the sidebar shown"
+        );
+        window.click(&more);
+        menu_item(&mut window.harness, copy::menus::HIDE_SIDEBAR);
+        window.until("the sidebar hides", |h| h.count(&show) == 1);
+        window.click(&show);
+        window.until("the sidebar comes back", |h| {
+            h.count(&show) == 0 && h.rect(".side").is_some_and(|r| r.size.width.0 > 100.0)
+        });
     });
 }
 
@@ -261,161 +250,166 @@ fn swipe(window: &mut Window, dx: f32, dy: f32, frames: usize) {
 
 #[test]
 fn a_sideways_swipe_over_the_sidebar_moves_one_space_and_a_scroll_down_does_not() {
-    let ids = Arc::new(Mutex::new(Vec::new()));
-    let mut window = Window::open_with(jiff::Timestamp::now(), with_folders, {
-        let ids = Arc::clone(&ids);
-        move |dir, contexts| {
-            let two = space::built(
-                (1..=2)
-                    .map(|n| {
-                        let look = ui_components::prelude::SpaceLook::default();
-                        (format!("Space {n}"), look, Mail::of(vec![account()]))
-                    })
-                    .collect(),
-                0,
-            );
-            *ids.lock().unwrap_or_else(|e| e.into_inner()) =
-                two.list().iter().map(|space| space.id).collect();
-            let dirs = WindowDirs {
-                config: dir.join("config"),
-                state: dir.join("state"),
-            };
-            space::save(Some(&dirs), &two).expect("the Spaces are written");
-            contexts
-        }
+    crate::lane(async move {
+        let ids = Arc::new(Mutex::new(Vec::new()));
+        let mut window = Window::open_with(jiff::Timestamp::now(), with_folders, {
+            let ids = Arc::clone(&ids);
+            move |dir, contexts| {
+                let two = space::built(
+                    (1..=2)
+                        .map(|n| {
+                            let look = ui_components::prelude::SpaceLook::default();
+                            (format!("Space {n}"), look, Mail::of(vec![account()]))
+                        })
+                        .collect(),
+                    0,
+                );
+                *ids.lock().unwrap_or_else(|e| e.into_inner()) =
+                    two.list().iter().map(|space| space.id).collect();
+                let dirs = WindowDirs {
+                    config: dir.join("config"),
+                    state: dir.join("state"),
+                };
+                space::save(Some(&dirs), &two).expect("the Spaces are written");
+                contexts
+            }
+        })
+        .await;
+        let ids = ids.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let stored = |dirs: &WindowDirs| space::stored(dirs).map(|spaces| spaces.current().id);
+        assert_eq!(space_on_screen(&window), "Space 1");
+
+        // Down, and down with a drift sideways: the lists', never a switch.
+        swipe(&mut window, 0.0, -30.0, 12);
+        swipe(&mut window, -4.0, -30.0, 12);
+        assert_eq!(
+            space_on_screen(&window),
+            "Space 1",
+            "a scroll down switched"
+        );
+
+        // Towards the left, before the first Space: it stretches and stays.
+        swipe(&mut window, 30.0, 0.0, 12);
+        assert_eq!(
+            space_on_screen(&window),
+            "Space 1",
+            "a Space before the first"
+        );
+
+        // The content carried to the left, a long swipe with its momentum after: the next Space,
+        // and only that one, as a click on its dot would.
+        swipe(&mut window, -30.0, 0.0, 40);
+        window.until("the swipe switches", |h| text(h, SPACE_HEAD) == "Space 2");
+        let dirs = window.dirs();
+        let second = ids.get(1).copied();
+        window.until("the switch is kept", move |_| stored(&dirs) == second);
+        assert_eq!(
+            window.harness.count(".side .slide.a-slide-r"),
+            1,
+            "it slides in from the right"
+        );
+
+        // And back again, the other way.
+        swipe(&mut window, 30.0, 0.0, 12);
+        window.until("the swipe back switches", |h| {
+            text(h, SPACE_HEAD) == "Space 1"
+        });
+        let dirs = window.dirs();
+        let first = ids.first().copied();
+        window.until("the switch back is kept", move |_| stored(&dirs) == first);
+        assert_eq!(window.harness.count(".side .slide.a-slide-l"), 1);
+        // At rest, nothing is carried.
+        assert_eq!(window.harness.count(".side [*|data-swipe]"), 0);
     });
-    let ids = ids.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let stored = |dirs: &WindowDirs| space::stored(dirs).map(|spaces| spaces.current().id);
-    assert_eq!(space_on_screen(&window), "Space 1");
-
-    // Down, and down with a drift sideways: the lists', never a switch.
-    swipe(&mut window, 0.0, -30.0, 12);
-    swipe(&mut window, -4.0, -30.0, 12);
-    assert_eq!(
-        space_on_screen(&window),
-        "Space 1",
-        "a scroll down switched"
-    );
-
-    // Towards the left, before the first Space: it stretches and stays.
-    swipe(&mut window, 30.0, 0.0, 12);
-    assert_eq!(
-        space_on_screen(&window),
-        "Space 1",
-        "a Space before the first"
-    );
-
-    // The content carried to the left, a long swipe with its momentum after: the next Space,
-    // and only that one, as a click on its dot would.
-    swipe(&mut window, -30.0, 0.0, 40);
-    window.until("the swipe switches", |h| text(h, SPACE_HEAD) == "Space 2");
-    let dirs = window.dirs();
-    let second = ids.get(1).copied();
-    window.until("the switch is kept", move |_| stored(&dirs) == second);
-    assert_eq!(
-        window.harness.count(".side .slide.a-slide-r"),
-        1,
-        "it slides in from the right"
-    );
-
-    // And back again, the other way.
-    swipe(&mut window, 30.0, 0.0, 12);
-    window.until("the swipe back switches", |h| {
-        text(h, SPACE_HEAD) == "Space 1"
-    });
-    let dirs = window.dirs();
-    let first = ids.first().copied();
-    window.until("the switch back is kept", move |_| stored(&dirs) == first);
-    assert_eq!(window.harness.count(".side .slide.a-slide-l"), 1);
-    // At rest, nothing is carried.
-    assert_eq!(window.harness.count(".side [*|data-swipe]"), 0);
 }
 
 /// Fingers touching down outside the sidebar while a swipe's momentum is still running end that
 /// swipe: what follows is the list's own scroll, which never switches a Space.
 #[test]
 fn fingers_down_elsewhere_end_a_swipe_the_momentum_would_have_switched() {
-    let mut window = Window::open_with(jiff::Timestamp::now(), with_folders, |dir, contexts| {
-        let two = space::built(
-            (1..=2)
-                .map(|n| {
-                    let look = ui_components::prelude::SpaceLook::default();
-                    (format!("Space {n}"), look, Mail::of(vec![account()]))
-                })
-                .collect(),
-            0,
-        );
-        let dirs = WindowDirs {
-            config: dir.join("config"),
-            state: dir.join("state"),
-        };
-        space::save(Some(&dirs), &two).expect("the Spaces are written");
-        contexts
-    });
-    assert_eq!(space_on_screen(&window), "Space 1");
-    let side = window.centre(".side .slide");
-    let elsewhere = window.centre(".list");
-    // A short swipe over the sidebar, not yet far enough to switch.
-    for phase in [
-        GesturePhase::Began,
-        GesturePhase::Changed,
-        GesturePhase::Changed,
-    ] {
-        window
-            .harness
-            .send(Input::fingers(side, Px(-6.0), Px(0.0), phase));
-        window.harness.advance(ms(16));
-    }
-    // New fingers elsewhere, and the sideways run that would have carried the old swipe over.
-    window.harness.send(Input::fingers(
-        elsewhere,
-        Px(0.0),
-        Px(0.0),
-        GesturePhase::Began,
-    ));
-    for _ in 0..30 {
+    crate::lane(async move {
+        let mut window =
+            Window::open_with(jiff::Timestamp::now(), with_folders, |dir, contexts| {
+                let two = space::built(
+                    (1..=2)
+                        .map(|n| {
+                            let look = ui_components::prelude::SpaceLook::default();
+                            (format!("Space {n}"), look, Mail::of(vec![account()]))
+                        })
+                        .collect(),
+                    0,
+                );
+                let dirs = WindowDirs {
+                    config: dir.join("config"),
+                    state: dir.join("state"),
+                };
+                space::save(Some(&dirs), &two).expect("the Spaces are written");
+                contexts
+            })
+            .await;
+        assert_eq!(space_on_screen(&window), "Space 1");
+        let side = window.centre(".side .slide");
+        let elsewhere = window.centre(".list");
+        // A short swipe over the sidebar, not yet far enough to switch.
+        for phase in [
+            GesturePhase::Began,
+            GesturePhase::Changed,
+            GesturePhase::Changed,
+        ] {
+            window
+                .harness
+                .send(Input::fingers(side, Px(-6.0), Px(0.0), phase));
+            window.harness.advance(ms(16));
+        }
+        // New fingers elsewhere, and the sideways run that would have carried the old swipe over.
         window.harness.send(Input::fingers(
             elsewhere,
-            Px(-30.0),
             Px(0.0),
-            GesturePhase::Changed,
+            Px(0.0),
+            GesturePhase::Began,
         ));
-        window.harness.advance(ms(16));
-    }
-    window.harness.advance(ms(400));
-    assert_eq!(
-        space_on_screen(&window),
-        "Space 1",
-        "fingers down elsewhere did not end the swipe"
-    );
+        for _ in 0..30 {
+            window.harness.send(Input::fingers(
+                elsewhere,
+                Px(-30.0),
+                Px(0.0),
+                GesturePhase::Changed,
+            ));
+            window.harness.advance(ms(16));
+        }
+        window.harness.advance(ms(400));
+        assert_eq!(
+            space_on_screen(&window),
+            "Space 1",
+            "fingers down elsewhere did not end the swipe"
+        );
+    });
 }
 
 /// [`with_folders`], once a sync has found the account's server files into folders: a copy into
 /// one is something the server is told.
-fn filing_into_folders(store: &SqliteStore) {
-    with_folders(store);
+async fn filing_into_folders(store: &Store) {
+    with_folders(store).await;
     let caps = AccountCaps {
         archive: ArchiveMeans::MoveToFolder("Archive".to_owned()),
-        ..mail_core::sync::caps_of(store, account()).expect("the capabilities")
+        ..mail_core::sync::caps_of(store, account())
+            .await
+            .expect("the capabilities")
     };
-    store
-        .put_caps(account(), &caps, jiff::Timestamp::now())
-        .expect("the capabilities");
+    seed::set_caps(store, &account(), &caps).await;
 }
 
 /// The copies waiting for the server, by folder.
-fn copies(window: &Window) -> Vec<String> {
-    copies_in(&window.store)
+async fn copies(window: &Window) -> Vec<String> {
+    copies_in(&window.store).await
 }
 
 /// [`copies`], of `store`.
-fn copies_in(store: &SqliteStore) -> Vec<String> {
-    let far = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 3650);
-    store
-        .outbox_due(account(), far)
-        .expect("the outbox reads")
+async fn copies_in(store: &Store) -> Vec<String> {
+    seed::outbox_ops(store, &account())
+        .await
         .into_iter()
-        .filter_map(|entry| match entry.op {
+        .filter_map(|op| match op {
             ProtoOp::Copy { folder, .. } => Some(folder),
             _ => None,
         })
@@ -424,53 +418,61 @@ fn copies_in(store: &SqliteStore) -> Vec<String> {
 
 #[test]
 fn copy_to_lists_a_conversation_in_the_folder_and_where_it_was_and_undo_takes_the_copy_back() {
-    let mut window = Window::open(filing_into_folders);
-    let subject = INBOX[1].1;
-    window.until("the inbox lists it", |h| row_of(h, subject).is_some());
-    let inbox = window.subjects();
+    crate::lane(async move {
+        let mut window = Window::open(filing_into_folders).await;
+        let subject = INBOX[1].1;
+        window.until("the inbox lists it", |h| row_of(h, subject).is_some());
+        let inbox = window.subjects();
 
-    // Copy to…, from the row's menu: the account's own folders, under its address.
-    let row = format!(
-        ".list .ds-list-item[*|aria-posinset=\"{}\"]",
-        row_of(&window.harness, subject).unwrap_or_default()
-    );
-    row_action(&mut window.harness, &row, copy::menus::COPY_TO);
-    window.until("Copy to offers the account's folders", |h| {
-        h.count(".ds-pick-list") == 1 && h.count(".ds-pick-list-rows .ds-row") == 2
-    });
-    let offered = window.text(".ds-pick-list");
-    assert!(
-        offered.contains(&copy::menus::copy_within(ME)),
-        "it does not say whose folders these are: {offered}"
-    );
-    window.type_text(&format!("{PROJECTS}\n"));
-    window.until("the copy is queued and the picker gone", |h| {
-        h.count(".ds-pick-list") == 0
-    });
-    window.until_stored("the copy is queued", |store| !copies_in(store).is_empty());
-    assert_eq!(
-        copies(&window),
-        [PROJECTS],
-        "the server was not asked to copy it"
-    );
-    assert_eq!(
-        window.subjects(),
-        inbox,
-        "the copy took it out of the inbox"
-    );
+        // Copy to…, from the row's menu: the account's own folders, under its address.
+        let row = format!(
+            ".list .ds-list-item[*|aria-posinset=\"{}\"]",
+            row_of(&window.harness, subject).unwrap_or_default()
+        );
+        row_action(&mut window.harness, &row, copy::menus::COPY_TO);
+        window.until("Copy to offers the account's folders", |h| {
+            h.count(".ds-pick-list") == 1 && h.count(".ds-pick-list-rows .ds-row") == 2
+        });
+        let offered = window.text(".ds-pick-list");
+        assert!(
+            offered.contains(&copy::menus::copy_within(ME)),
+            "it does not say whose folders these are: {offered}"
+        );
+        window.type_text(&format!("{PROJECTS}\n"));
+        window.until("the copy is queued and the picker gone", |h| {
+            h.count(".ds-pick-list") == 0
+        });
+        window
+            .until_stored("the copy is queued", async |client| {
+                !copies_in(client.source()).await.is_empty()
+            })
+            .await;
+        assert_eq!(
+            copies(&window).await,
+            [PROJECTS],
+            "the server was not asked to copy it"
+        );
+        assert_eq!(
+            window.subjects(),
+            inbox,
+            "the copy took it out of the inbox"
+        );
 
-    // Projects lists it now, beside the inbox.
-    window.click(&format!(".ds-row[*|data-place=\"{PROJECTS}\"]"));
-    window.until("Projects lists the copy", |h| {
-        row_of(h, subject).is_some() && h.count(".list .ds-list-item") == 1
-    });
+        // Projects lists it now, beside the inbox.
+        window.click(&format!(".ds-row[*|data-place=\"{PROJECTS}\"]"));
+        window.until("Projects lists the copy", |h| {
+            row_of(h, subject).is_some() && h.count(".list .ds-list-item") == 1
+        });
 
-    // Ctrl-Z: out of Projects, and the server never hears of it.
-    window.press(&[PRIMARY], Key::Char('z'), 1);
-    window.until("the undo takes it out of Projects", |h| {
-        row_of(h, subject).is_none()
-    });
-    window.until_stored("the undo drops the queued copy", |store| {
-        copies_in(store).is_empty()
+        // Ctrl-Z: out of Projects, and the server never hears of it.
+        window.press(&[PRIMARY], Key::Char('z'), 1);
+        window.until("the undo takes it out of Projects", |h| {
+            row_of(h, subject).is_none()
+        });
+        window
+            .until_stored("the undo drops the queued copy", async |client| {
+                copies_in(client.source()).await.is_empty()
+            })
+            .await;
     });
 }

@@ -2,7 +2,7 @@ use crate::ui::app::App;
 use crate::ui::fixtures::{acct_account, dispatching, inbox_query, realistic};
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::*;
 use mail_logic::when::HourCycle;
 use mail_ui_kit::menu::Right;
@@ -15,37 +15,29 @@ use mail_ui_kit::ops::apply_label;
 mod naming_a_conversation {
     use super::*;
 
-    fn a_label(store: &SqliteStore, name: &str) -> LabelId {
-        let id = LabelId::generate();
-        mail_core::client::testing::seed::seed_label(
-            store,
-            id,
-            acct_account(),
-            name,
-            mail_domain::LabelOrigin::Provider,
-        );
-        id
+    async fn a_label(store: &Store, name: &str) -> LabelId {
+        crate::ui::fixtures::provider_label(store, &acct_account(), name).await
     }
 
-    #[test]
-    fn a_label_can_be_put_on_and_taken_off_again() {
-        let (store, _dir) = realistic();
-        let travel = a_label(&store, "travel");
-        let thread = store
+    #[tokio::test]
+    async fn a_label_can_be_put_on_and_taken_off_again() {
+        let (store, _dir) = realistic().await;
+        let client = crate::ui::fixtures::client(&store);
+        let travel = a_label(&store, "travel").await;
+        let thread = client
+            .stored()
             .threads(&inbox_query(), jiff::Timestamp::now())
+            .await
             .unwrap()
             .items[0]
             .id;
 
-        assert!(apply_label(
-            &crate::ui::fixtures::client(&store),
-            thread,
-            travel,
-            Membership::In
-        ));
+        assert!(apply_label(&client, thread, travel, Membership::In).await);
         assert!(
-            store
+            client
+                .stored()
                 .thread(thread)
+                .await
                 .unwrap()
                 .summary
                 .labels
@@ -53,15 +45,12 @@ mod naming_a_conversation {
             "the label never landed"
         );
 
-        assert!(apply_label(
-            &crate::ui::fixtures::client(&store),
-            thread,
-            travel,
-            Membership::Out
-        ));
+        assert!(apply_label(&client, thread, travel, Membership::Out).await);
         assert!(
-            !store
+            !client
+                .stored()
                 .thread(thread)
+                .await
                 .unwrap()
                 .summary
                 .labels
@@ -70,45 +59,40 @@ mod naming_a_conversation {
         );
     }
 
-    #[test]
-    fn labelling_a_gmail_conversation_reaches_gmail() {
+    #[tokio::test]
+    async fn labelling_a_gmail_conversation_reaches_gmail() {
         // Under `ServerLabels::Supported` a label is the server's, not ours. The fixture's
         // capabilities are the real account's, so this is the path the user's mail takes.
-        let (store, _dir) = realistic();
-        let travel = a_label(&store, "travel");
-        let thread = store
+        let (store, _dir) = realistic().await;
+        let client = crate::ui::fixtures::client(&store);
+        let travel = a_label(&store, "travel").await;
+        let thread = client
+            .stored()
             .threads(&inbox_query(), jiff::Timestamp::now())
+            .await
             .unwrap()
             .items[0]
             .id;
 
-        apply_label(
-            &crate::ui::fixtures::client(&store),
-            thread,
-            travel,
-            Membership::In,
-        );
+        apply_label(&client, thread, travel, Membership::In).await;
 
-        let queued = store
-            .outbox_due(acct_account(), jiff::Timestamp::now())
-            .unwrap();
+        let queued = seed::outbox_ops(&store, &acct_account()).await;
         assert!(
-            queued.iter().any(|entry| matches!(
-                &entry.op,
+            queued.iter().any(|op| matches!(
+                op,
                 ProtoOp::SetLabels { add, .. } if add.iter().any(|name| name == "travel")
             )),
-            "the label stopped at this machine: {:?}",
-            queued.iter().map(|e| &e.op).collect::<Vec<_>>()
+            "the label stopped at this machine: {queued:?}"
         );
     }
 
     #[tokio::test]
     async fn the_menu_opens_from_the_row_and_lists_what_there_is() {
         dispatching();
-        let (store, _dir) = realistic();
-        a_label(&store, "travel");
+        let (store, _dir) = realistic().await;
+        a_label(&store, "travel").await;
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        let seen = crate::ui::fixtures::rebuild_into(&mut dom);
+        let seen = crate::ui::fixtures::rebuild_settled(&mut dom).await;
         // The effect that fills `Shell::labels` runs as the store moves; one render settles it.
         dom.render_immediate(&mut NoOpMutations);
 

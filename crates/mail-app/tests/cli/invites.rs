@@ -8,22 +8,18 @@ use crate::store::acct_account;
 use jiff::Timestamp;
 use mail_app::cli;
 use mail_app::cli::invite::{InviteAction, InviteCommand};
-use mail_core::{SqliteStore, Store};
+use mail_core::Store;
 use mail_domain::*;
 use std::sync::Arc;
 
-const IDENTITY: IdentityId =
-    IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
-const ALIAS: IdentityId =
-    IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b2"));
 const INVITE: MessageId = MessageId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"));
 
 fn at(n: i64) -> Timestamp {
     Timestamp::from_second(1_790_000_000 + n).unwrap()
 }
 
-fn exercise(store: &Arc<SqliteStore>, command: &cli::Command) -> Result<String, String> {
-    cli::run(&crate::cli_mail::mail_at(store, at(100)), command)
+async fn exercise(store: &Arc<Store>, command: &cli::Command) -> Result<String, String> {
+    cli::run(&crate::cli_mail::mail_at(store, at(100)), command).await
 }
 
 /// A calendar object inviting `attendee`, with `method`, `sequence` and `status`.
@@ -81,50 +77,35 @@ fn request(attendee: &str) -> Vec<u8> {
 /// A store with one account, its default identity `me@example.test` (reply-to
 /// `me.reply@example.test`) and an alternate identity `alias@example.test`, holding one message
 /// built from `raw` — or its headers only when `raw` is `None`.
-fn seeded(raw: Option<Vec<u8>>) -> (Arc<SqliteStore>, tempfile::TempDir, ThreadId) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
-    {
-        mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
-        let identity = |id, name: &str, email: &str, reply_to, default| Identity {
+async fn seeded(raw: Option<Vec<u8>>) -> (Arc<Store>, tempfile::TempDir, ThreadId) {
+    let (dir, store) = mail_core::fixtures::seed::open().await;
+    mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
+    let seed_identity = async |name: &str, email: &str, reply_to: &str, default| {
+        let id =
+            mail_core::fixtures::seed::add_identity(&store, &acct_account(), email, default).await;
+        mail_core::identity::edit(
+            &store,
             id,
-            account: acct_account(),
-            from: Address {
-                name: Some(name.to_owned()),
-                email: email.parse().unwrap(),
+            &mail_domain::account::Typed {
+                name: name.to_owned(),
+                email: email.to_owned(),
+                reply_to: reply_to.to_owned(),
             },
-            reply_to,
-            signature: None,
-            default,
-        };
-        mail_core::fixtures::seed::seed_identity(
-            &store,
-            &identity(
-                IDENTITY,
-                "Me",
-                "me@example.test",
-                Some(Address {
-                    name: None,
-                    email: "me.reply@example.test".parse().unwrap(),
-                }),
-                IsDefault::Default,
-            ),
-        );
-        mail_core::fixtures::seed::seed_identity(
-            &store,
-            &identity(
-                ALIAS,
-                "Me (alias)",
-                "alias@example.test",
-                None,
-                IsDefault::Alternate,
-            ),
-        );
-    }
-    let blob = store
-        .blobs()
-        .put(raw.as_deref().unwrap_or(b"headers"))
+        )
+        .await
         .unwrap();
+    };
+    seed_identity(
+        "Me",
+        "me@example.test",
+        "me.reply@example.test",
+        IsDefault::Default,
+    )
+    .await;
+    seed_identity("Me (alias)", "alias@example.test", "", IsDefault::Alternate).await;
+    mail_core::fixtures::seed::folders(&store, &acct_account(), &["INBOX"]).await;
+    let blob =
+        mail_core::fixtures::seed::put_blob(&store, raw.as_deref().unwrap_or(b"headers")).await;
     let thread = ThreadId::generate();
     let message = Message {
         id: INVITE,
@@ -163,58 +144,72 @@ fn seeded(raw: Option<Vec<u8>>) -> (Arc<SqliteStore>, tempfile::TempDir, ThreadI
         },
         attachments: vec![],
     };
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: None,
-                messages: vec![Fetched {
-                    remote: RemoteRef::Imap {
-                        mailbox: "INBOX".to_owned(),
-                        uidvalidity: 7,
-                        uid: 42,
-                    },
-                    key: message.key.clone(),
-                    raw: blob,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        &store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: vec![Fetched {
+                remote: RemoteRef::Imap {
+                    mailbox: "INBOX".to_owned(),
+                    uidvalidity: 7,
+                    uid: 42,
+                },
+                key: message.key.clone(),
+                raw: blob,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     (Arc::new(store), dir, thread)
 }
 
 /// Every submission queued, as `(mail_from, rcpt_to, bytes)`.
-fn submissions(store: &SqliteStore) -> Vec<(String, Vec<String>, String)> {
-    store
-        .outbox_due(acct_account(), at(1_000_000))
-        .unwrap()
-        .into_iter()
-        .filter_map(|entry| match entry.op {
-            ProtoOp::Submit {
-                raw,
-                mail_from,
-                rcpt_to,
-                ..
-            } => {
-                let bytes = store.blobs().get(raw).unwrap();
-                Some((mail_from, rcpt_to, String::from_utf8(bytes).unwrap()))
-            }
-            _ => None,
-        })
-        .collect()
+async fn submissions(store: &Store) -> Vec<(String, Vec<String>, String)> {
+    let mut sent = Vec::new();
+    for op in mail_core::fixtures::seed::outbox_ops(store, &acct_account()).await {
+        if let ProtoOp::Submit {
+            raw,
+            mail_from,
+            rcpt_to,
+            ..
+        } = op
+        {
+            let bytes = mail_core::fixtures::seed::blob_bytes(store, &raw).await;
+            sent.push((mail_from, rcpt_to, String::from_utf8(bytes).unwrap()));
+        }
+    }
+    sent
+}
+
+/// How the invitation has been answered on this machine, if it has.
+async fn invite_answer(store: &Store) -> Option<InviteAnswer> {
+    let state = mail_core::fixtures::in_read!(store, |read| {
+        let message = mail_core::read::message(&mut read, INVITE)
+            .await
+            .unwrap()
+            .expect("the message is stored");
+        mail_core::invite::state(&mut read, &message).await.unwrap()
+    });
+    match state {
+        mail_core::invite::InviteState::Shown { answered, .. } => answered,
+        _ => None,
+    }
 }
 
 fn invite(action: InviteAction) -> cli::Command {
@@ -238,20 +233,22 @@ fn calendar_of(bytes: &str) -> mail_domain::pim::Calendar {
     mail_domain::pim::ical::parse(&part.text).unwrap()
 }
 
-#[test]
-fn show_says_a_message_invites_and_how_to_see_it_without_answering() {
-    let (store, _dir, thread) = seeded(Some(request("me@example.test")));
-    let out = exercise(&store, &cli::Command::Show { thread }).unwrap();
+#[tokio::test]
+async fn show_says_a_message_invites_and_how_to_see_it_without_answering() {
+    let (store, _dir, thread) = seeded(Some(request("me@example.test"))).await;
+    let out = exercise(&store, &cli::Command::Show { thread })
+        .await
+        .unwrap();
     assert!(out.contains("invitation: Design review"), "{out}");
     assert!(out.contains(&format!("mailo invite {INVITE}")), "{out}");
-    assert!(submissions(&store).is_empty());
-    assert_eq!(store.invite_answer(INVITE).unwrap(), None);
+    assert!(submissions(&store).await.is_empty());
+    assert_eq!(invite_answer(&store).await, None);
 }
 
-#[test]
-fn invite_shows_the_event_its_people_and_how_to_answer() {
-    let (store, _dir, _) = seeded(Some(request("me@example.test")));
-    let out = exercise(&store, &invite(InviteAction::Show)).unwrap();
+#[tokio::test]
+async fn invite_shows_the_event_its_people_and_how_to_answer() {
+    let (store, _dir, _) = seeded(Some(request("me@example.test"))).await;
+    let out = exercise(&store, &invite(InviteAction::Show)).await.unwrap();
     for expected in [
         "Design review",
         "an invitation",
@@ -267,18 +264,19 @@ fn invite_shows_the_event_its_people_and_how_to_answer() {
     }
 }
 
-#[test]
-fn accepting_queues_a_reply_to_the_organiser_naming_only_the_user_and_records_it() {
-    let (store, _dir, _) = seeded(Some(request("me@example.test")));
+#[tokio::test]
+async fn accepting_queues_a_reply_to_the_organiser_naming_only_the_user_and_records_it() {
+    let (store, _dir, _) = seeded(Some(request("me@example.test"))).await;
     let out = exercise(
         &store,
         &answer(Attendance::Accepted, Some("Looking forward to it")),
     )
+    .await
     .unwrap();
     assert!(out.contains("accepted"), "{out}");
     assert!(out.contains("ada@example.test"), "{out}");
 
-    let sent = submissions(&store);
+    let sent = submissions(&store).await;
     assert_eq!(sent.len(), 1);
     let (mail_from, rcpt_to, bytes) = &sent[0];
     assert_eq!(mail_from, "me@example.test");
@@ -318,7 +316,7 @@ fn accepting_queues_a_reply_to_the_organiser_naming_only_the_user_and_records_it
     assert_eq!(reply.zones.len(), 0);
 
     assert_eq!(
-        store.invite_answer(INVITE).unwrap(),
+        invite_answer(&store).await,
         Some(InviteAnswer {
             message: INVITE,
             attendance: Attendance::Accepted,
@@ -327,17 +325,21 @@ fn accepting_queues_a_reply_to_the_organiser_naming_only_the_user_and_records_it
             answered_at: at(100),
         })
     );
-    let out = exercise(&store, &invite(InviteAction::Show)).unwrap();
+    let out = exercise(&store, &invite(InviteAction::Show)).await.unwrap();
     assert!(out.contains("you answered: accepted"), "{out}");
 }
 
-#[test]
-fn answering_again_sends_a_new_reply_and_shows_the_current_answer() {
-    let (store, _dir, thread) = seeded(Some(request("me@example.test")));
-    exercise(&store, &answer(Attendance::Accepted, None)).unwrap();
-    exercise(&store, &answer(Attendance::Declined, None)).unwrap();
+#[tokio::test]
+async fn answering_again_sends_a_new_reply_and_shows_the_current_answer() {
+    let (store, _dir, thread) = seeded(Some(request("me@example.test"))).await;
+    exercise(&store, &answer(Attendance::Accepted, None))
+        .await
+        .unwrap();
+    exercise(&store, &answer(Attendance::Declined, None))
+        .await
+        .unwrap();
 
-    let sent = submissions(&store);
+    let sent = submissions(&store).await;
     assert_eq!(sent.len(), 2);
     assert!(sent[1].2.contains("Subject: Declined: Design review"));
     let reply = calendar_of(&sent[1].2);
@@ -346,18 +348,22 @@ fn answering_again_sends_a_new_reply_and_shows_the_current_answer() {
         mail_domain::pim::ical::PartStat::Declined
     );
     assert_eq!(
-        store.invite_answer(INVITE).unwrap().map(|a| a.attendance),
+        invite_answer(&store).await.map(|a| a.attendance),
         Some(Attendance::Declined)
     );
-    let out = exercise(&store, &cli::Command::Show { thread }).unwrap();
+    let out = exercise(&store, &cli::Command::Show { thread })
+        .await
+        .unwrap();
     assert!(out.contains("you answered: declined"), "{out}");
 }
 
-#[test]
-fn an_invitation_to_an_alias_is_answered_as_that_identity_whatever_its_case() {
-    let (store, _dir, _) = seeded(Some(request("Alias@Example.TEST")));
-    exercise(&store, &answer(Attendance::Tentative, None)).unwrap();
-    let sent = submissions(&store);
+#[tokio::test]
+async fn an_invitation_to_an_alias_is_answered_as_that_identity_whatever_its_case() {
+    let (store, _dir, _) = seeded(Some(request("Alias@Example.TEST"))).await;
+    exercise(&store, &answer(Attendance::Tentative, None))
+        .await
+        .unwrap();
+    let sent = submissions(&store).await;
     assert_eq!(
         sent[0].0, "alias@example.test",
         "sent as the invited identity"
@@ -375,11 +381,13 @@ fn an_invitation_to_an_alias_is_answered_as_that_identity_whatever_its_case() {
     );
 }
 
-#[test]
-fn an_invitation_to_an_identitys_reply_to_address_is_the_users_too() {
-    let (store, _dir, _) = seeded(Some(request("me.reply@example.test")));
-    exercise(&store, &answer(Attendance::Accepted, None)).unwrap();
-    let sent = submissions(&store);
+#[tokio::test]
+async fn an_invitation_to_an_identitys_reply_to_address_is_the_users_too() {
+    let (store, _dir, _) = seeded(Some(request("me.reply@example.test"))).await;
+    exercise(&store, &answer(Attendance::Accepted, None))
+        .await
+        .unwrap();
+    let sent = submissions(&store).await;
     assert_eq!(sent[0].0, "me@example.test");
     let reply = calendar_of(&sent[0].2);
     assert_eq!(
@@ -388,74 +396,86 @@ fn an_invitation_to_an_identitys_reply_to_address_is_the_users_too() {
     );
 }
 
-#[test]
-fn an_invitation_that_does_not_name_the_user_is_shown_but_not_answered() {
-    let (store, _dir, _) = seeded(Some(request("someone.else@example.test")));
-    let out = exercise(&store, &invite(InviteAction::Show)).unwrap();
+#[tokio::test]
+async fn an_invitation_that_does_not_name_the_user_is_shown_but_not_answered() {
+    let (store, _dir, _) = seeded(Some(request("someone.else@example.test"))).await;
+    let out = exercise(&store, &invite(InviteAction::Show)).await.unwrap();
     assert!(!out.contains("accept|tentative|decline"), "{out}");
-    let err = exercise(&store, &answer(Attendance::Accepted, None)).unwrap_err();
+    let err = exercise(&store, &answer(Attendance::Accepted, None))
+        .await
+        .unwrap_err();
     assert!(err.contains("attendees"), "{err}");
-    assert!(submissions(&store).is_empty());
-    assert_eq!(store.invite_answer(INVITE).unwrap(), None);
+    assert!(submissions(&store).await.is_empty());
+    assert_eq!(invite_answer(&store).await, None);
 }
 
-#[test]
-fn a_cancellation_is_shown_as_cancelled_and_has_nothing_to_answer() {
+#[tokio::test]
+async fn a_cancellation_is_shown_as_cancelled_and_has_nothing_to_answer() {
     let raw = message_with(
         &calendar("CANCEL", "me@example.test", 1, "CANCELLED"),
         "CANCEL",
     );
-    let (store, _dir, thread) = seeded(Some(raw));
-    let out = exercise(&store, &invite(InviteAction::Show)).unwrap();
+    let (store, _dir, thread) = seeded(Some(raw)).await;
+    let out = exercise(&store, &invite(InviteAction::Show)).await.unwrap();
     assert!(out.contains("CANCELLED"), "{out}");
     assert!(!out.contains("accept|tentative|decline"), "{out}");
-    let out = exercise(&store, &cli::Command::Show { thread }).unwrap();
+    let out = exercise(&store, &cli::Command::Show { thread })
+        .await
+        .unwrap();
     assert!(out.contains("cancelled: Design review"), "{out}");
-    let err = exercise(&store, &answer(Attendance::Declined, None)).unwrap_err();
+    let err = exercise(&store, &answer(Attendance::Declined, None))
+        .await
+        .unwrap_err();
     assert!(err.contains("cancelled"), "{err}");
-    assert!(submissions(&store).is_empty());
+    assert!(submissions(&store).await.is_empty());
 }
 
-#[test]
-fn an_update_says_it_is_one() {
+#[tokio::test]
+async fn an_update_says_it_is_one() {
     let raw = message_with(
         &calendar("REQUEST", "me@example.test", 3, "CONFIRMED"),
         "REQUEST",
     );
-    let (store, _dir, _) = seeded(Some(raw));
-    let out = exercise(&store, &invite(InviteAction::Show)).unwrap();
+    let (store, _dir, _) = seeded(Some(raw)).await;
+    let out = exercise(&store, &invite(InviteAction::Show)).await.unwrap();
     assert!(out.contains("an updated invitation (revision 3)"), "{out}");
-    exercise(&store, &answer(Attendance::Accepted, None)).unwrap();
-    let reply = calendar_of(&submissions(&store)[0].2);
+    exercise(&store, &answer(Attendance::Accepted, None))
+        .await
+        .unwrap();
+    let reply = calendar_of(&submissions(&store).await[0].2);
     assert_eq!(reply.events[0].sequence, 3, "the revision answered");
-    assert_eq!(store.invite_answer(INVITE).unwrap().unwrap().sequence, 3);
+    assert_eq!(invite_answer(&store).await.unwrap().sequence, 3);
 }
 
-#[test]
-fn someone_answering_the_users_invitation_is_summarised_as_who_answered_what() {
+#[tokio::test]
+async fn someone_answering_the_users_invitation_is_summarised_as_who_answered_what() {
     let reply = "BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\n\
                  UID:review-7@example.test\r\nDTSTAMP:20260921T090000Z\r\n\
                  DTSTART:20261005T120000Z\r\nSUMMARY:Design review\r\n\
                  ORGANIZER:mailto:me@example.test\r\n\
                  ATTENDEE;CN=Charles;PARTSTAT=TENTATIVE:mailto:charles@example.test\r\n\
                  COMMENT:Might be late\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-    let (store, _dir, _) = seeded(Some(message_with(reply, "REPLY")));
-    let out = exercise(&store, &invite(InviteAction::Show)).unwrap();
+    let (store, _dir, _) = seeded(Some(message_with(reply, "REPLY"))).await;
+    let out = exercise(&store, &invite(InviteAction::Show)).await.unwrap();
     assert!(out.contains("an answer to an invitation you sent"), "{out}");
     assert!(
         out.contains("Charles <charles@example.test>  tentative"),
         "{out}"
     );
     assert!(out.contains("comment:   Might be late"), "{out}");
-    let err = exercise(&store, &answer(Attendance::Accepted, None)).unwrap_err();
+    let err = exercise(&store, &answer(Attendance::Accepted, None))
+        .await
+        .unwrap_err();
     assert!(err.contains("answer to an invitation"), "{err}");
 }
 
-#[test]
-fn the_ics_export_is_the_invitation_and_reads_back_as_the_same_one() {
-    let (store, dir, _) = seeded(Some(request("me@example.test")));
+#[tokio::test]
+async fn the_ics_export_is_the_invitation_and_reads_back_as_the_same_one() {
+    let (store, dir, _) = seeded(Some(request("me@example.test"))).await;
     let path = dir.path().join("review.ics");
-    let out = exercise(&store, &invite(InviteAction::Ics(path.clone()))).unwrap();
+    let out = exercise(&store, &invite(InviteAction::Ics(path.clone())))
+        .await
+        .unwrap();
     assert!(out.contains("review.ics"), "{out}");
     let exported = std::fs::read(&path).unwrap();
     assert_eq!(
@@ -472,23 +492,32 @@ fn the_ics_export_is_the_invitation_and_reads_back_as_the_same_one() {
     assert_eq!(from_file, from_message);
 }
 
-#[test]
-fn headers_alone_cannot_say_whether_a_message_invites() {
-    let (store, _dir, _) = seeded(None);
-    let err = exercise(&store, &answer(Attendance::Accepted, None)).unwrap_err();
+#[tokio::test]
+async fn headers_alone_cannot_say_whether_a_message_invites() {
+    let (store, _dir, _) = seeded(None).await;
+    let err = exercise(&store, &answer(Attendance::Accepted, None))
+        .await
+        .unwrap_err();
     assert!(err.contains("mailo sync"), "{err}");
-    let err = exercise(&store, &invite(InviteAction::Show)).unwrap_err();
+    let err = exercise(&store, &invite(InviteAction::Show))
+        .await
+        .unwrap_err();
     assert!(err.contains("mailo sync"), "{err}");
 }
 
-#[test]
-fn a_message_with_no_invitation_says_so() {
+#[tokio::test]
+async fn a_message_with_no_invitation_says_so() {
     let (store, _dir, thread) = seeded(Some(
         b"From: ada@example.test\r\nSubject: hi\r\n\r\nhello\r\n".to_vec(),
-    ));
-    let err = exercise(&store, &invite(InviteAction::Show)).unwrap_err();
+    ))
+    .await;
+    let err = exercise(&store, &invite(InviteAction::Show))
+        .await
+        .unwrap_err();
     assert!(err.contains("no calendar invitation"), "{err}");
-    let out = exercise(&store, &cli::Command::Show { thread }).unwrap();
+    let out = exercise(&store, &cli::Command::Show { thread })
+        .await
+        .unwrap();
     assert!(!out.contains("mailo invite"), "{out}");
 }
 

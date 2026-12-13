@@ -3,8 +3,6 @@
 //! when it is set back, and every choice is one step away under Send ▾ or ⋯. Rows are found by
 //! their `data-row`, controls by their accessible names.
 
-use mail_core::client::testing::Store;
-
 use super::*;
 use crate::compose::composer::foot::{More, more_items, pick_more, pick_send, send_items};
 use crate::compose::composer::page::Float;
@@ -12,8 +10,7 @@ use crate::compose::composer::props::sends_items;
 use crate::compose::composer::protection::{self, Protection};
 use crate::compose::composer::receipt;
 use crate::compose::composer::remind::{self, Remind};
-use crate::ui::fixtures::{acct_account, seeded};
-use mail_core::client::testing::SqliteStore;
+use crate::ui::fixtures::seeded;
 use mail_ui_kit::lines::List;
 use ui_components::components::menus::item::item::MenuItem as Line;
 
@@ -21,18 +18,6 @@ use ui_components::components::menus::item::item::MenuItem as Line;
 const OPTIONAL: [&str; 8] = [
     "from", "cc", "bcc", "sends", "remind", "security", "receipt", "attached",
 ];
-
-fn fresh_draft(store: &SqliteStore) -> Draft {
-    mail_core::client::testing::core::compose::draft_new(
-        store,
-        acct_account(),
-        &[],
-        "",
-        "",
-        jiff::Timestamp::now(),
-    )
-    .unwrap_or_else(|why| panic!("a new draft: {why}"))
-}
 
 fn row(name: &str) -> String {
     format!("data-row=\"{name}\"")
@@ -54,9 +39,10 @@ fn titles(items: &[Line<String>]) -> Vec<String> {
 
 #[tokio::test]
 async fn a_new_message_draws_subject_to_the_body_and_the_foot_and_nothing_else() {
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
-    let (mut window, _seen) = Window::open(crate::ui::fixtures::client(&store), draft, None);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let (mut window, _seen) =
+        Window::open(crate::ui::fixtures::client(&store), draft, None).await;
     let markup = window.render();
     assert!(markup.contains("c-title"), "no subject:\n{markup}");
     assert!(markup.contains(&row("to")), "no To row:\n{markup}");
@@ -135,12 +121,13 @@ async fn setting_a_choice_draws_its_row_and_setting_it_back_removes_it() {
         },
     ];
     for choice in choices {
-        let (store, _dir) = seeded();
+        let (store, _dir) = seeded().await;
         let (mut window, _seen) = Window::open(
-            crate::ui::fixtures::client(&store.clone()),
-            fresh_draft(&store),
+            crate::ui::fixtures::client(&store),
+            fresh_draft(&store).await,
             None,
-        );
+        )
+        .await;
         let mut page = window.page();
         assert!(
             !window.render().contains(&row(choice.row)),
@@ -171,12 +158,13 @@ async fn setting_a_choice_draws_its_row_and_setting_it_back_removes_it() {
 #[tokio::test]
 async fn cc_and_bcc_are_drawn_once_added_or_while_someone_is_on_them() {
     for (list, name) in [(List::Cc, "cc"), (List::Bcc, "bcc")] {
-        let (store, _dir) = seeded();
+        let (store, _dir) = seeded().await;
         let (mut window, _seen) = Window::open(
-            crate::ui::fixtures::client(&store.clone()),
-            fresh_draft(&store),
+            crate::ui::fixtures::client(&store),
+            fresh_draft(&store).await,
             None,
-        );
+        )
+        .await;
         let mut page = window.page();
         window.dom.in_runtime(|| page.write().reveal(list));
         let markup = window.render();
@@ -188,7 +176,7 @@ async fn cc_and_bcc_are_drawn_once_added_or_while_someone_is_on_them() {
         );
 
         // A draft that already has someone on it opens with the row.
-        let mut draft = fresh_draft(&store);
+        let mut draft = fresh_draft(&store).await;
         let someone = Address {
             name: None,
             email: "sam@example.test".parse().unwrap(),
@@ -197,10 +185,13 @@ async fn cc_and_bcc_are_drawn_once_added_or_while_someone_is_on_them() {
             List::Cc => draft.cc = vec![someone],
             _ => draft.bcc = vec![someone],
         }
-        mail_core::client::testing::core::compose::save(&store, &draft)
-            .unwrap_or_else(|why| panic!("{why}"));
+        mail_core::fixtures::in_write!(store, |write| {
+            mail_core::client::testing::core::compose::save(&mut write, &draft)
+                .await
+                .unwrap_or_else(|why| panic!("{why}"))
+        });
         let (mut window, _seen) =
-            Window::open(crate::ui::fixtures::client(&store.clone()), draft, None);
+            Window::open(crate::ui::fixtures::client(&store), draft, None).await;
         assert!(
             window.render().contains(&row(name)),
             "{name} while someone is on it"
@@ -210,13 +201,10 @@ async fn cc_and_bcc_are_drawn_once_added_or_while_someone_is_on_them() {
 
 #[tokio::test]
 async fn bcc_is_written_to_the_draft() {
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
-    let (window, _seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
-        draft.clone(),
-        None,
-    );
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let (window, _seen) = Window::open(client.clone(), draft.clone(), None).await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -225,14 +213,18 @@ async fn bcc_is_written_to_the_draft() {
             &mut write,
             List::Bcc
         ));
-        crate::compose::composer::life::save(
-            &crate::ui::fixtures::client(&store),
-            &mut write,
-            jiff::Timestamp::now(),
-        )
-        .unwrap_or_else(|why| panic!("{why}"));
     });
-    let stored = store.draft(draft.id).unwrap_or_else(|why| panic!("{why}"));
+    {
+        let _runtime = window.enter();
+        crate::compose::composer::life::save_shown(&client, page, jiff::Timestamp::now())
+            .await
+            .unwrap_or_else(|why| panic!("{why}"));
+    }
+    let stored = client
+        .stored()
+        .draft(draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
     let bcc: Vec<&str> = stored.bcc.iter().map(|one| one.email.as_str()).collect();
     assert_eq!(bcc, ["hidden@example.test"]);
     assert!(stored.to.is_empty() && stored.cc.is_empty());
@@ -241,7 +233,7 @@ async fn bcc_is_written_to_the_draft() {
 #[tokio::test]
 async fn from_is_drawn_only_with_more_than_one_address_to_send_from() {
     // The Work Space sends from several; the seeded store from one (the test above).
-    let (markup, _root) = super::render::window_with(|_, _| {});
+    let (markup, _root) = super::render::window_with(async |_, _| {}).await;
     assert!(markup.contains(&row("from")), "{markup}");
 }
 
@@ -385,22 +377,25 @@ fn priority_and_a_delivery_receipt_are_picked_from_more_and_saved_on_the_draft()
 
 #[tokio::test]
 async fn delete_draft_can_be_taken_back() {
-    let (store, _dir) = seeded();
-    let mut draft = fresh_draft(&store);
+    let (store, _dir) = seeded().await;
+    let mut draft = fresh_draft(&store).await;
     draft.subject = "Lunch on Friday".to_owned();
-    mail_core::client::testing::core::compose::save(&store, &draft)
-        .unwrap_or_else(|why| panic!("{why}"));
-    let (mut window, _seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
-        draft.clone(),
-        None,
-    );
+    mail_core::fixtures::in_write!(store, |write| {
+        mail_core::client::testing::core::compose::save(&mut write, &draft)
+            .await
+            .unwrap_or_else(|why| panic!("{why}"))
+    });
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, _seen) = Window::open(client.clone(), draft.clone(), None).await;
     let (page, shell, desk) = (window.page(), window.shell, window.desk);
     window.dom.in_scope(dioxus_core::ScopeId::APP, || {
-        crate::compose::composer::delete_draft(page, shell, desk);
+        spawn(crate::compose::composer::delete_draft(page, shell, desk));
     });
-    window.render();
-    assert!(store.draft(draft.id).is_err(), "the draft is still there");
+    window.settled().await;
+    assert!(
+        client.stored().draft(draft.id).await.is_err(),
+        "the draft is still there"
+    );
     let entry = window
         .dom
         .in_runtime(|| {
@@ -410,43 +405,50 @@ async fn delete_draft_can_be_taken_back() {
         .unwrap_or_else(|| panic!("nothing to take back"));
     for part in &entry {
         assert!(
-            mail_core::client::testing::core::act::take_back(&store, part),
+            mail_core::client::testing::core::act::take_back(&store, part).await,
             "{part:?}"
         );
     }
-    let back = store
+    let back = client
+        .stored()
         .draft(draft.id)
+        .await
         .unwrap_or_else(|why| panic!("not back: {why}"));
     assert_eq!(back.subject, "Lunch on Friday");
 }
 
 /// What is typed that is not an address stays typed and marks its field, not the page; typing in
 /// the field takes the mark off, and an address committed there leaves no mark.
-#[test]
-fn what_is_not_an_address_marks_its_field() {
+#[tokio::test]
+async fn what_is_not_an_address_marks_its_field() {
     use crate::compose::composer::recipients::{commit_typed, typed};
-    let (store, _dir) = seeded();
-    let mut page = page_of("");
-    page.typed_to = "/".to_owned();
-    assert!(!commit_typed(&mut page, List::To));
-    assert_eq!(page.typed_to, "/", "the entry was dropped");
-    assert!(page.misread(List::To).is_some(), "To is not marked");
-    assert!(page.misread(List::Cc).is_none(), "Cc is marked");
-    assert_eq!(page.notice, None, "the page put up a notice");
+    let (store, _dir) = seeded().await;
+    let held = held(page_of(""));
+    let mut page = held.page;
+    page.write().typed_to = "/".to_owned();
+    assert!(!commit_typed(&mut page.write(), List::To));
+    assert_eq!(page.peek().typed_to, "/", "the entry was dropped");
+    assert!(page.peek().misread(List::To).is_some(), "To is not marked");
+    assert!(page.peek().misread(List::Cc).is_none(), "Cc is marked");
+    assert_eq!(page.peek().notice, None, "the page put up a notice");
 
     typed(
-        &mut page,
+        page,
         List::To,
         "ada@example.test".to_owned(),
         &crate::ui::fixtures::client(&store),
+    )
+    .await;
+    assert!(
+        page.peek().misread(List::To).is_none(),
+        "typing left the mark"
     );
-    assert!(page.misread(List::To).is_none(), "typing left the mark");
-    page.typed_to = "ada@".to_owned();
-    assert!(!commit_typed(&mut page, List::To));
-    assert!(!commit_typed(&mut page, List::To));
-    let count = page.misread(List::To).map(|misread| misread.count);
-    page.typed_to = "ada@example.test".to_owned();
-    assert!(commit_typed(&mut page, List::To));
-    assert!(page.misread.is_none(), "an address left the mark");
+    page.write().typed_to = "ada@".to_owned();
+    assert!(!commit_typed(&mut page.write(), List::To));
+    assert!(!commit_typed(&mut page.write(), List::To));
+    let count = page.peek().misread(List::To).map(|misread| misread.count);
+    page.write().typed_to = "ada@example.test".to_owned();
+    assert!(commit_typed(&mut page.write(), List::To));
+    assert!(page.peek().misread.is_none(), "an address left the mark");
     assert_eq!(count, Some(2), "a second refusal is not a new one");
 }

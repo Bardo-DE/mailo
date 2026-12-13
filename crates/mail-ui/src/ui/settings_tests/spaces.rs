@@ -2,8 +2,8 @@
 //! its row, and each of the page's edits written to the Spaces file the other windows read. Dragging
 //! a Space into a new place is a lane (`tests/app/lanes/spaces.rs`): it takes a real pointer.
 
-use crate::ui::fixtures::{Work, click, drain_seen, type_into, work};
-use crate::ui::settings_tests::window::opened_on;
+use crate::ui::fixtures::{Work, click, type_into, work};
+use crate::ui::settings_tests::window::{opened_on, settled};
 use dioxus::dioxus_core::VirtualDom;
 use mail_ui_kit::space::{Spaces, stored};
 use mail_ui_kit::view::PageId;
@@ -17,19 +17,19 @@ fn on_disk(built: &Work) -> Spaces {
 }
 
 /// The Settings window on the Spaces page, with the first Space's page pushed.
-fn first_space(built: &Work) -> (VirtualDom, crate::ui::fixtures::Seen) {
-    let (mut dom, seen) = opened_on(built, PageId::SPACES);
+async fn first_space(built: &Work) -> (VirtualDom, crate::ui::fixtures::Seen) {
+    let (mut dom, seen) = opened_on(built, PageId::SPACES).await;
     let page = dioxus_ssr::render(&dom);
     let at = page.find("spaces-pane-open-").expect("a Space's row");
     let id: String = page[at..].chars().take_while(|c| *c != '"').collect();
-    let seen = click(&mut dom, seen.one("id", &id)).merge(drain_seen(&mut dom));
+    let seen = click(&mut dom, seen.one("id", &id)).merge(settled(&mut dom).await);
     (dom, seen)
 }
 
-#[test]
-fn the_list_names_each_space_and_offers_a_new_one() {
-    let built = work();
-    let (dom, _) = opened_on(&built, PageId::SPACES);
+#[tokio::test]
+async fn the_list_names_each_space_and_offers_a_new_one() {
+    let built = work().await;
+    let (dom, _) = opened_on(&built, PageId::SPACES).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(">Work<"), "{page}");
     assert!(page.contains(copy::controls::NEW_SPACE), "{page}");
@@ -39,10 +39,10 @@ fn the_list_names_each_space_and_offers_a_new_one() {
     );
 }
 
-#[test]
-fn a_space_s_page_has_its_name_colour_theme_and_accounts_and_no_delete_when_it_is_the_last() {
-    let built = work();
-    let (dom, _) = first_space(&built);
+#[tokio::test]
+async fn a_space_s_page_has_its_name_colour_theme_and_accounts_and_no_delete_when_it_is_the_last() {
+    let built = work().await;
+    let (dom, _) = first_space(&built).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("value=\"Work\""), "the name's field: {page}");
     assert_eq!(
@@ -62,10 +62,10 @@ fn a_space_s_page_has_its_name_colour_theme_and_accounts_and_no_delete_when_it_i
     );
 }
 
-#[test]
-fn a_colour_and_a_theme_picked_are_written() {
-    let built = work();
-    let (mut dom, seen) = first_space(&built);
+#[tokio::test]
+async fn a_colour_and_a_theme_picked_are_written() {
+    let built = work().await;
+    let (mut dom, seen) = first_space(&built).await;
     click(&mut dom, seen.one("aria-label", PRESETS[2].name));
     let after = on_disk(&built);
     assert_eq!(
@@ -73,7 +73,7 @@ fn a_colour_and_a_theme_picked_are_written() {
         PRESETS[2].dots,
         "the colour was not kept"
     );
-    let seen = drain_seen(&mut dom).merge(seen);
+    let seen = settled(&mut dom).await.merge(seen);
     // System, Light, Dark.
     click(
         &mut dom,
@@ -93,13 +93,13 @@ fn rows(dom: &VirtualDom) -> usize {
 
 /// New Space opens a page for a Space that is not there yet: nothing is added until Create
 /// Space, and then it is, named and tinted as drafted, and the pane goes back to the list.
-#[test]
-fn a_new_space_is_added_only_by_create_space() {
-    let built = work();
-    let (mut dom, seen) = opened_on(&built, PageId::SPACES);
+#[tokio::test]
+async fn a_new_space_is_added_only_by_create_space() {
+    let built = work().await;
+    let (mut dom, seen) = opened_on(&built, PageId::SPACES).await;
     let before = rows(&dom);
     let seen = click(&mut dom, seen.one("aria-label", copy::controls::NEW_SPACE))
-        .merge(drain_seen(&mut dom));
+        .merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     let name = format!("Space {}", before + 1);
     assert!(
@@ -135,13 +135,13 @@ fn a_new_space_is_added_only_by_create_space() {
 }
 
 /// A new Space's page left with back, or with its name blank, adds nothing.
-#[test]
-fn a_new_space_left_or_unnamed_is_not_added() {
-    let built = work();
-    let (mut dom, seen) = opened_on(&built, PageId::SPACES);
+#[tokio::test]
+async fn a_new_space_left_or_unnamed_is_not_added() {
+    let built = work().await;
+    let (mut dom, seen) = opened_on(&built, PageId::SPACES).await;
     let before = rows(&dom);
     let seen = click(&mut dom, seen.one("aria-label", copy::controls::NEW_SPACE))
-        .merge(drain_seen(&mut dom));
+        .merge(settled(&mut dom).await);
     let seen = type_into(
         &mut dom,
         seen.one("aria-label", copy::fields::SPACE_NAME),
@@ -166,28 +166,28 @@ fn a_new_space_left_or_unnamed_is_not_added() {
 }
 
 /// A Space made with Create Space can be deleted from its page, after asking.
-#[test]
-fn a_new_space_can_be_deleted_after_asking() {
-    let built = work();
-    let (mut dom, seen) = opened_on(&built, PageId::SPACES);
+#[tokio::test]
+async fn a_new_space_can_be_deleted_after_asking() {
+    let built = work().await;
+    let (mut dom, seen) = opened_on(&built, PageId::SPACES).await;
     let before = rows(&dom);
     let seen = click(&mut dom, seen.one("aria-label", copy::controls::NEW_SPACE))
-        .merge(drain_seen(&mut dom));
+        .merge(settled(&mut dom).await);
     let seen = click(
         &mut dom,
         seen.one("aria-label", copy::controls::CREATE_SPACE),
     )
-    .merge(drain_seen(&mut dom))
+    .merge(settled(&mut dom).await)
     .merge(seen);
     let name = format!("Space {}", before + 1);
     let seen = click(
         &mut dom,
         seen.one("aria-label", &copy::aria::details_for(&name)),
     )
-    .merge(drain_seen(&mut dom))
+    .merge(settled(&mut dom).await)
     .merge(seen);
     let delete = seen.one("aria-label", &copy::confirm::delete_space(&name));
-    let seen = click(&mut dom, delete).merge(drain_seen(&mut dom));
+    let seen = click(&mut dom, delete).merge(settled(&mut dom).await);
     assert_eq!(on_disk(&built).count(), before + 1, "deleted before asking");
     assert!(
         dioxus_ssr::render(&dom).contains(copy::confirm::DELETE_SPACE_KEEPS),
@@ -206,9 +206,9 @@ fn a_new_space_can_be_deleted_after_asking() {
     );
 }
 
-#[test]
-fn the_window_opens_on_the_space_s_page_it_is_asked_for() {
-    let built = work();
+#[tokio::test]
+async fn the_window_opens_on_the_space_s_page_it_is_asked_for() {
+    let built = work().await;
     let first = on_disk(&built).current().id;
     let asked = mail_ui_kit::settings_at::SettingsAsked::default();
     asked.ask(mail_ui_kit::settings_at::SettingsAt::Space(first));
@@ -217,7 +217,7 @@ fn the_window_opens_on_the_space_s_page_it_is_asked_for() {
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(asked);
-    let _ = crate::ui::fixtures::rebuild_into(&mut dom).merge(drain_seen(&mut dom));
+    let _ = crate::ui::fixtures::rebuild_into(&mut dom).merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("data-page=\"Spaces\""), "{page}");
     assert!(

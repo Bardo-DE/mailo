@@ -5,11 +5,12 @@
 use crate::ui::app::App;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Seen, chord, click, dispatching, listed_subjects, menu_names, open_row_menu,
-    rebuild_into, row_action, settle, work,
+    rebuild_settled, row_action, settle, settle_quiet, work,
 };
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::Client;
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_model::copy::menus;
 use std::sync::Arc;
@@ -17,33 +18,43 @@ use std::sync::Arc;
 struct Window {
     dom: VirtualDom,
     seen: Seen,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
+    client: Client,
     dana: ThreadId,
     /// Dana's row's subject: the newest conversation in the Inbox, unread, in the inbox.
     subject: String,
     _root: tempfile::TempDir,
 }
 
-fn window() -> Window {
+async fn window() -> Window {
     dispatching();
-    let built = work();
+    let built = work().await;
+    let client = crate::ui::fixtures::client(&built.store);
     let mut dom = VirtualDom::new(App)
-        .with_root_context(crate::ui::fixtures::client(&built.store))
+        .with_root_context(client.clone())
         .with_root_context(built.dirs.clone());
-    let seen = rebuild_into(&mut dom);
-    let subject = built.store.thread(built.dana).unwrap().summary.subject;
+    let seen = rebuild_settled(&mut dom).await;
+    let subject = client
+        .stored()
+        .thread(built.dana)
+        .await
+        .unwrap()
+        .summary
+        .subject;
     Window {
         dom,
         seen,
         store: built.store,
+        client,
         dana: built.dana,
         subject,
         _root: built.root,
     }
 }
 
-fn changes(store: &SqliteStore) -> i64 {
-    mail_core::client::testing::seed::total_changes(store)
+/// How many commits the store has taken: a write of any kind moves it.
+fn changes(store: &Store) -> u64 {
+    *store.generation().borrow()
 }
 
 #[tokio::test]
@@ -53,7 +64,7 @@ async fn a_right_click_on_a_row_lists_every_action_it_has() {
         seen,
         subject,
         ..
-    } = window();
+    } = window().await;
     open_row_menu(&mut dom, &seen, &subject);
     let page = dioxus_ssr::render(&dom);
     assert!(
@@ -88,22 +99,25 @@ async fn mark_as_read_from_the_menu_is_undone_like_any_op() {
     let Window {
         mut dom,
         seen,
-        store,
+        client,
         dana,
         subject,
         ..
-    } = window();
-    assert_eq!(store.thread(dana).unwrap().summary.read, ReadState::Unread);
+    } = window().await;
+    let read = async || client.stored().thread(dana).await.unwrap().summary.read;
+    assert_eq!(read().await, ReadState::Unread);
     row_action(&mut dom, &seen, &subject, menus::MARK_AS_READ).await;
-    assert_eq!(store.thread(dana).unwrap().summary.read, ReadState::Read);
+    settle_quiet(&mut dom).await;
+    assert_eq!(read().await, ReadState::Read);
     chord(
         &mut dom,
         "z",
         crate::ui::fixtures::PRIMARY,
         ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
+    settle_quiet(&mut dom).await;
     assert_eq!(
-        store.thread(dana).unwrap().summary.read,
+        read().await,
         ReadState::Unread,
         "⌘Z did not take the read back"
     );
@@ -113,7 +127,7 @@ async fn mark_as_read_from_the_menu_is_undone_like_any_op() {
 /// right-click menu.
 #[tokio::test]
 async fn a_row_draws_no_buttons() {
-    let Window { dom, .. } = window();
+    let Window { dom, .. } = window().await;
     let page = dioxus_ssr::render(&dom);
     assert!(!listed_subjects(&page).is_empty(), "no rows:\n{page}");
     assert!(
@@ -135,10 +149,11 @@ async fn the_readers_move_menu_holds_the_keys_and_opens_once() {
         mut dom,
         seen,
         store,
+        client,
         dana,
         subject,
         ..
-    } = window();
+    } = window().await;
     let opened = click(&mut dom, crate::ui::fixtures::row_named(&seen, &subject));
     let opened = settle(&mut dom, opened);
     let more = *opened
@@ -157,9 +172,12 @@ async fn the_readers_move_menu_holds_the_keys_and_opens_once() {
     let changed = changes(&store);
     crate::ui::fixtures::key(&mut dom, "e");
     assert_eq!(changes(&store), changed, "E acted with Move to… open");
+    settle_quiet(&mut dom).await;
     assert!(
-        store
+        client
+            .stored()
             .thread(dana)
+            .await
             .unwrap()
             .summary
             .mailboxes
@@ -183,7 +201,7 @@ async fn snooze_from_the_menu_opens_the_snooze_menu() {
         store,
         subject,
         ..
-    } = window();
+    } = window().await;
     let changed = changes(&store);
     row_action(&mut dom, &seen, &subject, menus::SNOOZE).await;
     let page = dioxus_ssr::render(&dom);
@@ -201,16 +219,12 @@ async fn an_archived_conversation_s_menu_offers_move_to_inbox_and_not_archive() 
     let Window {
         mut dom,
         seen,
-        store,
+        client,
         dana,
         subject,
         ..
-    } = window();
-    assert!(mail_ui_kit::ops::apply_op(
-        &crate::ui::fixtures::client(&store),
-        dana,
-        OpKind::Archive
-    ));
+    } = window().await;
+    assert!(mail_ui_kit::ops::apply_op(&client, dana, OpKind::Archive).await);
     let archive = seen.one("data-place", "Archive");
     let mut seen = seen.merge(click(&mut dom, archive));
     for _ in 0..12 {

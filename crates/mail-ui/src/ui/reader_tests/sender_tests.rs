@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use ui_components::prelude::*;
 
 use crate::reader::sender::{PersonName, starting_name};
@@ -16,24 +16,23 @@ use crate::ui::settings_tests::contacts::{ADDED, HEARD, the_book};
 use mail_ui_kit::person::Person;
 use mail_ui_model::copy;
 
-#[test]
-fn the_field_starts_with_the_books_name_else_the_one_the_mail_gave() {
-    let (store, _dir) = the_book();
-    let kept = store
+#[tokio::test]
+async fn the_field_starts_with_the_books_name_else_the_one_the_mail_gave() {
+    let (store, _dir) = the_book().await;
+    let client = crate::ui::fixtures::client(&store);
+    let kept = client
+        .stored()
         .contact(ADDED)
+        .await
         .unwrap()
         .and_then(|contact| contact.name);
     assert_eq!(
-        starting_name(&crate::ui::fixtures::client(&store), ADDED, "Someone Else"),
+        starting_name(&client, ADDED, "Someone Else").await,
         kept.unwrap_or_else(|| "Someone Else".to_owned()),
         "the book's name is not the one offered"
     );
     assert_eq!(
-        starting_name(
-            &crate::ui::fixtures::client(&store),
-            "nobody@example.test",
-            "Nobody"
-        ),
+        starting_name(&client, "nobody@example.test", "Nobody").await,
         "Nobody",
         "a stranger's name is not the mail's"
     );
@@ -71,8 +70,9 @@ async fn settled(dom: &mut VirtualDom, mut seen: Seen) -> Seen {
 #[tokio::test]
 async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
     dispatching();
-    let (store, _dir): (Arc<SqliteStore>, _) = the_book();
-    let mut dom = VirtualDom::new(Named).with_root_context(crate::ui::fixtures::client(&store));
+    let (store, _dir): (Arc<Store>, _) = the_book().await;
+    let client = crate::ui::fixtures::client(&store);
+    let mut dom = VirtualDom::new(Named).with_root_context(client.clone());
     let seen = rebuild_into(&mut dom);
     let seen = settled(&mut dom, seen).await;
 
@@ -93,8 +93,10 @@ async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
         editing.one("aria-label", &copy::aria::save_contact(HEARD)),
     );
     settled(&mut dom, Seen::default()).await;
-    let kept = store
+    let kept = client
+        .stored()
         .contact(HEARD)
+        .await
         .unwrap()
         .and_then(|contact| contact.name);
     assert_eq!(
@@ -114,7 +116,7 @@ async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
 async fn a_click_on_a_name_opens_their_card() {
     use mail_ui_kit::host::{Ask, Recorder};
     dispatching();
-    let (store, _dir): (Arc<SqliteStore>, _) = the_book();
+    let (store, _dir): (Arc<Store>, _) = the_book().await;
     let recorder = Recorder::default();
     let mut dom = VirtualDom::new(Named)
         .with_root_context(crate::ui::fixtures::client(&store))

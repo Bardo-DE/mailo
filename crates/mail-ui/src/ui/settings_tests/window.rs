@@ -5,7 +5,8 @@
 
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    INSIDE_THE_SHELL, Seen, Work, chord, click, dispatching, drain_seen, rebuild_into, work,
+    INSIDE_THE_SHELL, Seen, Work, chord, click, dispatching, drain_seen, rebuild_into,
+    settle_quiet_seen, work,
 };
 use crate::ui::settings::settings_root;
 use dioxus::dioxus_core::{self, VirtualDom};
@@ -16,18 +17,25 @@ use mail_ui_model::settings::{BrandLogos, LoadRemoteImages, MailSettings, Spelli
 use std::sync::{Arc, Mutex};
 use ui_components::prelude::*;
 
+/// What the renders drew until the dom was quiet: the effects a render queued, then the reads and
+/// writes that landed from tasks. The pages fill from resources, so a test looks after this and
+/// not after the first render.
+pub(in crate::ui) async fn settled(dom: &mut VirtualDom) -> Seen {
+    drain_seen(dom).merge(settle_quiet_seen(dom).await)
+}
+
 /// The Settings window over `built`, on `page`.
-pub(in crate::ui) fn opened_on(built: &Work, page: PageId) -> (VirtualDom, Seen) {
+pub(in crate::ui) async fn opened_on(built: &Work, page: PageId) -> (VirtualDom, Seen) {
     dispatching();
     let mut dom = VirtualDom::new(settings_root)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
-    let seen = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
+    let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
     if page == PageId::GENERAL {
         return (dom, seen);
     }
     let label = page_of(page).name();
-    let seen = click(&mut dom, seen.one("aria-label", label)).merge(drain_seen(&mut dom));
+    let seen = click(&mut dom, seen.one("aria-label", label)).merge(settled(&mut dom).await);
     (dom, seen)
 }
 
@@ -41,10 +49,10 @@ fn page_of(id: PageId) -> &'static dyn crate::settings::window::page::Page {
 }
 
 /// The Settings window over `built`, on Privacy's trusted senders, pushed from their row.
-fn trusted_senders(built: &Work) -> (VirtualDom, Seen) {
-    let (mut dom, seen) = opened_on(built, PageId::PRIVACY);
+async fn trusted_senders(built: &Work) -> (VirtualDom, Seen) {
+    let (mut dom, seen) = opened_on(built, PageId::PRIVACY).await;
     let seen =
-        click(&mut dom, seen.one("id", "privacy-pane-open-trusted")).merge(drain_seen(&mut dom));
+        click(&mut dom, seen.one("id", "privacy-pane-open-trusted")).merge(settled(&mut dom).await);
     (dom, seen)
 }
 
@@ -88,7 +96,7 @@ fn main_window(built: &Work) -> (VirtualDom, Seen, Arc<Asked>) {
 
 #[tokio::test]
 async fn command_comma_and_the_foot_menu_ask_for_the_settings_window() {
-    let built = work();
+    let built = work().await;
     let (mut dom, seen, asked) = main_window(&built);
     let _ = chord(
         &mut dom,
@@ -176,9 +184,9 @@ const KEYED: &[(PageId, &[&str])] = &[
 
 #[tokio::test]
 async fn each_page_draws_its_rows_in_order() {
-    let built = work();
+    let built = work().await;
     for (page, labels) in KEYED {
-        let (dom, _seen) = opened_on(&built, *page);
+        let (dom, _seen) = opened_on(&built, *page).await;
         let markup = dioxus_ssr::render(&dom);
         let mut from = 0;
         for label in *labels {
@@ -240,8 +248,8 @@ fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
 /// The pages' controls each write `settings.toml`: two switches, on the pages that hold them.
 #[tokio::test]
 async fn page_controls_write_settings_toml() {
-    let built = work();
-    let (mut dom, seen) = opened_on(&built, PageId::VIEWING);
+    let built = work().await;
+    let (mut dom, seen) = opened_on(&built, PageId::VIEWING).await;
     assert_eq!(
         stored(&built).reading.brand_logos,
         BrandLogos::Off,
@@ -257,7 +265,7 @@ async fn page_controls_write_settings_toml() {
         BrandLogos::On,
         "the brand logos switch"
     );
-    let (mut dom, seen) = opened_on(&built, PageId::COMPOSING);
+    let (mut dom, seen) = opened_on(&built, PageId::COMPOSING).await;
     click(
         &mut dom,
         seen.after("aria-label", "Check spelling", "aria-checked")[0],
@@ -273,13 +281,14 @@ async fn page_controls_write_settings_toml() {
 /// list, and on takes it off again.
 #[tokio::test]
 async fn an_account_s_switch_in_notifications_mutes_and_unmutes_it() {
-    let built = work();
+    let built = work().await;
     let client = crate::ui::fixtures::client(&built.store);
     let address = mail_ui_kit::data::account_rows(&client)
+        .await
         .first()
         .map(|row| row.address.clone())
         .expect("the fixture has an account");
-    let (mut dom, seen) = opened_on(&built, PageId::NOTIFICATIONS);
+    let (mut dom, seen) = opened_on(&built, PageId::NOTIFICATIONS).await;
     assert!(stored(&built).notifications.muted_accounts.is_empty());
     // A row and its switch both carry the address: the switch is the checkable one in it.
     let switch = seen.after("aria-label", &address, "aria-checked")[0];
@@ -345,13 +354,13 @@ impl mail_os::login_item::LoginItem for LoginRecorder {
 }
 
 /// The Settings window over `built` on General, its login item `item`.
-fn general_with_login(built: &Work, item: Arc<LoginRecorder>) -> (VirtualDom, Seen) {
+async fn general_with_login(built: &Work, item: Arc<LoginRecorder>) -> (VirtualDom, Seen) {
     dispatching();
     let mut dom = VirtualDom::new(settings_root)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(mail_os::login_item::LoginItems(item));
-    let seen = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
+    let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
     (dom, seen)
 }
 
@@ -360,7 +369,7 @@ fn general_with_login(built: &Work, item: Arc<LoginRecorder>) -> (VirtualDom, Se
 #[tokio::test]
 async fn check_for_mail_when_quit_registers_and_unregisters_the_login_item() {
     use mail_ui_model::settings::WhileQuit;
-    let built = work();
+    let built = work().await;
     let item = Arc::new(LoginRecorder::default());
     let (mut dom, seen) = general_with_login(&built, item.clone());
     assert_eq!(
@@ -384,7 +393,7 @@ async fn check_for_mail_when_quit_registers_and_unregisters_the_login_item() {
 #[tokio::test]
 async fn a_login_item_the_system_refuses_leaves_the_switch_off_and_says_so() {
     use mail_ui_model::settings::WhileQuit;
-    let built = work();
+    let built = work().await;
     let item = Arc::new(LoginRecorder {
         refuse: true,
         ..LoginRecorder::default()
@@ -407,8 +416,8 @@ async fn a_login_item_the_system_refuses_leaves_the_switch_off_and_says_so() {
 /// says, and a window the launch did not make) draws no "Check for mail when quit" at all.
 #[tokio::test]
 async fn without_a_login_item_there_is_no_switch() {
-    let built = work();
-    let (dom, _) = opened_on(&built, PageId::GENERAL);
+    let built = work().await;
+    let (dom, _) = opened_on(&built, PageId::GENERAL).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("Search server"), "General is drawn: {page}");
     assert!(!page.contains("Check for mail when quit"), "{page}");
@@ -458,7 +467,7 @@ fn settings_has_13_pages_in_that_order() {
 
 #[tokio::test]
 async fn every_page_is_drawn_in_the_window_from_its_sidebar_row() {
-    let built = work();
+    let built = work().await;
     assert_eq!(
         PAGES.iter().map(|(page, _)| *page).collect::<Vec<_>>(),
         crate::settings::window::PAGES
@@ -468,7 +477,7 @@ async fn every_page_is_drawn_in_the_window_from_its_sidebar_row() {
         "a page has no case here"
     );
     for (page, drawn) in PAGES {
-        let (dom, _seen) = opened_on(&built, *page);
+        let (dom, _seen) = opened_on(&built, *page).await;
         let markup = dioxus_ssr::render(&dom);
         assert!(
             markup.contains(&format!("data-page=\"{}\"", page_of(*page).name())),
@@ -487,13 +496,10 @@ async fn every_page_is_drawn_in_the_window_from_its_sidebar_row() {
 /// reply is on, and a row pushes that account's reply, switch and all, as a page of its own.
 #[tokio::test]
 async fn vacation_reply_lists_the_accounts_and_a_row_pushes_its_reply() {
-    let built = work();
-    let (mut dom, seen) = opened_on(&built, PageId::VACATION);
+    let built = work().await;
+    let (mut dom, seen) = opened_on(&built, PageId::VACATION).await;
     let list = dioxus_ssr::render(&dom);
-    let rows: Vec<_> = mail_ui_kit::data::account_rows(&crate::ui::fixtures::client(&built.store))
-        .into_iter()
-        .filter(|row| !row.is_local())
-        .collect();
+    let rows = served(&built).await;
     let first = rows
         .first()
         .expect("the fixture has an account with a server");
@@ -518,7 +524,7 @@ async fn vacation_reply_lists_the_accounts_and_a_row_pushes_its_reply() {
         &mut dom,
         seen.one("id", &format!("vacation-pane-open-{}", first.id)),
     )
-    .merge(drain_seen(&mut dom));
+    .merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     assert!(
         page.contains("role=\"switch\""),
@@ -546,8 +552,9 @@ async fn vacation_reply_lists_the_accounts_and_a_row_pushes_its_reply() {
 }
 
 /// The accounts with a server, as the fixture has them.
-fn served(built: &Work) -> Vec<mail_ui_kit::data::AccountRow> {
+async fn served(built: &Work) -> Vec<mail_ui_kit::data::AccountRow> {
     mail_ui_kit::data::account_rows(&crate::ui::fixtures::client(&built.store))
+        .await
         .into_iter()
         .filter(|row| !row.is_local())
         .collect()
@@ -566,10 +573,10 @@ const PER_ACCOUNT: &[(PageId, &str)] = &[
 /// account's page under a back button, and the back button comes back to the list.
 #[tokio::test]
 async fn each_per_account_page_opens_on_its_accounts_and_a_row_pushes_the_account() {
-    let built = work();
-    let first = served(&built).remove(0);
+    let built = work().await;
+    let first = served(&built).await.remove(0);
     for (page, pane) in PER_ACCOUNT {
-        let (mut dom, seen) = opened_on(&built, *page);
+        let (mut dom, seen) = opened_on(&built, *page).await;
         let row = format!("{pane}-open-{}", first.id);
         let back = format!("{pane}-back-detail");
         let list = dioxus_ssr::render(&dom);
@@ -586,7 +593,7 @@ async fn each_per_account_page_opens_on_its_accounts_and_a_row_pushes_the_accoun
             "{page:?}: the list draws a setting: {list}"
         );
 
-        let pushed = click(&mut dom, seen.one("id", &row)).merge(drain_seen(&mut dom));
+        let pushed = click(&mut dom, seen.one("id", &row)).merge(settled(&mut dom).await);
         let drawn = dioxus_ssr::render(&dom);
         assert!(
             drawn.contains(&format!("id=\"{back}\"")),
@@ -639,8 +646,8 @@ fn Listed(rows: Vec<mail_ui_kit::data::AccountRow>) -> Element {
 
 #[tokio::test]
 async fn the_list_shows_with_one_account_and_says_so_with_none() {
-    let built = work();
-    let first = served(&built).remove(0);
+    let built = work().await;
+    let first = served(&built).await.remove(0);
     dispatching();
     let one = VirtualDom::new_with_props(
         Listed,
@@ -650,7 +657,7 @@ async fn the_list_shows_with_one_account_and_says_so_with_none() {
     )
     .with_root_context(crate::ui::fixtures::client(&built.store));
     let mut one = one;
-    let _ = rebuild_into(&mut one).merge(drain_seen(&mut one));
+    let _ = rebuild_into(&mut one).merge(settled(&mut one).await);
     let page = dioxus_ssr::render(&one);
     assert!(
         page.contains(&format!("id=\"solo-pane-open-{}\"", first.id)),
@@ -664,7 +671,7 @@ async fn the_list_shows_with_one_account_and_says_so_with_none() {
     let none = VirtualDom::new_with_props(Listed, ListedProps { rows: Vec::new() })
         .with_root_context(crate::ui::fixtures::client(&built.store));
     let mut none = none;
-    let _ = rebuild_into(&mut none).merge(drain_seen(&mut none));
+    let _ = rebuild_into(&mut none).merge(settled(&mut none).await);
     let page = dioxus_ssr::render(&none);
     assert!(
         page.contains(mail_ui_model::copy::empty::ADD_AN_ACCOUNT_FIRST),
@@ -694,9 +701,9 @@ const ADDS: &[(PageId, &str, &str)] = &[
 /// adds to, led by the plain plus and not a coloured tile.
 #[tokio::test]
 async fn every_add_row_stands_in_a_list_of_its_own_led_by_the_plain_plus() {
-    let built = work();
+    let built = work().await;
     for (page, row, list) in ADDS {
-        let (dom, _seen) = opened_on(&built, *page);
+        let (dom, _seen) = opened_on(&built, *page).await;
         let markup = dioxus_ssr::render(&dom);
         let at = markup
             .find(&format!("aria-label=\"{list}\" data-style=\"grouped\""))
@@ -725,7 +732,7 @@ async fn every_add_row_stands_in_a_list_of_its_own_led_by_the_plain_plus() {
 
 #[tokio::test]
 async fn an_open_window_turns_to_the_page_asked_for() {
-    let built = work();
+    let built = work().await;
     let asked = mail_ui_kit::settings_at::SettingsAsked::default();
     asked.ask(SettingsAt::Page(PageId::RULES));
     dispatching();
@@ -733,7 +740,7 @@ async fn an_open_window_turns_to_the_page_asked_for() {
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(asked.clone());
-    let _ = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
+    let _ = rebuild_into(&mut dom).merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     assert!(
         page.contains("data-page=\"Rules\""),
@@ -760,7 +767,7 @@ async fn an_open_window_turns_to_the_page_asked_for() {
 
 #[tokio::test]
 async fn each_trusted_sender_is_a_row_whose_remove_stops_its_images() {
-    let built = work();
+    let built = work().await;
     let mut settings = MailSettings::default();
     settings.reading.remote_images = LoadRemoteImages::Trusted;
     settings.reading.trusted_image_senders = vec![
@@ -770,7 +777,7 @@ async fn each_trusted_sender_is_a_row_whose_remove_stops_its_images() {
     mail_ui_model::settings::store(mail_ui_model::settings::root_for(&built.dirs.config))
         .save(&settings)
         .unwrap_or_else(|why| panic!("{why:?}"));
-    let (mut dom, seen) = trusted_senders(&built);
+    let (mut dom, seen) = trusted_senders(&built).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("news@example.test"), "{page}");
     assert!(
@@ -792,13 +799,13 @@ async fn each_trusted_sender_is_a_row_whose_remove_stops_its_images() {
 
 #[tokio::test]
 async fn trusting_senders_with_none_yet_says_there_are_none() {
-    let built = work();
+    let built = work().await;
     let mut settings = MailSettings::default();
     settings.reading.remote_images = LoadRemoteImages::Trusted;
     mail_ui_model::settings::store(mail_ui_model::settings::root_for(&built.dirs.config))
         .save(&settings)
         .unwrap_or_else(|why| panic!("{why:?}"));
-    let (dom, _) = trusted_senders(&built);
+    let (dom, _) = trusted_senders(&built).await;
     let page = dioxus_ssr::render(&dom);
     assert!(
         page.contains(mail_ui_model::copy::empty::NO_TRUSTED_SENDERS),
@@ -811,10 +818,10 @@ async fn trusting_senders_with_none_yet_says_there_are_none() {
 #[tokio::test]
 async fn choose_sets_the_downloads_folder_and_use_downloads_clears_it() {
     use mail_ui_kit::pick::{Ask, Dialogs};
-    let built = work();
+    let built = work().await;
     let folder = tempfile::tempdir().unwrap_or_else(|why| panic!("a temp dir: {why}"));
     let (dialogs, asked) = Dialogs::answering(vec![folder.path().to_path_buf()]);
-    let (mut dom, seen) = opened_on(&built, PageId::VIEWING);
+    let (mut dom, seen) = opened_on(&built, PageId::VIEWING).await;
     dom.provide_root_context(dialogs);
     assert_eq!(stored(&built).attachments.downloads_folder, "", "before");
 
@@ -840,7 +847,7 @@ async fn choose_sets_the_downloads_folder_and_use_downloads_clears_it() {
             .collect::<Vec<_>>(),
         [Ask::Folder]
     );
-    let seen = seen.merge(drain_seen(&mut dom));
+    let seen = seen.merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     assert!(
         page.contains(&wanted),
@@ -858,13 +865,44 @@ async fn choose_sets_the_downloads_folder_and_use_downloads_clears_it() {
     );
 }
 
+/// The addresses of the VIPs the store holds.
+async fn held(client: &mail_core::client::Client) -> Vec<String> {
+    client
+        .query()
+        .listed_vips()
+        .await
+        .unwrap_or_else(|why| panic!("the VIPs could not be read: {why:?}"))
+        .into_iter()
+        .map(|vip| vip.address)
+        .collect()
+}
+
+/// Render until the store holds exactly `want` as VIPs, for at most `bound` of the machine's own
+/// time.
+async fn until_held(
+    dom: &mut VirtualDom,
+    seen: &mut Seen,
+    client: &mail_core::client::Client,
+    want: &[&str],
+    bound: std::time::Duration,
+) {
+    let started = std::time::Instant::now();
+    while held(client).await != want {
+        assert!(
+            started.elapsed() < bound,
+            "the store did not come to hold {want:?} within {bound:?}"
+        );
+        crate::ui::fixtures::settle_for(dom, seen, std::time::Duration::from_millis(100)).await;
+    }
+}
+
 /// Notifications › VIPs: a person pinned in a Space is offered until added, a VIP is a row whose Remove
 /// takes the mark off, and the store is what both write.
 #[tokio::test]
 async fn the_vips_page_offers_the_pinned_people_and_removes_a_vip() {
-    use mail_core::client::testing::Store as _;
-    let built = work();
-    let (mut dom, seen) = opened_on(&built, PageId::NOTIFICATIONS);
+    let built = work().await;
+    let client = crate::ui::fixtures::client(&built.store);
+    let (mut dom, seen) = opened_on(&built, PageId::NOTIFICATIONS).await;
     let seen = click(
         &mut dom,
         seen.one(
@@ -872,7 +910,7 @@ async fn the_vips_page_offers_the_pinned_people_and_removes_a_vip() {
             &crate::settings::window::pages::vips_row(page_of(PageId::NOTIFICATIONS).name()),
         ),
     )
-    .merge(drain_seen(&mut dom));
+    .merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(mail_ui_model::copy::empty::NO_VIPS), "{page}");
     assert!(
@@ -880,30 +918,17 @@ async fn the_vips_page_offers_the_pinned_people_and_removes_a_vip() {
         "{page}"
     );
     let dana = "dana@example.com";
-    let held = |built: &Work| -> Vec<String> {
-        built
-            .store
-            .vips()
-            .unwrap()
-            .into_iter()
-            .map(|vip| vip.address)
-            .collect()
-    };
-    // The store is written on a blocking thread: the test waits for it, then for the page that
-    // reads the store again.
+    // The store is written from a task: the test waits for it, then for the page that reads the
+    // store again.
     let mut seen = click(
         &mut dom,
         seen.one("aria-label", &mail_ui_model::copy::aria::add_vip(dana)),
     )
-    .merge(drain_seen(&mut dom));
-    let quiet = std::time::Duration::from_millis(100);
+    .merge(settled(&mut dom).await);
     let bound = std::time::Duration::from_secs(10);
-    crate::ui::fixtures::settle_until(&mut dom, &mut seen, quiet, bound, |_| {
-        held(&built) == [dana]
-    })
-    .await;
-    let seen = seen.merge(crate::ui::fixtures::settle_quiet_seen(&mut dom).await);
-    assert_eq!(held(&built), [dana]);
+    until_held(&mut dom, &mut seen, &client, &[dana], bound).await;
+    let seen = seen.merge(settled(&mut dom).await);
+    assert_eq!(held(&client).await, [dana]);
     let page = dioxus_ssr::render(&dom);
     assert!(
         !page.contains(&mail_ui_model::copy::aria::add_vip(dana)),
@@ -914,16 +939,13 @@ async fn the_vips_page_offers_the_pinned_people_and_removes_a_vip() {
         &mut dom,
         seen.one("aria-label", &mail_ui_model::copy::aria::remove_vip(dana)),
     );
-    crate::ui::fixtures::settle_until(&mut dom, &mut seen, quiet, bound, |_| {
-        held(&built).is_empty()
-    })
-    .await;
-    assert!(held(&built).is_empty());
+    until_held(&mut dom, &mut seen, &client, &[], bound).await;
+    assert!(held(&client).await.is_empty());
 }
 
 #[tokio::test]
 async fn turning_to_another_page_leaves_a_pushed_page_behind() {
-    let built = work();
+    let built = work().await;
     let asked = mail_ui_kit::settings_at::SettingsAsked::default();
     asked.ask(SettingsAt::Page(PageId::PRIVACY));
     dispatching();
@@ -931,7 +953,7 @@ async fn turning_to_another_page_leaves_a_pushed_page_behind() {
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(asked.clone());
-    let seen = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
+    let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
     click(&mut dom, seen.one("id", "privacy-pane-open-trusted"));
     asked.ask(SettingsAt::Page(PageId::VIEWING));
     for _ in 0..20 {
@@ -1006,14 +1028,14 @@ fn the_mark_read_wait_is_drawn_only_after_a_delay() {
 #[tokio::test]
 async fn an_address_that_cannot_be_used_is_said_under_its_field() {
     use mail_ui_model::settings::{Protect, RouteProblem};
-    let built = work();
+    let built = work().await;
     let mut settings = MailSettings::default();
     settings.privacy.protect = Protect::Relay;
     settings.privacy.relay = "http://relay.example.test".to_owned();
     mail_ui_model::settings::store(mail_ui_model::settings::root_for(&built.dirs.config))
         .save(&settings)
         .unwrap_or_else(|why| panic!("{why:?}"));
-    let (dom, _) = opened_on(&built, PageId::PRIVACY);
+    let (dom, _) = opened_on(&built, PageId::PRIVACY).await;
     let page = dioxus_ssr::render(&dom);
     assert!(
         page.contains(mail_ui_model::copy::fields::route_problem(
@@ -1085,8 +1107,8 @@ fn the_junk_switches_are_on_their_own_page_after_privacy() {
 
 #[tokio::test]
 async fn the_general_page_no_longer_draws_the_junk_mail_group() {
-    let built = work();
-    let (dom, _seen) = opened_on(&built, PageId::GENERAL);
+    let built = work().await;
+    let (dom, _seen) = opened_on(&built, PageId::GENERAL).await;
     let markup = dioxus_ssr::render(&dom);
     assert!(!markup.contains("Filter Junk Mail"), "{markup}");
     assert!(!markup.contains("Never Junk Mail From"), "{markup}");

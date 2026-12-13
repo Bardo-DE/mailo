@@ -1,8 +1,8 @@
 //! The store every lane starts from: one POP3 account with its identity and capabilities, and
 //! an inbox of four conversations from named senders, so the contact book knows them.
 
-use mail_core::SqliteStore;
-use mail_core::{Arrival, absorb};
+use mail_core::fixtures::seed;
+use mail_core::{Arrival, Store, absorb};
 use mail_domain::*;
 use std::path::Path;
 use std::sync::Arc;
@@ -32,7 +32,7 @@ pub const INBOX: [(&str, &str); 4] = [
 ];
 
 /// Deliver `raw` into the Inbox as POP3 does, `uidl` naming it.
-pub fn deliver(store: &SqliteStore, uidl: &str, raw: &str) {
+pub async fn deliver(store: &Store, uidl: &str, raw: &str) {
     absorb(
         store,
         account(),
@@ -50,6 +50,7 @@ pub fn deliver(store: &SqliteStore, uidl: &str, raw: &str) {
         false,
         jiff::Timestamp::now(),
     )
+    .await
     .expect("the message is absorbed");
 }
 
@@ -63,53 +64,48 @@ pub fn hours_ago(hours: i64) -> String {
 }
 
 /// Add the account `id`, at `address`, with an identity named Me.
-pub fn with_account(store: &SqliteStore, id: mail_domain::AccountId, address: &str) {
-    mail_core::fixtures::seed::seed_account(store, id.clone(), address);
-    mail_core::fixtures::seed::seed_identity_for(
-        store,
-        IdentityId::generate(),
-        id,
-        address,
-        Some("Me"),
-    );
+pub async fn with_account(store: &Store, id: mail_domain::AccountId, address: &str) {
+    seed::add(store, &id, address).await;
+    seed::add_identity(store, &id, address, IsDefault::Default).await;
+    mail_core::identity::set_name(store, id, "Me")
+        .await
+        .expect("the identity is named");
 }
 
 /// A store in `dir` with one account, its identity and capabilities, and [`INBOX`].
-pub fn seeded(dir: &Path) -> Arc<SqliteStore> {
-    std::fs::create_dir_all(dir.join("blobs")).expect("a blob directory");
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).expect("the store opens");
-    {
-        with_account(&store, account(), ME);
-        let caps = AccountCaps {
-            labels: ServerLabels::Supported,
-            threads: ServerThreads::Jwz,
-            watch: WatchMode::Idle,
-            archive: ArchiveMeans::DropInbox,
-            folders: FolderRoles::default(),
-            condstore: Condstore::Supported,
-            move_ext: MoveExt::Supported,
-            expunge: ExpungeMeans::Forbidden,
-            top: Supported::Absent,
-            pipelining: Supported::Yes,
-            connections: ConnectionBudget::default(),
-            observed_at: jiff::Timestamp::now(),
-        };
-        mail_core::fixtures::seed::seed_caps(&store, account(), &caps, jiff::Timestamp::now())
-            .unwrap();
-    }
+pub async fn seeded(dir: &Path) -> Arc<Store> {
+    let store = Store::open(&dir.join("mail.db"))
+        .await
+        .expect("the store opens");
+    with_account(&store, account(), ME).await;
+    let caps = AccountCaps {
+        labels: ServerLabels::Supported,
+        threads: ServerThreads::Jwz,
+        watch: WatchMode::Idle,
+        archive: ArchiveMeans::DropInbox,
+        folders: FolderRoles::default(),
+        condstore: Condstore::Supported,
+        move_ext: MoveExt::Supported,
+        expunge: ExpungeMeans::Forbidden,
+        top: Supported::Absent,
+        pipelining: Supported::Yes,
+        connections: ConnectionBudget::default(),
+        observed_at: jiff::Timestamp::now(),
+    };
+    seed::set_caps(&store, &account(), &caps).await;
     for (n, (from, subject)) in INBOX.iter().enumerate() {
         let raw = format!(
             "From: {from}\r\nTo: Me <{ME}>\r\nSubject: {subject}\r\nDate: {}\r\n\
              Message-ID: <seed{n}@example.test>\r\n\r\nThe body of {subject}.\r\n",
             hours_ago(n as i64 + 1)
         );
-        deliver(&store, &format!("seed{n}"), &raw);
+        deliver(&store, &format!("seed{n}"), &raw).await;
     }
     Arc::new(store)
 }
 
 /// The copy of a sent message in the Sent folder, as the next sync after the send brings it.
-pub fn sent_copy(store: &SqliteStore, uidl: &str, raw: &[u8]) {
+pub async fn sent_copy(store: &Store, uidl: &str, raw: &[u8]) {
     mail_core::absorb_into(
         store,
         account(),
@@ -130,5 +126,6 @@ pub fn sent_copy(store: &SqliteStore, uidl: &str, raw: &[u8]) {
         false,
         jiff::Timestamp::now(),
     )
+    .await
     .expect("the Sent copy is absorbed");
 }

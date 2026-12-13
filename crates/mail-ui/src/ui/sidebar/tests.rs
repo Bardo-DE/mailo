@@ -6,7 +6,7 @@ use ui_components::prelude::SpaceLook;
 
 #[tokio::test]
 async fn the_foot_dots_are_buttons_that_say_which_space_is_on() {
-    let (store, _dir) = empty();
+    let (store, _dir) = empty().await;
     let spaces = built(
         ["Work", "Home", "Club"]
             .into_iter()
@@ -17,7 +17,7 @@ async fn the_foot_dots_are_buttons_that_say_which_space_is_on() {
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(spaces);
-    crate::ui::fixtures::rebuild_into(&mut dom);
+    crate::ui::fixtures::rebuild_settled(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     let dots = buttons_in(&page, "ds-spaces-dots");
     let labels: Vec<&str> = dots
@@ -40,7 +40,7 @@ async fn the_foot_dots_are_buttons_that_say_which_space_is_on() {
 
 #[tokio::test]
 async fn the_foot_holds_the_dots_and_one_menu_button_and_no_settings_or_sidebar_buttons() {
-    let (store, _dir) = empty();
+    let (store, _dir) = empty().await;
     let spaces = built(
         ["Work", "Home", "Club"]
             .into_iter()
@@ -51,7 +51,7 @@ async fn the_foot_holds_the_dots_and_one_menu_button_and_no_settings_or_sidebar_
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(spaces);
-    crate::ui::fixtures::rebuild_into(&mut dom);
+    crate::ui::fixtures::rebuild_settled(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     let buttons = buttons_in(&page, "ds-spaces-foot");
     let labels: Vec<&str> = buttons
@@ -92,8 +92,8 @@ async fn the_foot_holds_the_dots_and_one_menu_button_and_no_settings_or_sidebar_
 /// second Space, when there are Spaces to tell apart.
 #[tokio::test]
 async fn the_space_s_name_heads_the_sidebar_and_a_second_space_brings_the_dots() {
-    let page = |names: &[&str]| {
-        let (store, _dir) = empty();
+    let page = async |names: &[&str]| {
+        let (store, _dir) = empty().await;
         let spaces = built(
             names
                 .iter()
@@ -104,13 +104,13 @@ async fn the_space_s_name_heads_the_sidebar_and_a_second_space_brings_the_dots()
         let mut dom = VirtualDom::new(App)
             .with_root_context(crate::ui::fixtures::client(&store))
             .with_root_context(spaces);
-        crate::ui::fixtures::rebuild_into(&mut dom);
+        crate::ui::fixtures::rebuild_settled(&mut dom).await;
         dioxus_ssr::render(&dom)
     };
-    let one = page(&["Work"]);
+    let one = page(&["Work"]).await;
     assert!(one.contains("The Work Space"), "{one}");
     assert!(!one.contains("class=\"ds-spaces-dots\""), "{one}");
-    let two = page(&["Work", "Home"]);
+    let two = page(&["Work", "Home"]).await;
     assert!(two.contains("The Work Space"), "{two}");
     assert!(two.contains("class=\"ds-spaces-dots\""), "{two}");
 }
@@ -119,8 +119,8 @@ async fn the_space_s_name_heads_the_sidebar_and_a_second_space_brings_the_dots()
 /// is its title, New Message, Search and the ⋯ that holds Group, Row Properties and Sync Now.
 #[tokio::test]
 async fn sync_is_the_foots_mark_and_the_list_header_is_its_title_and_four_icons() {
-    let (store, _dir) = crate::ui::fixtures::seeded();
-    let page = crate::ui::fixtures::markup(store);
+    let (store, _dir) = crate::ui::fixtures::seeded().await;
+    let page = crate::ui::fixtures::markup(store).await;
     let labels = |class: &str| -> Vec<String> {
         buttons_in(&page, class)
             .iter()
@@ -280,7 +280,7 @@ async fn a_label_row_offers_edit_label_on_a_right_click_and_has_no_overflow_butt
         dispatching, menu_names, rebuild_into, right_click, settle, settle_quiet_seen, work,
     };
     dispatching();
-    let built = work();
+    let built = work().await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());

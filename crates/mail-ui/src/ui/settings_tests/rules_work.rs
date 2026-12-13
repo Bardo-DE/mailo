@@ -3,7 +3,6 @@
 
 use std::sync::Mutex;
 
-use mail_core::client::testing::Store;
 use mail_domain::*;
 
 use crate::settings::rules::work::{self, Draft};
@@ -18,9 +17,10 @@ fn draft(name: &str, query: &str, actions: Vec<RuleAction>) -> Draft {
     }
 }
 
-#[test]
-fn a_condition_the_rules_cannot_read_is_refused_and_not_kept() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn a_condition_the_rules_cannot_read_is_refused_and_not_kept() {
+    let (store, _dir) = seeded().await;
+    let client = crate::ui::fixtures::client(&store);
     // Each kind of refusal core's `rules::manage` tells apart, said in a sentence of its own.
     const CASES: &[&str] = &[
         "frm:bank.example",
@@ -35,9 +35,7 @@ fn a_condition_the_rules_cannot_read_is_refused_and_not_kept() {
     for typed in CASES {
         let refused = work::read_condition(
             typed,
-            &crate::ui::fixtures::client(&store)
-                .rules_manage()
-                .labels(acct_account()),
+            &client.rules_manage().labels(acct_account()).await,
             &jiff::tz::TimeZone::UTC,
         );
         match refused {
@@ -45,37 +43,48 @@ fn a_condition_the_rules_cannot_read_is_refused_and_not_kept() {
             Ok(filter) => panic!("{typed:?} was read as {filter:?}"),
         }
         let saved = work::save(
-            &crate::ui::fixtures::client(&store),
+            &client,
             acct_account(),
             &draft("Bad", typed, vec![RuleAction::Archive]),
             &jiff::tz::TimeZone::UTC,
-        );
+        )
+        .await;
         assert!(saved.is_err(), "{typed:?} was kept");
     }
     assert!(
-        store.rules(acct_account()).unwrap().is_empty(),
+        client
+            .stored()
+            .rules(acct_account())
+            .await
+            .unwrap()
+            .is_empty(),
         "a refused rule was kept"
     );
 }
 
-#[test]
-fn running_a_rule_acts_on_what_matches_and_counts_to_the_end() {
-    let (store, _dir) = realistic();
-    let receipt = crate::ui::fixtures::thread_like(&store, "Your receipt from");
-    let others: Vec<ThreadId> = store
+#[tokio::test]
+async fn running_a_rule_acts_on_what_matches_and_counts_to_the_end() {
+    let (store, _dir) = realistic().await;
+    let client = crate::ui::fixtures::client(&store);
+    let receipt = crate::ui::fixtures::thread_like(&store, "Your receipt from").await;
+    let others: Vec<ThreadId> = client
+        .stored()
         .threads(&crate::ui::fixtures::inbox_query(), jiff::Timestamp::now())
+        .await
         .unwrap()
         .items
         .into_iter()
         .map(|t| t.id)
         .filter(|id| *id != receipt)
         .collect();
-    let starred = |id: ThreadId| store.thread(id).unwrap().summary.star;
-    assert_eq!(starred(receipt), Star::Unstarred);
-    assert!(others.iter().all(|id| starred(*id) == Star::Unstarred));
+    let starred = async |id: ThreadId| client.stored().thread(id).await.unwrap().summary.star;
+    assert_eq!(starred(receipt).await, Star::Unstarred);
+    for id in &others {
+        assert_eq!(starred(*id).await, Star::Unstarred);
+    }
 
     let rule = work::save(
-        &crate::ui::fixtures::client(&store),
+        &client,
         acct_account(),
         &draft(
             "Receipts",
@@ -84,27 +93,32 @@ fn running_a_rule_acts_on_what_matches_and_counts_to_the_end() {
         ),
         &jiff::tz::TimeZone::UTC,
     )
+    .await
     .unwrap();
-    let total = mail_core::client::testing::core::rules::manage::conversations(
-        &store,
-        acct_account(),
-        jiff::Timestamp::now(),
-    );
+    let total = client
+        .rules_manage()
+        .conversations(acct_account(), jiff::Timestamp::now())
+        .await;
     assert_eq!(total, others.len() + 1);
     let seen = Mutex::new(Vec::new());
-    let said = work::run(
-        &crate::ui::fixtures::client(&store),
-        &rule,
-        jiff::Timestamp::now(),
-        &|done| seen.lock().unwrap().push(done),
-    )
+    let said = work::run(&client, &rule, jiff::Timestamp::now(), &|done| {
+        seen.lock().unwrap().push(done)
+    })
+    .await
     .unwrap();
 
-    assert_eq!(starred(receipt), Star::Starred, "the match was not starred");
-    assert!(
-        others.iter().all(|id| starred(*id) == Star::Unstarred),
-        "a conversation that does not match was starred"
+    assert_eq!(
+        starred(receipt).await,
+        Star::Starred,
+        "the match was not starred"
     );
+    for id in &others {
+        assert_eq!(
+            starred(*id).await,
+            Star::Unstarred,
+            "a conversation that does not match was starred"
+        );
+    }
     let seen = seen.into_inner().unwrap();
     assert_eq!(
         seen.last(),

@@ -8,23 +8,22 @@
 use crate::store::acct_account;
 use jiff::Timestamp;
 use mail_app::cli;
-use mail_core::{SqliteStore, Store};
+use mail_core::Store;
 use mail_domain::*;
 use std::sync::Arc;
 
 /// `cli::run`, at `now`, with no OAuth client at hand.
-fn exercise(
-    store: &Arc<SqliteStore>,
+async fn exercise(
+    store: &Arc<Store>,
     command: &cli::Command,
     now: Timestamp,
 ) -> Result<String, String> {
-    cli::run(&crate::cli_mail::mail_at(store, now), command)
+    cli::run(&crate::cli_mail::mail_at(store, now), command).await
 }
 
-fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir, ThreadId) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
-    mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
+async fn seeded() -> (Arc<Store>, tempfile::TempDir, ThreadId) {
+    let (dir, store) = mail_core::fixtures::seed::open().await;
+    mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
 
     let mut first = None;
     for (i, subject) in ["lunch on friday", "invoice 2024", "server outage"]
@@ -35,7 +34,7 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir, ThreadId) {
         if first.is_none() {
             first = Some(thread);
         }
-        let raw = store.blobs().put(format!("raw {i}").as_bytes()).unwrap();
+        let raw = mail_core::fixtures::seed::put_blob(&store, format!("raw {i}").as_bytes()).await;
         let message = Message {
             id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + i as u128)),
             thread,
@@ -77,16 +76,17 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir, ThreadId) {
             },
             attachments: vec![],
         };
-        store
-            .apply(
-                acct_account(),
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![Change::MessageUpsert(Box::new(message))],
-                },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
+        mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
+            &mut write,
+            &acct_account(),
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::MessageUpsert(Box::new(message))],
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap());
     }
     (Arc::new(store), dir, first.unwrap())
 }
@@ -95,9 +95,9 @@ fn now() -> jiff::Timestamp {
     Timestamp::from_second(1_800_000_000).unwrap()
 }
 
-#[test]
-fn list_shows_threads_newest_first_and_marks_unread() {
-    let (store, _dir, _) = seeded();
+#[tokio::test]
+async fn list_shows_threads_newest_first_and_marks_unread() {
+    let (store, _dir, _) = seeded().await;
     let out = exercise(
         &store,
         &cli::Command::List {
@@ -106,6 +106,7 @@ fn list_shows_threads_newest_first_and_marks_unread() {
         },
         now(),
     )
+    .await
     .unwrap();
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 3);
@@ -116,9 +117,9 @@ fn list_shows_threads_newest_first_and_marks_unread() {
     );
 }
 
-#[test]
-fn an_empty_mailbox_says_so_instead_of_printing_nothing() {
-    let (store, _dir, _) = seeded();
+#[tokio::test]
+async fn an_empty_mailbox_says_so_instead_of_printing_nothing() {
+    let (store, _dir, _) = seeded().await;
     let out = exercise(
         &store,
         &cli::Command::List {
@@ -127,14 +128,17 @@ fn an_empty_mailbox_says_so_instead_of_printing_nothing() {
         },
         now(),
     )
+    .await
     .unwrap();
     assert!(out.contains("no threads in trash"), "{out}");
 }
 
-#[test]
-fn show_prints_the_body_and_says_what_it_cannot_show() {
-    let (store, _dir, first) = seeded();
-    let out = exercise(&store, &cli::Command::Show { thread: first }, now()).unwrap();
+#[tokio::test]
+async fn show_prints_the_body_and_says_what_it_cannot_show() {
+    let (store, _dir, first) = seeded().await;
+    let out = exercise(&store, &cli::Command::Show { thread: first }, now())
+        .await
+        .unwrap();
     assert!(out.contains("lunch on friday"));
     assert!(out.contains("the body of lunch on friday"), "{out}");
 
@@ -148,6 +152,7 @@ fn show_prints_the_body_and_says_what_it_cannot_show() {
         },
         now(),
     )
+    .await
     .unwrap();
     assert!(out.contains("not fetched yet"), "{out}");
 
@@ -159,13 +164,14 @@ fn show_prints_the_body_and_says_what_it_cannot_show() {
         },
         now(),
     )
+    .await
     .expect_err("no such thread");
     assert!(err.starts_with("no such thread"), "{err}");
 }
 
-#[test]
-fn search_goes_through_full_text_and_reports_a_miss() {
-    let (store, _dir, _) = seeded();
+#[tokio::test]
+async fn search_goes_through_full_text_and_reports_a_miss() {
+    let (store, _dir, _) = seeded().await;
     let hit = exercise(
         &store,
         &cli::Command::Search {
@@ -174,6 +180,7 @@ fn search_goes_through_full_text_and_reports_a_miss() {
         },
         now(),
     )
+    .await
     .unwrap();
     assert!(hit.contains("server outage"), "{hit}");
 
@@ -185,14 +192,17 @@ fn search_goes_through_full_text_and_reports_a_miss() {
         },
         now(),
     )
+    .await
     .unwrap();
     assert!(miss.contains("nothing matches"), "{miss}");
 }
 
-#[test]
-fn status_counts_unread_separately_from_total() {
-    let (store, _dir, _) = seeded();
-    let out = exercise(&store, &cli::Command::Status, now()).unwrap();
+#[tokio::test]
+async fn status_counts_unread_separately_from_total() {
+    let (store, _dir, _) = seeded().await;
+    let out = exercise(&store, &cli::Command::Status, now())
+        .await
+        .unwrap();
     assert!(out.contains("inbox"), "{out}");
     assert!(out.contains("3 total"), "{out}");
     assert!(out.contains("1 unread"), "{out}");
@@ -425,12 +435,14 @@ mod manual_setup {
         }
     }
 
-    #[test]
-    fn a_domain_with_no_preset_says_how_to_configure_it() {
+    #[tokio::test]
+    async fn a_domain_with_no_preset_says_how_to_configure_it() {
         // Parsing succeeds; the explanation comes from `account::add`, which needs a store.
-        let (store, _dir, _thread) = seeded();
+        let (store, _dir, _thread) = seeded().await;
         let command = cli::parse(&args("account add me@nowhere.example")).unwrap();
-        let err = exercise(&store, &command, now()).expect_err("no preset");
+        let err = exercise(&store, &command, now())
+            .await
+            .expect_err("no preset");
         assert!(
             err.contains("--imap"),
             "the error must show the way out: {err}"
@@ -438,9 +450,9 @@ mod manual_setup {
         assert!(err.contains("--smtp"), "{err}");
     }
 
-    #[test]
-    fn a_pop3_account_is_stored_keeping_mail_on_the_server() {
-        let (store, _dir, _thread) = seeded();
+    #[tokio::test]
+    async fn a_pop3_account_is_stored_keeping_mail_on_the_server() {
+        let (store, _dir, _thread) = seeded().await;
         let command = cli::parse(&args(
             "account add someone@example.edu --pop3 pop.example.edu:1995 --smtp smtp.example.edu",
         ))
@@ -449,14 +461,11 @@ mod manual_setup {
             clippy::let_underscore_must_use,
             reason = "what the command says is not read here; the assertions look at the store"
         )]
-        let _ = exercise(&store, &command, now());
+        let _ = exercise(&store, &command, now()).await;
 
-        let plan: AccountPlan = store
-            .account_by_address("someone@example.edu")
-            .unwrap()
-            .expect("the account was stored")
-            .plan
-            .unwrap();
+        let plan: AccountPlan = crate::cli_mail::plan_of(&store, "someone@example.edu")
+            .await
+            .expect("the account was stored");
         match plan.incoming {
             Incoming::Pop3 {
                 endpoint: Endpoint { host, port, tls },
@@ -471,9 +480,9 @@ mod manual_setup {
         }
     }
 
-    #[test]
-    fn a_manual_account_is_stored_as_imap_with_implicit_tls() {
-        let (store, _dir, _thread) = seeded();
+    #[tokio::test]
+    async fn a_manual_account_is_stored_as_imap_with_implicit_tls() {
+        let (store, _dir, _thread) = seeded().await;
         let command = cli::parse(&args(
             "account add someone@nowhere.example --imap imap.nowhere.example --smtp smtp.nowhere.example",
         ))
@@ -484,14 +493,11 @@ mod manual_setup {
             clippy::let_underscore_must_use,
             reason = "what the command says is not read here; the assertions look at the store"
         )]
-        let _ = exercise(&store, &command, now());
+        let _ = exercise(&store, &command, now()).await;
 
-        let plan: AccountPlan = store
-            .account_by_address("someone@nowhere.example")
-            .unwrap()
-            .expect("the account was stored")
-            .plan
-            .unwrap();
+        let plan: AccountPlan = crate::cli_mail::plan_of(&store, "someone@nowhere.example")
+            .await
+            .expect("the account was stored");
         match plan.incoming {
             Incoming::Imap(Endpoint { host, port, tls }) => {
                 assert_eq!(host, "imap.nowhere.example");
@@ -614,9 +620,9 @@ mod microsoft {
         ));
     }
 
-    #[test]
-    fn a_graph_account_is_stored_sending_through_graph() {
-        let (store, _dir, _thread) = seeded();
+    #[tokio::test]
+    async fn a_graph_account_is_stored_sending_through_graph() {
+        let (store, _dir, _thread) = seeded().await;
         let command = cli::parse(&args(
             "account add me@yourcompany.example --microsoft --send graph",
         ))
@@ -624,14 +630,11 @@ mod microsoft {
         // No client at hand (the handle's registry is empty on purpose) and none in the
         // environment, so this stops at "needs a client id", after the plan is written; the
         // advice it prints must reproduce the flag.
-        let out = exercise(&store, &command, now()).unwrap();
+        let out = exercise(&store, &command, now()).await.unwrap();
         assert!(out.contains("--microsoft --send graph"), "{out}");
-        let plan: AccountPlan = store
-            .account_by_address("me@yourcompany.example")
-            .unwrap()
-            .expect("the account was stored")
-            .plan
-            .unwrap();
+        let plan: AccountPlan = crate::cli_mail::plan_of(&store, "me@yourcompany.example")
+            .await
+            .expect("the account was stored");
         assert_eq!(plan.outgoing, Outgoing::Graph);
     }
 
@@ -684,12 +687,12 @@ mod microsoft {
     }
 }
 
-#[test]
-fn the_suggested_rerun_reproduces_the_account_it_describes() {
+#[tokio::test]
+async fn the_suggested_rerun_reproduces_the_account_it_describes() {
     // Advice that does not work when followed is worse than none. The address alone does not
     // identify a Microsoft tenant on a custom domain — `--microsoft` is exactly the information
     // the preset table lacks — so a re-run without it finds no preset at all.
-    let (store, _dir, _thread) = seeded();
+    let (store, _dir, _thread) = seeded().await;
     let command = cli::parse(
         &"account add me@yourcompany.example --microsoft"
             .split(' ')
@@ -697,7 +700,9 @@ fn the_suggested_rerun_reproduces_the_account_it_describes() {
             .collect::<Vec<_>>(),
     )
     .unwrap();
-    let out = exercise(&store, &command, now()).expect("an OAuth account is added");
+    let out = exercise(&store, &command, now())
+        .await
+        .expect("an OAuth account is added");
 
     let line = out
         .lines()
@@ -1059,21 +1064,18 @@ mod jmap_setup {
         ));
     }
 
-    #[test]
-    fn a_jmap_account_is_stored_reading_and_sending_through_its_session() {
-        let (store, _dir, _thread) = seeded();
+    #[tokio::test]
+    async fn a_jmap_account_is_stored_reading_and_sending_through_its_session() {
+        let (store, _dir, _thread) = seeded().await;
         let command = cli::parse(&args(
             "account add someone@example.test --jmap https://jmap.example.test/.well-known/jmap",
         ))
         .unwrap();
-        let said = exercise(&store, &command, now()).unwrap();
+        let said = exercise(&store, &command, now()).await.unwrap();
         assert!(said.contains("someone@example.test"), "{said}");
-        let plan: AccountPlan = store
-            .account_by_address("someone@example.test")
-            .unwrap()
-            .expect("the account was stored")
-            .plan
-            .unwrap();
+        let plan: AccountPlan = crate::cli_mail::plan_of(&store, "someone@example.test")
+            .await
+            .expect("the account was stored");
         assert!(matches!(
             plan.incoming,
             Incoming::Jmap { ref session, .. } if session.as_str() == "https://jmap.example.test/.well-known/jmap"

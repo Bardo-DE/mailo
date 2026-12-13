@@ -1,67 +1,47 @@
 //! The page against a real store: the guards, autosave, Esc, and Send then Undo.
 
-use mail_core::client::testing::Store;
 use ui_components::prelude::*;
 
 use super::*;
 use crate::compose::composer::desk::reopen;
 use crate::compose::composer::page::{Guard, Phase};
 use crate::ui::fixtures::{acct_account, click, press, seeded};
-use mail_core::client::testing::SqliteStore;
 use mail_logic::editor::{to_flowed, to_html};
 use ui_harness::harness::SETTLE_BOUND;
 
-fn far() -> jiff::Timestamp {
-    jiff::Timestamp::now() + jiff::SignedDuration::from_hours(8760)
-}
-
-fn fresh_draft(store: &SqliteStore) -> Draft {
-    mail_core::client::testing::core::compose::draft_new(
-        store,
-        acct_account(),
-        &[],
-        "",
-        "",
-        jiff::Timestamp::now(),
-    )
-    .unwrap_or_else(|why| panic!("a new draft: {why}"))
-}
-
-fn queued(store: &SqliteStore) -> usize {
-    store
-        .outbox_due(acct_account(), far())
-        .unwrap_or_else(|why| panic!("the outbox: {why}"))
-        .len()
-}
-
 /// An autosave already under way when the draft is discarded (from Drafts, a template, an
 /// action) does not write it back.
-#[test]
-fn an_autosave_taken_before_a_discard_does_not_bring_the_draft_back() {
+#[tokio::test]
+async fn an_autosave_taken_before_a_discard_does_not_bring_the_draft_back() {
     use crate::compose::composer::life;
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
     let client = crate::ui::fixtures::client(&store);
     let page = life::load(
         &client,
         draft.id,
-        &mut Vec::new(),
         &mail_ui_model::settings::ComposeSettings::default(),
     )
+    .await
     .expect("the draft's page");
     let taken = life::stamp(&client);
-    life::discard(&client, draft.id).unwrap_or_else(|why| panic!("discard: {why}"));
-    let saved = life::save_stamped(&client, &page, taken, jiff::Timestamp::now());
+    life::discard(&client, draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("discard: {why}"));
+    let saved = life::save_stamped(&client, &page, taken, jiff::Timestamp::now()).await;
     assert!(matches!(saved, Ok(None)), "{saved:?}");
-    assert!(store.draft(draft.id).is_err(), "the draft came back");
+    assert!(
+        client.stored().draft(draft.id).await.is_err(),
+        "the draft came back"
+    );
 }
 
 /// What a window has written of its drafts is its client's: a second client counts its own pages
 /// and is not refused by the first's discards.
-#[test]
-fn two_clients_keep_their_own_record_of_the_drafts_they_wrote() {
+#[tokio::test]
+async fn two_clients_keep_their_own_record_of_the_drafts_they_wrote() {
     use crate::compose::composer::life;
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let (one, other) = (
         crate::ui::fixtures::client(&store),
         crate::ui::fixtures::client(&store),
@@ -104,10 +84,10 @@ fn a_copy_for_the_server_is_due_at_most_every_thirty_seconds_unless_the_page_is_
 
 /// An autosave on an account whose server names a Drafts folder queues the draft's copy for it,
 /// and one made a moment later does not queue another.
-#[test]
-fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
+#[tokio::test]
+async fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
     use crate::compose::composer::life::{self, Keeping};
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
         incoming: Incoming::Imap(Endpoint {
@@ -126,67 +106,71 @@ fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
         },
         identities: Vec::new(),
     };
-    store.set_account_plan(acct_account(), &plan).unwrap();
     let caps = AccountCaps {
         archive: mail_domain::ArchiveMeans::LocalOnly,
         folders: FolderRoles(vec![("Drafts".to_owned(), MailboxRole::Drafts)]),
         ..crate::ui::fixtures::gmail_caps()
     };
-    store
-        .put_caps(acct_account(), &caps, jiff::Timestamp::now())
-        .unwrap();
-    let draft = fresh_draft(&store);
+    mail_core::client::testing::seed::add_planned(&store, &acct_account(), &plan, Some(&caps))
+        .await;
     let client = crate::ui::fixtures::client(&store);
+    // The server's Drafts folder is a folder row with the role, which the account's caps read.
+    mail_core::client::testing::seed::folders(&store, &acct_account(), &["Drafts"]).await;
+    client
+        .stored()
+        .set_folder_role(acct_account(), MailboxRole::Drafts, Some("Drafts"))
+        .await
+        .unwrap_or_else(|why| panic!("the Drafts folder: {why}"));
+    let draft = fresh_draft(&store).await;
     let mut page = life::load(
         &client,
         draft.id,
-        &mut Vec::new(),
         &mail_ui_model::settings::ComposeSettings::default(),
     )
+    .await
     .expect("the draft's page");
     page.subject = "half a thought".to_owned();
     let now = jiff::Timestamp::now();
-    life::save(&client, &mut page, now).unwrap();
+    life::save(&client, &mut page, now).await.unwrap();
 
-    let keeps = |store: &SqliteStore| {
-        store
-            .outbox_due(acct_account(), far())
-            .unwrap()
+    let keeps = async || {
+        mail_core::client::testing::seed::outbox_ops(&store, &acct_account())
+            .await
             .into_iter()
-            .filter(
-                |entry| matches!(&entry.op, ProtoOp::KeepDraft { draft: d, .. } if *d == draft.id),
-            )
+            .filter(|op| matches!(op, ProtoOp::KeepDraft { draft: d, .. } if *d == draft.id))
             .count()
     };
     assert_eq!(
-        life::keep_on_server(&client, draft.id, now, Keeping::WhenDue),
+        life::keep_on_server(&client, draft.id, now, Keeping::WhenDue).await,
         Ok(true)
     );
-    assert_eq!(keeps(&store), 1);
+    assert_eq!(keeps().await, 1);
     let soon = now + jiff::SignedDuration::from_secs(5);
     assert_eq!(
-        life::keep_on_server(&client, draft.id, soon, Keeping::WhenDue),
+        life::keep_on_server(&client, draft.id, soon, Keeping::WhenDue).await,
         Ok(false),
         "a second copy five seconds later"
     );
     // Closing the page keeps one now, in place of the one still waiting.
     assert_eq!(
-        life::keep_on_server(&client, draft.id, soon, Keeping::Now),
+        life::keep_on_server(&client, draft.id, soon, Keeping::Now).await,
         Ok(true)
     );
-    assert_eq!(keeps(&store), 1);
+    assert_eq!(keeps().await, 1);
 }
 
 #[tokio::test]
 async fn send_with_nobody_to_send_to_queues_nothing_and_marks_the_to_field_invalid() {
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
-    let before = queued(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let before = queued(&store).await;
+    let client = crate::ui::fixtures::client(&store);
     let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
+        client.clone(),
         draft.clone(),
         None,
-    );
+    )
+    .await;
     let mut page = window.page();
     window
         .dom
@@ -199,15 +183,20 @@ async fn send_with_nobody_to_send_to_queues_nothing_and_marks_the_to_field_inval
 
     let send = seen.one("aria-label", mail_ui_model::copy::controls::SEND);
     click(&mut window.dom, send);
-    let markup = window.render();
+    let markup = window.settled().await;
     assert_eq!(
-        queued(&store),
+        queued(&store).await,
         before,
         "a send with no recipient reached the outbox"
     );
     assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Editing),
+        client
+            .stored()
+            .draft(draft.id)
+            .await
+            .unwrap_or_else(|why| panic!("the draft: {why}"))
+            .state,
+        SendState::Editing,
         "the draft moved"
     );
     assert!(
@@ -218,25 +207,27 @@ async fn send_with_nobody_to_send_to_queues_nothing_and_marks_the_to_field_inval
 
     // A second press is a new refusal: the guard counts it, so the UI kit's field treats it as one.
     click(&mut window.dom, send);
-    let markup = window.render();
+    let markup = window.settled().await;
     assert_eq!(
         window.dom.in_runtime(|| page.peek().guard),
         Guard::NoRecipient(2),
         "{markup}"
     );
-    assert_eq!(queued(&store), before);
+    assert_eq!(queued(&store).await, before);
 }
 
 #[tokio::test]
 async fn an_attachment_mentioned_and_missing_shows_one_bar_until_send_anyway() {
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
-    let before = queued(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let before = queued(&store).await;
+    let client = crate::ui::fixtures::client(&store);
     let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
+        client.clone(),
         draft.clone(),
         None,
-    );
+    )
+    .await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -253,7 +244,7 @@ async fn an_attachment_mentioned_and_missing_shows_one_bar_until_send_anyway() {
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let markup = window.render();
+    let markup = window.settled().await;
     assert_eq!(
         markup.matches(r#"class="ds-inline-banner""#).count(),
         1,
@@ -263,18 +254,19 @@ async fn an_attachment_mentioned_and_missing_shows_one_bar_until_send_anyway() {
         markup.contains("Attach a file") && markup.contains("Send anyway"),
         "{markup}"
     );
-    assert_eq!(queued(&store), before, "the guard let it through");
+    assert_eq!(queued(&store).await, before, "the guard let it through");
     assert_eq!(window.dom.in_runtime(|| page.peek().guard), Guard::Warn);
 
     click(&mut window.dom, after_send.one("aria-label", "Send anyway"));
-    assert_eq!(queued(&store), before + 1, "Send anyway did not send");
+    window.settled().await;
+    assert_eq!(queued(&store).await, before + 1, "Send anyway did not send");
 }
 
 #[tokio::test]
 async fn attach_puts_the_files_the_dialog_chose_on_the_draft() {
     use mail_ui_kit::pick::{Ask, Dialogs};
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
     let files = tempfile::tempdir().unwrap_or_else(|why| panic!("a temp dir: {why}"));
     let agenda = files.path().join("agenda.txt");
     std::fs::write(&agenda, "Friday, ten o'clock").unwrap_or_else(|why| panic!("{why}"));
@@ -285,11 +277,13 @@ async fn attach_puts_the_files_the_dialog_chose_on_the_draft() {
         .unwrap_or_else(|why| panic!("{why}"));
     let (dialogs, asked) = Dialogs::answering(vec![agenda, huge]);
 
+    let client = crate::ui::fixtures::client(&store);
     let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
+        client.clone(),
         draft.clone(),
         None,
-    );
+    )
+    .await;
     window.dom.provide_root_context(dialogs);
     click(
         &mut window.dom,
@@ -319,21 +313,25 @@ async fn attach_puts_the_files_the_dialog_chose_on_the_draft() {
     let names: Vec<&str> = attached.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["agenda.txt"], "{attached:?}");
     assert_eq!(notice.as_deref(), Some("huge.bin is too large to send."));
-    let stored = store
+    let stored = client
+        .stored()
         .draft(draft.id)
+        .await
         .unwrap_or_else(|why| panic!("the draft: {why}"));
     assert_eq!(stored.attachments.len(), 1);
 }
 
 #[tokio::test]
 async fn autosave_writes_the_documents_two_bodies_once_typing_stops() {
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
     let (mut window, _seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
+        client.clone(),
         draft.clone(),
         None,
-    );
+    )
+    .await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -344,7 +342,7 @@ async fn autosave_writes_the_documents_two_bodies_once_typing_stops() {
     window.render();
     let doc = window.dom.in_runtime(|| page.peek().session.doc.clone());
     assert_ne!(
-        store.draft(draft.id).map(|d| d.text).ok(),
+        client.stored().draft(draft.id).await.map(|d| d.text).ok(),
         Some(to_flowed(&doc)),
         "saved already"
     );
@@ -361,7 +359,11 @@ async fn autosave_writes_the_documents_two_bodies_once_typing_stops() {
         )
         .await;
         window.dom.render_immediate(&mut NoOpMutations);
-        let now = store.draft(draft.id).unwrap_or_else(|why| panic!("{why}"));
+        let now = client
+            .stored()
+            .draft(draft.id)
+            .await
+            .unwrap_or_else(|why| panic!("{why}"));
         if now.text == to_flowed(&doc) {
             stored = Some(now);
             break;
@@ -386,31 +388,36 @@ async fn autosave_writes_the_documents_two_bodies_once_typing_stops() {
 /// Today lists nothing to come back to.
 #[tokio::test]
 async fn esc_on_a_draft_with_nothing_in_it_throws_it_away() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let root = tempfile::tempdir().unwrap_or_else(|why| panic!("{why}"));
     let dirs = WindowDirs {
         config: root.path().join("config"),
         state: root.path().join("state"),
     };
-    let draft = fresh_draft(&store);
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
     let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
+        client.clone(),
         draft.clone(),
         Some(dirs.clone()),
-    );
+    )
+    .await;
     let root_id = seen.one("class", "cpage");
     press(
         &mut window.dom,
         "Escape",
         u32::try_from(root_id.raw()).unwrap_or(0),
     );
-    window.render();
+    window.settled().await;
     let shell = window.shell;
     assert!(
         window.dom.in_runtime(|| shell.peek().composing.is_none()),
         "Esc left the page open"
     );
-    assert!(store.draft(draft.id).is_err(), "the empty draft was kept");
+    assert!(
+        client.stored().draft(draft.id).await.is_err(),
+        "the empty draft was kept"
+    );
     assert!(
         mail_ui_kit::today::load(&dirs.state)
             .parked_in(mail_ui_kit::space::SpaceId(0))
@@ -421,18 +428,20 @@ async fn esc_on_a_draft_with_nothing_in_it_throws_it_away() {
 
 #[tokio::test]
 async fn esc_parks_the_draft_in_today_and_the_entry_brings_it_back_exactly() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let root = tempfile::tempdir().unwrap_or_else(|why| panic!("{why}"));
     let dirs = WindowDirs {
         config: root.path().join("config"),
         state: root.path().join("state"),
     };
-    let draft = fresh_draft(&store);
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
     let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
+        client.clone(),
         draft.clone(),
         Some(dirs.clone()),
-    );
+    )
+    .await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -456,7 +465,7 @@ async fn esc_parks_the_draft_in_today_and_the_entry_brings_it_back_exactly() {
         "Escape",
         u32::try_from(root_id.raw()).unwrap_or(0),
     );
-    window.render();
+    window.settled().await;
     let (shell, desk) = (window.shell, window.desk);
     assert!(
         window.dom.in_runtime(|| shell.peek().composing.is_none()),
@@ -474,10 +483,10 @@ async fn esc_parks_the_draft_in_today_and_the_entry_brings_it_back_exactly() {
         "the Today file has no draft entry"
     );
 
-    window
-        .dom
-        .in_scope(dioxus_core::ScopeId::APP, || reopen(desk, shell, draft.id));
-    window.render();
+    window.dom.in_scope(dioxus_core::ScopeId::APP, || {
+        spawn(reopen(desk, shell, draft.id));
+    });
+    window.settled().await;
     let page = window.page();
     let after = window.dom.in_runtime(|| to_html(&page.peek().session.doc));
     assert_eq!(
@@ -516,13 +525,15 @@ async fn run_until(
 
 #[tokio::test]
 async fn a_sent_page_folds_away_on_quires_clock() {
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
     let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
+        client.clone(),
         draft.clone(),
         None,
-    );
+    )
+    .await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -537,7 +548,11 @@ async fn a_sent_page_folds_away_on_quires_clock() {
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let markup = window.render();
+    // The page folds once the send is queued; waited for, so the fold is not run past.
+    let (markup, _) = run_until(&mut window, SETTLE_BOUND, |markup| {
+        markup.contains(r#"class="cpage sending""#)
+    })
+    .await;
     assert!(
         markup.contains(r#"class="cpage sending""#),
         "the page did not fold:\n{markup}"
@@ -568,7 +583,7 @@ async fn a_sent_page_folds_away_on_quires_clock() {
 /// Send waits as long as `compose.undo_send` says, read from `settings.toml` when it is pressed.
 #[tokio::test]
 async fn send_waits_as_long_as_the_undo_send_setting_says() {
-    let (store, dir) = seeded();
+    let (store, dir) = seeded().await;
     let dirs = WindowDirs {
         config: dir.path().join("config"),
         state: dir.path().join("state"),
@@ -580,12 +595,14 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
         },
     )
     .unwrap_or_else(|why| panic!("{why}"));
-    let draft = fresh_draft(&store);
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
     let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store),
+        client.clone(),
         draft.clone(),
         Some(dirs),
-    );
+    )
+    .await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -598,36 +615,39 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let markup = window.render();
+    let markup = window.settled().await;
     assert!(
         markup.contains("Sending in 30 s"),
         "the countdown is not the setting's:\n{markup}"
     );
-    let due = |at: jiff::Timestamp| {
-        store
-            .outbox_due(acct_account(), at)
-            .map(|due| due.len())
-            .unwrap_or_else(|why| panic!("the outbox: {why}"))
-    };
     // Still held where the five seconds the composer once had are long gone, and free to leave
     // once the thirty are.
-    assert_eq!(due(pressed + jiff::SignedDuration::from_secs(25)), 0);
     assert_eq!(
-        due(jiff::Timestamp::now() + jiff::SignedDuration::from_secs(31)),
+        due_at(&store, pressed + jiff::SignedDuration::from_secs(25)).await,
+        0
+    );
+    assert_eq!(
+        due_at(
+            &store,
+            jiff::Timestamp::now() + jiff::SignedDuration::from_secs(31)
+        )
+        .await,
         1
     );
 }
 
 #[tokio::test]
 async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
-    let before_queue = queued(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let before_queue = queued(&store).await;
+    let client = crate::ui::fixtures::client(&store);
     let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
+        client.clone(),
         draft.clone(),
         None,
-    );
+    )
+    .await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -642,11 +662,16 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let markup = window.render();
-    assert_eq!(queued(&store), before_queue + 1, "Send queued nothing");
+    let markup = window.settled().await;
+    assert_eq!(queued(&store).await, before_queue + 1, "Send queued nothing");
     assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Queued)
+        client
+            .stored()
+            .draft(draft.id)
+            .await
+            .unwrap_or_else(|why| panic!("the draft: {why}"))
+            .state,
+        SendState::Queued
     );
     assert!(
         markup.contains("Sending in 5 s"),
@@ -657,26 +682,24 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
         "the page did not fold:\n{markup}"
     );
     // Nothing leaves before the grace period is over.
-    assert_eq!(
-        store
-            .outbox_due(acct_account(), jiff::Timestamp::now())
-            .map(|due| due.len())
-            .ok(),
-        Some(0)
-    );
+    assert_eq!(due_at(&store, jiff::Timestamp::now()).await, 0);
 
     // the UI kit's pill names its button by its word alone, a static class and its text.
     click(
         &mut window.dom,
         painted.fixed("class", "ds-send-pill-undo")[0],
     );
-    let markup = window.render();
+    let markup = window.settled().await;
     assert_eq!(
-        queued(&store),
+        queued(&store).await,
         before_queue,
         "Undo left the submission in the outbox"
     );
-    let restored = store.draft(draft.id).unwrap_or_else(|why| panic!("{why}"));
+    let restored = client
+        .stored()
+        .draft(draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
     assert_eq!(restored.state, SendState::Editing);
     assert_eq!(restored.to.len(), 1);
     let page = window.page();
@@ -703,27 +726,33 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
 async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
     use crate::compose::composer::life;
     use mail_logic::editor::{Node, Object};
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
     let png = b"\x89PNG\r\n\x1a\nnot really a picture";
-    let (mut stored, cid) = mail_core::client::testing::core::compose::attach_inline(
-        &store,
-        draft.id,
-        "photo.png",
-        png,
-        jiff::Timestamp::now(),
-    )
-    .unwrap_or_else(|why| panic!("the picture: {why}"));
+    let (mut stored, cid) = mail_core::fixtures::in_write!(store, |write| {
+        mail_core::client::testing::core::compose::attach_inline(
+            &mut write,
+            draft.id,
+            "photo.png",
+            png,
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap_or_else(|why| panic!("the picture: {why}"))
+    });
     stored.html = Some(format!("<p>Look</p><img alt=\"\" src=\"cid:{cid}\">"));
-    mail_core::client::testing::core::compose::save(&store, &stored)
-        .unwrap_or_else(|why| panic!("save: {why}"));
+    mail_core::fixtures::in_write!(store, |write| {
+        mail_core::client::testing::core::compose::save(&mut write, &stored)
+            .await
+            .unwrap_or_else(|why| panic!("save: {why}"))
+    });
 
     let page = life::load(
         &crate::ui::fixtures::client(&store),
         draft.id,
-        &mut Vec::new(),
         &mail_ui_model::settings::ComposeSettings::default(),
     )
+    .await
     .expect("the draft's page");
     let shown = page.session.doc.nodes.iter().any(|node| {
         matches!(node, Node::Object(Object::Image { src, .. }) if src.cid().as_ref() == Some(&cid))
@@ -748,7 +777,7 @@ async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
     );
     assert_eq!(written.attachments, stored.attachments);
 
-    let (mut window, _seen) = Window::open(crate::ui::fixtures::client(&store), stored, None);
+    let (mut window, _seen) = Window::open(crate::ui::fixtures::client(&store), stored, None).await;
     let markup = window.render();
     assert!(
         markup.contains("<img src=\"data:image/png;base64,"),

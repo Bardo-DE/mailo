@@ -56,7 +56,7 @@ pub(in crate::ui) fn menu_names(page: &str) -> Vec<String> {
 /// set. The UI kit blinks the item, closes the menu, then acts, on its clock; what the window drew
 /// over that time comes back.
 pub(in crate::ui) async fn pick_named(dom: &mut VirtualDom, opened: &Seen, name: &str) -> Seen {
-    pick_until(dom, opened, name, || false).await
+    pick_until(dom, opened, name, async || false).await
 }
 
 /// [`pick_named`], drawing only until `done` holds (or the blink's second has passed), for a test
@@ -65,7 +65,7 @@ pub(in crate::ui) async fn pick_until(
     dom: &mut VirtualDom,
     opened: &Seen,
     name: &str,
-    done: impl Fn() -> bool,
+    done: impl AsyncFn() -> bool,
 ) -> Seen {
     let names = menu_names(&dioxus_ssr::render(dom));
     let index = names
@@ -82,7 +82,7 @@ pub(in crate::ui) async fn pick_until(
     let clicked = click(dom, items[index]);
     let mut seen = settle(dom, clicked);
     let until = tokio::time::Instant::now() + std::time::Duration::from_millis(1000);
-    while !done() && tokio::time::Instant::now() < until {
+    while !done().await && tokio::time::Instant::now() < until {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "a timeout is how long the window is given to settle, not a failure"

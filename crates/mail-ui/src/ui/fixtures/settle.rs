@@ -8,10 +8,10 @@
 //! The fourth is for a test that looks at a state lasting only until one of the UI kit's timers
 //! fires, a row's exit under way: on the wall clock a loaded machine lets the timer run out
 //! before the test's next step, so the test installs a [`VirtualClock`] before it builds the dom
-//! and moves it itself ([`step_clock_until`], [`step_clock`]). The UI kit's timers then wait for the
+//! and moves it itself ([`step_clock_until_read`], [`step_clock`]). The UI kit's timers then wait for the
 //! test, and everything else (the store, the dom's own tasks) still runs on real time.
 
-use super::dom::Seen;
+use super::dom::{Seen, rebuild_into};
 use dioxus::dioxus_core::{NoOpMutations, VirtualDom};
 use std::time::Duration;
 use ui_components::base::time::clock::VirtualClock;
@@ -38,6 +38,13 @@ pub(in crate::ui) async fn settle_quiet_seen(dom: &mut VirtualDom) -> Seen {
     }
     dom.render_immediate(&mut NoOpMutations);
     seen
+}
+
+/// [`rebuild_into`], then the renders until the dom is quiet, what both drew: the first paint shows
+/// what the client has not read yet as empty, and the elements of what it reads are in the second.
+pub(in crate::ui) async fn rebuild_settled(dom: &mut VirtualDom) -> Seen {
+    let first = rebuild_into(dom);
+    first.merge(settle_quiet_seen(dom).await)
 }
 
 /// Render for `span` of the clock, however quiet the dom is meanwhile: a test of something that
@@ -68,12 +75,26 @@ pub(in crate::ui) async fn settle_until(
     bound: Duration,
     done: impl Fn(&VirtualDom) -> bool,
 ) {
+    settle_until_read(dom, seen, quiet, bound, async |dom| done(dom)).await;
+}
+
+/// [`settle_until`], for a `done` that reads the store, as a test of what a write left does.
+pub(in crate::ui) async fn settle_until_read(
+    dom: &mut VirtualDom,
+    seen: &mut Seen,
+    quiet: Duration,
+    bound: Duration,
+    done: impl AsyncFn(&VirtualDom) -> bool,
+) {
     let started = std::time::Instant::now();
     loop {
-        match tokio::time::timeout(quiet, dom.wait_for_work()).await {
-            Ok(()) => dom.render_immediate(seen),
-            Err(_) if done(dom) => return,
-            Err(_) => {}
+        if tokio::time::timeout(quiet, dom.wait_for_work())
+            .await
+            .is_ok()
+        {
+            dom.render_immediate(seen);
+        } else if done(dom).await {
+            return;
         }
         assert!(
             started.elapsed() < bound,
@@ -87,17 +108,17 @@ pub(in crate::ui) async fn settle_until(
 /// step, for at most `bound` of that clock. While no timer is waiting, the dom's other work (a
 /// store write, a reload) is waited for on real time instead, for at most ten seconds of it.
 /// Panics with the page if `done` never holds.
-pub(in crate::ui) async fn step_clock_until(
+pub(in crate::ui) async fn step_clock_until_read(
     dom: &mut VirtualDom,
     clock: &VirtualClock,
     bound: Duration,
-    done: impl Fn(&VirtualDom) -> bool,
+    done: impl AsyncFn(&VirtualDom) -> bool,
 ) {
     let end = clock.elapsed().saturating_add(bound);
     let started = std::time::Instant::now();
     loop {
         settle_quiet(dom).await;
-        if done(dom) {
+        if done(dom).await {
             return;
         }
         match clock.next_due().filter(|due| *due <= end) {

@@ -130,7 +130,7 @@ fn invocation(action: &str, keys: &[String], args: serde_json::Value) -> String 
 fn the_router_reaches_mailo_over_a_bus_and_nobody_else_does() {
     let bus = Bus::start();
     zbus::block_on(async {
-        let (provider, store, _dir) = world();
+        let (provider, store, _dir) = world().await;
         let provider_connection = bus.connect().await;
         serve_on(&provider_connection, provider)
             .await
@@ -138,7 +138,7 @@ fn the_router_reaches_mailo_over_a_bus_and_nobody_else_does() {
 
         // Another process answering for the name is refused, not queued behind.
         let second = bus.connect().await;
-        let (again, _, _again_dir) = world();
+        let (again, _, _again_dir) = world().await;
         assert!(matches!(
             serve_on(&second, again).await,
             Err(ServeError::Taken)
@@ -172,22 +172,26 @@ fn the_router_reaches_mailo_over_a_bus_and_nobody_else_does() {
             answered["Ok"]["follow"],
             serde_json::json!({ "kind": "nothing" })
         );
-        use mail_core::Store as _;
-        let in_inbox = |store: &mail_core::SqliteStore| {
-            store
-                .thread(thread)
+        async fn in_inbox(store: &mail_core::Store, thread: mail_domain::ThreadId) -> bool {
+            let mut read = store.read().await.expect("a read");
+            mail_core::read::thread(&mut read, thread)
+                .await
                 .expect("thread")
+                .expect("a thread")
                 .summary
                 .mailboxes
                 .contains(mail_domain::MailboxRole::Inbox)
-        };
-        assert!(!in_inbox(&store), "archive over the bus changed nothing");
+        }
+        assert!(
+            !in_inbox(&store, thread).await,
+            "archive over the bus changed nothing"
+        );
 
         // The token comes back as the router holds it: a JSON string.
         let token = serde_json::to_string(&answered["Ok"]["undo"]["v"]).expect("token");
         let undone = ask(&calls, "Undo", &token).await.expect("undone");
         assert_eq!(undone, r#"{"Ok":null}"#);
-        assert!(in_inbox(&store));
+        assert!(in_inbox(&store, thread).await);
         let again = ask(&calls, "Undo", &token).await.expect("answered");
         assert_eq!(again, r#"{"Err":"gone"}"#);
 
@@ -245,7 +249,10 @@ fn the_router_reaches_mailo_over_a_bus_and_nobody_else_does() {
             matches!(&refused, Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == "org.freedesktop.DBus.Error.AccessDenied"),
             "{refused:?}"
         );
-        assert!(in_inbox(&store), "a stranger archived a conversation");
+        assert!(
+            in_inbox(&store, thread).await,
+            "a stranger archived a conversation"
+        );
         for member in ["Search", "Preview", "Context", "Suggest"] {
             assert!(ask(&theirs, member, "{}").await.is_err(), "{member}");
         }
@@ -257,10 +264,10 @@ fn the_router_reaches_mailo_over_a_bus_and_nobody_else_does() {
     });
 }
 
-#[test]
-fn the_interface_is_the_one_the_router_declares() {
+#[tokio::test]
+async fn the_interface_is_the_one_the_router_declares() {
     use zbus::object_server::Interface;
-    let (provider, _store, _dir) = world();
+    let (provider, _store, _dir) = world().await;
     let object = serve::Object { provider };
     let mut served = String::from(
         "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<node>\n",

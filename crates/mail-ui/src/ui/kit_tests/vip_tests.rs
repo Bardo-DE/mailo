@@ -4,11 +4,10 @@
 
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    Seen, click, dispatching, listed_subjects, pick_named, rebuild_into, right_click, settle,
+    Seen, click, dispatching, listed_subjects, pick_named, rebuild_settled, right_click, settle,
     settle_quiet_seen, work,
 };
 use dioxus::prelude::*;
-use mail_core::client::testing::Store as _;
 use mail_domain::{Filter, PageReq, Property, Query, Sort, SortDir};
 use mail_ui_model::copy;
 
@@ -23,11 +22,11 @@ async fn quiet(dom: &mut VirtualDom, seen: Seen) -> Seen {
 #[tokio::test]
 async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_place() {
     dispatching();
-    let built = work();
+    let built = work().await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     let seen = quiet(&mut dom, seen).await;
     let page = dioxus_ssr::render(&dom);
     assert!(!page.contains("data-vip"), "a mark before anyone is a VIP");
@@ -48,7 +47,11 @@ async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_plac
     let marked = pick_named(&mut dom, &menu, copy::menus::ADD_TO_VIPS).await;
     let seen = quiet(&mut dom, seen.merge(marked)).await;
 
-    let vips = built.store.vips().unwrap();
+    let vips = crate::ui::fixtures::client(&built.store)
+        .query()
+        .listed_vips()
+        .await
+        .unwrap();
     assert_eq!(
         vips.iter()
             .map(|vip| vip.address.as_str())
@@ -72,8 +75,8 @@ async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_plac
     // What it drew is read from the page below.
     let _ = quiet(&mut dom, listed).await;
     let page = dioxus_ssr::render(&dom);
-    let want: Vec<String> = built
-        .store
+    let want: Vec<String> = crate::ui::fixtures::client(&built.store)
+        .stored()
         .threads(
             &Query {
                 filter: Filter::FromAddress(DANA.parse().unwrap()),
@@ -88,6 +91,7 @@ async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_plac
             },
             jiff::Timestamp::now(),
         )
+        .await
         .unwrap()
         .items
         .into_iter()
@@ -100,11 +104,11 @@ async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_plac
 #[tokio::test]
 async fn a_row_s_menu_marks_its_sender_and_takes_the_mark_off() {
     dispatching();
-    let built = work();
+    let built = work().await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     let mut seen = quiet(&mut dom, seen).await;
     for (pick, want) in [
         (copy::menus::ADD_TO_VIPS, vec![DANA.to_owned()]),
@@ -118,9 +122,10 @@ async fn a_row_s_menu_marks_its_sender_and_takes_the_mark_off() {
         let menu = settle(&mut dom, menu);
         let picked = pick_named(&mut dom, &menu, pick).await;
         seen = quiet(&mut dom, seen.merge(menu).merge(picked)).await;
-        let held: Vec<String> = built
-            .store
-            .vips()
+        let held: Vec<String> = crate::ui::fixtures::client(&built.store)
+            .query()
+        .listed_vips()
+            .await
             .unwrap()
             .into_iter()
             .map(|vip| vip.address)

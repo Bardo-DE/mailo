@@ -18,9 +18,10 @@ use settle::settle_until;
 
 use crate::drive;
 use drive::Drive;
+use mail_core::Store;
+use mail_core::client::{Client, ClientConfig};
 use mail_core::fixtures::absorb_rebuilt_into;
 use mail_core::{Arrival, Destination, absorb};
-use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
@@ -131,23 +132,22 @@ fn rebuilt(date: &str) -> String {
 }
 
 /// An empty store under `dir` with the test account and its identity, `me@example.test`.
-pub(super) fn with_account(dir: &std::path::Path) -> SqliteStore {
-    std::fs::create_dir_all(dir.join("blobs")).unwrap();
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap();
-    mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
-    mail_core::fixtures::seed::seed_identity_for(
+pub(super) async fn with_account(dir: &std::path::Path) -> Store {
+    let store = Store::open(&dir.join("mail.db")).await.unwrap();
+    mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
+    mail_core::fixtures::seed::add_identity(
         &store,
-        IdentityId::generate(),
-        acct_account(),
+        &acct_account(),
         "me@example.test",
-        None,
-    );
+        IsDefault::Default,
+    )
+    .await;
     store
 }
 
 /// Newest first: the photo and the report; the bomb and an SVG; the photo left on the server.
-fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
-    let store = with_account(dir);
+async fn seeded(dir: &std::path::Path) -> Arc<Store> {
+    let store = with_account(dir).await;
     let now = jiff::Timestamp::now();
     let date = |hours: i64| {
         jiff::fmt::rfc2822::to_string(
@@ -201,6 +201,7 @@ fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
         false,
         now,
     )
+    .await
     .unwrap();
     absorb_rebuilt_into(
         &store,
@@ -212,13 +213,14 @@ fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
         vec![arrival("big", rebuilt(&date(3)))],
         now,
     )
+    .await
     .unwrap();
     Arc::new(store)
 }
 
 struct Window {
     harness: Harness,
-    store: Arc<SqliteStore>,
+    client: Client,
     asked: Arc<Recorder>,
     _dir: tempfile::TempDir,
 }
@@ -227,14 +229,14 @@ pub(super) fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
-fn open() -> Window {
+async fn open() -> Window {
     let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
+    let client = Client::open(
+        seeded(dir.path()).await,
+        ClientConfig::new(tokio::runtime::Handle::current()),
+    );
     let contexts = mail_ui::ui::native::contexts(
-        mail_core::client::Client::open(
-            store.clone(),
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
-        ),
+        client.clone(),
         mail_ui_kit::view::Appearance::default(),
         None,
         None,
@@ -250,7 +252,7 @@ fn open() -> Window {
     settle_until(&mut harness, |h| h.count(".list .ds-thread") > 0);
     Window {
         harness,
-        store,
+        client,
         asked,
         _dir: dir,
     }
@@ -303,131 +305,133 @@ fn head_button(harness: &Harness, label: &str) -> String {
 /// a time, the up and down arrows turn them, and they stop at the last.
 #[test]
 fn a_stored_picture_and_pdf_show_thumbnails_that_open_peek() {
-    let mut window = open();
-    let harness = &mut window.harness;
-    open_row(harness, 1);
-    let thumb = format!("{} .att-thumb img", item(1));
-    settle_until(harness, |h| h.count(&thumb) == 1);
-    let src = harness.attr(&thumb, "src").unwrap();
-    assert!(
-        src.starts_with("data:image/png;base64,"),
-        "the picture's thumbnail: {src}"
-    );
-    let rect = harness.rect(&thumb).unwrap();
-    // 400 × 200 fitted into 56 × 56 at its own aspect.
-    assert!(
-        (rect.size.width.0 - 56.0).abs() < 1.0 && (rect.size.height.0 - 28.0).abs() < 1.0,
-        "the thumbnail is drawn at {:?}",
-        rect.size
-    );
-    assert_eq!(harness.count(PEEK), 0, "Peek was open unasked");
+    crate::lane(async move {
+        let mut window = open().await;
+        let harness = &mut window.harness;
+        open_row(harness, 1);
+        let thumb = format!("{} .att-thumb img", item(1));
+        settle_until(harness, |h| h.count(&thumb) == 1);
+        let src = harness.attr(&thumb, "src").unwrap();
+        assert!(
+            src.starts_with("data:image/png;base64,"),
+            "the picture's thumbnail: {src}"
+        );
+        let rect = harness.rect(&thumb).unwrap();
+        // 400 × 200 fitted into 56 × 56 at its own aspect.
+        assert!(
+            (rect.size.width.0 - 56.0).abs() < 1.0 && (rect.size.height.0 - 28.0).abs() < 1.0,
+            "the thumbnail is drawn at {:?}",
+            rect.size
+        );
+        assert_eq!(harness.count(PEEK), 0, "Peek was open unasked");
 
-    click(harness, &format!("{} .att-thumb", item(1)));
-    settle_until(harness, |h| h.count(PICTURE) == 1);
-    assert_eq!(
-        harness.attr(PEEK, "aria-label").as_deref(),
-        Some("beach.png"),
-        "the picture's Peek"
-    );
-    let big = harness.attr(PICTURE, "src").unwrap();
-    assert!(
-        big.starts_with("data:image/png;base64,"),
-        "the picture's Peek: {big}"
-    );
-    assert_ne!(big, src, "Peek drew the thumbnail, not the picture");
-    let drawn = harness.rect(PICTURE).unwrap();
-    assert!(
-        drawn.size.width.0 > 56.0,
-        "Peek's picture is no larger than the thumbnail: {:?}",
-        drawn.size
-    );
-    head_button(harness, mail_ui_model::copy::controls::SAVE);
-    assert_eq!(harness.count(PAGE), 0, "a picture was given pages");
+        click(harness, &format!("{} .att-thumb", item(1)));
+        settle_until(harness, |h| h.count(PICTURE) == 1);
+        assert_eq!(
+            harness.attr(PEEK, "aria-label").as_deref(),
+            Some("beach.png"),
+            "the picture's Peek"
+        );
+        let big = harness.attr(PICTURE, "src").unwrap();
+        assert!(
+            big.starts_with("data:image/png;base64,"),
+            "the picture's Peek: {big}"
+        );
+        assert_ne!(big, src, "Peek drew the thumbnail, not the picture");
+        let drawn = harness.rect(PICTURE).unwrap();
+        assert!(
+            drawn.size.width.0 > 56.0,
+            "Peek's picture is no larger than the thumbnail: {:?}",
+            drawn.size
+        );
+        head_button(harness, mail_ui_model::copy::controls::SAVE);
+        assert_eq!(harness.count(PAGE), 0, "a picture was given pages");
 
-    harness.key(Key::Escape);
-    settle_until(harness, |h| h.count(PEEK) == 0);
-    assert_eq!(
-        harness.count(&thumb),
-        1,
-        "Esc closed the conversation along with Peek"
-    );
-    assert!(
-        window.asked.0.lock().unwrap().is_empty(),
-        "the picture: the window asked the network for {:?}",
-        window.asked.0.lock().unwrap()
-    );
+        harness.key(Key::Escape);
+        settle_until(harness, |h| h.count(PEEK) == 0);
+        assert_eq!(
+            harness.count(&thumb),
+            1,
+            "Esc closed the conversation along with Peek"
+        );
+        assert!(
+            window.asked.0.lock().unwrap().is_empty(),
+            "the picture: the window asked the network for {:?}",
+            window.asked.0.lock().unwrap()
+        );
 
-    // The PDF, in the same conversation.
-    let thumb = format!("{} .att-thumb .ds-pdf-thumb", item(2));
-    settle_until(harness, |h| {
-        h.attr(&thumb, "data-state").as_deref() == Some("ready")
+        // The PDF, in the same conversation.
+        let thumb = format!("{} .att-thumb .ds-pdf-thumb", item(2));
+        settle_until(harness, |h| {
+            h.attr(&thumb, "data-state").as_deref() == Some("ready")
+        });
+        assert_eq!(
+            harness.attr(&thumb, "aria-label").as_deref(),
+            Some("report.pdf"),
+            "the PDF's thumbnail"
+        );
+
+        click(harness, &format!("{} .att-thumb", item(2)));
+        settle_until(harness, |h| {
+            h.text_of(PAGE).as_deref() == Some("Page 1 of 2")
+        });
+        let first = harness.attr(PICTURE, "src").unwrap();
+        // The first page is 2:1, the second 2:3.
+        let shape = |h: &Harness| {
+            let r = h.rect(PICTURE).unwrap();
+            r.size.width.0 / r.size.height.0
+        };
+        assert!(
+            (shape(harness) - 2.0).abs() < 0.05,
+            "the first page's shape: {}",
+            shape(harness)
+        );
+
+        harness.key(Key::Down);
+        settle_until(harness, |h| {
+            h.text_of(PAGE).as_deref() == Some("Page 2 of 2")
+                && h.attr(PICTURE, "src").as_deref() != Some(first.as_str())
+        });
+        assert!(
+            (shape(harness) - 2.0 / 3.0).abs() < 0.05,
+            "the second page's shape: {}",
+            shape(harness)
+        );
+        let second = harness.attr(PICTURE, "src").unwrap();
+
+        harness.key(Key::Down);
+        harness.advance(ms(300));
+        assert_eq!(
+            harness.text_of(PAGE).as_deref(),
+            Some("Page 2 of 2"),
+            "the down arrow turned past the last page"
+        );
+        assert_eq!(
+            harness.attr(PICTURE, "src").unwrap(),
+            second,
+            "the down arrow turned past the last page"
+        );
+
+        harness.key(Key::Up);
+        settle_until(harness, |h| {
+            h.text_of(PAGE).as_deref() == Some("Page 1 of 2")
+                && h.attr(PICTURE, "src").as_deref() == Some(first.as_str())
+        });
+        let next = head_button(harness, mail_ui_model::copy::aria::NEXT_PAGE);
+        click(harness, &next);
+        settle_until(harness, |h| {
+            h.text_of(PAGE).as_deref() == Some("Page 2 of 2")
+        });
+        head_button(harness, mail_ui_model::copy::controls::SAVE);
+
+        harness.key(Key::Escape);
+        settle_until(harness, |h| h.count(PEEK) == 0);
+        assert!(
+            window.asked.0.lock().unwrap().is_empty(),
+            "the PDF: the window asked the network for {:?}",
+            window.asked.0.lock().unwrap()
+        );
     });
-    assert_eq!(
-        harness.attr(&thumb, "aria-label").as_deref(),
-        Some("report.pdf"),
-        "the PDF's thumbnail"
-    );
-
-    click(harness, &format!("{} .att-thumb", item(2)));
-    settle_until(harness, |h| {
-        h.text_of(PAGE).as_deref() == Some("Page 1 of 2")
-    });
-    let first = harness.attr(PICTURE, "src").unwrap();
-    // The first page is 2:1, the second 2:3.
-    let shape = |h: &Harness| {
-        let r = h.rect(PICTURE).unwrap();
-        r.size.width.0 / r.size.height.0
-    };
-    assert!(
-        (shape(harness) - 2.0).abs() < 0.05,
-        "the first page's shape: {}",
-        shape(harness)
-    );
-
-    harness.key(Key::Down);
-    settle_until(harness, |h| {
-        h.text_of(PAGE).as_deref() == Some("Page 2 of 2")
-            && h.attr(PICTURE, "src").as_deref() != Some(first.as_str())
-    });
-    assert!(
-        (shape(harness) - 2.0 / 3.0).abs() < 0.05,
-        "the second page's shape: {}",
-        shape(harness)
-    );
-    let second = harness.attr(PICTURE, "src").unwrap();
-
-    harness.key(Key::Down);
-    harness.advance(ms(300));
-    assert_eq!(
-        harness.text_of(PAGE).as_deref(),
-        Some("Page 2 of 2"),
-        "the down arrow turned past the last page"
-    );
-    assert_eq!(
-        harness.attr(PICTURE, "src").unwrap(),
-        second,
-        "the down arrow turned past the last page"
-    );
-
-    harness.key(Key::Up);
-    settle_until(harness, |h| {
-        h.text_of(PAGE).as_deref() == Some("Page 1 of 2")
-            && h.attr(PICTURE, "src").as_deref() == Some(first.as_str())
-    });
-    let next = head_button(harness, mail_ui_model::copy::aria::NEXT_PAGE);
-    click(harness, &next);
-    settle_until(harness, |h| {
-        h.text_of(PAGE).as_deref() == Some("Page 2 of 2")
-    });
-    head_button(harness, mail_ui_model::copy::controls::SAVE);
-
-    harness.key(Key::Escape);
-    settle_until(harness, |h| h.count(PEEK) == 0);
-    assert!(
-        window.asked.0.lock().unwrap().is_empty(),
-        "the PDF: the window asked the network for {:?}",
-        window.asked.0.lock().unwrap()
-    );
 }
 
 /// A picture still on the server shows no preview, and drawing its row fetched nothing: the part
@@ -436,64 +440,78 @@ fn a_stored_picture_and_pdf_show_thumbnails_that_open_peek() {
 /// not a picture.
 #[test]
 fn a_remote_part_an_oversized_picture_and_an_svg_draw_no_preview() {
-    let mut window = open();
-    let remote = window.store.offline(acct_account()).unwrap().parts_remote;
-    assert_eq!(remote, 1, "the fixture's photo is not on the server");
-    let harness = &mut window.harness;
+    crate::lane(async move {
+        let mut window = open().await;
+        let remote = window
+            .client
+            .stored()
+            .offline(acct_account())
+            .await
+            .unwrap()
+            .parts_remote;
+        assert_eq!(remote, 1, "the fixture's photo is not on the server");
+        let harness = &mut window.harness;
 
-    // The part still on the server.
-    open_row(harness, 3);
-    settle_until(harness, |h| h.count(".attachments .att-tile") == 1);
-    harness.advance(ms(600));
-    assert_eq!(
-        harness.count(".attachments .att-thumb"),
-        0,
-        "the remote part has a thumbnail"
-    );
-    assert_eq!(
-        harness.count(".attachments .att-note"),
-        0,
-        "the remote part has a note"
-    );
-    assert!(
-        harness.text_of(&item(1)).unwrap().contains("Download"),
-        "the remote part's row: {}",
-        harness.text_of(&item(1)).unwrap()
-    );
-    assert_eq!(
-        window.store.offline(acct_account()).unwrap().parts_remote,
-        remote,
-        "drawing the row fetched the part"
-    );
+        // The part still on the server.
+        open_row(harness, 3);
+        settle_until(harness, |h| h.count(".attachments .att-tile") == 1);
+        harness.advance(ms(600));
+        assert_eq!(
+            harness.count(".attachments .att-thumb"),
+            0,
+            "the remote part has a thumbnail"
+        );
+        assert_eq!(
+            harness.count(".attachments .att-note"),
+            0,
+            "the remote part has a note"
+        );
+        assert!(
+            harness.text_of(&item(1)).unwrap().contains("Download"),
+            "the remote part's row: {}",
+            harness.text_of(&item(1)).unwrap()
+        );
+        assert_eq!(
+            window
+                .client
+                .stored()
+                .offline(acct_account())
+                .await
+                .unwrap()
+                .parts_remote,
+            remote,
+            "drawing the row fetched the part"
+        );
 
-    // The oversized picture and the SVG.
-    open_row(harness, 2);
-    let note = format!("{} .att-note", item(1));
-    settle_until(harness, |h| h.count(&note) == 1);
-    assert_eq!(
-        harness.text_of(&note).as_deref(),
-        Some("Too large to preview (100000 × 100000)"),
-        "the oversized picture's note"
-    );
-    assert_eq!(
-        harness.count(".attachments .att-thumb"),
-        0,
-        "the oversized picture was drawn"
-    );
-    harness.advance(ms(300));
-    assert_eq!(
-        harness.count(&format!("{} .att-thumb", item(2))),
-        0,
-        "the SVG was drawn"
-    );
-    assert_eq!(
-        harness.count(&format!("{} .att-note", item(2))),
-        0,
-        "the SVG has a note"
-    );
-    assert!(
-        window.asked.0.lock().unwrap().is_empty(),
-        "the window asked the network for {:?}",
-        window.asked.0.lock().unwrap()
-    );
+        // The oversized picture and the SVG.
+        open_row(harness, 2);
+        let note = format!("{} .att-note", item(1));
+        settle_until(harness, |h| h.count(&note) == 1);
+        assert_eq!(
+            harness.text_of(&note).as_deref(),
+            Some("Too large to preview (100000 × 100000)"),
+            "the oversized picture's note"
+        );
+        assert_eq!(
+            harness.count(".attachments .att-thumb"),
+            0,
+            "the oversized picture was drawn"
+        );
+        harness.advance(ms(300));
+        assert_eq!(
+            harness.count(&format!("{} .att-thumb", item(2))),
+            0,
+            "the SVG was drawn"
+        );
+        assert_eq!(
+            harness.count(&format!("{} .att-note", item(2))),
+            0,
+            "the SVG has a note"
+        );
+        assert!(
+            window.asked.0.lock().unwrap().is_empty(),
+            "the window asked the network for {:?}",
+            window.asked.0.lock().unwrap()
+        );
+    });
 }

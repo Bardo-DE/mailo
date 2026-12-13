@@ -7,16 +7,19 @@ use crate::compose::composer::page::Float;
 #[tokio::test]
 async fn the_from_menu_does_not_offer_local_folders() {
     let mut offered = Vec::new();
-    let (markup, _root) = window_with(|page, store| {
+    let (markup, _root) = window_with(async |mut page, store| {
         mail_core::client::testing::core::account::local(store, jiff::Timestamp::now())
+            .await
             .unwrap_or_else(|why| panic!("local folders: {why}"));
         offered = mail_ui_kit::data::account_rows(&crate::ui::fixtures::client(store))
+            .await
             .into_iter()
             .map(|row| (row.is_local(), row.address))
             .map(|(local, address)| (address, local))
             .collect();
-        page.float = Float::From;
-    });
+        page.write().float = Float::From;
+    })
+    .await;
     assert!(
         markup.contains("Send from"),
         "the menu did not open: {markup}"
@@ -34,8 +37,9 @@ async fn the_from_menu_does_not_offer_local_folders() {
 async fn the_from_menu_offers_each_alias_beside_the_accounts_own_addresses() {
     const ALIAS: &str = "press@work.example";
     let mut own = Vec::new();
-    let (markup, _root) = window_with(|page, store| {
+    let (markup, _root) = window_with(async |mut page, store| {
         own = mail_ui_kit::data::account_rows(&crate::ui::fixtures::client(store))
+            .await
             .into_iter()
             .filter(|row| !row.is_local())
             .map(|row| (row.id, row.address))
@@ -49,9 +53,11 @@ async fn the_from_menu_offers_each_alias_beside_the_accounts_own_addresses() {
                 reply_to: String::new(),
             },
         )
+        .await
         .unwrap_or_else(|why| panic!("the alias: {why}"));
-        page.float = Float::From;
-    });
+        page.write().float = Float::From;
+    })
+    .await;
     for address in own
         .iter()
         .map(|(_, address)| address.as_str())

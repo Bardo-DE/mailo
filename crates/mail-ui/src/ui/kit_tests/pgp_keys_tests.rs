@@ -11,13 +11,13 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use email_crypto::openpgp::Fingerprint;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};
 use mail_domain::*;
 
 use super::pgp_tests::{own_key, seams_with, someone_elses};
 use crate::ui::fixtures::{
-    Seen, click, dispatching, drain_seen, later, rebuild_into, right_click, seeded,
+    Seen, click, dispatching, drain_seen, later, rebuild_settled, right_click, seeded,
 };
 use mail_ui_kit::pgp::keys::{KeysPage, Whose, ordered};
 use mail_ui_kit::pgp::short;
@@ -36,15 +36,15 @@ fn Page() -> Element {
     }
 }
 
-pub(super) fn sheet(
-    store: &Arc<SqliteStore>,
+pub(super) async fn sheet(
+    store: &Arc<Store>,
     seams: mail_ui_kit::pgp::Seams,
 ) -> (VirtualDom, Seen) {
     dispatching();
     let mut dom = VirtualDom::new(Page)
         .with_root_context(crate::ui::fixtures::client(store))
         .with_root_context(seams);
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     let seen = seen.merge(drain_seen(&mut dom));
     (dom, seen)
 }
@@ -127,14 +127,14 @@ fn key(fingerprint: u8, secret: SecretHeld) -> PgpKey {
 }
 
 /// A store with a key of the user's own and bea's public key, and the keyring holding the first.
-fn two_keys() -> (
-    Arc<SqliteStore>,
+async fn two_keys() -> (
+    Arc<Store>,
     tempfile::TempDir,
     mail_core::client::Vault,
     PgpKey,
     PgpKey,
 ) {
-    let (store, dir) = seeded();
+    let (store, dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let bea = someone_elses("bea@example.test", 71);
     let armored = bea.public().to_armored_string().unwrap();
@@ -144,10 +144,11 @@ fn two_keys() -> (
         armored.as_bytes(),
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap()
     .remove(0)
     .key;
-    let mine = own_key(&store, &secrets);
+    let mine = own_key(&store, &secrets).await;
     (store, dir, secrets, mine, theirs)
 }
 
@@ -174,8 +175,8 @@ fn the_users_own_keys_come_first() {
 
 #[tokio::test]
 async fn the_page_lists_own_keys_first_with_what_is_known_of_each() {
-    let (store, _dir, secrets, mine, theirs) = two_keys();
-    let (dom, _) = sheet(&store, seams_with(secrets));
+    let (store, _dir, secrets, mine, theirs) = two_keys().await;
+    let (dom, _) = sheet(&store, seams_with(secrets)).await;
     let page = dioxus_ssr::render(&dom);
     let at_mine = page.find(&short(mine.fingerprint)).unwrap();
     let at_theirs = page.find(&short(theirs.fingerprint)).unwrap();
@@ -215,8 +216,8 @@ fn menu_titles(dom: &VirtualDom) -> Vec<String> {
 /// here, and Mark as Verified only for one not verified.
 #[tokio::test]
 async fn a_keys_acts_are_one_menu_under_its_more_button_or_a_right_click() {
-    let (store, _dir, secrets, mine, _) = two_keys();
-    let (mut dom, seen) = sheet(&store, seams_with(secrets.clone()));
+    let (store, _dir, secrets, mine, _) = two_keys().await;
+    let (mut dom, seen) = sheet(&store, seams_with(secrets.clone())).await;
     let page = dioxus_ssr::render(&dom);
     for gone in ["Copy public", "Save public", "Export secret"] {
         assert!(
@@ -250,7 +251,7 @@ async fn a_keys_acts_are_one_menu_under_its_more_button_or_a_right_click() {
     );
 
     // Another key's, by a right click on its row, in a window of its own.
-    let (mut dom, seen) = sheet(&store, seams_with(secrets));
+    let (mut dom, seen) = sheet(&store, seams_with(secrets)).await;
     let _ = right_click(&mut dom, seen.one("data-mine", "no"));
     let _ = later(&mut dom).await;
     let other = menu_titles(&dom);
@@ -266,15 +267,19 @@ async fn a_keys_acts_are_one_menu_under_its_more_button_or_a_right_click() {
 
 #[tokio::test]
 async fn deleting_a_key_with_its_secret_is_asked_again_first() {
-    let (store, _dir, secrets, mine, _) = two_keys();
-    let (mut dom, seen) = sheet(&store, seams_with(secrets.clone()));
+    let (store, _dir, secrets, mine, _) = two_keys().await;
+    let (mut dom, seen) = sheet(&store, seams_with(secrets.clone())).await;
     let id = short(mine.fingerprint);
 
     let mut asked = pick(&mut dom, &seen, &id, mail_ui_model::copy::menus::DELETE).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("can’t be undone"), "{page}");
     assert!(
-        store.pgp_key(mine.fingerprint).unwrap().is_some(),
+        crate::ui::fixtures::client(&store)
+        .stored()
+        .pgp_key(mine.fingerprint)
+        .await
+        .unwrap().is_some(),
         "deleted before the answer"
     );
     assert!(held(&secrets, &mine));
@@ -288,7 +293,11 @@ async fn deleting_a_key_with_its_secret_is_asked_again_first() {
     asked = pick(&mut dom, &seen, &id, mail_ui_model::copy::menus::DELETE).await;
     let mut done = click(&mut dom, alert_button(&asked, None));
     settle(&mut dom, &mut done).await;
-    assert!(store.pgp_key(mine.fingerprint).unwrap().is_none());
+    assert!(crate::ui::fixtures::client(&store)
+        .stored()
+        .pgp_key(mine.fingerprint)
+        .await
+        .unwrap().is_none());
     assert!(
         !held(&secrets, &mine),
         "the secret half is still in the keyring"
@@ -300,8 +309,8 @@ async fn deleting_a_key_with_its_secret_is_asked_again_first() {
 
 #[tokio::test]
 async fn a_key_without_a_secret_is_deleted_at_once() {
-    let (store, _dir, secrets, _, theirs) = two_keys();
-    let (mut dom, seen) = sheet(&store, seams_with(secrets));
+    let (store, _dir, secrets, _, theirs) = two_keys().await;
+    let (mut dom, seen) = sheet(&store, seams_with(secrets)).await;
     let mut done = pick(
         &mut dom,
         &seen,
@@ -310,17 +319,26 @@ async fn a_key_without_a_secret_is_deleted_at_once() {
     )
     .await;
     settle(&mut dom, &mut done).await;
-    assert!(store.pgp_key(theirs.fingerprint).unwrap().is_none());
+    assert!(crate::ui::fixtures::client(&store)
+        .stored()
+        .pgp_key(theirs.fingerprint)
+        .await
+        .unwrap().is_none());
     // The toast's Undo puts the key back whole.
     mail_ui_kit::motion::Restore::Key(theirs.clone())
         .put_back(&crate::ui::fixtures::client(&store))
+        .await
         .unwrap();
-    assert_eq!(store.pgp_key(theirs.fingerprint).unwrap(), Some(theirs));
+    assert_eq!(crate::ui::fixtures::client(&store)
+        .stored()
+        .pgp_key(theirs.fingerprint)
+        .await
+        .unwrap(), Some(theirs));
 }
 
 #[tokio::test]
 async fn exporting_the_secret_key_is_asked_again_and_only_then_written() {
-    let (store, dir, secrets, mine, _) = two_keys();
+    let (store, dir, secrets, mine, _) = two_keys().await;
     let calls = Arc::new(AtomicUsize::new(0));
     let out: PathBuf = dir.path().join("secret.asc");
     let mut seams = seams_with(secrets);
@@ -332,7 +350,7 @@ async fn exporting_the_secret_key_is_asked_again_and_only_then_written() {
             Some(out.clone())
         })
     };
-    let (mut dom, seen) = sheet(&store, seams);
+    let (mut dom, seen) = sheet(&store, seams).await;
     let id = short(mine.fingerprint);
 
     let asked = pick(
@@ -369,21 +387,21 @@ async fn exporting_the_secret_key_is_asked_again_and_only_then_written() {
 
 #[tokio::test]
 async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
-    let (store, dir) = seeded();
+    let (store, dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let bea = someone_elses("bea@example.test", 72);
     let file = dir.path().join("bea.asc");
     std::fs::write(&file, bea.public().to_armored_string().unwrap()).unwrap();
     let mut seams = seams_with(secrets.clone());
     seams.pick = Arc::new(move || Some(file.clone()));
-    let (mut dom, seen) = sheet(&store, seams);
+    let (mut dom, seen) = sheet(&store, seams).await;
 
     let mut made = click(
         &mut dom,
         seen.one("aria-label", "Make a key for me@example.test"),
     );
     settle(&mut dom, &mut made).await;
-    let mine = mail_core::client::testing::core::pgp::own_key(&store, "me@example.test")
+    let mine = mail_core::client::testing::core::pgp::own_key(&store, "me@example.test").await
         .unwrap()
         .unwrap();
     assert!(held(&secrets, &mine));
@@ -391,7 +409,11 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     // Someone else's key, from Other Keys' Import: the second page's.
     let mut imported = click(&mut dom, seen.all("aria-label", "Import from a file…")[1]);
     settle(&mut dom, &mut imported).await;
-    let theirs = store.pgp_key(bea.fingerprint()).unwrap().unwrap();
+    let theirs = crate::ui::fixtures::client(&store)
+        .stored()
+        .pgp_key(bea.fingerprint())
+        .await
+        .unwrap().unwrap();
 
     let all = seen.merge(made).merge(imported);
     let mut verified = pick(
@@ -403,15 +425,19 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     .await;
     settle(&mut dom, &mut verified).await;
     assert_eq!(
-        store.pgp_key(bea.fingerprint()).unwrap().unwrap().trust,
+        crate::ui::fixtures::client(&store)
+        .stored()
+        .pgp_key(bea.fingerprint())
+        .await
+        .unwrap().unwrap().trust,
         KeyTrust::Verified
     );
 }
 
 /// The keys page asking whether to delete a key, for the style lint in `style::tests`.
 pub(in crate::ui) async fn drawn_states() -> String {
-    let (store, _dir, secrets, mine, _) = two_keys();
-    let (mut dom, seen) = sheet(&store, seams_with(secrets));
+    let (store, _dir, secrets, mine, _) = two_keys().await;
+    let (mut dom, seen) = sheet(&store, seams_with(secrets)).await;
     pick(
         &mut dom,
         &seen,

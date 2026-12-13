@@ -13,13 +13,13 @@ use email_crypto::Coverage;
 use email_crypto::openpgp::{self, Fingerprint, KeyId, Options, PublicKey, SecretKey, Unlocking};
 use mail_core::client::message::{Looks, Read};
 use mail_core::client::testing::core::Arrival;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use rand::SeedableRng;
 
 use crate::reader::reading::Reader;
 use crate::ui::fixtures::{
-    Seen, acct_account, click, dispatching, rebuild_into, seeded, type_into,
+    Seen, acct_account, click, dispatching, rebuild_into, rebuild_settled, seeded, type_into,
 };
 use mail_logic::protection::pgp::Protected;
 use mail_ui_kit::pgp::{Said, Seams, Tone, said};
@@ -48,8 +48,10 @@ pub(in crate::ui) fn seams_with(secrets: mail_core::client::Vault) -> Seams {
 }
 
 /// A key of the user's own, made the way the sheet makes one.
-pub(super) fn own_key(store: &SqliteStore, secrets: &mail_core::client::Vault) -> PgpKey {
-    mail_core::client::testing::core::pgp::keys::generate(store, secrets, ME, now()).unwrap()
+pub(super) async fn own_key(store: &Store, secrets: &mail_core::client::Vault) -> PgpKey {
+    mail_core::client::testing::core::pgp::keys::generate(store, secrets, ME, now())
+        .await
+        .unwrap()
 }
 
 /// A correspondent's key, made outside this client.
@@ -107,7 +109,7 @@ fn letter(word: &str, text: &str) -> String {
 }
 
 /// Store `raw` as a message that arrived in the inbox, the way a sync does.
-pub(super) fn arrive(store: &SqliteStore, raw: Vec<u8>) -> Message {
+pub(super) async fn arrive(store: &Arc<Store>, raw: Vec<u8>) -> Message {
     let assembly = mail_core::client::testing::core::assemble(
         store,
         acct_account(),
@@ -125,10 +127,15 @@ pub(super) fn arrive(store: &SqliteStore, raw: Vec<u8>) -> Message {
         }],
         now(),
     )
+    .await
     .unwrap();
     let id = assembly.ingest.messages[0].message.id;
-    assembly.write(store, acct_account(), now()).unwrap();
-    store.message(id).unwrap()
+    assembly.write(store, &acct_account(), now()).await.unwrap();
+    crate::ui::fixtures::client(store)
+        .stored()
+        .message(id)
+        .await
+        .unwrap()
 }
 
 /// My own secret key, as the keyring holds it.
@@ -150,8 +157,8 @@ fn Open(thread: ThreadId) -> Element {
 
 /// The reader on `thread`, with `secrets` as the keyring, and the lookups it uses: the ones the
 /// seal and the reader's own body share, as the launched window's do.
-pub(super) fn reader_looking(
-    store: Arc<SqliteStore>,
+pub(super) async fn reader_looking(
+    store: Arc<Store>,
     secrets: mail_core::client::Vault,
     thread: ThreadId,
 ) -> (VirtualDom, Seen, Arc<Looks>) {
@@ -161,17 +168,17 @@ pub(super) fn reader_looking(
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(looks.clone())
         .with_root_context(seams_with(secrets));
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     (dom, seen, looks)
 }
 
 /// [`reader_looking`], without the lookups.
-pub(super) fn reader(
-    store: Arc<SqliteStore>,
+pub(super) async fn reader(
+    store: Arc<Store>,
     secrets: mail_core::client::Vault,
     thread: ThreadId,
 ) -> (VirtualDom, Seen) {
-    let (dom, seen, _) = reader_looking(store, secrets, thread);
+    let (dom, seen, _) = reader_looking(store, secrets, thread).await;
     (dom, seen)
 }
 
@@ -613,15 +620,15 @@ fn every_tone_draws_its_own_look() {
 
 #[tokio::test]
 async fn a_signed_message_says_who_signed_it_over_its_body() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let key = own_key(&store, &secrets);
+    let key = own_key(&store, &secrets).await;
     let raw = letter("owl", "the owl note is signed");
     let message = arrive(
         &store,
         sealed(&raw, Operation::Sign, Some(&mine(&secrets, &key)), &[], 21),
-    );
-    let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread);
+    ).await;
+    let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| mark(page).is_some()).await;
     assert!(looks.reads(Read::Seal) > 0);
     // Nothing is wrong, so nothing is said under the head: the glyph says it, and its popover
@@ -643,17 +650,17 @@ async fn a_signed_message_says_who_signed_it_over_its_body() {
 
 #[tokio::test]
 async fn a_bad_signature_is_said_on_the_danger_ground() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let key = own_key(&store, &secrets);
+    let key = own_key(&store, &secrets).await;
     let raw = letter("heron", "pay the heron invoice");
     let signed = sealed(&raw, Operation::Sign, Some(&mine(&secrets, &key)), &[], 22);
     // Changed after it was signed.
     let text = String::from_utf8(signed).unwrap();
     assert!(text.contains("pay the heron invoice"));
     let tampered = text.replace("pay the heron invoice", "pay the forged invoice");
-    let message = arrive(&store, tampered.into_bytes());
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let message = arrive(&store, tampered.into_bytes()).await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| shows(page, "seal-line")).await;
     // The one line under the head is what is wrong.
     let said = lines(&page);
@@ -666,12 +673,12 @@ async fn a_bad_signature_is_said_on_the_danger_ground() {
 
 #[tokio::test]
 async fn a_signature_by_a_key_not_held_cannot_be_checked_and_does_not_look_good() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let bea = someone_elses(BEA, 23);
     let raw = letter("lynx", "the lynx is signed by bea");
-    let message = arrive(&store, sealed(&raw, Operation::Sign, Some(&bea), &[], 24));
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let message = arrive(&store, sealed(&raw, Operation::Sign, Some(&bea), &[], 24)).await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| mark(page).is_some()).await;
     assert_eq!(mark(&page).as_deref(), Some("unconfirmed"), "{page}");
     assert!(lines(&page).is_empty(), "nothing is wrong: {page}");
@@ -693,18 +700,18 @@ async fn a_signature_by_a_key_not_held_cannot_be_checked_and_does_not_look_good(
 
 #[tokio::test]
 async fn an_encrypted_message_shows_what_it_was_encrypted_to_say() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let key = own_key(&store, &secrets);
+    let key = own_key(&store, &secrets).await;
     let bea = someone_elses(BEA, 25);
     let raw = letter("zebra", "the zebra is under the mat");
     let to = PublicKey::from_bytes(&key.key, &crate::ui::fixtures::limits()).unwrap();
     let message = arrive(
         &store,
         sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 26),
-    );
+    ).await;
     assert!(!message.body.text().unwrap_or_default().contains("zebra"));
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| {
         page.contains("the zebra is under the mat") && mark(page).is_some()
     })
@@ -734,8 +741,8 @@ async fn an_encrypted_message_shows_what_it_was_encrypted_to_say() {
 }
 
 /// A message to a key of mine that has a passphrase, and that key.
-fn locked(
-    store: &SqliteStore,
+async fn locked(
+    store: &Arc<Store>,
     secrets: &mail_core::client::Vault,
     word: &str,
     seed: u64,
@@ -753,12 +760,13 @@ fn locked(
         key.to_armored_string().unwrap().as_bytes(),
         now(),
     )
+    .await
     .unwrap();
     let raw = letter(word, &format!("the {word} sleeps at noon"));
     let message = arrive(
         store,
         sealed(&raw, Operation::Encrypt, None, &[key.public()], seed + 2),
-    );
+    ).await;
     (message, passphrase, key.fingerprint())
 }
 
@@ -777,10 +785,10 @@ fn field(seen: &Seen, key: Fingerprint) -> dioxus_core::ElementId {
 
 #[tokio::test]
 async fn a_locked_key_is_asked_for_inline_and_opens_with_its_passphrase() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let (message, passphrase, key) = locked(&store, &secrets, "otter", 31);
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let (message, passphrase, key) = locked(&store, &secrets, "otter", 31).await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| page.contains(ASKED)).await;
     assert!(page.contains(ASKED), "{page}");
     assert!(!page.contains("the otter sleeps at noon"), "{page}");
@@ -821,10 +829,10 @@ async fn a_locked_key_is_asked_for_inline_and_opens_with_its_passphrase() {
 
 #[tokio::test]
 async fn a_wrong_passphrase_says_so_and_can_be_tried_again() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let (message, passphrase, key) = locked(&store, &secrets, "badger", 41);
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let (message, passphrase, key) = locked(&store, &secrets, "badger", 41).await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     until(&mut dom, &mut seen, |page| page.contains(ASKED)).await;
 
     type_into(&mut dom, field(&seen, key), "not the words");
@@ -850,9 +858,9 @@ async fn a_wrong_passphrase_says_so_and_can_be_tried_again() {
 
 #[tokio::test]
 async fn a_signature_on_only_part_of_a_message_says_so() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let key = own_key(&store, &secrets);
+    let key = own_key(&store, &secrets).await;
     let signed = sealed(
         &letter("crane", "the crane part is signed"),
         Operation::Sign,
@@ -880,8 +888,8 @@ async fn a_signature_on_only_part_of_a_message_says_so() {
          Content-Type: text/plain\r\n\r\nunsubscribe from the crane list\r\n--outer--\r\n",
         uuid::Uuid::new_v4()
     );
-    let message = arrive(&store, raw.into_bytes());
-    let (mut dom, mut seen) = reader(store, secrets, message.thread);
+    let message = arrive(&store, raw.into_bytes()).await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| mark(page).is_some()).await;
     assert_eq!(mark(&page).as_deref(), Some("signed"), "{page}");
     let said = trust_lines(&mut dom, &seen);
@@ -898,16 +906,16 @@ async fn a_signature_on_only_part_of_a_message_says_so() {
 
 #[tokio::test]
 async fn a_plain_message_says_nothing_and_every_seal_class_is_styled() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let plain = arrive(&store, letter("finch", "no openpgp here").into_bytes());
-    let (mut dom, mut seen, looks) = reader_looking(store.clone(), secrets.clone(), plain.thread);
+    let plain = arrive(&store, letter("finch", "no openpgp here").into_bytes()).await;
+    let (mut dom, mut seen, looks) = reader_looking(store.clone(), secrets.clone(), plain.thread).await;
     let page = until(&mut dom, &mut seen, |_| looks.reads(Read::Seal) > 0).await;
     assert!(!page.contains("class=\"seal"), "{page}");
 
-    let key = own_key(&store, &secrets);
-    let (locked_one, _, _) = locked(&store, &secrets, "stoat", 61);
-    let (mut dom, mut seen) = reader(store.clone(), secrets.clone(), locked_one.thread);
+    let key = own_key(&store, &secrets).await;
+    let (locked_one, _, _) = locked(&store, &secrets, "stoat", 61).await;
+    let (mut dom, mut seen) = reader(store.clone(), secrets.clone(), locked_one.thread).await;
     let mut page = until(&mut dom, &mut seen, |page| page.contains(ASKED)).await;
     let raw = letter("wren", "wren");
     let bad = String::from_utf8(sealed(
@@ -919,8 +927,8 @@ async fn a_plain_message_says_nothing_and_every_seal_class_is_styled() {
     ))
     .unwrap()
     .replace("\r\nwren\r\n", "\r\nwrong\r\n");
-    let bad = arrive(&store, bad.into_bytes());
-    let (mut dom, mut seen) = reader(store, secrets, bad.thread);
+    let bad = arrive(&store, bad.into_bytes()).await;
+    let (mut dom, mut seen) = reader(store, secrets, bad.thread).await;
     page += &until(&mut dom, &mut seen, |page| shows(page, "seal-line bad")).await;
     assert!(shows(&page, "seal-line bad"), "{page}");
     let drawn = seals(&page);

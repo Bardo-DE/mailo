@@ -2,12 +2,11 @@
 //! until it lets them go, as `fetching/tests.rs` does for the passes alone.
 
 use crate::ui::fixtures::settle_quiet;
-use crate::ui::fixtures::{dispatching, empty};
+use crate::ui::fixtures::{dispatching, empty, fetched_inbox};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_core::client::schedule::Daemon;
-use mail_core::client::testing::SqliteStore;
-use mail_core::client::testing::Store as _;
+use mail_core::client::testing::{Store, seed};
 use mail_core::client::testing::core::engine::schedule::Heard;
 use mail_core::client::testing::core::fetch::{Link, Live, Pause, Trigger};
 use mail_core::client::testing::core::sync::report::{AccountReport, Counts, PassEnd};
@@ -30,8 +29,8 @@ fn acct_account() -> AccountId {
 // --- the window -------------------------------------------------------------------------
 
 /// A store with one IMAP account that has been fetched before.
-fn account() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let (store, dir) = empty();
+async fn account() -> (Arc<Store>, tempfile::TempDir) {
+    let (store, dir) = empty().await;
     let manual = presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -46,27 +45,14 @@ fn account() -> (Arc<SqliteStore>, tempfile::TempDir) {
         login: None,
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
-    mail_core::client::testing::seed::seed_account_plan(
+    seed::add_planned(
         &store,
-        acct_account(),
-        &preset.plan.address,
+        &acct_account(),
         &preset.plan,
-        Some(jiff::Timestamp::now()),
-    );
-    mail_core::client::testing::seed::seed_sync_state(
-        &store,
-        acct_account(),
-        "INBOX",
-        &SyncCursor::Pop,
-        None,
-    );
-    store
-        .put_caps(
-            acct_account(),
-            &preset.expected_caps,
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+        Some(&preset.expected_caps),
+    )
+    .await;
+    fetched_inbox(&store, &acct_account()).await;
     (store, dir)
 }
 
@@ -221,13 +207,13 @@ fn Probe() -> Element {
     rsx! {}
 }
 
-fn window(store: Arc<SqliteStore>, script: &Script) -> VirtualDom {
+async fn window(store: Arc<Store>, script: &Script) -> VirtualDom {
     dispatching();
     let mut dom = VirtualDom::new(Probe)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(script.passer())
         .with_root_context(script.listener());
-    crate::ui::fixtures::rebuild_into(&mut dom);
+    crate::ui::fixtures::rebuild_settled(&mut dom).await;
     dom
 }
 
@@ -279,9 +265,9 @@ fn is_polling(dom: &VirtualDom) -> bool {
 
 #[tokio::test]
 async fn an_established_watch_makes_the_account_live_and_a_lost_one_puts_it_back_on_the_timer() {
-    let (store, _dir) = account();
+    let (store, _dir) = account().await;
     let script = Script::default();
-    let mut dom = window(store, &script);
+    let mut dom = window(store, &script).await;
     eventually(&mut dom, "the watch began", |_| script.starts() == 1).await;
     assert!(is_polling(&dom), "not live until the watch says so");
 
@@ -298,9 +284,9 @@ async fn an_established_watch_makes_the_account_live_and_a_lost_one_puts_it_back
 
 #[tokio::test]
 async fn mail_heard_starts_a_pass_and_one_heard_during_it_starts_another_after() {
-    let (store, _dir) = account();
+    let (store, _dir) = account().await;
     let script = Script::default();
-    let mut dom = window(store, &script);
+    let mut dom = window(store, &script).await;
     eventually(&mut dom, "the watch began", |_| script.starts() == 1).await;
     script.say(Then::Hear(Heard::Established));
     eventually(&mut dom, "live", is_live).await;
@@ -324,9 +310,9 @@ async fn mail_heard_starts_a_pass_and_one_heard_during_it_starts_another_after()
 
 #[tokio::test]
 async fn the_watch_stops_when_the_sign_in_is_refused_and_resumes_when_it_is_replaced() {
-    let (store, _dir) = account();
+    let (store, _dir) = account().await;
     let script = Script::default();
-    let mut dom = window(store, &script);
+    let mut dom = window(store, &script).await;
     eventually(&mut dom, "the watch began", |_| script.alive() == 1).await;
 
     fetching(&dom).sync_all(Trigger::Manual);
@@ -351,10 +337,10 @@ async fn the_watch_stops_when_the_sign_in_is_refused_and_resumes_when_it_is_repl
 
 #[tokio::test]
 async fn a_daemon_holding_the_account_means_the_window_does_not_watch() {
-    let (store, _dir) = account();
+    let (store, _dir) = account().await;
     let script = Script::default();
     script.daemon.store(true, Ordering::SeqCst);
-    let mut dom = window(store, &script);
+    let mut dom = window(store, &script).await;
     settle_quiet(&mut dom).await;
     fetching(&dom).sync_all(Trigger::Manual);
     eventually(&mut dom, "a pass", |_| script.runs() == 1).await;
@@ -366,9 +352,9 @@ async fn a_daemon_holding_the_account_means_the_window_does_not_watch() {
 
 #[tokio::test]
 async fn a_pass_that_could_not_run_does_not_redraw_the_window() {
-    let (store, _dir) = account();
+    let (store, _dir) = account().await;
     let script = Script::default();
-    let mut dom = window(store, &script);
+    let mut dom = window(store, &script).await;
     settle_quiet(&mut dom).await;
     let before = moved(&dom);
 

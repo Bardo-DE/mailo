@@ -5,12 +5,14 @@
 use super::super::app::App;
 use super::folder_tests::{acct_imap, folder};
 use crate::ui::fixtures::settle_quiet;
-use crate::ui::fixtures::{Seen, click, dispatching, empty, rebuild_into};
+use crate::ui::fixtures::{
+    Seen, click, dispatching, empty, kept_blob, put_folders, rebuild_settled,
+};
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
 use mail_core::client::testing::core::fetch::FolderFetch;
 use mail_core::client::testing::core::sync::report::{AccountReport, Counts, PassEnd};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_ui_kit::fetching::folder_open::Fetcher;
@@ -24,8 +26,8 @@ const RECEIPTS: &str = "收據";
 const OLD: &str = "Old news";
 
 /// A non-Gmail acct_imap() account with nested folders, one of them unfollowed, and mail in three.
-fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
-    let (store, dir) = empty();
+async fn store() -> (Arc<Store>, tempfile::TempDir, Vec<ThreadId>) {
+    let (store, dir) = empty().await;
     let manual = presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -41,39 +43,30 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
     assert_ne!(preset.expected_caps.labels, ServerLabels::Supported);
-    mail_core::client::testing::seed::seed_account_plan(
-        &store,
-        acct_imap(),
-        &preset.plan.address,
-        &preset.plan,
-        Some(jiff::Timestamp::now()),
-    );
-    store
-        .put_caps(acct_imap(), &preset.expected_caps, jiff::Timestamp::now())
-        .unwrap();
+    seed::add_planned(&store, &acct_imap(), &preset.plan, Some(&preset.expected_caps)).await;
     let mut old = folder(OLD, Some('/'));
     old.subscription = Subscription::Unsubscribed;
-    store
-        .put_folders(
-            acct_imap(),
-            vec![
-                folder("INBOX", Some('/')),
-                folder("Projects", Some('/')),
-                folder(PROJECTS, Some('/')),
-                folder(RECEIPTS, Some('/')),
-                old,
-            ],
-        )
-        .unwrap();
-    let threads = [
+    put_folders(
+        &store,
+        &acct_imap(),
+        vec![
+            folder("INBOX", Some('/')),
+            folder("Projects", Some('/')),
+            folder(PROJECTS, Some('/')),
+            folder(RECEIPTS, Some('/')),
+            old,
+        ],
+    )
+    .await;
+    let mut threads = Vec::new();
+    for (path, uid, subject) in [
         (PROJECTS, 1, "Q3 plan draft"),
         (PROJECTS, 2, "Budget for the Q3 plan"),
         (RECEIPTS, 3, "Your receipt for September"),
         (OLD, 4, "A newsletter from last year"),
-    ]
-    .iter()
-    .map(|(path, uid, subject)| deliver(&store, acct_imap(), path, *uid, subject))
-    .collect();
+    ] {
+        threads.push(deliver(&store, acct_imap(), path, uid, subject).await);
+    }
     (store, dir, threads)
 }
 
@@ -104,14 +97,14 @@ fn batch(account: AccountId, path: &str) -> Ingest {
 }
 
 /// One unread message the server holds in `path`, filed as a header fetch from there files it.
-fn deliver(
-    store: &SqliteStore,
+async fn deliver(
+    store: &Store,
     account: AccountId,
     path: &str,
     uid: u32,
     subject: &str,
 ) -> ThreadId {
-    let raw = store.blobs().put(b"x").unwrap();
+    let raw = kept_blob(store, b"x").await;
     let thread = ThreadId::generate();
     let message = Message {
         id: MessageId::generate(),
@@ -148,8 +141,8 @@ fn deliver(
         raw,
         message,
     });
-    store
-        .ingest(account, ingest, jiff::Timestamp::now())
+    mail_core::write::ingest(store, &account, ingest, &[], jiff::Timestamp::now())
+        .await
         .unwrap();
     thread
 }
@@ -175,12 +168,12 @@ fn counting(answer: Result<(), &'static str>) -> (Fetcher, Arc<AtomicUsize>) {
     (fetcher, calls)
 }
 
-fn window(store: Arc<SqliteStore>, fetcher: Fetcher) -> (VirtualDom, Seen) {
+async fn window(store: Arc<Store>, fetcher: Fetcher) -> (VirtualDom, Seen) {
     dispatching();
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(fetcher);
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     (dom, seen)
 }
 
@@ -217,9 +210,9 @@ fn list(page: &str) -> &str {
 
 #[tokio::test]
 async fn choosing_a_folder_lists_what_the_server_holds_there_and_its_badge_counts_it() {
-    let (store, _dir, _) = store();
+    let (store, _dir, _) = store().await;
     let (fetcher, _) = counting(Ok(()));
-    let (mut dom, seen) = window(store, fetcher);
+    let (mut dom, seen) = window(store, fetcher).await;
     let before = dioxus_ssr::render(&dom);
     assert!(
         !list(&before).contains("Q3 plan draft"),
@@ -268,9 +261,9 @@ async fn choosing_a_folder_lists_what_the_server_holds_there_and_its_badge_count
 
 #[tokio::test]
 async fn opening_fetches_once_per_choice_and_not_again_within_the_minute() {
-    let (store, _dir, _) = store();
+    let (store, _dir, _) = store().await;
     let (fetcher, calls) = counting(Ok(()));
-    let (mut dom, seen) = window(store, fetcher);
+    let (mut dom, seen) = window(store, fetcher).await;
     settle_quiet(&mut dom).await;
     assert_eq!(
         calls.load(Ordering::SeqCst),
@@ -325,9 +318,9 @@ async fn opening_fetches_once_per_choice_and_not_again_within_the_minute() {
 
 #[tokio::test]
 async fn a_fetch_that_fails_is_the_folders_to_say() {
-    let (store, _dir, _) = store();
+    let (store, _dir, _) = store().await;
     let (fetcher, calls) = counting(Err("the server has no such folder any more"));
-    let (mut dom, seen) = window(store, fetcher);
+    let (mut dom, seen) = window(store, fetcher).await;
     click(&mut dom, seen.folder(RECEIPTS));
     settle_quiet(&mut dom).await;
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -350,15 +343,18 @@ async fn a_fetch_that_fails_is_the_folders_to_say() {
     );
 }
 
-#[test]
-fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
-    let (store, _dir, threads) = store();
+#[tokio::test]
+async fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
+    let (store, _dir, threads) = store().await;
     let places = places_with(
         &[],
-        &super::folder_places(&mail_ui_kit::live::read_now(
-            &crate::ui::fixtures::client(&store),
-            mail_core::client::query::Accounts,
-        )),
+        &super::folder_places(
+            &mail_ui_kit::live::read_now(
+                &crate::ui::fixtures::client(&store),
+                mail_core::client::query::Accounts,
+            )
+            .await,
+        ),
         &[],
         &mail_logic::vip::Vips::default(),
     );
@@ -375,6 +371,7 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
 
     // Starring changes nothing about where the server holds it.
     mail_core::client::testing::core::act::perform(&store, draft, Op::SetStar(Star::Starred))
+        .await
         .unwrap();
     assert!(
         belongs(
@@ -382,42 +379,16 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
             &shell,
             draft,
             jiff::Timestamp::now()
-        ),
+        )
+        .await,
         "a starred row left"
     );
 
     // Trashed here, it leaves the folder's list at once (10.11): `InFolder` is held there *and*
     // filed as held, and a trashed message is filed as none of its folders. The server still
     // holds it in the folder until the move is made and seen, and its address stays.
-    let trashed = mail_core::client::testing::core::act::perform(&store, draft, Op::Trash).unwrap();
-    assert!(
-        !belongs(
-            &crate::ui::fixtures::client(&store),
-            &shell,
-            draft,
-            jiff::Timestamp::now()
-        ),
-        "a trashed row stayed"
-    );
-    // Undone, as a refused move is, it is back.
-    assert!(mail_core::client::testing::core::act::take_back(
-        &store, &trashed
-    ));
-    assert!(
-        belongs(
-            &crate::ui::fixtures::client(&store),
-            &shell,
-            draft,
-            jiff::Timestamp::now()
-        ),
-        "an undone trash did not come back"
-    );
-
-    // Once the server has moved it and a sync has seen it go, it is out of the folder.
-    let mut gone = batch(acct_imap(), PROJECTS);
-    gone.gone.push(remote(PROJECTS, 1));
-    store
-        .ingest(acct_imap(), gone, jiff::Timestamp::now())
+    let trashed = mail_core::client::testing::core::act::perform(&store, draft, Op::Trash)
+        .await
         .unwrap();
     assert!(
         !belongs(
@@ -425,15 +396,48 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
             &shell,
             draft,
             jiff::Timestamp::now()
-        ),
+        )
+        .await,
+        "a trashed row stayed"
+    );
+    // Undone, as a refused move is, it is back.
+    assert!(mail_core::client::testing::core::act::take_back(&store, &trashed).await);
+    assert!(
+        belongs(
+            &crate::ui::fixtures::client(&store),
+            &shell,
+            draft,
+            jiff::Timestamp::now()
+        )
+        .await,
+        "an undone trash did not come back"
+    );
+
+    // Once the server has moved it and a sync has seen it go, it is out of the folder.
+    let mut gone = batch(acct_imap(), PROJECTS);
+    gone.gone.push(remote(PROJECTS, 1));
+    mail_core::write::ingest(&store, &acct_imap(), gone, &[], jiff::Timestamp::now())
+        .await
+        .unwrap();
+    assert!(
+        !belongs(
+            &crate::ui::fixtures::client(&store),
+            &shell,
+            draft,
+            jiff::Timestamp::now()
+        )
+        .await,
         "a row that left stayed"
     );
 
     // Another folder's thread was never this place's.
-    assert!(!belongs(
-        &crate::ui::fixtures::client(&store),
-        &shell,
-        threads[2],
-        jiff::Timestamp::now()
-    ));
+    assert!(
+        !belongs(
+            &crate::ui::fixtures::client(&store),
+            &shell,
+            threads[2],
+            jiff::Timestamp::now()
+        )
+        .await
+    );
 }

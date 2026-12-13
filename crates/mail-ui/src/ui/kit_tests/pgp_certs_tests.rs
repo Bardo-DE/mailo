@@ -8,7 +8,7 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use email_crypto::openpgp::Fingerprint;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};
 use mail_domain::*;
 
@@ -17,7 +17,7 @@ use super::pgp_smime_tests::{PASSWORD, identity_file, trust_root, with_identity}
 use super::pgp_tests::{own_key, seams_with};
 use crate::ui::fixtures::smime_support::pki;
 use crate::ui::fixtures::{
-    Seen, acct_account, click, dispatching, drain_seen, rebuild_into, seeded, type_into,
+    Seen, acct_account, click, dispatching, drain_seen, rebuild_settled, seeded, type_into,
 };
 use mail_ui_kit::pgp::certs::ordered;
 use mail_ui_kit::pgp::key_row::lifetime;
@@ -37,12 +37,12 @@ fn Page() -> Element {
     }
 }
 
-fn sheet(store: &Arc<SqliteStore>, seams: Seams) -> (VirtualDom, Seen) {
+async fn sheet(store: &Arc<Store>, seams: Seams) -> (VirtualDom, Seen) {
     dispatching();
     let mut dom = VirtualDom::new_with_props(Page, ())
         .with_root_context(crate::ui::fixtures::client(store))
         .with_root_context(seams);
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     let seen = seen.merge(drain_seen(&mut dom));
     (dom, seen)
 }
@@ -94,11 +94,11 @@ fn the_users_own_certificates_come_first() {
 
 #[tokio::test]
 async fn certificates_are_listed_own_first_with_what_is_known_of_each() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    trust_root(&store, &secrets);
-    let mine = with_identity(&store, &secrets);
-    let (dom, _) = sheet(&store, seams_with(secrets));
+    trust_root(&store, &secrets).await;
+    let mine = with_identity(&store, &secrets).await;
+    let (dom, _) = sheet(&store, seams_with(secrets)).await;
     let page = markup(&dom);
     // Mine, then the authorities its file carried, then the root imported first of all.
     let at_mine = page.find(&cert_short(mine.fingerprint)).unwrap();
@@ -122,13 +122,13 @@ async fn certificates_are_listed_own_first_with_what_is_known_of_each() {
 
 #[tokio::test]
 async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
-    let (store, dir) = seeded();
+    let (store, dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let file = dir.path().join("me.p12");
     std::fs::write(&file, identity_file()).unwrap();
     let mut seams = seams_with(secrets.clone());
     seams.pick = Arc::new(move || Some(file.clone()));
-    let (mut dom, seen) = sheet(&store, seams);
+    let (mut dom, seen) = sheet(&store, seams).await;
 
     let mut asked = click(
         &mut dom,
@@ -137,7 +137,11 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
     settle(&mut dom, &mut asked).await;
     let prompt = "me.p12 is an identity file. Type its password to import it.";
     assert!(markup(&dom).contains(prompt), "{}", markup(&dom));
-    assert!(store.smime_certs().unwrap().is_empty(), "imported unasked");
+    assert!(crate::ui::fixtures::client(&store)
+            .stored()
+            .smime_certs()
+            .await
+            .unwrap().is_empty(), "imported unasked");
 
     let typed = type_into(
         &mut dom,
@@ -152,7 +156,11 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
     settle(&mut dom, &mut done).await;
     let page = markup(&dom);
     assert!(
-        !store.smime_certs().unwrap().is_empty(),
+        !crate::ui::fixtures::client(&store)
+            .stored()
+            .smime_certs()
+            .await
+            .unwrap().is_empty(),
         "the identity was not imported"
     );
     assert!(!page.contains(PASSWORD), "the password is in the markup");
@@ -162,6 +170,7 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
         "me@example.test",
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap()
     .unwrap();
     assert!(holds(&secrets, &own));
@@ -169,15 +178,19 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
 
 #[tokio::test]
 async fn deleting_a_certificate_with_its_private_key_is_asked_again_first() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let mine = with_identity(&store, &secrets);
-    let (mut dom, seen) = sheet(&store, seams_with(secrets.clone()));
+    let mine = with_identity(&store, &secrets).await;
+    let (mut dom, seen) = sheet(&store, seams_with(secrets.clone())).await;
     let id = cert_short(mine.fingerprint);
 
     let asked = pick(&mut dom, &seen, &id, mail_ui_model::copy::menus::DELETE).await;
     assert!(markup(&dom).contains("private key is deleted too"));
-    assert!(store.smime_cert(mine.fingerprint).unwrap().is_some());
+    assert!(crate::ui::fixtures::client(&store)
+            .stored()
+            .smime_cert(mine.fingerprint)
+            .await
+            .unwrap().is_some());
     assert!(holds(&secrets, &mine));
     // Cancel, the alert's default, keeps it.
     click(&mut dom, alert_button(&asked, Some("return")));
@@ -187,7 +200,11 @@ async fn deleting_a_certificate_with_its_private_key_is_asked_again_first() {
     let asked = pick(&mut dom, &seen, &id, mail_ui_model::copy::menus::DELETE).await;
     let mut done = click(&mut dom, alert_button(&asked, None));
     settle(&mut dom, &mut done).await;
-    assert!(store.smime_cert(mine.fingerprint).unwrap().is_none());
+    assert!(crate::ui::fixtures::client(&store)
+            .stored()
+            .smime_cert(mine.fingerprint)
+            .await
+            .unwrap().is_none());
     assert!(
         !holds(&secrets, &mine),
         "the private key is still in the keyring"
@@ -196,7 +213,7 @@ async fn deleting_a_certificate_with_its_private_key_is_asked_again_first() {
 
 #[tokio::test]
 async fn a_certificate_is_trusted_and_the_trust_taken_back() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let root = pki().root.cert.fingerprint();
     mail_core::client::testing::core::smime::certs::import(
@@ -206,18 +223,27 @@ async fn a_certificate_is_trusted_and_the_trust_taken_back() {
         &|| None,
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap();
-    let (mut dom, seen) = sheet(&store, seams_with(secrets));
+    let (mut dom, seen) = sheet(&store, seams_with(secrets)).await;
     let id = cert_short(root);
-    let trust = |store: &SqliteStore| store.smime_cert(root).unwrap().unwrap().trust;
+    let trust = async |store: &Arc<Store>| {
+        crate::ui::fixtures::client(store)
+            .stored()
+            .smime_cert(root)
+            .await
+            .unwrap()
+            .unwrap()
+            .trust
+    };
 
     let mut trusted = pick(&mut dom, &seen, &id, mail_ui_model::copy::menus::TRUST).await;
     settle(&mut dom, &mut trusted).await;
-    assert_eq!(trust(&store), KeyTrust::Verified);
+    assert_eq!(trust(&store).await, KeyTrust::Verified);
     assert!(markup(&dom).contains("trusted by you"));
     let mut untrusted = pick(&mut dom, &seen, &id, mail_ui_model::copy::menus::DONT_TRUST).await;
     settle(&mut dom, &mut untrusted).await;
-    assert_eq!(trust(&store), KeyTrust::Unverified);
+    assert_eq!(trust(&store).await, KeyTrust::Unverified);
 }
 
 #[test]
@@ -280,12 +306,16 @@ fn a_keys_dates_are_said_as_far_as_they_are_known() {
 
 #[tokio::test]
 async fn the_sheet_says_when_a_key_was_made_and_until_when_it_holds() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let key = own_key(&store, &secrets);
-    let stored = store.pgp_key(key.fingerprint).unwrap().unwrap();
+    let key = own_key(&store, &secrets).await;
+    let stored = crate::ui::fixtures::client(&store)
+        .stored()
+        .pgp_key(key.fingerprint)
+        .await
+        .unwrap().unwrap();
     assert!(stored.created.is_some(), "a key made here knows when");
-    let (dom, _) = sheet(&store, seams_with(secrets));
+    let (dom, _) = sheet(&store, seams_with(secrets)).await;
     let page = markup(&dom);
     assert!(page.contains(&short(key.fingerprint)), "{page}");
     for said in lifetime(&stored, jiff::Timestamp::now()) {
@@ -296,15 +326,15 @@ async fn the_sheet_says_when_a_key_was_made_and_until_when_it_holds() {
 /// The certificates half asking to import, saying a change, and asking whether to delete, for
 /// the style lint in `style::tests`.
 pub(in crate::ui) async fn drawn_states() -> String {
-    let (store, dir) = seeded();
+    let (store, dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
-    let mine = with_identity(&store, &secrets);
-    trust_root(&store, &secrets);
+    let mine = with_identity(&store, &secrets).await;
+    trust_root(&store, &secrets).await;
     let file = dir.path().join("me.p12");
     std::fs::write(&file, identity_file()).unwrap();
     let mut seams = seams_with(secrets);
     seams.pick = Arc::new(move || Some(file.clone()));
-    let (mut dom, seen) = sheet(&store, seams);
+    let (mut dom, seen) = sheet(&store, seams).await;
     let mut asked = click(
         &mut dom,
         seen.all("aria-label", "Import a certificate or identity…")[0],

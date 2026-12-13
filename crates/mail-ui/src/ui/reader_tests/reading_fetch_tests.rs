@@ -1,12 +1,12 @@
 use crate::reader::reading::fetch::*;
-use crate::ui::fixtures::{Seen, settle_until};
+use crate::ui::fixtures::{Seen, settle_quiet_seen, settle_until};
 use crate::ui::fixtures::{
     acct_account, click, dispatching, held_and_remote, rebuild_into, seeded,
 };
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_core::client::fetch::Body as BodyState;
-use mail_core::client::testing::{SqliteStore, Store as _};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_kit::need::Need;
 use mail_ui_kit::view::Shell;
@@ -132,8 +132,8 @@ fn a_saved_toast_names_the_folder() {
 
 /// A thread whose only message has headers and no body, on the fixture's account (whose plan is
 /// not one that fetches on open, so the prompt is what is drawn).
-fn headers_only() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
-    let (store, dir) = seeded();
+async fn headers_only() -> (Arc<Store>, ThreadId, tempfile::TempDir) {
+    let (store, dir) = seeded().await;
     let thread = ThreadId::generate();
     let message = Message {
         id: MessageId::generate(),
@@ -161,34 +161,36 @@ fn headers_only() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
         body: Body::Absent,
         attachments: vec![],
     };
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: vec![Fetched {
-                    remote: RemoteRef::Pop {
-                        uidl: "headers".to_owned(),
-                    },
-                    key: message.key.clone(),
-                    raw: BlobHash::of(b"raw message"),
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        &store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages: vec![Fetched {
+                remote: RemoteRef::Pop {
+                    uidl: "headers".to_owned(),
+                },
+                key: message.key.clone(),
+                raw: BlobHash::of(b"raw message"),
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the message is written");
     (store, thread, dir)
 }
 
@@ -219,8 +221,8 @@ fn unescaped(markup: &str) -> String {
 
 #[tokio::test]
 async fn a_message_without_a_body_shows_the_download_button() {
-    let (store, thread, _dir) = headers_only();
-    let markup = unescaped(&crate::ui::fixtures::reader_markup(store, thread));
+    let (store, thread, _dir) = headers_only().await;
+    let markup = unescaped(&crate::ui::fixtures::reader_markup(store, thread).await);
     assert!(
         markup.contains("This message isn't downloaded yet."),
         "{markup}"
@@ -235,11 +237,11 @@ async fn a_message_without_a_body_shows_the_download_button() {
 #[tokio::test]
 async fn a_failed_fetch_shows_the_failure_with_retry() {
     dispatching();
-    let (store, thread, _dir) = headers_only();
+    let (store, thread, _dir) = headers_only().await;
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(failing());
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_into(&mut dom).merge(settle_quiet_seen(&mut dom).await);
     let button = seen.one("aria-label", "Download Message");
     click(&mut dom, button);
     let markup = unescaped(
@@ -263,12 +265,12 @@ async fn a_failed_fetch_shows_the_failure_with_retry() {
 #[tokio::test]
 async fn an_attachment_that_will_not_download_says_so_in_a_danger_banner() {
     dispatching();
-    let (store, _dir) = held_and_remote();
-    let thread = crate::ui::fixtures::thread_like(&store, "quarterly");
+    let (store, _dir) = held_and_remote().await;
+    let thread = crate::ui::fixtures::thread_like(&store, "quarterly").await;
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(failing());
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_into(&mut dom).merge(settle_quiet_seen(&mut dom).await);
     let button = seen.one("aria-label", "Download report.pdf");
     click(&mut dom, button);
     let markup = unescaped(
@@ -290,7 +292,7 @@ async fn an_attachment_that_will_not_download_says_so_in_a_danger_banner() {
 #[tokio::test]
 async fn a_body_that_is_downloading_shows_outline_rows_not_the_large_spinner() {
     dispatching();
-    let (store, thread, _dir) = headers_only();
+    let (store, thread, _dir) = headers_only().await;
     // A fetch that waits until the test lets it go, so the pane is drawn mid-download.
     let (release, held) = std::sync::mpsc::channel::<()>();
     let held = std::sync::Mutex::new(held);
@@ -308,7 +310,7 @@ async fn a_body_that_is_downloading_shows_outline_rows_not_the_large_spinner() {
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(waiting);
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_into(&mut dom).merge(settle_quiet_seen(&mut dom).await);
     let button = seen.one("aria-label", "Download Message");
     click(&mut dom, button);
     let markup = settle(&mut dom, |m| m.contains(r#"class="ds-skeleton-row"#)).await;

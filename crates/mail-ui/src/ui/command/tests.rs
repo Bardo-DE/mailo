@@ -9,7 +9,7 @@ use crate::ui::fixtures::work;
 use dioxus_core::VirtualDom;
 use keymap::Platform;
 use mail_core::client::search::{Results, Top};
-use mail_core::client::testing::SqliteStore;
+use mail_core::client::testing::Store;
 use mail_ui_kit::menu::Right;
 use mail_ui_kit::view::Shell;
 use std::collections::HashMap;
@@ -20,48 +20,54 @@ fn conventional(platform: Platform) -> keymap::Keymap {
     keymap::Keymap::conventional(platform)
 }
 
-fn at_dana(store: &Arc<SqliteStore>) -> (Results, HashMap<String, String>) {
+async fn at_dana(store: &Arc<Store>) -> (Results, HashMap<String, String>) {
     search_now(
         &crate::ui::fixtures::client(store),
         "dana",
         jiff::Timestamp::now(),
     )
+    .await
 }
 
 /// The addresses the ⌘K menu's person rows name for `query`, top hit first, as drawn.
-pub(in crate::ui) fn people_for(store: &Arc<SqliteStore>, query: &str) -> Vec<String> {
+pub(in crate::ui) async fn people_for(store: &Arc<Store>, query: &str) -> Vec<String> {
     let (results, names) = search_now(
         &crate::ui::fixtures::client(store),
         query,
         jiff::Timestamp::now(),
-    );
+    )
+    .await;
     rows_of(&results, &names, query, &conventional(Platform::MacOs))
         .into_iter()
         .filter_map(|item| item.key.strip_prefix("person:").map(str::to_owned))
         .collect()
 }
 
-#[test]
-fn a_person_the_ranker_put_on_top_is_the_books_best_match() {
+#[tokio::test]
+async fn a_person_the_ranker_put_on_top_is_the_books_best_match() {
     // Nobody but the book says who "da" is: the menu's people are its answer, in its order.
-    let (store, _dir) = crate::ui::settings_tests::contacts::the_book();
-    let drawn = people_for(&store, "da");
+    let (store, _dir) = crate::ui::settings_tests::contacts::the_book().await;
+    let drawn = people_for(&store, "da").await;
     let book: Vec<String> = mail_ui_kit::book::suggest(&crate::ui::fixtures::client(&store), "da")
+        .await
         .into_iter()
         .map(|person| person.address)
         .collect();
     assert!(!drawn.is_empty(), "no people for da");
     assert_eq!(drawn, book[..drawn.len()], "the menu and the book disagree");
     // Operators alone name nobody.
-    assert_eq!(people_for(&store, "from:dana"), Vec::<String>::new());
+    assert_eq!(
+        people_for(&store, "from:dana").await,
+        Vec::<String>::new()
+    );
 }
 
 /// Typed text is the list's search: the panel's rows are people and commands, never mail, even
 /// where the ranker's top hit was a conversation.
-#[test]
-fn the_panel_draws_no_mail_of_its_own() {
-    let built = work();
-    let (results, names) = at_dana(&built.store);
+#[tokio::test]
+async fn the_panel_draws_no_mail_of_its_own() {
+    let built = work().await;
+    let (results, names) = at_dana(&built.store).await;
     assert!(
         matches!(results.top, Some(Top::Mail(_))) || !results.mail.is_empty(),
         "dana finds no mail in the fixture"
@@ -77,15 +83,16 @@ fn the_panel_draws_no_mail_of_its_own() {
 
 /// The sidebar's row reads as what picking it does: "Hide sidebar" while it is pinned, "Show
 /// sidebar" while it is hidden, under one key either way, and no other row is touched.
-#[test]
-fn the_sidebar_row_names_what_a_pick_does() {
+#[tokio::test]
+async fn the_sidebar_row_names_what_a_pick_does() {
     use super::items::{SIDEBAR_KEY, restate_sidebar};
-    let built = work();
+    let built = work().await;
     let (results, names) = search_now(
         &crate::ui::fixtures::client(&built.store),
         "",
         jiff::Timestamp::now(),
-    );
+    )
+    .await;
     let items = rows_of(&results, &names, "", &conventional(Platform::MacOs));
     let wording = |sidebar: bool, query: &str| -> Vec<(String, String)> {
         items
@@ -119,15 +126,16 @@ fn the_sidebar_row_names_what_a_pick_does() {
     assert_eq!(others(&pinned), others(&hidden));
 }
 
-#[test]
-fn the_renamed_sidebar_row_is_marked_for_its_own_wording() {
+#[tokio::test]
+async fn the_renamed_sidebar_row_is_marked_for_its_own_wording() {
     use super::items::{SIDEBAR_KEY, restate_sidebar};
-    let built = work();
+    let built = work().await;
     let (results, names) = search_now(
         &crate::ui::fixtures::client(&built.store),
         "sidebar",
         jiff::Timestamp::now(),
-    );
+    )
+    .await;
     let items = rows_of(&results, &names, "sidebar", &conventional(Platform::MacOs));
     let row = items
         .into_iter()
@@ -208,10 +216,10 @@ fn an_offered_chip_is_typed_and_a_held_one_removed() {
 
 /// The People row's name keeps the typed characters marked, as the ⌘K menu drew them. the UI kit's
 /// `Menu` draws no marks in a title yet, so they are data the panel holds, not markup.
-#[test]
-fn dana_is_marked_in_the_persons_name() {
-    let built = work();
-    let (results, names) = at_dana(&built.store);
+#[tokio::test]
+async fn dana_is_marked_in_the_persons_name() {
+    let built = work().await;
+    let (results, names) = at_dana(&built.store).await;
     let person = rows_of(&results, &names, "dana", &conventional(Platform::MacOs))
         .into_iter()
         .find(|item| item.key.starts_with("person:"))
@@ -374,14 +382,15 @@ async fn settings_opens_the_settings_window() {
 
 /// The chord beside a command is the one the keymap binds, in the platform's own words: a Mac
 /// draws glyphs, Windows draws Ctrl and its own key for the sidebar.
-#[test]
-fn a_command_s_hint_is_drawn_for_the_platform() {
-    let built = work();
+#[tokio::test]
+async fn a_command_s_hint_is_drawn_for_the_platform() {
+    let built = work().await;
     let (results, names) = search_now(
         &crate::ui::fixtures::client(&built.store),
         "",
         jiff::Timestamp::now(),
-    );
+    )
+    .await;
     let hint = |platform: Platform, key: &str| -> Option<String> {
         rows_of(&results, &names, "", &conventional(platform))
             .into_iter()

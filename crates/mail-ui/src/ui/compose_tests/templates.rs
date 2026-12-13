@@ -1,7 +1,5 @@
 //! Templates from the composer: saved from ⋯, listed, started from `/` on an empty page, deleted.
 
-use mail_core::client::testing::Store;
-
 use super::*;
 use crate::compose::composer::page::Float;
 use crate::compose::composer::templates::{
@@ -9,19 +7,6 @@ use crate::compose::composer::templates::{
     template_rows,
 };
 use crate::ui::fixtures::{acct_account, seeded};
-use mail_core::client::testing::SqliteStore;
-
-fn fresh(store: &SqliteStore) -> Draft {
-    mail_core::client::testing::core::compose::draft_new(
-        store,
-        acct_account(),
-        &[],
-        "",
-        "",
-        jiff::Timestamp::now(),
-    )
-    .unwrap_or_else(|why| panic!("a new draft: {why}"))
-}
 
 /// Open `/` at the caret, as typing it does.
 fn slash(page: &mut Page) {
@@ -70,18 +55,15 @@ fn slash_emoji_opens_the_picker_and_the_slash_goes() {
 
 #[tokio::test]
 async fn saved_listed_started_from_and_deleted() {
-    let (store, _dir) = seeded();
-    let draft = fresh(&store);
-    let (window, _seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
-        draft.clone(),
-        None,
-    );
-    let before = every(&crate::ui::fixtures::client(&store)).len();
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let (window, _seen) = Window::open(client.clone(), draft.clone(), None).await;
+    let before = every(&client).await.len();
 
     // Written, then kept from ⋯ under a name.
     let mut page = window.page();
-    let said = window.dom.in_runtime(|| {
+    let mut taken = window.dom.in_runtime(|| {
         let mut write = page.write();
         write.subject = "Weekly notes".to_owned();
         type_text(&mut write, "Here is what moved this week. ");
@@ -90,14 +72,11 @@ async fn saved_listed_started_from_and_deleted() {
         assert_eq!(act, crate::compose::composer::foot::More::Done);
         assert_eq!(write.float, Float::SaveTemplate(String::new()));
         write.float = Float::SaveTemplate("Weekly".to_owned());
-        save_named(
-            &crate::ui::fixtures::client(&store),
-            &mut write,
-            jiff::Timestamp::now(),
-        )
+        write.clone()
     });
+    let said = save_named(&client, &mut taken, jiff::Timestamp::now()).await;
     assert_eq!(said.as_deref(), Ok("Saved as template “Weekly”"));
-    let all = every(&crate::ui::fixtures::client(&store));
+    let all = every(&client).await;
     assert_eq!(all.len(), before + 1, "nothing was kept");
     let kept = all
         .iter()
@@ -126,12 +105,8 @@ async fn saved_listed_started_from_and_deleted() {
     );
 
     // A new, empty page addressed to Dana starts from it.
-    let blank = fresh(&store);
-    let (mut window, _seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
-        blank.clone(),
-        None,
-    );
+    let blank = fresh_draft(&store).await;
+    let (mut window, _seen) = Window::open(client.clone(), blank.clone(), None).await;
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -145,10 +120,12 @@ async fn saved_listed_started_from_and_deleted() {
         markup.contains(">Weekly<"),
         "the template is not listed:\n{markup}"
     );
-    let drafts_before = store
+    let drafts_before = client
+        .stored()
         .drafts(acct_account())
-        .map(|all| all.len())
-        .unwrap_or(0);
+        .await
+        .unwrap_or_else(|why| panic!("the drafts: {why}"))
+        .len();
 
     // Enter on the list, as the body hands it the key: the one template is the active row.
     let shell = window.shell;
@@ -156,15 +133,17 @@ async fn saved_listed_started_from_and_deleted() {
         crate::compose::composer::templates::key(page, shell, "Enter")
     });
     assert!(taken, "the open list did not take Enter");
-    window.render();
+    window.settled().await;
 
     let opened = window
         .dom
         .in_runtime(|| shell.peek().composing.as_ref().map(|open| open.draft))
         .unwrap_or_else(|| panic!("no page is open"));
     assert_ne!(opened, blank.id, "the empty page is still the one open");
-    let started = store
+    let started = client
+        .stored()
         .draft(opened)
+        .await
         .unwrap_or_else(|why| panic!("not persisted: {why}"));
     assert_eq!(started.subject, kept.subject);
     assert_eq!(started.text, kept.text);
@@ -178,22 +157,24 @@ async fn saved_listed_started_from_and_deleted() {
         "the chosen To was not kept"
     );
     assert!(
-        store.draft(blank.id).is_err(),
+        client.stored().draft(blank.id).await.is_err(),
         "the empty draft was left behind"
     );
     assert_eq!(
-        store
+        client
+            .stored()
             .drafts(acct_account())
-            .map(|all| all.len())
-            .unwrap_or(0),
+            .await
+            .unwrap_or_else(|why| panic!("the drafts: {why}"))
+            .len(),
         drafts_before,
         "one draft in place of the other"
     );
 
     // And it goes, saying so.
     assert_eq!(
-        forget(&crate::ui::fixtures::client(&store), &kept.id.to_string()).as_deref(),
+        forget(&client, &kept.id.to_string()).await.as_deref(),
         Ok("Deleted template “Weekly”")
     );
-    assert_eq!(every(&crate::ui::fixtures::client(&store)).len(), before);
+    assert_eq!(every(&client).await.len(), before);
 }

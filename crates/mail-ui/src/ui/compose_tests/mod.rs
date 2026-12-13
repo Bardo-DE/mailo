@@ -25,6 +25,7 @@ use ui_components::prelude::*;
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
 use mail_core::client::Client;
+use mail_core::client::testing::Store;
 use mail_domain::*;
 
 use crate::compose::composer::body::Body;
@@ -44,6 +45,36 @@ fn at(minutes: i64) -> jiff::Timestamp {
         .unwrap_or_else(|why| panic!("a real instant: {why}"))
         .timestamp()
         + jiff::SignedDuration::from_mins(minutes)
+}
+
+/// A new draft of the seeded account, stored.
+async fn fresh_draft(store: &Store) -> Draft {
+    mail_core::fixtures::in_write!(store, |write| {
+        mail_core::client::testing::core::compose::draft_new(
+            &mut write,
+            crate::ui::fixtures::acct_account(),
+            &[],
+            "",
+            "",
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap_or_else(|why| panic!("a new draft: {why}"))
+    })
+}
+
+/// How many operations wait in the seeded account's outbox, grace period or not.
+async fn queued(store: &Store) -> usize {
+    mail_core::client::testing::seed::outbox_ops(store, &crate::ui::fixtures::acct_account())
+        .await
+        .len()
+}
+
+/// How many operations of the seeded account are due at `at`.
+async fn due_at(store: &Store, at: jiff::Timestamp) -> usize {
+    mail_core::client::testing::seed::outbox_due(store, &crate::ui::fixtures::acct_account(), at)
+        .await
+        .len()
 }
 
 /// A draft holding `text`, belonging to nobody in particular.
@@ -208,7 +239,7 @@ fn PageHarness(draft: Draft) -> Element {
             material: Material::Window,
             stylesheet: ui_components::assembly::ds::Inject::Host,
             div { class: "app",
-                if let Some((id, _)) = open {
+                if let Some(id) = open {
                     ComposerPage { key: "{id}", draft: id, shell }
                 }
                 SendPill { shell }
@@ -223,10 +254,18 @@ fn PageHarness(draft: Draft) -> Element {
 #[component]
 fn ScheduledRows(shell: Signal<Shell>) -> Element {
     let desk = use_context::<Desk>();
-    let _ = desk.outbox.read();
-    let _ = mail_ui_kit::live::moved();
-    let client = mail_ui_kit::live::client();
-    let held = crate::compose::composer::scheduled(&client, &mail_ui_kit::space::Scope::All);
+    let client = mail_ui_kit::live::use_client();
+    let read = use_resource(move || {
+        // What the list is asked again on: the outbox changing, or anything committed.
+        let _ = desk.outbox.read();
+        let _ = mail_ui_kit::live::moved();
+        let client = client.clone();
+        async move {
+            crate::compose::composer::scheduled(&client, &mail_ui_kit::space::Scope::All).await
+        }
+    });
+    // Nothing is listed until the read is in.
+    let held = (*read.read()).clone().unwrap_or_default();
     rsx! {
         for listed in held.into_iter().filter(|draft| matches!(draft.state, SendState::Scheduled { .. })).map(Listed::Draft) {
             crate::ui::row::ListRow {
@@ -248,6 +287,25 @@ fn ScheduledRows(shell: Signal<Shell>) -> Element {
     }
 }
 
+/// A page held as a signal in a dom of its own, with that dom's runtime entered for as long as
+/// this is held: what the page's async calls take, as the window gives them.
+struct Held {
+    page: Signal<Page>,
+    _runtime: dioxus_core::RuntimeGuard,
+    _dom: VirtualDom,
+}
+
+fn held(page: Page) -> Held {
+    let mut dom = VirtualDom::new(|| rsx! {});
+    dom.rebuild_in_place();
+    let page = dom.in_scope(dioxus_core::ScopeId::APP, || Signal::new(page));
+    Held {
+        page,
+        _runtime: dioxus_core::RuntimeGuard::new(dom.runtime()),
+        _dom: dom,
+    }
+}
+
 struct Window {
     dom: VirtualDom,
     desk: Desk,
@@ -255,7 +313,7 @@ struct Window {
 }
 
 impl Window {
-    fn open(
+    async fn open(
         client: Client,
         draft: Draft,
         dirs: Option<WindowDirs>,
@@ -266,10 +324,18 @@ impl Window {
         if let Some(dirs) = dirs {
             dom = dom.with_root_context(dirs);
         }
-        let seen = crate::ui::fixtures::rebuild_into(&mut dom);
+        let first = crate::ui::fixtures::rebuild_into(&mut dom);
+        // The page is read from the client after the first render: what is on screen once it is in.
+        let seen = first.merge(crate::ui::fixtures::settle_quiet_seen(&mut dom).await);
         let desk = DESK.with(Cell::get).unwrap_or_else(|| panic!("no desk"));
         let shell = SHELL.with(Cell::get).unwrap_or_else(|| panic!("no shell"));
         (Self { dom, desk, shell }, seen)
+    }
+
+    /// The window's runtime, entered for as long as the guard is held: what an async call on the
+    /// page's signal needs.
+    fn enter(&self) -> dioxus_core::RuntimeGuard {
+        dioxus_core::RuntimeGuard::new(self.dom.runtime())
     }
 
     /// The page on screen.
@@ -285,6 +351,31 @@ impl Window {
     fn render(&mut self) -> String {
         crate::ui::fixtures::drain(&mut self.dom);
         dioxus_ssr::render(&self.dom)
+    }
+
+    /// Draw what lands, keeping what is drawn in `seen`, until `done` holds of the page's markup:
+    /// what an event whose answer comes from the client, a moment on, is waited for by. Returns
+    /// that markup.
+    async fn drawn_until(
+        &mut self,
+        seen: &mut crate::ui::fixtures::Seen,
+        done: impl Fn(&str) -> bool,
+    ) -> String {
+        crate::ui::fixtures::settle_until(
+            &mut self.dom,
+            seen,
+            std::time::Duration::from_millis(5),
+            ui_harness::harness::SETTLE_BOUND,
+            |dom| done(&dioxus_ssr::render(dom)),
+        )
+        .await;
+        dioxus_ssr::render(&self.dom)
+    }
+
+    /// [`Window::render`] once the work the last event started has landed.
+    async fn settled(&mut self) -> String {
+        crate::ui::fixtures::settle_quiet(&mut self.dom).await;
+        self.render()
     }
 }
 

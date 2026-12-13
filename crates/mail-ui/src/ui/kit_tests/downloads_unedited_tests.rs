@@ -1,4 +1,3 @@
-use mail_core::client::testing::Store as _;
 use mail_domain::MessageId;
 use mail_ui_kit::downloads::unedited::{
     Ledger, NotRecorded, is_deleted, record, remove_for_deleted, remove_on_quit,
@@ -156,17 +155,18 @@ fn a_copy_replaced_by_a_link_is_left() {
 }
 
 /// A message still in the store and out of Trash is not deleted; one the store no longer has is.
-#[test]
-fn a_message_is_deleted_once_the_store_no_longer_has_it() {
-    let (store, _dir) = crate::ui::fixtures::seeded();
-    let thread = crate::ui::fixtures::thread_like(&store, "hi");
-    let here = store.thread(thread).expect("the thread").messages[0];
+#[tokio::test]
+async fn a_message_is_deleted_once_the_store_no_longer_has_it() {
+    let (store, _dir) = crate::ui::fixtures::seeded().await;
+    let client = crate::ui::fixtures::client(&store);
+    let thread = crate::ui::fixtures::thread_like(&store, "hi").await;
+    let here = client.stored().thread(thread).await.expect("the thread").messages[0];
     assert!(
-        !is_deleted(&crate::ui::fixtures::client(&store), here),
+        !is_deleted(&client, here).await,
         "a message in the inbox"
     );
     assert!(
-        is_deleted(&crate::ui::fixtures::client(&store), MessageId::generate()),
+        is_deleted(&client, MessageId::generate()).await,
         "a message not stored"
     );
 }
@@ -174,15 +174,19 @@ fn a_message_is_deleted_once_the_store_no_longer_has_it() {
 /// The removals themselves, through the run's own ledger: nothing under Never or after-delete at
 /// quit, a copy of a deleted message under after-delete, and every unedited copy at quit under
 /// When Mailo Quits. This is the only test that records into the run's ledger.
-#[test]
-fn the_setting_decides_when_the_recorded_copies_go() {
+#[tokio::test]
+#[expect(
+    clippy::await_holding_lock,
+    reason = "the run's ledger is the process's, so the one test that records into it holds it throughout"
+)]
+async fn the_setting_decides_when_the_recorded_copies_go() {
     let _alone = mail_ui_kit::downloads::unedited::RUN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (store, _dir) = crate::ui::fixtures::seeded();
+    let (store, _dir) = crate::ui::fixtures::seeded().await;
     let client = crate::ui::fixtures::client(&store);
-    let thread = crate::ui::fixtures::thread_like(&store, "hi");
-    let message = store.thread(thread).expect("the thread").messages[0];
+    let thread = crate::ui::fixtures::thread_like(&store, "hi").await;
+    let message = client.stored().thread(thread).await.expect("the thread").messages[0];
     let (_scratch, root, _theirs) = folders();
     let first = write(&root, "first.txt", b"one");
     let second = write(&root, "second.txt", b"two");
@@ -198,25 +202,26 @@ fn the_setting_decides_when_the_recorded_copies_go() {
     );
 
     // After a delete: the message in the inbox keeps its copy; the one the store lacks loses it.
-    let removed = remove_for_deleted(&client);
+    let removed = remove_for_deleted(&client).await;
     assert_eq!(removed, vec![second.clone()]);
     assert!(first.exists());
 
     // Trashed, its copy goes too.
-    store
-        .apply(
-            crate::ui::fixtures::acct_account(),
-            &mail_domain::Patch {
-                id: mail_domain::ChangeId::generate(),
-                changes: vec![mail_domain::Change::MessageMailbox(
-                    message,
-                    mail_domain::MailboxRole::Trash,
-                )],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    assert_eq!(remove_for_deleted(&client), vec![first.clone()]);
+    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        &crate::ui::fixtures::acct_account(),
+        &mail_domain::Patch {
+            id: mail_domain::ChangeId::generate(),
+            changes: vec![mail_domain::Change::MessageMailbox(
+                message,
+                mail_domain::MailboxRole::Trash,
+            )],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
+    assert_eq!(remove_for_deleted(&client).await, vec![first.clone()]);
 
     // And at quit under When Mailo Quits.
     let third = write(&root, "third.txt", b"three");

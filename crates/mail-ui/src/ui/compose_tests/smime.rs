@@ -3,15 +3,15 @@
 //! a locked OpenPGP key is known by the send's typed error.
 
 use email_crypto::openpgp::Fingerprint;
-use mail_core::client::testing::Store;
 use rand::SeedableRng;
 
 use super::*;
 use crate::compose::composer::protection::{Protection, items, label, pick};
 use crate::compose::composer::seal::SealBar;
 use crate::ui::fixtures::smime_support::{Person, identity, pki, rng};
-use crate::ui::fixtures::{Seen, acct_account, click, rebuild_into, seeded};
-use mail_core::client::testing::SqliteStore;
+use crate::ui::fixtures::{
+    Seen, acct_account, click, rebuild_into, seeded, settle_quiet_seen,
+};
 use std::sync::Arc;
 
 thread_local! {
@@ -32,34 +32,39 @@ fn keys() -> Vec<String> {
 }
 
 /// A draft to dana asking `openpgp` and `smime`, stored.
-fn asking(store: &SqliteStore, openpgp: Option<Mode>, smime: Option<Mode>) -> Draft {
+async fn asking(store: &Store, openpgp: Option<Mode>, smime: Option<Mode>) -> Draft {
     let to = [Address {
         name: Some("Dana Whitfield".to_owned()),
         email: "dana@example.test".parse().unwrap(),
     }];
-    let mut draft = mail_core::client::testing::core::compose::draft_new(
-        store,
-        acct_account(),
-        &to,
-        "Plans",
-        "see you there",
-        jiff::Timestamp::now(),
-    )
-    .unwrap();
-    draft.openpgp = openpgp;
-    draft.smime = smime;
-    mail_core::client::testing::core::compose::save(store, &draft).unwrap();
-    draft
+    mail_core::fixtures::in_write!(store, |write| {
+        let mut draft = mail_core::client::testing::core::compose::draft_new(
+            &mut write,
+            acct_account(),
+            &to,
+            "Plans",
+            "see you there",
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
+        draft.openpgp = openpgp;
+        draft.smime = smime;
+        mail_core::client::testing::core::compose::save(&mut write, &draft)
+            .await
+            .unwrap();
+        draft
+    })
 }
 
-fn window(
-    store: Arc<SqliteStore>,
+async fn window(
+    client: Client,
     draft: Draft,
     secrets: mail_core::client::Vault,
 ) -> (Window, Seen) {
     crate::ui::fixtures::dispatching();
     let mut dom = VirtualDom::new_with_props(PageHarness, PageHarnessProps { draft })
-        .with_root_context(crate::ui::fixtures::client(&store))
+        .with_root_context(client)
         .with_root_context(crate::ui::kit_tests::pgp_tests::seams_with(secrets))
         .with_root_context(mail_ui_kit::settings_at::SettingsWindows(ASKED.with(
             |asked| {
@@ -68,7 +73,8 @@ fn window(
                 fresh
             },
         )));
-    let seen = rebuild_into(&mut dom);
+    let first = rebuild_into(&mut dom);
+    let seen = first.merge(settle_quiet_seen(&mut dom).await);
     let desk = DESK.with(Cell::get).unwrap();
     let shell = SHELL.with(Cell::get).unwrap();
     (Window { dom, desk, shell }, seen)
@@ -148,13 +154,15 @@ fn picking_smime_clears_openpgp() {
 
 #[tokio::test]
 async fn the_row_offers_both_schemes_in_one_menu_and_saves_the_choice() {
-    let (store, _dir) = seeded();
-    let draft = asking(&store, Some(Mode::Sign), None);
+    let (store, _dir) = seeded().await;
+    let client = crate::ui::fixtures::client(&store);
+    let draft = asking(&store, Some(Mode::Sign), None).await;
     let (mut window, seen) = window(
-        store.clone(),
+        client.clone(),
         draft.clone(),
         mail_core::client::Vault::in_memory(),
-    );
+    )
+    .await;
     click(
         &mut window.dom,
         seen.one("aria-label", "Security: OpenPGP · Sign"),
@@ -172,15 +180,13 @@ async fn the_row_offers_both_schemes_in_one_menu_and_saves_the_choice() {
     window
         .dom
         .in_runtime(|| pick(&mut page.write(), "smime-sign-encrypt"));
-    window.dom.in_runtime(|| {
-        crate::compose::composer::life::save(
-            &crate::ui::fixtures::client(&store),
-            &mut page.write(),
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    });
-    let stored = store.draft(draft.id).unwrap();
+    {
+        let _runtime = window.enter();
+        crate::compose::composer::life::save_shown(&client, page, jiff::Timestamp::now())
+            .await
+            .unwrap();
+    }
+    let stored = client.stored().draft(draft.id).await.unwrap();
     assert_eq!(
         (stored.openpgp, stored.smime),
         (None, Some(Mode::SignAndEncrypt))
@@ -189,17 +195,18 @@ async fn the_row_offers_both_schemes_in_one_menu_and_saves_the_choice() {
 
 #[tokio::test]
 async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
-    let (store, _dir) = seeded();
+    let (store, _dir) = seeded().await;
+    let client = crate::ui::fixtures::client(&store);
     let secrets = mail_core::client::Vault::in_memory();
-    let draft = asking(&store, None, Some(Mode::Encrypt));
-    let (mut window, seen) = window(store.clone(), draft.clone(), secrets.clone());
+    let draft = asking(&store, None, Some(Mode::Encrypt)).await;
+    let (mut window, seen) = window(client.clone(), draft.clone(), secrets.clone()).await;
 
     // No certificate of my own.
     let after = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let markup = window.render();
+    let markup = window.settled().await;
     assert!(
         markup.contains("No S/MIME certificate for me@example.test"),
         "{markup}"
@@ -229,12 +236,13 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
         &|| Some(PASSWORD.to_owned()),
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap();
     let after = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let markup = window.render();
+    let markup = window.settled().await;
     assert!(
         markup.contains("No S/MIME certificate for dana@example.test"),
         "{markup}"
@@ -250,15 +258,16 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
         &mut window.dom,
         after.one("aria-label", "Send without encryption"),
     );
+    window.settled().await;
     // S/MIME Encrypt without encryption is nothing: the plain send is queued at once.
-    let stored = store.draft(draft.id).unwrap();
+    let stored = client.stored().draft(draft.id).await.unwrap();
     assert_eq!((stored.openpgp, stored.smime), (None, None));
     assert_ne!(stored.state, SendState::Editing, "nothing was sent");
 }
 
-#[test]
-fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
+    let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let key = email_crypto::openpgp::generate(
         "Me <me@example.test>",
@@ -274,8 +283,9 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         key.to_armored_string().unwrap().as_bytes(),
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap();
-    let draft = asking(&store, Some(Mode::Sign), None);
+    let draft = asking(&store, Some(Mode::Sign), None).await;
 
     // The data side's answer, typed: the key, whether or not a passphrase was asked for.
     let refused = crate::compose::composer::life::queue(
@@ -286,6 +296,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         mail_logic::compose::Leaves::Now,
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap_err();
     assert_eq!(refused.locked(), Some(key.fingerprint()));
 
@@ -299,17 +310,8 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         mail_logic::compose::Leaves::Now,
         jiff::Timestamp::now(),
     )
+    .await
     .unwrap_err();
     assert_eq!(refused.locked(), Some(key.fingerprint()));
-    assert!(queued_nothing(&store));
-}
-
-fn queued_nothing(store: &SqliteStore) -> bool {
-    store
-        .outbox_due(
-            acct_account(),
-            jiff::Timestamp::now() + jiff::SignedDuration::from_hours(8760),
-        )
-        .unwrap()
-        .is_empty()
+    assert_eq!(queued(&store).await, 0, "something was queued");
 }

@@ -29,7 +29,7 @@ use mail_ui::ui::native::Dictionaries;
 use mail_ui_kit::configured::Configured;
 
 /// The two counters every window of the app shares: the store's, and the configuration files'.
-use mail_core::SqliteStore;
+use mail_core::Store;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,9 +61,9 @@ fn debounce() -> Duration {
 
 /// Run `case` in a child process of this test binary with `HOME` and `XDG_DATA_HOME` in a
 /// `TempDir`; in the child, run it.
-fn isolated(name: &str, case: fn()) {
+async fn isolated(name: &str, case: impl AsyncFnOnce()) {
     if std::env::var_os(CHILD).is_some() {
-        case();
+        case().await;
         return;
     }
     let home = tempfile::tempdir().unwrap();
@@ -94,7 +94,7 @@ fn isolated(name: &str, case: fn()) {
 }
 
 /// One account and its identity: enough for `c` to open a new message.
-fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
+async fn seeded(dir: &std::path::Path) -> Arc<Store> {
     seeded_with(
         dir,
         Seed {
@@ -102,6 +102,7 @@ fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
             ..Seed::default()
         },
     )
+    .await
 }
 
 /// The test dictionary in `dir`, as the window's checker.
@@ -121,17 +122,13 @@ fn dictionaries(dir: &Path) -> Dictionaries {
 
 /// What a window here is given: the store, scratch directories, the test's dictionaries, and
 /// the configuration count every window of the app shares.
-fn contexts(
-    dir: &std::path::Path,
-    store: &Arc<SqliteStore>,
-    configured: &Configured,
-) -> RootContexts {
+fn contexts(dir: &std::path::Path, store: &Arc<Store>, configured: &Configured) -> RootContexts {
     // Every window here has a print dialog of its own: none may open the system's.
     let printer = mail_ui::reader::print::Printer::with_dialog(|_, _| Ok(PrintOutcome::Cancelled));
     mail_ui::ui::native::contexts(
         mail_core::client::Client::open(
             Arc::clone(store),
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,
@@ -150,13 +147,13 @@ fn contexts(
 struct Composing {
     harness: Harness,
     dir: tempfile::TempDir,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     configured: Configured,
 }
 
-fn composing_beside(view: Viewport) -> Composing {
+async fn composing_beside(view: Viewport) -> Composing {
     let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
+    let store = seeded(dir.path()).await;
     let configured = Configured::default();
     let config = HarnessConfig::new(view)
         .with_net(NetPolicy::Local)
@@ -231,8 +228,8 @@ fn open_menu(harness: &mut Harness) {
 /// One draft, start to end: the word at the caret waits, the mark lands under the word that
 /// was left, Escape closes the menu and keeps the draft, a pick is one undo step, and spelling
 /// turned off in Settings takes the marks away.
-fn a_misspelling_is_marked_mended_and_unmarked() {
-    let mut open = composing_beside(VIEW);
+async fn a_misspelling_is_marked_mended_and_unmarked() {
+    let mut open = composing_beside(VIEW).await;
     let harness = &mut open.harness;
     type_text(harness, "hello teh");
     harness.advance(debounce() * 3);
@@ -301,10 +298,13 @@ fn a_misspelling_is_marked_mended_and_unmarked() {
 
 #[test]
 fn a_misspelling_is_marked_once_left_mended_from_its_menu_and_unmarked_when_spelling_is_off() {
-    isolated(
+    crate::lane(async move {
+        isolated(
         "a_misspelling_is_marked_once_left_mended_from_its_menu_and_unmarked_when_spelling_is_off",
         a_misspelling_is_marked_mended_and_unmarked,
-    );
+    )
+    .await;
+    });
 }
 
 /// [`settle_until`], naming the state it was waiting on.

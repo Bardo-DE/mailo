@@ -9,7 +9,7 @@
 //! real mail store or the real config. The component-level guarantees, with bodies fed around
 //! the sanitizer, are `tests/app/native_frame.rs`.
 
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_core::{Arrival, absorb};
 use mail_domain::*;
 use mail_ui_kit::original::{Browse, Fetch, Original};
@@ -108,19 +108,16 @@ fn plain(date: &str) -> String {
 
 /// A store in `dir` with one account and three threads, newest first: the newsletter, another
 /// HTML letter with a remote image, and a plain-text note.
-fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
-    std::fs::create_dir_all(dir.join("blobs")).unwrap();
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap();
-    {
-        mail_core::fixtures::seed::seed_account(&store, acct_account(), "me@example.test");
-        mail_core::fixtures::seed::seed_identity_for(
-            &store,
-            IdentityId::generate(),
-            acct_account(),
-            "me@example.test",
-            None,
-        );
-    }
+async fn seeded(dir: &std::path::Path) -> Arc<Store> {
+    let store = Store::open(&dir.join("mail.db")).await.unwrap();
+    mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
+    mail_core::fixtures::seed::add_identity(
+        &store,
+        &acct_account(),
+        "me@example.test",
+        IsDefault::Default,
+    )
+    .await;
     let now = jiff::Timestamp::now();
     let bodies: [fn(&str) -> String; 3] = [newsletter, other, plain];
     for (n, body) in bodies.iter().enumerate() {
@@ -146,6 +143,7 @@ fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
             false,
             now,
         )
+        .await
         .unwrap();
     }
     Arc::new(store)
@@ -203,11 +201,11 @@ struct Window {
     _dir: tempfile::TempDir,
 }
 
-fn contexts(dir: &std::path::Path) -> RootContexts {
+async fn contexts(dir: &std::path::Path) -> RootContexts {
     mail_ui::ui::native::contexts(
         mail_core::client::Client::open(
-            seeded(dir),
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
+            seeded(dir).await,
+            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,
@@ -217,14 +215,14 @@ fn contexts(dir: &std::path::Path) -> RootContexts {
 }
 
 /// The window over the seeded store, its frames held by an `Original` with recorders.
-fn open() -> Window {
+async fn open() -> Window {
     let dir = tempfile::tempdir().unwrap();
     let fetched = Arc::new(Fetched::default());
     let opened = Arc::new(Opened::default());
     let original = Original::new(fetched.clone(), opened.clone());
     let config = HarnessConfig::new(VIEW)
         .with_clock(Clock::Virtual)
-        .with_contexts(contexts(dir.path()))
+        .with_contexts(contexts(dir.path()).await)
         .with_net(original.net())
         .with_frame_links(original.links())
         .with_contexts(original.contexts());
@@ -340,141 +338,143 @@ fn opened(window: &Window) -> Vec<String> {
 /// again asks again; closing the reader takes the consent back.
 #[test]
 fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_for_consent() {
-    let mut window = open();
-    hover_rows(&mut window.harness, 1..=3);
-    assert_eq!(window.fetched.count(), 0, "hovering fetched");
-    open_row(&mut window.harness, 1);
-    until_laid_out(&mut window.harness);
-    assert!(
-        window.harness.count(FRAME) >= 1,
-        "the Original view did not mount"
-    );
+    crate::lane(async move {
+        let mut window = open().await;
+        hover_rows(&mut window.harness, 1..=3);
+        assert_eq!(window.fetched.count(), 0, "hovering fetched");
+        open_row(&mut window.harness, 1);
+        until_laid_out(&mut window.harness);
+        assert!(
+            window.harness.count(FRAME) >= 1,
+            "the Original view did not mount"
+        );
 
-    assert_eq!(frame_width(&window.harness, LOGO), 7.0, "the inline logo");
-    let frame = window.harness.frame(FRAME).expect("a frame document");
-    let src = frame.attr(LOGO, "src").unwrap_or_default();
-    assert!(
-        src.starts_with("data:image/png;base64,"),
-        "the inline logo: {src}"
-    );
-    assert_eq!(frame.count("h3"), 2, "the sender's headings in the frame");
-    assert!(
-        frame.text().contains("Twelve new knits"),
-        "the sender's words in the frame"
-    );
-    assert_eq!(
-        frame.count(".reader, .reader-body, .app, .ds-inline-banner, iframe"),
-        0,
-        "the window's elements in the frame"
-    );
-    assert_eq!(window.harness.count("iframe"), 1, "the window's frames");
-    assert_eq!(
-        window.harness.count("table table"),
-        0,
-        "the sender's tables in the window"
-    );
+        assert_eq!(frame_width(&window.harness, LOGO), 7.0, "the inline logo");
+        let frame = window.harness.frame(FRAME).expect("a frame document");
+        let src = frame.attr(LOGO, "src").unwrap_or_default();
+        assert!(
+            src.starts_with("data:image/png;base64,"),
+            "the inline logo: {src}"
+        );
+        assert_eq!(frame.count("h3"), 2, "the sender's headings in the frame");
+        assert!(
+            frame.text().contains("Twelve new knits"),
+            "the sender's words in the frame"
+        );
+        assert_eq!(
+            frame.count(".reader, .reader-body, .app, .ds-inline-banner, iframe"),
+            0,
+            "the window's elements in the frame"
+        );
+        assert_eq!(window.harness.count("iframe"), 1, "the window's frames");
+        assert_eq!(
+            window.harness.count("table table"),
+            0,
+            "the sender's tables in the window"
+        );
 
-    let (before, honest, liar, logo) = (
-        frame.id(),
-        frame.centre(LINK).expect("the link is drawn"),
-        frame.centre(LIAR).expect("the second link is drawn"),
-        frame.centre(LOGO).expect("the inline logo is drawn"),
-    );
-    let truth = |h: &Harness| h.attr(".ds-link-pill", "data-truth");
-    assert_eq!(window.harness.count(".ds-link-pill"), 0);
-    window.harness.pointer_move(honest);
-    window.harness.advance(ms(100));
-    assert_eq!(truth(&window.harness).as_deref(), Some("honest"));
-    let said = window.harness.text_of(".ds-link-pill").unwrap_or_default();
-    assert!(said.contains("example.test"), "{said}");
-    window.harness.pointer_move(liar);
-    window.harness.advance(ms(100));
-    assert_eq!(truth(&window.harness).as_deref(), Some("lying"));
-    let said = window.harness.text_of(".ds-link-pill").unwrap_or_default();
-    assert!(said.contains("g00gle-security.xyz"), "{said}");
-    let off = window
-        .harness
-        .centre(".images-hidden")
-        .expect("the images line");
-    window.harness.pointer_move(off);
-    window.harness.advance(ms(100));
-    assert_eq!(window.harness.count(".ds-link-pill"), 0, "the pill stayed");
-    assert!(opened(&window).is_empty(), "hovering opened a link");
-    window.harness.click(honest);
-    window.harness.advance(ms(300));
-    assert_eq!(opened(&window), [OFFER], "the click opened");
-    let frame = window.harness.frame(FRAME).expect("still a frame document");
-    assert_eq!(frame.id(), before, "the frame navigated");
-    assert_eq!(frame.count(HERO), 1, "the frame lost its hero");
+        let (before, honest, liar, logo) = (
+            frame.id(),
+            frame.centre(LINK).expect("the link is drawn"),
+            frame.centre(LIAR).expect("the second link is drawn"),
+            frame.centre(LOGO).expect("the inline logo is drawn"),
+        );
+        let truth = |h: &Harness| h.attr(".ds-link-pill", "data-truth");
+        assert_eq!(window.harness.count(".ds-link-pill"), 0);
+        window.harness.pointer_move(honest);
+        window.harness.advance(ms(100));
+        assert_eq!(truth(&window.harness).as_deref(), Some("honest"));
+        let said = window.harness.text_of(".ds-link-pill").unwrap_or_default();
+        assert!(said.contains("example.test"), "{said}");
+        window.harness.pointer_move(liar);
+        window.harness.advance(ms(100));
+        assert_eq!(truth(&window.harness).as_deref(), Some("lying"));
+        let said = window.harness.text_of(".ds-link-pill").unwrap_or_default();
+        assert!(said.contains("g00gle-security.xyz"), "{said}");
+        let off = window
+            .harness
+            .centre(".images-hidden")
+            .expect("the images line");
+        window.harness.pointer_move(off);
+        window.harness.advance(ms(100));
+        assert_eq!(window.harness.count(".ds-link-pill"), 0, "the pill stayed");
+        assert!(opened(&window).is_empty(), "hovering opened a link");
+        window.harness.click(honest);
+        window.harness.advance(ms(300));
+        assert_eq!(opened(&window), [OFFER], "the click opened");
+        let frame = window.harness.frame(FRAME).expect("still a frame document");
+        assert_eq!(frame.id(), before, "the frame navigated");
+        assert_eq!(frame.count(HERO), 1, "the frame lost its hero");
 
-    window.harness.click(logo);
-    until(&mut window.harness, "Peek's picture", |h| {
-        h.count(".ds-peek .peek-picture") == 1
-    });
-    window.harness.key(Key::Escape);
-    until(&mut window.harness, "Peek to close", |h| h.count(PEEK) == 0);
-    assert_eq!(window.fetched.count(), 0, "fetched before consent");
-    assert!(!window.original.consent().granted());
-    assert_eq!(frame_width(&window.harness, HERO), 0.0);
+        window.harness.click(logo);
+        until(&mut window.harness, "Peek's picture", |h| {
+            h.count(".ds-peek .peek-picture") == 1
+        });
+        window.harness.key(Key::Escape);
+        until(&mut window.harness, "Peek to close", |h| h.count(PEEK) == 0);
+        assert_eq!(window.fetched.count(), 0, "fetched before consent");
+        assert!(!window.original.consent().granted());
+        assert_eq!(frame_width(&window.harness, HERO), 0.0);
 
-    click(&mut window.harness, SHOW_IMAGES);
-    assert!(window.original.consent().granted());
-    let consented = vec![BADGE_URL.to_owned(), HERO_URL.to_owned()];
-    assert_eq!(
-        window.fetched.urls(),
-        consented,
-        "not exactly the consented images"
-    );
-    until(&mut window.harness, "the hero to load", |h| {
-        h.frame(FRAME)
-            .and_then(|frame| frame.width(HERO))
-            .is_some_and(|width| width.0 == 7.0)
-    });
-    assert!(frame_width(&window.harness, BADGE) > 0.0);
-    let hero = window
-        .harness
-        .frame(FRAME)
-        .and_then(|frame| frame.centre(HERO))
-        .expect("the hero is drawn");
-    window.harness.click(hero);
-    window.harness.advance(ms(300));
-    assert_eq!(window.harness.count(PEEK), 0, "a remote image opened Peek");
-    assert_eq!(
-        opened(&window).len(),
-        1,
-        "an image click opened the browser"
-    );
-    let n = window.fetched.count();
-    hover_rows(&mut window.harness, 2..=3);
-    assert_eq!(window.fetched.count(), n, "hovering another row fetched");
+        click(&mut window.harness, SHOW_IMAGES);
+        assert!(window.original.consent().granted());
+        let consented = vec![BADGE_URL.to_owned(), HERO_URL.to_owned()];
+        assert_eq!(
+            window.fetched.urls(),
+            consented,
+            "not exactly the consented images"
+        );
+        until(&mut window.harness, "the hero to load", |h| {
+            h.frame(FRAME)
+                .and_then(|frame| frame.width(HERO))
+                .is_some_and(|width| width.0 == 7.0)
+        });
+        assert!(frame_width(&window.harness, BADGE) > 0.0);
+        let hero = window
+            .harness
+            .frame(FRAME)
+            .and_then(|frame| frame.centre(HERO))
+            .expect("the hero is drawn");
+        window.harness.click(hero);
+        window.harness.advance(ms(300));
+        assert_eq!(window.harness.count(PEEK), 0, "a remote image opened Peek");
+        assert_eq!(
+            opened(&window).len(),
+            1,
+            "an image click opened the browser"
+        );
+        let n = window.fetched.count();
+        hover_rows(&mut window.harness, 2..=3);
+        assert_eq!(window.fetched.count(), n, "hovering another row fetched");
 
-    open_row(&mut window.harness, 2);
-    until(
-        &mut window.harness,
-        "opening another thread to end the consent",
-        |_| !window.original.consent().granted(),
-    );
-    assert_eq!(window.fetched.count(), n, "the next thread fetched unasked");
-    open_row(&mut window.harness, 1);
-    until_laid_out(&mut window.harness);
-    assert_eq!(
-        window.fetched.count(),
-        n,
-        "the consent came back on its own"
-    );
-    assert_eq!(frame_width(&window.harness, HERO), 0.0);
-    click(&mut window.harness, SHOW_IMAGES);
-    assert_eq!(
-        window.fetched.urls(),
-        consented,
-        "the other letter's image was fetched"
-    );
-    window.harness.key(Key::Escape);
-    until(&mut window.harness, "Escape to close the reader", |h| {
-        h.count(FRAME) == 0
-    });
-    until(&mut window.harness, "closing to end the consent", |_| {
-        !window.original.consent().granted()
+        open_row(&mut window.harness, 2);
+        until(
+            &mut window.harness,
+            "opening another thread to end the consent",
+            |_| !window.original.consent().granted(),
+        );
+        assert_eq!(window.fetched.count(), n, "the next thread fetched unasked");
+        open_row(&mut window.harness, 1);
+        until_laid_out(&mut window.harness);
+        assert_eq!(
+            window.fetched.count(),
+            n,
+            "the consent came back on its own"
+        );
+        assert_eq!(frame_width(&window.harness, HERO), 0.0);
+        click(&mut window.harness, SHOW_IMAGES);
+        assert_eq!(
+            window.fetched.urls(),
+            consented,
+            "the other letter's image was fetched"
+        );
+        window.harness.key(Key::Escape);
+        until(&mut window.harness, "Escape to close the reader", |h| {
+            h.count(FRAME) == 0
+        });
+        until(&mut window.harness, "closing to end the consent", |_| {
+            !window.original.consent().granted()
+        });
     });
 }
 
@@ -499,26 +499,28 @@ impl AppNet for Requests {
 /// asks for no remote image while nothing is consented.
 #[test]
 fn the_windows_own_document_asks_for_nothing_remote() {
-    let dir = tempfile::tempdir().unwrap();
-    let requests = Arc::new(Requests::default());
-    let config = HarnessConfig::new(VIEW)
-        .with_clock(Clock::Virtual)
-        .with_contexts(contexts(dir.path()))
-        .with_net(NetPolicy::Custom(requests.clone()));
-    let mut harness = Harness::new(mail_ui::ui::native::root, config);
-    harness.advance(ms(300));
-    open_row(&mut harness, 1);
-    let at = harness
-        .centre(&format!("{} .ds-thread-from", thread(2)))
-        .unwrap();
-    harness.pointer_move(at);
-    harness.advance(ms(700));
-    let seen = requests
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    assert_eq!(seen, Vec::new(), "requests were made");
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let requests = Arc::new(Requests::default());
+        let config = HarnessConfig::new(VIEW)
+            .with_clock(Clock::Virtual)
+            .with_contexts(contexts(dir.path()).await)
+            .with_net(NetPolicy::Custom(requests.clone()));
+        let mut harness = Harness::new(mail_ui::ui::native::root, config);
+        harness.advance(ms(300));
+        open_row(&mut harness, 1);
+        let at = harness
+            .centre(&format!("{} .ds-thread-from", thread(2)))
+            .unwrap();
+        harness.pointer_move(at);
+        harness.advance(ms(700));
+        let seen = requests
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        assert_eq!(seen, Vec::new(), "requests were made");
+    });
 }
 
 /// (c) No script engine anywhere in the native program: not in the window, not in a frame. A

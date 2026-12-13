@@ -64,8 +64,8 @@ fn text(harness: &Harness, selector: &str) -> String {
 }
 
 /// A new message, the keyboard in its body.
-pub fn composing() -> Window {
-    let mut window = Window::open(|_| {});
+pub async fn composing() -> Window {
+    let mut window = Window::open(async |_| {}).await;
     window.press(&[], Key::Char('c'), 1);
     window.until("c opens a composer", |h| h.count(".cpage .c-body") == 1);
     window.click(".c-body");

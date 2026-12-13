@@ -1,6 +1,8 @@
 //! Lane 6: forwarding a message that carries a PDF. The reader lists the attachment; `f` forwards
 //! the message with its files, and Forward as attachment encloses the whole message.
 
+use mail_core::Store;
+
 use super::drive::{Key, PRIMARY};
 use super::look::{chips, send};
 use super::window::{Window, deliver, hours_ago, panel_row, panel_settled, parsed, queued};
@@ -10,7 +12,7 @@ const PDF: &str = "%PDF-1.4\n% the minutes\n";
 
 const TO: &str = ".c-props [*|data-row=to] .c-pin input";
 
-fn with_pdf(store: &mail_core::SqliteStore) {
+async fn with_pdf(store: &Store) {
     let raw = format!(
         "From: Edsger Dijkstra <edsger@example.test>\r\nTo: Me <me@example.test>\r\n\
          Subject: {SUBJECT}\r\nDate: {}\r\nMessage-ID: <minutes1@example.test>\r\n\
@@ -22,7 +24,7 @@ fn with_pdf(store: &mail_core::SqliteStore) {
         hours_ago(0),
         base64(PDF.as_bytes())
     );
-    deliver(store, "minutes1", &raw);
+    deliver(store, "minutes1", &raw).await;
 }
 
 /// Standard base64, for the seeded part.
@@ -46,8 +48,8 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// The message open, its attachment listed.
-fn opened() -> Window {
-    let mut window = Window::open(with_pdf);
+async fn opened() -> Window {
+    let mut window = Window::open(with_pdf).await;
     window.open_subject(SUBJECT);
     window.until("the reader lists the PDF", |h| {
         h.text_of(".reader .attachments")
@@ -70,80 +72,84 @@ fn send_to_grace(window: &mut Window) {
 
 #[test]
 fn f_forwards_the_message_with_its_pdf() {
-    let mut window = opened();
-    window.press(&[], Key::Char('f'), 1);
-    window.until("f opens a forward", |h| h.count(".cpage .c-body") == 1);
-    window.until("the forward carries the PDF", |h| {
-        h.text_of(".c-attached")
-            .is_some_and(|row| row.contains("minutes.pdf"))
+    crate::lane(async move {
+        let mut window = opened().await;
+        window.press(&[], Key::Char('f'), 1);
+        window.until("f opens a forward", |h| h.count(".cpage .c-body") == 1);
+        window.until("the forward carries the PDF", |h| {
+            h.text_of(".c-attached")
+                .is_some_and(|row| row.contains("minutes.pdf"))
+        });
+        send_to_grace(&mut window);
+        let sent = queued(&window.client).await;
+        assert_eq!(sent.len(), 1);
+        let mail = parsed(&sent[0].raw);
+        assert_eq!(mail.subject, format!("Fwd: {SUBJECT}"));
+        assert_eq!(mail.attachments.len(), 1);
+        assert_eq!(mail.attachments[0].name, "minutes.pdf");
+        assert_eq!(mail.attachments[0].bytes, PDF.as_bytes());
     });
-    send_to_grace(&mut window);
-    let sent = queued(&window.store);
-    assert_eq!(sent.len(), 1);
-    let mail = parsed(&sent[0].raw);
-    assert_eq!(mail.subject, format!("Fwd: {SUBJECT}"));
-    assert_eq!(mail.attachments.len(), 1);
-    assert_eq!(mail.attachments[0].name, "minutes.pdf");
-    assert_eq!(mail.attachments[0].bytes, PDF.as_bytes());
 }
 
 #[test]
 fn f_forwards_the_text_under_a_header_and_forward_as_attachment_encloses_the_message() {
-    let mut window = opened();
+    crate::lane(async move {
+        let mut window = opened().await;
 
-    // f: a forward of the open message, its text under a header block.
-    window.press(&[], Key::Char('f'), 1);
-    window.until("f opens a forward", |h| h.count(".cpage .c-body") == 1);
-    let body = window.text(".cpage .c-body");
-    assert!(
-        body.contains("Forwarded message") && body.contains("The minutes are attached."),
-        "{body}"
-    );
-    send_to_grace(&mut window);
-    let sent = queued(&window.store);
-    assert_eq!(sent.len(), 1, "not one forward");
-    assert_eq!(sent[0].rcpt_to, ["grace@example.test"]);
-    let mail = parsed(&sent[0].raw);
-    assert_eq!(mail.subject, format!("Fwd: {SUBJECT}"));
-    assert!(
-        mail.text
-            .as_deref()
-            .is_some_and(|text| text.contains("From: Edsger Dijkstra")),
-        "{:?}",
-        mail.text
-    );
+        // f: a forward of the open message, its text under a header block.
+        window.press(&[], Key::Char('f'), 1);
+        window.until("f opens a forward", |h| h.count(".cpage .c-body") == 1);
+        let body = window.text(".cpage .c-body");
+        assert!(
+            body.contains("Forwarded message") && body.contains("The minutes are attached."),
+            "{body}"
+        );
+        send_to_grace(&mut window);
+        let sent = queued(&window.client).await;
+        assert_eq!(sent.len(), 1, "not one forward");
+        assert_eq!(sent[0].rcpt_to, ["grace@example.test"]);
+        let mail = parsed(&sent[0].raw);
+        assert_eq!(mail.subject, format!("Fwd: {SUBJECT}"));
+        assert!(
+            mail.text
+                .as_deref()
+                .is_some_and(|text| text.contains("From: Edsger Dijkstra")),
+            "{:?}",
+            mail.text
+        );
 
-    // Forward as attachment, from the search panel's commands: the message itself enclosed.
-    window.open_subject(SUBJECT);
-    window.press(&[PRIMARY], Key::Char('k'), 1);
-    window.until("⌘K opens the panel", |h| {
-        h.count(".ds-search-card input") == 1
+        // Forward as attachment, from the search panel's commands: the message itself enclosed.
+        window.open_subject(SUBJECT);
+        window.press(&[PRIMARY], Key::Char('k'), 1);
+        window.until("⌘K opens the panel", |h| {
+            h.count(".ds-search-card input") == 1
+        });
+        window.type_text("Forward as Attachment");
+        window.until("the panel answers what was typed", |h| {
+            panel_settled(h) && panel_row(h, "Forward as Attachment").is_some()
+        });
+        let n = panel_row(&window.harness, "Forward as Attachment").unwrap_or_default();
+        window.click(&format!(".ds-search-card-rows .ds-menu > :nth-child({n})"));
+        window.until("the forward encloses the message", |h| {
+            h.text_of(".c-attached")
+                .is_some_and(|row| row.contains(".eml"))
+        });
+        send_to_grace(&mut window);
+        let sent = queued(&window.client).await;
+        assert_eq!(sent.len(), 2, "the second forward was not queued");
+        let enclosed = sent
+            .iter()
+            .map(|one| parsed(&one.raw))
+            .find(|mail| mail.attachments.iter().any(|a| a.mime == "message/rfc822"))
+            .expect("a forward enclosing the message");
+        assert_eq!(enclosed.attachments.len(), 1);
+        let part = &enclosed.attachments[0];
+        assert_eq!(part.mime, "message/rfc822");
+        assert_eq!(part.name, format!("{SUBJECT}.eml"));
+        let inner = String::from_utf8_lossy(&part.bytes);
+        assert!(
+            inner.contains("Message-ID: <minutes1@example.test>") && inner.contains("minutes.pdf"),
+            "the enclosed message is not the original:\n{inner}"
+        );
     });
-    window.type_text("Forward as Attachment");
-    window.until("the panel answers what was typed", |h| {
-        panel_settled(h) && panel_row(h, "Forward as Attachment").is_some()
-    });
-    let n = panel_row(&window.harness, "Forward as Attachment").unwrap_or_default();
-    window.click(&format!(".ds-search-card-rows .ds-menu > :nth-child({n})"));
-    window.until("the forward encloses the message", |h| {
-        h.text_of(".c-attached")
-            .is_some_and(|row| row.contains(".eml"))
-    });
-    send_to_grace(&mut window);
-    let sent = queued(&window.store);
-    assert_eq!(sent.len(), 2, "the second forward was not queued");
-    let enclosed = sent
-        .iter()
-        .map(|one| parsed(&one.raw))
-        .find(|mail| mail.attachments.iter().any(|a| a.mime == "message/rfc822"))
-        .expect("a forward enclosing the message");
-    assert_eq!(enclosed.attachments.len(), 1);
-    let part = &enclosed.attachments[0];
-    assert_eq!(part.mime, "message/rfc822");
-    assert_eq!(part.name, format!("{SUBJECT}.eml"));
-    let inner = String::from_utf8_lossy(&part.bytes);
-    assert!(
-        inner.contains("Message-ID: <minutes1@example.test>") && inner.contains("minutes.pdf"),
-        "the enclosed message is not the original:\n{inner}"
-    );
 }

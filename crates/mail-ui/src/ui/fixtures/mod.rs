@@ -34,9 +34,10 @@ pub(in crate::ui) use row_menu::{
     settle,
 };
 pub(in crate::ui) use settle::{
-    settle_for, settle_quiet, settle_quiet_seen, settle_until, step_clock, step_clock_until,
+    rebuild_settled, settle_for, settle_quiet, settle_quiet_seen, settle_until, settle_until_read,
+    step_clock, step_clock_until_read,
 };
 pub(in crate::ui) use store::{
-    acct_account, client, empty, gmail_caps, held_and_remote, holding, identify, inbox_query,
-    realistic, seeded,
+    acct_account, client, empty, fetched, gmail_caps, held_and_remote, holding, identify,
+    fetched_inbox, inbox_query, kept_blob, provider_label, put_folders, realistic, seeded,
 };

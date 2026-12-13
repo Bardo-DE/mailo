@@ -6,10 +6,11 @@
 use super::pictures::{BarAlone, BarAloneProps, held};
 use super::sections::{COMMANDS, PLACES, PLACES_AND_PEOPLE, RECENT};
 use super::*;
-use crate::ui::fixtures::{chord, dispatching, drain_seen, rebuild_into, type_into, work};
+use crate::ui::fixtures::{
+    Seen, chord, dispatching, drain_seen, rebuild_into, settle_until, type_into, work,
+};
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus_core::{ElementId, NoOpMutations, VirtualDom};
-use mail_core::client::testing::SqliteStore;
 use mail_core::client::testing::Store;
 use mail_ui_kit::host::{Ask, Recorder};
 use mail_ui_kit::view::{BarListing, BarOpen};
@@ -23,14 +24,14 @@ struct Alone<K = crate::ui::fixtures::Work> {
     _kept: K,
 }
 
-fn alone(recorder: &Recorder) -> Alone {
-    let built = work();
+async fn alone(recorder: &Recorder) -> Alone {
+    let built = work().await;
     let store = built.store.clone();
-    alone_over(recorder, store, built)
+    alone_over(recorder, store, built).await
 }
 
 /// The bar alone over `store`, holding `kept` for as long as the test runs.
-fn alone_over<K: 'static>(recorder: &Recorder, store: Arc<SqliteStore>, kept: K) -> Alone<K> {
+async fn alone_over<K: 'static>(recorder: &Recorder, store: Arc<Store>, kept: K) -> Alone<K> {
     dispatching();
     let mut dom = VirtualDom::new_with_props(
         BarAlone,
@@ -122,6 +123,23 @@ fn open(dom: &VirtualDom) -> Option<BarOpen> {
     })
 }
 
+/// The draft the composer is open on, once the window has made it: the draft is written off the
+/// frame, so the page waits for it.
+async fn composing(dom: &mut VirtualDom) -> Option<mail_domain::DraftId> {
+    let drafted = |dom: &VirtualDom| {
+        dom.in_runtime(|| held().shell.peek().composing.as_ref().map(|open| open.draft))
+    };
+    settle_until(
+        dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(50),
+        std::time::Duration::from_secs(10),
+        |dom| drafted(dom).is_some(),
+    )
+    .await;
+    drafted(dom)
+}
+
 fn search(dom: &VirtualDom) -> String {
     dom.in_runtime(|| held().shell.peek().search.clone())
 }
@@ -131,7 +149,7 @@ fn search(dom: &VirtualDom) -> String {
 #[tokio::test]
 async fn typing_names_the_commands_and_leaves_the_mail_to_the_list() {
     let recorder = Recorder::default();
-    let mut bar = alone(&recorder);
+    let mut bar = alone(&recorder).await;
     let page = bar
         .typed("sync", |page| {
             has(page, &format!(">{COMMANDS}<")) && has(page, menus::SYNC_NOW)
@@ -149,7 +167,7 @@ async fn typing_names_the_commands_and_leaves_the_mail_to_the_list() {
 #[tokio::test]
 async fn an_empty_bar_with_nothing_opened_offers_places_then_commands_and_no_recent() {
     let recorder = Recorder::default();
-    let mut bar = alone(&recorder);
+    let mut bar = alone(&recorder).await;
     let page = until(&mut bar.dom, "", |page| {
         has(page, menus::NEW_MESSAGE) && has(page, &format!(">{COMMANDS}<"))
     })
@@ -177,7 +195,7 @@ fn at_rest(page: &str) -> bool {
 #[tokio::test]
 async fn return_on_a_command_runs_it_on_the_search_there_was() {
     let recorder = Recorder::default();
-    let mut bar = alone(&recorder);
+    let mut bar = alone(&recorder).await;
     bar.typed("hide sidebar", |page| {
         has(page, menus::HIDE_SIDEBAR) && !at_rest(page)
     })
@@ -200,7 +218,7 @@ async fn return_on_a_command_runs_it_on_the_search_there_was() {
 #[tokio::test]
 async fn the_arrows_move_across_the_sections_and_stop_at_the_ends() {
     let recorder = Recorder::default();
-    let mut bar = alone(&recorder);
+    let mut bar = alone(&recorder).await;
     // One letter that starts a place's name: places and commands both match it.
     let page = bar
         .typed("s", |page| {
@@ -232,7 +250,7 @@ async fn the_arrows_move_across_the_sections_and_stop_at_the_ends() {
 #[tokio::test]
 async fn tab_completes_the_lit_row_and_an_operator() {
     let recorder = Recorder::default();
-    let mut bar = alone(&recorder);
+    let mut bar = alone(&recorder).await;
     bar.typed("settings", |page| {
         has(page, mail_ui_model::copy::menus::SETTINGS) && !at_rest(page)
     })
@@ -249,7 +267,7 @@ async fn tab_completes_the_lit_row_and_an_operator() {
 #[tokio::test]
 async fn escape_empties_the_field_then_closes_the_panel() {
     let recorder = Recorder::default();
-    let mut bar = alone(&recorder);
+    let mut bar = alone(&recorder).await;
     bar.typed("sync", |page| has(page, menus::SYNC_NOW)).await;
     bar.key("Escape");
     assert_eq!(search(&bar.dom), "");
@@ -270,25 +288,26 @@ async fn escape_empties_the_field_then_closes_the_panel() {
 #[tokio::test]
 async fn new_from_template_lists_the_templates_in_the_panel_and_starts_one() {
     let recorder = Recorder::default();
-    let (store, dir) = crate::ui::fixtures::seeded();
-    let mut bar = alone_over(&recorder, store.clone(), dir);
+    let (store, dir) = crate::ui::fixtures::seeded().await;
+    let mut bar = alone_over(&recorder, store.clone(), dir).await;
     let account = crate::ui::fixtures::acct_account();
-    let draft = mail_core::client::testing::core::compose::draft_new(
-        &store,
-        account.clone(),
-        &[],
-        "Weekly notes",
-        "Here is what moved this week.",
-        jiff::Timestamp::now(),
-    )
-    .unwrap_or_else(|why| panic!("a draft: {why}"));
-    mail_core::client::testing::core::template::save(
-        &store,
-        draft.id,
-        "Weekly",
-        jiff::Timestamp::now(),
-    )
-    .unwrap_or_else(|why| panic!("a template: {why}"));
+    let client = crate::ui::fixtures::client(&store);
+    let draft = client
+        .compose()
+        .draft_new(
+            account.clone(),
+            &[],
+            "Weekly notes",
+            "Here is what moved this week.",
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap_or_else(|why| panic!("a draft: {why}"));
+    client
+        .template()
+        .save(draft.id, "Weekly", jiff::Timestamp::now())
+        .await
+        .unwrap_or_else(|why| panic!("a template: {why}"));
     // The row, not the field's own value, which holds the same words.
     let action = commands::FromTemplate.label();
     bar.typed(action, |page| {
@@ -304,18 +323,14 @@ async fn new_from_template_lists_the_templates_in_the_panel_and_starts_one() {
     // The list's search is what it was before the action's name was typed.
     assert_eq!(search(&bar.dom), "");
     bar.key("Enter");
-    let opened = bar
-        .dom
-        .in_runtime(|| {
-            held()
-                .shell
-                .peek()
-                .composing
-                .as_ref()
-                .map(|open| open.draft)
-        })
+    let opened = composing(&mut bar.dom)
+        .await
         .unwrap_or_else(|| panic!("the draft did not open as a page"));
-    let started = store.draft(opened).unwrap_or_else(|why| panic!("{why}"));
+    let started = client
+        .stored()
+        .draft(opened)
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
     assert_eq!(started.subject, "Weekly notes");
     assert_eq!(open(&bar.dom), None);
 }
@@ -323,7 +338,7 @@ async fn new_from_template_lists_the_templates_in_the_panel_and_starts_one() {
 #[tokio::test]
 async fn command_k_in_the_panel_selects_what_is_typed() {
     let recorder = Recorder::default();
-    let mut bar = alone(&recorder);
+    let mut bar = alone(&recorder).await;
     bar.typed("sync", |page| has(page, menus::SYNC_NOW)).await;
     chord(&mut bar.dom, "k", crate::ui::fixtures::PRIMARY, bar.field);
     assert!(
@@ -336,9 +351,9 @@ async fn command_k_in_the_panel_selects_what_is_typed() {
 }
 
 /// The bar alone over the contact book's fixture: Daniel written to twice, Dana heard from once.
-fn over_the_book(recorder: &Recorder) -> Alone<tempfile::TempDir> {
-    let (store, dir) = crate::ui::settings_tests::contacts::the_book();
-    alone_over(recorder, store, dir)
+async fn over_the_book(recorder: &Recorder) -> Alone<tempfile::TempDir> {
+    let (store, dir) = crate::ui::settings_tests::contacts::the_book().await;
+    alone_over(recorder, store, dir).await
 }
 
 fn listing(bar: &Alone<impl Sized>) -> Option<BarListing> {
@@ -353,7 +368,7 @@ async fn tab_on_a_person_opens_them() {
     use crate::ui::settings_tests::contacts::WRITTEN;
     use mail_ui_model::copy::headers;
     let recorder = Recorder::default();
-    let mut bar = over_the_book(&recorder);
+    let mut bar = over_the_book(&recorder).await;
     bar.typed("daniel", |page| has(page, WRITTEN)).await;
     bar.key("Tab");
     let Some(BarListing::Person { person, typed }) = listing(&bar) else {
@@ -399,7 +414,7 @@ async fn tab_on_a_person_opens_them() {
 async fn a_persons_search_is_set_in_the_list() {
     use crate::ui::settings_tests::contacts::WRITTEN;
     let recorder = Recorder::default();
-    let mut bar = over_the_book(&recorder);
+    let mut bar = over_the_book(&recorder).await;
     bar.typed("daniel", |page| has(page, WRITTEN)).await;
     bar.key("Tab");
     bar.typed("with", |page| {
@@ -417,8 +432,8 @@ async fn a_persons_search_is_set_in_the_list() {
 async fn new_message_to_writes_to_the_person_picked() {
     use crate::ui::settings_tests::contacts::HEARD;
     let recorder = Recorder::default();
-    let (store, dir) = crate::ui::settings_tests::contacts::the_book();
-    let mut bar = alone_over(&recorder, store.clone(), dir);
+    let (store, dir) = crate::ui::settings_tests::contacts::the_book().await;
+    let mut bar = alone_over(&recorder, store.clone(), dir).await;
     let action = commands::WriteTo.label();
     bar.typed(action, |page| {
         words(page).contains(&format!("{COMMANDS}{action}"))
@@ -429,12 +444,11 @@ async fn new_message_to_writes_to_the_person_picked() {
     bar.typed("dana", |page| has(page, HEARD)).await;
     bar.key("Enter");
     assert_eq!(open(&bar.dom), None, "the panel stayed");
-    let draft = bar
-        .dom
-        .in_runtime(|| held().shell.peek().composing.as_ref().map(|c| c.draft))
-        .expect("no composer opened");
-    let to: Vec<String> = store
+    let draft = composing(&mut bar.dom).await.expect("no composer opened");
+    let to: Vec<String> = crate::ui::fixtures::client(&store)
+        .stored()
         .draft(draft)
+        .await
         .unwrap_or_else(|why| panic!("the draft: {why}"))
         .to
         .into_iter()

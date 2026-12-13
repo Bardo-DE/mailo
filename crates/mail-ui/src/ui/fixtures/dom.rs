@@ -2,7 +2,7 @@ use super::super::app::App;
 use crate::reader::reading::Reader;
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_kit::view::Shell;
 use std::sync::Arc;
@@ -12,9 +12,13 @@ use ui_components::prelude::*;
 ///
 /// `rebuild_in_place` proved the components *run*; it never looked at what they produced.
 /// This does, which is the difference between "no panic" and "there is a list on the page".
-pub(in crate::ui) fn markup(store: Arc<SqliteStore>) -> String {
+///
+/// The client reads asynchronously, so the first frame shows what it has not read yet as empty:
+/// the page is drawn once the dom has gone quiet.
+pub(in crate::ui) async fn markup(store: Arc<Store>) -> String {
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
     dom.rebuild_in_place();
+    super::settle_quiet(&mut dom).await;
     dioxus_ssr::render(&dom)
 }
 
@@ -71,35 +75,38 @@ fn ReaderHarness(thread: ThreadId) -> Element {
 }
 
 /// The thread whose subject contains `needle`.
-pub(in crate::ui) fn thread_like(store: &SqliteStore, needle: &str) -> ThreadId {
-    store
-        .threads(
-            &Query {
-                filter: Filter::All,
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 50,
-                },
+pub(in crate::ui) async fn thread_like(store: &Store, needle: &str) -> ThreadId {
+    let mut read = store.read().await.unwrap();
+    mail_core::read::threads(
+        &mut read,
+        &Query {
+            filter: Filter::All,
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap()
-        .items
-        .into_iter()
-        .find(|t| t.subject.contains(needle))
-        .unwrap_or_else(|| panic!("no thread matching {needle:?} in the fixture"))
-        .id
+            page: PageReq {
+                after: None,
+                limit: 50,
+            },
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap()
+    .items
+    .into_iter()
+    .find(|t| t.subject.contains(needle))
+    .unwrap_or_else(|| panic!("no thread matching {needle:?} in the fixture"))
+    .id
 }
 
 /// The reader pane's markup for one thread.
-pub(in crate::ui) fn reader_markup(store: Arc<SqliteStore>, thread: ThreadId) -> String {
+pub(in crate::ui) async fn reader_markup(store: Arc<Store>, thread: ThreadId) -> String {
     let mut dom = VirtualDom::new_with_props(ReaderHarness, ReaderHarnessProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store));
     dom.rebuild_in_place();
+    super::settle_quiet(&mut dom).await;
     dioxus_ssr::render(&dom)
 }
 

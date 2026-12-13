@@ -1,28 +1,13 @@
 //! Asking for a read receipt: Send ▾'s item, the row it shows while on, and the draft it saves.
 
-use mail_core::client::testing::Store;
-
 use super::*;
 use crate::compose::composer::foot::pick_send;
 use crate::compose::composer::page::{Float, Saved};
 use crate::compose::composer::receipt::{ASK, KEY, OFF_KEY};
-use crate::ui::fixtures::{acct_account, click, seeded};
-use mail_core::client::testing::SqliteStore;
-
-fn fresh_draft(store: &SqliteStore) -> Draft {
-    mail_core::client::testing::core::compose::draft_new(
-        store,
-        acct_account(),
-        &[],
-        "",
-        "",
-        jiff::Timestamp::now(),
-    )
-    .unwrap_or_else(|why| panic!("a new draft: {why}"))
-}
+use crate::ui::fixtures::{click, seeded};
 
 /// Let the page's autosave run until the stored draft asks as `want`, or give up.
-async fn saved_as(window: &mut Window, store: &SqliteStore, draft: DraftId, want: ReceiptRequest) {
+async fn saved_as(window: &mut Window, client: &Client, draft: DraftId, want: ReceiptRequest) {
     for _ in 0..40 {
         #[expect(
             clippy::let_underscore_must_use,
@@ -34,7 +19,11 @@ async fn saved_as(window: &mut Window, store: &SqliteStore, draft: DraftId, want
         )
         .await;
         window.dom.render_immediate(&mut NoOpMutations);
-        let stored = store.draft(draft).unwrap_or_else(|why| panic!("{why}"));
+        let stored = client
+            .stored()
+            .draft(draft)
+            .await
+            .unwrap_or_else(|why| panic!("{why}"));
         if stored.receipt == want {
             return;
         }
@@ -63,13 +52,10 @@ fn send_menu_item_turns_the_request_on_and_off() {
 
 #[tokio::test]
 async fn asking_is_autosaved_shown_as_a_row_and_can_be_set_back_to_off() {
-    let (store, _dir) = seeded();
-    let draft = fresh_draft(&store);
-    let (mut window, _seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
-        draft.clone(),
-        None,
-    );
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, _seen) = Window::open(client.clone(), draft.clone(), None).await;
     let markup = window.render();
     assert!(!markup.contains("data-row=\"receipt\""), "{markup}");
 
@@ -86,19 +72,22 @@ async fn asking_is_autosaved_shown_as_a_row_and_can_be_set_back_to_off() {
     window.dom.in_runtime(|| pick_send(&mut page.write(), KEY));
     let markup = window.render();
     assert!(markup.contains("data-row=\"receipt\""), "{markup}");
-    saved_as(&mut window, &store, draft.id, ReceiptRequest::Requested).await;
+    saved_as(&mut window, &client, draft.id, ReceiptRequest::Requested).await;
 
     // Opened again from the store, the page still asks, and the row's menu sets it Off.
-    let stored = store.draft(draft.id).unwrap_or_else(|why| panic!("{why}"));
-    let (mut window, seen) =
-        Window::open(crate::ui::fixtures::client(&store.clone()), stored, None);
+    let stored = client
+        .stored()
+        .draft(draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
+    let (mut window, seen) = Window::open(client.clone(), stored, None).await;
     let markup = window.render();
     assert!(markup.contains("data-row=\"receipt\""), "{markup}");
     click(
         &mut window.dom,
         seen.one("aria-label", "Receipt: Requested"),
     );
-    let markup = window.render();
+    let markup = window.settled().await;
     assert!(
         markup.contains(">Off<"),
         "the row's menu has no Off:\n{markup}"
@@ -109,5 +98,5 @@ async fn asking_is_autosaved_shown_as_a_row_and_can_be_set_back_to_off() {
         .in_runtime(|| crate::compose::composer::receipt::pick_row(&mut page.write(), OFF_KEY));
     let markup = window.render();
     assert!(!markup.contains("data-row=\"receipt\""), "{markup}");
-    saved_as(&mut window, &store, draft.id, ReceiptRequest::Unrequested).await;
+    saved_as(&mut window, &client, draft.id, ReceiptRequest::Unrequested).await;
 }

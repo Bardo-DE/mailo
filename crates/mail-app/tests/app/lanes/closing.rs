@@ -5,13 +5,15 @@ use super::window::Window;
 
 #[test]
 fn a_closed_window_leaves_no_client_running() {
-    let window = Window::open(|_| {});
-    let clients = window.clients();
-    assert_eq!(clients.alive(), 1, "an open window has its client");
-    drop(window);
-    assert_eq!(
-        clients.alive(),
-        0,
-        "a dropped window took its client with it"
-    );
+    crate::lane(async move {
+        let window = Window::open(async |_| {}).await;
+        let clients = window.clients();
+        assert_eq!(clients.alive(), 1, "an open window has its client");
+        drop(window);
+        assert_eq!(
+            clients.alive(),
+            0,
+            "a dropped window took its client with it"
+        );
+    });
 }

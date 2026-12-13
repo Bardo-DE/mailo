@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use email_headers::{Mailbox, ReceiptRequest, ReturnPathCheck};
 use mail_core::client::message::{Looks, Read};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_logic::receipt::ReceiptState;
 use mail_ui_kit::view::Shell;
@@ -30,14 +30,14 @@ enum Held {
 }
 
 /// One message from Ada in its own thread, with `headers` in its stored bytes.
-fn put(store: &SqliteStore, headers: &str, held: Held) -> (ThreadId, MessageId) {
+async fn put(store: &Store, headers: &str, held: Held) -> (ThreadId, MessageId) {
     let rfc = format!("{}@example.test", uuid::Uuid::new_v4());
     let bytes = format!(
         "Return-Path: <ada@example.test>\r\nFrom: Ada <ada@example.test>\r\n\
          To: me@example.test\r\nSubject: figures\r\nMessage-ID: <{rfc}>\r\n\
          {headers}\r\nPlease confirm.\r\n"
     );
-    let raw = store.blobs().put(bytes.as_bytes()).unwrap();
+    let raw = mail_core::client::testing::seed::put_blob(store, bytes.as_bytes()).await;
     let id = MessageId::generate();
     let message = Message {
         id,
@@ -74,58 +74,76 @@ fn put(store: &SqliteStore, headers: &str, held: Held) -> (ThreadId, MessageId) 
         },
         attachments: vec![],
     };
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: vec![Fetched {
-                    remote: RemoteRef::Pop { uidl: rfc },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    (store.message(id).unwrap().thread, id)
-}
-
-fn far() -> jiff::Timestamp {
-    jiff::Timestamp::now() + jiff::SignedDuration::from_hours(8760)
+            validity: UidValidity::Same,
+            cursor: Some(SyncCursor::Pop),
+            messages: vec![Fetched {
+                remote: RemoteRef::Pop { uidl: rfc },
+                key: message.key.clone(),
+                raw,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the message is written");
+    let thread = mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+        .await
+        .expect("the message is read")
+        .expect("the message is there")
+        .thread);
+    (thread, id)
 }
 
 /// Every submission waiting in the outbox.
-fn submissions(store: &SqliteStore) -> usize {
-    store
-        .outbox_due(acct_account(), far())
-        .unwrap()
+async fn submissions(store: &Store) -> usize {
+    mail_core::client::testing::seed::outbox_ops(store, &acct_account())
+        .await
         .into_iter()
-        .filter(|entry| matches!(entry.op, ProtoOp::Submit { .. }))
+        .filter(|op| matches!(op, ProtoOp::Submit { .. }))
         .count()
 }
 
 /// What is queued for the server beyond flags: opening a conversation marks it read, which is
 /// not a receipt.
-fn outbox(store: &SqliteStore) -> usize {
-    store
-        .outbox_due(acct_account(), far())
-        .unwrap()
+async fn outbox(store: &Store) -> usize {
+    mail_core::client::testing::seed::outbox_ops(store, &acct_account())
+        .await
         .into_iter()
-        .filter(|entry| !matches!(entry.op, ProtoOp::SetFlags { .. }))
+        .filter(|op| !matches!(op, ProtoOp::SetFlags { .. }))
         .count()
+}
+
+/// The answer the store keeps to `message`'s request, if it keeps one.
+async fn receipt_answer(store: &Store, message: MessageId) -> Option<ReceiptAnswer> {
+    mail_core::fixtures::in_read!(store, |read| {
+        let original = mail_core::read::message(&mut read, message)
+            .await
+            .expect("the message is read")
+            .expect("the message is there");
+        match mail_core::receipt::state(&mut read, &original)
+            .await
+            .expect("the state is read")
+        {
+            ReceiptState::Answered(answer) => Some(answer),
+            _ => None,
+        }
+    })
 }
 
 #[component]
@@ -146,7 +164,7 @@ fn Open(thread: ThreadId, policy: Option<ReadReceipts>, mark: MarkRead) -> Eleme
 /// The reader on `thread` under `policy` (none: no window's settings), once its lookups have
 /// landed, its markup, and the lookups it used.
 async fn reader_under(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     thread: ThreadId,
     policy: Option<ReadReceipts>,
 ) -> (String, Arc<Looks>) {
@@ -169,7 +187,7 @@ async fn reader_under(
 
 /// The reader on `thread` under `policy`, settled, still running, with what its renders set.
 async fn running_under(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     thread: ThreadId,
     policy: ReadReceipts,
 ) -> (VirtualDom, crate::ui::fixtures::Seen) {
@@ -297,16 +315,16 @@ fn the_setting_sends_only_where_it_is_safe() {
 /// queues nothing and reads nothing to find out; the reader says nothing about it either.
 #[tokio::test]
 async fn opening_under_never_answers_nothing_and_queues_nothing() {
-    let (store, _dir) = seeded();
-    let (thread, message) = put(&store, ASKS, Held::Body);
-    let queued = outbox(&store);
+    let (store, _dir) = seeded().await;
+    let (thread, message) = put(&store, ASKS, Held::Body).await;
+    let queued = outbox(&store).await;
     for policy in [None, Some(ReadReceipts::Never)] {
         let (markup, looks) = reader_under(store.clone(), thread, policy).await;
         assert_eq!(looks.reads(Read::Receipt), 0, "{policy:?}: looked it up");
         assert!(!markup.contains("receipt"), "{policy:?}: {markup}");
-        assert_eq!(store.receipt_answer(message).unwrap(), None, "{policy:?}");
+        assert_eq!(receipt_answer(&store, message).await, None, "{policy:?}");
         assert_eq!(
-            outbox(&store),
+            outbox(&store).await,
             queued,
             "{policy:?}: opening queued something"
         );
@@ -317,19 +335,19 @@ async fn opening_under_never_answers_nothing_and_queues_nothing() {
 /// opening it again queues no second one.
 #[tokio::test]
 async fn opening_under_always_queues_one_receipt_once() {
-    let (store, _dir) = seeded();
-    let (thread, message) = put(&store, ASKS, Held::Body);
-    let before = submissions(&store);
+    let (store, _dir) = seeded().await;
+    let (thread, message) = put(&store, ASKS, Held::Body).await;
+    let before = submissions(&store).await;
     let (markup, _) = reader_under(store.clone(), thread, Some(ReadReceipts::Always)).await;
-    assert_eq!(submissions(&store), before + 1, "one receipt, queued");
+    assert_eq!(submissions(&store).await, before + 1, "one receipt, queued");
     assert_eq!(
-        store.receipt_answer(message).unwrap(),
+        receipt_answer(&store, message).await,
         Some(ReceiptAnswer::Sent)
     );
     assert!(!markup.contains("receipt"), "{markup}");
 
     let _ = reader_under(store.clone(), thread, Some(ReadReceipts::Always)).await;
-    assert_eq!(submissions(&store), before + 1, "a second receipt");
+    assert_eq!(submissions(&store).await, before + 1, "a second receipt");
 }
 
 /// A receipt is the reading's: under Always it goes once the reader has marked the thread read,
@@ -347,9 +365,9 @@ async fn always_waits_for_the_conversation_to_be_marked_read() {
         (MarkRead::AfterDelay, false),
         (MarkRead::OnOpen, true),
     ] {
-        let (store, _dir) = seeded();
-        let (thread, message) = put(&store, ASKS, Held::Body);
-        let before = submissions(&store);
+        let (store, _dir) = seeded().await;
+        let (thread, message) = put(&store, ASKS, Held::Body).await;
+        let before = submissions(&store).await;
         dispatching();
         let mut dom = VirtualDom::new_with_props(
             Open,
@@ -364,12 +382,12 @@ async fn always_waits_for_the_conversation_to_be_marked_read() {
         let mut seen = rebuild_into(&mut dom);
         settle_for(&mut dom, &mut seen, Duration::from_millis(400)).await;
         assert_eq!(
-            submissions(&store),
+            submissions(&store).await,
             before + usize::from(sent),
             "{mark:?}: receipts queued"
         );
         assert_eq!(
-            store.receipt_answer(message).unwrap(),
+            receipt_answer(&store, message).await,
             sent.then_some(ReceiptAnswer::Sent),
             "{mark:?}"
         );
@@ -380,23 +398,23 @@ async fn always_waits_for_the_conversation_to_be_marked_read() {
 /// is not here yet, are left as they came.
 #[tokio::test]
 async fn always_leaves_another_domain_and_an_unfetched_body_alone() {
-    let (store, _dir) = seeded();
-    let (elsewhere, elsewhere_id) = put(&store, ASKS_ELSEWHERE, Held::Body);
-    let (unfetched, unfetched_id) = put(&store, ASKS, Held::HeadersOnly);
-    let queued = outbox(&store);
+    let (store, _dir) = seeded().await;
+    let (elsewhere, elsewhere_id) = put(&store, ASKS_ELSEWHERE, Held::Body).await;
+    let (unfetched, unfetched_id) = put(&store, ASKS, Held::HeadersOnly).await;
+    let queued = outbox(&store).await;
     for (thread, message) in [(elsewhere, elsewhere_id), (unfetched, unfetched_id)] {
         let _ = reader_under(store.clone(), thread, Some(ReadReceipts::Always)).await;
-        assert_eq!(store.receipt_answer(message).unwrap(), None);
+        assert_eq!(receipt_answer(&store, message).await, None);
     }
-    assert_eq!(outbox(&store), queued, "something was queued");
+    assert_eq!(outbox(&store).await, queued, "something was queued");
 }
 
 /// Answering the same standings twice queues one receipt: the store's answer, read again, is
 /// what the second pass finds.
-#[test]
-fn answering_twice_queues_one_receipt() {
-    let (store, _dir) = seeded();
-    let (_, message) = put(&store, ASKS, Held::Body);
+#[tokio::test]
+async fn answering_twice_queues_one_receipt() {
+    let (store, _dir) = seeded().await;
+    let (_, message) = put(&store, ASKS, Held::Body).await;
     let looks = Looks::new();
     let standings = vec![Standing {
         message,
@@ -404,7 +422,7 @@ fn answering_twice_queues_one_receipt() {
         state: ask("ada@example.test", ReturnPathCheck::Agrees),
     }];
     let now = jiff::Timestamp::now();
-    let before = submissions(&store);
+    let before = submissions(&store).await;
     assert_eq!(
         answer_asked(
             &looks,
@@ -412,7 +430,8 @@ fn answering_twice_queues_one_receipt() {
             &standings,
             ReadReceipts::Always,
             now
-        ),
+        )
+        .await,
         [message]
     );
     assert!(
@@ -423,9 +442,10 @@ fn answering_twice_queues_one_receipt() {
             ReadReceipts::Always,
             now
         )
+        .await
         .is_empty()
     );
-    assert_eq!(submissions(&store), before + 1);
+    assert_eq!(submissions(&store).await, before + 1);
 }
 
 /// Ask each time's whole table: only Ask asks, only for an unanswered request, never in Junk,
@@ -524,10 +544,10 @@ async fn choose(
 /// conversation; ignored, it sends nothing.
 #[tokio::test]
 async fn a_message_that_asks_has_a_mark_in_its_header_and_ignored_sends_nothing() {
-    let (store, _dir) = seeded();
-    let (thread, message) = put(&store, ASKS, Held::Body);
-    let queued = outbox(&store);
-    let before = submissions(&store);
+    let (store, _dir) = seeded().await;
+    let (thread, message) = put(&store, ASKS, Held::Body).await;
+    let queued = outbox(&store).await;
+    let before = submissions(&store).await;
     let (dom, seen) = running_under(store.clone(), thread, ReadReceipts::Ask).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(&mark_id(message)), "no mark: {page}");
@@ -541,9 +561,9 @@ async fn a_message_that_asks_has_a_mark_in_its_header_and_ignored_sends_nothing(
         "the answers wait in the popover"
     );
     let _ = seen;
-    assert_eq!(outbox(&store), queued, "opening queued something");
-    assert_eq!(submissions(&store), before, "a receipt went");
-    assert_eq!(store.receipt_answer(message).unwrap(), None);
+    assert_eq!(outbox(&store).await, queued, "opening queued something");
+    assert_eq!(submissions(&store).await, before, "a receipt went");
+    assert_eq!(receipt_answer(&store, message).await, None);
     // Under Never there is no mark at all.
     let (never, _) = running_under(store, thread, ReadReceipts::Never).await;
     assert!(!dioxus_ssr::render(&never).contains(&mark_id(message)));
@@ -552,9 +572,9 @@ async fn a_message_that_asks_has_a_mark_in_its_header_and_ignored_sends_nothing(
 /// Under Ask, Send Receipt in the mark's popover queues exactly one, and the mark is gone.
 #[tokio::test]
 async fn ask_each_time_sends_when_the_person_says_so() {
-    let (store, _dir) = seeded();
-    let (thread, message) = put(&store, ASKS, Held::Body);
-    let before = submissions(&store);
+    let (store, _dir) = seeded().await;
+    let (thread, message) = put(&store, ASKS, Held::Body).await;
+    let before = submissions(&store).await;
     let (mut dom, mut seen) = running_under(store.clone(), thread, ReadReceipts::Ask).await;
     choose(
         &mut dom,
@@ -563,9 +583,9 @@ async fn ask_each_time_sends_when_the_person_says_so() {
         mail_ui_model::copy::controls::SEND_RECEIPT,
     )
     .await;
-    assert_eq!(submissions(&store), before + 1, "one receipt, queued");
+    assert_eq!(submissions(&store).await, before + 1, "one receipt, queued");
     assert_eq!(
-        store.receipt_answer(message).unwrap(),
+        receipt_answer(&store, message).await,
         Some(ReceiptAnswer::Sent)
     );
     assert!(!dioxus_ssr::render(&dom).contains(&mark_id(message)));
@@ -574,9 +594,9 @@ async fn ask_each_time_sends_when_the_person_says_so() {
 /// Under Ask, Don't Send declines: no receipt is queued, and opening again shows no mark.
 #[tokio::test]
 async fn ask_each_time_declines_and_does_not_ask_again() {
-    let (store, _dir) = seeded();
-    let (thread, message) = put(&store, ASKS, Held::Body);
-    let before = submissions(&store);
+    let (store, _dir) = seeded().await;
+    let (thread, message) = put(&store, ASKS, Held::Body).await;
+    let before = submissions(&store).await;
     let (mut dom, mut seen) = running_under(store.clone(), thread, ReadReceipts::Ask).await;
     choose(
         &mut dom,
@@ -585,9 +605,9 @@ async fn ask_each_time_declines_and_does_not_ask_again() {
         mail_ui_model::copy::controls::DONT_SEND_RECEIPT,
     )
     .await;
-    assert_eq!(submissions(&store), before, "a receipt went");
+    assert_eq!(submissions(&store).await, before, "a receipt went");
     assert_eq!(
-        store.receipt_answer(message).unwrap(),
+        receipt_answer(&store, message).await,
         Some(ReceiptAnswer::Declined)
     );
     let (again, _) = running_under(store.clone(), thread, ReadReceipts::Ask).await;
@@ -629,9 +649,9 @@ fn a_question_says_only_what_the_return_path_lets_it() {
 }
 
 /// An answer that cannot be kept says so, so the mark can stay for another try.
-#[test]
-fn an_answer_that_cannot_be_kept_is_said_not_to_have_been() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn an_answer_that_cannot_be_kept_is_said_not_to_have_been() {
+    let (store, _dir) = seeded().await;
     let looks = Looks::new();
     let client = crate::ui::fixtures::client(&store);
     let gone = MessageId::generate();
@@ -641,5 +661,6 @@ fn an_answer_that_cannot_be_kept_is_said_not_to_have_been() {
         gone,
         ReceiptAnswer::Sent,
         jiff::Timestamp::now()
-    ));
+    )
+    .await);
 }

@@ -50,9 +50,9 @@ fn description(tag: &str) -> Option<&str> {
 #[tokio::test]
 async fn every_icon_button_in_the_window_has_a_tip() {
     dispatching();
-    let (store, _dir) = realistic();
+    let (store, _dir) = realistic().await;
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-    crate::ui::fixtures::rebuild_into(&mut dom);
+    crate::ui::fixtures::rebuild_settled(&mut dom).await;
     // A conversation open, so the reader's toolbar is drawn beside the list's.
     key(&mut dom, "j");
     drain_seen(&mut dom);
@@ -62,9 +62,9 @@ async fn every_icon_button_in_the_window_has_a_tip() {
 #[tokio::test]
 async fn every_icon_button_in_the_composer_has_a_tip() {
     dispatching();
-    let (store, _dir) = realistic();
+    let (store, _dir) = realistic().await;
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-    crate::ui::fixtures::rebuild_into(&mut dom);
+    crate::ui::fixtures::rebuild_settled(&mut dom).await;
     // A new message: the composer's head, its property rows and its foot.
     key(&mut dom, "c");
     drain_seen(&mut dom);

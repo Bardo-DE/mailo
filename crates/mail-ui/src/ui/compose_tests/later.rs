@@ -1,14 +1,11 @@
 //! Send later in the window: the Sends choice as the outbox reads it, a scheduled send on the
 //! pill and in the Scheduled place, and Cancel, against a real store.
 
-use mail_core::client::testing::Store;
-
 use super::*;
 use crate::compose::composer::later::{choose_time, leaves, pick_time, scheduled};
 use crate::compose::composer::page::{Float, Phase, When};
 use crate::compose::composer::props::pick_sends;
-use crate::ui::fixtures::{acct_account, click, pick_named, right_click, seeded, settle};
-use mail_core::client::testing::SqliteStore;
+use crate::ui::fixtures::{click, pick_named, right_click, seeded, settle};
 use mail_logic::compose::Leaves;
 use mail_logic::editor::to_html;
 use mail_ui_kit::space::Scope;
@@ -167,11 +164,29 @@ fn a_day_from_now() -> jiff::Timestamp {
         .unwrap_or_else(|why| panic!("a real instant: {why}"))
 }
 
-fn outbox(store: &SqliteStore, by: jiff::Timestamp) -> usize {
-    store
-        .outbox_due(acct_account(), by)
-        .unwrap_or_else(|why| panic!("the outbox: {why}"))
-        .len()
+/// `draft` held as `state`, as the outbox leaves it after its own moves.
+async fn held_as(client: &Client, store: &Store, draft: DraftId, state: SendState) {
+    let mut held = client
+        .stored()
+        .draft(draft)
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
+    held.state = state;
+    mail_core::fixtures::in_write!(store, |write| {
+        mail_core::client::testing::core::compose::save(&mut write, &held)
+            .await
+            .unwrap_or_else(|why| panic!("{why}"))
+    });
+}
+
+/// The state of the stored draft.
+async fn state_of(client: &Client, draft: DraftId) -> SendState {
+    client
+        .stored()
+        .draft(draft)
+        .await
+        .unwrap_or_else(|why| panic!("the draft: {why}"))
+        .state
 }
 
 /// A page addressed and written, with the Sends row set to `at`, and its body as HTML.
@@ -188,49 +203,37 @@ fn scheduled_page(window: &mut Window, at: jiff::Timestamp) -> String {
     window.dom.in_runtime(|| to_html(&page.peek().session.doc))
 }
 
-fn fresh(store: &SqliteStore) -> Draft {
-    mail_core::client::testing::core::compose::draft_new(
-        store,
-        acct_account(),
-        &[],
-        "",
-        "",
-        jiff::Timestamp::now(),
-    )
-    .unwrap_or_else(|why| panic!("a new draft: {why}"))
-}
-
 #[tokio::test]
 async fn scheduling_holds_the_draft_until_its_time_and_cancel_brings_back_the_page() {
-    let (store, _dir) = seeded();
-    let draft = fresh(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
     let at = a_day_from_now();
-    let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
-        draft.clone(),
-        None,
-    );
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
     let before_body = scheduled_page(&mut window, at);
     let far = at + jiff::SignedDuration::from_hours(24);
     let (before_due, before_all) = (
-        outbox(&store, at - jiff::SignedDuration::from_secs(1)),
-        outbox(&store, far),
+        due_at(&store, at - jiff::SignedDuration::from_secs(1)).await,
+        due_at(&store, far).await,
     );
 
     // The button still says Send: the Sends row says when. It is the same element it was.
-    let painted = click(
+    let mut painted = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let markup = window.render();
+    // The send is queued through the client, a moment after the click.
+    let markup = window
+        .drawn_until(&mut painted, |markup| markup.contains("Scheduled for "))
+        .await;
     assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Scheduled { at }),
+        state_of(&client, draft.id).await,
+        SendState::Scheduled { at },
         "the draft is not held for its time"
     );
-    assert_eq!(outbox(&store, far), before_all + 1, "nothing was queued");
+    assert_eq!(due_at(&store, far).await, before_all + 1, "nothing was queued");
     assert_eq!(
-        outbox(&store, at - jiff::SignedDuration::from_secs(1)),
+        due_at(&store, at - jiff::SignedDuration::from_secs(1)).await,
         before_due,
         "the send may leave before its time"
     );
@@ -249,13 +252,18 @@ async fn scheduling_holds_the_draft_until_its_time_and_cancel_brings_back_the_pa
     );
     // And it is waiting in the store, and listed in the Scheduled place.
     assert_eq!(
-        scheduled(&crate::ui::fixtures::client(&store), &Scope::All)
+        scheduled(&client, &Scope::All)
+            .await
             .into_iter()
             .map(|one| (one.id, one.state))
             .collect::<Vec<_>>(),
         [(draft.id, SendState::Scheduled { at })]
     );
-    let listed = window.render();
+    let listed = window
+        .drawn_until(&mut painted, |markup| {
+            markup.contains("data-scheduled=\"Friday\"")
+        })
+        .await;
     assert!(
         listed.contains("data-scheduled=\"Friday\""),
         "not in Scheduled:\n{listed}"
@@ -265,14 +273,19 @@ async fn scheduling_holds_the_draft_until_its_time_and_cancel_brings_back_the_pa
         &mut window.dom,
         painted.fixed("class", "ds-send-pill-undo")[0],
     );
-    let markup = window.render();
+    let mut cancelled = crate::ui::fixtures::Seen::default();
+    let markup = window
+        .drawn_until(&mut cancelled, |markup| {
+            !markup.contains("Scheduled for") && markup.contains(r#"class="cpage""#)
+        })
+        .await;
     assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Editing),
+        state_of(&client, draft.id).await,
+        SendState::Editing,
         "Cancel left it held"
     );
     assert_eq!(
-        outbox(&store, far),
+        due_at(&store, far).await,
         before_all,
         "Cancel left the submission queued"
     );
@@ -291,7 +304,11 @@ async fn scheduling_holds_the_draft_until_its_time_and_cancel_brings_back_the_pa
         !markup.contains("Scheduled for"),
         "the pill stayed:\n{markup}"
     );
-    let listed = window.render();
+    let listed = window
+        .drawn_until(&mut cancelled, |markup| {
+            !markup.contains("data-scheduled=\"Friday\"")
+        })
+        .await;
     assert!(
         !listed.contains("data-scheduled=\"Friday\""),
         "Scheduled still lists it:\n{listed}"
@@ -302,14 +319,11 @@ async fn scheduling_holds_the_draft_until_its_time_and_cancel_brings_back_the_pa
 /// undo queues it again for its time.
 #[tokio::test]
 async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
-    let (store, _dir) = seeded();
-    let draft = fresh(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
     let at = a_day_from_now();
-    let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
-        draft.clone(),
-        None,
-    );
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
     scheduled_page(&mut window, at);
     // Pictures sent smaller are the page's choice, and the draft does not keep it.
     let mut page = window.page();
@@ -323,8 +337,8 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
     // The send is queued through the client, a moment after the click.
     let sent = sent.merge(crate::ui::fixtures::settle_quiet_seen(&mut window.dom).await);
     let far = at + jiff::SignedDuration::from_hours(24);
-    let queued = outbox(&store, far);
-    let early = outbox(&store, at - jiff::SignedDuration::from_secs(1));
+    let queued = due_at(&store, far).await;
+    let early = due_at(&store, at - jiff::SignedDuration::from_secs(1)).await;
     let desk = window.desk;
     window.dom.in_runtime(|| {
         let mut outbox = desk.outbox;
@@ -335,8 +349,8 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
     // A right click asks; it takes nothing back by itself.
     let asked = right_click(&mut window.dom, drawn.one("data-scheduled", "Friday"));
     assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Scheduled { at }),
+        state_of(&client, draft.id).await,
+        SendState::Scheduled { at },
         "a right click took the message back"
     );
     let opened = settle(&mut window.dom, asked);
@@ -346,13 +360,14 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
         mail_ui_model::copy::menus::CANCEL_SENDING,
     )
     .await;
-    let markup = window.render();
+    let markup = window.settled().await;
+    assert_eq!(state_of(&client, draft.id).await, SendState::Editing);
     assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Editing)
+        due_at(&store, far).await,
+        queued - 1,
+        "the send is still queued"
     );
-    assert_eq!(outbox(&store, far), queued - 1, "the send is still queued");
-    assert!(scheduled(&crate::ui::fixtures::client(&store), &Scope::All).is_empty());
+    assert!(scheduled(&client, &Scope::All).await.is_empty());
     assert!(
         !markup.contains("data-scheduled=\"Friday\""),
         "Scheduled still lists it:\n{markup}"
@@ -367,11 +382,10 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
             shell.write().undo.pop()
         })
         .unwrap_or_else(|| panic!("Cancel Sending left no undo"));
-    let resent = window.dom.in_scope(dioxus_core::ScopeId::APP, || {
-        entry.iter().filter_map(|part| part.resend).all(|resend| {
-            crate::compose::composer::send_again(&crate::ui::fixtures::client(&store), resend)
-        })
-    });
+    let mut resent = true;
+    for resend in entry.iter().filter_map(|part| part.resend) {
+        resent = resent && crate::compose::composer::send_again(&client, resend).await;
+    }
     assert!(resent, "the undo was refused");
     assert!(
         entry
@@ -381,13 +395,13 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
         "the undo forgot the picture size the send was queued with"
     );
     assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Scheduled { at }),
+        state_of(&client, draft.id).await,
+        SendState::Scheduled { at },
         "the undo did not hold it for its time"
     );
-    assert_eq!(outbox(&store, far), queued, "the undo queued nothing");
+    assert_eq!(due_at(&store, far).await, queued, "the undo queued nothing");
     assert_eq!(
-        outbox(&store, at - jiff::SignedDuration::from_secs(1)),
+        due_at(&store, at - jiff::SignedDuration::from_secs(1)).await,
         early,
         "the undone send may leave before its time"
     );
@@ -397,19 +411,20 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
 /// write in. The bar's Cancel Sending makes it a draft again and opens it in the composer.
 #[tokio::test]
 async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
-    let (store, _dir) = seeded();
-    let draft = fresh(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
     let at = a_day_from_now();
-    let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
-        draft.clone(),
-        None,
-    );
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
     scheduled_page(&mut window, at);
-    let sent = click(
+    let mut sent = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
+    // The send is queued through the client, a moment after the click.
+    window
+        .drawn_until(&mut sent, |markup| markup.contains("Scheduled for "))
+        .await;
     // The fold, settled: the page is gone, as its timer takes it away.
     let shell = window.shell;
     window.dom.in_runtime(|| {
@@ -420,7 +435,7 @@ async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
 
     let opened = click(&mut window.dom, drawn.one("data-scheduled", "Friday"));
     let opened = settle(&mut window.dom, opened);
-    let markup = window.render();
+    let markup = window.settled().await;
     assert!(
         markup.contains("data-held=\"Friday\""),
         "not opened held:\n{markup}"
@@ -440,8 +455,8 @@ async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
         "a held message offers Send:\n{markup}"
     );
     assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Scheduled { at }),
+        state_of(&client, draft.id).await,
+        SendState::Scheduled { at },
         "opening it took it back"
     );
 
@@ -449,12 +464,9 @@ async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
         &mut window.dom,
         opened.one("aria-label", mail_ui_model::copy::menus::CANCEL_SENDING),
     );
-    let markup = window.render();
-    assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Editing)
-    );
-    assert!(scheduled(&crate::ui::fixtures::client(&store), &Scope::All).is_empty());
+    let markup = window.settled().await;
+    assert_eq!(state_of(&client, draft.id).await, SendState::Editing);
+    assert!(scheduled(&client, &Scope::All).await.is_empty());
     assert!(!markup.contains("data-held"), "still held:\n{markup}");
     assert!(
         markup.contains("aria-label=\"Send\""),
@@ -463,74 +475,70 @@ async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
 }
 
 /// The Scheduled place is the Space's: a message held on an account outside it is not listed.
-#[test]
-fn scheduled_lists_only_the_spaces_accounts() {
-    let (store, _dir) = seeded();
-    let draft = fresh(&store);
+#[tokio::test]
+async fn scheduled_lists_only_the_spaces_accounts() {
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
     let at = a_day_from_now();
-    store
-        .set_send_state(
-            draft.id,
-            &SendState::Scheduled { at },
-            jiff::Timestamp::now(),
-        )
-        .unwrap_or_else(|why| panic!("{why}"));
-    let ids = |scope: &Scope| -> Vec<DraftId> {
-        scheduled(&crate::ui::fixtures::client(&store), scope)
+    let client = crate::ui::fixtures::client(&store);
+    held_as(&client, &store, draft.id, SendState::Scheduled { at }).await;
+    let ids = async |scope: &Scope| -> Vec<DraftId> {
+        scheduled(&client, scope)
+            .await
             .into_iter()
             .map(|one| one.id)
             .collect()
     };
-    assert_eq!(ids(&Scope::All), [draft.id]);
+    assert_eq!(ids(&Scope::All).await, [draft.id]);
     assert_eq!(
-        ids(&Scope::Accounts(vec![draft.account.clone()])),
+        ids(&Scope::Accounts(vec![draft.account.clone()])).await,
         [draft.id]
     );
     assert!(
-        ids(&Scope::Accounts(vec![mail_domain::id::new_account_id()])).is_empty(),
+        ids(&Scope::Accounts(vec![mail_domain::id::new_account_id()]))
+            .await
+            .is_empty(),
         "another Space's message is listed"
     );
-    assert!(ids(&Scope::Accounts(Vec::new())).is_empty());
+    assert!(ids(&Scope::Accounts(Vec::new())).await.is_empty());
 }
 
 #[tokio::test]
 async fn cancel_of_a_send_already_on_the_wire_says_so_and_changes_nothing() {
-    let (store, _dir) = seeded();
-    let draft = fresh(&store);
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
     let at = a_day_from_now();
-    let (mut window, seen) = Window::open(
-        crate::ui::fixtures::client(&store.clone()),
-        draft.clone(),
-        None,
-    );
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
     scheduled_page(&mut window, at);
-    let painted = click(
+    let mut painted = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
+    window
+        .drawn_until(&mut painted, |markup| markup.contains("Scheduled for "))
+        .await;
     let far = at + jiff::SignedDuration::from_hours(24);
-    let queued = outbox(&store, far);
+    let queued = due_at(&store, far).await;
     // The outbox took it between the pill being drawn and the press.
-    store
-        .set_send_state(draft.id, &SendState::Sending, jiff::Timestamp::now())
-        .unwrap_or_else(|why| panic!("{why}"));
+    held_as(&client, &store, draft.id, SendState::Sending).await;
 
     click(
         &mut window.dom,
         painted.fixed("class", "ds-send-pill-undo")[0],
     );
-    let markup = window.render();
+    let markup = window.settled().await;
     assert!(
         markup.contains("Too late: that message is already being sent"),
         "the refusal was not said:\n{markup}"
     );
     assert_eq!(
-        store.draft(draft.id).map(|d| d.state).ok(),
-        Some(SendState::Sending),
+        state_of(&client, draft.id).await,
+        SendState::Sending,
         "the refused Cancel moved the draft"
     );
     assert_eq!(
-        outbox(&store, far),
+        due_at(&store, far).await,
         queued,
         "the refused Cancel touched the outbox"
     );

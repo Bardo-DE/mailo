@@ -1,9 +1,9 @@
-use super::{SHOWN, draft_key, draft_of, rows, thread_key, thread_of};
+use super::{Held, SHOWN, draft_key, draft_of, held, rows, thread_key, thread_of};
 use crate::ui::fixtures::{acct_account, inbox_query, seeded, work};
-use mail_core::client::testing::SqliteStore;
-use mail_core::client::testing::Store;
+use mail_core::client::Client;
 use mail_domain::{Address, Draft, DraftId, ThreadId};
 use mail_logic::when::HourCycle;
+use mail_ui_kit::menu::MenuItem;
 use mail_ui_kit::space::SpaceId;
 use mail_ui_kit::today::{Today, at};
 
@@ -11,13 +11,28 @@ fn time(minute: i64) -> jiff::Timestamp {
     jiff::Timestamp::from_second(1_700_000_000 + minute * 60).unwrap()
 }
 
+/// Recent's rows for `space`, read from `client` and drawn.
+async fn listed(
+    client: &Client,
+    today: &Today,
+    space: SpaceId,
+    now: jiff::Timestamp,
+    clock: HourCycle,
+) -> Vec<MenuItem> {
+    let read: Held = held(client, today, space).await;
+    rows(&read, now, clock)
+}
+
 /// What was opened last comes first, the drafts put aside after, and only this Space's.
-#[test]
-fn recent_lists_this_spaces_conversations_newest_first_then_its_drafts() {
-    let built = work();
+#[tokio::test]
+async fn recent_lists_this_spaces_conversations_newest_first_then_its_drafts() {
+    let built = work().await;
     let store = built.store.clone();
-    let threads: Vec<ThreadId> = store
+    let client = crate::ui::fixtures::client(&store);
+    let threads: Vec<ThreadId> = client
+        .stored()
         .threads(&inbox_query(), jiff::Timestamp::now())
+        .await
         .unwrap()
         .items
         .into_iter()
@@ -32,43 +47,42 @@ fn recent_lists_this_spaces_conversations_newest_first_then_its_drafts() {
     today.opened(SpaceId(1), elsewhere, at(time(9)));
     today.park(SpaceId(0), draft, "Plans", at(time(7)));
 
-    let keys: Vec<String> = rows(
-        &crate::ui::fixtures::client(&store),
-        &today,
-        SpaceId(0),
-        time(10),
-        HourCycle::H23,
-    )
-    .into_iter()
-    .map(|row| row.key)
+    let keys: Vec<String> = listed(&client, &today, SpaceId(0), time(10), HourCycle::H23)
+        .await
+        .into_iter()
+        .map(|row| row.key)
     .collect();
     assert_eq!(keys, [thread_key(newer), thread_key(older)]);
     let _ = draft;
 }
 
 /// Nothing opened and nothing put aside: Recent lists nothing of its own.
-#[test]
-fn recent_is_empty_with_nothing_opened() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn recent_is_empty_with_nothing_opened() {
+    let (store, _dir) = seeded().await;
     assert!(
-        rows(
+        listed(
             &crate::ui::fixtures::client(&store),
             &Today::default(),
             SpaceId(0),
             time(10),
             HourCycle::H23
         )
+        .await
         .is_empty()
     );
 }
 
 /// However much was opened, Recent lists a handful; the rest are a search away.
-#[test]
-fn recent_lists_at_most_a_handful_of_conversations() {
-    let built = work();
+#[tokio::test]
+async fn recent_lists_at_most_a_handful_of_conversations() {
+    let built = work().await;
     let store = built.store.clone();
-    let threads: Vec<ThreadId> = store
+    let client = crate::ui::fixtures::client(&store);
+    let threads: Vec<ThreadId> = client
+        .stored()
         .threads(&inbox_query(), jiff::Timestamp::now())
+        .await
         .unwrap()
         .items
         .into_iter()
@@ -80,14 +94,9 @@ fn recent_lists_at_most_a_handful_of_conversations() {
         today.opened(SpaceId(0), *thread, at(time(minute as i64)));
     }
     assert_eq!(
-        rows(
-            &crate::ui::fixtures::client(&store),
-            &today,
-            SpaceId(0),
-            time(10),
-            HourCycle::H23
-        )
-        .len(),
+        listed(&client, &today, SpaceId(0), time(10), HourCycle::H23)
+            .await
+            .len(),
         SHOWN
     );
 }
@@ -108,23 +117,19 @@ fn recent_keys_read_back() {
 }
 
 /// A draft put aside in `store` with `subject`, `to` and `body`, parked at `minute`.
-fn parked(
-    store: &SqliteStore,
+async fn parked(
+    client: &Client,
     today: &mut Today,
     subject: &str,
     to: &[Address],
     body: &str,
     minute: i64,
 ) -> Draft {
-    let draft = mail_core::client::testing::core::compose::draft_new(
-        store,
-        acct_account(),
-        to,
-        subject,
-        body,
-        time(minute),
-    )
-    .unwrap_or_else(|why| panic!("a draft: {why}"));
+    let draft = client
+        .compose()
+        .draft_new(acct_account(), to, subject, body, time(minute))
+        .await
+        .unwrap_or_else(|why| panic!("a draft: {why}"));
     today.park(SpaceId(0), draft.id, "Draft", at(time(minute)));
     draft
 }
@@ -132,33 +137,33 @@ fn parked(
 /// Each draft's row, newest put aside first, is named by what is in it, its subject, else who it goes to, else its
 /// first words, and says it is a draft and when it was last touched. A draft with nothing in it,
 /// or one no longer in the store, has no row.
-#[test]
-fn each_draft_is_named_by_what_is_in_it_and_an_empty_or_gone_one_is_left_out() {
-    let (store, _dir) = seeded();
+#[tokio::test]
+async fn each_draft_is_named_by_what_is_in_it_and_an_empty_or_gone_one_is_left_out() {
+    let (store, _dir) = seeded().await;
+    let client = crate::ui::fixtures::client(&store);
     let mut today = Today::default();
     let ada = Address {
         name: Some("Ada Lovelace".to_owned()),
         email: "ada@example.test".parse().unwrap(),
     };
     let long = "A note about the offsite that runs on well past forty characters";
-    let named = parked(&store, &mut today, "Offsite plans", &[], "", 1);
-    let addressed = parked(&store, &mut today, "", std::slice::from_ref(&ada), "", 2);
-    let written = parked(&store, &mut today, "", &[], long, 3);
-    let _empty = parked(&store, &mut today, "", &[], "", 4);
-    let gone = parked(&store, &mut today, "Gone", &[], "", 5);
-    mail_core::client::testing::core::compose::discard(&store, gone.id)
+    let named = parked(&client, &mut today, "Offsite plans", &[], "", 1).await;
+    let addressed = parked(&client, &mut today, "", std::slice::from_ref(&ada), "", 2).await;
+    let written = parked(&client, &mut today, "", &[], long, 3).await;
+    let _empty = parked(&client, &mut today, "", &[], "", 4).await;
+    let gone = parked(&client, &mut today, "Gone", &[], "", 5).await;
+    client
+        .compose()
+        .discard(gone.id)
+        .await
         .unwrap_or_else(|why| panic!("{why}"));
 
-    let got: Vec<(String, String, Option<String>)> = rows(
-        &crate::ui::fixtures::client(&store),
-        &today,
-        SpaceId(0),
-        time(10),
-        HourCycle::H23,
-    )
-    .into_iter()
-    .map(|row| (row.key, row.name, row.help))
-    .collect();
+    let got: Vec<(String, String, Option<String>)> =
+        listed(&client, &today, SpaceId(0), time(10), HourCycle::H23)
+            .await
+            .into_iter()
+            .map(|row| (row.key, row.name, row.help))
+            .collect();
     let when = |draft: &Draft| {
         Some(format!(
             "Draft \u{b7} {}",

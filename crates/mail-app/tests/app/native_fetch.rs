@@ -9,7 +9,8 @@ use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
 use ui_host_hooks::FocusFallback;
 
 use crate::settle;
-use mail_core::{SqliteStore, Store};
+use mail_core::Store;
+use mail_core::fixtures::seed;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -26,22 +27,21 @@ const VIEW: Viewport = Viewport {
 };
 
 /// A store with one IMAP account, which has a link, and no mail.
-fn bare(dir: &std::path::Path) -> Arc<SqliteStore> {
-    std::fs::create_dir_all(dir.join("blobs")).unwrap();
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap();
-    with_account(&store, acct_account(), "me@example.test");
-    mail_core::fixtures::seed::seed_identity_for(
+async fn bare(dir: &std::path::Path) -> Arc<Store> {
+    let store = Store::open(&dir.join("mail.db")).await.unwrap();
+    with_account(&store, acct_account(), "me@example.test").await;
+    seed::add_identity(
         &store,
-        IdentityId::generate(),
-        acct_account(),
+        &acct_account(),
         "me@example.test",
-        None,
-    );
+        IsDefault::Default,
+    )
+    .await;
     Arc::new(store)
 }
 
 /// An IMAP account at `address` with its link and the capabilities its preset expects.
-fn with_account(store: &SqliteStore, id: AccountId, address: &str) {
+async fn with_account(store: &Store, id: AccountId, address: &str) {
     let manual = presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -56,16 +56,7 @@ fn with_account(store: &SqliteStore, id: AccountId, address: &str) {
         login: None,
     };
     let preset = presets::manual(address, &manual, jiff::Timestamp::now());
-    mail_core::fixtures::seed::seed_account_plan(
-        store,
-        id.clone(),
-        &preset.plan.address,
-        &preset.plan,
-        Some(jiff::Timestamp::now()),
-    );
-    store
-        .put_caps(id, &preset.expected_caps, jiff::Timestamp::now())
-        .unwrap();
+    seed::add_planned(store, &id, &preset.plan, Some(&preset.expected_caps)).await;
 }
 
 /// A pass that stays unfinished until the returned sender is dropped (or a minute passes, so a
@@ -91,48 +82,50 @@ fn held_pass() -> (mail_core::client::fetch::Pass, mpsc::Sender<()>) {
 
 #[test]
 fn an_account_never_fetched_shows_placeholder_rows_and_no_caption() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = bare(dir.path());
-    let (pass, release) = held_pass();
-    let contexts = mail_ui::ui::native::contexts_passing(
-        mail_core::client::Client::open(
-            store,
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
-        ),
-        mail_ui_kit::view::Appearance::default(),
-        None,
-        None,
-        mail_ui_model::ask::Open::raise(),
-        pass,
-    );
-    let config = HarnessConfig::new(VIEW)
-        .with_net(NetPolicy::Local)
-        .with_focus_fallback(FocusFallback::Ancestor)
-        .with_clock(Clock::Virtual)
-        .with_contexts(contexts);
-    let mut harness = Harness::new(mail_ui::ui::native::root, config);
-    harness.advance(Duration::from_millis(300));
-    settle_until(&mut harness, |h| h.count(".ds-skeleton-row") > 0);
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = bare(dir.path()).await;
+        let (pass, release) = held_pass();
+        let contexts = mail_ui::ui::native::contexts_passing(
+            mail_core::client::Client::open(
+                store,
+                mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
+            ),
+            mail_ui_kit::view::Appearance::default(),
+            None,
+            None,
+            mail_ui_model::ask::Open::raise(),
+            pass,
+        );
+        let config = HarnessConfig::new(VIEW)
+            .with_net(NetPolicy::Local)
+            .with_focus_fallback(FocusFallback::Ancestor)
+            .with_clock(Clock::Virtual)
+            .with_contexts(contexts);
+        let mut harness = Harness::new(mail_ui::ui::native::root, config);
+        harness.advance(Duration::from_millis(300));
+        settle_until(&mut harness, |h| h.count(".ds-skeleton-row") > 0);
 
-    let rows = harness.count(".ds-skeleton-row");
-    assert!(rows >= 8, "{rows} placeholder rows");
-    let rect = harness
-        .rect(".ds-skeleton-row")
-        .expect("a placeholder row is drawn");
-    assert!(
-        rect.size.height.0 > 20.0 && rect.size.width.0 > 100.0,
-        "a placeholder row is not laid out: {rect:?}"
-    );
-    assert!(
-        !harness.html().contains("Downloading your mail"),
-        "a caption over the placeholder rows"
-    );
-    assert_eq!(
-        harness.count(".list .ds-empty-state"),
-        0,
-        "a first fetch is not an empty mailbox"
-    );
-    drop(release);
+        let rows = harness.count(".ds-skeleton-row");
+        assert!(rows >= 8, "{rows} placeholder rows");
+        let rect = harness
+            .rect(".ds-skeleton-row")
+            .expect("a placeholder row is drawn");
+        assert!(
+            rect.size.height.0 > 20.0 && rect.size.width.0 > 100.0,
+            "a placeholder row is not laid out: {rect:?}"
+        );
+        assert!(
+            !harness.html().contains("Downloading your mail"),
+            "a caption over the placeholder rows"
+        );
+        assert_eq!(
+            harness.count(".list .ds-empty-state"),
+            0,
+            "a first fetch is not an empty mailbox"
+        );
+        drop(release);
+    });
 }
 
 /// An account added while the window is open (in the Add Account window, a commit every window
@@ -140,37 +133,39 @@ fn an_account_never_fetched_shows_placeholder_rows_and_no_caption() {
 /// accounts the window opened with are not.
 #[test]
 fn an_account_added_while_the_window_is_open_is_said() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = bare(dir.path());
-    let (pass, release) = held_pass();
-    let contexts = mail_ui::ui::native::contexts_passing(
-        mail_core::client::Client::open(
-            Arc::clone(&store),
-            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
-        ),
-        mail_ui_kit::view::Appearance::default(),
-        None,
-        None,
-        mail_ui_model::ask::Open::raise(),
-        pass,
-    );
-    let config = HarnessConfig::new(VIEW)
-        .with_net(NetPolicy::Local)
-        .with_focus_fallback(FocusFallback::Ancestor)
-        .with_clock(Clock::Virtual)
-        .with_contexts(contexts);
-    let mut harness = Harness::new(mail_ui::ui::native::root, config);
-    harness.advance(Duration::from_millis(300));
-    settle_until(&mut harness, |h| h.count(".ds-skeleton-row") > 0);
-    assert!(
-        !harness.html().contains("Added me@example.test"),
-        "an account the window opened with is not news"
-    );
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = bare(dir.path()).await;
+        let (pass, release) = held_pass();
+        let contexts = mail_ui::ui::native::contexts_passing(
+            mail_core::client::Client::open(
+                Arc::clone(&store),
+                mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
+            ),
+            mail_ui_kit::view::Appearance::default(),
+            None,
+            None,
+            mail_ui_model::ask::Open::raise(),
+            pass,
+        );
+        let config = HarnessConfig::new(VIEW)
+            .with_net(NetPolicy::Local)
+            .with_focus_fallback(FocusFallback::Ancestor)
+            .with_clock(Clock::Virtual)
+            .with_contexts(contexts);
+        let mut harness = Harness::new(mail_ui::ui::native::root, config);
+        harness.advance(Duration::from_millis(300));
+        settle_until(&mut harness, |h| h.count(".ds-skeleton-row") > 0);
+        assert!(
+            !harness.html().contains("Added me@example.test"),
+            "an account the window opened with is not news"
+        );
 
-    let other = account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b8"));
-    with_account(&store, other, "you@example.test");
-    settle_until(&mut harness, |h| {
-        h.html().contains("Added you@example.test")
+        let other = account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b8"));
+        with_account(&store, other, "you@example.test").await;
+        settle_until(&mut harness, |h| {
+            h.html().contains("Added you@example.test")
+        });
+        drop(release);
     });
-    drop(release);
 }

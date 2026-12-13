@@ -1,11 +1,12 @@
 //! The store every native test starts from: one account with its identity and capabilities, and
 //! an inbox of mail the test names.
 //!
-//! Each test file used to spell this out for itself, and the copies differed only in the
+//! Each test file would otherwise spell this out for itself, and the copies differ only in the
 //! Message-ID prefix and the inbox they held. A test that asserts a message id keeps its prefix
 //! through [`Seed::prefix`]; the rest is written here once.
 
-use mail_core::{Arrival, SqliteStore, absorb};
+use mail_core::fixtures::seed;
+use mail_core::{Arrival, Store, absorb};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -66,36 +67,22 @@ impl Default for Seed<'_> {
 ///
 /// The capabilities are written because `account add` always writes them, and a store without
 /// them is a state the application cannot reach (only the tests that do not archive go without).
-pub fn account(
+pub async fn account(
     dir: &Path,
     account: AccountId,
     address: &str,
     caps: Option<&AccountCaps>,
-) -> SqliteStore {
-    std::fs::create_dir_all(dir.join("blobs")).unwrap();
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap();
-    add_account(&store, account.clone(), address);
-    mail_core::fixtures::seed::seed_identity_for(
-        &store,
-        IdentityId::generate(),
-        account.clone(),
-        address,
-        None,
-    );
-    if let Some(caps) = caps {
-        mail_core::fixtures::seed::seed_caps(&store, account, caps, jiff::Timestamp::now())
-            .unwrap();
-    }
+) -> Store {
+    let store = Store::open(&dir.join("mail.db"))
+        .await
+        .expect("the store opens");
+    seed::add_planned(&store, &account, &seed::plan(address), caps).await;
+    seed::add_identity(&store, &account, address, IsDefault::Default).await;
     store
 }
 
-/// `account` at `address` in `store`, with nothing else of it: no identity, no capabilities.
-pub fn add_account(store: &SqliteStore, account: AccountId, address: &str) {
-    mail_core::fixtures::seed::seed_account(store, account, address);
-}
-
 /// Deliver `raw` into `account`'s Inbox as POP3 does, `uidl` naming it.
-pub fn deliver(store: &SqliteStore, account: AccountId, uidl: &str, raw: String) {
+pub async fn deliver(store: &Store, account: AccountId, uidl: &str, raw: String) {
     absorb(
         store,
         account.clone(),
@@ -113,12 +100,13 @@ pub fn deliver(store: &SqliteStore, account: AccountId, uidl: &str, raw: String)
         false,
         jiff::Timestamp::now(),
     )
-    .unwrap();
+    .await
+    .expect("the message is absorbed");
 }
 
 /// A store in `dir` holding what `seed` says.
-pub fn seeded_with(dir: &Path, seed: Seed) -> Arc<SqliteStore> {
-    let store = account(dir, seed.account.clone(), seed.address, seed.caps.as_ref());
+pub async fn seeded_with(dir: &Path, seed: Seed<'_>) -> Arc<Store> {
+    let store = account(dir, seed.account.clone(), seed.address, seed.caps.as_ref()).await;
     let now = jiff::Timestamp::now();
     for (n, (from, subject)) in seed.inbox.iter().enumerate() {
         let date = jiff::fmt::rfc2822::to_string(
@@ -134,7 +122,7 @@ pub fn seeded_with(dir: &Path, seed: Seed) -> Arc<SqliteStore> {
              Date: {date}\r\nMessage-ID: <{prefix}{n}@example.test>\r\n\r\n{text}\r\n",
             seed.address
         );
-        deliver(&store, seed.account.clone(), &format!("{prefix}{n}"), raw);
+        deliver(&store, seed.account.clone(), &format!("{prefix}{n}"), raw).await;
     }
     Arc::new(store)
 }

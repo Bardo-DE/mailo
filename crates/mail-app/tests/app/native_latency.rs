@@ -150,115 +150,120 @@ fn moving(harness: &mut Harness, key: Key) -> Took {
 #[test]
 #[ignore = "a measurement, not a check; run with --ignored --nocapture"]
 fn from_a_key_to_its_frame() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let mut harness = Harness::new(mail_ui::ui::native::root, config(&store, dir.path()));
-    settle_until(&mut harness, listed);
-    println!(
-        "{THREADS} conversations of a few kilobytes of HTML each, {}x{}",
-        VIEW.width, VIEW.height
-    );
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let mut harness = Harness::new(mail_ui::ui::native::root, config(&store, dir.path()));
+        settle_until(&mut harness, listed);
+        println!(
+            "{THREADS} conversations of a few kilobytes of HTML each, {}x{}",
+            VIEW.width, VIEW.height
+        );
 
-    // Each click a row not open yet, among those the window shows without scrolling.
-    let mut opened = Vec::new();
-    for n in 2..=8 {
-        let want = harness
-            .text_of(&format!("{} .ds-thread-sub", row(n)))
-            .unwrap_or_else(|| panic!("row {n} is not drawn"));
-        let at = row_subject(&harness, n);
-        opened.push(time(
-            &mut harness,
-            |h| h.click(at),
-            |h| subject_of_open(h).is_some_and(|now| now.trim() == want.trim()),
-        ));
-    }
-    report("click a row to its conversation", opened);
-
-    // From the top: `j` walks down into conversations nothing has opened yet.
-    let at = row_subject(&harness, 1);
-    harness.click(at);
-    settle_until(&mut harness, |h| subject_of_open(h).is_some());
-    let next: Vec<Took> = (0..PRESSES)
-        .map(|_| moving(&mut harness, Key::Char('j')))
-        .collect();
-    report("j to the next conversation", next);
-    let previous: Vec<Took> = (0..PRESSES)
-        .map(|_| moving(&mut harness, Key::Char('k')))
-        .collect();
-    report("k to the previous conversation", previous);
-    // Archiving leaves the conversation open and takes its row out of the list: timed until the
-    // row starts to leave (its exit animation is the design's, not a wait). `k` has walked back to the top, so the open conversation is the top row; after
-    // each archive `j` opens the new top row (a conversation that left the list steps to the
-    // first), so the next `e` archives that. Keys, not clicks: on the virtual clock two clicks at
-    // one spot are a double click.
-    let first = |h: &Harness| h.text_of(&format!("{} .ds-thread-sub", row(1)));
-    let same = |open: Option<String>, row: Option<String>| {
-        open.zip(row)
-            .is_some_and(|(open, row)| open.trim() == row.trim())
-    };
-    let archived: Vec<Took> = (0..PRESSES)
-        .map(|_| {
-            settle_until(&mut harness, |h| same(subject_of_open(h), first(h)));
-            let was = first(&harness);
-            let took = time(
+        // Each click a row not open yet, among those the window shows without scrolling.
+        let mut opened = Vec::new();
+        for n in 2..=8 {
+            let want = harness
+                .text_of(&format!("{} .ds-thread-sub", row(n)))
+                .unwrap_or_else(|| panic!("row {n} is not drawn"));
+            let at = row_subject(&harness, n);
+            opened.push(time(
                 &mut harness,
-                |h| h.key(Key::Char('e')),
-                |h| {
-                    first(h) != was
-                        || h.attr(&item(1), "data-presence").as_deref() == Some("leaving")
-                },
-            );
-            harness.key(Key::Char('j'));
-            took
-        })
-        .collect();
-    report("e until the row leaves the list", archived);
-
-    let mut searched = Vec::new();
-    for topic in TOPICS {
-        // ⌘K: the search panel, its text selected, so the topic replaces the last one.
-        harness.chord(&[PRIMARY], Key::Char('k'));
-        settle_until(&mut harness, |h| h.is_focused(".ds-search-card input"));
-        let (typed, last) = topic.split_at(topic.len() - 1);
-        for key in typed.chars() {
-            harness.key(Key::Char(key));
+                |h| h.click(at),
+                |h| subject_of_open(h).is_some_and(|now| now.trim() == want.trim()),
+            ));
         }
-        let last = last.chars().next().unwrap();
-        searched.push(time(
-            &mut harness,
-            |h| h.key(Key::Char(last)),
-            |h| {
-                // A fifth of the inbox matches, so every row drawn says the topic. The rows are
-                // read by their subjects, not their places: the answer opens on a Top results
-                // band, which holds no conversation.
-                let subjects = subjects(h);
-                !subjects.is_empty() && subjects.iter().all(|subject| subject.contains(topic))
-            },
-        ));
-    }
-    report("last letter of a search to its rows", searched);
+        report("click a row to its conversation", opened);
+
+        // From the top: `j` walks down into conversations nothing has opened yet.
+        let at = row_subject(&harness, 1);
+        harness.click(at);
+        settle_until(&mut harness, |h| subject_of_open(h).is_some());
+        let next: Vec<Took> = (0..PRESSES)
+            .map(|_| moving(&mut harness, Key::Char('j')))
+            .collect();
+        report("j to the next conversation", next);
+        let previous: Vec<Took> = (0..PRESSES)
+            .map(|_| moving(&mut harness, Key::Char('k')))
+            .collect();
+        report("k to the previous conversation", previous);
+        // Archiving leaves the conversation open and takes its row out of the list: timed until the
+        // row starts to leave (its exit animation is the design's, not a wait). `k` has walked back to the top, so the open conversation is the top row; after
+        // each archive `j` opens the new top row (a conversation that left the list steps to the
+        // first), so the next `e` archives that. Keys, not clicks: on the virtual clock two clicks at
+        // one spot are a double click.
+        let first = |h: &Harness| h.text_of(&format!("{} .ds-thread-sub", row(1)));
+        let same = |open: Option<String>, row: Option<String>| {
+            open.zip(row)
+                .is_some_and(|(open, row)| open.trim() == row.trim())
+        };
+        let archived: Vec<Took> = (0..PRESSES)
+            .map(|_| {
+                settle_until(&mut harness, |h| same(subject_of_open(h), first(h)));
+                let was = first(&harness);
+                let took = time(
+                    &mut harness,
+                    |h| h.key(Key::Char('e')),
+                    |h| {
+                        first(h) != was
+                            || h.attr(&item(1), "data-presence").as_deref() == Some("leaving")
+                    },
+                );
+                harness.key(Key::Char('j'));
+                took
+            })
+            .collect();
+        report("e until the row leaves the list", archived);
+
+        let mut searched = Vec::new();
+        for topic in TOPICS {
+            // ⌘K: the search panel, its text selected, so the topic replaces the last one.
+            harness.chord(&[PRIMARY], Key::Char('k'));
+            settle_until(&mut harness, |h| h.is_focused(".ds-search-card input"));
+            let (typed, last) = topic.split_at(topic.len() - 1);
+            for key in typed.chars() {
+                harness.key(Key::Char(key));
+            }
+            let last = last.chars().next().unwrap();
+            searched.push(time(
+                &mut harness,
+                |h| h.key(Key::Char(last)),
+                |h| {
+                    // A fifth of the inbox matches, so every row drawn says the topic. The rows are
+                    // read by their subjects, not their places: the answer opens on a Top results
+                    // band, which holds no conversation.
+                    let subjects = subjects(h);
+                    !subjects.is_empty() && subjects.iter().all(|subject| subject.contains(topic))
+                },
+            ));
+        }
+        report("last letter of a search to its rows", searched);
+    });
 }
 
 #[test]
 #[ignore = "a measurement, not a check; run with --ignored --nocapture"]
 fn from_launch_to_the_first_painted_list() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let starts: Vec<Took> = (0..5)
-        .map(|_| {
-            let start = Instant::now();
-            let mut harness = Harness::new(mail_ui::ui::native::root, config(&store, dir.path()));
-            while !listed(&harness) {
-                assert!(start.elapsed() < WAIT_BOUND, "the list never came");
-                harness.advance(Duration::from_millis(1));
-                std::thread::yield_now();
-            }
-            let drawn = start.elapsed();
-            let paint = harness.paint_timed().expect("vello_cpu paints").total;
-            Took { drawn, paint }
-        })
-        .collect();
-    report("launch to the first list", starts);
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let starts: Vec<Took> = (0..5)
+            .map(|_| {
+                let start = Instant::now();
+                let mut harness =
+                    Harness::new(mail_ui::ui::native::root, config(&store, dir.path()));
+                while !listed(&harness) {
+                    assert!(start.elapsed() < WAIT_BOUND, "the list never came");
+                    harness.advance(Duration::from_millis(1));
+                    std::thread::yield_now();
+                }
+                let drawn = start.elapsed();
+                let paint = harness.paint_timed().expect("vello_cpu paints").total;
+                Took { drawn, paint }
+            })
+            .collect();
+        report("launch to the first list", starts);
+    });
 }
 
 /// How many rows the list says it holds: every mounted item carries the set's size.
@@ -270,74 +275,78 @@ fn set_size(harness: &Harness) -> Option<usize> {
 
 #[test]
 fn a_long_inbox_mounts_the_rows_near_the_viewport_and_pages_as_its_end_comes_near() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let mut harness = Harness::new(mail_ui::ui::native::root, config(&store, dir.path()));
-    settle_until(&mut harness, listed);
-    // A page of a hundred is listed, and only a window of it is drawn: what an 800 px window
-    // shows of 66 px rows, and the overscan on each side. The next page is asked for with sixty
-    // rows still below, so it may already be on its way.
-    settle_until(&mut harness, |h| matches!(set_size(h), Some(100 | 200)));
-    let mounted = harness.count(".list .ds-thread");
-    assert!(
-        (8..=40).contains(&mounted),
-        "{mounted} of {:?} rows are mounted",
-        set_size(&harness)
-    );
-    // Scrolled down, each page is asked for while rows are still below, and drawn: there is no
-    // "Show more" to press.
-    let over = harness.centre(".list").expect("the list is drawn");
-    let deadline = Instant::now() + WAIT_BOUND;
-    while set_size(&harness) != Some(THREADS) {
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let mut harness = Harness::new(mail_ui::ui::native::root, config(&store, dir.path()));
+        settle_until(&mut harness, listed);
+        // A page of a hundred is listed, and only a window of it is drawn: what an 800 px window
+        // shows of 66 px rows, and the overscan on each side. The next page is asked for with sixty
+        // rows still below, so it may already be on its way.
+        settle_until(&mut harness, |h| matches!(set_size(h), Some(100 | 200)));
+        let mounted = harness.count(".list .ds-thread");
         assert!(
-            Instant::now() < deadline,
-            "the next page never came: {:?} rows listed",
+            (8..=40).contains(&mounted),
+            "{mounted} of {:?} rows are mounted",
             set_size(&harness)
         );
-        // A negative delta scrolls down, as a wheel turned towards the person does.
-        harness.wheel(over, Px(0.0), Px(-120.0));
-        harness.advance(Duration::from_millis(20));
-        std::thread::yield_now();
-    }
-    let mounted = harness.count(".list .ds-thread");
-    assert!(
-        (8..=40).contains(&mounted),
-        "{mounted} of {THREADS} rows are mounted"
-    );
+        // Scrolled down, each page is asked for while rows are still below, and drawn: there is no
+        // "Show more" to press.
+        let over = harness.centre(".list").expect("the list is drawn");
+        let deadline = Instant::now() + WAIT_BOUND;
+        while set_size(&harness) != Some(THREADS) {
+            assert!(
+                Instant::now() < deadline,
+                "the next page never came: {:?} rows listed",
+                set_size(&harness)
+            );
+            // A negative delta scrolls down, as a wheel turned towards the person does.
+            harness.wheel(over, Px(0.0), Px(-120.0));
+            harness.advance(Duration::from_millis(20));
+            std::thread::yield_now();
+        }
+        let mounted = harness.count(".list .ds-thread");
+        assert!(
+            (8..=40).contains(&mounted),
+            "{mounted} of {THREADS} rows are mounted"
+        );
+    });
 }
 
 #[test]
 #[ignore = "a measurement, not a check; run with --ignored --nocapture"]
 fn from_a_scroll_to_the_frame_after_a_new_page() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = seeded(dir.path());
-    let mut harness = Harness::new(mail_ui::ui::native::root, config(&store, dir.path()));
-    settle_until(&mut harness, listed);
-    settle_until(&mut harness, |h| set_size(h).is_some());
-    let over = harness.centre(".list").expect("the list is drawn");
-    let (mut longest, mut total, mut frames) = (Duration::ZERO, Duration::ZERO, 0u32);
-    let deadline = Instant::now() + WAIT_BOUND;
-    while set_size(&harness) != Some(THREADS) {
-        assert!(Instant::now() < deadline, "the pages never came");
-        harness.wheel(over, Px(0.0), Px(-120.0));
-        let start = Instant::now();
-        harness.advance(Duration::from_millis(20));
-        let took = start.elapsed();
-        longest = longest.max(took);
-        total += took;
-        frames += 1;
-        std::thread::yield_now();
-    }
-    println!(
-        "{THREADS} threads scrolled to the end: {frames} frames, longest {:.2} ms, mean {:.2} ms",
-        ms(longest),
-        ms(total) / f64::from(frames)
-    );
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let mut harness = Harness::new(mail_ui::ui::native::root, config(&store, dir.path()));
+        settle_until(&mut harness, listed);
+        settle_until(&mut harness, |h| set_size(h).is_some());
+        let over = harness.centre(".list").expect("the list is drawn");
+        let (mut longest, mut total, mut frames) = (Duration::ZERO, Duration::ZERO, 0u32);
+        let deadline = Instant::now() + WAIT_BOUND;
+        while set_size(&harness) != Some(THREADS) {
+            assert!(Instant::now() < deadline, "the pages never came");
+            harness.wheel(over, Px(0.0), Px(-120.0));
+            let start = Instant::now();
+            harness.advance(Duration::from_millis(20));
+            let took = start.elapsed();
+            longest = longest.max(took);
+            total += took;
+            frames += 1;
+            std::thread::yield_now();
+        }
+        println!(
+            "{THREADS} threads scrolled to the end: {frames} frames, longest {:.2} ms, mean {:.2} ms",
+            ms(longest),
+            ms(total) / f64::from(frames)
+        );
+    });
 }
 
 /// The window over the inbox, with a new message open and six paragraphs in its body.
-fn new_message(dir: &std::path::Path) -> Harness {
-    let store = seeded(dir);
+async fn new_message(dir: &std::path::Path) -> Harness {
+    let store = seeded(dir).await;
     let mut harness = Harness::new(mail_ui::ui::native::root, config(&store, dir));
     settle_until(&mut harness, listed);
     harness.key(Key::Char('c'));
@@ -349,24 +358,26 @@ fn new_message(dir: &std::path::Path) -> Harness {
 #[test]
 #[ignore = "a measurement, not a check; run with --ignored --nocapture"]
 fn from_a_typed_letter_to_its_caret() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut harness = new_message(dir.path());
-    for interval in [12, 40, 120] {
-        let typed = type_timed(&mut harness, TYPED, Duration::from_millis(interval));
-        report_typing(&format!("new message, a key every {interval} ms"), typed);
-    }
-    harness.key(Key::Escape);
-    harness.advance(Duration::from_millis(400));
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let mut harness = new_message(dir.path()).await;
+        for interval in [12, 40, 120] {
+            let typed = type_timed(&mut harness, TYPED, Duration::from_millis(interval));
+            report_typing(&format!("new message, a key every {interval} ms"), typed);
+        }
+        harness.key(Key::Escape);
+        harness.advance(Duration::from_millis(400));
 
-    // A reply to a long HTML message: its original quoted under the body.
-    let at = row_subject(&harness, 1);
-    harness.click(at);
-    settle_until(&mut harness, |h| subject_of_open(h).is_some());
-    harness.key(Key::Char('r'));
-    settle_until(&mut harness, |h| h.count(".inline-reply .c-body") == 1);
-    fill_body(&mut harness, ".inline-reply .c-body > p");
-    for interval in [12, 40] {
-        let typed = type_timed(&mut harness, TYPED, Duration::from_millis(interval));
-        report_typing(&format!("reply, a key every {interval} ms"), typed);
-    }
+        // A reply to a long HTML message: its original quoted under the body.
+        let at = row_subject(&harness, 1);
+        harness.click(at);
+        settle_until(&mut harness, |h| subject_of_open(h).is_some());
+        harness.key(Key::Char('r'));
+        settle_until(&mut harness, |h| h.count(".inline-reply .c-body") == 1);
+        fill_body(&mut harness, ".inline-reply .c-body > p");
+        for interval in [12, 40] {
+            let typed = type_timed(&mut harness, TYPED, Duration::from_millis(interval));
+            report_typing(&format!("reply, a key every {interval} ms"), typed);
+        }
+    });
 }

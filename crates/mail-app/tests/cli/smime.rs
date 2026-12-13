@@ -11,10 +11,10 @@ use email_crypto::mail_parser::MessageParser;
 use email_crypto::smime::{self as cms_smime, Certificate, Options};
 use mail_app::cli;
 use mail_core::Arrival;
+use mail_core::Store;
 use mail_core::compose;
 use mail_core::protect::Seal;
 use mail_core::smime;
-use mail_core::{SqliteStore, Store};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::*;
 use mail_logic::protection::WithSecret;
@@ -29,30 +29,83 @@ fn now() -> jiff::Timestamp {
     jiff::Timestamp::try_from(smime_support::now()).unwrap()
 }
 
-const IDENTITY: IdentityId =
-    IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b2"));
 const ME: &str = "me@example.test";
 const BEA: &str = "bea@example.test";
 const PASSWORD: &str = "p12 password";
 
 /// The count of key changes is one for the whole process, and tests here assert how it moves, so
 /// they run one at a time: each holds this for its length.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|held| held.into_inner())
+async fn serial() -> tokio::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().await
 }
 
-fn seed(store: &SqliteStore) {
-    mail_core::fixtures::seed::seed_account(store, acct_account(), ME);
-    mail_core::fixtures::seed::seed_identity_for(store, IDENTITY, acct_account(), ME, Some("Me"));
+/// The account and its identity `Me <me@example.test>`.
+async fn seed(store: &Store) {
+    mail_core::fixtures::seed::add(store, &acct_account(), ME).await;
+    let identity =
+        mail_core::fixtures::seed::add_identity(store, &acct_account(), ME, IsDefault::Default)
+            .await;
+    mail_core::identity::edit(
+        store,
+        identity,
+        &mail_domain::account::Typed {
+            name: "Me".to_owned(),
+            email: ME.to_owned(),
+            reply_to: String::new(),
+        },
+    )
+    .await
+    .unwrap();
 }
 
-fn seeded() -> (SqliteStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
-    seed(&store);
-    (store, dir)
+async fn seeded() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = mail_core::fixtures::seed::open().await;
+    seed(&store).await;
+    (Arc::new(store), dir)
+}
+
+/// What `Smime::check` says of `draft`.
+async fn checked(
+    store: &Store,
+    draft: &Draft,
+    identity: &Identity,
+) -> Result<(), smime::SmimeError> {
+    mail_core::fixtures::in_read!(store, |read| smime::Smime::check(
+        &mut read,
+        draft,
+        identity,
+        now()
+    )
+    .await)
+}
+
+/// What `Smime::check` says of a draft asking `mode`, to `to` with `bcc` blind.
+async fn asks(
+    store: &Store,
+    identity: &Identity,
+    mode: Option<Mode>,
+    to: &[&str],
+    bcc: &[&str],
+) -> Result<(), smime::SmimeError> {
+    checked(store, &draft(store, mode, to, bcc).await, identity).await
+}
+
+/// Every certificate held for `address`.
+async fn certs_for(store: &Arc<Store>, address: &str) -> Vec<SmimeCert> {
+    crate::cli_mail::client(store)
+        .stored()
+        .smime_certs()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|cert| {
+            cert.emails
+                .iter()
+                .any(|held| held.eq_ignore_ascii_case(address))
+        })
+        .collect()
 }
 
 fn me() -> cms_smime::Identity {
@@ -64,16 +117,13 @@ fn bea() -> cms_smime::Identity {
 }
 
 /// The identity `seed` makes, as the composer holds it.
-fn my_identity() -> Identity {
-    Identity {
-        id: IDENTITY,
-        account: acct_account(),
-        from: Address {
-            name: Some("Me".to_owned()),
-            email: ME.parse().unwrap(),
-        },
-        ..mail_domain::testing::identity()
-    }
+async fn my_identity(store: &Store) -> Identity {
+    mail_core::identity::of_account(store, acct_account())
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .expect("the seeded identity")
 }
 
 fn password() -> Option<String> {
@@ -82,17 +132,18 @@ fn password() -> Option<String> {
 
 /// The user's identity imported from a PKCS#12 file, and the test root trusted, as a user of
 /// this authority would have it.
-fn with_identity() -> (Arc<SqliteStore>, tempfile::TempDir, mail_core::Vault) {
-    let (store, dir) = seeded();
-    let store = Arc::new(store);
+async fn with_identity() -> (Arc<Store>, tempfile::TempDir, mail_core::Vault) {
+    let (store, dir) = seeded().await;
     let secrets = mail_core::Vault::in_memory();
     let file = me().to_pkcs12(PASSWORD, &mut rng(1)).unwrap();
-    smime::certs::import(&store, &secrets, &file, &password, now()).unwrap();
-    trust_root(&store, &secrets);
+    smime::certs::import(&store, &secrets, &file, &password, now())
+        .await
+        .unwrap();
+    trust_root(&store, &secrets).await;
     (store, dir, secrets)
 }
 
-fn trust_root(store: &SqliteStore, secrets: &mail_core::Vault) {
+async fn trust_root(store: &Store, secrets: &mail_core::Vault) {
     smime::certs::import(
         store,
         secrets,
@@ -100,11 +151,14 @@ fn trust_root(store: &SqliteStore, secrets: &mail_core::Vault) {
         &|| None,
         now(),
     )
+    .await
     .unwrap();
-    smime::certs::trust(store, pki().root.cert.fingerprint(), KeyTrust::Verified).unwrap();
+    smime::certs::trust(store, pki().root.cert.fingerprint(), KeyTrust::Verified)
+        .await
+        .unwrap();
 }
 
-fn draft(store: &SqliteStore, mode: Option<Mode>, recipients: &[&str], bcc: &[&str]) -> Draft {
+async fn draft(store: &Store, mode: Option<Mode>, recipients: &[&str], bcc: &[&str]) -> Draft {
     sealed::draft(
         store,
         acct_account(),
@@ -113,23 +167,24 @@ fn draft(store: &SqliteStore, mode: Option<Mode>, recipients: &[&str], bcc: &[&s
         recipients,
         bcc,
     )
+    .await
 }
 
-fn submissions(store: &SqliteStore) -> Vec<mail_core::OutboxEntry> {
-    sealed::submissions(store, acct_account(), now())
+async fn submissions(store: &Store) -> Vec<sealed::Submission> {
+    sealed::submissions(store, acct_account(), now()).await
 }
 
 /// The frozen bytes of the only queued submission.
-fn frozen(store: &SqliteStore) -> Vec<u8> {
-    sealed::frozen(store, acct_account(), now())
+async fn frozen(store: &Store) -> Vec<u8> {
+    sealed::frozen(store, acct_account(), now()).await
 }
 
-fn send(store: &SqliteStore, secrets: &mail_core::Vault, draft: DraftId) -> Result<String, String> {
-    sealed::send(store, secrets, draft, now())
+async fn send(store: &Store, secrets: &mail_core::Vault, draft: DraftId) -> Result<String, String> {
+    sealed::send(store, secrets, draft, now()).await
 }
 
 /// Bea's certificate, as `mailo smime import` of a certificate file keeps it.
-fn import_bea(store: &SqliteStore, secrets: &mail_core::Vault) {
+async fn import_bea(store: &Store, secrets: &mail_core::Vault) {
     smime::certs::import(
         store,
         secrets,
@@ -137,11 +192,12 @@ fn import_bea(store: &SqliteStore, secrets: &mail_core::Vault) {
         &|| None,
         now(),
     )
+    .await
     .unwrap();
 }
 
 /// Store `raw` as a message that arrived in the inbox, the way a sync does, and return it.
-fn arrive(store: &SqliteStore, raw: Vec<u8>) -> Message {
+async fn arrive(store: &Store, raw: Vec<u8>) -> Message {
     let assembly = mail_core::assemble(
         store,
         acct_account(),
@@ -159,10 +215,14 @@ fn arrive(store: &SqliteStore, raw: Vec<u8>) -> Message {
         }],
         now(),
     )
+    .await
     .unwrap();
     let id = assembly.ingest.messages[0].message.id;
-    assembly.write(store, acct_account(), now()).unwrap();
-    store.message(id).unwrap()
+    assembly.write(store, &acct_account(), now()).await.unwrap();
+    mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+        .await
+        .unwrap()
+        .expect("the message was written"))
 }
 
 /// A message from Bea to the user, sealed by Bea's client.
@@ -198,14 +258,23 @@ fn from_bea(operation: Operation, to_certs: &[Certificate], body: &[u8]) -> Vec<
 mod identities {
     use super::*;
 
-    #[test]
-    fn an_imported_identity_keeps_its_key_in_the_keyring_and_its_certificate_in_the_store() {
-        let _serial = serial();
-        let (store, _dir) = seeded();
+    #[tokio::test]
+    async fn an_imported_identity_keeps_its_key_in_the_keyring_and_its_certificate_in_the_store() {
+        let _serial = serial().await;
+        let (store, _dir) = seeded().await;
         let secrets = mail_core::Vault::in_memory();
-        assert!(store.smime_certs().unwrap().is_empty());
+        assert!(
+            crate::cli_mail::client(&store)
+                .stored()
+                .smime_certs()
+                .await
+                .unwrap()
+                .is_empty()
+        );
         let file = me().to_pkcs12(PASSWORD, &mut rng(1)).unwrap();
-        let imported = smime::certs::import(&store, &secrets, &file, &password, now()).unwrap();
+        let imported = smime::certs::import(&store, &secrets, &file, &password, now())
+            .await
+            .unwrap();
         let mine = &imported[0].cert;
         assert_eq!(mine.fingerprint, me().cert().clone().fingerprint());
         assert_eq!(mine.source, CertSource::Identity);
@@ -220,6 +289,7 @@ mod identities {
         );
         assert_eq!(
             smime::own_cert(&store, ME, now())
+                .await
                 .unwrap()
                 .map(|c| c.fingerprint),
             Some(mine.fingerprint)
@@ -239,26 +309,31 @@ mod identities {
         );
     }
 
-    #[test]
-    fn no_private_key_is_ever_written_to_the_database_file() {
-        let _serial = serial();
-        let dir = tempfile::tempdir().unwrap();
-        let blobs = dir.path().join("blobs");
-        std::fs::create_dir_all(&blobs).unwrap();
-        let store = SqliteStore::open(dir.path().join("mail.db"), &blobs).unwrap();
-        seed(&store);
+    #[tokio::test]
+    async fn no_private_key_is_ever_written_to_the_database_file() {
+        let _serial = serial().await;
+        let (dir, store) = mail_core::fixtures::seed::open().await;
+        seed(&store).await;
         let secrets = mail_core::Vault::in_memory();
         let file = me().to_pkcs12(PASSWORD, &mut rng(1)).unwrap();
-        smime::certs::import(&store, &secrets, &file, &password, now()).unwrap();
+        smime::certs::import(&store, &secrets, &file, &password, now())
+            .await
+            .unwrap();
         drop(store);
 
-        let mut bytes = Vec::new();
-        for entry in std::fs::read_dir(dir.path()).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_file() {
-                bytes.extend(std::fs::read(&path).unwrap());
+        // Every file the store keeps: the database and its log, and the blobs beside them.
+        fn files(dir: &std::path::Path, bytes: &mut Vec<u8>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    files(&path, bytes);
+                } else {
+                    bytes.extend(std::fs::read(&path).unwrap());
+                }
             }
         }
+        let mut bytes = Vec::new();
+        files(dir.path(), &mut bytes);
         let key = me().key().clone().to_pkcs8_der().unwrap();
         let pem = me().key().clone().to_pkcs8_pem().unwrap();
         let inside = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
@@ -270,63 +345,87 @@ mod identities {
         );
     }
 
-    #[test]
-    fn a_wrong_or_missing_password_and_a_stranger_identity_are_refused() {
-        let _serial = serial();
-        let (store, _dir) = seeded();
+    #[tokio::test]
+    async fn a_wrong_or_missing_password_and_a_stranger_identity_are_refused() {
+        let _serial = serial().await;
+        let (store, _dir) = seeded().await;
         let secrets = mail_core::Vault::in_memory();
         let file = me().to_pkcs12(PASSWORD, &mut rng(1)).unwrap();
         let wrong = smime::certs::import(&store, &secrets, &file, &|| Some("no".to_owned()), now())
+            .await
             .unwrap_err();
         assert!(wrong.to_string().contains("password"), "{wrong}");
-        let none = smime::certs::import(&store, &secrets, &file, &|| None, now()).unwrap_err();
+        let none = smime::certs::import(&store, &secrets, &file, &|| None, now())
+            .await
+            .unwrap_err();
         assert!(matches!(none, smime::SmimeError::NoPassword), "{none}");
         let theirs = bea().to_pkcs12(PASSWORD, &mut rng(2)).unwrap();
-        let refused =
-            smime::certs::import(&store, &secrets, &theirs, &password, now()).unwrap_err();
+        let refused = smime::certs::import(&store, &secrets, &theirs, &password, now())
+            .await
+            .unwrap_err();
         assert!(
             matches!(refused, smime::SmimeError::NotYours { .. }),
             "{refused}"
         );
-        assert!(store.smime_certs().unwrap().is_empty(), "nothing kept");
+        assert!(
+            crate::cli_mail::client(&store)
+                .stored()
+                .smime_certs()
+                .await
+                .unwrap()
+                .is_empty(),
+            "nothing kept"
+        );
     }
 
-    #[test]
-    fn deleting_an_identity_needs_its_key_confirmed_and_takes_the_key_too() {
-        let _serial = serial();
-        let (store, _dir, secrets) = with_identity();
-        let mine = smime::certs::find(&store, ME).unwrap();
+    #[tokio::test]
+    async fn deleting_an_identity_needs_its_key_confirmed_and_takes_the_key_too() {
+        let _serial = serial().await;
+        let (store, _dir, secrets) = with_identity().await;
+        let mine = smime::certs::find(&store, ME).await.unwrap();
         let entry = SigningKeyRef {
             account: acct_account(),
             key: SigningKeyId::Smime(mine.fingerprint),
         };
-        let refused =
-            smime::certs::delete(&store, &secrets, &mine, WithSecret::Refuse).unwrap_err();
+        let refused = smime::certs::delete(&store, &secrets, &mine, WithSecret::Refuse)
+            .await
+            .unwrap_err();
         assert!(matches!(refused, smime::SmimeError::SecretWouldBeLost(_)));
         assert!(secrets.signing_key(&entry).is_ok());
-        smime::certs::delete(&store, &secrets, &mine, WithSecret::Confirmed).unwrap();
+        smime::certs::delete(&store, &secrets, &mine, WithSecret::Confirmed)
+            .await
+            .unwrap();
         assert!(
             secrets.signing_key(&entry).is_err(),
             "the key is gone from the keyring"
         );
-        assert_eq!(store.smime_cert(mine.fingerprint).unwrap(), None);
+        assert_eq!(
+            crate::cli_mail::client(&store)
+                .stored()
+                .smime_cert(mine.fingerprint)
+                .await
+                .unwrap(),
+            None
+        );
         // A correspondent's certificate, with no key, goes without confirmation.
-        import_bea(&store, &secrets);
-        let theirs = smime::certs::find(&store, BEA).unwrap();
-        smime::certs::delete(&store, &secrets, &theirs, WithSecret::Refuse).unwrap();
+        import_bea(&store, &secrets).await;
+        let theirs = smime::certs::find(&store, BEA).await.unwrap();
+        smime::certs::delete(&store, &secrets, &theirs, WithSecret::Refuse)
+            .await
+            .unwrap();
     }
 
-    #[test]
-    fn export_prints_the_certificate_and_trust_moves_the_epoch() {
-        let _serial = serial();
-        let (store, _dir, secrets) = with_identity();
-        let pem = smime::certs::export(&smime::certs::find(&store, ME).unwrap()).unwrap();
+    #[tokio::test]
+    async fn export_prints_the_certificate_and_trust_moves_the_epoch() {
+        let _serial = serial().await;
+        let (store, _dir, secrets) = with_identity().await;
+        let pem = smime::certs::export(&smime::certs::find(&store, ME).await.unwrap()).unwrap();
         assert_eq!(
             cms_smime::read_certs(pem.as_bytes(), &crate::limits()).unwrap(),
             vec![me().cert().clone()]
         );
         let before = smime::epoch();
-        import_bea(&store, &secrets);
+        import_bea(&store, &secrets).await;
         let imported = smime::epoch();
         assert!(imported > before, "an import is a change");
         smime::certs::trust(
@@ -334,6 +433,7 @@ mod identities {
             bea().cert().clone().fingerprint(),
             KeyTrust::Verified,
         )
+        .await
         .unwrap();
         assert!(smime::epoch() > imported, "so is trusting one");
         assert_eq!(
@@ -347,17 +447,18 @@ mod identities {
 mod sending {
     use super::*;
 
-    #[test]
-    fn a_signed_draft_leaves_as_multipart_signed_that_verifies() {
-        let _serial = serial();
-        let (store, _dir, secrets) = with_identity();
-        let d = draft(&store, Some(Mode::Sign), &[BEA], &[]);
-        send(&store, &secrets, d.id).unwrap();
-        let raw = frozen(&store);
+    #[tokio::test]
+    async fn a_signed_draft_leaves_as_multipart_signed_that_verifies() {
+        let _serial = serial().await;
+        let (store, _dir, secrets) = with_identity().await;
+        let d = draft(&store, Some(Mode::Sign), &[BEA], &[]).await;
+        send(&store, &secrets, d.id).await.unwrap();
+        let raw = frozen(&store).await;
         let text = String::from_utf8_lossy(&raw);
         assert!(text.contains("multipart/signed"), "{text}");
         assert!(text.contains("application/pkcs7-signature"), "{text}");
         let opened = smime::open_bytes(&store, &secrets, &raw, now())
+            .await
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -371,14 +472,14 @@ mod sending {
         assert_eq!(signer.emails, vec![ME]);
     }
 
-    #[test]
-    fn an_encrypted_draft_opens_for_its_recipient_and_its_sent_copy_for_the_sender() {
-        let _serial = serial();
-        let (store, _dir, secrets) = with_identity();
-        import_bea(&store, &secrets);
-        let d = draft(&store, Some(Mode::SignAndEncrypt), &[BEA], &[]);
-        send(&store, &secrets, d.id).unwrap();
-        let raw = frozen(&store);
+    #[tokio::test]
+    async fn an_encrypted_draft_opens_for_its_recipient_and_its_sent_copy_for_the_sender() {
+        let _serial = serial().await;
+        let (store, _dir, secrets) = with_identity().await;
+        import_bea(&store, &secrets).await;
+        let d = draft(&store, Some(Mode::SignAndEncrypt), &[BEA], &[]).await;
+        send(&store, &secrets, d.id).await.unwrap();
+        let raw = frozen(&store).await;
         assert!(
             !String::from_utf8_lossy(&raw).contains("usual place"),
             "the body is not in the clear"
@@ -404,6 +505,7 @@ mod sending {
         ));
         // The copy in Sent, opened here with the user's own key from the keyring.
         let mine = smime::open_bytes(&store, &secrets, &raw, now())
+            .await
             .unwrap()
             .unwrap();
         assert_eq!(mine.encryption, SmimeEncryption::Decrypted);
@@ -413,9 +515,9 @@ mod sending {
         );
     }
 
-    #[test]
-    fn check_names_what_stands_in_the_way_and_send_queues_nothing() {
-        let _serial = serial();
+    #[tokio::test]
+    async fn check_names_what_stands_in_the_way_and_send_queues_nothing() {
+        let _serial = serial().await;
         type Case = (
             &'static str,
             Option<Mode>,
@@ -436,92 +538,119 @@ mod sending {
                 &["hidden@example.test"],
             ),
         ];
-        let (store, _dir, secrets) = with_identity();
-        let identity = my_identity();
+        let (store, _dir, secrets) = with_identity().await;
+        let identity = my_identity(&store).await;
         for (said, mode, recipients, bcc) in CASES {
-            let d = draft(&store, *mode, recipients, bcc);
-            let refused = smime::Smime::check(&store, &d, &identity, now()).unwrap_err();
+            let d = draft(&store, *mode, recipients, bcc).await;
+            let refused = checked(&store, &d, &identity).await.unwrap_err();
             assert!(refused.to_string().contains(said), "{said}: {refused}");
-            let sent = send(&store, &secrets, d.id).unwrap_err();
+            let sent = send(&store, &secrets, d.id).await.unwrap_err();
             assert!(sent.contains(said), "{said}: {sent}");
-            assert!(submissions(&store).is_empty(), "{said}: nothing queued");
+            assert!(
+                submissions(&store).await.is_empty(),
+                "{said}: nothing queued"
+            );
         }
         // Signing needs the user's own certificate.
-        let (bare, _dir2) = seeded();
-        let d = draft(&bare, Some(Mode::Sign), &[BEA], &[]);
-        let refused = smime::Smime::check(&bare, &d, &identity, now()).unwrap_err();
+        let (bare, _dir2) = seeded().await;
+        let d = draft(&bare, Some(Mode::Sign), &[BEA], &[]).await;
+        let refused = checked(&bare, &d, &identity).await.unwrap_err();
         assert!(
             matches!(refused, smime::SmimeError::NoOwnCert(_)),
             "{refused}"
         );
     }
 
-    #[test]
-    fn check_names_what_stands_in_the_way_of_each_ask() {
-        let _serial = serial();
-        let (store, _dir, _secrets) = with_identity();
-        let identity = my_identity();
-        let check = |mode, to: &[&str], bcc: &[&str]| {
-            smime::Smime::check(&store, &draft(&store, mode, to, bcc), &identity, now())
-        };
+    #[tokio::test]
+    async fn check_names_what_stands_in_the_way_of_each_ask() {
+        let _serial = serial().await;
+        let (store, _dir, _secrets) = with_identity().await;
+        let identity = my_identity(&store).await;
 
         // Nothing asked, or only OpenPGP asked: not this scheme's business.
-        assert!(check(None, &[BEA], &[]).is_ok());
-        let mut pgp_only = draft(&store, None, &[BEA], &[]);
+        assert!(asks(&store, &identity, None, &[BEA], &[]).await.is_ok());
+        let mut pgp_only = draft(&store, None, &[BEA], &[]).await;
         pgp_only.openpgp = Some(Mode::Sign);
-        assert!(smime::Smime::check(&store, &pgp_only, &identity, now()).is_ok());
+        assert!(checked(&store, &pgp_only, &identity).await.is_ok());
 
         // Both asked.
-        let mut both = draft(&store, Some(Mode::Sign), &[BEA], &[]);
+        let mut both = draft(&store, Some(Mode::Sign), &[BEA], &[]).await;
         both.openpgp = Some(Mode::Sign);
         assert!(matches!(
-            smime::Smime::check(&store, &both, &identity, now()),
+            checked(&store, &both, &identity).await,
             Err(smime::SmimeError::BothProtections)
         ));
 
         // No certificate of the sender's own.
-        let (bare, _dir2) = seeded();
-        let unkeyed = draft(&bare, Some(Mode::Sign), &[BEA], &[]);
+        let (bare, _dir2) = seeded().await;
+        let unkeyed = draft(&bare, Some(Mode::Sign), &[BEA], &[]).await;
         assert!(matches!(
-            smime::Smime::check(&bare, &unkeyed, &identity, now()),
+            checked(&bare, &unkeyed, &identity).await,
             Err(smime::SmimeError::NoOwnCert(address)) if address == ME
         ));
 
         // Bcc with encryption, and not with signing alone.
         assert!(matches!(
-            check(Some(Mode::SignAndEncrypt), &[BEA], &["blind@example.test"]),
+            asks(&store, &identity, Some(Mode::SignAndEncrypt), &[BEA], &["blind@example.test"]).await,
             Err(smime::SmimeError::BlindRecipients(blind)) if blind == ["blind@example.test"]
         ));
-        assert!(check(Some(Mode::Sign), &[BEA], &["blind@example.test"]).is_ok());
+        assert!(
+            asks(
+                &store,
+                &identity,
+                Some(Mode::Sign),
+                &[BEA],
+                &["blind@example.test"]
+            )
+            .await
+            .is_ok()
+        );
 
         // A recipient with no certificate.
         assert!(matches!(
-            check(Some(Mode::Encrypt), &[BEA], &[]),
+            asks(&store, &identity, Some(Mode::Encrypt), &[BEA], &[]).await,
             Err(smime::SmimeError::NoCertFor(missing)) if missing == [BEA]
         ));
 
         // Every recipient certified.
-        import_bea(&store, &_secrets);
-        assert!(check(Some(Mode::Encrypt), &[BEA], &[]).is_ok());
-        assert!(check(Some(Mode::SignAndEncrypt), &[BEA], &[]).is_ok());
-        assert!(check(Some(Mode::Sign), &[BEA], &[]).is_ok());
+        import_bea(&store, &_secrets).await;
+        assert!(
+            asks(&store, &identity, Some(Mode::Encrypt), &[BEA], &[])
+                .await
+                .is_ok()
+        );
+        assert!(
+            asks(&store, &identity, Some(Mode::SignAndEncrypt), &[BEA], &[])
+                .await
+                .is_ok()
+        );
+        assert!(
+            asks(&store, &identity, Some(Mode::Sign), &[BEA], &[])
+                .await
+                .is_ok()
+        );
     }
 
-    #[test]
-    fn a_draft_asking_both_openpgp_and_smime_is_refused_at_check_and_at_send() {
-        let _serial = serial();
-        let (store, _dir, secrets) = with_identity();
-        mail_core::pgp::keys::generate(&store, &secrets, ME, now()).unwrap();
-        let mut d = draft(&store, Some(Mode::Sign), &[BEA], &[]);
+    #[tokio::test]
+    async fn a_draft_asking_both_openpgp_and_smime_is_refused_at_check_and_at_send() {
+        let _serial = serial().await;
+        let (store, _dir, secrets) = with_identity().await;
+        mail_core::pgp::keys::generate(&store, &secrets, ME, now())
+            .await
+            .unwrap();
+        let mut d = draft(&store, Some(Mode::Sign), &[BEA], &[]).await;
         d.openpgp = Some(Mode::Sign);
-        compose::save(&store, &d).unwrap();
-        let identity = my_identity();
+        mail_core::fixtures::in_write!(store, |write| compose::save(&mut write, &d).await.unwrap());
+        let identity = my_identity(&store).await;
         assert!(matches!(
-            smime::Smime::check(&store, &d, &identity, now()),
+            checked(&store, &d, &identity).await,
             Err(smime::SmimeError::BothProtections)
         ));
+        let pgp_refused = mail_core::fixtures::in_read!(store, |read| {
+            mail_core::pgp::OpenPgp::check(&mut read, &d, &identity, now()).await
+        });
         assert!(matches!(
-            mail_core::pgp::OpenPgp::check(&store, &d, &identity, now()),
+            pgp_refused,
             Err(mail_core::pgp::PgpError::BothProtections)
         ));
         let refused = compose::send_with(
@@ -531,6 +660,7 @@ mod sending {
             d.id,
             now(),
         )
+        .await
         .unwrap_err();
         assert!(
             matches!(
@@ -539,17 +669,17 @@ mod sending {
             ),
             "{refused}"
         );
-        assert!(submissions(&store).is_empty());
+        assert!(submissions(&store).await.is_empty());
     }
 
     /// The flags that ask for S/MIME are parsed with the other compose flags, in the CLI tests.
-    #[test]
-    fn a_new_smime_message_says_what_stands_in_the_way() {
-        let _serial = serial();
-        let (store, _dir) = seeded();
-        let said = cli::compose::composed(
-            &compose::new_sealed_message(
-                &store,
+    #[tokio::test]
+    async fn a_new_smime_message_says_what_stands_in_the_way() {
+        let _serial = serial().await;
+        let (store, _dir) = seeded().await;
+        let composed = mail_core::fixtures::in_write!(store, |write| {
+            compose::new_sealed_message(
+                &mut write,
                 None,
                 [&to(&[BEA]), &[], &[]],
                 "hi",
@@ -557,8 +687,10 @@ mod sending {
                 (ReceiptRequest::Unrequested, None, Some(Mode::Encrypt)),
                 now(),
             )
-            .unwrap(),
-        );
+            .await
+            .unwrap()
+        });
+        let said = cli::compose::composed(&composed);
         assert!(said.contains("encrypted with S/MIME"), "{said}");
         assert!(said.contains("no current S/MIME certificate"), "{said}");
     }
@@ -567,8 +699,9 @@ mod sending {
 mod reading {
     use super::*;
 
-    fn text_search(store: &SqliteStore, word: &str) -> usize {
-        store
+    async fn text_search(store: &Arc<Store>, word: &str) -> usize {
+        crate::cli_mail::client(store)
+            .stored()
             .threads(
                 &Query {
                     filter: Filter::Text(TextMatch::Contains(word.to_owned())),
@@ -583,6 +716,7 @@ mod reading {
                 },
                 now(),
             )
+            .await
             .unwrap()
             .items
             .len()
@@ -596,14 +730,18 @@ mod reading {
         Content-Disposition: attachment; filename=\"map.bin\"\r\n\
         Content-Transfer-Encoding: base64\r\n\r\nAAECAwQFBgc=\r\n--b--\r\n";
 
-    #[test]
-    fn a_signed_message_arriving_teaches_its_senders_certificate_once() {
-        let _serial = serial();
-        let (store, _dir, secrets) = with_identity();
-        assert!(smime::cert_for(&store, BEA, now()).unwrap().is_none());
+    #[tokio::test]
+    async fn a_signed_message_arriving_teaches_its_senders_certificate_once() {
+        let _serial = serial().await;
+        let (store, _dir, secrets) = with_identity().await;
+        let found =
+            mail_core::fixtures::in_read!(store, |read| smime::cert_for(&mut read, BEA, now())
+                .await
+                .unwrap());
+        assert!(found.is_none());
         let before = smime::epoch();
-        arrive(&store, from_bea(Operation::Sign, &[], BODY));
-        let learnt = smime::certs::find(&store, BEA).unwrap();
+        arrive(&store, from_bea(Operation::Sign, &[], BODY)).await;
+        let learnt = smime::certs::find(&store, BEA).await.unwrap();
         assert_eq!(learnt.source, CertSource::Received);
         assert_eq!(learnt.fingerprint, bea().cert().clone().fingerprint());
         assert!(smime::epoch() > before, "a new certificate is a change");
@@ -612,40 +750,38 @@ mod reading {
         let second = String::from_utf8(BODY.to_vec())
             .unwrap()
             .replace("<b1@example.test>", "<b2@example.test>");
-        arrive(&store, from_bea(Operation::Sign, &[], second.as_bytes()));
+        arrive(&store, from_bea(Operation::Sign, &[], second.as_bytes())).await;
         assert_eq!(smime::epoch(), again);
         // And the user can now answer encrypted.
-        let d = draft(&store, Some(Mode::Encrypt), &[BEA], &[]);
-        send(&store, &secrets, d.id).unwrap();
+        let d = draft(&store, Some(Mode::Encrypt), &[BEA], &[]).await;
+        send(&store, &secrets, d.id).await.unwrap();
     }
 
-    #[test]
-    fn a_signature_from_someone_the_certificate_does_not_name_teaches_nothing() {
-        let _serial = serial();
-        let (store, _dir, _secrets) = with_identity();
+    #[tokio::test]
+    async fn a_signature_from_someone_the_certificate_does_not_name_teaches_nothing() {
+        let _serial = serial().await;
+        let (store, _dir, _secrets) = with_identity().await;
         let forged = String::from_utf8(BODY.to_vec()).unwrap().replace(
             "From: Bea <bea@example.test>",
             "From: Eve <eve@example.test>",
         );
-        arrive(&store, from_bea(Operation::Sign, &[], forged.as_bytes()));
-        assert!(store.smime_certs_for(BEA).unwrap().is_empty());
-        assert!(
-            store
-                .smime_certs_for("eve@example.test")
-                .unwrap()
-                .is_empty()
-        );
+        arrive(&store, from_bea(Operation::Sign, &[], forged.as_bytes())).await;
+        assert!(certs_for(&store, BEA).await.is_empty());
+        assert!(certs_for(&store, "eve@example.test").await.is_empty());
     }
 
-    #[test]
-    fn an_encrypted_message_opens_with_its_attachment_readable_and_is_never_stored_decrypted() {
-        let _serial = serial();
-        let (store, dir, secrets) = with_identity();
+    #[tokio::test]
+    async fn an_encrypted_message_opens_with_its_attachment_readable_and_is_never_stored_decrypted()
+    {
+        let _serial = serial().await;
+        let (store, dir, secrets) = with_identity().await;
         let message = arrive(
             &store,
             from_bea(Operation::SignAndEncrypt, &[me().cert().clone()], BODY),
-        );
+        )
+        .await;
         let opened = smime::open_message(&store, &secrets, &message, now())
+            .await
             .unwrap()
             .unwrap();
         assert_eq!(opened.encryption, SmimeEncryption::Decrypted);
@@ -670,17 +806,17 @@ mod reading {
         let saved = mail_core::attach::save_opened(&map, dir.path()).unwrap();
         assert_eq!(std::fs::read(saved).unwrap(), map.bytes);
         // Nothing decrypted reached the index: the subject, outside, is found; the body is not.
-        assert_eq!(text_search(&store, "Plans"), 1);
-        assert_eq!(text_search(&store, "attached"), 0);
+        assert_eq!(text_search(&store, "Plans").await, 1);
+        assert_eq!(text_search(&store, "attached").await, 0);
     }
 
     /// CBC proves nothing about the text it decrypts to: one changed block, and a remote image
     /// in the message could carry the rest of it away (EFAIL). So whatever the reader's settings,
     /// such a body loads nothing remote; a message that was not encrypted is left to them.
-    #[test]
-    fn a_body_decrypted_without_authentication_loads_nothing_remote() {
-        let _serial = serial();
-        let (store, _dir, secrets) = with_identity();
+    #[tokio::test]
+    async fn a_body_decrypted_without_authentication_loads_nothing_remote() {
+        let _serial = serial().await;
+        let (store, _dir, secrets) = with_identity().await;
         let html = |id: &str| {
             format!(
                 "From: Bea <bea@example.test>\r\nTo: me@example.test\r\nSubject: Look\r\n\
@@ -698,27 +834,32 @@ mod reading {
                 &[me().cert().clone()],
                 &html("sealed"),
             ),
-        );
-        let signed = arrive(&store, from_bea(Operation::Sign, &[], &html("signed")));
+        )
+        .await;
+        let signed = arrive(&store, from_bea(Operation::Sign, &[], &html("signed"))).await;
         // Not yet opened: the reader may be about to find it decrypted, so nothing remote yet.
         assert!(!looks.opened_may_load_remote(&sealed));
         assert!(looks.opened_may_load_remote(&signed));
         for message in [&sealed, &signed] {
-            let _ = looks.sealed(&store, &secrets, message.id, message.body.raw(), now());
+            let _ = looks
+                .sealed(&store, &secrets, message.id, message.body.raw(), now())
+                .await;
         }
         assert!(!looks.opened_may_load_remote(&sealed));
         assert!(looks.opened_may_load_remote(&signed));
     }
 
-    #[test]
-    fn mail_encrypted_to_someone_else_says_so_and_the_cli_shows_the_status() {
-        let _serial = serial();
-        let (store, _dir, secrets) = with_identity();
+    #[tokio::test]
+    async fn mail_encrypted_to_someone_else_says_so_and_the_cli_shows_the_status() {
+        let _serial = serial().await;
+        let (store, _dir, secrets) = with_identity().await;
         let message = arrive(
             &store,
             from_bea(Operation::Encrypt, &[bea().cert().clone()], BODY),
-        );
+        )
+        .await;
         let opened = smime::open_message(&store, &secrets, &message, now())
+            .await
             .unwrap()
             .unwrap();
         assert!(matches!(
@@ -727,7 +868,9 @@ mod reading {
         ));
         assert!(opened.shown.is_none());
         let command = cli::smime::parse(&["show".into(), message.id.to_string()]).unwrap();
-        let said = cli::smime::run(&store, &secrets, &|| None, &command, now()).unwrap();
+        let said = cli::smime::run(&store, &secrets, &|| None, &command, now())
+            .await
+            .unwrap();
         assert!(said.contains("hold no key for"), "{said}");
     }
 }
@@ -735,9 +878,9 @@ mod reading {
 mod command_line {
     use super::*;
 
-    #[test]
-    fn the_smime_verbs_parse_as_the_usage_says() {
-        let _serial = serial();
+    #[tokio::test]
+    async fn the_smime_verbs_parse_as_the_usage_says() {
+        let _serial = serial().await;
         let fp = me().cert().clone().fingerprint();
         let cases: Vec<(Vec<&str>, cli::smime::SmimeCommand)> = vec![
             (vec!["list"], cli::smime::SmimeCommand::List),
@@ -781,15 +924,16 @@ mod command_line {
         ));
     }
 
-    #[test]
-    fn list_says_whose_each_certificate_is() {
-        let _serial = serial();
-        let (store, _dir, secrets) = with_identity();
-        import_bea(&store, &secrets);
+    #[tokio::test]
+    async fn list_says_whose_each_certificate_is() {
+        let _serial = serial().await;
+        let (store, _dir, secrets) = with_identity().await;
+        import_bea(&store, &secrets).await;
         let said = cli::run(
             &crate::cli_mail::mail_at(&store, now()),
             &cli::Command::Smime(cli::smime::SmimeCommand::List),
         )
+        .await
         .unwrap();
         assert!(said.contains("your identity") && said.contains("private key in keyring"));
         assert!(said.contains(BEA) && said.contains("imported"));

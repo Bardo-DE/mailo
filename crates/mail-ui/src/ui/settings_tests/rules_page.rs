@@ -9,7 +9,7 @@ use ui_components::prelude::*;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::testing::Store;
 use mail_domain::AccountId;
 use mail_domain::*;
 
@@ -85,12 +85,12 @@ fn Page(account: Option<AccountId>, at: RulesAt, #[props(default)] vacation: boo
 }
 
 /// The page on `account`'s rules, its pushes through `push`.
-fn sheet(store: &Arc<SqliteStore>, account: AccountId, push: Pusher) -> VirtualDom {
+fn sheet(store: &Arc<Store>, account: AccountId, push: Pusher) -> VirtualDom {
     sheet_at(store, account.clone(), push, RulesAt::Account(account))
 }
 
 /// The page on `account`, its pane at `at`.
-fn sheet_at(store: &Arc<SqliteStore>, account: AccountId, push: Pusher, at: RulesAt) -> VirtualDom {
+fn sheet_at(store: &Arc<Store>, account: AccountId, push: Pusher, at: RulesAt) -> VirtualDom {
     let props = PageProps {
         account: Some(account),
         at,
@@ -102,7 +102,7 @@ fn sheet_at(store: &Arc<SqliteStore>, account: AccountId, push: Pusher, at: Rule
 }
 
 /// Settings' Vacation Reply page on `account`, its pushes through `push`.
-fn vacation_sheet(store: &Arc<SqliteStore>, account: AccountId, push: Pusher) -> VirtualDom {
+fn vacation_sheet(store: &Arc<Store>, account: AccountId, push: Pusher) -> VirtualDom {
     let props = PageProps {
         account: Some(account),
         at: RulesAt::List,
@@ -130,7 +130,7 @@ fn tag<'a>(page: &'a str, attribute: &str) -> &'a str {
 }
 
 /// Two rules on `account`, the second switched off.
-fn two_rules(store: &Arc<SqliteStore>, account: AccountId) {
+async fn two_rules(store: &Arc<Store>, account: AccountId) {
     for (name, query, actions) in [
         (
             "Bills",
@@ -155,9 +155,11 @@ fn two_rules(store: &Arc<SqliteStore>, account: AccountId) {
             &draft,
             &jiff::tz::TimeZone::UTC,
         )
+        .await
         .unwrap();
     }
     let off = work::listed(&crate::ui::fixtures::client(store), account)
+        .await
         .unwrap()
         .pop()
         .unwrap()
@@ -167,11 +169,13 @@ fn two_rules(store: &Arc<SqliteStore>, account: AccountId) {
         &off,
         RuleState::Disabled,
     )
+    .await
     .unwrap();
 }
 
-fn names(store: &Arc<SqliteStore>, account: AccountId) -> Vec<String> {
+async fn names(store: &Arc<Store>, account: AccountId) -> Vec<String> {
     work::listed(&crate::ui::fixtures::client(store), account)
+        .await
         .unwrap()
         .into_iter()
         .map(|listed| listed.rule.name)
@@ -181,7 +185,7 @@ fn names(store: &Arc<SqliteStore>, account: AccountId) -> Vec<String> {
 #[tokio::test]
 async fn a_condition_the_rules_cannot_read_says_why_and_save_is_refused() {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::seeded();
+    let (store, _dir) = crate::ui::fixtures::seeded().await;
     let (push, _) = counting();
     let mut dom = sheet(&store, acct_account(), push);
     let seen = {
@@ -230,7 +234,12 @@ async fn a_condition_the_rules_cannot_read_says_why_and_save_is_refused() {
         "{page}"
     );
     assert!(
-        store.rules(acct_account()).unwrap().is_empty(),
+        crate::ui::fixtures::client(&store)
+            .stored()
+            .rules(acct_account())
+            .await
+            .unwrap()
+            .is_empty(),
         "typing kept a rule"
     );
 }
@@ -240,9 +249,9 @@ async fn a_condition_the_rules_cannot_read_says_why_and_save_is_refused() {
 #[tokio::test]
 async fn rules_open_on_the_accounts_and_nest_an_account_s_rules_and_a_rule() {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::empty();
-    let row = own_server(&store);
-    two_rules(&store, row.id.clone());
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
+    two_rules(&store, row.id.clone()).await;
     let (push, _) = counting();
     let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::List);
     let seen = {
@@ -282,8 +291,8 @@ async fn rules_open_on_the_accounts_and_nest_an_account_s_rules_and_a_rule() {
 #[tokio::test]
 async fn saving_a_rule_puts_the_rules_on_the_server_and_goes_back_to_the_list() {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::empty();
-    let row = own_server(&store);
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
     let (push, calls) = counting();
     let mut dom = sheet_at(
         &store,
@@ -311,12 +320,15 @@ async fn saving_a_rule_puts_the_rules_on_the_server_and_goes_back_to_the_list() 
     click(&mut dom, seen.one("aria-label", copy::aria::SAVE_RULE));
     landed(&mut dom, Seen::default()).await;
     assert_eq!(
-        names(&store, row.id.clone()),
+        names(&store, row.id.clone()).await,
         ["Bank"],
         "the rule was not kept"
     );
     assert_eq!(
-        work::listed(&crate::ui::fixtures::client(&store), row.id.clone()).unwrap()[0].when,
+        work::listed(&crate::ui::fixtures::client(&store), row.id.clone())
+            .await
+            .unwrap()[0]
+            .when,
         "from:bank.example",
         "the row was not written as the condition"
     );
@@ -335,8 +347,8 @@ async fn saving_a_rule_puts_the_rules_on_the_server_and_goes_back_to_the_list() 
 #[tokio::test]
 async fn a_rule_can_match_any_of_its_conditions_and_notify() {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::empty();
-    let row = own_server(&store);
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
     let (push, _) = counting();
     let mut dom = sheet_at(
         &store,
@@ -376,7 +388,9 @@ async fn a_rule_can_match_any_of_its_conditions_and_notify() {
 
     click(&mut dom, seen.one("aria-label", copy::aria::SAVE_RULE));
     landed(&mut dom, Seen::default()).await;
-    let listed = work::listed(&crate::ui::fixtures::client(&store), row.id).unwrap();
+    let listed = work::listed(&crate::ui::fixtures::client(&store), row.id)
+        .await
+        .unwrap();
     assert_eq!(listed.len(), 1, "the rule was not kept");
     assert_eq!(listed[0].when, "from:boss@example.test OR subject:urgent");
     assert_eq!(listed[0].rule.actions, [RuleAction::Notify]);
@@ -385,9 +399,9 @@ async fn a_rule_can_match_any_of_its_conditions_and_notify() {
 #[tokio::test]
 async fn a_push_the_server_refuses_is_said_at_the_head_of_the_page() {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::empty();
-    let row = own_server(&store);
-    two_rules(&store, row.id.clone());
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
+    two_rules(&store, row.id.clone()).await;
     let refusing = Pusher(Arc::new(|_, _, _| Err("the server is down".to_owned())));
     let mut dom = sheet(&store, row.id.clone(), refusing);
     let seen = {
@@ -403,7 +417,9 @@ async fn a_push_the_server_refuses_is_said_at_the_head_of_the_page() {
         "the failure is not said: {page}"
     );
     assert_eq!(
-        work::listed(&crate::ui::fixtures::client(&store), row.id).unwrap()[0]
+        work::listed(&crate::ui::fixtures::client(&store), row.id)
+            .await
+            .unwrap()[0]
             .rule
             .state,
         RuleState::Disabled,
@@ -414,9 +430,9 @@ async fn a_push_the_server_refuses_is_said_at_the_head_of_the_page() {
 #[tokio::test]
 async fn the_list_names_each_rule_with_its_switch_and_its_menu_moves_it() {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::empty();
-    let row = own_server(&store);
-    two_rules(&store, row.id.clone());
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
+    two_rules(&store, row.id.clone()).await;
     let (push, calls) = counting();
     let mut dom = sheet(&store, row.id.clone(), push);
     let seen = {
@@ -454,7 +470,9 @@ async fn the_list_names_each_rule_with_its_switch_and_its_menu_moves_it() {
         &crate::settings::rules::row_id(&RulesAt::Rule(
             row.id.clone(),
             Some(
-                work::listed(&crate::ui::fixtures::client(&store), row.id.clone()).unwrap()[0]
+                work::listed(&crate::ui::fixtures::client(&store), row.id.clone())
+                    .await
+                    .unwrap()[0]
                     .rule
                     .id,
             ),
@@ -471,7 +489,7 @@ async fn the_list_names_each_rule_with_its_switch_and_its_menu_moves_it() {
     );
     crate::ui::fixtures::pick_named(&mut dom, &opened, copy::menus::MOVE_DOWN).await;
     landed(&mut dom, Seen::default()).await;
-    assert_eq!(names(&store, row.id), ["Newsletters", "Bills"]);
+    assert_eq!(names(&store, row.id).await, ["Newsletters", "Bills"]);
     let page = dioxus_ssr::render(&dom);
     assert!(
         page.find(">Newsletters<") < page.find(">Bills<"),
@@ -483,12 +501,13 @@ async fn the_list_names_each_rule_with_its_switch_and_its_menu_moves_it() {
 #[tokio::test]
 async fn a_provider_without_sieve_keeps_rules_here_and_says_nothing_of_a_server() {
     dispatching();
-    let built = crate::ui::fixtures::work();
+    let built = crate::ui::fixtures::work().await;
     let row = account_rows(&crate::ui::fixtures::client(&built.store))
+        .await
         .into_iter()
         .find(|row| reach(&row.plan).is_err())
         .expect("the Work Space has a Google account");
-    two_rules(&built.store, row.id.clone());
+    two_rules(&built.store, row.id.clone()).await;
     let (push, calls) = counting();
     let mut dom = sheet(&built.store, row.id.clone(), push);
     let seen = {
@@ -529,7 +548,7 @@ async fn a_provider_without_sieve_keeps_rules_here_and_says_nothing_of_a_server(
 }
 
 /// A JMAP account: its reply is the server's own `VacationResponse`, set there, not in a script.
-fn jmap_account(store: &Arc<SqliteStore>) -> AccountRow {
+async fn jmap_account(store: &Arc<Store>) -> AccountRow {
     let account =
         mail_domain::id::account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000d1"));
     let preset = presets::jmap(
@@ -537,27 +556,30 @@ fn jmap_account(store: &Arc<SqliteStore>) -> AccountRow {
         "https://jmap.example/.well-known/jmap".parse().unwrap(),
         HttpAuth::Basic,
     );
-    crate::ui::settings_tests::rules_away::seeded(store, account, &preset.plan)
+    crate::ui::settings_tests::rules_away::seeded(store, account, &preset.plan).await
 }
 
 #[tokio::test]
 async fn a_jmap_account_s_reply_is_set_on_its_server_and_no_script_is_pushed() {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::empty();
-    let row = jmap_account(&store);
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = jmap_account(&store).await;
     let kept = mail_logic::rules::server::vacation_for(
         &crate::settings::rules::server::configured(
             &crate::ui::fixtures::client(&store),
             &row,
             jiff::Timestamp::now(),
-        ),
+        )
+        .await,
         "Away",
         "Back on Monday.",
         7,
         DateRange::default(),
     );
-    store
+    crate::ui::fixtures::client(&store)
+        .stored()
         .put_vacation(row.id.clone(), Some(&kept), jiff::Timestamp::now())
+        .await
         .unwrap();
     let (pusher, pushed) = counting();
     let set = Arc::new(AtomicUsize::new(0));
@@ -566,7 +588,12 @@ async fn a_jmap_account_s_reply_is_set_on_its_server_and_no_script_is_pushed() {
         move |client: &mail_core::client::Client, account: &mail_logic::accounts::Configured| {
             set.fetch_add(1, Ordering::SeqCst);
             // The switch kept the reply off here first, and that is what the server is given.
-            assert_eq!(client.stored().vacation(account.id.clone()).unwrap(), None);
+            assert_eq!(
+                tokio::runtime::Handle::current()
+                    .block_on(client.stored().vacation(account.id.clone()))
+                    .unwrap(),
+                None
+            );
             Ok(())
         }
     }));
@@ -592,8 +619,8 @@ async fn a_jmap_account_s_reply_is_set_on_its_server_and_no_script_is_pushed() {
 #[tokio::test]
 async fn switching_off_a_reply_that_was_never_kept_here_sets_nothing_on_the_server() {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::empty();
-    let row = jmap_account(&store);
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = jmap_account(&store).await;
     let (pusher, pushed) = counting();
     let set = Arc::new(AtomicUsize::new(0));
     let setter = AwaySetter(Arc::new({
@@ -644,15 +671,16 @@ fn OnePhase(phase: Phase) -> Element {
 
 /// Every state the page draws, as one page: the list, a rule's page with a refusal and its menu
 /// open, the vacation reply's page, and a run in each phase.
-async fn every_state(store: &Arc<SqliteStore>) -> String {
-    let row = own_server(store);
-    two_rules(store, row.id.clone());
+async fn every_state(store: &Arc<Store>) -> String {
+    let row = own_server(store).await;
+    two_rules(store, row.id.clone()).await;
     let kept = mail_logic::rules::server::vacation_for(
         &crate::settings::rules::server::configured(
             &crate::ui::fixtures::client(store),
             &row,
             jiff::Timestamp::now(),
-        ),
+        )
+        .await,
         "Away until October",
         "Back on the 12th.",
         Vacation::DEFAULT_DAYS,
@@ -661,8 +689,10 @@ async fn every_state(store: &Arc<SqliteStore>) -> String {
             to: Some(jiff::Timestamp::now() + jiff::SignedDuration::from_hours(336)),
         },
     );
-    store
+    crate::ui::fixtures::client(&store)
+        .stored()
         .put_vacation(row.id.clone(), Some(&kept), jiff::Timestamp::now())
+        .await
         .unwrap();
     let (push, _) = counting();
 
@@ -672,7 +702,9 @@ async fn every_state(store: &Arc<SqliteStore>) -> String {
         landed(&mut list, first).await
     };
 
-    let first = work::listed(&crate::ui::fixtures::client(store), row.id.clone()).unwrap()[0]
+    let first = work::listed(&crate::ui::fixtures::client(store), row.id.clone())
+        .await
+        .unwrap()[0]
         .rule
         .id;
     let mut rule = sheet_at(
@@ -730,7 +762,7 @@ async fn every_state(store: &Arc<SqliteStore>) -> String {
 /// Every state the page draws, on a seeded store, for the style lint in `style::tests`.
 pub(in crate::ui) async fn drawn_states() -> String {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::seeded();
+    let (store, _dir) = crate::ui::fixtures::seeded().await;
     let markup = every_state(&store).await;
     for class in [
         "ds-toggle",
@@ -755,17 +787,23 @@ pub(in crate::ui) async fn drawn_states() -> String {
 async fn undo_puts_a_deleted_rule_back_as_it_was() {
     use mail_ui_kit::motion::{Follow, Motion, Restore};
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::empty();
-    let row = own_server(&store);
-    two_rules(&store, row.id.clone());
-    let before = store.rules(row.id.clone()).unwrap();
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
+    two_rules(&store, row.id.clone()).await;
+    let before = crate::ui::fixtures::client(&store)
+        .stored()
+        .rules(row.id.clone())
+        .await
+        .unwrap();
     let (push, _) = counting();
     let mut dom = sheet(&store, row.id.clone(), push);
     let seen = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await
     };
-    let news = work::listed(&crate::ui::fixtures::client(&store), row.id.clone()).unwrap()[1]
+    let news = work::listed(&crate::ui::fixtures::client(&store), row.id.clone())
+        .await
+        .unwrap()[1]
         .rule
         .id;
     let news_row = seen.one(
@@ -776,7 +814,7 @@ async fn undo_puts_a_deleted_rule_back_as_it_was() {
     let opened = landed(&mut dom, opened).await;
     crate::ui::fixtures::pick_named(&mut dom, &opened, copy::menus::DELETE_RULE).await;
     landed(&mut dom, Seen::default()).await;
-    assert_eq!(names(&store, row.id.clone()), ["Bills"]);
+    assert_eq!(names(&store, row.id.clone()).await, ["Bills"]);
     assert!(
         !dioxus_ssr::render(&dom).contains(">Newsletters<"),
         "the deleted rule is still listed"
@@ -800,7 +838,14 @@ async fn undo_puts_a_deleted_rule_back_as_it_was() {
     let toasts = motion.toasts.peek().expect("the window's toast host");
     dom.in_scope(ScopeId::APP, || toasts.on_restore.call(()));
     landed(&mut dom, Seen::default()).await;
-    assert_eq!(store.rules(row.id).unwrap(), before);
+    assert_eq!(
+        crate::ui::fixtures::client(&store)
+            .stored()
+            .rules(row.id)
+            .await
+            .unwrap(),
+        before
+    );
     assert!(
         dioxus_ssr::render(&dom).contains(">Newsletters<"),
         "the rule is back in the store and not on the page"
@@ -812,8 +857,8 @@ async fn undo_puts_a_deleted_rule_back_as_it_was() {
 #[tokio::test]
 async fn a_replying_rule_has_the_days_between_answers() {
     dispatching();
-    let (store, _dir) = crate::ui::fixtures::empty();
-    let row = own_server(&store);
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
     let client = crate::ui::fixtures::client(&store);
     let mut ids = Vec::new();
     for (name, actions) in [
@@ -828,12 +873,13 @@ async fn a_replying_rule_has_the_days_between_answers() {
         };
         ids.push(
             work::save(&client, row.id.clone(), &draft, &jiff::tz::TimeZone::UTC)
+                .await
                 .unwrap()
                 .id,
         );
     }
     assert_eq!(
-        work::listed(&client, row.id.clone()).unwrap()[0]
+        work::listed(&client, row.id.clone()).await.unwrap()[0]
             .rule
             .reply_days,
         4
@@ -853,7 +899,7 @@ async fn a_replying_rule_has_the_days_between_answers() {
     type_into(&mut dom, seen.one("aria-placeholder", "4"), "9");
     click(&mut dom, seen.one("aria-label", copy::aria::SAVE_RULE));
     landed(&mut dom, Seen::default()).await;
-    let kept = work::listed(&client, row.id.clone()).unwrap();
+    let kept = work::listed(&client, row.id.clone()).await.unwrap();
     let away = kept.iter().find(|l| l.rule.id == ids[0]).unwrap();
     assert_eq!(away.rule.reply_days, 9, "the days were not kept");
 

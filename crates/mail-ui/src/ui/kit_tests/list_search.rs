@@ -7,7 +7,7 @@
 //! how fast the window settles, and under a loaded `cargo test --workspace` the guess was wrong.
 
 use crate::ui::app::App;
-use crate::ui::fixtures::{Work, dispatching, rebuild_into, type_into, work};
+use crate::ui::fixtures::{Work, dispatching, rebuild_settled, type_into, work};
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, NoOpMutations, VirtualDom};
 use mail_core::client::search::list_highlight;
@@ -22,7 +22,9 @@ struct Window {
     _built: (tempfile::TempDir, ThreadId),
 }
 
-fn window() -> Window {
+/// The clock is paused once the store is open and the window drawn: a store cannot be opened on a
+/// paused clock.
+async fn window() -> Window {
     dispatching();
     let Work {
         store,
@@ -30,11 +32,11 @@ fn window() -> Window {
         dirs,
         dana,
         ..
-    } = work();
+    } = work().await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(dirs);
-    rebuild_into(&mut dom);
+    rebuild_settled(&mut dom).await;
     // ⌘K brings up the search panel, whose field is the list's search; it floats in the root's
     // overlay, drawn the renders after it asks.
     crate::ui::fixtures::chord(
@@ -48,6 +50,7 @@ fn window() -> Window {
         .all("aria-label", crate::ui::command::LABEL)
         .last()
         .expect("the search panel's field");
+    tokio::time::pause();
     Window {
         dom,
         search,
@@ -78,10 +81,9 @@ impl Window {
 
     /// Render until `landed` holds, doing the window's pending work in between.
     ///
-    /// Bounded in the paused clock's time, not the wall's, so the bound is only reached if the
-    /// window goes idle without ever showing the condition.
+    /// Bounded in the wall's time, since the store answers on it whatever the paused clock says.
     async fn until(&mut self, text: &str, landed: impl Fn(&str) -> bool) -> String {
-        let start = tokio::time::Instant::now();
+        let start = std::time::Instant::now();
         loop {
             self.dom.render_immediate(&mut NoOpMutations);
             let page = dioxus_ssr::render(&self.dom);
@@ -139,9 +141,9 @@ const UIDVAL: &str =
 
 /// A keystroke is searched for only once the box is still, and then half a word puts its
 /// thread first with the typed part marked, with no strip repeating the one row.
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn half_a_word_once_the_box_is_still_puts_its_thread_first_marked() {
-    let mut window = window();
+    let mut window = window().await;
     let place = subjects(&dioxus_ssr::render(&window.dom));
     type_into(&mut window.dom, window.search, "uidval");
     window.dom.render_immediate(&mut NoOpMutations);
@@ -170,9 +172,9 @@ async fn half_a_word_once_the_box_is_still_puts_its_thread_first_marked() {
 
 /// The top results lead under their heading, and the matches follow newest first with no heading
 /// of their own: the order says it.
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_word_lists_newest_first_under_its_top_results() {
-    let mut window = window();
+    let mut window = window().await;
     let page = window
         .typed("cursors", |page| page.contains(TOP_RESULTS))
         .await;
@@ -205,9 +207,9 @@ async fn a_word_lists_newest_first_under_its_top_results() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn clearing_the_box_gives_the_place_back() {
-    let mut window = window();
+    let mut window = window().await;
     let place = subjects(&dioxus_ssr::render(&window.dom));
     assert!(
         place.len() > 2,
@@ -223,9 +225,9 @@ async fn clearing_the_box_gives_the_place_back() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_bare_pattern_runs_over_this_page_and_its_marks_say_so() {
-    let mut window = window();
+    let mut window = window().await;
     // Narrowed by a word, it is a search.
     let page = window
         .typed("re:/^Re: / keyset", |page| subjects(page).len() == 1)
@@ -251,9 +253,9 @@ async fn a_bare_pattern_runs_over_this_page_and_its_marks_say_so() {
     assert_eq!(notes(&page), ["on this page of Inbox"]);
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_broken_pattern_says_why_in_the_header_and_lists_no_rows() {
-    let mut window = window();
+    let mut window = window().await;
     window
         .typed("re:/(/", |page| subjects(page).is_empty())
         .await;

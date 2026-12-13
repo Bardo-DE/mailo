@@ -4,13 +4,16 @@
 use crate::ui::app::App;
 use crate::ui::fixtures::{
     FakePointer, INSIDE_THE_SHELL, Seen, chord, click, dispatching, open_row_menu, pick_until,
-    pointer, rebuild_into, work,
+    pointer, rebuild_settled, work,
 };
-use crate::ui::fixtures::{settle_quiet, settle_until, step_clock, step_clock_until};
+use crate::ui::fixtures::{
+    settle_quiet, settle_until, settle_until_read, step_clock, step_clock_until_read,
+};
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
-use mail_core::client::testing::{SqliteStore, Store};
+use mail_core::client::Client;
+use mail_core::client::testing::{Store, seed};
 use mail_domain::*;
 use std::sync::Arc;
 use ui_components::base::time::clock::VirtualClock;
@@ -23,28 +26,31 @@ const RELEASE: &str = "0.9 cut on Thursday: what is still open";
 
 struct Mounted {
     dom: VirtualDom,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
+    client: Client,
     dana: ThreadId,
     seen: Seen,
     _root: tempfile::TempDir,
 }
 
-fn mounted() -> Mounted {
-    mounted_with(|_, _| {})
+async fn mounted() -> Mounted {
+    mounted_with(async |_, _| {}).await
 }
 
 /// [`mounted`], with the store changed first by `before`.
-fn mounted_with(before: impl FnOnce(&SqliteStore, ThreadId)) -> Mounted {
+async fn mounted_with(before: impl AsyncFnOnce(&Arc<Store>, ThreadId)) -> Mounted {
     dispatching();
-    let built = work();
-    before(&built.store, built.dana);
+    let built = work().await;
+    before(&built.store, built.dana).await;
+    let client = crate::ui::fixtures::client(&built.store);
     let mut dom = VirtualDom::new(App)
-        .with_root_context(crate::ui::fixtures::client(&built.store))
+        .with_root_context(client.clone())
         .with_root_context(built.dirs.clone());
-    let seen = rebuild_into(&mut dom);
+    let seen = rebuild_settled(&mut dom).await;
     Mounted {
         dom,
         store: built.store,
+        client,
         dana: built.dana,
         seen,
         _root: built.root,
@@ -56,12 +62,13 @@ fn exit_settles() -> std::time::Duration {
     anim_settle(Anim::RowOut, MotionLevel::Standard)
 }
 
-fn changes(store: &SqliteStore) -> i64 {
-    mail_core::client::testing::seed::total_changes(store)
+/// How many commits the store has taken: a write of any kind moves it.
+fn changes(store: &Store) -> u64 {
+    *store.generation().borrow()
 }
 
-fn mailboxes(store: &SqliteStore, thread: ThreadId) -> MailboxSet {
-    store.thread(thread).unwrap().summary.mailboxes
+async fn mailboxes(client: &Client, thread: ThreadId) -> MailboxSet {
+    client.stored().thread(thread).await.unwrap().summary.mailboxes
 }
 
 /// The list item (`div.ds-list-item`) of the row whose subject is `subject`, as rendered.
@@ -77,10 +84,10 @@ fn row_markup(page: &str, subject: &str) -> Option<String> {
 
 /// Archive Dana's row from its menu, drawing only until the store has it: what the archive
 /// started, the row's exit, is still under way.
-async fn archive_dana(dom: &mut VirtualDom, seen: &Seen, store: &SqliteStore, dana: ThreadId) {
+async fn archive_dana(dom: &mut VirtualDom, seen: &Seen, client: &Client, dana: ThreadId) {
     let opened = open_row_menu(dom, seen, DANA);
-    pick_until(dom, &opened, "Archive", || {
-        !mailboxes(store, dana).contains(MailboxRole::Inbox)
+    pick_until(dom, &opened, "Archive", async || {
+        !mailboxes(client, dana).await.contains(MailboxRole::Inbox)
     })
     .await;
 }
@@ -97,15 +104,19 @@ fn at(x: f64, y: f64) -> FakePointer {
 async fn undo_restores_the_mailboxes_exactly() {
     let Mounted {
         mut dom,
-        store,
+        client,
         dana,
         seen,
         ..
-    } = mounted();
-    let before = mailboxes(&store, dana);
+    } = mounted().await;
+    let before = mailboxes(&client, dana).await;
 
-    archive_dana(&mut dom, &seen, &store, dana).await;
-    assert_ne!(mailboxes(&store, dana), before, "the archive did nothing");
+    archive_dana(&mut dom, &seen, &client, dana).await;
+    assert_ne!(
+        mailboxes(&client, dana).await,
+        before,
+        "the archive did nothing"
+    );
     // The toast is the UI kit's, and its host lays it out a frame after the push: draw until it has,
     // and it names the op and offers the undo.
     let mut page = String::new();
@@ -127,8 +138,16 @@ async fn undo_restores_the_mailboxes_exactly() {
         ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
 
+    settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        async |_| mailboxes(&client, dana).await == before,
+    )
+    .await;
     assert_eq!(
-        mailboxes(&store, dana),
+        mailboxes(&client, dana).await,
         before,
         "undo did not put the thread back where it was"
     );
@@ -138,11 +157,11 @@ async fn undo_restores_the_mailboxes_exactly() {
 async fn dragging_a_row_onto_archive_archives_it() {
     let Mounted {
         mut dom,
-        store,
+        client,
         dana,
         seen,
         ..
-    } = mounted();
+    } = mounted().await;
     let row = seen.one("aria-label", &format!("Open {DANA}"));
     let archive = seen.one("data-place", "Archive");
 
@@ -162,24 +181,35 @@ async fn dragging_a_row_onto_archive_archives_it() {
     );
     pointer(&mut dom, "pointerup", archive, at(120.0, 300.0));
 
+    settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        async |_| !mailboxes(&client, dana).await.contains(MailboxRole::Inbox),
+    )
+    .await;
     assert!(
-        !mailboxes(&store, dana).contains(MailboxRole::Inbox),
+        !mailboxes(&client, dana)
+            .await
+            .contains(MailboxRole::Inbox),
         "dropping on Archive did not archive"
     );
 }
 
 #[tokio::test]
 async fn a_row_dropped_on_a_label_wears_it() {
-    let Mounted { mut dom, seen, .. } = mounted_with(|store, dana| {
-        let account = store.thread(dana).unwrap().summary.account;
-        mail_core::client::testing::seed::seed_label(
-            store,
-            LabelId::generate(),
-            account.clone(),
-            "travel",
-            mail_domain::LabelOrigin::User,
-        );
-    });
+    let Mounted { mut dom, seen, .. } = mounted_with(async |store, dana| {
+        let account = crate::ui::fixtures::client(store)
+            .stored()
+            .thread(dana)
+            .await
+            .unwrap()
+            .summary
+            .account;
+        seed::label(store, &account, "travel").await;
+    })
+    .await;
     settle_quiet(&mut dom).await;
     let row = seen.one("aria-label", &format!("Open {DANA}"));
     let travel = seen.one("data-place", "travel");
@@ -234,7 +264,7 @@ fn words_after(page: &str, from: &str) -> String {
 
 #[tokio::test]
 async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_clock() {
-    let Mounted { mut dom, seen, .. } = mounted();
+    let Mounted { mut dom, seen, .. } = mounted().await;
     let row = seen.one("aria-label", &format!("Open {RELEASE}"));
     let opened = click(&mut dom, row);
     drawn(&mut dom, opened).await;
@@ -281,10 +311,11 @@ async fn dropping_onto_a_saved_search_writes_nothing() {
     let Mounted {
         mut dom,
         store,
+        client,
         dana,
         seen,
         ..
-    } = mounted();
+    } = mounted().await;
     let row = seen.one("aria-label", &format!("Open {DANA}"));
     let starred = seen.one("data-place", "Starred");
     let before = changes(&store);
@@ -294,12 +325,17 @@ async fn dropping_onto_a_saved_search_writes_nothing() {
     pointer(&mut dom, "pointerenter", starred, at(120.0, 200.0));
     pointer(&mut dom, "pointerup", starred, at(120.0, 200.0));
 
+    settle_quiet(&mut dom).await;
     assert_eq!(
         changes(&store),
         before,
         "a drop on a saved search wrote to the store"
     );
-    assert!(mailboxes(&store, dana).contains(MailboxRole::Inbox));
+    assert!(
+        mailboxes(&client, dana)
+            .await
+            .contains(MailboxRole::Inbox)
+    );
 }
 
 #[tokio::test]
@@ -309,7 +345,7 @@ async fn escape_drops_nothing() {
         store,
         seen,
         ..
-    } = mounted();
+    } = mounted().await;
     let row = seen.one("aria-label", &format!("Open {DANA}"));
     let archive = seen.one("data-place", "Archive");
     let before = changes(&store);
@@ -325,6 +361,7 @@ async fn escape_drops_nothing() {
     );
     pointer(&mut dom, "pointerup", archive, at(120.0, 300.0));
 
+    settle_quiet(&mut dom).await;
     assert_eq!(changes(&store), before, "Esc did not cancel the drag");
 }
 
@@ -335,27 +372,29 @@ async fn the_star_marks_only_starred_rows_and_a_press_unstars_that_one() {
     let Mounted {
         mut dom,
         store,
+        client,
         dana,
         seen,
         ..
-    } = mounted();
+    } = mounted().await;
     assert!(
         seen.all("aria-label", "Star this thread").is_empty(),
         "an unstarred row draws a star"
     );
     let stars = seen.all("aria-label", "Unstar this thread");
     assert_eq!(stars.len(), 1, "the fixture has one starred conversation");
-    let sam = crate::ui::fixtures::thread_like(&store, "Notes from the sync review");
-    assert_eq!(store.thread(sam).unwrap().summary.star, Star::Starred);
+    let sam = crate::ui::fixtures::thread_like(&store, "Notes from the sync review").await;
+    let star_of = async |thread| client.stored().thread(thread).await.unwrap().summary.star;
+    assert_eq!(star_of(sam).await, Star::Starred);
     click(&mut dom, stars[0]);
     settle_quiet(&mut dom).await;
     assert_eq!(
-        store.thread(sam).unwrap().summary.star,
+        star_of(sam).await,
         Star::Unstarred,
         "the press did not unstar it"
     );
     assert_eq!(
-        store.thread(dana).unwrap().summary.star,
+        star_of(dana).await,
         Star::Unstarred,
         "another row changed"
     );
@@ -375,16 +414,19 @@ async fn an_undo_mid_exit_keeps_the_row_once_and_heals_nothing() {
     let Mounted {
         mut dom,
         seen,
-        store,
+        client,
         dana,
         ..
-    } = mounted();
+    } = mounted().await;
     let opened = open_row_menu(&mut dom, &seen, DANA);
-    pick_until(&mut dom, &opened, "Archive", || true).await;
-    let archived = || !mailboxes(&store, dana).contains(MailboxRole::Inbox);
-    step_clock_until(&mut dom, &clock, std::time::Duration::from_secs(2), |_| {
-        archived()
-    })
+    pick_until(&mut dom, &opened, "Archive", async || true).await;
+    let archived = async || !mailboxes(&client, dana).await.contains(MailboxRole::Inbox);
+    step_clock_until_read(
+        &mut dom,
+        &clock,
+        std::time::Duration::from_secs(2),
+        async |_| archived().await,
+    )
     .await;
     let leaving = |dom: &VirtualDom| {
         row_markup(&dioxus_ssr::render(dom), DANA)
@@ -404,12 +446,12 @@ async fn an_undo_mid_exit_keeps_the_row_once_and_heals_nothing() {
         crate::ui::fixtures::PRIMARY,
         ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
-    settle_until(
+    settle_until_read(
         &mut dom,
         &mut Seen::default(),
         std::time::Duration::from_millis(80),
         std::time::Duration::from_secs(10),
-        |dom| !archived() && !leaving(dom),
+        async |dom| !archived().await && !leaving(dom),
     )
     .await;
     let heal = anim_settle(Anim::Heal, MotionLevel::Standard);
