@@ -1,9 +1,10 @@
 //! What keeping each attachment next to the raw message costs, measured: nothing.
 //!
-//! A message's parts are kept as places in its raw bytes (`PartContent::Inside`), so the blobs
-//! the store holds are the raw messages and no attachment is on disk a second time, whether the
-//! mailbox is plain text, HTML or heavy with attachments from 50 KB to 5 MB. Run with
-//! `--no-capture` to see the table.
+//! A message's parts are kept as places in its raw bytes (`PartContent::Inside`), and the store
+//! keeps a long base64 part as a blob of its own cut out of the message's. So the blobs the store
+//! holds are the raw messages and the parts cut out of them, and no attachment is on disk a
+//! second time, whether the mailbox is plain text, HTML or heavy with attachments from 50 KB to
+//! 5 MB. Run with `--no-capture` to see the table.
 
 use crate::fixture::{acct_account, now, store};
 use base64::Engine;
@@ -83,18 +84,20 @@ async fn ingest(store: &Store, raws: Vec<Vec<u8>>) {
     .unwrap();
 }
 
-/// The blobs held beyond the one raw message each message has, as a share of the blobs held,
-/// in percent.
+/// The blobs held beyond the one raw message each message has and the parts cut out of them, as
+/// a share of the blobs held, in percent.
 async fn report(name: &str, raws: Vec<Vec<u8>>) -> f64 {
     let (_dir, store) = store().await;
     let wire: usize = raws.iter().map(Vec::len).sum();
     ingest(&store, raws).await;
     let total = seed::count(&store, Table::Blob).await;
     let raw = seed::count(&store, Table::Message).await;
-    let extra = total - raw;
+    // Every attachment here is bytes of its own, so each part cut out is a blob of its own.
+    let cut = seed::count(&store, Table::BlobCut).await;
+    let extra = total - raw - cut;
     let share = extra as f64 / total as f64 * 100.0;
     println!(
-        "{name:<18} wire {wire:>9} B  blobs {total:>5}  raw {raw:>5}  second copies {extra:>5}  = {share:.1}% of blobs"
+        "{name:<18} wire {wire:>9} B  blobs {total:>5}  raw {raw:>5}  cut {cut:>5}  second copies {extra:>5}  = {share:.1}% of blobs"
     );
     share
 }

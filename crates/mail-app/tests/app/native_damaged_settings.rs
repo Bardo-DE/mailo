@@ -4,6 +4,7 @@
 //! directories and fixed desktop preferences, so nothing here reads the real config.
 
 use crate::drive::Drive;
+use crate::settle::settle_until;
 use mail_core::Store;
 use mail_ui::ui::native::{DesktopSettings, Found, damaged_files};
 use mail_ui_kit::appearance::WindowDirs;
@@ -23,16 +24,6 @@ const VIEW: Viewport = Viewport {
 const ASKED: &str = ".ds-alert";
 const KEYS: &str = "{\"bindings\":[{\"action\":\"archive\",\"key\":\"Enter\"}]}";
 const SETTINGS: &str = "[reading]\nbrand_logos = \"sometimes\"\n";
-
-fn until(harness: &mut Harness, what: &str, done: impl Fn(&Harness) -> bool) {
-    for _ in 0..400 {
-        if done(harness) {
-            return;
-        }
-        harness.advance(Duration::from_millis(25));
-    }
-    panic!("{what}: never");
-}
 
 #[test]
 fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens() {
@@ -72,7 +63,8 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
             .with_contexts(contexts);
         let mut window = Harness::new(mail_ui::ui::native::live_root, config);
 
-        until(&mut window, "the question", |h| h.count(ASKED) == 1);
+        // Until the question shows.
+        settle_until(&mut window, |h| h.count(ASKED) == 1);
         let said = window.text_of(ASKED).unwrap_or_default();
         assert!(
             said.contains("keyboard.json") && said.contains("settings.toml"),
@@ -95,7 +87,8 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
         // Return is Use Defaults, once the alert takes an answer.
         window.advance(Duration::from_millis(1500));
         window.key(Key::Enter);
-        until(&mut window, "the window opens", |h| {
+        // Until the window opens, which reads the store on threads of its own.
+        settle_until(&mut window, |h| {
             h.count(ASKED) == 0 && h.count(".card") == 1
         });
 
