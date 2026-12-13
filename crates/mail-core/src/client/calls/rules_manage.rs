@@ -111,11 +111,16 @@ impl RulesManage<'_> {
         &self,
         rule: &Rule,
         now: Timestamp,
-        report: &(dyn Fn(usize) + Sync),
+        report: impl Fn(usize) + Send + Sync + 'static,
     ) -> Result<crate::arrival::Arrived, CallError> {
-        crate::rules::manage::run(self.0.store(), rule, now, report)
+        let rule = rule.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::rules::manage::run(client.store(), &rule, now, &report)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::manage::save`.

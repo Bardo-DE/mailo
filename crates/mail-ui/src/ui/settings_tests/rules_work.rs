@@ -1,7 +1,7 @@
 //! The Rules sheet's functions against a store: a condition the rules cannot read refused in a
 //! sentence of its own, and a rule run over the mail already here.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use mail_domain::*;
 
@@ -100,9 +100,10 @@ async fn running_a_rule_acts_on_what_matches_and_counts_to_the_end() {
         .conversations(acct_account(), jiff::Timestamp::now())
         .await;
     assert_eq!(total, others.len() + 1);
-    let seen = Mutex::new(Vec::new());
-    let said = work::run(&client, &rule, jiff::Timestamp::now(), &|done| {
-        seen.lock().unwrap().push(done)
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let said = work::run(&client, &rule, jiff::Timestamp::now(), {
+        let seen = seen.clone();
+        move |done| seen.lock().unwrap().push(done)
     })
     .await
     .unwrap();
@@ -119,7 +120,7 @@ async fn running_a_rule_acts_on_what_matches_and_counts_to_the_end() {
             "a conversation that does not match was starred"
         );
     }
-    let seen = seen.into_inner().unwrap();
+    let seen = seen.lock().unwrap().clone();
     assert_eq!(
         seen.last(),
         Some(&total),

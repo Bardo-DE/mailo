@@ -121,7 +121,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                     &source,
                     &into,
                     jiff::Timestamp::now(),
-                    &mut |so_far| report(so_far.read),
+                    move |so_far| report(so_far.read),
                 )
                 .await
             },

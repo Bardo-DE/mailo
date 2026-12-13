@@ -260,7 +260,7 @@ pub async fn send_again(client: &Client, resend: Resend) -> bool {
     super::life::queue_reminding(
         client,
         &secrets,
-        &mail_core::client::pgp::no_passphrase,
+        mail_core::client::pgp::no_passphrase,
         resend.draft,
         // A time of its own: no grace is counted before it. The page that chose a picture size is
         // gone by now, so the size is the one the send was queued with.

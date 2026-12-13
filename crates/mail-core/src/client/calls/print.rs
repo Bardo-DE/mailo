@@ -2,9 +2,10 @@
 
 use crate::client::CallError;
 use crate::client::Client;
+use crate::client::html_document::Remote;
 use jiff::Timestamp;
 use mail_logic::html_document::*;
-use mail_logic::reader::print::{Options, Pages};
+use mail_logic::reader::print::{Labels, Options, Pages};
 use mail_logic::when::HourCycle;
 
 /// What the client calls in `crate::html_document`.
@@ -38,18 +39,43 @@ impl Print<'_> {
             .await
     }
 
-    /// `crate::html_document::document_with`.
-    // Runs in the caller's task: `Options` and `Pictures` borrow from the caller.
+    /// `crate::html_document::document_with`, its [`Options`] made of `pages`, `clock`, `labels`,
+    /// `style` and `missing_note`, and its pictures `remote`.
     pub async fn document_with(
         &self,
         id: uuid::Uuid,
         zone: &jiff::tz::TimeZone,
         now: Timestamp,
-        options: &Options<'_>,
-        pictures: Option<&Pictures<'_>>,
+        (pages, clock): (Pages, HourCycle),
+        words: (Labels<'static>, &str, Option<&'static str>),
+        remote: Option<Remote>,
     ) -> Result<Printed, CallError> {
-        crate::html_document::document_with(self.0.store(), id, zone, now, options, pictures)
+        let (labels, style, missing_note) = words;
+        let (zone, style) = (zone.clone(), style.to_owned());
+        self.0
+            .on_runtime(async move |client| {
+                let options = Options {
+                    pages,
+                    labels,
+                    style: &style,
+                    missing_note,
+                    clock,
+                };
+                let pictures = remote.as_ref().map(|remote| Pictures {
+                    consented: &*remote.consented,
+                    fetch: &*remote.fetch,
+                });
+                crate::html_document::document_with(
+                    client.store(),
+                    id,
+                    &zone,
+                    now,
+                    &options,
+                    pictures.as_ref(),
+                )
+                .await
+                .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 }

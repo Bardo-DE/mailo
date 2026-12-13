@@ -131,16 +131,15 @@ async fn import(
     password: Option<Password>,
 ) -> Result<Done, String> {
     let bytes = read_later(path.to_owned()).await?;
-    let given = || password.as_ref().map(|typed| typed.expose().to_owned());
+    let given = move || password.as_ref().map(|typed| typed.expose().to_owned());
     let imported = match client
         .certs()
-        .import(secrets, &bytes, &given, Timestamp::now())
+        .import(secrets, &bytes, given, Timestamp::now())
         .await
     {
         Err(SmimeError::NoPassword) => return Ok(Done::Password(path.to_owned())),
         other => other.map_err(|e| e.to_string())?,
     };
-    drop(password);
     let names: Vec<String> = imported.iter().map(|one| whose(&one.cert)).collect();
     if names.is_empty() {
         return Err(format!("{} holds no certificate.", path.display()));

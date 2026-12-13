@@ -11,7 +11,7 @@
 //! (a future spawned from a render is never polled). The cache is a value the front-end owns
 //! and hands to whoever renders, not a process global: two of them share nothing.
 
-use mail_logic::frames::{Key, Sent, Unsealed};
+use mail_logic::frames::{Key, Unsealed};
 
 use crate::error::Logged;
 use mail_domain::mime::Parsed;
@@ -250,41 +250,6 @@ impl Frames {
         Some((message.body.raw()?, policy, self.preferred()))
     }
 
-    /// What `message` renders to under `policy`, if it can be had on this frame: from the cache,
-    /// or rendered here while `room` still holds its raw size. `None` when it is to be rendered
-    /// off the thread; it is then in `later`, unless it is already being rendered.
-    pub async fn render_inline(
-        &self,
-        store: &Store,
-        message: &Message,
-        policy: SanitizePolicy,
-        room: &mut u64,
-        sent: &Sent,
-        later: &mut Vec<(Message, SanitizePolicy)>,
-    ) -> Option<Arc<FrameBody>> {
-        let Some(key) = self.keyed(message, policy) else {
-            return Some(self.rendered(store, message, policy).await);
-        };
-        if let Some(had) = self.lock().get(key) {
-            return Some(had);
-        }
-        if sent.is_going(&key) {
-            return None;
-        }
-        let size = blob_size(store, &key.0).await;
-        if size <= *room || sent.has_landed(&key) {
-            *room = room.saturating_sub(size);
-            return Some(self.rendered(store, message, policy).await);
-        }
-        if !later
-            .iter()
-            .any(|(m, p)| m.id == message.id && *p == policy)
-        {
-            later.push((message.clone(), policy));
-        }
-        None
-    }
-
     /// Render the messages of `threads` into the cache on a task of its own, in order, so that
     /// opening any of them is a lookup.
     ///
@@ -334,24 +299,6 @@ impl Frames {
             }
         }
     }
-}
-
-/// How many bytes the blob `hash` is; none when that cannot be said.
-async fn blob_size(store: &Store, hash: &mail_domain::BlobHash) -> u64 {
-    // Read through a snapshot of its own: it is asked when a frame is drawn, and holds nothing.
-    let Some(mut read) = store
-        .read()
-        .await
-        .or_log("a picture's size could not be read")
-    else {
-        return 0;
-    };
-    mail_store::blob::size(&mut read, hash)
-        .await
-        .or_log("a picture's size could not be read")
-        .flatten()
-        // a blob that cannot be sized takes no room
-        .unwrap_or_default()
 }
 
 /// The messages of `thread`, oldest first, for warming; `None` when they cannot be read.

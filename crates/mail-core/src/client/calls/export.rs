@@ -21,24 +21,28 @@ impl Client {
 
 impl Export<'_> {
     /// `crate::export::export`.
-    // Runs in the caller's task: `progress` is a borrowed callback.
     pub async fn export(
         &self,
         messages: &[MessageId],
         target: &Target,
         now: Timestamp,
-        progress: &mut dyn FnMut(&Exported),
+        mut progress: impl FnMut(&Exported) + Send + 'static,
     ) -> Result<Exported, CallError> {
-        crate::export::export(
-            self.0.store(),
-            &self.0.net().environment(),
-            messages,
-            &target.core(),
-            now,
-            progress,
-        )
-        .await
-        .map_err(crate::client::CallError::from)
+        let (messages, target) = (messages.to_vec(), target.core());
+        self.0
+            .on_runtime(async move |client| {
+                crate::export::export(
+                    client.store(),
+                    &client.net().environment(),
+                    &messages,
+                    &target,
+                    now,
+                    &mut progress,
+                )
+                .await
+                .map_err(crate::client::CallError::from)
+            })
+            .await
     }
 
     /// `crate::export::raw_head`.

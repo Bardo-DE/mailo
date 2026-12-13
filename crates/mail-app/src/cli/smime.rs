@@ -145,7 +145,7 @@ pub fn parse(args: &[String]) -> Result<SmimeCommand, UsageError> {
 pub async fn run(
     store: &Store,
     secrets: &mail_core::Vault,
-    password: &dyn Fn() -> Option<String>,
+    password: &(dyn Fn() -> Option<String> + Sync),
     command: &SmimeCommand,
     now: Timestamp,
 ) -> Result<String, CoreError> {
@@ -157,7 +157,7 @@ pub async fn run(
 async fn run_typed(
     store: &Store,
     secrets: &mail_core::Vault,
-    password: &dyn Fn() -> Option<String>,
+    password: &(dyn Fn() -> Option<String> + Sync),
     command: &SmimeCommand,
     now: Timestamp,
 ) -> Result<String, SmimeError> {

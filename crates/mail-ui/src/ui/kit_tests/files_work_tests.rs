@@ -3,7 +3,7 @@
 //! local folders kept away from everything that talks to a server.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
@@ -136,13 +136,16 @@ async fn a_maildir_is_counted_then_imported_into_local_folders() {
             .is_empty()
     );
 
-    let mut seen = Vec::new();
+    let seen = Arc::new(Mutex::new(Vec::new()));
     let done = import_now(
         &crate::ui::fixtures::client(&store),
         &source,
         &Dest::Local,
         now(),
-        &mut |so_far| seen.push(so_far.read),
+        {
+            let seen = seen.clone();
+            move |so_far| seen.lock().unwrap().push(so_far.read)
+        },
     )
     .await
     .unwrap();
@@ -152,6 +155,7 @@ async fn a_maildir_is_counted_then_imported_into_local_folders() {
         "3 message(s) read; 3 kept in local folders; 0 already there"
     );
     assert_eq!(done.queued, None, "local mail waits for no upload");
+    let seen = seen.lock().unwrap().clone();
     assert_eq!(seen.last(), Some(&3), "progress reached the end: {seen:?}");
     let account = the_local_account(&store).await;
     assert_eq!(
@@ -176,7 +180,7 @@ async fn an_mbox_is_counted_then_imported_into_local_folders_once() {
         &source,
         &Dest::Local,
         now(),
-        &mut |_| {},
+        |_| {},
     )
     .await
     .unwrap();
@@ -195,7 +199,7 @@ async fn an_mbox_is_counted_then_imported_into_local_folders_once() {
         &source,
         &Dest::Local,
         now(),
-        &mut |_| {},
+        |_| {},
     )
     .await
     .unwrap();
@@ -226,7 +230,7 @@ async fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
             "inbox",
             &Target::new(format, path.clone()),
             now(),
-            &mut |_| {},
+            |_| {},
         )
         .await
         .unwrap_or_else(|why| panic!("{format:?}: {why}"));
@@ -259,7 +263,7 @@ async fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
                     &source,
                     &Dest::Local,
                     now(),
-                    &mut |_| {},
+                    |_| {},
                 )
                 .await
                 .unwrap()
@@ -275,7 +279,7 @@ async fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
             &source,
             &Dest::Local,
             now(),
-            &mut |_| {},
+            |_| {},
         )
         .await
         .unwrap();

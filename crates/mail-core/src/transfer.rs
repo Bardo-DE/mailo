@@ -130,7 +130,7 @@ pub async fn import_into(
     source: &Source,
     into: &Destination,
     now: Timestamp,
-    progress: &mut dyn FnMut(&Imported),
+    progress: &mut (dyn FnMut(&Imported) + Send),
 ) -> Result<(Imported, Option<AccountId>), CoreError> {
     match into {
         Destination::Local => Ok((

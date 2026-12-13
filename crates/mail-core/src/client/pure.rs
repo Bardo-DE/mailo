@@ -345,7 +345,33 @@ pub mod attachment_image {
     }
 }
 pub mod html_document {
-    pub use mail_logic::html_document::{LABELS, Pictures, Printed};
+    use mail_domain::MessageId;
+    pub use mail_logic::html_document::{LABELS, Printed};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    /// A remote image is a read receipt, so this is only ever built from the reader's consent:
+    /// which messages it covers, and how to fetch what they show. The printout's own
+    /// [`mail_logic::html_document::Pictures`], owned so it can run on the client's runtime.
+    pub struct Remote {
+        /// Whether the reader's consent to remote images covers this message.
+        pub consented: Consented,
+        /// The images of `urls` that could be fetched, each as a `data:` URI of a raster image.
+        /// Blocking.
+        pub fetch: Fetch,
+    }
+
+    /// Whether the reader's consent to remote images covers a message.
+    pub type Consented = Arc<dyn Fn(MessageId) -> bool + Send + Sync>;
+
+    /// The images of some urls that could be fetched, each as a `data:` URI. Blocking.
+    pub type Fetch = Arc<dyn Fn(&[String]) -> BTreeMap<String, String> + Send + Sync>;
+
+    impl std::fmt::Debug for Remote {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Remote").finish_non_exhaustive()
+        }
+    }
 
     /// Write `bytes` into `dir` as a file named from `subject` and ending `.{extension}`, never
     /// over a file already there, returning the path written.

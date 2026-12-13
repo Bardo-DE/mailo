@@ -68,8 +68,9 @@ pub(crate) async fn hear(
     changes: broadcast::Sender<Topics>,
     generation: watch::Sender<Generation>,
 ) -> Others {
-    // Taken before the looking is handed back: a commit made once it is, is one it sees moved.
-    let seen = version(&writer).await;
+    // Taken before the looking is handed back, waiting for the writer if a write of this store's
+    // holds it: a commit made once it is, is one it sees moved.
+    let seen = baseline(&writer).await;
     let (tx, written) = mpsc::unbounded_channel();
     let watcher = on_write(path, move || {
         #[expect(
@@ -114,7 +115,12 @@ async fn look(
             Err(_elapsed) => false,
         };
         let now = version(writer).await;
-        let moved = now.is_some() && now != seen;
+        // Moved only from a version known: with none to compare, the first one read is the one
+        // to compare with, and says nothing.
+        let moved = seen.is_some() && now.is_some() && now != seen;
+        if seen.is_none() {
+            seen = now;
+        }
         // Having heard a write, look again soon when this look could not tell: the writer was
         // busy and answered nothing, or the write reached the file before its commit was told to
         // other connections, which the system says nothing about.
@@ -132,6 +138,21 @@ async fn look(
             let _ = changes.send(Topics::everything());
         }
     }
+}
+
+/// The writer connection's data version to compare later looks with, waiting for the writer as
+/// a write does. `None` when it cannot be read; the first look that reads one sets it then.
+async fn baseline(writer: &SqlitePool) -> Option<i64> {
+    let mut connection = writer
+        .acquire()
+        .await
+        // A writer that cannot be had leaves the baseline to the first look.
+        .ok()?;
+    sqlx::query_scalar(DATA_VERSION)
+        .fetch_one(&mut *connection)
+        .await
+        // As above: the first look that reads a version sets it.
+        .ok()
 }
 
 /// The writer connection's data version, which another connection's commit moves and this

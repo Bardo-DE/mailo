@@ -211,7 +211,7 @@ pub async fn import_now(
     source: &Source,
     into: &Dest,
     now: Timestamp,
-    progress: &mut dyn FnMut(&Imported),
+    progress: impl FnMut(&Imported) + Send + 'static,
 ) -> Result<Done, String> {
     let (total, queued) = client
         .transfer()
@@ -236,7 +236,7 @@ pub(crate) async fn import_then_send(
     source: &Source,
     into: &Dest,
     now: Timestamp,
-    progress: &mut dyn FnMut(&Imported),
+    progress: impl FnMut(&Imported) + Send + 'static,
 ) -> Result<String, String> {
     let done = import_now(client, source, into, now, progress).await?;
     let Some(account) = done.queued else {
@@ -360,7 +360,7 @@ pub async fn export_now(
     query: &str,
     target: &Target,
     now: Timestamp,
-    progress: &mut dyn FnMut(&Exported),
+    progress: impl FnMut(&Exported) + Send + 'static,
 ) -> Result<(Exported, String), String> {
     let chosen = client
         .export()

@@ -263,25 +263,28 @@ pub(crate) async fn seal_and_queue(
     let secrets = seams().secrets;
     // Whether a passphrase was handed to the key: a key locked after one was is locked for the
     // wrong one, and a key locked with none given needs one.
-    let given = std::sync::atomic::AtomicBool::new(false);
-    let ask = |_: Fingerprint| {
-        let typed = passphrase.as_ref().map(|typed| typed.expose().to_owned());
-        if typed.is_some() {
-            given.store(true, std::sync::atomic::Ordering::Relaxed);
+    let given = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // The passphrase moves into the question and goes with it when the send is done.
+    let ask = {
+        let given = given.clone();
+        move |_: Fingerprint| {
+            let typed = passphrase.as_ref().map(|typed| typed.expose().to_owned());
+            if typed.is_some() {
+                given.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            typed
         }
-        typed
     };
     let queued = super::life::queue_reminding(
         &client,
         &secrets,
-        &ask,
+        ask,
         draft,
         going,
         remind,
         Timestamp::now(),
     )
     .await;
-    drop(passphrase);
     match queued {
         Ok(due) => Ok(due),
         Err(refused) => match refused.locked() {

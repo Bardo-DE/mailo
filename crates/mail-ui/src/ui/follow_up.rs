@@ -67,10 +67,7 @@ pub(in crate::ui) fn use_reminders() {
                     try_consume_context::<Notices>().as_ref(),
                     try_consume_context::<Signal<mail_ui_model::settings::MailSettings>>(),
                 );
-                let swept = client
-                    .follow_up()
-                    .sweep_and_announce(notices.as_deref(), now)
-                    .await;
+                let swept = client.follow_up().sweep_and_announce(notices, now).await;
                 let next = match swept {
                     // The store moving starts this again, with the next due time.
                     Ok(swept) if swept.changed() => {

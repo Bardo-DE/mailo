@@ -215,7 +215,7 @@ pub async fn export(
     messages: &[MessageId],
     target: &Target,
     now: Timestamp,
-    progress: &mut dyn FnMut(&Exported),
+    progress: &mut (dyn FnMut(&Exported) + Send),
 ) -> Result<Exported, CoreError> {
     let labels = crate::query::known_labels(&mut store.read().await?).await;
     let ctx = Ctx {

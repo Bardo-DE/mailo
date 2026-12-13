@@ -192,7 +192,10 @@ fn apply(rule: Rule, phase: Signal<Phase>, mut running: Signal<String>) {
             phase,
             of,
             move |report| async move {
-                work::run(&client, &rule, jiff::Timestamp::now(), &*report).await
+                work::run(&client, &rule, jiff::Timestamp::now(), move |done| {
+                    report(done)
+                })
+                .await
             },
             // What it wrote draws the window again: nothing more to do after.
             || {},

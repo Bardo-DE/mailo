@@ -41,12 +41,17 @@ impl SmimeCerts<'_> {
         &self,
         secrets: &crate::secrets::Vault,
         bytes: &[u8],
-        password: &dyn Fn() -> Option<String>,
+        password: impl Fn() -> Option<String> + Send + Sync + 'static,
         now: Timestamp,
     ) -> Result<Vec<Imported>, crate::client::protect::SmimeError> {
-        crate::smime::certs::import(self.0.store(), secrets, bytes, password, now)
+        let (secrets, bytes) = (secrets.clone(), bytes.to_vec());
+        self.0
+            .on_runtime(async move |client| {
+                crate::smime::certs::import(client.store(), &secrets, &bytes, &password, now)
+                    .await
+                    .map_err(crate::client::protect::SmimeError::from)
+            })
             .await
-            .map_err(crate::client::protect::SmimeError::from)
     }
 
     /// `crate::smime::certs::restore`.

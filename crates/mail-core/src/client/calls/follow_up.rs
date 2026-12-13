@@ -6,6 +6,7 @@ use crate::follow_up::*;
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::notify::Notifier;
+use std::sync::Arc;
 
 /// What the client calls in `crate::follow_up`.
 #[derive(Clone, Copy, Debug)]
@@ -45,14 +46,17 @@ impl FollowUp<'_> {
     }
 
     /// `crate::follow_up::sweep_and_announce`.
-    // Runs in the caller's task: `notifier` is a borrowed trait object.
     pub async fn sweep_and_announce(
         &self,
-        notifier: Option<&dyn Notifier>,
+        notifier: Option<Arc<dyn Notifier>>,
         now: Timestamp,
     ) -> Result<Swept, CallError> {
-        crate::follow_up::sweep_and_announce(self.0.store(), notifier, now)
+        self.0
+            .on_runtime(async move |client| {
+                crate::follow_up::sweep_and_announce(client.store(), notifier.as_deref(), now)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 }

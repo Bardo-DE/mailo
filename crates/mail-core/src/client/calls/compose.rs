@@ -3,6 +3,7 @@
 use crate::client::CallError;
 use crate::client::Client;
 use crate::error::Logged;
+use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
@@ -221,14 +222,19 @@ impl Compose<'_> {
     pub async fn queue_with(
         &self,
         secrets: &crate::secrets::Vault,
-        ask: mail_logic::protection::Ask<'_>,
+        ask: impl Fn(Fingerprint) -> Option<String> + Send + Sync + 'static,
         draft: DraftId,
         leaves: Leaves,
         now: Timestamp,
     ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError> {
-        crate::compose::queue_with(self.0.store(), secrets, ask, draft, leaves, now)
+        let secrets = secrets.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::compose::queue_with(client.store(), &secrets, &ask, draft, leaves, now)
+                    .await
+                    .map_err(crate::client::protect::SendError::from)
+            })
             .await
-            .map_err(crate::client::protect::SendError::from)
     }
 
     /// `crate::compose::save`.
@@ -376,36 +382,54 @@ impl Compose<'_> {
     pub async fn queue_sized(
         &self,
         secrets: &crate::secrets::Vault,
-        ask: mail_logic::protection::Ask<'_>,
+        ask: impl Fn(Fingerprint) -> Option<String> + Send + Sync + 'static,
         draft: DraftId,
         leaves: Leaves,
         pictures: mail_logic::picture::PictureSize,
         now: Timestamp,
     ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError> {
-        crate::compose::queue_sized(self.0.store(), secrets, ask, draft, leaves, pictures, now)
+        let secrets = secrets.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::compose::queue_sized(
+                    client.store(),
+                    &secrets,
+                    &ask,
+                    draft,
+                    leaves,
+                    pictures,
+                    now,
+                )
+                .await
+                .map_err(crate::client::protect::SendError::from)
+            })
             .await
-            .map_err(crate::client::protect::SendError::from)
     }
 
     /// `crate::compose::queue_reminding`.
     pub async fn queue_reminding(
         &self,
         secrets: &crate::secrets::Vault,
-        ask: mail_logic::protection::Ask<'_>,
+        ask: impl Fn(Fingerprint) -> Option<String> + Send + Sync + 'static,
         (draft, pictures): (DraftId, mail_logic::picture::PictureSize),
         (leaves, remind): (Leaves, Option<Timestamp>),
         now: Timestamp,
     ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError> {
-        crate::compose::queue_reminding(
-            self.0.store(),
-            secrets,
-            ask,
-            (draft, pictures),
-            (leaves, remind),
-            now,
-        )
-        .await
-        .map_err(crate::client::protect::SendError::from)
+        let secrets = secrets.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::compose::queue_reminding(
+                    client.store(),
+                    &secrets,
+                    &ask,
+                    (draft, pictures),
+                    (leaves, remind),
+                    now,
+                )
+                .await
+                .map_err(crate::client::protect::SendError::from)
+            })
+            .await
     }
 
     /// `crate::compose::withdraw_redirect`.

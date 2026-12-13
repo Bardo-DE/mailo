@@ -53,7 +53,7 @@ impl Source {
 }
 
 /// One source's messages, read one at a time.
-pub type Items = Box<dyn Iterator<Item = Result<Item, CoreError>>>;
+pub type Items = Box<dyn Iterator<Item = Result<Item, CoreError>> + Send>;
 
 /// Which format `path` is: the first of [`formats::ARCHIVES`] to claim it.
 pub fn detect(path: &Path) -> Result<Source, CoreError> {
@@ -468,7 +468,7 @@ fn chained(found: Vec<Held>, mailer: Mailer) -> Items {
     Box::new(
         found
             .into_iter()
-            .flat_map(move |held| -> Box<dyn Iterator<Item = _>> {
+            .flat_map(move |held| -> Box<dyn Iterator<Item = _> + Send> {
                 match held {
                     Held::Mbox(path, folder) => match mbox_items(&path, folder, mailer) {
                         Ok(items) => items,
@@ -664,7 +664,7 @@ pub async fn into_local(
     store: &Store,
     source: &Source,
     now: Timestamp,
-    progress: &mut dyn FnMut(&Imported),
+    progress: &mut (dyn FnMut(&Imported) + Send),
 ) -> Result<Imported, CoreError> {
     let account = crate::account::local(store, now).await?;
     let mut total = Imported::default();
@@ -727,7 +727,7 @@ pub async fn queue_uploads(
     folder: &str,
     source: &Source,
     now: Timestamp,
-    progress: &mut dyn FnMut(&Imported),
+    progress: &mut (dyn FnMut(&Imported) + Send),
 ) -> Result<(AccountId, Imported), CoreError> {
     let address = address.to_lowercase();
     let account = accounts

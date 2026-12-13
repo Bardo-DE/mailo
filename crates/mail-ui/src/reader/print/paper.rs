@@ -30,8 +30,8 @@
 
 use jiff::tz::TimeZone;
 use mail_core::client::Client;
-use mail_core::client::html_document::{LABELS, Pictures, Printed};
-use mail_logic::reader::{Options, Script};
+use mail_core::client::html_document::{LABELS, Printed, Remote};
+use mail_logic::reader::Script;
 use ui_blitz::{Margins, PageSize, PageSpec};
 
 /// What the top of a printout says when it names a picture instead of drawing it.
@@ -308,22 +308,22 @@ pub async fn printed(
     client: &Client,
     job: super::Job,
     paper: &Paper,
-    pictures: Option<&Pictures<'_>>,
+    pictures: Option<Remote>,
     zone: &TimeZone,
     now: jiff::Timestamp,
     clock: mail_logic::when::HourCycle,
 ) -> Result<Printed, String> {
     let style = paper_css(paper.cjk);
-    let options = Options {
-        pages: job.pages,
-        labels: LABELS,
-        style: &style,
-        missing_note: Some(PICTURES_NOTE),
-        clock,
-    };
     client
         .print()
-        .document_with(*job.thread.as_uuid(), zone, now, &options, pictures)
+        .document_with(
+            *job.thread.as_uuid(),
+            zone,
+            now,
+            (job.pages, clock),
+            (LABELS, &style, Some(PICTURES_NOTE)),
+            pictures,
+        )
         .await
         .map_err(String::from)
 }

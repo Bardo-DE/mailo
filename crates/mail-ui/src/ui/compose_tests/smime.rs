@@ -296,7 +296,7 @@ async fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let refused = crate::compose::composer::life::queue(
         &crate::ui::fixtures::client(&store),
         &secrets.clone(),
-        &mail_logic::protection::no_passphrase,
+        mail_logic::protection::no_passphrase,
         draft.id,
         mail_logic::compose::Leaves::Now,
         jiff::Timestamp::now(),
@@ -310,7 +310,7 @@ async fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let refused = crate::compose::composer::life::queue(
         &crate::ui::fixtures::client(&store),
         &secrets.clone(),
-        &wrong,
+        wrong,
         draft.id,
         mail_logic::compose::Leaves::Now,
         jiff::Timestamp::now(),

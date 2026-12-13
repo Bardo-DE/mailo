@@ -21,18 +21,29 @@ impl Client {
 
 impl Transfer<'_> {
     /// `crate::transfer::import_into`.
-    // Runs in the caller's task: `progress` is a borrowed callback.
     pub async fn import_into(
         &self,
         source: &Source,
         into: &Destination,
         now: Timestamp,
-        progress: &mut dyn FnMut(&Imported),
+        mut progress: impl FnMut(&Imported) + Send + 'static,
     ) -> Result<(Imported, Option<AccountId>), CallError> {
-        let accounts = self.0.shared_mail().roster().await?;
-        crate::transfer::import_into(self.0.store(), &accounts, &source.0, into, now, progress)
+        let (source, into) = (source.0.clone(), into.clone());
+        self.0
+            .on_runtime(async move |client| {
+                let accounts = client.shared_mail().roster().await?;
+                crate::transfer::import_into(
+                    client.store(),
+                    &accounts,
+                    &source,
+                    &into,
+                    now,
+                    &mut progress,
+                )
+                .await
+                .map_err(crate::client::CallError::from)
+            })
             .await
-            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::transfer::selection_size`.

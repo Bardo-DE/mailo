@@ -105,7 +105,7 @@ async fn import_locally(store: &Arc<Store>, root: &Path) -> AccountId {
         &source,
         &Dest::Local,
         jiff::Timestamp::now(),
-        &mut |_| {},
+        |_| {},
     )
     .await
     .unwrap();

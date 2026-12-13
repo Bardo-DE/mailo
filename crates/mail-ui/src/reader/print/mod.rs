@@ -171,7 +171,7 @@ pub mod native_print {
     use super::paper::{self, Paper};
     use dioxus::prelude::*;
     use jiff::{Timestamp, tz::TimeZone};
-    use mail_core::client::html_document::{Pictures, Printed};
+    use mail_core::client::html_document::{Printed, Remote};
     use mail_domain::MessageId;
     use mail_ui_kit::motion::{motion, tell_through};
     use mail_ui_kit::original::{Consent, FetchImage, ReaderNet, data_uri};
@@ -253,22 +253,23 @@ pub mod native_print {
         let Some((ticket, messages)) = consent.thread(job.thread) else {
             return paper::printed(client, job, paper, None, zone, now, clock).await;
         };
-        let consented = |id: MessageId| messages.contains(&id);
-        let fetch = |urls: &[String]| {
+        let consented = move |id: MessageId| messages.contains(&id);
+        let (consent, net) = (consent.clone(), net.0.clone());
+        let fetch = move |urls: &[String]| {
             // Called by the document's builder while it awaits nothing else, so this task is
             // handed over to a blocking one for as long as the images take.
-            let fetched = tokio::task::block_in_place(|| fetch_all(net.0.as_ref(), urls, WAIT));
+            let fetched = tokio::task::block_in_place(|| fetch_all(net.as_ref(), urls, WAIT));
             if consent.stands(ticket) {
                 fetched
             } else {
                 BTreeMap::new()
             }
         };
-        let pictures = Pictures {
-            consented: &consented,
-            fetch: &fetch,
+        let pictures = Remote {
+            consented: Arc::new(consented),
+            fetch: Arc::new(fetch),
         };
-        paper::printed(client, job, paper, Some(&pictures), zone, now, clock).await
+        paper::printed(client, job, paper, Some(pictures), zone, now, clock).await
     }
 
     /// Fetch `urls` through `net`, all at once, and wait at most `wait` for them: those that

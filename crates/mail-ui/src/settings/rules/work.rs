@@ -182,7 +182,7 @@ pub async fn run(
     client: &Client,
     rule: &Rule,
     now: jiff::Timestamp,
-    report: &(dyn Fn(usize) + Sync),
+    report: impl Fn(usize) + Send + Sync + 'static,
 ) -> Result<String, String> {
     let ran = client
         .rules_manage()

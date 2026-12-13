@@ -606,7 +606,9 @@ async fn outbox(shared: Arc<Shared>) {
             .iter()
             .map(|(id, _)| id.clone())
             .collect();
-        let mut wait = OUTBOX_AT_MOST;
+        // The moment to look again, kept as a moment rather than a span: the reads below take
+        // time, and a span measured from before them would wake late by as much.
+        let mut wake = now + OUTBOX_AT_MOST;
         for account in accounts {
             let after = *asked.entry(account.clone()).or_insert(began);
             // An outbox that cannot be read now is said, and read again on the next look.
@@ -619,8 +621,7 @@ async fn outbox(shared: Arc<Shared>) {
                 }
             };
             if due > now {
-                // `due` is after `now`, so the span is positive; none is the safe reading if not.
-                wait = wait.min(Duration::try_from(due.duration_since(now)).unwrap_or_default());
+                wake = wake.min(due);
                 continue;
             }
             let busy = fetcher
@@ -630,13 +631,15 @@ async fn outbox(shared: Arc<Shared>) {
                 .get(&account)
                 .is_none_or(Link::is_busy);
             if busy {
-                wait = wait.min(OUTBOX_AGAIN);
+                wake = wake.min(now + OUTBOX_AGAIN);
             } else {
                 fetcher.tell(account.clone(), Event::Start(Trigger::Manual));
                 asked.insert(account, due);
-                wait = Duration::ZERO;
+                wake = now;
             }
         }
+        // A moment already passed is no wait; the span is positive otherwise.
+        let wait = Duration::try_from(wake.duration_since(shared.now())).unwrap_or_default();
         let clock = shared.clock();
         tokio::select! {
             () = clock.sleep(wait) => {}

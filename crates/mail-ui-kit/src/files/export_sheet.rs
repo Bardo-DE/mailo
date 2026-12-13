@@ -92,7 +92,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                         &query,
                         &target,
                         jiff::Timestamp::now(),
-                        &mut |done| report(done.written),
+                        move |done| report(done.written),
                     )
                     .await
                     .map(|(_, said)| said)

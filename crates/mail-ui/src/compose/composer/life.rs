@@ -475,7 +475,7 @@ pub async fn send(
     let due = queue_reminding(
         client,
         secrets,
-        &mail_core::client::pgp::no_passphrase,
+        mail_core::client::pgp::no_passphrase,
         saved.id,
         Going {
             leaves,
@@ -495,7 +495,7 @@ pub async fn send(
 pub async fn queue(
     client: &Client,
     secrets: &Vault,
-    ask: mail_core::client::pgp::Ask<'_>,
+    ask: impl Fn(email_crypto::openpgp::Fingerprint) -> Option<String> + Send + Sync + 'static,
     draft: DraftId,
     leaves: Leaves,
     now: Timestamp,
@@ -519,7 +519,7 @@ pub async fn queue(
 pub(crate) async fn queue_reminding(
     client: &Client,
     secrets: &Vault,
-    ask: mail_core::client::pgp::Ask<'_>,
+    ask: impl Fn(email_crypto::openpgp::Fingerprint) -> Option<String> + Send + Sync + 'static,
     draft: DraftId,
     Going {
         leaves,

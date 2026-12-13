@@ -49,7 +49,7 @@ pub trait Writer: Debug + Sync {
 }
 
 /// An open destination.
-pub trait Sink {
+pub trait Sink: Send {
     /// Write one message, with the bytes the server sent.
     fn write(&mut self, message: &Message, raw: &[u8]) -> Result<(), CoreError>;
 

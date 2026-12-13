@@ -9,7 +9,7 @@ use email_headers::AuthenticationResults;
 use jiff::Timestamp;
 use mail_domain::mime::Parsed;
 use mail_domain::{BlobHash, Message, MessageId, ThreadId};
-use mail_logic::frames::{Key, Sent, Unsealed};
+use mail_logic::frames::{Key, Unsealed};
 use mail_logic::looks::{Bodies, Invited, Read, Receipt};
 use mail_logic::password::Password;
 use mail_logic::protection::Opening;
@@ -290,21 +290,6 @@ impl Framing<'_> {
             .await
     }
 
-    /// [`core::Frames::render_inline`].
-    // Runs in the caller's task: `room` and `later` are the caller's, written as it renders.
-    pub async fn render_inline(
-        &self,
-        message: &Message,
-        policy: SanitizePolicy,
-        room: &mut u64,
-        sent: &Sent,
-        later: &mut Vec<(Message, SanitizePolicy)>,
-    ) -> Option<Arc<FrameBody>> {
-        self.of
-            .render_inline(self.client.store(), message, policy, room, sent, later)
-            .await
-    }
-
     /// [`core::Frames::warm`].
     pub fn warm(&self, threads: Vec<ThreadId>, policy: SanitizePolicy) {
         self.of.warm(
@@ -316,15 +301,18 @@ impl Framing<'_> {
     }
 
     /// [`core::Frames::warm_now`].
-    // Runs in the caller's task: `still_wanted` is the caller's to ask.
     pub async fn warm_now(
         &self,
         threads: &[ThreadId],
         policy: SanitizePolicy,
-        still_wanted: impl Fn() -> bool,
+        still_wanted: impl Fn() -> bool + Send + 'static,
     ) {
-        self.of
-            .warm_now(self.client.store(), threads, policy, still_wanted)
+        let (of, threads) = (Arc::clone(self.of), threads.to_vec());
+        self.client
+            .on_runtime(async move |client| {
+                of.warm_now(client.store(), &threads, policy, still_wanted)
+                    .await
+            })
             .await
     }
 }

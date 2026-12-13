@@ -57,17 +57,19 @@ impl GraphPushCalls<'_> {
     }
 
     /// `crate::sync::graph_push::relayed`.
-    // Runs in the caller's task: `Configured` is neither `Clone` nor owned here.
-    pub async fn relayed(&self, account: &Configured) -> bool {
-        let Some(mut read) = self
-            .0
-            .store()
-            .read()
+    pub async fn relayed(&self, account: Configured) -> bool {
+        self.0
+            .on_runtime(async move |client| {
+                let Some(mut read) = client
+                    .store()
+                    .read()
+                    .await
+                    .or_log("the store could not be read for the push relay")
+                else {
+                    return false;
+                };
+                crate::sync::graph_push::relayed(&mut read, &account).await
+            })
             .await
-            .or_log("the store could not be read for the push relay")
-        else {
-            return false;
-        };
-        crate::sync::graph_push::relayed(&mut read, account).await
     }
 }

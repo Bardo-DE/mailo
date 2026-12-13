@@ -73,7 +73,7 @@ pub async fn import(
     store: &Store,
     secrets: &crate::secrets::Vault,
     bytes: &[u8],
-    password: &dyn Fn() -> Option<String>,
+    password: &(dyn Fn() -> Option<String> + Sync),
     now: Timestamp,
 ) -> Result<Vec<Imported>, SmimeError> {
     let mut write = store.write().await?;
