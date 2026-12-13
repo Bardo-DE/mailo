@@ -36,7 +36,8 @@ fn found(krate: &str, needles: &[&str], except: &[&str]) -> Vec<String> {
         }
         let text = std::fs::read_to_string(&file).unwrap();
         for (n, line) in text.lines().enumerate() {
-            if line.starts_with("#[cfg(test)]") {
+            // A test module, or a file that is one: what a test does to drive itself is its own.
+            if line.starts_with("#[cfg(test)]") || line.starts_with("#![cfg(test)]") {
                 break;
             }
             if line.trim_start().starts_with("//") {

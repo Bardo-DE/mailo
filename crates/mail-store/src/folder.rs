@@ -136,6 +136,27 @@ pub async fn put(
     Ok(())
 }
 
+/// Holds the folder at `path` as a listing would have made it, when none is held: an address or
+/// a cursor in a mailbox needs its folder first, and the server has just named this one (a sync
+/// of it, a move into it). A listing that comes later replaces it. [`mail_domain::JMAP_ALL`], the
+/// one mailbox a JMAP account is held under, is the account itself and has no folder.
+pub async fn hold(write: &mut Write, account: &AccountId, path: &str) -> Result<(), StoreError> {
+    if path == mail_domain::JMAP_ALL || get(write, account, path).await?.is_some() {
+        return Ok(());
+    }
+    let plain = Folder {
+        account: account.clone(),
+        path: path.to_owned(),
+        delimiter: None,
+        special: path
+            .eq_ignore_ascii_case("INBOX")
+            .then_some(SpecialUse::Inbox),
+        subscription: mail_domain::Subscription::Subscribed,
+        holds: mail_domain::Holds::Mail,
+    };
+    put(write, account, &plain).await
+}
+
 /// Replaces the account's folders with the server's listing. A folder the listing no longer has
 /// goes, with whatever hangs on it, unless the person picked its role: it is kept, unlisted.
 ///

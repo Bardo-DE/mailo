@@ -162,10 +162,8 @@ pub async fn dispatched(
     outbox::dispatch(reads, id, &outbox::places_of(&places)).await
 }
 
-/// Holds the folder `mailbox` is in, as a listing would have made it, when none has: addresses
-/// and cursors in a mailbox need its folder first. A listing that comes later replaces it.
-/// [`mail_domain::JMAP_ALL`], the one mailbox a JMAP account is held under, is the account
-/// itself and has no folder.
+/// Holds the folder `mailbox` is in when none is held ([`folder::hold`]), in a write of its own
+/// taken only when it is missing.
 pub async fn hold_folder(store: &Store, mailbox: &MailboxRef) -> Result<(), StoreError> {
     if mailbox.path == mail_domain::JMAP_ALL {
         return Ok(());
@@ -178,20 +176,8 @@ pub async fn hold_folder(store: &Store, mailbox: &MailboxRef) -> Result<(), Stor
     if held {
         return Ok(());
     }
-    let special = mailbox
-        .path
-        .eq_ignore_ascii_case("INBOX")
-        .then_some(mail_domain::SpecialUse::Inbox);
-    let plain = mail_domain::Folder {
-        account: mailbox.account.clone(),
-        path: mailbox.path.clone(),
-        delimiter: None,
-        special,
-        subscription: mail_domain::Subscription::Subscribed,
-        holds: mail_domain::Holds::Mail,
-    };
     let mut write = store.write().await?;
-    folder::put(&mut write, &mailbox.account, &plain).await?;
+    folder::hold(&mut write, &mailbox.account, &mailbox.path).await?;
     write.commit().await?;
     Ok(())
 }

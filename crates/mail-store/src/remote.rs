@@ -822,8 +822,9 @@ pub(crate) async fn refused(write: &mut Write, outbox: OutboxId) -> Result<(), S
 }
 
 /// A move sent by this client put the message at `from` at `to`: the row moves, with its thread id
-/// and any tombstone, and a row a sync already wrote for `to` goes. Whether there was a row at
-/// `from`. [`StoreError::Conflict`] when the two are of different protocols.
+/// and any tombstone, and a row a sync already wrote for `to` goes; `to`'s folder is held
+/// ([`folder::hold`]) if no listing has brought it yet. Whether there was a row at `from`.
+/// [`StoreError::Conflict`] when the two are of different protocols.
 pub async fn remap(
     write: &mut Write,
     account: &AccountId,
@@ -833,6 +834,7 @@ pub async fn remap(
     let Some(was) = key_of(write, account, from).await? else {
         return Ok(false);
     };
+    folder::hold(write, account, mailbox_of(to)).await?;
     let now = key_for_write(write, account, to).await?;
     if !was.same_protocol(&now) {
         return Err(StoreError::Conflict {
@@ -851,7 +853,7 @@ pub async fn remap(
 }
 
 /// A copy of the message at `from` was made at `to`: `to` maps to the same message, unless it
-/// already maps to one.
+/// already maps to one. `to`'s folder is held as [`remap`] holds it.
 pub async fn copied(
     write: &mut Write,
     account: &AccountId,
@@ -864,6 +866,7 @@ pub async fn copied(
     if message_of(write, account, to).await?.is_some() {
         return Ok(());
     }
+    folder::hold(write, account, mailbox_of(to)).await?;
     put(write, account, to, message).await
 }
 
@@ -883,8 +886,12 @@ pub async fn unmap(
     if is_addressed(write, message).await? {
         return Ok(());
     }
+    // The folder the move filed it in is held as `remap` holds it, so its syncs count the wait.
     let folder = match into {
-        Some(path) => folder::id_of(write, account, path).await?,
+        Some(path) => {
+            folder::hold(write, account, path).await?;
+            folder::id_of(write, account, path).await?
+        }
         None => None,
     };
     unplaced::put(write, message, folder).await

@@ -1199,3 +1199,29 @@ async fn where_a_message_is_listed_is_decided_by_its_addresses_and_the_work_queu
     );
     assert_eq!(placed.addresses.len(), 2);
 }
+
+/// The server put a moved or copied message in a folder no listing has brought yet: the folder is
+/// held, so the new address is kept rather than refused.
+#[tokio::test]
+async fn a_move_or_copy_into_a_folder_not_yet_listed_holds_the_folder() {
+    let (_dir, store, ada) = ada().await;
+    let one = message(&store, &ada).await;
+    let from = imap("INBOX", 1);
+    map(&store, &ada, &from, one).await;
+    let (to, copy) = (imap("Moved", 5), imap("Copied", 9));
+    committed!(store, w => remap(&mut w, &ada, &from, &to).await.unwrap());
+    committed!(store, w => copied(&mut w, &ada, &to, &copy).await.unwrap());
+    let mut held = addresses(&store, one).await;
+    held.sort_by_key(|remote| mailbox_of(remote).to_owned());
+    assert_eq!(held, vec![copy, to]);
+    let mut read = store.read().await.unwrap();
+    for path in ["Moved", "Copied"] {
+        assert!(
+            crate::folder::get(&mut read, &ada, path)
+                .await
+                .unwrap()
+                .is_some(),
+            "{path} is held"
+        );
+    }
+}

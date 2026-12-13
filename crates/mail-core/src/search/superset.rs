@@ -1,4 +1,5 @@
 //! The expanded filter's threads cover the plain `Text` filter's threads.
+#![cfg(test)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
