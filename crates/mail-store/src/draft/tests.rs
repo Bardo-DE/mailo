@@ -507,3 +507,17 @@ async fn a_reminder_outlives_its_thread_as_a_reminder_for_no_thread() {
         })
     );
 }
+
+/// A submission queued under a draft id that has no draft row (a redirect) is withdrawn by
+/// removing that id, as a draft's own is.
+#[tokio::test]
+async fn removing_a_draft_id_with_no_row_withdraws_what_is_queued_under_it() {
+    let (_dir, store, ada, _identity) = composer().await;
+    let id = DraftId::generate();
+    let submit = outbox::tests::enqueue_submit(&store, &ada, id).await;
+    let (removed, topics) = committed!(store, w => remove(&mut w, id).await.unwrap());
+    assert!(removed);
+    assert!(topics.areas.contains(Areas::OUTBOX));
+    let mut read = store.read().await.unwrap();
+    assert_eq!(outbox::get(&mut read, submit).await.unwrap(), None);
+}

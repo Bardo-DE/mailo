@@ -371,7 +371,8 @@ CREATE TABLE outbox (
   account TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
   kind    TEXT NOT NULL CHECK (kind IN ('fetch_caps','list_folders','fetch_envelopes','fetch_headers','fetch_body','set_flags','set_mailbox','set_labels','file','add_keyword','append','submit','fetch_flags','list_remote','expunge','destroy','fetch_structure','fetch_sections','watch','folder','keep_draft','drop_draft','copy','set_flag')),
   op      TEXT NOT NULL,                 -- JSON ProtoOp, opaque
-  draft   BLOB REFERENCES draft(id) ON DELETE CASCADE,
+  draft   BLOB,                          -- the submission's id: a draft's, or a redirect's, receipt's
+                                         -- or answer's with no draft row; draft::remove withdraws
   raw     BLOB REFERENCES blob(hash) ON DELETE RESTRICT,
   folder  INTEGER REFERENCES folder(id) ON DELETE SET NULL,
   forward_id BLOB CHECK (forward_id IS NULL OR length(forward_id) = 16),

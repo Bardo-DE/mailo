@@ -299,8 +299,10 @@ async fn queueing_says_the_outbox_and_the_threads_of_the_messages_changed() {
     assert!(!topics.threads.contains(&ThreadId::generate()));
 }
 
+/// A submission with no draft row behind it (a redirect, a receipt, an answer to an invitation)
+/// is queued under its id all the same.
 #[tokio::test]
-async fn a_submission_of_a_draft_that_is_not_stored_is_refused() {
+async fn a_submission_with_no_draft_row_is_queued_under_its_id() {
     let (_dir, store, ada, _identity) = setup().await;
     let intent = RemoteIntent::Send {
         draft: DraftId::generate(),
@@ -312,7 +314,7 @@ async fn a_submission_of_a_draft_that_is_not_stored_is_refused() {
     let op = mail_logic::dispatch::unaddressed(&intent).unwrap();
     let undo = patch(Vec::new());
     let mut write = store.write().await.unwrap();
-    let refused = enqueue(
+    let queued = enqueue(
         &mut write,
         &Queued {
             account: &ada,
@@ -326,11 +328,11 @@ async fn a_submission_of_a_draft_that_is_not_stored_is_refused() {
             now: at(1),
         },
     )
-    .await;
-    assert!(
-        matches!(refused, Err(StoreError::Conflict { .. })),
-        "{refused:?}"
-    );
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
+    let mut read = store.read().await.unwrap();
+    assert!(get(&mut read, queued).await.unwrap().is_some(), "queued");
 }
 
 #[tokio::test]

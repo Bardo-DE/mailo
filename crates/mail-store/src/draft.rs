@@ -41,7 +41,7 @@ const ATTACHMENTS: &str = include_str!("../sql/draft/attachments.sql");
 const ATTACHMENT_CLEAR: &str = include_str!("../sql/draft/attachment_clear.sql");
 const ATTACHMENT_INSERT: &str = include_str!("../sql/draft/attachment_insert.sql");
 const REMOVE: &str = include_str!("../sql/draft/remove.sql");
-const QUEUED: &str = include_str!("../sql/draft/queued.sql");
+const WITHDRAW: &str = include_str!("../sql/draft/withdraw.sql");
 const SET_STATE: &str = include_str!("../sql/draft/set_state.sql");
 
 /// A file attached to a draft or a template: bytes in the blob store, named by their hash.
@@ -212,25 +212,27 @@ pub async fn set_state(
 
 /// Removes a draft, with its addresses and attachments and the submission and upload queued for
 /// it, which would otherwise send or keep a message nobody can see. A reminder held for it stays.
-/// Whether there was one.
+/// A submission queued under a draft id with no draft row (a redirect) is withdrawn the same way.
+/// Whether there was either.
 pub async fn remove(write: &mut Write, id: DraftId) -> Result<bool, StoreError> {
     let blob = codec::id_blob(id.as_uuid());
-    let queued: i64 = sqlx::query_scalar(QUEUED)
-        .bind(&blob)
-        .fetch_one(write.connection())
-        .await?;
-    let done = sqlx::query(REMOVE)
+    let withdrawn = sqlx::query(WITHDRAW)
         .bind(&blob)
         .execute(write.connection())
-        .await?;
-    if done.rows_affected() == 0 {
-        return Ok(false);
+        .await?
+        .rows_affected();
+    let removed = sqlx::query(REMOVE)
+        .bind(&blob)
+        .execute(write.connection())
+        .await?
+        .rows_affected();
+    if removed > 0 {
+        write.touch(Areas::DRAFTS);
     }
-    write.touch(Areas::DRAFTS);
-    if queued > 0 {
+    if withdrawn > 0 {
         write.touch(Areas::OUTBOX);
     }
-    Ok(true)
+    Ok(removed + withdrawn > 0)
 }
 
 /// Writes a draft's or a template's addresses and attachments over those it had, with the four
