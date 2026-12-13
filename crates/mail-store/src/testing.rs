@@ -195,6 +195,28 @@ pub async fn outbox_due(
     crate::outbox::due(&mut read, account, now).await.unwrap()
 }
 
+/// The bytes of the blob `hash`; a blob not held fails the test.
+pub async fn blob_bytes(store: &Store, hash: &mail_domain::BlobHash) -> Vec<u8> {
+    let mut read = store.read().await.unwrap();
+    crate::blob::get(&mut read, hash)
+        .await
+        .unwrap()
+        .expect("the blob is held")
+}
+
+/// Replaces `account`'s folders with `folders`, each with the role its special use names, as a
+/// server's listing does, and commits.
+pub async fn put_folders(store: &Store, account: &AccountId, folders: &[Folder]) {
+    let listing: Vec<crate::folder::Listed> = folders
+        .iter()
+        .map(|folder| crate::folder::Listed {
+            folder: folder.clone(),
+            role: folder.special.and_then(SpecialUse::role),
+        })
+        .collect();
+    committed!(store, w => crate::folder::replace_listing(&mut w, account, &listing).await.unwrap());
+}
+
 /// A folder of `account` at `path`, subscribed, that holds mail, with the special use `special`.
 pub fn folder(account: &AccountId, path: &str, special: Option<SpecialUse>) -> Folder {
     Folder {
