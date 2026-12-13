@@ -291,3 +291,94 @@ async fn a_daily_sweep_runs_once_in_a_day_and_again_after_it() {
             .is_some()
     );
 }
+
+/// A message that says `text` and carries `part` as a base64 attachment.
+fn message_with(text: &str, part: &[u8]) -> Vec<u8> {
+    let form = cut::Form {
+        width: 76,
+        crlf: true,
+        tail: true,
+    };
+    [
+        format!(
+            "From: Ada <ada@example.test>\r\nSubject: {text}\r\nMIME-Version: 1.0\r\n\
+             Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n\
+             {text}\r\n--b\r\nContent-Type: image/png; name=plan.png\r\n\
+             Content-Transfer-Encoding: base64\r\n\r\n"
+        )
+        .into_bytes(),
+        cut::encoded(part, form),
+        b"--b--\r\n".to_vec(),
+    ]
+    .concat()
+}
+
+async fn age_all(store: &Store) {
+    let mut w = store.write().await.unwrap();
+    sqlx::query("UPDATE blob SET stored_at = 0")
+        .execute(w.connection())
+        .await
+        .unwrap();
+    w.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_long_part_is_kept_once_however_many_messages_carry_it() {
+    let (_dir, store) = open().await;
+    let plan = noise(100_000);
+    let first = message_with("The plan", &plan);
+    let second = message_with("Re: The plan", &plan);
+    let one = put_committed(&store, &first).await;
+    let two = put_committed(&store, &second).await;
+    assert_eq!(
+        count(&store).await,
+        3,
+        "two messages and the part they share"
+    );
+    assert!(
+        kept(&store, &one).await.0 < 1_000,
+        "the message is kept without its part"
+    );
+
+    let mut r = store.read().await.unwrap();
+    assert!(exists(&mut r, &BlobHash::of(&plan)).await.unwrap());
+    assert_eq!(get(&mut r, &one).await.unwrap(), Some(first.clone()));
+    assert_eq!(get(&mut r, &two).await.unwrap(), Some(second));
+    assert_eq!(size(&mut r, &one).await.unwrap(), Some(first.len() as u64));
+    assert_eq!(
+        head(&mut r, &one, 40).await.unwrap(),
+        Some(first[..40].to_vec())
+    );
+    let past = first.len() - 10;
+    assert_eq!(
+        head(&mut r, &one, past).await.unwrap(),
+        Some(first[..past].to_vec()),
+        "a head that reaches the part has it put back"
+    );
+}
+
+#[tokio::test]
+async fn a_message_swept_takes_the_parts_that_nothing_else_carries() {
+    let (_dir, store) = open().await;
+    fixture::add(&store, &id("ada"), "ada@example.test").await;
+    let shared = noise(50_000);
+    let own: Vec<u8> = noise(60_000).into_iter().rev().collect();
+    let kept_one = message_with("Kept", &shared);
+    let kept_hash = put_committed(&store, &kept_one).await;
+    let gone = put_committed(&store, &message_with("Gone", &shared)).await;
+    let alone = put_committed(&store, &message_with("Alone", &own)).await;
+    committed!(store, w => name_by_outbox(&mut w, &kept_hash).await);
+    age_all(&store).await;
+
+    let swept = sweep_at(&store, at(100 * HOUR_MS)).await;
+    assert_eq!(
+        swept.blobs, 3,
+        "two messages and the part only one of them carried"
+    );
+    let mut r = store.read().await.unwrap();
+    assert!(!exists(&mut r, &gone).await.unwrap());
+    assert!(!exists(&mut r, &alone).await.unwrap());
+    assert!(!exists(&mut r, &BlobHash::of(&own)).await.unwrap());
+    assert!(exists(&mut r, &BlobHash::of(&shared)).await.unwrap());
+    assert_eq!(get(&mut r, &kept_hash).await.unwrap(), Some(kept_one));
+}

@@ -10,6 +10,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_baseline.sql"),
     include_str!("../migrations/0002_search_terms.sql"),
     include_str!("../migrations/0003_message_order.sql"),
+    include_str!("../migrations/0004_blob_cut.sql"),
 ];
 
 /// The schema version this build writes.

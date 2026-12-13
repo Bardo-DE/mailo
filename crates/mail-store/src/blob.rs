@@ -6,6 +6,11 @@
 //! archives, PDFs) zstd keeps as raw blocks, a few bytes over the original and read back at the
 //! speed of a copy, so there is one way a blob is kept. The hash and size are of the bytes as put,
 //! and a caller never sees the compressed form.
+//!
+//! A message's long base64 parts are kept as blobs of their own (`cut`, the table `blob_cut`):
+//! the message is kept without their text, and reading it puts the text back. The same file sent
+//! again, forwarded or quoted is then kept once, and it is kept decoded, which compresses
+//! better than its base64.
 
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -22,6 +27,7 @@ use crate::codec::{self, unreadable};
 use crate::transaction::sealed::Sealed;
 use crate::{Reads, StoreError, Write};
 
+mod cut;
 #[cfg(test)]
 mod tests;
 
@@ -32,6 +38,9 @@ const INSERT_INLINE: &str = include_str!("../sql/blob/insert_inline.sql");
 const GET: &str = include_str!("../sql/blob/get.sql");
 const UNREFERENCED: &str = include_str!("../sql/blob/unreferenced.sql");
 const DELETE: &str = include_str!("../sql/blob/delete.sql");
+const CUTS: &str = include_str!("../sql/blob/cuts.sql");
+const INSERT_CUT: &str = include_str!("../sql/blob/insert_cut.sql");
+const FIRST_CUT: &str = include_str!("../sql/blob/first_cut.sql");
 
 /// Bytes at or below this live in SQLite; larger ones go to a file.
 ///
@@ -115,33 +124,72 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
 }
 
 /// Stores `bytes` and returns their hash. Bytes already stored are left as they are, so the same
-/// bytes put twice are one blob. A file is in place before its row is written, so a crash leaves
-/// at worst a file no row names, which the sweep removes.
+/// bytes put twice are one blob. A message's long base64 parts are put as blobs of their own and
+/// cut out of what is kept of it. A file is in place before its row is written, so a crash
+/// leaves at worst a file no row names, which the sweep removes.
 pub async fn put(write: &mut Write, bytes: &[u8]) -> Result<BlobHash, StoreError> {
     let hash = BlobHash::of(bytes);
-    let key = codec::hash_blob(&hash);
-    let known = sqlx::query(EXISTS)
-        .bind(&key)
-        .fetch_optional(write.connection())
-        .await?;
-    if known.is_some() {
+    if exists(write, &hash).await? {
         return Ok(hash);
     }
-    let size = bytes.len();
     let owned = bytes.to_vec();
+    let (left, cuts) =
+        blocking(move || Ok(cut::split(&owned).unwrap_or((owned, Vec::new())))).await?;
+    let mut parts = Vec::with_capacity(cuts.len());
+    for one in &cuts {
+        let part = BlobHash::of(&one.part);
+        if !exists(write, &part).await? {
+            keep(write, &part, &one.part).await?;
+        }
+        parts.push(part);
+    }
+    keep_as(write, &hash, bytes.len(), &left).await?;
+    let key = codec::hash_blob(&hash);
+    for (one, part) in cuts.iter().zip(&parts) {
+        sqlx::query(INSERT_CUT)
+            .bind(&key)
+            .bind(count(one.at))
+            .bind(codec::hash_blob(part))
+            .bind(count(one.form.width))
+            .bind(one.form.crlf)
+            .bind(one.form.tail)
+            .execute(write.connection())
+            .await?;
+    }
+    Ok(hash)
+}
+
+/// `n` as a column holds it. No slice in memory is longer than i64::MAX bytes.
+fn count(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// Keeps `bytes` whole as the blob `hash`.
+async fn keep(write: &mut Write, hash: &BlobHash, bytes: &[u8]) -> Result<(), StoreError> {
+    keep_as(write, hash, bytes.len(), bytes).await
+}
+
+/// Keeps `kept`, compressed, as the blob `hash` of `size` bytes as put: in its row when small,
+/// else in its file.
+async fn keep_as(
+    write: &mut Write,
+    hash: &BlobHash,
+    size: usize,
+    kept: &[u8],
+) -> Result<(), StoreError> {
+    let owned = kept.to_vec();
     let kept = blocking(move || compressed(&owned)).await?;
-    let large = kept.len() > INLINE_MAX;
-    let inline = if large {
-        let path = file_of(write.blobs(), &hash);
+    let inline = if kept.len() > INLINE_MAX {
+        let path = file_of(write.blobs(), hash);
         blocking(move || write_file(&path, &kept)).await?;
         None
     } else {
         Some(kept)
     };
+    let key = codec::hash_blob(hash);
     sqlx::query(INSERT)
         .bind(&key)
-        // No slice in memory is longer than i64::MAX bytes.
-        .bind(i64::try_from(size).unwrap_or(i64::MAX))
+        .bind(count(size))
         .bind(codec::millis(Timestamp::now()))
         .execute(write.connection())
         .await?;
@@ -152,11 +200,53 @@ pub async fn put(write: &mut Write, bytes: &[u8]) -> Result<BlobHash, StoreError
             .execute(write.connection())
             .await?;
     }
-    Ok(hash)
+    Ok(())
 }
 
 /// The bytes of the blob, if there is one. [`StoreError::NotFound`] when its file is missing.
 pub async fn get(reads: &mut impl Reads, hash: &BlobHash) -> Result<Option<Vec<u8>>, StoreError> {
+    let Some(left) = kept(reads, hash).await? else {
+        return Ok(None);
+    };
+    let rows = sqlx::query(CUTS)
+        .bind(codec::hash_blob(hash))
+        .fetch_all(reads.connection())
+        .await?;
+    if rows.is_empty() {
+        return Ok(Some(left));
+    }
+    let mut texts = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let part = codec::hash_from(&row.try_get::<Vec<u8>, _>("part")?)
+            .map_err(unreadable("blob part"))?;
+        let form = cut::Form {
+            width: usize::try_from(row.try_get::<i64, _>("width")?)
+                .map_err(|_| broken("a cut's width"))?,
+            crlf: row.try_get("crlf")?,
+            tail: row.try_get("tail")?,
+        };
+        let at =
+            usize::try_from(row.try_get::<i64, _>("at")?).map_err(|_| broken("a cut's place"))?;
+        let bytes = kept(reads, &part)
+            .await?
+            .ok_or(StoreError::NotFound { what: "blob part" })?;
+        texts.push((at, blocking(move || Ok(cut::encoded(&bytes, form))).await?));
+    }
+    let whole =
+        blocking(move || cut::join(&left, &texts).ok_or_else(|| broken("a cut's place"))).await?;
+    Ok(Some(whole))
+}
+
+/// A blob whose kept bytes and cuts do not make what was put.
+fn broken(what: &'static str) -> StoreError {
+    io(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!("{what} does not fit the blob kept"),
+    ))
+}
+
+/// The bytes kept of the blob, decompressed, without its cuts put back.
+async fn kept(reads: &mut impl Reads, hash: &BlobHash) -> Result<Option<Vec<u8>>, StoreError> {
     let row = sqlx::query(GET)
         .bind(codec::hash_blob(hash))
         .fetch_optional(reads.connection())
@@ -191,6 +281,17 @@ pub async fn head(
         .fetch_optional(reads.connection())
         .await?;
     let Some(row) = row else { return Ok(None) };
+    let first: Option<i64> = sqlx::query_scalar(FIRST_CUT)
+        .bind(codec::hash_blob(hash))
+        .fetch_one(reads.connection())
+        .await?;
+    // Up to its first cut a blob is kept as it was put; a head that reaches a cut is read whole.
+    if first.is_some_and(|at| usize::try_from(at).is_ok_and(|at| at < limit)) {
+        return Ok(get(reads, hash).await?.map(|mut bytes| {
+            bytes.truncate(limit);
+            bytes
+        }));
+    }
     match row.try_get::<Option<Vec<u8>>, _>("bytes")? {
         Some(kept) => head_of(kept.as_slice(), limit).map(Some),
         None => {
@@ -273,22 +374,17 @@ pub async fn sweep_daily(
 /// Blobs are not shown, so it touches nothing.
 pub async fn sweep(write: &mut Write, now: Timestamp) -> Result<Swept, StoreError> {
     let cutoff = now - GRACE;
-    let rows = sqlx::query(UNREFERENCED)
-        .bind(codec::millis(cutoff))
-        .fetch_all(write.connection())
-        .await?;
     let mut swept = Swept::default();
-    for row in &rows {
-        let hash = codec::hash_from(&row.try_get::<Vec<u8>, _>("hash")?)
-            .map_err(unreadable("blob hash"))?;
-        let size: i64 = row.try_get("size")?;
-        sqlx::query(DELETE)
-            .bind(codec::hash_blob(&hash))
-            .execute(write.connection())
+    // A blob deleted frees the parts cut out of it, which the next round finds.
+    loop {
+        let rows = sqlx::query(UNREFERENCED)
+            .bind(codec::millis(cutoff))
+            .fetch_all(write.connection())
             .await?;
-        swept.blobs += 1;
-        // The schema's CHECK keeps a size at zero or more.
-        swept.bytes += u64::try_from(size).unwrap_or(0);
+        if rows.is_empty() {
+            break;
+        }
+        swept = forget(write, &rows, swept).await?;
     }
     // The files of the blobs just deleted are among those no row names. The write holds the
     // writer, so no put is between its file and its row.
@@ -306,6 +402,27 @@ pub async fn sweep(write: &mut Write, now: Timestamp) -> Result<Swept, StoreErro
         }
     }
     swept.files = blocking(move || Ok(remove_files(&unnamed))).await?;
+    Ok(swept)
+}
+
+/// Deletes the blob of each of `rows`, adding them to `swept`.
+async fn forget(
+    write: &mut Write,
+    rows: &[sqlx::sqlite::SqliteRow],
+    mut swept: Swept,
+) -> Result<Swept, StoreError> {
+    for row in rows {
+        let hash = codec::hash_from(&row.try_get::<Vec<u8>, _>("hash")?)
+            .map_err(unreadable("blob hash"))?;
+        let size: i64 = row.try_get("size")?;
+        sqlx::query(DELETE)
+            .bind(codec::hash_blob(&hash))
+            .execute(write.connection())
+            .await?;
+        swept.blobs += 1;
+        // The schema's CHECK keeps a size at zero or more.
+        swept.bytes += u64::try_from(size).unwrap_or(0);
+    }
     Ok(swept)
 }
 

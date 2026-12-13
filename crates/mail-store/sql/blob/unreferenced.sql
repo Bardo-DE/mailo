@@ -6,3 +6,4 @@ WHERE stored_at < ?
   AND NOT EXISTS (SELECT 1 FROM template_attachment WHERE blob = blob.hash)
   AND NOT EXISTS (SELECT 1 FROM outbox WHERE raw = blob.hash)
   AND NOT EXISTS (SELECT 1 FROM outbox_blob WHERE blob = blob.hash)
+  AND NOT EXISTS (SELECT 1 FROM blob_cut WHERE part = blob.hash)

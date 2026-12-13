@@ -18,6 +18,10 @@ jiff.workspace = true
 # Every blob is kept compressed (`blob`): mail compresses about 1.8x at level 3.
 # BSD-3-Clause (the C library) and MIT.
 zstd = { version = "0.14", default-features = false }
+# A message's long base64 parts are kept as blobs of their own (`blob::cut`): its parts found,
+# and their base64 written again to check it gives back the text cut. Both already in the lock.
+mail-parser.workspace = true
+base64.workspace = true
 hex.workspace = true
 # A large blob's file is written to a temporary file in its folder, then renamed into place; and
 # the temporary folder of `testing`'s stores.

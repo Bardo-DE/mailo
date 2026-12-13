@@ -5675,6 +5675,7 @@ dependencies = [
 name = "mail-store"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "bitflags 2.13.2",
  "email-crypto",
  "hex",
@@ -5682,6 +5683,7 @@ dependencies = [
  "log",
  "mail-domain",
  "mail-logic",
+ "mail-parser",
  "mail-store",
  "notify",
  "serde",
