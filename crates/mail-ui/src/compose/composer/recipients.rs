@@ -3,7 +3,7 @@
 //! The menu offers the contact groups whose name fits what was typed above the people, and
 //! choosing a group puts each of its members on the message (`contacts::groups`).
 
-use dioxus::prelude::{Signal, WritableExt};
+use dioxus::prelude::{ReadableExt, Signal, WritableExt};
 use mail_core::client::Client;
 use ui_components::prelude::Icon;
 
@@ -24,16 +24,22 @@ use mail_ui_kit::menu::MenuItem;
 /// thousand messages come from 97 senders. A menu that lags the field by a quiet period would
 /// offer people for text that is no longer there.
 pub async fn typed(mut page: Signal<Page>, list: List, value: String, client: &Client) {
-    {
+    let committed = {
         let mut write = page.write();
         unmark(&mut write, list);
         if let Some(done) = value.strip_suffix(',') {
             *write.typed_mut(list) = done.to_owned();
             commit_typed(&mut write, list);
-            return;
+            true
+        } else {
+            // The text is on the page at once; the book's answer follows it.
+            *write.typed_mut(list) = value.clone();
+            false
         }
-        // The text is on the page at once; the book's answer follows it.
-        *write.typed_mut(list) = value.clone();
+    };
+    if committed {
+        name_from_book(page, client).await;
+        return;
     }
     let (people, groups) = if value.trim().is_empty() {
         (Vec::new(), Vec::new())
@@ -55,6 +61,57 @@ pub async fn typed(mut page: Signal<Page>, list: List, value: String, client: &C
     } else {
         Float::People { list, active: 0 }
     };
+}
+
+/// Give each chip that is only its address's local part the name the book holds for it, so an
+/// address committed before the book's suggestions were read is named as one picked from them.
+/// A chip the person named (`Name <address>`) or has since removed is left as it is.
+pub async fn name_from_book(mut page: Signal<Page>, client: &Client) {
+    let bare: Vec<String> = {
+        let read = page.read();
+        read.to
+            .iter()
+            .chain(&read.cc)
+            .chain(&read.bcc)
+            .filter(|chip| is_bare(chip))
+            .map(|chip| chip.address.clone())
+            .collect()
+    };
+    for address in bare {
+        let Some(name) = client
+            .stored()
+            .contact(&address)
+            .await
+            // A book that cannot be read has no name for them: the chip keeps the address's.
+            .ok()
+            .flatten()
+            .and_then(|contact| contact.name)
+            .filter(|name| !name.trim().is_empty())
+        else {
+            continue;
+        };
+        let mut write = page.write();
+        let on = &mut *write;
+        let mut named = false;
+        for chip in on
+            .to
+            .iter_mut()
+            .chain(&mut on.cc)
+            .chain(&mut on.bcc)
+            .filter(|chip| chip.address == address && is_bare(chip))
+        {
+            chip.name.clone_from(&name);
+            named = true;
+        }
+        if named {
+            write.touch();
+        }
+    }
+}
+
+/// Whether `chip` shows nothing but its address's local part, as one made from a typed address.
+fn is_bare(chip: &Person) -> bool {
+    super::page::address(chip).is_some_and(|address| address.email.local() == chip.name)
 }
 
 /// What a group's row in the menu is keyed by: nothing an address can be, since an address's

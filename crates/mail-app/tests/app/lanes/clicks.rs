@@ -17,7 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::look::listed;
 use super::seed::with_account;
-use super::window::{Window, account, hours_ago};
+use super::window::{Window, account, hours_ago, subjects_of};
 
 /// The second account, at home.
 fn home() -> AccountId {
@@ -136,7 +136,8 @@ fn a_click_moves_the_window_to_the_space_that_holds_the_messages_account() {
             space_shown(&window)
         );
         assert_eq!(space_stored(&window), "Home", "the switch was not written");
-        assert_eq!(window.subjects(), [SUBJECT], "the list is not Home's Inbox");
+        // Home's Inbox is read once the space has switched, as the reader's conversation is.
+        window.until("the list is Home's Inbox", |h| subjects_of(h) == [SUBJECT]);
     });
 }
 

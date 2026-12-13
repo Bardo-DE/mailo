@@ -502,12 +502,9 @@ impl Window {
         hands::text(&self.harness, selector)
     }
 
-    /// The subjects of the list's rows, top to bottom.
+    /// The subjects of the list's rows, top to bottom ([`subjects_of`]).
     pub fn subjects(&self) -> Vec<String> {
-        (1..=self.harness.count(".list .ds-list-item"))
-            .map(|n| self.text(&format!("{} .ds-thread-sub", row(n))))
-            .filter(|subject| !subject.is_empty())
-            .collect()
+        subjects_of(&self.harness)
     }
 
     // --- Doing what a person does -----------------------------------------------------------
@@ -557,4 +554,12 @@ impl Window {
     pub fn submenu_item(&mut self, parent: &str, name: &str) {
         hands::submenu_item(&mut self.harness, parent, name);
     }
+}
+
+/// The subjects of the list's rows in `harness`, top to bottom.
+pub fn subjects_of(harness: &ui_harness::Harness) -> Vec<String> {
+    (1..=harness.count(".list .ds-list-item"))
+        .map(|n| hands::text(harness, &format!("{} .ds-thread-sub", row(n))))
+        .filter(|subject| !subject.is_empty())
+        .collect()
 }

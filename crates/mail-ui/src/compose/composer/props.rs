@@ -30,7 +30,9 @@ use super::later::{PICK_KEY, PICK_LABEL};
 use super::page::{Float, Guard, Page, PageKind, When};
 use super::protection::ProtectionRow;
 use super::receipt::ReceiptRow;
-use super::recipients::{commit_typed, people_items, pick_person, pop_last, remove, typed};
+use super::recipients::{
+    commit_typed, name_from_book, people_items, pick_person, pop_last, remove, typed,
+};
 use super::remind::RemindRow;
 use mail_core::client::provider::{provider, service_name};
 use mail_ui_kit::actions::{self, Own};
@@ -553,6 +555,9 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                     }
                     (Some(MenuKey::Enter), None) => {
                         commit_typed(&mut page.write(), list);
+                        spawn(async move {
+                            name_from_book(page, &mail_ui_kit::live::client()).await;
+                        });
                         event.prevent_default();
                     }
                     (Some(MenuKey::Escape), Some(_)) => {
@@ -588,6 +593,10 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                         return;
                     }
                     commit_typed(&mut write, list);
+                    drop(write);
+                    spawn(async move {
+                        name_from_book(page, &mail_ui_kit::live::client()).await;
+                    });
                 },
                 common: Common { extra_class: ExtraClass::parse("pinput").ok(), ..Common::default() },
             }

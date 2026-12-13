@@ -283,7 +283,11 @@ fn the_window_s_root_draws_the_reader_for_its_conversation_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
         let store = seeded(dir.path()).await;
         let lunch = thread(&store, INBOX[2].1).await.id;
-        let harness = message_window(&store, lunch);
+        let mut harness = message_window(&store, lunch);
+        // The body is drawn into its frame once it is read, after the heading.
+        settle_until(&mut harness, |h| {
+            h.frame("article.frame iframe.html").is_some()
+        });
 
         assert_eq!(
             harness.text_of(".reader-head h2").as_deref(),

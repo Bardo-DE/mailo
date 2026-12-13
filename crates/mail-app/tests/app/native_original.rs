@@ -420,10 +420,11 @@ fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_fo
         click(&mut window.harness, SHOW_IMAGES);
         assert!(window.original.consent().granted());
         let consented = vec![BADGE_URL.to_owned(), HERO_URL.to_owned()];
-        assert_eq!(
-            window.fetched.urls(),
-            consented,
-            "not exactly the consented images"
+        let fetched = &window.fetched;
+        until(
+            &mut window.harness,
+            "the consented images to be asked for",
+            |_| fetched.urls() == consented,
         );
         until(&mut window.harness, "the hero to load", |h| {
             h.frame(FRAME)

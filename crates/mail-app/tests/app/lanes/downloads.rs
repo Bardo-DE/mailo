@@ -311,15 +311,6 @@ fn save_all_writes_every_part_into_the_folder_chosen() {
         });
         window.click(".reader .att-head .ds-button");
         let written = |name: &str| chosen.path().join(name);
-        window.until("every part is written into the folder", |_| {
-            written("minutes (3).txt").exists() && written("escape.txt").exists()
-        });
-
-        assert_eq!(
-            window.asked(),
-            [mail_ui_kit::pick::Ask::Folder],
-            "Save All asked for something other than a folder"
-        );
         // (file, what it holds)
         let want = [
             ("minutes.txt", "already here"),
@@ -327,10 +318,23 @@ fn save_all_writes_every_part_into_the_folder_chosen() {
             ("minutes (3).txt", "part 1"),
             ("escape.txt", "part 2"),
         ];
-        for (name, holds) in want {
-            let text = std::fs::read_to_string(written(name)).unwrap_or_default();
-            assert_eq!(text.trim_end(), holds, "{name}");
-        }
+        // A file is claimed by its name and then written, so it is there before what it holds is.
+        let holds = |name: &str| {
+            std::fs::read_to_string(written(name))
+                // a file not there yet holds nothing
+                .unwrap_or_default()
+                .trim_end()
+                .to_owned()
+        };
+        window.until("every part is written into the folder", |_| {
+            want.iter().all(|(name, text)| holds(name) == *text)
+        });
+
+        assert_eq!(
+            window.asked(),
+            [mail_ui_kit::pick::Ask::Folder],
+            "Save All asked for something other than a folder"
+        );
         let mut names: Vec<String> = std::fs::read_dir(chosen.path())
             .expect("the folder")
             .flatten()

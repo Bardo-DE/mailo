@@ -100,9 +100,24 @@ fn a_sender_is_renamed_from_their_name_in_the_reader() {
         window.until("the editor asks for the name", |h| {
             h.is_focused(".contact-editor input")
         });
-        // The field starts with the name the mail gave: select it all and type over it.
+        // The field starts with the name the mail gave: once it shows it, select it all and type
+        // over it.
+        // What opening the message wrote (it is read now) redraws the reader under the editor,
+        // and a redraw while the field's text is selected loses the selection: let it land first.
+        window
+            .until_stored("what opening it wrote has landed", async |client| {
+                client.source().quiet()
+            })
+            .await;
+        window.until("the field shows the name the mail gave", |h| {
+            h.attr(".contact-editor input", "value").as_deref() == Some("Ada Lovelace")
+        });
         window.press(&[PRIMARY], Key::Char('a'), 1);
-        window.type_text("Ada King\n");
+        window.type_text("Ada King");
+        window.until("the field holds the new name", |h| {
+            h.attr(".contact-editor input", "value").as_deref() == Some("Ada King")
+        });
+        window.press(&[], Key::Enter, 1);
         window
             .until_stored("the book holds the new name", async |client| {
                 client

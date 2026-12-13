@@ -251,7 +251,8 @@ fn rows_picked_together_are_acted_on_as_one_gesture_and_one_undo() {
         assert_eq!(picked(&window), [1, 3, 4], "Ctrl-click adds");
         click_row(&mut window, 4, &[PRIMARY]);
         assert_eq!(picked(&window), [1, 3], "Ctrl-click takes away");
-        assert!(reading(&window.harness, subjects[0]), "Ctrl-click opened");
+        // The plain click's conversation is still the open one once it has been read.
+        window.until("Ctrl-click opened nothing", |h| reading(h, subjects[0]));
 
         // The bar's Star and Mute act on both; each is one Ctrl-Z.
         window.click(&labelled(&copy::aria::on_selected(copy::menus::STAR, 2)));
@@ -342,7 +343,7 @@ fn rows_picked_together_are_acted_on_as_one_gesture_and_one_undo() {
         assert_eq!(picked(&window), [2, 3, 4], "Shift-J twice");
         window.press(&[Key::Shift], Key::Char('k'), 1);
         assert_eq!(picked(&window), [2, 3], "Shift-K");
-        assert!(reading(&window.harness, subjects[1]), "Shift-J opened");
+        window.until("Shift-J opened nothing", |h| reading(h, subjects[1]));
 
         // e archives all three; one Ctrl-Z puts them all back, and is the whole entry.
         window.press(&[Key::Shift], Key::Char('j'), 1);
