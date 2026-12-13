@@ -52,8 +52,11 @@ async fn delete_now_is_erased_by_the_window_and_trash_is_kept() {
                 .map(|m| Change::MessageMailbox(*m, MailboxRole::Trash))
                 .collect(),
         };
+        // A day ago: a message is binned from the move that put it in Trash, and a deletion is
+        // erased only once the Undo it offered has run out.
+        let long_ago = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24);
         mail_core::fixtures::in_write!(store, |write| {
-            mail_core::write::apply(&mut write, &acct_account(), &moved, jiff::Timestamp::now())
+            mail_core::write::apply(&mut write, &acct_account(), &moved, long_ago)
                 .await
                 .unwrap();
             if delete == DeleteMeans::Now {
@@ -71,7 +74,7 @@ async fn delete_now_is_erased_by_the_window_and_trash_is_kept() {
                 mail_core::client::testing::core::erase::mark_deleted(
                     &mut write,
                     &[undo],
-                    jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24),
+                    long_ago,
                 )
                 .await
                 .unwrap();

@@ -1514,6 +1514,15 @@ mod tests {
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
         rebuild_settled(&mut dom).await;
         let mut seen = crate::ui::fixtures::Seen::default();
+        // The list is read after the first frame; `j` opens what it draws.
+        crate::ui::fixtures::settle_until(
+            &mut dom,
+            &mut seen,
+            std::time::Duration::from_millis(20),
+            ui_harness::harness::SETTLE_BOUND,
+            |dom| dioxus_ssr::render(dom).contains("ds-list-item"),
+        )
+        .await;
 
         let mut failures = Vec::new();
         for (action, slug, scrim) in PEEK_STEPS {
@@ -1522,8 +1531,9 @@ mod tests {
                 "open" | "escape" => {
                     let key_name = if *action == "open" { "j" } else { "Escape" };
                     seen = key(&mut dom, key_name);
-                    // A panel the UI kit floats is drawn on the render after the one that asked.
-                    let later = crate::ui::fixtures::drain_seen(&mut dom);
+                    // A panel the UI kit floats is drawn on the render after the one that asked,
+                    // and the reader is drawn once the client has read the conversation.
+                    let later = crate::ui::fixtures::settle_quiet_seen(&mut dom).await;
                     seen = seen.merge(later);
                 }
                 "scrim" => {

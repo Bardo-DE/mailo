@@ -2,7 +2,7 @@ use crate::reader::print::tool::{PrintChoice, ROWS, job_of};
 use crate::reader::print::{Job, PrintMenu, SAVED_AS, Sources, build, save_into, started};
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    INSIDE_THE_SHELL, Scripts, acct_account, chord, click, dispatching, rebuild_into, seeded, work,
+    INSIDE_THE_SHELL, Scripts, acct_account, chord, click, dispatching, seeded, work,
 };
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
@@ -234,7 +234,7 @@ async fn ctrl_p_with_nothing_open_does_nothing_and_with_a_thread_starts_printing
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs)
         .with_root_context(scripts.document());
-    let seen = rebuild_into(&mut dom);
+    let seen = crate::ui::fixtures::rebuild_settled(&mut dom).await;
     let shell = ElementId::from_raw(INSIDE_THE_SHELL as usize);
 
     let before = dioxus_ssr::render(&dom);

@@ -269,8 +269,10 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
     let rows = use_account_rows();
     let storage = use_storage(account.clone(), rows, waiting);
     let row = row_of(&rows.read(), &account);
-    // Removed from elsewhere while the page was shown: the pane goes back to the list.
-    let gone = row.is_none();
+    // Removed from elsewhere while the page was shown: the pane goes back to the list. Not before
+    // the accounts are read, which a window asked onto the page opens ahead of.
+    let read = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
+    let gone = row.is_none() && read.read().value().is_some();
     use_effect(use_reactive!(|gone| {
         if gone {
             to_list(shell);

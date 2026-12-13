@@ -386,6 +386,8 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
             shell.write().undo.pop()
         })
         .unwrap_or_else(|| panic!("Cancel Sending left no undo"));
+    // The undo reads the window's seams from its runtime.
+    let _runtime = window.enter();
     let mut resent = true;
     for resend in entry.iter().filter_map(|part| part.resend) {
         resent = resent && crate::compose::composer::send_again(&client, resend).await;
@@ -438,8 +440,9 @@ async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
     let drawn = sent.merge(crate::ui::fixtures::drain_seen(&mut window.dom));
 
     let opened = click(&mut window.dom, drawn.one("data-scheduled", "Friday"));
-    let opened = settle(&mut window.dom, opened);
-    let markup = window.settled().await;
+    let opened = settle(&mut window.dom, opened)
+        .merge(crate::ui::fixtures::settle_quiet_seen(&mut window.dom).await);
+    let markup = window.render();
     assert!(
         markup.contains("data-held=\"Friday\""),
         "not opened held:\n{markup}"

@@ -142,7 +142,8 @@ async fn two_keys() -> (
         &store,
         &secrets,
         armored.as_bytes(),
-        jiff::Timestamp::now(),
+        // The store keeps a moment to the millisecond, so the key handed back is the one read.
+        jiff::Timestamp::from_millisecond(jiff::Timestamp::now().as_millisecond()).unwrap(),
     )
     .await
     .unwrap()

@@ -199,8 +199,9 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
     let after = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
-    );
-    let markup = window.settled().await;
+    )
+    .merge(crate::ui::fixtures::settle_quiet_seen(&mut window.dom).await);
+    let markup = window.render();
     assert!(
         markup.contains("No S/MIME certificate for me@example.test"),
         "{markup}"
@@ -235,8 +236,9 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
     let after = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
-    );
-    let markup = window.settled().await;
+    )
+    .merge(crate::ui::fixtures::settle_quiet_seen(&mut window.dom).await);
+    let markup = window.render();
     assert!(
         markup.contains("No S/MIME certificate for dana@example.test"),
         "{markup}"

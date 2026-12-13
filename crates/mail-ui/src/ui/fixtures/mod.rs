@@ -57,6 +57,7 @@ pub(in crate::ui) use settle::{
     step_clock, step_clock_until_read,
 };
 pub(in crate::ui) use store::{
-    acct_account, client, empty, fetched, fetched_inbox, gmail_caps, held_and_remote, holding,
-    identify, inbox_query, kept_blob, provider_label, put_folders, realistic, seeded,
+    acct_account, another_client, client, empty, fetched, fetched_inbox, gmail_caps,
+    held_and_remote, holding, identify, inbox_query, kept_blob, provider_label, put_folders,
+    realistic, seeded,
 };

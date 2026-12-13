@@ -258,8 +258,9 @@ impl Client {
     /// caller may be a window's, polled only as it draws: a snapshot or the writer held across
     /// its frames would keep the store from everyone else, and a caller that stops waiting (a
     /// page closed) would undo a write half made. A stop waits for it as for every task of the
-    /// client.
-    pub(crate) async fn on_runtime<T, F>(&self, work: impl FnOnce(Client) -> F) -> T
+    /// client. A caller that reads the store itself ([`Client::source`])
+    /// reads it in here.
+    pub async fn on_runtime<T, F>(&self, work: impl FnOnce(Client) -> F) -> T
     where
         F: Future<Output = T> + Send + 'static,
         T: Send + 'static,
@@ -399,8 +400,11 @@ impl Client {
     /// it stale then, at its clock's time; a caller whose time moves otherwise (a test's virtual
     /// clock) waits for it and says so ([`Client::set_clock`], [`Client::invalidate`]).
     pub async fn next_clock(&self) -> Option<Timestamp> {
-        let shared = &self.0.shared;
-        crate::client::clock::next(shared.store(), shared.now()).await
+        self.on_runtime(async move |client| {
+            let shared = &client.0.shared;
+            crate::client::clock::next(shared.store(), shared.now()).await
+        })
+        .await
     }
 
     /// The clock the client reads and times its waits by ([`Client::set_clock`]).

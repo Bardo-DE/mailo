@@ -358,7 +358,14 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
         .with_root_context(passer);
     crate::ui::fixtures::rebuild_settled(&mut dom).await;
     settle_quiet(&mut dom).await;
-    assert!(matches!(link(&dom), Link::Current { .. }));
+    // `Probe` is the root: it holds the fetching itself, there is no window under it.
+    let link_of = |dom: &VirtualDom, account: AccountId| {
+        dom.in_scope(ScopeId::APP, || consume_context::<Fetching>().link(account))
+    };
+    assert!(matches!(
+        link_of(&dom, acct_account()),
+        Some(Link::Current { .. })
+    ));
 
     // A new account is fetched at once, from nothing: it is the first pass.
     let manual = presets::Manual {
@@ -383,9 +390,7 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     )
     .await;
     settle_quiet(&mut dom).await;
-    let added = dom.in_scope(crate::ui::fixtures::opened(), || {
-        fetching(&dom).link(acct_later())
-    });
+    let added = link_of(&dom, acct_later());
     assert!(
         matches!(
             added,
@@ -405,13 +410,9 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     // Gone: its link goes, and the pass it was running is cancelled and forgotten.
     seed::delete_account_row(&store, &acct_later()).await;
     settle_quiet(&mut dom).await;
-    assert_eq!(
-        dom.in_scope(crate::ui::fixtures::opened(), || fetching(&dom)
-            .link(acct_later())),
-        None
-    );
+    assert_eq!(link_of(&dom, acct_later()), None);
     assert!(
-        matches!(link(&dom), Link::Current { .. }),
+        matches!(link_of(&dom, acct_account()), Some(Link::Current { .. })),
         "the other account is untouched"
     );
 }

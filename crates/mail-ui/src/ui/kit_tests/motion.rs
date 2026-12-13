@@ -173,6 +173,8 @@ async fn dragging_a_row_onto_archive_archives_it() {
 
     pointer(&mut dom, "pointerdown", row, at(420.0, 120.0));
     pointer(&mut dom, "pointermove", row, at(300.0, 160.0));
+    // The drag goes live once the conversation it carries is read; the pointer moves on meanwhile.
+    settle_quiet(&mut dom).await;
     pointer(&mut dom, "pointermove", row, at(120.0, 300.0));
     let page = dioxus_ssr::render(&dom);
     assert!(
@@ -219,10 +221,23 @@ async fn a_row_dropped_on_a_label_wears_it() {
     let travel = seen.one("data-place", "travel");
 
     pointer(&mut dom, "pointerdown", row, at(420.0, 120.0));
+    pointer(&mut dom, "pointermove", row, at(300.0, 160.0));
+    // The drag goes live once the conversation it carries is read.
+    settle_quiet(&mut dom).await;
     pointer(&mut dom, "pointermove", row, at(120.0, 300.0));
     pointer(&mut dom, "pointerenter", travel, at(120.0, 300.0));
     pointer(&mut dom, "pointerup", travel, at(120.0, 300.0));
-    settle_quiet(&mut dom).await;
+    // Labelling is a chain of store calls the window waits on, which a quiet spell does not span.
+    settle_until(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        |dom| {
+            row_markup(&dioxus_ssr::render(dom), DANA).is_some_and(|row| row.contains(">travel<"))
+        },
+    )
+    .await;
     let page = dioxus_ssr::render(&dom);
     let labelled = row_markup(&page, DANA).expect("Dana's row is drawn");
     assert!(

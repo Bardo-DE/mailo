@@ -295,22 +295,25 @@ pub(in crate::ui) async fn search_now(
 ) -> (Results, HashMap<String, String>) {
     let history = mail_ui_kit::history::history(client).await;
     let (affinity, mut names) = (history.affinity(), history.names());
-    let mut results = match client.source().read().await {
-        Ok(mut read) => {
-            search::run(
-                query,
-                &mut mail_core::search::StoreSource(&mut read),
-                &affinity,
-                &commands(),
-                now,
-            )
-            .await
-        }
-        Err(why) => {
-            log::warn!("search: the store could not be read: {why}");
-            Results::default()
-        }
-    };
+    let typed = query.to_owned();
+    let mut results = client
+        .on_runtime(async move |client| match client.source().read().await {
+            Ok(mut read) => {
+                search::run(
+                    &typed,
+                    &mut mail_core::search::StoreSource(&mut read),
+                    &affinity,
+                    &commands(),
+                    now,
+                )
+                .await
+            }
+            Err(why) => {
+                log::warn!("search: the store could not be read: {why}");
+                Results::default()
+            }
+        })
+        .await;
     super::people::from_book(&mut results, &mut names, client, query, &history).await;
     (results, names)
 }

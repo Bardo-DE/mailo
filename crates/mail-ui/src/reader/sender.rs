@@ -174,10 +174,12 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
     let carded = use_resource({
         let address = person.address.clone();
         move || {
-            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
+            let client = mail_ui_kit::live::try_client();
+            if client.is_some() {
+                let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
+            }
             let open = !matches!(asked(), Asked::Resting);
             let address = address.clone();
-            let client = mail_ui_kit::live::try_client();
             async move {
                 match (open, client) {
                     (true, Some(client)) => mail_ui_kit::book::card_of(&client, &address)

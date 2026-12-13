@@ -60,14 +60,14 @@ fn lines() -> String {
 async fn letters(store: &mail_core::Store) {
     let checked = |verdict: &str| {
         format!(
-            "Authentication-Results: mx.provider.example; spf={verdict} smtp.mailfrom=brand.example;\r\n \
+            "Authentication-Results: mx.example.test; spf={verdict} smtp.mailfrom=brand.example;\r\n \
              dkim={verdict} header.d=brand.example; dmarc={verdict} header.from=brand.example\r\n"
         )
     };
     // The receiving server's fail, and under it a pass the sender forged.
     let forged = format!(
-        "{}Received: from attacker.example by mx.provider.example; Fri, 25 Sep 2026 10:00:00 +0000\r\n\
-         Authentication-Results: mx.provider.example; spf=pass; dkim=pass; dmarc=pass\r\n",
+        "{}Received: from attacker.example by mx.example.test; Fri, 25 Sep 2026 10:00:00 +0000\r\n\
+         Authentication-Results: mx.example.test; spf=pass; dkim=pass; dmarc=pass\r\n",
         checked("fail")
     );
     let html = "MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n";

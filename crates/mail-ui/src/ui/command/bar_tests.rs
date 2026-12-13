@@ -450,6 +450,15 @@ async fn new_message_to_writes_to_the_person_picked() {
     assert_eq!(listing(&bar), Some(BarListing::Recipient(String::new())));
     bar.typed("dana", |page| has(page, HEARD)).await;
     bar.key("Enter");
+    // The name the book gives them is read before the panel goes.
+    settle_until(
+        &mut bar.dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(20),
+        std::time::Duration::from_secs(10),
+        |dom| open(dom).is_none(),
+    )
+    .await;
     assert_eq!(open(&bar.dom), None, "the panel stayed");
     let draft = composing(&mut bar.dom).await.expect("no composer opened");
     let to: Vec<String> = crate::ui::fixtures::client(&store)

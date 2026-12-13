@@ -367,7 +367,9 @@ async fn archive_all_is_one_undo_for_the_whole_list() {
     for _ in 0..2 {
         listed.push(put(&store, "weekly@rust.test", ONE_CLICK, Held::Body).await);
     }
-    let mut dom = VirtualDom::new(Archiver).with_root_context(Handed(store.clone()));
+    let mut dom = VirtualDom::new(Archiver)
+        .with_root_context(Handed(store.clone()))
+        .with_root_context(crate::ui::fixtures::client(&store));
     let mut seen = rebuild_into(&mut dom);
     let shell = ARCHIVER_SHELL
         .with(std::cell::Cell::get)

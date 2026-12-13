@@ -485,15 +485,23 @@ thread_local! {
 /// same client: a client stops its tasks when the last of it is dropped, which waits for the
 /// runtime its caller is blocking.
 pub(in crate::ui) fn client(store: &Arc<Store>) -> mail_core::client::Client {
-    CLIENTS.with_borrow_mut(|held| {
-        if let Some((_, client)) = held.iter().find(|(kept, _)| Arc::ptr_eq(kept, store)) {
-            return client.clone();
-        }
-        let client = mail_core::client::Client::open(
-            store.clone(),
-            mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
-        );
-        held.push((store.clone(), client.clone()));
-        client
-    })
+    CLIENTS
+        .with_borrow(|held| {
+            held.iter()
+                .find(|(kept, _)| Arc::ptr_eq(kept, store))
+                .map(|(_, client)| client.clone())
+        })
+        .unwrap_or_else(|| another_client(store))
+}
+
+/// A client over `store` of its own, which [`client`] does not hand out: for a test of what two
+/// windows on one store each keep to themselves. Kept to the end of the test's thread, as
+/// [`client`]'s are.
+pub(in crate::ui) fn another_client(store: &Arc<Store>) -> mail_core::client::Client {
+    let client = mail_core::client::Client::open(
+        store.clone(),
+        mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
+    );
+    CLIENTS.with_borrow_mut(|held| held.push((store.clone(), client.clone())));
+    client
 }

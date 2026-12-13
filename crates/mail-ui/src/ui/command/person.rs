@@ -219,21 +219,23 @@ pub(super) fn Threads(shell: Signal<Shell>, threads: Signal<Vec<ThreadSummary>>)
                 return;
             };
             threads.set(Vec::new());
-            let found = match client.source().read().await {
-                Ok(mut read) => {
-                    mail_core::client::search::Source::listed(
-                        &mut mail_core::search::StoreSource(&mut read),
-                        &filter,
-                        mail_core::client::search::first(THREADS),
-                        jiff::Timestamp::now(),
-                    )
-                    .await
-                }
-                Err(why) => {
-                    log::warn!("the person's conversations were not read: {why}");
-                    Vec::new()
-                }
-            };
+            let found = client
+                .on_runtime(async move |client| match client.source().read().await {
+                    Ok(mut read) => {
+                        mail_core::client::search::Source::listed(
+                            &mut mail_core::search::StoreSource(&mut read),
+                            &filter,
+                            mail_core::client::search::first(THREADS),
+                            jiff::Timestamp::now(),
+                        )
+                        .await
+                    }
+                    Err(why) => {
+                        log::warn!("the person's conversations were not read: {why}");
+                        Vec::new()
+                    }
+                })
+                .await;
             if opened_now(shell) == Some(person) {
                 threads.set(found);
             }

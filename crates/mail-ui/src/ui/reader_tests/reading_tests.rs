@@ -430,6 +430,25 @@ async fn add_as(
     .expect("the messages are written");
 }
 
+/// Render, one frame at a time, until a frame has an iframe in it, and stop on that frame: what
+/// the reader sends off the thread once it has its thread (the senders' checks, a large message's
+/// rendering) has not landed in it. What the renders gave ids to is added to `seen`.
+pub(super) async fn until_framed(dom: &mut VirtualDom, seen: &mut crate::ui::fixtures::Seen) {
+    let bound = std::time::Duration::from_secs(10);
+    let framed = async {
+        while !dioxus_ssr::render(dom).contains("<iframe") {
+            dom.wait_for_work().await;
+            dom.render_immediate(seen);
+        }
+    };
+    let framed = tokio::time::timeout(bound, framed).await.is_ok();
+    assert!(
+        framed,
+        "no frame within {bound:?}:\n{}",
+        dioxus_ssr::render(dom)
+    );
+}
+
 pub(super) fn iframe_srcdoc(page: &str) -> String {
     let Some(at) = page.find("<iframe") else {
         panic!("no iframe:\n{page}");
@@ -469,14 +488,7 @@ async fn a_message_past_the_frames_room_is_rendered_off_the_thread_and_then_draw
     crate::ui::fixtures::rebuild_into(&mut dom);
     // The thread is read; the long message is still being rendered off the thread when the
     // first frame has the short one drawn.
-    crate::ui::fixtures::settle_until(
-        &mut dom,
-        &mut crate::ui::fixtures::Seen::default(),
-        std::time::Duration::from_millis(5),
-        std::time::Duration::from_secs(10),
-        |dom| dioxus_ssr::render(dom).contains("<iframe"),
-    )
-    .await;
+    until_framed(&mut dom, &mut crate::ui::fixtures::Seen::default()).await;
     let first = dioxus_ssr::render(&dom);
     assert_eq!(first.matches("<iframe").count(), 1, "{first}");
     assert!(iframe_srcdoc(&first).contains("the short one"), "{first}");
@@ -685,14 +697,7 @@ async fn open_configured(
         .with_root_context(dirs.clone());
     let mut seen = rebuild_into(&mut dom);
     // The reader has its thread once its frame is drawn; the sender's checks come after.
-    crate::ui::fixtures::settle_until(
-        &mut dom,
-        &mut seen,
-        std::time::Duration::from_millis(5),
-        std::time::Duration::from_secs(10),
-        |dom| dioxus_ssr::render(dom).contains("<iframe"),
-    )
-    .await;
+    until_framed(&mut dom, &mut seen).await;
     (dom, seen, dir)
 }
 

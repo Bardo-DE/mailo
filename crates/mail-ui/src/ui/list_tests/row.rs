@@ -155,7 +155,17 @@ async fn the_readers_move_menu_holds_the_keys_and_opens_once() {
         ..
     } = window().await;
     let opened = click(&mut dom, crate::ui::fixtures::row_named(&seen, &subject));
-    let opened = settle(&mut dom, opened);
+    let mut opened = settle(&mut dom, opened);
+    // The reader draws its ⋯ once the conversation it opened on is read.
+    for _ in 0..50 {
+        if !opened
+            .all("aria-label", mail_ui_model::copy::aria::MORE)
+            .is_empty()
+        {
+            break;
+        }
+        opened = opened.merge(crate::ui::fixtures::settle_quiet_seen(&mut dom).await);
+    }
     let more = *opened
         .all("aria-label", mail_ui_model::copy::aria::MORE)
         .last()

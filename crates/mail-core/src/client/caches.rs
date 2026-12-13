@@ -22,12 +22,12 @@ use std::sync::Arc;
 /// One for the whole app, which it hands to whoever reads: two of them share nothing. It is filled
 /// by a call on the client ([`Client::looking`]).
 #[derive(Debug, Default)]
-pub struct Looks(core::Looks);
+pub struct Looks(Arc<core::Looks>);
 
 impl Looks {
     /// A fresh set of lookups, with nothing found yet.
     pub fn new() -> Self {
-        Looks(core::Looks::new())
+        Looks(Arc::new(core::Looks::new()))
     }
 
     /// How often `read` really read, so a test can say that a path did not.
@@ -162,48 +162,72 @@ impl Client {
 #[derive(Clone, Copy, Debug)]
 pub struct Looking<'a> {
     client: &'a Client,
-    of: &'a core::Looks,
+    of: &'a Arc<core::Looks>,
 }
 
 impl Looking<'_> {
     /// [`core::Looks::checks`].
     pub async fn checks(&self, message: MessageId, raw: BlobHash) -> Option<AuthenticationResults> {
-        self.of.checks(self.client.store(), message, raw).await
+        let of = Arc::clone(self.of);
+        self.client
+            .on_runtime(async move |client| of.checks(client.store(), message, raw).await)
+            .await
     }
 
     /// [`core::Looks::invite`].
     pub async fn invite(&self, message: MessageId, body: Option<BlobHash>) -> Option<Invited> {
-        self.of.invite(self.client.store(), message, body).await
+        let of = Arc::clone(self.of);
+        self.client
+            .on_runtime(async move |client| of.invite(client.store(), message, body).await)
+            .await
     }
 
     /// [`core::Looks::invite_again`].
     pub async fn invite_again(&self, message: MessageId) -> Option<Invited> {
-        self.of.invite_again(self.client.store(), message).await
+        let of = Arc::clone(self.of);
+        self.client
+            .on_runtime(async move |client| of.invite_again(client.store(), message).await)
+            .await
     }
 
     /// [`core::Looks::receipts`].
     pub async fn receipts(&self, key: &[(MessageId, Option<BlobHash>)]) -> Vec<Receipt> {
-        self.of.receipts(self.client.store(), key).await
+        let (of, key) = (Arc::clone(self.of), key.to_vec());
+        self.client
+            .on_runtime(async move |client| of.receipts(client.store(), &key).await)
+            .await
     }
 
     /// [`core::Looks::code`].
     pub async fn code(&self, message: MessageId, body: Option<BlobHash>) -> Option<String> {
-        self.of.code(self.client.store(), message, body).await
+        let of = Arc::clone(self.of);
+        self.client
+            .on_runtime(async move |client| of.code(client.store(), message, body).await)
+            .await
     }
 
     /// [`core::Looks::post`].
     pub async fn post(&self, thread: ThreadId, key: &Bodies) -> Option<MessageId> {
-        self.of.post(self.client.store(), thread, key).await
+        let (of, key) = (Arc::clone(self.of), key.clone());
+        self.client
+            .on_runtime(async move |client| of.post(client.store(), thread, &key).await)
+            .await
     }
 
     /// [`core::Looks::receipt_again`].
     pub async fn receipt_again(&self, message: MessageId) {
-        self.of.receipt_again(self.client.store(), message).await
+        let of = Arc::clone(self.of);
+        self.client
+            .on_runtime(async move |client| of.receipt_again(client.store(), message).await)
+            .await
     }
 
     /// [`core::Looks::offer`].
     pub async fn offer(&self, thread: ThreadId, key: &Bodies) -> Option<Offer> {
-        self.of.offer(self.client.store(), thread, key).await
+        let (of, key) = (Arc::clone(self.of), key.clone());
+        self.client
+            .on_runtime(async move |client| of.offer(client.store(), thread, &key).await)
+            .await
     }
 
     /// [`core::Looks::sealed`].
@@ -214,8 +238,12 @@ impl Looking<'_> {
         body: Option<BlobHash>,
         now: Timestamp,
     ) -> Opening {
-        self.of
-            .sealed(self.client.store(), secrets, message, body, now)
+        let (of, secrets) = (Arc::clone(self.of), secrets.clone());
+        self.client
+            .on_runtime(async move |client| {
+                of.sealed(client.store(), &secrets, message, body, now)
+                    .await
+            })
             .await
     }
 
@@ -228,8 +256,12 @@ impl Looking<'_> {
         passphrase: Password,
         now: Timestamp,
     ) -> Opening {
-        self.of
-            .unlocked(self.client.store(), secrets, message, body, passphrase, now)
+        let (of, secrets) = (Arc::clone(self.of), secrets.clone());
+        self.client
+            .on_runtime(async move |client| {
+                of.unlocked(client.store(), &secrets, message, body, passphrase, now)
+                    .await
+            })
             .await
     }
 }
@@ -244,15 +276,22 @@ pub struct Framing<'a> {
 impl Framing<'_> {
     /// [`core::Frames::uncached`].
     pub async fn uncached(&self, message: &Message, policy: SanitizePolicy) -> FrameBody {
-        self.of.uncached(self.client.store(), message, policy).await
+        let (of, message) = (Arc::clone(self.of), message.clone());
+        self.client
+            .on_runtime(async move |client| of.uncached(client.store(), &message, policy).await)
+            .await
     }
 
     /// [`core::Frames::rendered`].
     pub async fn rendered(&self, message: &Message, policy: SanitizePolicy) -> Arc<FrameBody> {
-        self.of.rendered(self.client.store(), message, policy).await
+        let (of, message) = (Arc::clone(self.of), message.clone());
+        self.client
+            .on_runtime(async move |client| of.rendered(client.store(), &message, policy).await)
+            .await
     }
 
     /// [`core::Frames::render_inline`].
+    // Runs in the caller's task: `room` and `later` are the caller's, written as it renders.
     pub async fn render_inline(
         &self,
         message: &Message,
@@ -277,6 +316,7 @@ impl Framing<'_> {
     }
 
     /// [`core::Frames::warm_now`].
+    // Runs in the caller's task: `still_wanted` is the caller's to ask.
     pub async fn warm_now(
         &self,
         threads: &[ThreadId],

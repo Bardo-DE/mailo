@@ -33,7 +33,7 @@ async fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work)
     key(&mut dom, "c");
     // The page opens once the client has read its draft.
     settle_quiet(&mut dom).await;
-    let mut desk = dom.in_scope(dioxus_core::ScopeId::APP, consume_context::<Desk>);
+    let mut desk = dom.in_scope(crate::ui::fixtures::opened(), consume_context::<Desk>);
     let mut page = dom.in_runtime(|| {
         desk.current
             .peek()

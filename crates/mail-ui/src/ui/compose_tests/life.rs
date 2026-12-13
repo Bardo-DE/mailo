@@ -44,7 +44,7 @@ async fn two_clients_keep_their_own_record_of_the_drafts_they_wrote() {
     let (store, _dir) = seeded().await;
     let (one, other) = (
         crate::ui::fixtures::client(&store),
-        crate::ui::fixtures::client(&store),
+        crate::ui::fixtures::another_client(&store),
     );
     assert_eq!(life::stamp(&one), 1);
     assert_eq!(life::stamp(&one), 2);
@@ -616,8 +616,9 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
     let painted = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
-    );
-    let markup = window.settled().await;
+    )
+    .merge(crate::ui::fixtures::settle_quiet_seen(&mut window.dom).await);
+    let markup = window.render();
     assert_eq!(
         queued(&store).await,
         before_queue + 1,

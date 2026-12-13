@@ -135,6 +135,8 @@ async fn the_import_sheet_says_what_is_at_the_path_and_where_it_goes() {
         seen.one("aria-label", "Import into: Local folders"),
     );
     crate::ui::fixtures::drain(&mut dom);
+    // The menu is drawn a frame after the click, over the folders the sheet reads.
+    crate::ui::fixtures::settle_quiet(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     assert!(
         page.contains("This computer"),

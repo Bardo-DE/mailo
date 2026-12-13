@@ -134,6 +134,19 @@ fn a_saved_toast_names_the_folder() {
 /// not one that fetches on open, so the prompt is what is drawn).
 async fn headers_only() -> (Arc<Store>, ThreadId, tempfile::TempDir) {
     let (store, dir) = seeded().await;
+    // POP3 has no fetch of one message: its bodies come with a sync.
+    let plan = AccountPlan {
+        incoming: Incoming::Pop3 {
+            endpoint: Endpoint {
+                host: "pop.example.test".to_owned(),
+                port: 995,
+                tls: Tls::Implicit,
+            },
+            leave: LeaveOnServer::Keep,
+        },
+        ..mail_core::client::testing::seed::plan("me@example.test")
+    };
+    mail_core::client::testing::seed::add_planned(&store, &acct_account(), &plan, None).await;
     let thread = ThreadId::generate();
     let message = Message {
         id: MessageId::generate(),

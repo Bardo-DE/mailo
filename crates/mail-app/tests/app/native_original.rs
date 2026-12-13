@@ -227,7 +227,8 @@ async fn open() -> Window {
         .with_frame_links(original.links())
         .with_contexts(original.contexts());
     let mut harness = Harness::new(mail_ui::ui::native::root, config);
-    harness.advance(ms(300));
+    // The window draws once what it opens on is read, which a fixed span does not wait for.
+    crate::settle::settle_until(&mut harness, |h| h.count(".list .ds-thread") > 0);
     Window {
         harness,
         original,

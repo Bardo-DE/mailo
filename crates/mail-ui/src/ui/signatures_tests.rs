@@ -4,7 +4,7 @@
 //! under the words.
 
 use crate::ui::fixtures::{Seen, Work, click, drain_seen, identify, settle_quiet, type_into, work};
-use crate::ui::settings_tests::window::opened_on;
+use crate::ui::settings_tests::window::{opened_on, settled};
 use crate::ui::signatures::row_id;
 use dioxus::dioxus_core::VirtualDom;
 use mail_core::client::testing::core::signature;
@@ -54,8 +54,9 @@ async fn pushed(built: &Work, made: &Signature) -> (VirtualDom, Seen) {
             &crate::settings::window::account_list::row_id("signatures-pane", &account),
         ),
     );
-    let seen = seen.merge(picked).merge(drain_seen(&mut dom));
-    let seen = click(&mut dom, seen.one("id", &row_id(made.id))).merge(drain_seen(&mut dom));
+    // The account's signatures are read once its page is up.
+    let seen = seen.merge(picked).merge(settled(&mut dom).await);
+    let seen = click(&mut dom, seen.one("id", &row_id(made.id))).merge(settled(&mut dom).await);
     (dom, seen)
 }
 
@@ -114,6 +115,15 @@ async fn a_name_the_store_refuses_is_said_on_the_page() {
     let name = seen.one("aria-placeholder", mail_domain::UNNAMED_SIGNATURE);
     type_into(&mut dom, name, "Home");
     let _ = drain_seen(&mut dom);
+    // The refusal comes from the write the typing started.
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(50),
+        std::time::Duration::from_secs(10),
+        |dom| dioxus_ssr::render(dom).contains(copy::errors::NOT_KEPT_HERE),
+    )
+    .await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(copy::errors::NOT_KEPT_HERE), "{page}");
     // And it outlasts the redraw the store moving causes, which finds the signature gone.

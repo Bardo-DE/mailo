@@ -511,7 +511,20 @@ async fn several_accounts_are_each_named_over_their_folders() {
     let mut inbox = folder("INBOX", Some('.'));
     inbox.account = other.clone();
     put_folders(&store, &other, vec![inbox, lists]).await;
-    let page = frame(store).await;
+    // One Space over both accounts: the window lists the folders of the Space's accounts.
+    let spaces = mail_ui_kit::space::built(
+        vec![(
+            "Mail".to_owned(),
+            ui_components::prelude::SpaceLook::default(),
+            mail_ui_kit::space::Mail::of(vec![acct_imap(), other.clone()]),
+        )],
+        0,
+    );
+    let mut dom = VirtualDom::new(App)
+        .with_root_context(crate::ui::fixtures::client(&store))
+        .with_root_context(spaces);
+    rebuild_settled(&mut dom).await;
+    let page = dioxus_ssr::render(&dom);
     assert!(page.contains("me@elsewhere.example"), "{page}");
     let offences = crate::ui::style::tests::markup_offences(&page);
     assert!(offences.is_empty(), "the markup lint: {offences:#?}");

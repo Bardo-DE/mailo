@@ -92,6 +92,16 @@ mod searching_in_the_window {
         tokio::time::pause();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
         crate::ui::fixtures::rebuild_into(&mut dom);
+        // The window draws once what it opens on is read, and its rows once they are: waited for
+        // with no timer, which the paused clock would run out at once. Every render keeps what it
+        // set, so the shell the keys go to is found when it is drawn.
+        loop {
+            dom.wait_for_work().await;
+            dom.render_immediate(&mut crate::ui::fixtures::Seen::default());
+            if dioxus_ssr::render(&dom).contains("ds-list-item") {
+                break;
+            }
+        }
         #[expect(
             clippy::unused_result_ok,
             reason = "let the mount-time effects run: the label index is one of them, and the whole question is whether it is there by the time someone types"
@@ -186,7 +196,7 @@ mod searching_in_the_window {
 async fn the_unread_filter_key_waits_for_an_open_menu() {
     // The stylesheet in the markup names the class too: the row is the element wearing it.
     const FILTER_ROW: &str = "class=\"quick-filter\"";
-    use crate::ui::fixtures::{INSIDE_THE_SHELL, PRIMARY, click, drain_seen, rebuild_into, work};
+    use crate::ui::fixtures::{INSIDE_THE_SHELL, PRIMARY, click, drain_seen, work};
     use dioxus::html::input_data::keyboard_types::Modifiers;
 
     dispatching();
@@ -194,7 +204,7 @@ async fn the_unread_filter_key_waits_for_an_open_menu() {
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
-    let seen = rebuild_into(&mut dom);
+    let seen = crate::ui::fixtures::rebuild_settled(&mut dom).await;
     let seen = seen.merge(drain_seen(&mut dom));
     let shell = dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize);
     let page = until(&mut dom, |page| page.contains("ds-list-item")).await;

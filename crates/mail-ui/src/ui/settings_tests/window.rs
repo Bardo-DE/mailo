@@ -83,21 +83,21 @@ impl OpenSettings for Asked {
 }
 
 /// The main window over `built`, its Settings window a recorder.
-fn main_window(built: &Work) -> (VirtualDom, Seen, Arc<Asked>) {
+async fn main_window(built: &Work) -> (VirtualDom, Seen, Arc<Asked>) {
     dispatching();
     let asked = Arc::new(Asked::default());
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
         .with_root_context(SettingsWindows(asked.clone()));
-    let seen = rebuild_into(&mut dom);
+    let seen = crate::ui::fixtures::rebuild_settled(&mut dom).await;
     (dom, seen, asked)
 }
 
 #[tokio::test]
 async fn command_comma_and_the_foot_menu_ask_for_the_settings_window() {
     let built = work().await;
-    let (mut dom, seen, asked) = main_window(&built);
+    let (mut dom, seen, asked) = main_window(&built).await;
     let _ = chord(
         &mut dom,
         ",",

@@ -231,18 +231,16 @@ async fn eventually(dom: &mut VirtualDom, what: &str, holds: impl Fn(&VirtualDom
 }
 
 fn fetching(dom: &VirtualDom) -> Fetching {
-    dom.in_scope(crate::ui::fixtures::opened(), consume_context::<Fetching>)
+    dom.in_scope(ScopeId::APP, consume_context::<Fetching>)
 }
 
 fn link(dom: &VirtualDom) -> Link {
-    dom.in_scope(crate::ui::fixtures::opened(), || {
-        fetching(dom).link(acct_account())
-    })
-    .expect("the account has a link")
+    dom.in_scope(ScopeId::APP, || fetching(dom).link(acct_account()))
+        .expect("the account has a link")
 }
 
 fn moved(dom: &VirtualDom) -> u64 {
-    dom.in_scope(crate::ui::fixtures::opened(), mail_ui_kit::live::moved_peek)
+    dom.in_scope(ScopeId::APP, mail_ui_kit::live::moved_peek)
 }
 
 fn is_live(dom: &VirtualDom) -> bool {

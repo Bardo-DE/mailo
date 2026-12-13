@@ -1,14 +1,15 @@
 use super::{Age, candidates};
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    INSIDE_THE_SHELL, PRIMARY, chord, click, dispatching, pick_named, rebuild_settled, settle,
-    settle_quiet, thread_like, work,
+    INSIDE_THE_SHELL, PRIMARY, Seen, chord, click, dispatching, pick_named, rebuild_settled,
+    settle, settle_until_read, thread_like, work,
 };
 use dioxus::prelude::*;
 use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_kit::clock::WallClock;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The fixture's one read conversation that nobody starred: Sam's notes are read but starred.
 const ACCEPTED: &str = "Accepted: Design review, Thursday 14:00";
@@ -115,7 +116,15 @@ async fn the_sheet_archives_what_it_lists_and_undo_restores_it() {
         .unwrap_or_else(|| panic!("no {button:?} button"));
     let clicked = click(&mut dom, archive);
     let _ = settle(&mut dom, clicked);
-    settle_quiet(&mut dom).await;
+    // The archive is a chain of store calls the window waits on, which a quiet spell does not span.
+    settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        Duration::from_millis(80),
+        Duration::from_secs(10),
+        async |_| !in_inbox(&built.store, accepted).await,
+    )
+    .await;
     assert!(
         !in_inbox(&built.store, accepted).await,
         "it was not archived"
@@ -137,7 +146,14 @@ async fn the_sheet_archives_what_it_lists_and_undo_restores_it() {
         PRIMARY,
         dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
-    settle_quiet(&mut dom).await;
+    settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        Duration::from_millis(80),
+        Duration::from_secs(10),
+        async |_| in_inbox(&built.store, accepted).await,
+    )
+    .await;
     assert!(
         in_inbox(&built.store, accepted).await,
         "undo did not bring it back"

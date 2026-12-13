@@ -114,7 +114,11 @@ async fn saved_listed_started_from_and_deleted() {
         slash(&mut write);
         assert!(pick(&mut write, START_KEY));
     });
-    let markup = window.render();
+    // The templates are read from the client when the list opens.
+    let mut drawn = crate::ui::fixtures::Seen::default();
+    let markup = window
+        .drawn_until(&mut drawn, |markup| markup.contains(">Weekly<"))
+        .await;
     assert!(markup.contains("Start from a template"), "{markup}");
     assert!(
         markup.contains(">Weekly<"),

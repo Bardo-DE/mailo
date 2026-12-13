@@ -85,6 +85,10 @@ pub fn KeysPage(whose: Whose) -> Element {
     let mut busy = use_signal(|| Busy::Idle);
     let mut confirm = use_signal(|| Confirm::Nothing);
     let rows = crate::data::use_account_rows();
+    // Which list a key or certificate belongs on depends on the accounts, so nothing is listed
+    // until they are read: Other Keys would list an own certificate before its account is known.
+    let known = crate::live::use_live(|| mail_core::client::query::Accounts);
+    let accounts_read = known.read().value().is_some();
     let accounts: Vec<String> = rows
         .read()
         .iter()
@@ -93,7 +97,7 @@ pub fn KeysPage(whose: Whose) -> Element {
         .collect();
     // Read off the frame, again whenever the store moves (every change, and a toast's Undo that
     // puts a deleted key back, moves it) or the accounts change; nothing is
-    // listed until the first read has ended.
+    // listed until the first read has ended and the accounts are known.
     let mut read = use_signal(|| None::<Read>);
     let _reading = use_resource(move || {
         let _ = crate::live::moved_for(
@@ -105,7 +109,7 @@ pub fn KeysPage(whose: Whose) -> Element {
             read.set(Some(Read::of(&client, &rows).await));
         }
     });
-    let loaded = read.read().clone();
+    let loaded = read.read().clone().filter(|_| accounts_read);
     let Read {
         keys,
         failed,

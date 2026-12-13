@@ -47,15 +47,28 @@ fn description(tag: &str) -> Option<&str> {
     Some(text).filter(|text| !text.trim().is_empty())
 }
 
+/// Render until the list has drawn its rows: the client reads them after the first frame.
+async fn listed(dom: &mut VirtualDom) {
+    crate::ui::fixtures::settle_until(
+        dom,
+        &mut crate::ui::fixtures::Seen::default(),
+        std::time::Duration::from_millis(20),
+        ui_harness::harness::SETTLE_BOUND,
+        |dom| dioxus_ssr::render(dom).contains("ds-list-item"),
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn every_icon_button_in_the_window_has_a_tip() {
     dispatching();
     let (store, _dir) = realistic().await;
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
     crate::ui::fixtures::rebuild_settled(&mut dom).await;
+    listed(&mut dom).await;
     // A conversation open, so the reader's toolbar is drawn beside the list's.
     key(&mut dom, "j");
-    drain_seen(&mut dom);
+    crate::ui::fixtures::settle_quiet(&mut dom).await;
     every_tip(&dioxus_ssr::render(&dom), 8);
 }
 

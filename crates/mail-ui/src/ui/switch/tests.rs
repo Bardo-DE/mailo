@@ -1,8 +1,7 @@
 use super::{recall_of, restore};
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    INSIDE_THE_SHELL, Scripts, Work, chord, dispatching, rebuild_into, rebuild_settled, root_attr,
-    work,
+    INSIDE_THE_SHELL, Scripts, Work, chord, dispatching, rebuild_settled, root_attr, work,
 };
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
@@ -205,11 +204,11 @@ fn with_second(built: &Work, name: &str, look: SpaceLook, mail: Mail) -> SpaceId
 }
 
 /// `App` on `built`, first frame rendered.
-fn app_on(built: &Work) -> VirtualDom {
+async fn app_on(built: &Work) -> VirtualDom {
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
-    let _ = rebuild_into(&mut dom);
+    let _ = rebuild_settled(&mut dom).await;
     dom
 }
 
@@ -290,7 +289,7 @@ async fn the_first_frame_and_a_switch_paint_a_space_the_same() {
         let want = FrameVars::of(&look, scheme).style_attr();
         let built = work().await;
         with_second(&built, "Other", look.clone(), Mail::default());
-        let mut dom = app_on(&built);
+        let mut dom = app_on(&built).await;
         let switched = switch_to(&mut dom, "2");
 
         let opened = work().await;
@@ -298,7 +297,7 @@ async fn the_first_frame_and_a_switch_paint_a_space_the_same() {
         let mut stored = space::load(&opened.dirs);
         stored.select(other);
         space::save(Some(&opened.dirs), &stored).unwrap_or_else(|e| panic!("{e}"));
-        let first = dioxus_ssr::render(&app_on(&opened));
+        let first = dioxus_ssr::render(&app_on(&opened).await);
 
         for (how, page) in [("switched to", &switched), ("opened on", &first)] {
             let style = root_attr(page, "style").unwrap_or_default();
@@ -326,7 +325,7 @@ async fn a_switch_keeps_the_old_gradient_behind_the_new_one() {
     let work_look = space::load(&built.dirs).current().look.clone();
     let home = dotted(PRESETS[2].dots);
     with_second(&built, "Home", home.clone(), Mail::default());
-    let mut dom = app_on(&built);
+    let mut dom = app_on(&built).await;
     let old = gradient(&derive(&work_look.dots, Scheme::Light));
     let new = gradient(&derive(&home.dots, Scheme::Light));
     let before = layers(&dioxus_ssr::render(&dom));
@@ -360,7 +359,7 @@ async fn no_space_writes_an_accent_before_or_after_a_switch() {
         ..dotted(PRESETS[1].dots)
     };
     with_second(&built, "Plain", dotted, Mail::default());
-    let mut dom = app_on(&built);
+    let mut dom = app_on(&built).await;
     let first = root_attr(&dioxus_ssr::render(&dom), "style").unwrap_or_default();
     assert!(!first.contains("--accent"), "Work wrote an accent: {first}");
     let switched = root_attr(&switch_to(&mut dom, "2"), "style").unwrap_or_default();

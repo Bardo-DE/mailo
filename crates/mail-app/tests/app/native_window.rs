@@ -258,8 +258,10 @@ fn the_reader_s_menu_and_shift_enter_ask_for_a_window_of_its_own() {
         harness.click(more);
         harness.advance(ms(300));
         crate::row_menu::press_menu_item(&mut harness, "View");
-        press_open_in_window(&mut harness);
         want.extend(asked_for(&store, INBOX[1].1).await);
+        press_open_in_window(&mut harness);
+        // The ask is made once the window has read where the conversation is.
+        settle_until(&mut harness, |_| recorder.asked() == want);
         assert_eq!(recorder.asked(), want, "the reader's menu");
         assert_eq!(harness.count(".ds-menu"), 0, "the pick left the menu open");
 

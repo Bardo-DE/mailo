@@ -2,7 +2,7 @@
 //! else, a pick files the conversation through `Op::File` with the undo every op has, and a row
 //! dropped on a folder in the sidebar is filed the same way.
 
-use crate::ui::fixtures::{kept_blob, settle_quiet};
+use crate::ui::fixtures::{kept_blob, settle_quiet, settle_until_read};
 use std::sync::Arc;
 
 use dioxus::html::input_data::keyboard_types::Modifiers;
@@ -290,7 +290,15 @@ async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
         // The list and its field are both named "Move to"; the keys go to the field.
         *menu.all("aria-label", "Move to").last().expect("the field"),
     );
-    settle_quiet(&mut dom).await;
+    // The move is a chain of store calls the window waits on, which a quiet spell does not span.
+    settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        async |_| in_folder(&store, FROM).await == from_before - 1,
+    )
+    .await;
     assert_eq!(
         in_folder(&store, FROM).await,
         from_before - 1,
@@ -316,7 +324,14 @@ async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
         crate::ui::fixtures::PRIMARY,
         dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
-    settle_quiet(&mut dom).await;
+    settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        async |_| in_folder(&store, FROM).await == from_before,
+    )
+    .await;
     assert_eq!(
         in_folder(&store, FROM).await,
         from_before,
@@ -438,12 +453,21 @@ async fn a_row_dropped_on_a_folder_is_filed_there() {
     let target = seen.folder("收據");
     pointer(&mut dom, "pointerdown", row, at(420.0, 120.0, true));
     pointer(&mut dom, "pointermove", row, at(300.0, 160.0, true));
+    // The drag goes live once the conversation it carries is read.
+    settle_quiet(&mut dom).await;
     pointer(&mut dom, "pointermove", row, at(120.0, 300.0, true));
     let lit = dioxus_ssr::render(&dom);
     assert!(folder_accepts(&lit), "no folder offers to take it: {lit}");
     pointer(&mut dom, "pointerenter", target, at(120.0, 300.0, true));
     pointer(&mut dom, "pointerup", target, at(120.0, 300.0, false));
-    settle_quiet(&mut dom).await;
+    settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        async |_| in_folder(&store, FROM).await == moving_before - 1,
+    )
+    .await;
 
     assert_eq!(
         in_folder(&store, FROM).await,

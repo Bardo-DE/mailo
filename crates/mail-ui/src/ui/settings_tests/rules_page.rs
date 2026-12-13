@@ -898,10 +898,22 @@ async fn a_replying_rule_has_the_days_between_answers() {
     };
     type_into(&mut dom, seen.one("aria-placeholder", "4"), "9");
     click(&mut dom, seen.one("aria-label", copy::aria::SAVE_RULE));
-    landed(&mut dom, Seen::default()).await;
-    let kept = work::listed(&client, row.id.clone()).await.unwrap();
-    let away = kept.iter().find(|l| l.rule.id == ids[0]).unwrap();
-    assert_eq!(away.rule.reply_days, 9, "the days were not kept");
+    // The save is a task of the page's: wait for it to be in the store, not for the page to rest.
+    let days_of = async |client: &mail_core::client::Client| {
+        let kept = work::listed(client, row.id.clone()).await.unwrap();
+        kept.iter()
+            .find(|l| l.rule.id == ids[0])
+            .map(|l| l.rule.reply_days)
+    };
+    crate::ui::fixtures::settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(50),
+        std::time::Duration::from_secs(10),
+        async |_| days_of(&client).await == Some(9),
+    )
+    .await;
+    assert_eq!(days_of(&client).await, Some(9), "the days were not kept");
 
     let (push, _) = counting();
     let mut dom = sheet_at(

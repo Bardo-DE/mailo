@@ -135,6 +135,12 @@ fn f_forwards_the_text_under_a_header_and_forward_as_attachment_encloses_the_mes
                 .is_some_and(|row| row.contains(".eml"))
         });
         send_to_grace(&mut window);
+        // The first send's pill may still be showing: the second is known by what is queued.
+        window
+            .until_stored("the second forward is queued", async |client| {
+                queued(client).await.len() == 2
+            })
+            .await;
         let sent = queued(&window.client).await;
         assert_eq!(sent.len(), 2, "the second forward was not queued");
         let enclosed = sent

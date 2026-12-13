@@ -222,7 +222,8 @@ async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let markup = window.settled().await;
+    after = after.merge(settle_quiet_seen(&mut window.dom).await);
+    let markup = window.render();
     assert!(
         markup.contains("No OpenPGP key for dana@example.test"),
         "{markup}"
@@ -239,7 +240,8 @@ async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     ));
-    let again = window.settled().await;
+    after = after.merge(settle_quiet_seen(&mut window.dom).await);
+    let again = window.render();
     assert!(
         queued_raw(&client, &store).await.is_empty(),
         "the second press sent it"
@@ -316,7 +318,8 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
     let after = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
-    );
+    )
+    .merge(settle_quiet_seen(&mut window.dom).await);
     let mut looked = click(&mut window.dom, last(&after, "aria-label", "Look up keys"));
     let markup = until(&mut window, &mut looked, |page| page.contains("Found dana")).await;
     assert_eq!(*asked.lock().unwrap(), ["dana@example.test"]);
@@ -361,8 +364,9 @@ async fn no_key_of_ones_own_offers_to_make_one() {
     let after = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
-    );
-    let markup = window.settled().await;
+    )
+    .merge(settle_quiet_seen(&mut window.dom).await);
+    let markup = window.render();
     assert!(
         markup.contains("No OpenPGP key for me@example.test"),
         "{markup}"
