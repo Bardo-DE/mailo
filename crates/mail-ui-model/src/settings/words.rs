@@ -612,7 +612,7 @@ pub enum RelayKind {
 /// `mailboxes.delete`: what Delete does to mail outside Trash and Spam.
 ///
 /// Either way it moves to Trash first, with its Undo. `Now` then erases it from there as soon as
-/// the server holds it in Trash (`mail_core::erase`), rather than when Trash's own time runs out.
+/// the server holds it in Trash (`mail_core::client::testing::core::erase`), rather than when Trash's own time runs out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
 #[serde(rename_all = "snake_case")]
 #[word(case = snake)]

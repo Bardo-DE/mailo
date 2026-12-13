@@ -11,7 +11,7 @@
 //! which. A tile's right click offers Save to…, which asks for a folder first; Save All… writes
 //! every part into one folder it asks for, in one go, with one toast; the reader's ⋯ has both
 //! as Save Attachments… for the message it means ([`files_meant`]). A name already taken in the
-//! folder gets " (2)" and on (`mail_core::attach::write_new`): nothing is written over.
+//! folder gets " (2)" and on (`mail_core::client::testing::core::attach::write_new`): nothing is written over.
 //!
 //! Each tile's progress is a `mail_core::client::fetch::Download`: Running turns its button Busy, Saved
 //! says so in a toast, Failed says why under the strip until it is dismissed or tried again.

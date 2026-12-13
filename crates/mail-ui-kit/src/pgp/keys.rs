@@ -82,7 +82,7 @@ pub(super) async fn blocking<T: Send + 'static>(
 ) -> Result<T, String> {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|error| format!("Stopped early: {error}"))
+        .map_err(|error| mail_ui_model::copy::errors::stopped_early(&error.to_string()))
 }
 
 /// Do `job`. A file dialog and the disk block, so each runs off the task that awaits it.

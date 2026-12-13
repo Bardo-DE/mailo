@@ -126,7 +126,7 @@ pub fn groups(summary: &ThreadSummary) -> Vec<Vec<Pick>> {
 /// what takes the conversation away while its list offers a way out (`leave`), Print and
 /// Download, and last the message as it came: Show All Headers and View Source. Block Sender is
 /// there only where `block` says the conversation has a sender to block, one that is not the user
-/// ([`mail_core::rules::block::who_to_block`]).
+/// ([`mail_core::client::testing::core::rules::block::who_to_block`]).
 pub fn reader_groups(
     summary: &ThreadSummary,
     toolbar: &[OpKind],

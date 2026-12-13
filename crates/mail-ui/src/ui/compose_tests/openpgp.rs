@@ -39,7 +39,7 @@ async fn asking(store: &Store, openpgp: Option<Mode>) -> Draft {
         name: Some("Dana Whitfield".to_owned()),
         email: "dana@example.test".parse().unwrap(),
     }];
-    mail_core::fixtures::in_write!(store, |write| {
+    mail_core::client::testing::in_write!(store, |write| {
         let mut draft = mail_core::client::testing::core::compose::draft_new(
             &mut write,
             acct_account(),
@@ -101,10 +101,10 @@ fn last(seen: &Seen, name: &str, value: &str) -> dioxus_core::ElementId {
 
 /// Let the page's tasks run until `done` holds of its markup, or fifteen seconds pass.
 async fn until(window: &mut Window, seen: &mut Seen, done: impl Fn(&str) -> bool) -> String {
-    let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(15);
     loop {
         let page = dioxus_ssr::render(&window.dom);
-        if done(&page) || tokio::time::Instant::now() > give_up {
+        if done(&page) || std::time::Instant::now() > give_up {
             return page;
         }
         #[expect(
@@ -336,8 +336,8 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
-    while queued_raw(&client, &store).await.is_empty() && tokio::time::Instant::now() < give_up {
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while queued_raw(&client, &store).await.is_empty() && std::time::Instant::now() < give_up {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "a timeout is how long the window is given to settle, not a failure"
@@ -462,8 +462,8 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
         "the passphrase is in the shell or the page"
     );
     let mut sent = click(&mut window.dom, last(&all, "aria-label", "Unlock and send"));
-    let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
-    while queued_raw(&client, &store).await.is_empty() && tokio::time::Instant::now() < give_up {
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while queued_raw(&client, &store).await.is_empty() && std::time::Instant::now() < give_up {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "a timeout is how long the window is given to settle, not a failure"

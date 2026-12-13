@@ -301,7 +301,7 @@ pub(in crate::ui) async fn search_now(
             Ok(mut read) => {
                 search::run(
                     &typed,
-                    &mut mail_core::search::StoreSource(&mut read),
+                    &mut mail_core::client::search::StoreSource(&mut read),
                     &affinity,
                     &commands(),
                     now,

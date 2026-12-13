@@ -1,4 +1,4 @@
-//! Erasing Trash and Spam while the window runs (`mail_core::erase`): after the time the person
+//! Erasing Trash and Spam while the window runs (`mail_core::client::testing::core::erase`): after the time the person
 //! chose in Settings › General › Mailboxes, and, under "Delete deletes now", what Delete moved as
 //! soon as the server holds it in Trash.
 //!

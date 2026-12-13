@@ -6,7 +6,7 @@
 //!
 //! What the account is called, whether it syncs and its folders' roles are changed here
 //! ([`edit`]). Under the servers, how much of the account's storage its server says is used,
-//! where the server keeps a quota (IMAP's `QUOTA`, JMAP's quotas: `mail_core::SyncOps::quota`). It
+//! where the server keeps a quota (IMAP's `QUOTA`, JMAP's quotas: `mail_core::client::testing::core::SyncOps::quota`). It
 //! is asked once as the page opens, off the thread that draws, and the row is left out until the
 //! server answers, and for good when it cannot or keeps none: the page is about the account, and
 //! a server that is slow or away must not hold it up or fill it with an error.
@@ -47,7 +47,7 @@ use ui_components::style::tokens::control_size::ControlSize;
 /// What the button that asks says.
 const ASK: &str = "Remove Account\u{2026}";
 
-/// Ask an account's server how much of its storage is used: [`mail_core::SyncOps::quota`], or
+/// Ask an account's server how much of its storage is used: [`mail_core::client::testing::core::SyncOps::quota`], or
 /// why it could not say. Blocks, so it is run off the thread that draws.
 pub type ReadStorage = Arc<
     dyn Fn(mail_core::client::Client, AccountId) -> Result<Option<Storage>, String> + Send + Sync,

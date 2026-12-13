@@ -393,7 +393,7 @@ pub const WHILE_QUIT: &str = "sync.while_quit";
 #[settings(file = "mailo/settings.toml", domain = "attachments", page = page())]
 pub struct AttachmentSettings {
     /// The folder Save writes into; empty is the system's Downloads folder
-    /// (`mail_core::attach::downloads_dir`). A relative path is not a folder anyone can find, so
+    /// (`mail_core::client::testing::core::attach::downloads_dir`). A relative path is not a folder anyone can find, so
     /// it counts as empty too ([`AttachmentSettings::downloads_in`]).
     #[settings(
         label = "Save attachments to",

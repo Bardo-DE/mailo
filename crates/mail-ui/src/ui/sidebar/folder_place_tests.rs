@@ -147,9 +147,15 @@ async fn deliver(
         raw,
         message,
     });
-    mail_core::write::ingest(store, &account, ingest, &[], jiff::Timestamp::now())
-        .await
-        .unwrap();
+    mail_core::client::testing::core::write::ingest(
+        store,
+        &account,
+        ingest,
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     thread
 }
 
@@ -422,9 +428,15 @@ async fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
     // Once the server has moved it and a sync has seen it go, it is out of the folder.
     let mut gone = batch(acct_imap(), PROJECTS);
     gone.gone.push(remote(PROJECTS, 1));
-    mail_core::write::ingest(&store, &acct_imap(), gone, &[], jiff::Timestamp::now())
-        .await
-        .unwrap();
+    mail_core::client::testing::core::write::ingest(
+        &store,
+        &acct_imap(),
+        gone,
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     assert!(
         !belongs(
             &crate::ui::fixtures::client(&store),

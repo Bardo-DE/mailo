@@ -6,7 +6,7 @@
 //! kept by Save, which is where a typed address is read: one that is not an address, or that the
 //! account already sends as, is said under the fields and nothing is kept. Remove Alias takes it
 //! off the account at once; a draft written as it goes back to the account's own address
-//! (`mail_core::identity::remove_alias`), so nothing is lost and nothing asks first.
+//! (`mail_core::client::testing::core::identity::remove_alias`), so nothing is lost and nothing asks first.
 //!
 //! The add sheet has no name field: its fields are the accounts service's sign-in form, which names none, and a
 //! browser sign-in has no form at all. So the name is given here, for a new account and an old

@@ -35,7 +35,7 @@ async fn asking(store: &Store, openpgp: Option<Mode>, smime: Option<Mode>) -> Dr
         name: Some("Dana Whitfield".to_owned()),
         email: "dana@example.test".parse().unwrap(),
     }];
-    mail_core::fixtures::in_write!(store, |write| {
+    mail_core::client::testing::in_write!(store, |write| {
         let mut draft = mail_core::client::testing::core::compose::draft_new(
             &mut write,
             acct_account(),

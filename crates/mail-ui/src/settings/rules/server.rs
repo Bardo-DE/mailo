@@ -59,7 +59,7 @@ impl Pusher {
 }
 
 /// Set an account's kept vacation reply where its JMAP or Graph server keeps one:
-/// [`mail_core::RuleOps::put_away`]. Given the client by `Arc`, which is what a `Mail` is made over.
+/// [`mail_core::client::testing::core::RuleOps::put_away`]. Given the client by `Arc`, which is what a `Mail` is made over.
 pub type SetAway = Arc<dyn Fn(&Client, &Configured) -> Result<(), String> + Send + Sync>;
 
 /// What sets a vacation reply on a JMAP or Graph server. The real one unless a test provided its

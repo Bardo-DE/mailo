@@ -1,9 +1,8 @@
 //! The list box through the pipeline, typed into the real window over the reference fixture.
 //!
-//! Every test here runs on a paused clock and drives it: a keystroke is searched for only once
-//! the box has been still for [`QUIET`], and the list lands once the client has read it. So a
-//! test types, moves the clock past the quiet period, and then waits for the very condition it
-//! goes on to assert. It never counts polls or sleeps: a fixed number of polls is a guess about
+//! A keystroke is searched for only once the box has been still for [`QUIET`], and the list lands
+//! once the client has read it. So a test types, moves a paused clock past the quiet period, lets
+//! it run on, and then waits for the very condition it goes on to assert. It never counts polls or sleeps: a fixed number of polls is a guess about
 //! how fast the window settles, and under a loaded `cargo test --workspace` the guess was wrong.
 
 use crate::ui::app::App;
@@ -50,7 +49,6 @@ async fn window() -> Window {
         .all("aria-label", crate::ui::command::LABEL)
         .last()
         .expect("the search panel's field");
-    tokio::time::pause();
     Window {
         dom,
         search,
@@ -62,8 +60,13 @@ impl Window {
     /// Type `text` as the box's whole value, let the box go still, and wait until `landed`
     /// holds for the page. Returns that page.
     async fn typed(&mut self, text: &str, landed: impl Fn(&str) -> bool) -> String {
+        // The box going still is skipped on a paused clock, which then runs on: the search reads
+        // the store on SQLite's threads, and a clock left paused meanwhile would jump to the
+        // next timer whenever the window waited on them.
+        tokio::time::pause();
         type_into(&mut self.dom, self.search, text);
         tokio::time::advance(QUIET).await;
+        tokio::time::resume();
         self.until(text, landed).await
     }
 

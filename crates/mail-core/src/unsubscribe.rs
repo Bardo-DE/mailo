@@ -16,7 +16,7 @@
 use crate::message::MessageError;
 use mail_logic::unsubscribe::{Found, Outcome};
 
-use crate::compose::{bytes_of, draft_of};
+use crate::compose::draft_of;
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::runtime::reading;
@@ -37,7 +37,7 @@ pub async fn list_of(reads: &mut impl Reads, message: &Message) -> Result<ListHe
         .body
         .raw()
         .ok_or(CoreError::from(MessageError::NotDownloaded))?;
-    let bytes = bytes_of(reads, &raw).await?;
+    let bytes = crate::read::blob(reads, &raw).await?;
     Ok(reading::with_headers(&bytes, |root| {
         ListHeaders::from_headers(root.headers(), &reading::headers())
     })

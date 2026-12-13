@@ -184,7 +184,7 @@ async fn cc_and_bcc_are_drawn_once_added_or_while_someone_is_on_them() {
             List::Cc => draft.cc = vec![someone],
             _ => draft.bcc = vec![someone],
         }
-        mail_core::fixtures::in_write!(store, |write| {
+        mail_core::client::testing::in_write!(store, |write| {
             mail_core::client::testing::core::compose::save(&mut write, &draft)
                 .await
                 .unwrap_or_else(|why| panic!("{why}"))
@@ -379,7 +379,7 @@ async fn delete_draft_can_be_taken_back() {
     let (store, _dir) = seeded().await;
     let mut draft = fresh_draft(&store).await;
     draft.subject = "Lunch on Friday".to_owned();
-    mail_core::fixtures::in_write!(store, |write| {
+    mail_core::client::testing::in_write!(store, |write| {
         mail_core::client::testing::core::compose::save(&mut write, &draft)
             .await
             .unwrap_or_else(|why| panic!("{why}"))

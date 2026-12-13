@@ -269,7 +269,7 @@ fn fitted(own: f32, width: f32, text: f32) -> f32 {
 
 /// How wide `doc` is laid out, in its pixels as drawn, as its widest box and as the widest of
 /// what it holds ([`is_sized`] leaves out the boxes a wish sizes): its widest box inside the frame's inset
-/// (`mail_core::message`'s `mailo-inset`, the one element of `<body>`), and the insets of the
+/// (`mail_core::client::testing::core::message`'s `mailo-inset`, the one element of `<body>`), and the insets of the
 /// body and the inset either side; a document with no inset, its widest box under `<body>`. The
 /// inset itself is a block as wide as the frame whatever it holds, so it is never the widest.
 /// Not where boxes end: Blitz starts a centred box that overflows at an offset that does not

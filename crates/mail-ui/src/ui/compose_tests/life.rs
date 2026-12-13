@@ -689,7 +689,7 @@ async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
     let (store, _dir) = seeded().await;
     let draft = fresh_draft(&store).await;
     let png = b"\x89PNG\r\n\x1a\nnot really a picture";
-    let (mut stored, cid) = mail_core::fixtures::in_write!(store, |write| {
+    let (mut stored, cid) = mail_core::client::testing::in_write!(store, |write| {
         mail_core::client::testing::core::compose::attach_inline(
             &mut write,
             draft.id,
@@ -701,7 +701,7 @@ async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
         .unwrap_or_else(|why| panic!("the picture: {why}"))
     });
     stored.html = Some(format!("<p>Look</p><img alt=\"\" src=\"cid:{cid}\">"));
-    mail_core::fixtures::in_write!(store, |write| {
+    mail_core::client::testing::in_write!(store, |write| {
         mail_core::client::testing::core::compose::save(&mut write, &stored)
             .await
             .unwrap_or_else(|why| panic!("save: {why}"))

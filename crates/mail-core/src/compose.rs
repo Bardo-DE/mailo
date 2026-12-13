@@ -68,16 +68,6 @@ pub(crate) async fn draft_of(reads: &mut impl Reads, id: DraftId) -> Result<Draf
         .ok_or(StoreError::NotFound { what: "draft" })
 }
 
-/// The bytes of the blob `hash`, or the [`StoreError::NotFound`] that says there are none.
-pub(crate) async fn bytes_of(
-    reads: &mut impl Reads,
-    hash: &BlobHash,
-) -> Result<Vec<u8>, StoreError> {
-    mail_store::blob::get(reads, hash)
-        .await?
-        .ok_or(StoreError::NotFound { what: "blob" })
-}
-
 /// What a refused commit means to a caller that made its decision in one transaction, over
 /// what that transaction read: nothing can have changed it, so [`CommitError::Stale`] says the
 /// draft is changing under it, and a commit that placed nothing says the same of the queue.
@@ -710,7 +700,7 @@ pub async fn inline_parts(
     let mut bytes = Vec::with_capacity(inline.len());
     for (a, _) in &inline {
         bytes.push(
-            bytes_of(reads, &a.blob)
+            crate::read::blob(reads, &a.blob)
                 .await
                 .or_log("an inline image could not be read"),
         );

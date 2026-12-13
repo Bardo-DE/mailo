@@ -407,9 +407,9 @@ impl Looks {
     async fn read_offer(&self, reads: &mut impl Reads, thread: ThreadId) -> Option<Offer> {
         self.count(Read::List);
         // Only stored bytes are read: a message whose body is not here is skipped, never fetched.
-        // A thread with no message to find offers nothing.
         let found = crate::unsubscribe::find(reads, *thread.as_uuid())
             .await
+            // A thread with no message to find offers nothing; a read that failed `find` logged.
             .ok()?;
         // A message with no sender is no mailing list's: there is no one to name the list by.
         let sender = message_of(reads, found.message, "a message could not be read")

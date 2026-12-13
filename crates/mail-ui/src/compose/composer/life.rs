@@ -227,7 +227,7 @@ impl Kept {
 }
 
 /// Queue the draft's copy for the server's Drafts mailbox, as `keeping` says
-/// ([`mail_core::compose::keep_on_server`]), in place of one still waiting. Whether one was.
+/// ([`mail_core::client::testing::core::compose::keep_on_server`]), in place of one still waiting. Whether one was.
 ///
 /// Under the lock the writes hold, so a copy is made of the draft as the last save left it, and
 /// never of one a discard has just taken away.

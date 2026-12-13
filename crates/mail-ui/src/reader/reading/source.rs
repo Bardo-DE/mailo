@@ -1,7 +1,7 @@
 //! A message as it came: its header lines (Show All Headers, ⇧⌘H) or its whole source (View
 //! Source, ⌥⌘R), as plain monospaced text in a sheet over the window, to read, select and copy.
 //!
-//! What is shown is the stored bytes (`mail_core::export::raw_head`: the first of them, off the
+//! What is shown is the stored bytes (`mail_core::client::testing::core::export::raw_head`: the first of them, off the
 //! thread that draws, never the whole blob), never a rendering, so a
 //! message that draws wrongly can be looked at whole. A message laid out as text is costly past
 //! a size, and one with large attachments is mostly base64 nobody reads, so the sheet shows the

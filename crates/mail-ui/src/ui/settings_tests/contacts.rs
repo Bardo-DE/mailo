@@ -70,7 +70,7 @@ async fn deliver(store: &Store, m: &Message) {
         "INBOX"
     };
     let uid = (m.id.as_uuid().as_u128() % 1_000_000) as u32;
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         store,
         &acct_account(),
         Ingest {
@@ -122,7 +122,7 @@ pub(in crate::ui) async fn the_book() -> (Arc<Store>, tempfile::TempDir) {
     deliver(&store, &got(4, 4, addr(Some("Daily Digest"), NO_REPLY))).await;
     // A copy the user sent themselves.
     deliver(&store, &got(5, 5, me())).await;
-    mail_core::fixtures::in_write!(store, |write| {
+    mail_core::client::testing::in_write!(store, |write| {
         mail_core::client::testing::core::contacts::add(&mut write, ADDED, Some("Dara Quinn"))
             .await
             .unwrap_or_else(|why| panic!("a contact by hand: {why}"))

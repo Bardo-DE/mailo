@@ -300,7 +300,7 @@ pub(super) fn ReaderMore(
 }
 
 /// Block `email`, the conversation's newest sender who is not the user
-/// (`mail_core::rules::block::who_to_block`), on its account (`mail_core::rules::block`): a rule,
+/// (`mail_core::client::testing::core::rules::block::who_to_block`), on its account (`mail_core::client::testing::core::rules::block`): a rule,
 /// first in the order, that files their mail in Spam as it arrives. This conversation goes to
 /// Spam now as Mark as Spam takes it. One toast says both, and its Undo takes both back: the move
 /// and the rule, unless the sender was blocked already, when that rule is not this gesture's.

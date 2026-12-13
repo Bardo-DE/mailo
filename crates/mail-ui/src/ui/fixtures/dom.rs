@@ -77,7 +77,7 @@ fn ReaderHarness(thread: ThreadId) -> Element {
 /// The thread whose subject contains `needle`.
 pub(in crate::ui) async fn thread_like(store: &Store, needle: &str) -> ThreadId {
     let mut read = store.read().await.unwrap();
-    mail_core::read::threads(
+    mail_core::client::testing::core::read::threads(
         &mut read,
         &Query {
             filter: Filter::All,

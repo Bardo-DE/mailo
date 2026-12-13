@@ -4,9 +4,9 @@
 //!
 //! Each message's body is a frame with a document of its own (`blocks::Sandbox`), reached through
 //! the frame's node on Blitz (`NodeHandle`), as `fit` reads it. A find walks each shown frame's
-//! text nodes in reading order, as runs of one block at a time (`mail_core::search::find_in`), and
+//! text nodes in reading order, as runs of one block at a time (`mail_core::client::testing::core::search::find_in`), and
 //! puts a `<mark>` around each piece of each match ([`FOUND_MARK`]); the frame's own sheet draws
-//! the marks, the current match stronger (`mail_core::message::frame`). The sender's markup is
+//! the marks, the current match stronger (`mail_core::client::testing::core::message::frame`). The sender's markup is
 //! never rewritten: the frame is still drawn from the sanitized document, and in its live tree a
 //! matched text node is only stood aside while marks hold its words; ending the find, or typing
 //! something else, puts every one back.

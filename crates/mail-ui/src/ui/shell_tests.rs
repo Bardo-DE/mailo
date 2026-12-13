@@ -97,9 +97,9 @@ async fn three_accounts_show_an_all_tile_and_the_microsoft_tile_filters() {
             && !page.contains("Open This Week in Rust 566")
             && !page.contains("Open Notes from the sync review")
     };
-    let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut filtered = dioxus_ssr::render(&dom);
-    while !only_microsoft(&filtered) && tokio::time::Instant::now() < give_up {
+    while !only_microsoft(&filtered) && std::time::Instant::now() < give_up {
         let more = tokio::time::timeout(std::time::Duration::from_millis(200), dom.wait_for_work());
         if more.await.is_ok() {
             dom.render_immediate(&mut dioxus_core::NoOpMutations);

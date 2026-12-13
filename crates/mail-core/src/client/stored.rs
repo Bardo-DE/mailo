@@ -88,6 +88,18 @@ impl Stored<'_> {
             .await
     }
 
+    /// The bytes of attachment `index` of `message` decoded ([`Stored::attachment_blob`]), or the
+    /// error that says they are not kept.
+    pub async fn attachment(&self, message: &Message, index: usize) -> Result<Vec<u8>, CallError> {
+        let blob = self.attachment_blob(message, index).await?;
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::read::blob(&mut read, &blob).await?)
+            })
+            .await
+    }
+
     pub async fn identity(
         &self,
         id: mail_domain::IdentityId,

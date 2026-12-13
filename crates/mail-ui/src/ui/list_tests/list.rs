@@ -53,7 +53,7 @@ mod searching_in_the_window {
         // Writing `labels` and `message_labels` by hand looked equivalent and was not —
         // `Filter::HasLabel` reads `thread_summary.labels`, a materialized union that only
         // the ingest path rewrites, so the rows were there and no search could see them.
-        mail_core::write::ingest(
+        mail_core::client::testing::core::write::ingest(
             &store,
             &acct_account(),
             Ingest {
@@ -88,8 +88,6 @@ mod searching_in_the_window {
     /// page once `landed` holds for it.
     async fn typing(store: Arc<Store>, typed: &str, landed: impl Fn(&str) -> bool) -> String {
         dispatching();
-        // After the store is open: its pool waits on a timer, which a paused clock would fire at once.
-        tokio::time::pause();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
         crate::ui::fixtures::rebuild_into(&mut dom);
         // The window draws once what it opens on is read, and its rows once they are: waited for
@@ -118,8 +116,13 @@ mod searching_in_the_window {
             .all("aria-label", crate::ui::command::LABEL)
             .last()
             .expect("the search panel's field");
+        // The field going still is skipped on a paused clock, which then runs on: the search
+        // reads the store on SQLite's threads, and a clock left paused meanwhile would jump to
+        // the next timer whenever the window waited on them.
+        tokio::time::pause();
         crate::ui::fixtures::type_into(&mut dom, field, typed);
         tokio::time::advance(mail_ui_kit::debounce::QUIET).await;
+        tokio::time::resume();
         // The list may already look like the answer before the search lands (the Inbox can hold
         // just the one conversation), so wait for the panel to show what was typed as well: the
         // whole state the tests go on to read, not the first part of it to arrive.

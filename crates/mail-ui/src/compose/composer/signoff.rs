@@ -1,7 +1,7 @@
 //! The signature on the page: which of the identity's it is, the Signature row that picks
 //! another, and the change From makes to it.
 //!
-//! The signature is the paragraphs under the `-- ` separator (`mail_core::signature`). A draft is
+//! The signature is the paragraphs under the `-- ` separator (`mail_core::client::testing::core::signature`). A draft is
 //! kept as text until the page writes it, so a signature arrives here as its words alone; the
 //! page puts its formatting back as it opens, when its words are one of the identity's. The row
 //! is drawn while the identity has a signature to pick, so an account with none is asked nothing.

@@ -166,13 +166,8 @@ pub(super) async fn see(client: &Client, message: MessageId, index: usize) -> Se
     if !attachment.is_here() {
         return Seen::NotHere;
     }
-    let blob = match client.stored().attachment_blob(&message, index).await {
-        Ok(blob) => blob,
-        Err(why) => return unreadable(why),
-    };
-    let bytes = match client.stored().blob(blob).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return unreadable("the part is not kept"),
+    let bytes = match client.stored().attachment(&message, index).await {
+        Ok(bytes) => bytes,
         Err(why) => return unreadable(why),
     };
     if mailo_draws(&attachment.name, &bytes[..bytes.len().min(HEAD)]) {

@@ -1,7 +1,7 @@
 //! General › VIPs: the people whose mail matters most, a row each with its Remove, a field that
 //! adds one by address, and the people pinned in a Space who are not VIPs yet, each with its Add.
 //!
-//! The list is the client's (`mail_core::vip`), not a key of `settings.toml`: `is:vip`, the VIPs
+//! The list is the client's (`mail_core::client::testing::core::vip`), not a key of `settings.toml`: `is:vip`, the VIPs
 //! place and "Notify for: VIPs only" all read it there. Pinned people are a Space's shortcuts and
 //! stay so; they are offered here, never made VIPs by being pinned.
 

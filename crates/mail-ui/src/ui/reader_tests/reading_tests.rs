@@ -405,7 +405,7 @@ async fn add_as(
             message,
         });
     }
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         store,
         &crate::ui::fixtures::acct_account(),
         Ingest {
@@ -497,9 +497,9 @@ async fn a_message_past_the_frames_room_is_rendered_off_the_thread_and_then_draw
         "no placeholder:\n{first}"
     );
 
-    let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut page = first;
-    while page.contains("aria-busy=\"true\"") && tokio::time::Instant::now() < give_up {
+    while page.contains("aria-busy=\"true\"") && std::time::Instant::now() < give_up {
         let more = tokio::time::timeout(std::time::Duration::from_millis(200), dom.wait_for_work());
         if more.await.is_ok() {
             dom.render_immediate(&mut dioxus_core::NoOpMutations);

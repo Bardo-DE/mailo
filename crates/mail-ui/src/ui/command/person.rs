@@ -223,7 +223,7 @@ pub(super) fn Threads(shell: Signal<Shell>, threads: Signal<Vec<ThreadSummary>>)
                 .on_runtime(async move |client| match client.source().read().await {
                     Ok(mut read) => {
                         mail_core::client::search::Source::listed(
-                            &mut mail_core::search::StoreSource(&mut read),
+                            &mut mail_core::client::search::StoreSource(&mut read),
                             &filter,
                             mail_core::client::search::first(THREADS),
                             jiff::Timestamp::now(),

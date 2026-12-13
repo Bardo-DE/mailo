@@ -208,3 +208,13 @@ pub async fn account_prefs(
         keep_labels: stored.keep_labels,
     })
 }
+
+/// The bytes of the blob `hash`, or the [`StoreError::NotFound`] that says there are none.
+pub(crate) async fn blob(
+    reads: &mut impl Reads,
+    hash: &mail_domain::BlobHash,
+) -> Result<Vec<u8>, StoreError> {
+    mail_store::blob::get(reads, hash)
+        .await?
+        .ok_or(StoreError::NotFound { what: "blob" })
+}

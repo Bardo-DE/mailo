@@ -294,9 +294,24 @@ async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_c
         crate::ui::fixtures::PRIMARY,
         ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
-    settle_quiet(&mut dom).await;
-    let recent = words_after(&dioxus_ssr::render(&dom), "Recent");
-    let recent = recent.split("Commands").next().unwrap_or_default();
+    // Recent is read once the panel is up: wait for what it reads to be drawn.
+    let recent_of = |page: &str| {
+        words_after(page, "Recent")
+            .split("Commands")
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(5),
+        ui_harness::harness::SETTLE_BOUND,
+        |dom| recent_of(&dioxus_ssr::render(dom)).contains(RELEASE),
+    )
+    .await;
+    let recent = recent_of(&dioxus_ssr::render(&dom));
+    let recent = recent.as_str();
     assert!(
         recent.contains(RELEASE),
         "the opened conversation is not in Recent: {recent}"

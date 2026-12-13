@@ -73,7 +73,7 @@ async fn writing_to_someone_is_what_replied_means() {
         },
         attachments: vec![],
     };
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         &built.store,
         &google,
         Ingest {

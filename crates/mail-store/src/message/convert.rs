@@ -107,6 +107,7 @@ impl From<Part> for Attachment {
     /// the empty one.
     fn from(part: Part) -> Self {
         Attachment {
+            // No name is the empty one.
             name: part.name.unwrap_or_default(),
             mime: media_type::parse(&part.mime),
             size: part.size,

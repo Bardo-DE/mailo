@@ -53,7 +53,7 @@ async fn account(built: &Work) -> AccountId {
 /// A large message rebuilt from its parts, its 2 MB attachment still on the server.
 async fn with_a_part_on_the_server(built: &Work, id: AccountId) {
     let raw = seed::hash(7);
-    mail_core::fixtures::in_write!(built.store, |write| seed::blob(&mut write, raw).await);
+    mail_core::client::testing::in_write!(built.store, |write| seed::blob(&mut write, raw).await);
     seed::folders(&built.store, &id, &["INBOX"]).await;
     let message = Message {
         id: MessageId::generate(),
@@ -92,7 +92,7 @@ async fn with_a_part_on_the_server(built: &Work, id: AccountId) {
             inline: Inline::Attached,
         }],
     };
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         &built.store,
         &id,
         Ingest {

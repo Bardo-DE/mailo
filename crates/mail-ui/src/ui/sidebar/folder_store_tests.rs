@@ -270,7 +270,7 @@ async fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
         body: Body::Absent,
         attachments: vec![],
     };
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         &store,
         &acct_imap(),
         Ingest {

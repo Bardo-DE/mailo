@@ -57,13 +57,8 @@ pub(super) async fn draw(
     if !attachment.is_here() {
         return Drawn::Said(copy::status::NOT_DOWNLOADED.to_owned());
     }
-    let blob = match client.stored().attachment_blob(&stored, index).await {
-        Ok(blob) => blob,
-        Err(why) => return unreadable(why),
-    };
-    let bytes = match client.stored().blob(blob).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return unreadable("the part is not kept"),
+    let bytes = match client.stored().attachment(&stored, index).await {
+        Ok(bytes) => bytes,
         Err(why) => return unreadable(why),
     };
     let part = Part {

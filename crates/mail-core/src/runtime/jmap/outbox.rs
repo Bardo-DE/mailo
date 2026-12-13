@@ -192,7 +192,7 @@ impl JmapEngine {
     /// The bytes of the blob `raw`, from a snapshot of their own.
     async fn bytes_of(&self, raw: BlobHash) -> Result<Vec<u8>, RuntimeError> {
         let mut read = self.store.read().await?;
-        Ok(crate::compose::bytes_of(&mut read, &raw).await?)
+        Ok(crate::read::blob(&mut read, &raw).await?)
     }
 
     /// Queue the removal of a sent draft's copies from the server's Drafts mailbox

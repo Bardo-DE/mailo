@@ -457,17 +457,19 @@ async fn arrived(store: &Store) -> MessageId {
         body: Body::Absent,
         attachments: vec![],
     };
-    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
-        &mut write,
-        &account,
-        &Patch {
-            id: ChangeId::generate(),
-            changes: vec![Change::MessageUpsert(Box::new(message))],
-        },
-        jiff::Timestamp::now(),
-    )
-    .await
-    .unwrap());
+    mail_core::client::testing::in_write!(store, |write| {
+        mail_core::client::testing::core::write::apply(
+            &mut write,
+            &account,
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::MessageUpsert(Box::new(message))],
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap()
+    });
     id
 }
 

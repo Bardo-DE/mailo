@@ -63,7 +63,7 @@ pub(in crate::ui) fn OpenMenus() -> Element {
         async move {
             let known = client.query().known_labels().await;
             let summary = match client.source().read().await {
-                Ok(mut read) => mail_core::search::StoreSource(&mut read)
+                Ok(mut read) => mail_core::client::search::StoreSource(&mut read)
                     .listed(
                         &Filter::All,
                         mail_core::client::search::first(1),

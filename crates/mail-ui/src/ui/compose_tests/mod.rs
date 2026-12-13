@@ -49,7 +49,7 @@ fn at(minutes: i64) -> jiff::Timestamp {
 
 /// A new draft of the seeded account, stored.
 async fn fresh_draft(store: &Store) -> Draft {
-    mail_core::fixtures::in_write!(store, |write| {
+    mail_core::client::testing::in_write!(store, |write| {
         mail_core::client::testing::core::compose::draft_new(
             &mut write,
             crate::ui::fixtures::acct_account(),

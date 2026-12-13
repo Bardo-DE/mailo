@@ -8,7 +8,7 @@
 //! the reader can show it. Nothing is answered unless the user asks — an automatic "accepted"
 //! would tell every sender that this mailbox reads its mail.
 
-use crate::compose::{bytes_of, committed, identity_of, message_of};
+use crate::compose::{committed, identity_of, message_of};
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::message::MessageError;
@@ -290,7 +290,7 @@ async fn raw_of(reads: &mut impl Reads, message: &Message) -> Result<Option<Vec<
     let Some(raw) = message.body.raw() else {
         return Ok(None);
     };
-    Ok(Some(bytes_of(reads, &raw).await?))
+    Ok(Some(crate::read::blob(reads, &raw).await?))
 }
 
 /// Every address this account answers to — each identity's own and its reply-to — with the

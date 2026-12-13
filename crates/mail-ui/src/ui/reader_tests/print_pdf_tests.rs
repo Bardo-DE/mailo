@@ -118,7 +118,7 @@ async fn thread_of(store: &Store, seeds: Vec<Seed>) -> ThreadId {
             });
         }
     }
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         store,
         &acct_account(),
         Ingest {

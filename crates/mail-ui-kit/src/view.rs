@@ -1629,7 +1629,7 @@ pub fn op_for_selection(shortcut: Shortcut, summaries: &[ThreadSummary]) -> Opti
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Listing {
     Threads(Query),
-    /// The place's messages, a message to a row ([`mail_core::single`]): Organise by
+    /// The place's messages, a message to a row ([`mail_core::client::testing::core::single`]): Organise by
     /// Conversation turned off for it.
     Messages(Query),
     /// The inbox: its query, under the conversations whose follow-up reminder came back with no

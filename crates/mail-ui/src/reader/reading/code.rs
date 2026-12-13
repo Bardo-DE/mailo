@@ -3,7 +3,7 @@
 //!
 //! Which code a message carries is [`mail_logic::otp`]'s. Finding it may read the stored
 //! blob (most of this mail is HTML alone), so it runs off the thread that draws and is kept per
-//! message and body in the app's [`Looks`](mail_core::message::Looks), as an invitation is.
+//! message and body in the app's [`Looks`](mail_core::client::testing::core::message::Looks), as an invitation is.
 //! Copy Code goes through `ui::sensitive_copy`, not the window's host: the code is kept out of
 //! clipboard history and cloud sync, which the host's plain copy does not do.
 

@@ -48,6 +48,11 @@ pub fn folder_holds(path: &str, messages: &str) -> String {
     format!("“{path}” holds {messages} and was kept.")
 }
 
+/// A key or file job that stopped before it was done, and why.
+pub fn stopped_early(why: &str) -> String {
+    format!("Stopped early: {why}")
+}
+
 pub fn folder_exists(name: &str) -> String {
     format!("A folder called “{name}” already exists.")
 }

@@ -24,12 +24,17 @@ pub(in crate::ui) async fn settle_quiet(dom: &mut VirtualDom) {
 
 /// [`settle_quiet`], handing back what the renders drew.
 pub(in crate::ui) async fn settle_quiet_seen(dom: &mut VirtualDom) -> Seen {
+    let client = dom.in_scope(dioxus::dioxus_core::ScopeId::ROOT, || {
+        dioxus::prelude::try_consume_context::<mail_core::client::Client>()
+    });
+    let reading = || {
+        client
+            .as_ref()
+            .is_some_and(|client| !client.source().quiet())
+    };
     let mut seen = Seen::default();
     for _ in 0..12 {
-        if tokio::time::timeout(Duration::from_millis(80), dom.wait_for_work())
-            .await
-            .is_err()
-        {
+        if !work_within(dom, QUIET, &reading).await {
             break;
         }
         let mut more = Seen::default();
@@ -38,6 +43,39 @@ pub(in crate::ui) async fn settle_quiet_seen(dom: &mut VirtualDom) -> Seen {
     }
     dom.render_immediate(&mut NoOpMutations);
     seen
+}
+
+/// How long the dom is quiet before it is settled, in the machine's time, once its store is.
+const QUIET: Duration = Duration::from_millis(80);
+
+/// How long a settle waits on a store still reading or writing, in the machine's time.
+const STORE_BOUND: Duration = Duration::from_secs(10);
+
+/// Whether the dom has work within `span` of the machine's time, not counting the time
+/// `reading` holds: what the client reads arrives from SQLite's own threads, later on a loaded
+/// machine, and a quiet spell is only one once nothing is being read. The dom's tasks are polled
+/// without parking the runtime, which on a paused clock would move the clock on: a settle waits
+/// for what was asked, and leaves the test's time where it was.
+async fn work_within(dom: &mut VirtualDom, span: Duration, reading: &impl Fn() -> bool) -> bool {
+    let bound = std::time::Instant::now() + STORE_BOUND;
+    let mut until = std::time::Instant::now() + span;
+    loop {
+        if tokio::time::timeout(Duration::ZERO, dom.wait_for_work())
+            .await
+            .is_ok()
+        {
+            return true;
+        }
+        let now = std::time::Instant::now();
+        if reading() && now < bound {
+            until = now + span;
+        } else if now >= until {
+            return false;
+        }
+        // The client's tasks run on this thread when it yields; SQLite answers from its own.
+        std::thread::sleep(Duration::from_millis(1));
+        tokio::task::yield_now().await;
+    }
 }
 
 /// [`rebuild_into`], then the renders until the dom is quiet, what both drew: the first paint shows

@@ -116,7 +116,7 @@ pub(super) async fn with_identities(built: &crate::ui::fixtures::Work) {
             IsDefault::Default,
         )
         .await;
-        mail_core::fixtures::in_write!(built.store, |write| {
+        mail_core::client::testing::in_write!(built.store, |write| {
             mail_core::client::testing::core::compose::set_signature(
                 &mut write,
                 account.clone(),

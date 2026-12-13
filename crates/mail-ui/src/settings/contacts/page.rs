@@ -4,7 +4,7 @@
 //!
 //! A card's page holds what a card says about a person: their photo, name, email addresses,
 //! telephone numbers, postal addresses, organisation and a note. It is a draft until Save (Add
-//! Contact for a new card), which keeps it as `mail_core::contacts::people` makes an edit: onto
+//! Contact for a new card), which keeps it as `mail_core::client::testing::core::contacts::people` makes an edit: onto
 //! the card as it is, so what the page does not show stays on the card, and a synced card goes
 //! back to its address book on the next sync. A field left empty at the end of a list is how a
 //! person adds one more address or number. Delete Contact… asks first, and is there only for a

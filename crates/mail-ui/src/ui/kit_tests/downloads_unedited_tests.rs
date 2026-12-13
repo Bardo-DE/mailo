@@ -214,20 +214,22 @@ async fn the_setting_decides_when_the_recorded_copies_go() {
     assert!(first.exists());
 
     // Trashed, its copy goes too.
-    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
-        &mut write,
-        &crate::ui::fixtures::acct_account(),
-        &mail_domain::Patch {
-            id: mail_domain::ChangeId::generate(),
-            changes: vec![mail_domain::Change::MessageMailbox(
-                message,
-                mail_domain::MailboxRole::Trash,
-            )],
-        },
-        jiff::Timestamp::now(),
-    )
-    .await
-    .unwrap());
+    mail_core::client::testing::in_write!(store, |write| {
+        mail_core::client::testing::core::write::apply(
+            &mut write,
+            &crate::ui::fixtures::acct_account(),
+            &mail_domain::Patch {
+                id: mail_domain::ChangeId::generate(),
+                changes: vec![mail_domain::Change::MessageMailbox(
+                    message,
+                    mail_domain::MailboxRole::Trash,
+                )],
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap()
+    });
     assert_eq!(remove_for_deleted(&client).await, vec![first.clone()]);
 
     // And at quit under When Mailo Quits.

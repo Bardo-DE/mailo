@@ -6,9 +6,11 @@ use crate::compose::composer::page::{Float, Saved};
 use crate::compose::composer::receipt::{ASK, KEY, OFF_KEY};
 use crate::ui::fixtures::{click, seeded};
 
-/// Let the page's autosave run until the stored draft asks as `want`, or give up.
+/// Let the page's autosave run until the stored draft asks as `want`, or give up after ten
+/// seconds of the machine's time, which the store answers on whatever the test's clock says.
 async fn saved_as(window: &mut Window, client: &Client, draft: DraftId, want: ReceiptRequest) {
-    for _ in 0..40 {
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < give_up {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "a timeout is how long the window is given to settle, not a failure"

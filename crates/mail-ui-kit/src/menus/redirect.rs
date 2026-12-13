@@ -3,7 +3,7 @@
 //! A popover with one field, as Choose Time… is: the addresses as the To row takes them, and
 //! Return sends. Nothing is composed, so there is no composer to open; what goes is the message
 //! as it came, beneath the `Resent-` block that says it was passed on, and when, and by whom
-//! (`mail_core::compose::redirect`). A typo is the field's own refusal and leaves the popover up;
+//! (`mail_core::client::testing::core::compose::redirect`). A typo is the field's own refusal and leaves the popover up;
 //! anything the core refuses (a body not here, an account that sends through Graph) is said as a
 //! toast, as every other outcome of a send is. A redirect that is queued waits out the same grace
 //! as a send, and its toast's Undo withdraws it.

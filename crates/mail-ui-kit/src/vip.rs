@@ -1,7 +1,7 @@
 //! VIPs in the window: the mark beside a VIP's name, in a row and in the reader, and marking or
 //! unmarking a sender from the reader's name menu, a row's menu or Settings.
 //!
-//! Who is a VIP is the client's (`mail_core::vip`); the window holds a copy in [`Shell::vips`],
+//! Who is a VIP is the client's (`mail_core::client::testing::core::vip`); the window holds a copy in [`Shell::vips`],
 //! read again on every revision as the labels are, so a mark made anywhere moves the rows, the
 //! reader and the VIPs place together.
 

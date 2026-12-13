@@ -3,7 +3,7 @@
 //! server takes.
 //!
 //! The draft's files are weighed off the frame whenever what it carries or the account
-//! it goes from changes (`mail_core::compose::weigh`), at every picture size at once, so choosing
+//! it goes from changes (`mail_core::client::testing::core::compose::weigh`), at every picture size at once, so choosing
 //! one is only reading a number. The choice is the page's: the draft keeps every picture as it
 //! was attached, and the smaller copies are made as Send freezes the message.
 

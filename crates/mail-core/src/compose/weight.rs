@@ -61,7 +61,7 @@ pub async fn weigh(reads: &mut impl Reads, draft: &Draft) -> Weight {
     let mut held = Vec::with_capacity(draft.attachments.len());
     for a in &draft.attachments {
         held.push(
-            super::bytes_of(reads, &a.blob)
+            crate::read::blob(reads, &a.blob)
                 .await
                 .or_log("an attachment could not be read to weigh it"),
         );

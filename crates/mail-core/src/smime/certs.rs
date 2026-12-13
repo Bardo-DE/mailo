@@ -51,6 +51,7 @@ pub async fn cert_for(
         .await?
         .into_iter()
         .find_map(|record| {
+            // A kept certificate that no longer parses is none to encrypt to: the next is tried.
             let cert = Certificate::from_der(&record.der, &reading::crypto()).ok()?;
             (record.current_at(now) && cert.can_encrypt()).then_some((record, cert))
         }))
@@ -77,8 +78,8 @@ pub async fn import(
 ) -> Result<Vec<Imported>, SmimeError> {
     let mut write = store.write().await?;
     let read = smime::read_certs(bytes, &reading::crypto())
-        .ok()
         // Bytes that are no certificates may be a PKCS#12 identity, tried below.
+        .ok()
         .filter(|certs| !certs.is_empty());
     let imported = match read {
         Some(read) => {

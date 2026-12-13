@@ -18,7 +18,7 @@ use mail_domain::*;
 use mail_logic::editor::plain_to_flowed;
 use mail_store::{Reads, Write};
 
-use super::{ATTACHMENT_BUDGET, bytes_of, identity_of, message_of, save, signed};
+use super::{ATTACHMENT_BUDGET, identity_of, message_of, save, signed};
 
 /// How a forward carries the message it passes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +103,7 @@ pub(super) async fn sent_bytes_of(
     let Body::Present { raw, .. } = message.body else {
         return Err(CoreError::from(MessageError::NotDownloaded));
     };
-    let bytes = bytes_of(reads, &raw).await?;
+    let bytes = crate::read::blob(reads, &raw).await?;
     if rebuilt(message, &bytes) {
         return Err(CoreError::from(DraftError::RebuiltFromParts));
     }

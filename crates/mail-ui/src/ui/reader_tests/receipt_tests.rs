@@ -74,7 +74,7 @@ async fn put(store: &Store, headers: &str, held: Held) -> (ThreadId, MessageId) 
         },
         attachments: vec![],
     };
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         store,
         &acct_account(),
         Ingest {
@@ -102,12 +102,13 @@ async fn put(store: &Store, headers: &str, held: Held) -> (ThreadId, MessageId) 
     )
     .await
     .expect("the message is written");
-    let thread =
-        mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+    let thread = mail_core::client::testing::in_read!(store, |read| {
+        mail_core::client::testing::core::read::message(&mut read, id)
             .await
             .expect("the message is read")
             .expect("the message is there")
-            .thread);
+            .thread
+    });
     (thread, id)
 }
 
@@ -132,12 +133,12 @@ async fn outbox(store: &Store) -> usize {
 
 /// The answer the store keeps to `message`'s request, if it keeps one.
 async fn receipt_answer(store: &Store, message: MessageId) -> Option<ReceiptAnswer> {
-    mail_core::fixtures::in_read!(store, |read| {
-        let original = mail_core::read::message(&mut read, message)
+    mail_core::client::testing::in_read!(store, |read| {
+        let original = mail_core::client::testing::core::read::message(&mut read, message)
             .await
             .expect("the message is read")
             .expect("the message is there");
-        match mail_core::receipt::state(&mut read, &original)
+        match mail_core::client::testing::core::receipt::state(&mut read, &original)
             .await
             .expect("the state is read")
         {
@@ -183,6 +184,8 @@ async fn reader_under(
     .with_root_context(looks.clone());
     let mut seen = rebuild_into(&mut dom);
     settle_for(&mut dom, &mut seen, Duration::from_millis(400)).await;
+    // What opening it wrote, a chain of the client's store calls, has landed once the store is.
+    crate::ui::fixtures::settle_quiet(&mut dom).await;
     (dioxus_ssr::render(&dom), looks)
 }
 

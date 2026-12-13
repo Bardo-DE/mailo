@@ -20,15 +20,18 @@ pub mod core {
     pub use crate::{
         Arrival, ClientRegistry, Environment, Pushed, RuleOps, SyncOps, account, act, assemble,
         attach, compose, contacts, discover, engine, erase, export, fetch, folder, formats,
-        history, html_document, identity, import, mail, message, notify, offline, pgp, profile,
-        query, receipt, rules, search, signature, single, smime, snooze, sync, template,
-        unsubscribe, vip,
+        history, html_document, identity, import, invite, mail, message, notify, offline, pgp,
+        profile, query, read, receipt, rules, search, signature, single, smime, snooze, sync,
+        template, unsubscribe, vip, write,
     };
 }
 
+/// A read or write transaction on a test's store, for the scene the core's operations above set.
+pub use mail_store::{in_read, in_write};
+
 /// What the runtime below the core keeps, read back by a test that checks it was written.
 pub mod runtime {
-    pub use crate::runtime::pgp;
+    pub use crate::runtime::{pass, pgp};
 }
 
 /// A source of mail at `path` in the format `archive`, as a window is handed one after looking.

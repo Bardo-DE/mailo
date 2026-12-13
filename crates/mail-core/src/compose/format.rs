@@ -16,7 +16,7 @@ pub async fn written_as(reads: &mut impl Reads, message: MessageId) -> Option<Wr
         .await
         .or_log("the message a reply answers could not be read")?;
     let raw = original.body.raw()?;
-    let bytes = super::bytes_of(reads, &raw)
+    let bytes = crate::read::blob(reads, &raw)
         .await
         .or_log("the message a reply answers has no bytes here")?;
     // Bytes that do not parse say nothing about their format, and the reply is written as a new

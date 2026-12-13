@@ -40,7 +40,7 @@ async fn through_graph(built: &Work) -> AccountId {
 
 /// The relay the store holds for `id`.
 async fn relay(built: &Work, id: &AccountId) -> Option<String> {
-    mail_core::fixtures::in_read!(built.store, |read| graph_push::relay(&mut read, id).await)
+    mail_core::client::testing::in_read!(built.store, |read| graph_push::relay(&mut read, id).await)
 }
 
 #[tokio::test]

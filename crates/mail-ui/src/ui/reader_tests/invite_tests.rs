@@ -119,7 +119,7 @@ pub(super) async fn put(store: &Store, calendar: &str, method: &str) -> (ThreadI
         },
         attachments: vec![],
     };
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         store,
         &acct_account(),
         Ingest {
@@ -147,12 +147,13 @@ pub(super) async fn put(store: &Store, calendar: &str, method: &str) -> (ThreadI
     )
     .await
     .expect("the message is written");
-    let thread =
-        mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+    let thread = mail_core::client::testing::in_read!(store, |read| {
+        mail_core::client::testing::core::read::message(&mut read, id)
             .await
             .expect("the message is read")
             .expect("the message is there")
-            .thread);
+            .thread
+    });
     (thread, id)
 }
 
@@ -186,16 +187,18 @@ pub(super) async fn outbox(store: &Store) -> usize {
 
 /// The answer the store keeps to the invitation in `message`, if it keeps one.
 pub(super) async fn invite_answer(store: &Store, message: MessageId) -> Option<InviteAnswer> {
-    mail_core::fixtures::in_read!(store, |read| {
-        let original = mail_core::read::message(&mut read, message)
+    mail_core::client::testing::in_read!(store, |read| {
+        let original = mail_core::client::testing::core::read::message(&mut read, message)
             .await
             .expect("the message is read")
             .expect("the message is there");
-        match mail_core::invite::state(&mut read, &original)
+        match mail_core::client::testing::core::invite::state(&mut read, &original)
             .await
             .expect("the state is read")
         {
-            mail_core::invite::InviteState::Shown { answered, .. } => answered,
+            mail_core::client::testing::core::invite::InviteState::Shown { answered, .. } => {
+                answered
+            }
             _ => None,
         }
     })

@@ -3,7 +3,7 @@
 //!
 //! The address is in the stored raw message, so finding it reads a blob: once per conversation
 //! and bodies, off the thread that draws, and only for the conversation the reader has open
-//! ([`mail_core::message::Looks::post`]), as the unsubscribe lookout does for the way out.
+//! ([`mail_core::client::testing::core::message::Looks::post`]), as the unsubscribe lookout does for the way out.
 
 use dioxus::prelude::*;
 use mail_core::client::message::Bodies;

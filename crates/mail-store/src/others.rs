@@ -139,10 +139,10 @@ async fn look(
 /// waited for: the look is owed instead.
 async fn version(writer: &SqlitePool) -> Option<i64> {
     let mut connection = writer.try_acquire()?;
-    // A data version that cannot be read is one more look owed; the next one reads it.
     sqlx::query_scalar(DATA_VERSION)
         .fetch_one(&mut *connection)
         .await
+        // A data version that cannot be read is one more look owed; the next one reads it.
         .ok()
 }
 

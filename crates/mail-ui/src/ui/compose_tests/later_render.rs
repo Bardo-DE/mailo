@@ -58,7 +58,7 @@ async fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work)
         .await
         .unwrap_or_else(|why| panic!("a template: {why}"));
         let from = dom.in_runtime(|| page.peek().from.clone());
-        let other = mail_core::fixtures::in_write!(built.store, |write| {
+        let other = mail_core::client::testing::in_write!(built.store, |write| {
             mail_core::client::testing::core::compose::draft_new(
                 &mut write,
                 from.clone(),
@@ -70,7 +70,7 @@ async fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work)
             .await
             .unwrap_or_else(|why| panic!("{why}"))
         });
-        mail_core::fixtures::in_write!(built.store, |write| {
+        mail_core::client::testing::in_write!(built.store, |write| {
             mail_core::client::testing::core::template::save(
                 &mut write,
                 other.id,

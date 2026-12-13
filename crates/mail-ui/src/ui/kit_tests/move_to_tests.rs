@@ -141,9 +141,15 @@ async fn deliver(store: &Store, uid: u32, subject: &str) -> ThreadId {
         provider_threads: Vec::new(),
         gone: vec![],
     };
-    mail_core::write::ingest(store, &acct_imap(), ingest, &[], jiff::Timestamp::now())
-        .await
-        .unwrap();
+    mail_core::client::testing::core::write::ingest(
+        store,
+        &acct_imap(),
+        ingest,
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     thread
 }
 
@@ -230,20 +236,8 @@ async fn window(store: Arc<Store>) -> (VirtualDom, Seen) {
 
 /// Open `FROM`'s place, and return what the list drew.
 async fn open_the_folder(dom: &mut VirtualDom, seen: &Seen) -> Seen {
-    let mut drawn = click(dom, seen.folder(FROM));
-    for _ in 0..12 {
-        let quiet = std::time::Duration::from_millis(60);
-        if tokio::time::timeout(quiet, dom.wait_for_work())
-            .await
-            .is_err()
-        {
-            break;
-        }
-        let mut more = Seen::default();
-        dom.render_immediate(&mut more);
-        drawn = drawn.merge(more);
-    }
-    drawn
+    let drawn = click(dom, seen.folder(FROM));
+    drawn.merge(crate::ui::fixtures::settle_quiet_seen(dom).await)
 }
 
 #[tokio::test]
@@ -296,7 +290,10 @@ async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
         &mut Seen::default(),
         std::time::Duration::from_millis(80),
         std::time::Duration::from_secs(10),
-        async |_| in_folder(&store, FROM).await == from_before - 1,
+        async |dom| {
+            in_folder(&store, FROM).await == from_before - 1
+                && dioxus_ssr::render(dom).contains("Moved to folder")
+        },
     )
     .await;
     assert_eq!(

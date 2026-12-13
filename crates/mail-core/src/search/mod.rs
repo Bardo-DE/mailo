@@ -12,6 +12,6 @@ mod live;
 #[cfg(test)]
 mod pipeline_tests;
 #[cfg(test)]
-mod superset;
+mod superset_tests;
 
 pub use source::StoreSource;

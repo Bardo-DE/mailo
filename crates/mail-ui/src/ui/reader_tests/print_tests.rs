@@ -81,7 +81,7 @@ async fn conversation() -> (Arc<Store>, ThreadId, tempfile::TempDir) {
             });
         }
     }
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         &store,
         &acct_account(),
         Ingest {

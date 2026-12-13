@@ -9,7 +9,7 @@
 use crate::message::MessageError;
 use mail_logic::receipt::ReceiptState;
 
-use crate::compose::{bytes_of, committed, identity_of, message_of};
+use crate::compose::{committed, identity_of, message_of};
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::runtime::reading;
@@ -78,7 +78,7 @@ pub async fn state(reads: &mut impl Reads, message: &Message) -> Result<ReceiptS
     let Some(raw) = message.body.raw() else {
         return Ok(ReceiptState::Unknown);
     };
-    let bytes = bytes_of(reads, &raw).await?;
+    let bytes = crate::read::blob(reads, &raw).await?;
     // Bytes the parser finds no message in ask for nothing.
     let ask = reading::with_headers(&bytes, |root| {
         email_headers::ReceiptRequest::from_message(root, &reading::headers())
@@ -125,7 +125,7 @@ pub async fn answer(
             .body
             .raw()
             .ok_or(CoreError::from(MessageError::NotDownloaded))?;
-        let bytes = bytes_of(write, &raw).await?;
+        let bytes = crate::read::blob(write, &raw).await?;
         let addressed = addressed_identity(write, &original).await;
         let identity = identity_of(write, original.account.clone(), addressed).await?;
         // Named like a draft because the outbox's submission is keyed by one; no draft row

@@ -3,7 +3,7 @@
 //!
 //! Microsoft Graph pushes only to a public HTTPS address, which a desktop has not got; the relay
 //! (`relay/` in the repository, deployed by the person on a Cloudflare account of their own) is
-//! that address, and passes each notification on (`mail_core::sync::graph_push`). Empty, the
+//! that address, and passes each notification on (`mail_core::client::testing::core::sync::graph_push`). Empty, the
 //! account is checked on a timer as before. The address is kept when the field is left or
 //! Return pressed, checked first; why one cannot be a relay's is said under the field, which
 //! keeps what was typed until it is changed. Keeping one moves the revision, so the window's

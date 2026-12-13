@@ -393,6 +393,7 @@ async fn a_good_smime_signature_says_who_signed_and_their_certificate() {
     let page = until(&mut dom, &mut seen, |page| {
         // The signature's own row leaves once the seal is read, fading out before it is gone.
         super::pgp_tests::mark(page).is_some()
+            && page.contains("the owl note is signed")
             && page.contains("map.bin")
             && !super::pgp_tests::without_leaving(page).contains("smime.p7s")
     })
@@ -512,7 +513,9 @@ async fn a_signature_from_an_authority_nobody_trusts_is_amber_and_says_why() {
     let message = arrive(&store, sealed(&raw, Operation::Sign, &stranger, &[])).await;
     let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
     let page = until(&mut dom, &mut seen, |page| {
-        shows(page, "seal-line warn") && super::pgp_tests::mark(page).is_some()
+        shows(page, "seal-line warn")
+            && super::pgp_tests::mark(page).is_some()
+            && page.contains("the crane is signed by a stranger")
     })
     .await;
     let said = lines(&page);

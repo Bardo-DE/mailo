@@ -7,7 +7,7 @@
 //! document. Every copy carries the draft's `Message-ID` ([`mail_domain::mime::draft_message_id`]), which
 //! is how each operation finds the ones before it.
 
-use crate::error::Logged;
+use crate::runtime::Logged;
 use crate::runtime::RuntimeError;
 use jiff::Timestamp;
 use mail_domain::{
@@ -85,7 +85,7 @@ pub async fn copy(reads: &mut impl Reads, draft: DraftId) -> Result<Option<Vec<u
     let mut parts = Vec::with_capacity(draft.attachments.len());
     for attachment in &draft.attachments {
         let blob = attachment.blob;
-        parts.push((blob, crate::compose::bytes_of(reads, &blob).await?));
+        parts.push((blob, crate::read::blob(reads, &blob).await?));
     }
     Ok(Some(mail_domain::mime::draft_copy(
         &draft,

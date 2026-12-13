@@ -25,7 +25,7 @@ async fn work_signature(built: &Work) -> Signature {
         .expect("the fixture has an account that sends");
     identify(&built.store, account, &address).await;
     let (identity, _) =
-        mail_core::fixtures::in_read!(built.store, |read| signature::every(&mut read)
+        mail_core::client::testing::in_read!(built.store, |read| signature::every(&mut read)
             .await
             .unwrap())
         .into_iter()

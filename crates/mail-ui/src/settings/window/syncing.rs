@@ -1,7 +1,7 @@
 //! How an account is synced, on its page beside Download All Mail: how often it is checked, how
 //! far back its mail is downloaded, and, for POP3, when the server's copy of a message goes.
 //!
-//! Each choice is kept at once in `offline.json` ([`mail_core::offline`]), where every pass and
+//! Each choice is kept at once in `offline.json` ([`mail_core::client::testing::core::offline`]), where every pass and
 //! the scheduler read it, and the shared revision moves, so the main window's scheduler takes the
 //! new interval, and starts or ends a push connection, without being opened again. A choice that
 //! cannot be written is said in a dialog, and the menu stays as it was.

@@ -186,7 +186,7 @@ pub async fn answer_asked(
 }
 
 /// The person's answer to one [`Question`]: queue the receipt, or decline it, through
-/// [`mail_core::receipt::answer`], which refuses a request already answered. Whether it was kept.
+/// [`mail_core::client::testing::core::receipt::answer`], which refuses a request already answered. Whether it was kept.
 pub async fn answer_one(
     looks: &Looks,
     client: &Client,

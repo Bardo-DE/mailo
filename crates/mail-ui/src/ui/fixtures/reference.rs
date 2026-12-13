@@ -479,10 +479,10 @@ async fn ingest(
         path: "INBOX".to_owned(),
     };
     // An ingest with a cursor is of a folder the store holds, as a pass holds it first.
-    mail_core::runtime::pass::hold_folder(store, &mailbox)
+    mail_core::client::testing::runtime::pass::hold_folder(store, &mailbox)
         .await
         .expect("the Inbox is held");
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         store,
         &account,
         Ingest {

@@ -17,17 +17,19 @@ pub(in crate::ui) async fn kept_blob(store: &Store, bytes: &[u8]) -> BlobHash {
 
 /// `folders` stored as `account`'s, as a pass that listed them leaves them.
 pub(in crate::ui) async fn put_folders(store: &Store, account: &AccountId, folders: Vec<Folder>) {
-    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
-        &mut write,
-        account,
-        &Patch {
-            id: ChangeId::generate(),
-            changes: folders.into_iter().map(Change::FolderUpsert).collect(),
-        },
-        jiff::Timestamp::now(),
-    )
-    .await
-    .unwrap());
+    mail_core::client::testing::in_write!(store, |write| {
+        mail_core::client::testing::core::write::apply(
+            &mut write,
+            account,
+            &Patch {
+                id: ChangeId::generate(),
+                changes: folders.into_iter().map(Change::FolderUpsert).collect(),
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap()
+    });
 }
 
 /// `account`'s folder `path` marked as fetched, as a pass that read it leaves it: the list is not
@@ -36,7 +38,7 @@ pub(in crate::ui) async fn put_folders(store: &Store, account: &AccountId, folde
 /// The folder must be held already ([`put_folders`]), as a listing leaves it; [`fetched_inbox`] is
 /// for an account no listing has reached.
 pub(in crate::ui) async fn fetched(store: &Store, account: &AccountId, path: &str) {
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         store,
         account,
         Ingest {
@@ -92,17 +94,19 @@ pub(in crate::ui) async fn provider_label(
         color: None,
         origin: LabelOrigin::Provider,
     };
-    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
-        &mut write,
-        account,
-        &Patch {
-            id: ChangeId::generate(),
-            changes: vec![Change::LabelUpsert(label.clone())],
-        },
-        jiff::Timestamp::now(),
-    )
-    .await
-    .unwrap());
+    mail_core::client::testing::in_write!(store, |write| {
+        mail_core::client::testing::core::write::apply(
+            &mut write,
+            account,
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::LabelUpsert(label.clone())],
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap()
+    });
     label.id
 }
 
@@ -156,10 +160,10 @@ impl Filing<'_> {
             path: "INBOX".to_owned(),
         };
         // An ingest with a cursor is of a folder the store holds, as a pass holds it first.
-        mail_core::runtime::pass::hold_folder(store, &mailbox)
+        mail_core::client::testing::runtime::pass::hold_folder(store, &mailbox)
             .await
             .expect("the Inbox is held");
-        mail_core::write::ingest(
+        mail_core::client::testing::core::write::ingest(
             store,
             &acct_account(),
             Ingest {
@@ -267,17 +271,19 @@ pub(in crate::ui) async fn seeded() -> (Arc<Store>, tempfile::TempDir) {
         state: SendState::Editing,
         updated: jiff::Timestamp::now(),
     };
-    mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(
-        &mut write,
-        &acct_account(),
-        &Patch {
-            id: ChangeId::generate(),
-            changes: vec![Change::DraftUpsert(Box::new(draft))],
-        },
-        jiff::Timestamp::now(),
-    )
-    .await
-    .unwrap());
+    mail_core::client::testing::in_write!(store, |write| {
+        mail_core::client::testing::core::write::apply(
+            &mut write,
+            &acct_account(),
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::DraftUpsert(Box::new(draft))],
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap()
+    });
     (store, dir)
 }
 

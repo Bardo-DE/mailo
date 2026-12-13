@@ -83,7 +83,7 @@ async fn put(store: &Store, sender: &str, headers: &str, held: Held) -> ThreadId
         },
         attachments: vec![],
     };
-    mail_core::write::ingest(
+    mail_core::client::testing::core::write::ingest(
         store,
         &acct_account(),
         Ingest {
@@ -112,11 +112,13 @@ async fn put(store: &Store, sender: &str, headers: &str, held: Held) -> ThreadId
     .await
     .expect("the message is written");
     // The ingest threads it; ask the store which thread it landed in.
-    mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
-        .await
-        .expect("the message is read")
-        .expect("the message is there")
-        .thread)
+    mail_core::client::testing::in_read!(store, |read| {
+        mail_core::client::testing::core::read::message(&mut read, id)
+            .await
+            .expect("the message is read")
+            .expect("the message is there")
+            .thread
+    })
 }
 
 fn address(email: &str) -> Address {

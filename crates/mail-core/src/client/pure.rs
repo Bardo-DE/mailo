@@ -425,7 +425,9 @@ pub mod schedule {
     pub use mail_logic::schedule::{Daemon, Lost, Schedule, Timing};
 }
 pub mod search {
-    // `run` reads what it is handed: a caller has only the client's (`Client::source`).
+    // `run` reads what it is handed: a caller has only the client's, a snapshot of
+    // `Client::source` read through `StoreSource`.
+    pub use crate::search::StoreSource;
     pub use mail_logic::search::{
         ActionHit, Affinity, Command, Find, Found, Highlight, MOST_FOUND, PersonHit, Results,
         SenderStats, Source, Step, Top, find_in, find_terms, first, list_highlight, match_list,

@@ -252,7 +252,7 @@ pub struct Misread {
 pub struct Images(BTreeMap<mail_domain::ContentId, Arc<str>>);
 
 impl Images {
-    /// The draft's images, from its parts as `mail_core::compose::inline_parts` reads them: those
+    /// The draft's images, from its parts as `mail_core::client::testing::core::compose::inline_parts` reads them: those
     /// a reader draws inline (`mail_domain::embeddable`); any other is not drawn.
     pub fn of(parts: &[mail_domain::mime::ParsedPart]) -> Self {
         let mut images = Images::default();
@@ -371,7 +371,7 @@ impl Page {
     }
 
     /// [`Page::of`], the body's images drawn from `inline`, the draft's own pictures
-    /// (`mail_core::compose::inline_parts`).
+    /// (`mail_core::client::testing::core::compose::inline_parts`).
     pub fn opened(
         draft: &Draft,
         people: Vec<Person>,

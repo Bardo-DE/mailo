@@ -172,7 +172,7 @@ async fn held_as(client: &Client, store: &Store, draft: DraftId, state: SendStat
         .await
         .unwrap_or_else(|why| panic!("{why}"));
     held.state = state;
-    mail_core::fixtures::in_write!(store, |write| {
+    mail_core::client::testing::in_write!(store, |write| {
         mail_core::client::testing::core::compose::save(&mut write, &held)
             .await
             .unwrap_or_else(|why| panic!("{why}"))
@@ -453,7 +453,13 @@ async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
         let mut shell = shell;
         shell.write().close_composer();
     });
-    let drawn = sent.merge(crate::ui::fixtures::drain_seen(&mut window.dom));
+    // The list shows the scheduled message once it has read it back.
+    let mut drawn = sent.merge(crate::ui::fixtures::drain_seen(&mut window.dom));
+    window
+        .drawn_until(&mut drawn, |markup| {
+            markup.contains("data-scheduled=\"Friday\"")
+        })
+        .await;
 
     let opened = click(&mut window.dom, drawn.one("data-scheduled", "Friday"));
     let opened = settle(&mut window.dom, opened)

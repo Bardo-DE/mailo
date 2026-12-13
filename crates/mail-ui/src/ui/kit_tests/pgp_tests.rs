@@ -194,10 +194,10 @@ pub(super) async fn until(
     seen: &mut Seen,
     done: impl Fn(&str) -> bool,
 ) -> String {
-    let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(15);
     loop {
         let page = markup(dom);
-        if done(&page) || tokio::time::Instant::now() > give_up {
+        if done(&page) || std::time::Instant::now() > give_up {
             return page;
         }
         #[expect(
