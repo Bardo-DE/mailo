@@ -55,9 +55,9 @@ pub struct RemotePart {
     pub size: u64,
 }
 
-/// The parts still on the server of the messages held in `mailbox`, at most `limit`, message by
-/// message and part by part: what a pass that fetches attachments ahead of being asked works
-/// through. A message held in no address of the mailbox has none listed, nor a message whose
+/// The parts still on the server of the messages held in `mailbox`, at most `limit`, smallest
+/// first and the newest message's first among equals: what a pass that fetches attachments ahead
+/// of being asked works through, so the largest come last. A message held in no address of the mailbox has none listed, nor a message whose
 /// parts are all here.
 pub async fn remote_parts_in(
     reads: &mut impl Reads,

@@ -725,10 +725,25 @@ async fn which_mailboxes_a_pass_fetches() {
             vec!["Junk", PROJECTS, "Trash", REPORTS],
         ),
     ];
-    for (row, roles, listing, first, rest) in cases {
-        let mut caps = caps(ServerLabels::LocalOnly);
-        caps.folders = FolderRoles(roles);
-        let (_dir, store, _secrets) = configured(1, caps, listing).await;
+    for (row, roles, mut listing, first, rest) in cases {
+        // The roles are the folders': a folder a role names is held, and has the role. One the
+        // row does not list is held unfollowed, so the row's followed folders stay its own.
+        for (path, _) in &roles {
+            if !listing.iter().any(|listed| &listed.path == path) {
+                listing.push(folder(path, Subscription::Unsubscribed));
+            }
+        }
+        let (_dir, store, _secrets) = configured(1, caps(ServerLabels::LocalOnly), listing).await;
+        for (path, role) in &roles {
+            in_write!(store, |write| mail_store::folder::pick_role(
+                &mut write,
+                &account(),
+                *role,
+                Some(path)
+            )
+            .await
+            .unwrap());
+        }
         let accounts = crate::support::accounts(&store).await;
         let paths = in_read!(store, |read| sync::mailboxes_by_account(
             &mut read, &accounts

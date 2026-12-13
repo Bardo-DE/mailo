@@ -1712,15 +1712,12 @@ async fn the_parts_still_on_the_server_are_listed_for_the_mailbox_that_holds_the
         section: section.parse::<Section>().unwrap(),
         size,
     };
-    let mut expected = vec![
-        (
-            two.id,
-            vec![part_of(two.id, "2", 300), part_of(two.id, "3", 400)],
-        ),
-        (one.id, vec![part_of(one.id, "2", 500)]),
+    // Smallest first, whichever message holds it.
+    let expected = vec![
+        part_of(two.id, "2", 300),
+        part_of(two.id, "3", 400),
+        part_of(one.id, "2", 500),
     ];
-    expected.sort_by_key(|(id, _)| *id.as_uuid());
-    let expected: Vec<RemotePart> = expected.into_iter().flat_map(|(_, parts)| parts).collect();
 
     let mut read = store.read().await.unwrap();
     assert_eq!(
