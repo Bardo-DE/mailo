@@ -155,6 +155,46 @@ pub async fn remote_at(
     committed!(store, w => crate::remote::put(&mut w, account, remote, message).await.unwrap());
 }
 
+/// Sets the largest message `account`'s sending server takes, and commits.
+pub async fn put_send_limit(store: &Store, account: &AccountId, octets: Option<u64>) {
+    committed!(store, w => account::put_send_limit(&mut w, account, octets).await.unwrap());
+}
+
+/// Stores `bytes` as a blob, and commits; its hash.
+pub async fn put_blob(store: &Store, bytes: &[u8]) -> mail_domain::BlobHash {
+    committed!(store, w => crate::blob::put(&mut w, bytes).await.unwrap()).0
+}
+
+/// Marks `ids` as found by a server search at `now`, and commits.
+pub async fn mark_found(
+    store: &Store,
+    account: &AccountId,
+    ids: &[mail_domain::MessageId],
+    now: Timestamp,
+) {
+    committed!(store, w => crate::message::mark_found(&mut w, account, ids, now).await.unwrap());
+}
+
+/// Which of `remotes` hold a message here, and which.
+pub async fn held_at(
+    store: &Store,
+    account: &AccountId,
+    remotes: &[mail_domain::RemoteRef],
+) -> Vec<(mail_domain::RemoteRef, mail_domain::MessageId)> {
+    let mut read = store.read().await.unwrap();
+    crate::remote::held_at(&mut read, account, remotes).await.unwrap()
+}
+
+/// What `account`'s outbox hands out at `now`.
+pub async fn outbox_due(
+    store: &Store,
+    account: &AccountId,
+    now: Timestamp,
+) -> Vec<crate::outbox::Entry> {
+    let mut read = store.read().await.unwrap();
+    crate::outbox::due(&mut read, account, now).await.unwrap()
+}
+
 /// A folder of `account` at `path`, subscribed, that holds mail, with the special use `special`.
 pub fn folder(account: &AccountId, path: &str, special: Option<SpecialUse>) -> Folder {
     Folder {
