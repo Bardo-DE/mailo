@@ -373,6 +373,15 @@ async fn no_key_of_ones_own_offers_to_make_one() {
     );
     assert!(queued_raw(&client, &store).await.is_empty());
     click(&mut window.dom, after.one("aria-label", "Create a key…"));
+    // The ask is made once the draft's account is read, a task of the page's.
+    crate::ui::fixtures::settle_until(
+        &mut window.dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(50),
+        std::time::Duration::from_secs(10),
+        |_| !ASKED.with(|asked| asked.borrow().asks()).is_empty(),
+    )
+    .await;
     // Making a key or importing a certificate is the sending account's page's.
     assert_eq!(
         ASKED.with(|asked| asked.borrow().asks()),

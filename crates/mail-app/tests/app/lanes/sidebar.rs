@@ -397,6 +397,16 @@ async fn filing_into_folders(store: &Store) {
             .expect("the capabilities")
     };
     seed::set_caps(store, &account(), &caps).await;
+    // The seeded mail came in by POP, which names no folder; a server that files into folders
+    // holds each message in its INBOX, and a folder lists a message by an address in a folder.
+    for (uid, message) in (1..).zip(seed::message_ids(store, &account()).await) {
+        let at = mail_domain::RemoteRef::Imap {
+            mailbox: "INBOX".to_owned(),
+            uidvalidity: 1,
+            uid,
+        };
+        seed::remote_at(store, &account(), &at, message).await;
+    }
 }
 
 /// The copies waiting for the server, by folder.

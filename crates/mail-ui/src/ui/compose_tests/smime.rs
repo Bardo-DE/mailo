@@ -212,6 +212,15 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
         &mut window.dom,
         after.one("aria-label", "Import your certificate…"),
     );
+    // The ask is made once the draft's account is read, a task of the page's.
+    crate::ui::fixtures::settle_until(
+        &mut window.dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(50),
+        std::time::Duration::from_secs(10),
+        |_| !ASKED.with(|asked| asked.borrow().asks()).is_empty(),
+    )
+    .await;
     // Making a key or importing a certificate is the sending account's page's.
     assert_eq!(
         ASKED.with(|asked| asked.borrow().asks()),

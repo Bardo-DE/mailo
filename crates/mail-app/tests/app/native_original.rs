@@ -508,11 +508,11 @@ fn the_windows_own_document_asks_for_nothing_remote() {
             .with_contexts(contexts(dir.path()).await)
             .with_net(NetPolicy::Custom(requests.clone()));
         let mut harness = Harness::new(mail_ui::ui::native::root, config);
-        harness.advance(ms(300));
+        // The window draws once what it opens on is read, which a fixed span does not wait for.
+        let from = format!("{} .ds-thread-from", thread(2));
+        crate::settle::settle_until(&mut harness, |h| h.centre(&from).is_some());
         open_row(&mut harness, 1);
-        let at = harness
-            .centre(&format!("{} .ds-thread-from", thread(2)))
-            .unwrap();
+        let at = harness.centre(&from).unwrap();
         harness.pointer_move(at);
         harness.advance(ms(700));
         let seen = requests

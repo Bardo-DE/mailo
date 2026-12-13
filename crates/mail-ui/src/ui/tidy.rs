@@ -218,7 +218,8 @@ pub(in crate::ui) fn TidySheet(shell: Signal<Shell>) -> Element {
                         common: mail_ui_kit::common::tagged("answer", "archive"),
                         onclick: on_primary(move || {
                             let ids = ids.clone();
-                            spawn(async move { run(shell, &ids).await });
+                            // The sheet closes as it starts, and a task of the sheet's would end with it.
+                            dioxus::dioxus_core::spawn_forever(async move { run(shell, &ids).await });
                         }),
                     }
                 }

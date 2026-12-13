@@ -7,6 +7,10 @@ use std::time::SystemTime;
 /// Open writes a copy of the part and records it: the quit removes it, unedited, under When
 /// Mailo Quits. Without the record the copy stays for ever.
 #[tokio::test]
+#[expect(
+    clippy::await_holding_lock,
+    reason = "the run's ledger is the process's, so a test that records into it holds it throughout"
+)]
 async fn a_copy_open_writes_is_recorded_for_the_quit_to_remove() {
     let _alone = unedited::RUN
         .lock()

@@ -175,7 +175,7 @@ async fn a_message_is_deleted_once_the_store_no_longer_has_it() {
 
 /// The removals themselves, through the run's own ledger: nothing under Never or after-delete at
 /// quit, a copy of a deleted message under after-delete, and every unedited copy at quit under
-/// When Mailo Quits. This is the only test that records into the run's ledger.
+/// When Mailo Quits. It records into the run's ledger, which it holds throughout.
 #[tokio::test]
 #[expect(
     clippy::await_holding_lock,

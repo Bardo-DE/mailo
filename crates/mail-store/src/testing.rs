@@ -669,6 +669,10 @@ pub async fn delete_account_row(store: &Store, account: &AccountId) {
             .execute(w.connection())
             .await
             .unwrap();
+        // As `account::remove` says it: everything that read the account is stale.
+        w.touch_account(account.clone());
+        w.touch_every_thread();
+        w.touch(crate::Areas::all());
     });
 }
 

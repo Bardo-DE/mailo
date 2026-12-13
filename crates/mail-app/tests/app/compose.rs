@@ -213,7 +213,7 @@ async fn seeded() -> (Arc<Store>, tempfile::TempDir) {
 
 /// The draft a reply produced, read back from the store.
 async fn only_draft(store: &Arc<Store>) -> Draft {
-    let drafts = drafts_of(&store).await;
+    let drafts = drafts_of(store).await;
     assert_eq!(drafts.len(), 1, "expected exactly one draft");
     drafts.into_iter().next().unwrap()
 }
@@ -402,7 +402,7 @@ fn the_attribution_line_is_in_the_senders_zone_not_utc() {
 /// `Draft::reply_to` deliberately empties: replying to yourself addresses nobody.
 async fn own_message(store: &Arc<Store>) -> MessageId {
     let id = MessageId::generate();
-    let raw = put_blob(&store, b"raw to self").await;
+    let raw = put_blob(store, b"raw to self").await;
     let message = Message {
         id,
         thread: ThreadId::generate(),
@@ -436,7 +436,7 @@ async fn own_message(store: &Arc<Store>) -> MessageId {
         attachments: vec![],
     };
     mail_core::write::ingest(
-        &store,
+        store,
         &acct_account(),
         Ingest {
             mailbox: MailboxRef {
@@ -471,7 +471,7 @@ async fn own_message(store: &Arc<Store>) -> MessageId {
 /// A second message, headers only — the normal mid-sync state.
 async fn headers_only(store: &Arc<Store>) -> MessageId {
     let id = MessageId::generate();
-    let raw = put_blob(&store, b"raw two").await;
+    let raw = put_blob(store, b"raw two").await;
     let message = Message {
         id,
         thread: ThreadId::generate(),
@@ -499,7 +499,7 @@ async fn headers_only(store: &Arc<Store>) -> MessageId {
         attachments: vec![],
     };
     mail_core::write::ingest(
-        &store,
+        store,
         &acct_account(),
         Ingest {
             mailbox: MailboxRef {
@@ -1270,7 +1270,7 @@ mod forwarding_as_an_attachment {
     /// Store `raw` as a message with `attachments`, and return its id.
     async fn stored(store: &Arc<Store>, raw: &[u8], attachments: Vec<Attachment>) -> MessageId {
         let id = MessageId::generate();
-        let blob = put_blob(&store, raw).await;
+        let blob = put_blob(store, raw).await;
         let key = MessageKey::Rfc(
             mail_domain::RfcMessageId::parse(&format!("{id}@example.test")).unwrap(),
         );
@@ -1304,7 +1304,7 @@ mod forwarding_as_an_attachment {
             attachments,
         };
         mail_core::write::ingest(
-            &store,
+            store,
             &acct_account(),
             Ingest {
                 mailbox: MailboxRef {
@@ -1337,11 +1337,11 @@ mod forwarding_as_an_attachment {
     }
 
     async fn queued(store: &Arc<Store>) -> Vec<u8> {
-        let due = outbox(&store).await;
+        let due = outbox(store).await;
         let ProtoOp::Submit { raw, .. } = &due[0] else {
             panic!("expected a submission");
         };
-        blob_bytes(&store, *raw).await
+        blob_bytes(store, *raw).await
     }
 
     /// The round trip: what goes out carries the stored message, and that part parses back to
@@ -2077,11 +2077,11 @@ mod carrying_a_file {
     }
 
     async fn queued_bytes(store: &Arc<Store>) -> String {
-        let due = outbox(&store).await;
+        let due = outbox(store).await;
         let ProtoOp::Submit { raw, .. } = &due[0] else {
             panic!("expected a submission");
         };
-        let bytes = blob_bytes(&store, *raw).await;
+        let bytes = blob_bytes(store, *raw).await;
         String::from_utf8_lossy(&bytes).into_owned()
     }
 

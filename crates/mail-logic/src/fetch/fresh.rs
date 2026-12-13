@@ -7,7 +7,7 @@
 //! (`IDLE_REARM`), since each re-issue is followed by a look at the account. Longer than that,
 //! the account is stale, whatever its link says, and the window says since when.
 //!
-//! When a pass last finished is kept in the store (`SqliteStore::passes`) by whichever process
+//! When a pass last finished is kept in the store (`mail_store::account::passes`) by whichever process
 //! ran it, so a window that leaves fetching to a `mailo watch` judges the account by the watch's
 //! passes as well as its own, and one opened later by the last finished pass rather than by the
 //! last ingest. The allowance follows the server ([`WatchMode`]), not who holds the connection:

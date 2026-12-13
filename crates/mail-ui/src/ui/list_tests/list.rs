@@ -102,14 +102,9 @@ mod searching_in_the_window {
                 break;
             }
         }
-        #[expect(
-            clippy::unused_result_ok,
-            reason = "let the mount-time effects run: the label index is one of them, and the whole question is whether it is there by the time someone types"
-        )]
-        tokio::time::timeout(std::time::Duration::from_millis(500), dom.wait_for_work())
-            .await
-            .ok();
-        dom.render_immediate(&mut NoOpMutations);
+        // The labels the store knows, read as the window opens: the whole question is whether
+        // they are there by the time someone types, and the sidebar draws them once they are.
+        until(&mut dom, |page| page.contains(">travel<")).await;
         // ⌘K brings up the search panel, whose field is the list's search. It floats in the
         // root's overlay, drawn the renders after it asks.
         crate::ui::fixtures::chord(

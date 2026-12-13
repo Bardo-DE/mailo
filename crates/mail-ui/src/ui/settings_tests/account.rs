@@ -248,7 +248,8 @@ async fn the_page_says_how_much_storage_the_server_counts_once_it_has_said() {
     let storage = mail_ui_model::copy::fields::account::STORAGE;
     let (shown, page) = until(&mut dom, |page| page.contains(storage)).await;
     assert!(shown, "no storage row: {page}");
-    assert_eq!(*asked.lock().unwrap(), vec![poh(&built).await]);
+    let expected = vec![poh(&built).await];
+    assert_eq!(*asked.lock().unwrap(), expected);
     // Under the servers, before the keys.
     let at = |drawn: &str| {
         page.find(drawn)

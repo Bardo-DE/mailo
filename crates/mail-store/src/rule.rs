@@ -47,7 +47,7 @@ pub async fn put(write: &mut Write, rule: &Rule) -> Result<(), StoreError> {
         .await?;
     if taken.is_some() {
         return Err(StoreError::Conflict {
-            why: format!("another rule of the account is named {:?}", rule.name),
+            why: format!("there is already a rule called {:?}", rule.name),
         });
     }
     sqlx::query(UPSERT)

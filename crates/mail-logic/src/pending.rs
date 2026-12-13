@@ -77,11 +77,11 @@ pub fn pending_of(intent: &RemoteIntent) -> Vec<(MessageId, Vec<Change>)> {
             .map(|id| (*id, vec![Change::MessageLabel(*id, *label, Membership::In)]))
             .collect(),
         // A submission re-layers nothing: it has no existing message to be overwritten by the
-        // next ingest. Matches SqliteStore.
+        // next ingest, as the store keeps it.
         // A keyword has no local mirror on the message to re-layer: the answer it records is
         // kept by the store beside the message, written when the user answered.
         RemoteIntent::AddKeyword { .. } => Vec::new(),
-        // As SqliteStore: a destroyed message has nothing to re-layer.
+        // A destroyed message has nothing to re-layer, as the store keeps it.
         RemoteIntent::Destroy { .. } => Vec::new(),
         RemoteIntent::Send { .. }
         | RemoteIntent::Folder(_)

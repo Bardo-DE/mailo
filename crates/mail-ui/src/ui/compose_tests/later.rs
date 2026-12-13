@@ -386,13 +386,29 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
             shell.write().undo.pop()
         })
         .unwrap_or_else(|| panic!("Cancel Sending left no undo"));
-    // The undo reads the window's seams from its runtime.
-    let _runtime = window.enter();
-    let mut resent = true;
-    for resend in entry.iter().filter_map(|part| part.resend) {
-        resent = resent && crate::compose::composer::send_again(&client, resend).await;
-    }
-    assert!(resent, "the undo was refused");
+    // The undo reads the window's seams from a scope of the window's, as the toast's Undo does:
+    // a task of the window's.
+    let resends: Vec<_> = entry.iter().filter_map(|part| part.resend).collect();
+    let answer = std::rc::Rc::new(std::cell::Cell::new(None::<bool>));
+    window.dom.in_scope(dioxus_core::ScopeId::APP, || {
+        let (client, answer) = (client.clone(), answer.clone());
+        dioxus::prelude::spawn(async move {
+            let mut resent = true;
+            for resend in resends {
+                resent = resent && crate::compose::composer::send_again(&client, resend).await;
+            }
+            answer.set(Some(resent));
+        });
+    });
+    crate::ui::fixtures::settle_until(
+        &mut window.dom,
+        &mut crate::ui::fixtures::Seen::default(),
+        std::time::Duration::from_millis(50),
+        std::time::Duration::from_secs(10),
+        |_| answer.get().is_some(),
+    )
+    .await;
+    assert_eq!(answer.get(), Some(true), "the undo was refused");
     assert!(
         entry
             .iter()

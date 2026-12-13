@@ -267,16 +267,20 @@ pub fn RulePage(
     let account = row.id.clone();
     rsx! {
         Form {
-            RuleEditor {
-                account,
-                editing,
-                on_saved: move |(rule, apply): (Rule, Check)| {
-                    pushed.call(row.clone());
-                    if apply == Check::On {
-                        applied.call(rule);
-                    }
-                    back(shell);
-                },
+            // Made once the draft is in: its condition's rows are read from the draft as the
+            // editor opens.
+            if editing.read().is_some() {
+                RuleEditor {
+                    account,
+                    editing,
+                    on_saved: move |(rule, apply): (Rule, Check)| {
+                        pushed.call(row.clone());
+                        if apply == Check::On {
+                            applied.call(rule);
+                        }
+                        back(shell);
+                    },
+                }
             }
         }
     }

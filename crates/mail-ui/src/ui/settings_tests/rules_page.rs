@@ -689,7 +689,7 @@ async fn every_state(store: &Arc<Store>) -> String {
             to: Some(jiff::Timestamp::now() + jiff::SignedDuration::from_hours(336)),
         },
     );
-    crate::ui::fixtures::client(&store)
+    crate::ui::fixtures::client(store)
         .stored()
         .put_vacation(row.id.clone(), Some(&kept), jiff::Timestamp::now())
         .await

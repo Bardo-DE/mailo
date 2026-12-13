@@ -392,7 +392,7 @@ async fn build(
         }
         let mut labels = Vec::new();
         for name in item.labels {
-            labels.push(ensure_label(store, known, &item.account, *name).await);
+            labels.push(ensure_label(store, known, &item.account, name).await);
         }
         let message = Message {
             flag: mail_domain::Hue::Red,
