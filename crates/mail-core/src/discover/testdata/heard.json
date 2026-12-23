@@ -1,0 +1,330 @@
+{
+ "163.com": {
+  "https://163.com/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40163.com": {
+   "body": "",
+   "status": 301
+  },
+  "https://autoconfig.163.com/mail/config-v1.1.xml?emailaddress=someone%40163.com": {
+   "fault": "unreachable"
+  },
+  "https://autoconfig.thunderbird.net/v1.1/163.com": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.163.com</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.163.com</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "aol.com": {
+  "https://autoconfig.aol.com/mail/config-v1.1.xml?emailaddress=someone%40aol.com": {
+   "fault": "unreachable"
+  },
+  "https://autoconfig.thunderbird.net/v1.1/aol.com": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.aol.com</hostname><port>993</port><socketType>SSL</socketType><authentication>OAuth2</authentication><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><incomingServer type=\"pop3\"><hostname>pop.aol.com</hostname><port>995</port><socketType>SSL</socketType><authentication>OAuth2</authentication><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.aol.com</hostname><port>465</port><socketType>SSL</socketType><authentication>OAuth2</authentication><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></outgoingServer></emailProvider><oAuth2><issuer>login.aol.com</issuer></oAuth2></clientConfig>",
+   "status": 200
+  }
+ },
+ "btinternet.com": {
+  "https://autoconfig.btinternet.com/mail/config-v1.1.xml?emailaddress=someone%40btinternet.com": {
+   "fault": "unreachable"
+  },
+  "https://autoconfig.thunderbird.net/v1.1/btinternet.com": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>mail.btinternet.com</hostname><port>993</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><incomingServer type=\"pop3\"><hostname>mail.btinternet.com</hostname><port>995</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>mail.btinternet.com</hostname><port>465</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  },
+  "https://btinternet.com/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40btinternet.com": {
+   "fault": "timed out"
+  }
+ },
+ "comcast.net": {
+  "https://autoconfig.thunderbird.net/v1.1/comcast.net": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.comcast.net</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"imap\"><hostname>imap.comcast.net</hostname><port>143</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>mail.comcast.net</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>mail.comcast.net</hostname><port>110</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.comcast.net</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></outgoingServer><outgoingServer type=\"smtp\"><hostname>smtp.comcast.net</hostname><port>587</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></outgoingServer></emailProvider><oAuth2><issuer>comcast.net</issuer></oAuth2></clientConfig>",
+   "status": 200
+  },
+  "https://comcast.net/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40comcast.net": {
+   "body": "",
+   "status": 403
+  }
+ },
+ "contoso.onmicrosoft.com": {},
+ "disroot.org": {
+  "https://autoconfig.disroot.org/mail/config-v1.1.xml?emailaddress=someone%40disroot.org": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>disroot.org</hostname><port>993</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILLOCALPART%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>disroot.org</hostname><port>465</port><socketType>TLS</socketType><authentication>password-cleartext</authentication><username>%EMAILLOCALPART%</username></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  },
+  "mx disroot.org": [
+   [
+    10,
+    "disroot.org"
+   ]
+  ],
+  "srv _imaps._tcp.disroot.org": [
+   [
+    5,
+    0,
+    993,
+    "disroot.org"
+   ]
+  ],
+  "srv _pop3s._tcp.disroot.org": [
+   [
+    10,
+    0,
+    995,
+    "disroot.org"
+   ]
+  ],
+  "srv _submission._tcp.disroot.org": [
+   [
+    5,
+    0,
+    465,
+    "disroot.org"
+   ]
+  ]
+ },
+ "example.com": {
+  "https://autoconfig.example.com/mail/config-v1.1.xml?emailaddress=someone%40example.com": {
+   "fault": "unreachable"
+  },
+  "mx example.com": []
+ },
+ "fastmail.com": {},
+ "free.fr": {
+  "https://autoconfig.free.fr/mail/config-v1.1.xml?emailaddress=someone%40free.fr": {
+   "fault": "unreachable"
+  },
+  "https://autoconfig.thunderbird.net/v1.1/free.fr": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.free.fr</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>pop.free.fr</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.free.fr</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  },
+  "https://free.fr/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40free.fr": {
+   "fault": "response too large"
+  }
+ },
+ "github.com": {
+  "https://autoconfig.github.com/mail/config-v1.1.xml?emailaddress=someone%40github.com": {
+   "fault": "unreachable"
+  },
+  "mx github.com": [
+   [
+    0,
+    "github-com.mail.protection.outlook.com"
+   ]
+  ]
+ },
+ "gmail.com": {},
+ "gmail.com.evil.test": {
+  "https://autoconfig.gmail.com.evil.test/mail/config-v1.1.xml?emailaddress=someone%40gmail.com.evil.test": {
+   "fault": "unreachable"
+  },
+  "https://gmail.com.evil.test/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40gmail.com.evil.test": {
+   "fault": "unreachable"
+  }
+ },
+ "gmx.de": {},
+ "gmx.net": {},
+ "google.com": {
+  "https://autoconfig.google.com/mail/config-v1.1.xml?emailaddress=someone%40google.com": {
+   "fault": "unreachable"
+  },
+  "https://autoconfig.thunderbird.net/v1.1/google.com": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.gmail.com</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>pop.gmail.com</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.gmail.com</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></outgoingServer></emailProvider><oAuth2><issuer>accounts.google.com</issuer></oAuth2></clientConfig>",
+   "status": 200
+  }
+ },
+ "googlemail.com": {},
+ "hotmail.com": {},
+ "icloud.com": {},
+ "libero.it": {
+  "https://autoconfig.libero.it/mail/config-v1.1.xml?emailaddress=someone%40libero.it": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imapmail.libero.it</hostname><port>993</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.libero.it</hostname><port>465</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "live.com": {},
+ "mail.ru": {
+  "https://autoconfig.mail.ru/mail/config-v1.1.xml?emailaddress=someone%40mail.ru": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.mail.ru</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"imap\"><hostname>imap.mail.ru</hostname><port>143</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>pop.mail.ru</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>pop.mail.ru</hostname><port>110</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.mail.ru</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></outgoingServer><outgoingServer type=\"smtp\"><hostname>smtp.mail.ru</hostname><port>587</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username><authentication>OAuth2</authentication><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "mailbox.org": {
+  "https://autoconfig.mailbox.org/mail/config-v1.1.xml?emailaddress=someone%40mailbox.org": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.mailbox.org</hostname><port>993</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><incomingServer type=\"imap\"><hostname>imap.mailbox.org</hostname><port>143</port><socketType>STARTTLS</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><incomingServer type=\"pop3\"><hostname>pop3.mailbox.org</hostname><port>995</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><incomingServer type=\"pop3\"><hostname>pop3.mailbox.org</hostname><port>110</port><socketType>STARTTLS</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.mailbox.org</hostname><port>465</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></outgoingServer><outgoingServer type=\"smtp\"><hostname>smtp.mailbox.org</hostname><port>587</port><socketType>STARTTLS</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "me.com": {},
+ "microsoft.com": {
+  "https://autoconfig.microsoft.com/mail/config-v1.1.xml?emailaddress=someone%40microsoft.com": {
+   "fault": "unreachable"
+  },
+  "mx microsoft.com": [
+   [
+    10,
+    "microsoft-com.mail.protection.outlook.com"
+   ]
+  ]
+ },
+ "migadu.com": {
+  "https://autoconfig.migadu.com/mail/config-v1.1.xml?emailaddress=someone%40migadu.com": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.migadu.com</hostname><port>993</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>someone@migadu.com</username></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.migadu.com</hostname><port>465</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>someone@migadu.com</username></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "mit.edu": {
+  "https://autoconfig.mit.edu/mail/config-v1.1.xml?emailaddress=someone%40mit.edu": {
+   "fault": "unreachable"
+  },
+  "https://mit.edu/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40mit.edu": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>outlook.office365.com</hostname><port>993</port><socketType>SSL</socketType><authentication>OAuth2</authentication><username>%EMAILADDRESS%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>outgoing.mit.edu</hostname><port>465</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILLOCALPART%</username></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "nonexistent-zzqx-domain.com": {
+  "https://autoconfig.nonexistent-zzqx-domain.com/mail/config-v1.1.xml?emailaddress=someone%40nonexistent-zzqx-domain.com": {
+   "fault": "unreachable"
+  },
+  "https://nonexistent-zzqx-domain.com/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40nonexistent-zzqx-domain.com": {
+   "fault": "unreachable"
+  }
+ },
+ "onmicrosoft.com.evil.test": {
+  "https://autoconfig.onmicrosoft.com.evil.test/mail/config-v1.1.xml?emailaddress=someone%40onmicrosoft.com.evil.test": {
+   "fault": "unreachable"
+  },
+  "https://onmicrosoft.com.evil.test/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40onmicrosoft.com.evil.test": {
+   "fault": "unreachable"
+  }
+ },
+ "orange.fr": {
+  "https://autoconfig.orange.fr/mail/config-v1.1.xml?emailaddress=someone%40orange.fr": {
+   "fault": "unreachable"
+  },
+  "https://autoconfig.thunderbird.net/v1.1/orange.fr": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.orange.fr</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>pop.orange.fr</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.orange.fr</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  },
+  "https://orange.fr/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40orange.fr": {
+   "body": "",
+   "status": 403
+  }
+ },
+ "outlook.com": {},
+ "posteo.de": {
+  "https://autoconfig.posteo.de/mail/config-v1.1.xml?emailaddress=someone%40posteo.de": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>posteo.de</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>posteo.de</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>posteo.de</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "proton.me": {
+  "https://autoconfig.proton.me/mail/config-v1.1.xml?emailaddress=someone%40proton.me": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>127.0.0.1</hostname><port>1143</port><socketType>STARTTLS</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>127.0.0.1</hostname><port>1025</port><socketType>STARTTLS</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  },
+  "https://proton.me/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40proton.me": {
+   "fault": "response too large"
+  },
+  "mx proton.me": [
+   [
+    20,
+    "mailsec.protonmail.ch"
+   ],
+   [
+    10,
+    "mail.protonmail.ch"
+   ]
+  ]
+ },
+ "purelymail.com": {
+  "https://autoconfig.purelymail.com/mail/config-v1.1.xml?emailaddress=someone%40purelymail.com": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.purelymail.com</hostname><port>993</port><socketType>SSL</socketType><username>someone@purelymail.com</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.purelymail.com</hostname><port>465</port><socketType>SSL</socketType><username>someone@purelymail.com</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "qq.com": {
+  "https://autoconfig.qq.com/mail/config-v1.1.xml?emailaddress=someone%40qq.com": {
+   "fault": "unreachable"
+  },
+  "https://autoconfig.thunderbird.net/v1.1/qq.com": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.qq.com</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.qq.com</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  },
+  "https://qq.com/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40qq.com": {
+   "body": "<html></html>",
+   "status": 200
+  }
+ },
+ "riseup.net": {
+  "https://autoconfig.riseup.net/mail/config-v1.1.xml?emailaddress=someone%40riseup.net": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>mail.riseup.net</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>mail.riseup.net</hostname><port>995</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>mail.riseup.net</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "runbox.com": {
+  "https://autoconfig.runbox.com/mail/config-v1.1.xml?emailaddress=someone%40runbox.com": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>mail.runbox.com</hostname><port>993</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILLOCALPART%</username></incomingServer><incomingServer type=\"pop3\"><hostname>mail.runbox.com</hostname><port>995</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILLOCALPART%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>mail.runbox.com</hostname><port>465</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILLOCALPART%</username></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "seznam.cz": {
+  "https://autoconfig.seznam.cz/mail/config-v1.1.xml?emailaddress=someone%40seznam.cz": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.seznam.cz</hostname><port>993</port><socketType>SSL</socketType><authentication>OAuth2</authentication><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.seznam.cz</hostname><port>465</port><socketType>SSL</socketType><authentication>OAuth2</authentication><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></outgoingServer></emailProvider><oAuth2><issuer>login.seznam.cz</issuer></oAuth2></clientConfig>",
+   "status": 200
+  }
+ },
+ "sub.gmail.com": {
+  "https://autoconfig.sub.gmail.com/mail/config-v1.1.xml?emailaddress=someone%40sub.gmail.com": {
+   "fault": "unreachable"
+  },
+  "https://sub.gmail.com/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40sub.gmail.com": {
+   "fault": "unreachable"
+  }
+ },
+ "t-online.de": {
+  "https://autoconfig.t-online.de/mail/config-v1.1.xml?emailaddress=someone%40t-online.de": {
+   "fault": "unreachable"
+  },
+  "https://autoconfig.thunderbird.net/v1.1/t-online.de": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>secureimap.t-online.de</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>securepop.t-online.de</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>securesmtp.t-online.de</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer><outgoingServer type=\"smtp\"><hostname>securesmtp.t-online.de</hostname><port>587</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "tutanota.com": {
+  "https://autoconfig.tutanota.com/mail/config-v1.1.xml?emailaddress=someone%40tutanota.com": {
+   "fault": "unreachable"
+  },
+  "mx tutanota.com": [
+   [
+    0,
+    "mail.tutanota.de"
+   ]
+  ]
+ },
+ "web.de": {
+  "https://autoconfig.thunderbird.net/v1.1/web.de": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.web.de</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"imap\"><hostname>imap.web.de</hostname><port>143</port><socketType>STARTTLS</socketType><username>%EMAILLOCALPART%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>pop3.web.de</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>pop3.web.de</hostname><port>110</port><socketType>STARTTLS</socketType><username>%EMAILLOCALPART%</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.web.de</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username><authentication>password-cleartext</authentication></outgoingServer><outgoingServer type=\"smtp\"><hostname>smtp.web.de</hostname><port>587</port><socketType>STARTTLS</socketType><username>%EMAILLOCALPART%</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  },
+  "https://autoconfig.web.de/mail/config-v1.1.xml?emailaddress=someone%40web.de": {
+   "fault": "unreachable"
+  },
+  "https://web.de/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=someone%40web.de": {
+   "fault": "response too large"
+  }
+ },
+ "yahoo.com": {},
+ "yandex.ru": {
+  "https://autoconfig.yandex.ru/mail/config-v1.1.xml?emailaddress=someone%40yandex.ru": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.yandex.com</hostname><port>993</port><socketType>SSL</socketType><authentication>OAuth2</authentication><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.yandex.com</hostname><port>465</port><socketType>SSL</socketType><authentication>OAuth2</authentication><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  }
+ },
+ "zoho.com": {
+  "https://autoconfig.thunderbird.net/v1.1/zoho.com": {
+   "body": "<clientConfig version=\"1.1\"><emailProvider id=\"recorded\"><incomingServer type=\"imap\"><hostname>imap.zoho.com</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><incomingServer type=\"pop3\"><hostname>pop.zoho.com</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></incomingServer><outgoingServer type=\"smtp\"><hostname>smtp.zoho.com</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer><outgoingServer type=\"smtp\"><hostname>smtp.zoho.com</hostname><port>587</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username><authentication>password-cleartext</authentication></outgoingServer></emailProvider></clientConfig>",
+   "status": 200
+  },
+  "https://autoconfig.zoho.com/mail/config-v1.1.xml?emailaddress=someone%40zoho.com": {
+   "fault": "unreachable"
+  }
+ }
+}

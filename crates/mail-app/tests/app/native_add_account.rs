@@ -604,3 +604,73 @@ fn pinyin_being_composed_hides_the_placeholder_and_its_commit_is_the_text() {
         );
     });
 }
+
+/// What a screen reader is told on each step: the list and its search by name, every field of
+/// the typed servers by name (those under Advanced hidden until it opens), the wait as busy, and a failure, with the server's words, as an
+/// alert. Signing in again starts with the address filled in.
+#[test]
+fn each_step_names_its_parts_to_a_screen_reader() {
+    crate::lane(async move {
+        fn has(w: &Window, selectors: &[&str]) {
+            for selector in selectors {
+                assert_eq!(
+                    w.harness.count(selector),
+                    1,
+                    "{selector}:\n{}",
+                    w.harness.html()
+                );
+            }
+        }
+        let mut w = open(Script::default(), Some("ada@gmail.com")).await;
+        on_step(&mut w, "providers");
+        has(
+            &w,
+            &[
+                "input[aria-label='Search providers']",
+                "[role='listbox'][aria-label='Providers']",
+                "[role='option'][aria-label='Google']",
+                "[role='option'][aria-label='Other…']",
+            ],
+        );
+        type_text(&mut w, "google");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "sign-in");
+        assert!(
+            w.harness.html().contains("value=\"ada@gmail.com\""),
+            "the address is not filled in:\n{}",
+            w.harness.html()
+        );
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "browser");
+        has(&w, &["[role='progressbar'][aria-busy='true']"]);
+
+        let mut w = open(no_servers(), None).await;
+        to_server_form(&mut w);
+        has(
+            &w,
+            &[
+                "[role='form']",
+                ".ds-form > section[aria-label='Incoming']",
+                "[role='group'][aria-label='Server type']",
+                "input[aria-label='Server']",
+                ".ds-form > section[aria-label='Outgoing']",
+                "[aria-hidden='true'] section[aria-label='Incoming']",
+                "input[aria-label='Outgoing server']",
+                "input[aria-label='User name']",
+                "button[aria-label='Advanced'][aria-expanded='false']",
+                "[role='group'][aria-label='Security']",
+                "input[aria-label='Port']",
+                "[role='group'][aria-label='Outgoing security']",
+                "input[aria-label='Outgoing port']",
+            ],
+        );
+
+        let w = add_fails(
+            mail_ui_model::add_account::provider::AddFault::Refused,
+            "the server's words",
+        )
+        .await;
+        assert_eq!(w.harness.count("[role='alert']"), 2);
+        has(&w, &[".add-account-detail[role='alert']"]);
+    });
+}

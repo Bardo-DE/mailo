@@ -7,6 +7,8 @@
 //! what was found, and getting a yes before any of it is used, is the front-end's: at the
 //! terminal, `mail_app::cli::discover`.
 
+#[cfg(test)]
+mod domains_tests;
 mod jmap;
 mod offer;
 pub use jmap::find as find_jmap;
@@ -168,7 +170,7 @@ mod tests {
 
     /// Held by the tests that read or set the process-wide personal-Microsoft judge, which run as
     /// threads of one process: one test's judge must not answer another's addresses.
-    static PERSONAL_JUDGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(super) static PERSONAL_JUDGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn now() -> Timestamp {
         "2026-09-24T12:00:00Z".parse().unwrap()

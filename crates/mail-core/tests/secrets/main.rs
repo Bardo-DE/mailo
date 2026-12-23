@@ -5,3 +5,4 @@
 
 mod legacy_formats;
 mod sign_in;
+mod stored_formats;

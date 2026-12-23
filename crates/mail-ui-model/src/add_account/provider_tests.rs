@@ -834,3 +834,86 @@ async fn the_issuers_the_providers_sign_in_with_are_google_and_microsoft() {
     assert_eq!(google.spec().auth.issuer, Some(Issuer::Google));
     assert_eq!(microsoft.spec().auth.issuer, Some(Issuer::Microsoft));
 }
+
+/// The real add, against a server nobody listens on: the check after it fails, and an account
+/// that was new is not kept, nor its password. One that was already here stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_account_whose_first_sign_in_fails_is_not_kept_and_an_old_one_is() {
+    use mail_core::client::testing::{Store, core::mail::Mail};
+    use mail_core::client::{Client, ClientConfig, Reach, Vault};
+    use mail_logic::password::Password;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("mail.db")).await.unwrap();
+    let runtime = tokio::runtime::Handle::current();
+    let client = Client::open(Arc::new(store), ClientConfig::new(runtime.clone()));
+    let vault = Vault::in_memory();
+    client.reach(Reach::new(move |store| {
+        Mail::new(store, runtime.clone()).with_vault(vault.clone())
+    }));
+    // A port that was just given back: nothing answers on it.
+    let port = {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        held.local_addr().unwrap().port()
+    };
+    let server = Endpoint {
+        host: "127.0.0.1".to_owned(),
+        port,
+        tls: Tls::Implicit,
+    };
+    let setup = Setup::Imap(Manual {
+        imap: server.clone(),
+        smtp: server,
+        login: None,
+    });
+    let address = "ada@example.test";
+    let add = {
+        let (client, setup) = (client.clone(), setup.clone());
+        move || {
+            (Seams::real(client.clone()).add)(Request {
+                address: address.to_owned(),
+                setup: setup.clone(),
+                password: Some(Password::new(PASSWORD.to_owned())),
+                signed: None,
+            })
+        }
+    };
+
+    let refused = tokio::task::spawn_blocking(add.clone()).await.unwrap();
+    assert_eq!(refused.unwrap_err().fault, AddFault::Unreachable);
+    assert!(
+        client.query().known_accounts().await.is_empty(),
+        "it was kept"
+    );
+
+    let first = client.clone();
+    tokio::task::spawn_blocking(move || {
+        let password = Password::new(PASSWORD.to_owned());
+        first
+            .net()
+            .add_with_password(
+                address,
+                Some(&setup),
+                false,
+                false,
+                jiff::Timestamp::now(),
+                mail_core::client::Proof {
+                    password: Some(&password),
+                    on_url: &|_| {},
+                    signed: None,
+                },
+            )
+            .unwrap();
+    })
+    .await
+    .unwrap();
+    let before = client.query().known_accounts().await;
+    assert_eq!(before.len(), 1);
+    let again = tokio::task::spawn_blocking(add).await.unwrap();
+    assert_eq!(again.unwrap_err().fault, AddFault::Unreachable);
+    assert_eq!(
+        client.query().known_accounts().await,
+        before,
+        "it was removed"
+    );
+}
