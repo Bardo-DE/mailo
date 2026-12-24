@@ -328,21 +328,26 @@ async fn top_hits_of_a_common_word_cost_less_than_listing_it() {
     let mailbox = filled(10_000).await;
 
     let filter = Filter::Text(contains("widgets"));
-    let threads = best_of_three!({
-        searched(&mailbox.store, &mailbox.account, &filter, 50).await;
-    });
     let window: Vec<ThreadId> = searched(&mailbox.store, &mailbox.account, &filter, 200)
         .await
         .items
         .into_iter()
         .map(|row| row.id)
         .collect();
-    let top = best_of_three!({
+    // Taken in turn, so that a busy moment of the machine falls on both and not on one alone.
+    let (mut threads, mut top) = (Duration::MAX, Duration::MAX);
+    for _ in 0..10 {
+        let start = Instant::now();
+        searched(&mailbox.store, &mailbox.account, &filter, 50).await;
+        threads = threads.min(start.elapsed());
+
+        let start = Instant::now();
         let mut read = mailbox.store.read().await.unwrap();
         search::top_hits(&mut read, &filter, 5, &window)
             .await
             .unwrap();
-    });
+        top = top.min(start.elapsed());
+    }
     let mut read = mailbox.store.read().await.unwrap();
     let found = search::top_hits(&mut read, &filter, 5, &window)
         .await
