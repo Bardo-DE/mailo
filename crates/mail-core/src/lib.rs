@@ -75,6 +75,7 @@ pub mod upkeep;
 pub mod vip;
 pub mod write;
 
+pub use crate::backend::graph::relay::RelayRefused;
 pub use crate::net::{Transport, remote_image};
 /// What the window tells the body pass it is reading and fetching, so the pass does not repeat it.
 pub use crate::runtime::wanted;
@@ -82,7 +83,7 @@ pub use crate::runtime::wanted;
 /// through mail-core alone.
 pub use crate::runtime::{
     Arrival, Destination, Logged, Searched, ServerHits, absorb, absorb_into, assemble, fetch,
-    graph::push::RelayRefused, sieve::Pushed,
+    sieve::Pushed,
 };
 /// The doubles at the credentials' seams, for a front end's tests:
 /// OAuth clients that sign in nowhere.

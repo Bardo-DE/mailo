@@ -66,6 +66,8 @@ impl JmapEngine {
                 login: Login::Shared,
                 caps: None,
                 listed: None,
+                since: None,
+                server_drafts: plan.incoming.caps().server_drafts,
             },
             pushes: false,
             outbox_every: Duration::from_secs(15),
@@ -138,6 +140,7 @@ impl JmapEngine {
         labels: &[(LabelId, String)],
         now: Timestamp,
     ) -> Result<Searched, RuntimeError> {
+        self.courier.folders(&self.server, now).await?;
         self.courier
             .search(&self.server, &self.server, filter, labels, now)
             .await
@@ -151,7 +154,7 @@ impl JmapEngine {
 
     /// Make the account's reply on the server `vacation`, or switch it off for `None`.
     pub async fn set_vacation(&mut self, vacation: Option<&Vacation>) -> Result<(), RuntimeError> {
-        Ok(self.server.reply(vacation).await?)
+        Ok(self.server.reply(vacation, self.clock.now()).await?)
     }
 
     /// Wait for news from the server, a send coming due, or `poll`, whichever is first.
@@ -226,11 +229,14 @@ impl JmapEngine {
                 break;
             }
             let done = match step {
-                Step::Mail => {
-                    self.courier
-                        .sync(&self.server, cancel, now, HEADERS_PER_PASS, &mut report)
-                        .await
-                }
+                Step::Mail => match self.courier.folders(&self.server, now).await {
+                    Ok(()) => {
+                        self.courier
+                            .sync(&self.server, cancel, now, HEADERS_PER_PASS, &mut report)
+                            .await
+                    }
+                    Err(e) => Err(e),
+                },
                 Step::Bodies => {
                     self.courier
                         .bodies(&self.server, cancel, now, BODIES_PER_PASS, &mut report)

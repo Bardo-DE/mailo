@@ -42,7 +42,7 @@ pub enum RuntimeError {
     Cancelled,
     /// Microsoft Graph refused, or could not be used as asked.
     #[error(transparent)]
-    Graph(#[from] crate::runtime::graph::GraphError),
+    Graph(#[from] crate::backend::graph::GraphError),
     /// A one-click unsubscribe did not go through. See [`crate::runtime::unsubscribe`].
     #[error("{0}")]
     Unsubscribe(crate::runtime::unsubscribe::UnsubscribeFailure),
@@ -117,6 +117,9 @@ impl From<crate::backend::Error> for RuntimeError {
             Error::RefusedFresh(what) => RuntimeError::RefusedFresh(Box::new(RuntimeError::Proto(
                 ProtoError::AuthRejected(what),
             ))),
+            Error::Compose(e) => RuntimeError::Compose(e),
+            Error::Graph(e) => RuntimeError::Graph(e),
+            Error::NoInbox => RuntimeError::NoInbox,
             Error::Cancelled => RuntimeError::Cancelled,
         }
     }

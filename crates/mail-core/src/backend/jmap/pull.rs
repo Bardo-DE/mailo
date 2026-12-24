@@ -32,9 +32,9 @@ fn seen(email: &EmailSummary, mailboxes: &Mailboxes) -> Option<Seen> {
             remote: at(&email.id),
             read: email.read(),
             star: email.star(),
-            hue: email.hue(),
-            labels,
-            role,
+            hue: Some(email.hue()),
+            labels: Some(labels),
+            role: Some(role),
         }),
     }
 }
@@ -258,6 +258,7 @@ impl Jmap {
                 },
             },
             seen: Vec::new(),
+            came: Vec::new(),
             gone: Vec::new(),
         })
     }
@@ -318,6 +319,7 @@ impl Jmap {
                     remote: at(&email.id),
                     bytes,
                     seen: state,
+                    size: None,
                 });
             }
         }

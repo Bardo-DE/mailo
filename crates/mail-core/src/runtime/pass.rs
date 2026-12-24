@@ -10,7 +10,7 @@ use crate::runtime::RuntimeError;
 use crate::runtime::error::Logged;
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{FolderWork, MailboxRef, MessageId, OutboxId, Patch, ProtoOp, Retry};
+use mail_domain::{FolderWork, MailboxRef, MessageId, OutboxId, Patch, ProtoOp, RemoteRef, Retry};
 use mail_logic::contact::learn::Submission;
 use mail_logic::dispatch::{Answered, Dispatch};
 use mail_store::outbox::{Settle, Settled};
@@ -332,6 +332,34 @@ impl SyncReport {
     pub fn saw(&mut self, retry: &Retry) {
         self.verdict.saw(retry);
     }
+}
+
+/// Keep the sizes a survey gave for messages whose headers are now held, so `larger:` and
+/// `smaller:` find a message by the size the server says before its body is fetched. A size
+/// of 0 is the survey not knowing (POP3 without `LIST`, a server that left it out), not an
+/// empty message, and is not kept.
+pub async fn keep_server_sizes(
+    store: &Store,
+    account: &AccountId,
+    sizes: Vec<(RemoteRef, u64)>,
+) -> Result<(), RuntimeError> {
+    let known: std::collections::HashMap<RemoteRef, u64> = sizes
+        .into_iter()
+        .filter(|(_, size)| *size > 0 && *size != u64::MAX)
+        .collect();
+    if known.is_empty() {
+        return Ok(());
+    }
+    let remotes: Vec<RemoteRef> = known.keys().cloned().collect();
+    let mut write = store.write().await?;
+    let sized: Vec<(mail_domain::MessageId, u64)> = remote::held_at(&mut write, account, &remotes)
+        .await?
+        .into_iter()
+        .filter_map(|(remote, message)| known.get(&remote).map(|size| (message, *size)))
+        .collect();
+    message::hold_server_sizes(&mut write, &sized).await?;
+    write.commit().await?;
+    Ok(())
 }
 
 /// Resolves when a never-tried outbox entry that was not yet due at `after` becomes due.

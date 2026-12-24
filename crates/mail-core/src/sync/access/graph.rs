@@ -1,21 +1,20 @@
 //! Microsoft Graph: HTTPS to a fixed host, with a Graph token beside the sign-in's own.
 
 use super::{Access, Answer, Pass, Wait, refuse};
-use crate::engine::AccountEngine;
 use crate::error::Logged;
 use crate::net::time::Clock;
 use crate::runtime::graph::push::Listener;
-use crate::runtime::graph::read::OverHttp;
-use crate::runtime::{RuntimeError, Searched, Woke};
+use crate::runtime::{GraphEngine, RuntimeError, Searched, Woke};
+use crate::secrets::{Entry, Held, Slot};
 use crate::sync::error::PassError;
 use crate::sync::graph_push::relayed;
 use crate::sync::live::{lost, unsupported};
 use crate::sync::report::{Done, PassFailure};
-use crate::sync::run::{Run, Signed, signed_in};
-use crate::sync::{Mode, fetch_folder, graph_engine, poll_floor, sending_token};
-use mail_domain::AuthPlan;
-use mail_domain::{Filter, LabelId, MessageId};
+use crate::sync::run::{Run, signed_in};
+use crate::sync::{Mode, fetch_folder, poll_floor, sending_token};
+use mail_domain::{AuthPlan, Filter, LabelId, MessageId};
 use mail_logic::schedule::Lost;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -24,19 +23,34 @@ pub(crate) struct Graph;
 
 /// An engine for `run`'s account, signed in. The Graph token it reads with is the caller's to
 /// have made sure of ([`sending_token`]).
-async fn built(run: &Run<'_>, mode: Mode) -> Result<AccountEngine<OverHttp>, PassFailure> {
-    let Signed { renewal, .. } = signed_in(run, mode).await?;
-    let engine = graph_engine(run.store, run.account, run.secrets.clone())
-        .map_err(|e| PassFailure::of("", e))?
-        .with_wanted(run.wanted.clone());
-    Ok(match renewal {
-        Some(source) => engine.with_tokens(source),
-        None => engine,
-    })
+async fn built(run: &Run<'_>, mode: Mode) -> Result<GraphEngine, PassFailure> {
+    let account = run.account;
+    let tokens = match signed_in(run, mode).await?.renewal {
+        Some(tokens) => tokens,
+        // No client id to renew with: the token kept is presented until it expires.
+        None => {
+            let kept = Entry::new(&account.id, Slot::OutgoingPassword);
+            let token = run
+                .secrets
+                .get(&kept)
+                .await
+                .map_err(|e| PassFailure::of("", RuntimeError::from(e)))?;
+            Arc::new(Held::new(token))
+        }
+    };
+    GraphEngine::new(
+        account.id.clone(),
+        &account.plan,
+        account.caps.clone(),
+        run.store.clone(),
+        tokens,
+    )
+    .map(|engine| engine.with_wanted(run.wanted.clone()))
+    .map_err(|e| PassFailure::of("", e))
 }
 
 /// [`built`], after making sure of a Graph token valid now.
-async fn signed_engine(run: &Run<'_>) -> Result<AccountEngine<OverHttp>, PassFailure> {
+async fn signed_engine(run: &Run<'_>) -> Result<GraphEngine, PassFailure> {
     sending_token(run.account, &run.secrets, run.registry, run.now).await?;
     built(run, Mode::Once).await
 }
@@ -62,7 +76,7 @@ impl Access for Graph {
     fn body<'a>(&'a self, run: &'a Run<'a>, message: MessageId) -> Answer<'a, ()> {
         Box::pin(async move {
             let cancel = CancellationToken::new();
-            let mut engine = signed_engine(run).await?;
+            let engine = signed_engine(run).await?;
             engine
                 .fetch_body(message, &cancel, run.now)
                 .await

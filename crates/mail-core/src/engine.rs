@@ -13,7 +13,7 @@
 //! misrepresent ownership. Time is an argument
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
-use crate::secrets::Credential;
+use crate::secrets::{Credential, Held};
 use tokio_util::sync::CancellationToken;
 
 use crate::net::NetError;
@@ -25,6 +25,7 @@ use crate::runtime::pass::{
     OUTBOX_LOOK, dispatched, first_stored, given_up, hold_folder, note_state, settle,
 };
 use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
+use crate::runtime::wanted::{BANDS, by_band};
 use crate::runtime::{RuntimeError, SyncReport, drive, drive_within};
 use crate::secrets::UnusableCredential;
 use crate::secrets::tokens::{AfterRefusal, Token, TokenSource};
@@ -32,9 +33,9 @@ use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::mime::Posting;
 use mail_domain::{
-    AccountCaps, AccountPlan, BlobHash, Condstore, Endpoint, FetchSince, MailboxRef, MailboxRole,
-    MessageId, Outgoing, PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState,
-    SyncCursor, SystemFlag, Tls, UidValidity, WatchMode,
+    AccountCaps, AccountPlan, BlobHash, Condstore, Endpoint, MailboxRef, MailboxRole, MessageId,
+    Outgoing, PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor,
+    SystemFlag, Tls, UidValidity, WatchMode,
 };
 use mail_logic::dispatch::Dispatch;
 use mail_proto::backend::SmtpBackend;
@@ -58,18 +59,6 @@ use decide::{
     survey_kind,
 };
 
-/// Bodies are fetched smallest band first.
-///
-/// Measured on a real maildrop: 90% of messages are 10% of the bytes and the hundred largest are
-/// 80%, so the first band completes in about a minute and covers everything anyone actually
-/// opens. Fetching in arrival order would spend that minute on one attachment.
-const BANDS: [u64; 3] = [64 * 1024, 1024 * 1024, u64::MAX];
-
-/// Put `wanted` in fetch order: smallest band first, and within a band the order it came in.
-///
-/// Stable on purpose. Callers pass messages newest first, and a sort that broke ties by size
-/// would undo that inside every band — a 3 KB newsletter from 2019 ahead of this morning's 4 KB
-/// reply, on a first sync the user is watching.
 /// Above this, a large IMAP message is fetched as its text, and its attachments wait on the server
 /// until someone opens one.
 ///
@@ -77,10 +66,6 @@ const BANDS: [u64; 3] = [64 * 1024, 1024 * 1024, u64::MAX];
 /// structure costs more than it saves. Above it, one attachment is most of
 /// the bytes, and the structure is a few hundred.
 const PARTED_ABOVE: u64 = BANDS[1];
-
-/// How long a message that could not be read is left alone before it is asked for again, in
-/// case it was the server's fault and not the message's.
-const UNREADABLE_RETRY: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 
 /// Which leaves of a large message to download with it.
 ///
@@ -125,13 +110,6 @@ impl PartBudget {
         }
         out
     }
-}
-
-/// Bodies fetched per operation from Microsoft Graph, which asks for each one separately.
-const GRAPH_BODIES: usize = 10;
-
-fn by_band(wanted: &mut [(RemoteRef, u64)]) {
-    wanted.sort_by_key(|(_, size)| BANDS.iter().position(|&band| *size <= band));
 }
 
 /// How often each part of a sync runs.
@@ -179,15 +157,12 @@ pub struct AccountEngine<B: Backend> {
     store: Arc<Store>,
     secrets: crate::secrets::Vault,
     cadence: Cadence,
-    /// Where [`Outgoing::Graph`] posts. Graph's own address, except under test.
-    graph_url: String,
+    /// The `/me` [`Outgoing::Graph`] sends through. Graph's own, except under test.
+    graph_me: String,
     /// Keeps an OAuth account's tokens fresh between and within passes. `None` for a password
     /// account, and for an engine nobody gave one — which then signs in with what it was built
     /// with, as every engine did before a watch had to outlive an access token.
     tokens: Option<Arc<dyn TokenSource>>,
-    /// Where an account that reads through Microsoft Graph sends its operations, in place of
-    /// `backend` and a connection. `None` for every other account.
-    graph: Option<crate::runtime::graph::read::Reader>,
     /// The mailboxes synced in full since the last drain: the folders a message the server moved
     /// without saying where has been looked for, counted when the drain begins
     /// ([`remote::unplaced::pass`](mail_store::remote::unplaced::pass)).
@@ -326,9 +301,8 @@ impl<B: Backend> AccountEngine<B> {
             store,
             secrets,
             cadence: Cadence::default(),
-            graph_url: crate::runtime::graph::send_mail(),
+            graph_me: mail_domain::providers::graph().me.as_str().to_owned(),
             tokens: None,
-            graph: None,
             synced: Vec::new(),
             dial: None,
             kept: None,
@@ -342,17 +316,10 @@ impl<B: Backend> AccountEngine<B> {
         }
     }
 
-    /// Read this account through Microsoft Graph: every operation goes to `reader`, over HTTPS,
-    /// and none to the backend, which is then [`crate::runtime::graph::read::OverHttp`].
     /// Fetch bodies in the order `wanted` says, and leave out what it says the window is fetching
     /// itself. An engine without it fetches in the ordinary order.
     pub fn with_wanted(mut self, wanted: crate::runtime::wanted::Wanted) -> Self {
         self.wanted = wanted;
-        self
-    }
-
-    pub fn with_graph_reader(mut self, reader: crate::runtime::graph::read::Reader) -> Self {
-        self.graph = Some(reader);
         self
     }
 
@@ -404,13 +371,10 @@ impl<B: Backend> AccountEngine<B> {
             .ok_or(StoreError::NotFound { what: "blob" })
     }
 
-    /// What the server is believed to support: the Graph reader's, where there is one.
+    /// What the server is believed to support.
     pub fn caps(&self) -> &AccountCaps {
-        if let Some(picked) = &self.picked {
-            return picked;
-        }
-        match &self.graph {
-            Some(reader) => reader.caps(),
+        match &self.picked {
+            Some(picked) => picked,
             None => self.backend.caps(),
         }
     }
@@ -420,22 +384,15 @@ impl<B: Backend> AccountEngine<B> {
     /// The backend's own memory of it: a sync takes it from [`Self::survey`] as a value, and
     /// only a body pass, which runs on its own later, reads it from here.
     fn surveyed(&self) -> Vec<(RemoteRef, u64)> {
-        match &self.graph {
-            Some(reader) => reader.surveyed(),
-            None => self.backend.surveyed(),
-        }
+        self.backend.surveyed()
     }
 
     /// Whether the incoming server can be reached, checked once before a pass.
     ///
     /// A connection opened, for a server that has one, and kept for the pass's first operation
     /// rather than dropped: the question costs no connection the pass would not have opened.
-    /// Opened afresh, even with one kept from before, so the answer is today's. Graph has no
-    /// connection to open, and its first request answers the question soon enough.
+    /// Opened afresh, even with one kept from before, so the answer is today's.
     pub async fn reachable(&mut self) -> Result<(), RuntimeError> {
-        if self.graph.is_some() {
-            return Ok(());
-        }
         self.kept = None;
         let transport = self.connect().await?;
         self.kept = Some(Kept::now(transport, false, self.clock.now()));
@@ -467,8 +424,8 @@ impl<B: Backend> AccountEngine<B> {
     }
 
     /// Send [`Outgoing::Graph`] mail somewhere other than Graph: a test's own listener.
-    pub fn with_graph_url(mut self, url: impl Into<String>) -> Self {
-        self.graph_url = url.into();
+    pub fn with_graph_at(mut self, me: impl Into<String>) -> Self {
+        self.graph_me = me.into();
         self
     }
 
@@ -502,8 +459,9 @@ impl<B: Backend> AccountEngine<B> {
 
     /// Where the incoming server lives. `None` for an account that keeps its mail here.
     fn incoming(&self) -> Option<(&str, u16, Tls)> {
-        // No socket to open for Graph or JMAP: both are HTTPS. JMAP has an engine of its own
-        // (`crate::runtime::jmap::JmapEngine`); an `AccountEngine` built for one connects nowhere.
+        // No socket to open for Graph or JMAP: both are HTTPS, and each has an engine of its own
+        // (`crate::runtime::GraphEngine`, `crate::runtime::JmapEngine`); an `AccountEngine` built
+        // for one connects nowhere.
         self.plan
             .incoming
             .server()
@@ -651,9 +609,6 @@ impl<B: Backend> AccountEngine<B> {
         if matches!(op, ProtoOp::Submit { .. }) {
             return self.submit(op, cancel, leaving).await;
         }
-        if self.graph.is_some() {
-            return self.run_graph(op, cancel).await;
-        }
         // An upload's bytes are a blob, and reading one is this crate's to do. Staged here, per
         // attempt, rather than by the caller: a retry after a renewed sign-in runs this again,
         // and bytes staged once would already have been spent by the first attempt.
@@ -701,51 +656,6 @@ impl<B: Backend> AccountEngine<B> {
             self.kept = Some(Kept::now(transport, true, self.clock.now()));
         }
         Ok(outcome)
-    }
-
-    /// Run one operation through Microsoft Graph, and remap whatever it moved.
-    ///
-    /// The token is Graph's, kept as the account's outgoing credential: an account that reads
-    /// through Graph presents the same one it sends with. Remapped here, per attempt, so a move
-    /// made before a later failure in the same batch is not forgotten.
-    async fn run_graph(
-        &mut self,
-        op: ProtoOp,
-        cancel: &CancellationToken,
-    ) -> Result<ProtoOutcome, RuntimeError> {
-        let access = match self.presented(Token::Sending).await {
-            Ok(Credential::OAuth { access, .. }) => access,
-            _ => {
-                return Err(UnusableCredential::NoGraphSignIn {
-                    address: self.plan.address.clone(),
-                }
-                .into());
-            }
-        };
-        let staged = match &op {
-            ProtoOp::Append { raw, .. } => Some(self.blob(*raw).await?),
-            _ => None,
-        };
-        let Some(reader) = self.graph.as_mut() else {
-            return Err(RuntimeError::Net(NetError::Unsupported(
-                "this account does not read through Microsoft Graph".to_owned(),
-            )));
-        };
-        let outcome = tokio::select! {
-            outcome = reader.run(op, access.expose(), staged) => outcome,
-            () = cancel.cancelled() => Err(RuntimeError::Cancelled),
-        };
-        let (moves, copies) = (reader.take_moves(), reader.take_copies());
-        let account = self.account.clone();
-        let mut write = self.store.write().await?;
-        for (from, to) in &moves {
-            remote::remap(&mut write, &account, from, to).await?;
-        }
-        for (from, to) in &copies {
-            remote::copied(&mut write, &account, from, to).await?;
-        }
-        write.commit().await?;
-        outcome
     }
 
     /// A backend that can submit exactly one message for this account.
@@ -1082,12 +992,13 @@ impl<B: Backend> AccountEngine<B> {
         rcpt_to: &[String],
     ) -> Result<ProtoOutcome, RuntimeError> {
         let credential = self.presented(Token::Sending).await?;
-        let crate::secrets::Credential::OAuth { access, .. } = credential else {
+        if !matches!(credential, Credential::OAuth { .. }) {
             return Err(UnusableCredential::GraphNeedsToken.into());
-        };
-        let http = crate::net::http::http_client()?;
-        crate::runtime::graph::send_mime(&http, &self.graph_url, access.expose(), message, rcpt_to)
-            .await?;
+        }
+        // Renewing a refused token is [`Self::run_leaving`]'s, so the client is given only this.
+        let client =
+            crate::runtime::graph::Client::new(Arc::new(Held::new(credential)))?.at(&self.graph_me);
+        crate::runtime::graph::send_mime(&client, message, rcpt_to).await?;
         Ok(ProtoOutcome::Submitted { remote: None })
     }
 
@@ -1496,7 +1407,6 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn refresh_caps(
         &mut self,
         cancel: &CancellationToken,
-        now: Timestamp,
     ) -> Result<AccountCaps, RuntimeError> {
         if let ProtoOutcome::Caps(caps) = self.run(ProtoOp::FetchCaps, cancel).await? {
             self.keep_caps(&caps).await?;
@@ -1513,15 +1423,6 @@ impl<B: Backend> AccountEngine<B> {
             }
             ProtoOutcome::Caps(caps) => *caps,
             _ => self.caps().clone(),
-        };
-        let caps = match self.graph.as_ref() {
-            Some(_) => {
-                let held = self.folders_held().await?;
-                self.graph
-                    .as_mut()
-                    .map_or(caps, |reader| reader.observed(now, held))
-            }
-            None => caps,
         };
         self.keep_caps(&caps).await?;
         self.repick().await?;
@@ -1609,7 +1510,6 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn refresh_folders(
         &mut self,
         cancel: &CancellationToken,
-        now: Timestamp,
     ) -> Result<Vec<mail_domain::Folder>, RuntimeError> {
         // A protocol without folders answers something else, and that is not a failure.
         if let ProtoOutcome::Folders { caps, listed } =
@@ -1617,15 +1517,6 @@ impl<B: Backend> AccountEngine<B> {
         {
             self.listed_inbox(&listed)?;
             self.keep_listing(listed, &caps.folders).await?;
-            let caps = match self.graph.as_ref() {
-                Some(_) => {
-                    let held = self.folders_held().await?;
-                    self.graph
-                        .as_mut()
-                        .map_or(*caps, |reader| reader.observed(now, held))
-                }
-                None => *caps,
-            };
             self.keep_caps(&caps).await?;
             self.repick().await?;
         }
@@ -1637,12 +1528,11 @@ impl<B: Backend> AccountEngine<B> {
             .collect())
     }
 
-    /// Refuse an IMAP or Graph listing with no inbox in it.
+    /// Refuse an IMAP listing with no inbox in it.
     ///
-    /// Every IMAP account has one (RFC 3501 §5.1), and every Exchange mailbox answers to Graph's
-    /// well-known `inbox`, so a list without it is a list that went wrong, and kept it would be
-    /// an account with no folders that nothing complained about. Said once, plainly, and
-    /// nothing stored: the folders and roles already held stay.
+    /// Every IMAP account has one (RFC 3501 §5.1), so a list without it is a list that went
+    /// wrong, and kept it would be an account with no folders that nothing complained about.
+    /// Said once, plainly, and nothing stored: the folders and roles already held stay.
     fn listed_inbox(&self, listed: &[mail_domain::Folder]) -> Result<(), RuntimeError> {
         let has_one = self.plan.incoming.caps().folder_tree;
         let inbox = listed
@@ -1783,25 +1673,8 @@ impl<B: Backend> AccountEngine<B> {
     /// A server gains and loses extensions across upgrades, and an account moved between
     /// providers keeps its row. Daily is often enough to notice, and rare enough to cost
     /// nothing; re-reading on every pass would be a wasted round trip every few minutes.
-    ///
-    /// A Graph account whose stored interval is slower than its folders now allow is stale at
-    /// once ([`Reader::polls_behind`](crate::runtime::graph::read::Reader::polls_behind)): it was written
-    /// when Graph was polled every minute, and would otherwise keep that for up to a day. The
-    /// folders are counted as the store holds them, as [`AccountEngine::refresh_caps`] counts
-    /// them, so a refresh settles it and the next pass does not ask again.
-    pub async fn caps_are_stale(&self, now: Timestamp) -> bool {
-        let dated =
-            now.duration_since(self.caps().observed_at) > jiff::SignedDuration::from_hours(24);
-        if dated {
-            return true;
-        }
-        let Some(reader) = self.graph.as_ref() else {
-            return false;
-        };
-        self.folders_held()
-            .await
-            .or_log("the folders could not be counted")
-            .is_some_and(|held| reader.polls_behind(held))
+    pub fn caps_are_stale(&self, now: Timestamp) -> bool {
+        now.duration_since(self.caps().observed_at) > jiff::SignedDuration::from_hours(24)
     }
 
     /// A first or incremental sync: survey, then headers, then bodies smallest band first.
@@ -1816,9 +1689,6 @@ impl<B: Backend> AccountEngine<B> {
         now: Timestamp,
         budget: usize,
     ) -> Result<SyncReport, RuntimeError> {
-        if self.graph.is_some() {
-            return self.sync_graph(mailbox, cancel, now, budget).await;
-        }
         let mut report = SyncReport::default();
 
         // Ask only for what arrived since everything listed was last held, unless a whole
@@ -1954,7 +1824,8 @@ impl<B: Backend> AccountEngine<B> {
                             .await?;
                         write.commit().await?;
                         report.arrived.extend(first_stored(&stored.patch));
-                        self.keep_server_sizes(sizes).await?;
+                        crate::runtime::pass::keep_server_sizes(&self.store, &self.account, sizes)
+                            .await?;
                     }
                     Ok(_) => {}
                     Err(RuntimeError::Cancelled) => return Ok(report),
@@ -2023,31 +1894,6 @@ impl<B: Backend> AccountEngine<B> {
         if let Some(through) = held_mark(&cursor, &held) {
             sync::mark_held_through(&mut write, mailbox, &through).await?;
         }
-        write.commit().await?;
-        Ok(())
-    }
-
-    /// Keep the sizes a survey gave for messages whose headers are now held, so `larger:` and
-    /// `smaller:` find a message by the size the server says before its body is fetched. A size
-    /// of 0 is the survey not knowing (POP3 without `LIST`, a server that left it out), not an
-    /// empty message, and is not kept.
-    async fn keep_server_sizes(&self, sizes: Vec<(RemoteRef, u64)>) -> Result<(), RuntimeError> {
-        let known: std::collections::HashMap<RemoteRef, u64> = sizes
-            .into_iter()
-            .filter(|(_, size)| *size > 0 && *size != u64::MAX)
-            .collect();
-        if known.is_empty() {
-            return Ok(());
-        }
-        let remotes: Vec<RemoteRef> = known.keys().cloned().collect();
-        let mut write = self.store.write().await?;
-        let sized: Vec<(mail_domain::MessageId, u64)> =
-            remote::held_at(&mut write, &self.account, &remotes)
-                .await?
-                .into_iter()
-                .filter_map(|(remote, message)| known.get(&remote).map(|size| (message, *size)))
-                .collect();
-        message::hold_server_sizes(&mut write, &sized).await?;
         write.commit().await?;
         Ok(())
     }
@@ -2126,115 +1972,6 @@ impl<B: Backend> AccountEngine<B> {
         Ok(stored)
     }
 
-    /// [`Self::sync`] for an account read through Microsoft Graph: one folder's delta.
-    ///
-    /// The delta is the survey, the header fetch and the flag sweep at once. What it says is
-    /// stored in the order that keeps a crash harmless: a reset first, where Graph asked for one;
-    /// then the messages new to this folder, from the headers the delta wrote; then flags,
-    /// removals and the cursor, last, so the place a later pass resumes from is never ahead of
-    /// what is stored.
-    async fn sync_graph(
-        &mut self,
-        mailbox: &MailboxRef,
-        cancel: &CancellationToken,
-        now: Timestamp,
-        budget: usize,
-    ) -> Result<SyncReport, RuntimeError> {
-        let mut report = SyncReport::default();
-        let since = match self.cursor_of(mailbox).await? {
-            Some(cursor @ SyncCursor::Graph { .. }) => FetchSince::After { cursor },
-            _ => FetchSince::Beginning,
-        };
-        if let Some(reader) = self.graph.as_mut() {
-            reader.limit(budget);
-        }
-        let outcome = self
-            .run(
-                ProtoOp::FetchEnvelopes {
-                    mailbox: mailbox.clone(),
-                    since,
-                },
-                cancel,
-            )
-            .await?;
-        let ProtoOutcome::Ingested(ingest) = outcome else {
-            return Ok(report);
-        };
-        let mut ingest = *ingest;
-        let arrivals = self
-            .graph
-            .as_mut()
-            .map(|reader| reader.take_arrivals())
-            // no Graph reader has no arrivals
-            .unwrap_or_default();
-
-        if ingest.validity == UidValidity::Reset {
-            self.ingest(
-                mail_domain::Ingest {
-                    mailbox: mailbox.clone(),
-                    validity: UidValidity::Reset,
-                    cursor: None,
-                    messages: Vec::new(),
-                    flags: Vec::new(),
-                    flag_colors: Vec::new(),
-                    labels: Vec::new(),
-                    label_names: Vec::new(),
-                    provider_threads: Vec::new(),
-                    gone: Vec::new(),
-                },
-                now,
-            )
-            .await?;
-            ingest.validity = UidValidity::Same;
-        }
-
-        // A message already mapped here arrived again because something about it changed: its
-        // flags, which the ingest below applies. Only the rest are new to this folder.
-        let held: std::collections::HashSet<RemoteRef> =
-            self.held_in(mailbox).await?.into_iter().collect();
-        let new: Vec<crate::runtime::assemble::Arrival> = arrivals
-            .into_iter()
-            .filter(|(remote, _)| !held.contains(remote))
-            .map(|(remote, raw)| crate::runtime::assemble::Arrival { remote, raw })
-            .collect();
-        if !new.is_empty() {
-            report.headers_fetched += new.len();
-            let stored = match crate::runtime::assemble::absorb_counted(
-                &self.store,
-                self.account.clone(),
-                crate::runtime::assemble::Destination {
-                    mailbox: mailbox.clone(),
-                    role: self.role_of(mailbox),
-                },
-                None,
-                new,
-                true,
-                now,
-            )
-            .await
-            {
-                Ok(stored) => stored,
-                Err(e) if report.stopped_by(&e) => return Ok(report),
-                Err(e) => return Err(e),
-            };
-            report.unreadable(mailbox, stored.unreadable);
-            report.arrived.extend(first_stored(&stored.patch));
-        }
-        // A delta that said nothing, and left the cursor where it was, has nothing to write.
-        let nothing = ingest.messages.is_empty()
-            && ingest.flags.is_empty()
-            && ingest.flag_colors.is_empty()
-            && ingest.labels.is_empty()
-            && ingest.label_names.is_empty()
-            && ingest.provider_threads.is_empty()
-            && ingest.gone.is_empty()
-            && ingest.cursor == self.cursor_of(mailbox).await?;
-        if !nothing {
-            self.ingest(ingest, now).await?;
-        }
-        Ok(report)
-    }
-
     /// Fetch bodies for messages we hold headers for, smallest band first.
     ///
     /// Separate from [`AccountEngine::sync`] so a caller can show a usable inbox after the
@@ -2295,19 +2032,6 @@ impl<B: Backend> AccountEngine<B> {
             }
         }
         if batch.is_empty() {
-            return Ok(true);
-        }
-        // Graph fetches one body per request, so a batch is fetched a few at a time and a failure
-        // loses only the few in hand; a session fetches its whole batch in one command.
-        if self.graph.is_some() {
-            for chunk in batch.chunks(GRAPH_BODIES) {
-                if !self
-                    .fetch_body_batch(chunk.to_vec(), mailbox, cancel, now, report)
-                    .await?
-                {
-                    return Ok(false);
-                }
-            }
             return Ok(true);
         }
         self.fetch_body_batch(batch, mailbox, cancel, now, report)
@@ -2381,8 +2105,8 @@ impl<B: Backend> AccountEngine<B> {
     ///
     /// What the reader asks for when it opens a message a sync has not yet reached. Unlike
     /// [`AccountEngine::fetch_bodies`] a failure is returned, not folded into a report: someone
-    /// is waiting on this one message and has to be told why it did not come. Over IMAP and
-    /// Graph, which address a message by its own reference; POP3 numbers messages within a
+    /// is waiting on this one message and has to be told why it did not come. Over IMAP, which
+    /// addresses a message by its own reference; POP3 numbers messages within a
     /// survey that a single fetch has not taken.
     pub async fn fetch_body(
         &mut self,
@@ -2390,18 +2114,12 @@ impl<B: Backend> AccountEngine<B> {
         cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
-        let graph = self.graph.is_some();
         let (remote, path) = self
             .addresses_of(message)
             .await?
             .into_iter()
             .find_map(|remote| match &remote {
-                RemoteRef::Graph { mailbox, .. } if graph => {
-                    Some((remote.clone(), mailbox.clone()))
-                }
-                RemoteRef::Imap { mailbox, .. } if !graph => {
-                    Some((remote.clone(), mailbox.clone()))
-                }
+                RemoteRef::Imap { mailbox, .. } => Some((remote.clone(), mailbox.clone())),
                 _ => None,
             })
             .ok_or_else(|| {
@@ -2634,10 +2352,6 @@ impl<B: Backend> AccountEngine<B> {
         now: Timestamp,
     ) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
-        // Graph's delta already said what changed and what left, in the same pass's sync.
-        if self.graph.is_some() {
-            return Ok(report);
-        }
 
         // From the store and not from this engine: an engine lives for one pass, and what it
         // remembered was always nothing, so every pass swept everything.

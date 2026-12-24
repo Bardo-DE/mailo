@@ -95,7 +95,7 @@ pub enum GraphError {
     BadRelay {
         text: String,
         #[source]
-        source: super::push::RelayRefused,
+        source: super::relay::RelayRefused,
     },
     #[error("the account has no Microsoft Graph sign-in to subscribe with")]
     NoSignIn,
@@ -166,7 +166,7 @@ impl GraphError {
         GraphError::Refused(Refused {
             asked,
             status,
-            detail: super::detail(body),
+            detail: super::client::detail(body),
             after,
         })
     }
@@ -221,5 +221,41 @@ impl Retryable for GraphError {
             | GraphError::NoRelay
             | GraphError::BadRelay { .. } => Retry::Fatal,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refusals_say_what_to_do() {
+        let body = r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#;
+        let denied = GraphError::refused(Asked::SendMail, 403, body, None);
+        let why = denied.to_string();
+        assert!(
+            why.contains("ErrorAccessDenied: Access is denied."),
+            "{why}"
+        );
+        assert!(why.contains("Mail.Send"), "{why}");
+        assert_eq!(denied.retry(), Retry::Fatal);
+        assert_eq!(
+            GraphError::refused(Asked::SendMail, 401, "", None).retry(),
+            Retry::NeedsReauth
+        );
+        assert_eq!(
+            GraphError::refused(Asked::SendMail, 429, "", Some(Duration::from_secs(7))).retry(),
+            Retry::After(Duration::from_secs(7))
+        );
+    }
+
+    #[test]
+    fn throttling_waits_as_long_as_graph_says() {
+        let refused = |status, after| GraphError::refused(Asked::Mail, status, "", after).retry();
+        assert_eq!(
+            refused(429, Some(Duration::from_secs(17))),
+            Retry::After(Duration::from_secs(17))
+        );
+        assert_eq!(refused(401, None), Retry::NeedsReauth);
     }
 }

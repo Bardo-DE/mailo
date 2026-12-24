@@ -405,9 +405,10 @@ async fn set_graph(
     now: Timestamp,
 ) -> Result<(), CoreError> {
     let vacation = vacation_of(store, &account.id).await?;
-    crate::runtime::graph::replies::set(
+    crate::runtime::graph::set_replies(
         account.id.clone(),
         &account.plan,
+        account.caps.clone(),
         vacation.as_ref(),
         saved,
         secrets,

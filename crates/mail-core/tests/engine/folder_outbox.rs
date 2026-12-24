@@ -268,7 +268,7 @@ async fn a_folder_made_offline_reaches_the_server_after_a_restart() {
     );
     assert!(nothing_due(&store).await);
 
-    let listed = engine.refresh_folders(&cancel, now()).await.unwrap();
+    let listed = engine.refresh_folders(&cancel).await.unwrap();
     let names: Vec<(&str, Subscription)> = listed
         .iter()
         .map(|f| (f.path.as_str(), f.subscription))

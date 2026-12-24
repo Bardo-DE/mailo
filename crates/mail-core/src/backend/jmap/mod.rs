@@ -7,9 +7,10 @@ mod pull;
 mod push;
 mod remote;
 
-pub use client::{Client, Login, find_session};
+pub use client::{Client, find_session};
 
 use super::Error;
+use super::login::Login;
 use crate::net::NetError;
 use crate::net::time::Clock;
 use crate::secrets::TokenSource;

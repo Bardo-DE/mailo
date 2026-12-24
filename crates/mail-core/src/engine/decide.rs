@@ -5,7 +5,7 @@
 //! clock or touches a connection: each is given the state it decides over, so a table can test
 //! it, and the loop that calls them is left with the reads and the writes.
 
-use super::{UNREADABLE_RETRY, by_band};
+use crate::runtime::wanted::{UNREADABLE_RETRY, by_band};
 use jiff::Timestamp;
 use mail_domain::{FetchSince, RemoteRef, SyncCursor, ThreadId, UidValidity};
 use std::collections::{HashMap, HashSet};

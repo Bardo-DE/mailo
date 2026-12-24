@@ -31,6 +31,7 @@ pub mod wanted;
 pub use assemble::{Absorbed, Arrival, Destination, absorb, absorb_counted, absorb_into, assemble};
 pub use drive::{drive, drive_within};
 pub use error::{Logged, RuntimeError};
+pub use graph::GraphEngine;
 pub use jmap::{JmapEngine, Midway};
 pub use mail_logic::fetch;
 pub use mail_logic::fetch::IDLE_REARM;

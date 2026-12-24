@@ -33,28 +33,19 @@
 //! properties Exchange writes those headers from (`PidTagInReplyToId`, 0x1042, and
 //! `PidTagInternetReferences`, 0x1039) through `singleValueExtendedProperties`.
 
-mod error;
-pub mod push;
-pub mod read;
-pub mod replies;
-
-pub use error::{Asked, GraphError, Refused};
-
+use super::Graph;
+use super::client::{Client, GRAPH, accepted, said, segment};
+use super::error::{Asked, GraphError};
+use crate::backend::{Answer, Error, Letter, Submit};
 use crate::net::NetError;
 use crate::net::clients::Redirects;
-use crate::net::refusal::retry_after;
-use crate::runtime::RuntimeError;
-use crate::runtime::error::Logged;
 use base64::Engine as _;
 use mail_domain::mime::{GraphBody, GraphDraft, GraphImportance, ParsedPart};
-use mail_domain::{Address, Inline, ReceiptRequest};
+use mail_domain::{Address, Inline, ReceiptRequest, RemoteRef};
+use reqwest::Method;
 use serde_json::{Value, json};
 use std::time::Duration;
-
-/// Graph's `sendMail` for the signed-in user.
-pub fn send_mail() -> String {
-    format!("{}/sendMail", mail_domain::providers::graph().me)
-}
+use tokio_util::sync::CancellationToken;
 
 /// Graph refuses a request body over 4 MB, and base64 makes the message a third larger.
 ///
@@ -100,62 +91,59 @@ impl Limits {
     };
 }
 
-/// Submit `mime` for delivery to `rcpt_to`, through `url` (normally [`send_mail`]).
-pub async fn send_mime(
-    http: &reqwest::Client,
-    url: &str,
-    access_token: &str,
-    mime: &[u8],
-    rcpt_to: &[String],
-) -> Result<(), RuntimeError> {
-    send_mime_within(http, url, access_token, mime, rcpt_to, &Limits::GRAPH).await
+impl Submit for Graph {
+    /// Graph files the copy in Sent Items and does not say where.
+    fn submit<'a>(
+        &'a self,
+        letter: Letter,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Option<RemoteRef>, Error>> {
+        Box::pin(async move {
+            // Not stopped once it has begun: a send dropped on the way back would be sent again.
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            send_mime(&self.client, &letter.raw, &letter.rcpt_to).await?;
+            Ok(None)
+        })
+    }
+}
+
+/// Submit `mime` for delivery to `rcpt_to`.
+pub async fn send_mime(client: &Client, mime: &[u8], rcpt_to: &[String]) -> Result<(), Error> {
+    send_mime_within(client, mime, rcpt_to, &Limits::GRAPH).await
 }
 
 /// [`send_mime`], with `limits` in place of Graph's.
-///
-/// The draft path's endpoints are found beside `url`: `…/me/sendMail` becomes `…/me/messages`.
 pub async fn send_mime_within(
-    http: &reqwest::Client,
-    url: &str,
-    access_token: &str,
+    client: &Client,
     mime: &[u8],
     rcpt_to: &[String],
     limits: &Limits,
-) -> Result<(), RuntimeError> {
+) -> Result<(), Error> {
     let blind = with_blind_copies(mime, rcpt_to)?;
     let body = base64::engine::general_purpose::STANDARD.encode(&blind);
     if body.len() > limits.request {
-        let me = url.strip_suffix("/sendMail").unwrap_or(url);
-        return send_as_draft(http, me, access_token, mime, rcpt_to, limits).await;
+        return send_as_draft(client, mime, rcpt_to, limits).await;
     }
-
-    let response = http
-        .post(url)
-        .bearer_auth(access_token)
-        .header(reqwest::header::CONTENT_TYPE, "text/plain")
-        .body(body)
-        .send()
+    let url = client.url("sendMail");
+    client
+        .send(Asked::SendMail, |http| {
+            http.post(&url)
+                .header(reqwest::header::CONTENT_TYPE, "text/plain")
+                .body(body.clone())
+        })
         .await
-        .map_err(|e| RuntimeError::Net(NetError::connect("Microsoft Graph", e)))?;
-
-    let status = response.status();
-    if status.is_success() {
-        return Ok(());
-    }
-    let after = retry_after(&response);
-    let text = refusal_text(response).await;
-    Err(refusal(status.as_u16(), &text, after, Asked::SendMail))
+        .map(drop)
 }
 
 /// The long way: a draft, its attachments, and a send. See the module's documentation.
 async fn send_as_draft(
-    http: &reqwest::Client,
-    me: &str,
-    token: &str,
+    client: &Client,
     mime: &[u8],
     rcpt_to: &[String],
     limits: &Limits,
-) -> Result<(), RuntimeError> {
+) -> Result<(), Error> {
     let draft = mail_domain::mime::graph_draft(mime, rcpt_to)?;
     let size = draft.size();
     if size > limits.message {
@@ -198,15 +186,11 @@ async fn send_as_draft(
         message["attachments"] = Value::Array(packed);
     }
 
-    let messages = format!("{me}/messages");
-    let created = call(
-        http,
-        reqwest::Method::POST,
-        &messages,
-        token,
-        Some(&message),
-    )
-    .await?;
+    let messages = client.url("messages");
+    let created = client
+        .ask(Asked::Draft, Method::POST, &messages, Some(&message))
+        .await?;
+    let created = said(created).await;
     let Some(id) = created.get("id").and_then(Value::as_str).map(segment) else {
         return Err(GraphError::DraftUnnamed.into());
     };
@@ -215,76 +199,40 @@ async fn send_as_draft(
     let finished = async {
         let attachments = format!("{draft_url}/attachments");
         for value in &posted {
-            call(
-                http,
-                reqwest::Method::POST,
-                &attachments,
-                token,
-                Some(value),
-            )
-            .await?;
+            client
+                .ask(Asked::Draft, Method::POST, &attachments, Some(value))
+                .await?;
         }
         for part in &uploaded {
-            upload(http, &draft_url, token, part, limits.chunk).await?;
+            upload(client, &draft_url, part, limits.chunk).await?;
         }
         let send = format!("{draft_url}/send");
-        call(http, reqwest::Method::POST, &send, token, None).await?;
-        Ok::<_, RuntimeError>(())
+        client.ask(Asked::Draft, Method::POST, &send, None).await?;
+        Ok::<_, Error>(())
     }
     .await;
     if let Err(failed) = finished {
         // Best effort, and its own failure is not the one worth reporting. After a `send` that
         // failed only on the way back, the draft has moved to Sent Items under another id, and
         // this deletes nothing.
-        call(http, reqwest::Method::DELETE, &draft_url, token, None)
+        if let Err(e) = client
+            .ask(Asked::Draft, Method::DELETE, &draft_url, None)
             .await
-            .or_log("deleting the draft after a send that failed");
+        {
+            log::warn!("deleting the draft after a send that failed: {e}");
+        }
         return Err(failed);
     }
     Ok(())
 }
 
-/// One authenticated Graph request; its JSON answer, or `Null` when it has none.
-async fn call(
-    http: &reqwest::Client,
-    method: reqwest::Method,
-    url: &str,
-    token: &str,
-    body: Option<&Value>,
-) -> Result<Value, RuntimeError> {
-    let request = http.request(method, url).bearer_auth(token);
-    let request = match body {
-        Some(body) => request
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            // A `Value` always serialises: there is no failure here to lose.
-            .body(serde_json::to_vec(body).unwrap_or_default()),
-        // `send` has no body, and Graph refuses a POST without a length (`411`).
-        None => request.body(Vec::new()),
-    };
-    let response = request
-        .send()
-        .await
-        .map_err(|e| RuntimeError::Net(NetError::connect("Microsoft Graph", e)))?;
-    let status = response.status();
-    if status.is_success() {
-        let text = crate::net::http::text_up_to(response, crate::net::http::MAX_DOCUMENT)
-            .await
-            .or_log_default("Microsoft Graph's answer could not be read");
-        return Ok(serde_json::from_str(&text).unwrap_or(Value::Null));
-    }
-    let after = retry_after(&response);
-    let text = refusal_text(response).await;
-    Err(refusal(status.as_u16(), &text, after, Asked::Draft))
-}
-
 /// Upload one attachment to the draft at `draft_url`, `chunk` bytes at a time.
 async fn upload(
-    http: &reqwest::Client,
+    client: &Client,
     draft_url: &str,
-    token: &str,
     part: &ParsedPart,
     chunk: usize,
-) -> Result<(), RuntimeError> {
+) -> Result<(), Error> {
     let total = part.bytes.len();
     let mut item = json!({
         "attachmentType": "file",
@@ -296,14 +244,15 @@ async fn upload(
     if let Inline::Embedded { cid } = &part.inline {
         item["contentId"] = json!(cid);
     }
-    let session = call(
-        http,
-        reqwest::Method::POST,
-        &format!("{draft_url}/attachments/createUploadSession"),
-        token,
-        Some(&json!({ "AttachmentItem": item })),
-    )
-    .await?;
+    let session = client
+        .ask(
+            Asked::Draft,
+            Method::POST,
+            &format!("{draft_url}/attachments/createUploadSession"),
+            Some(&json!({ "AttachmentItem": item })),
+        )
+        .await?;
+    let session = said(session).await;
     let Some(upload_url) = session.get("uploadUrl").and_then(Value::as_str) else {
         return Err(GraphError::NoUploadAddress.into());
     };
@@ -343,21 +292,12 @@ async fn upload(
             .body(part.bytes[offset..end].to_vec())
             .send()
             .await
-            .map_err(|e| RuntimeError::Net(NetError::connect("Microsoft Graph upload", e)))?;
+            .map_err(|e| Error::Net(NetError::connect(format!("{GRAPH} upload"), e)))?;
+        let response = accepted(Asked::Upload, response).await?;
         match response.status().as_u16() {
             200 | 201 => return Ok(()),
-            202 => {
-                let text = crate::net::http::text_up_to(response, crate::net::http::MAX_DOCUMENT)
-                    .await
-                    .or_log_default("Microsoft Graph's answer to an upload could not be read");
-                let answer = serde_json::from_str(&text).unwrap_or(Value::Null);
-                offset = next_offset(&answer).unwrap_or(end);
-            }
-            status => {
-                let after = retry_after(&response);
-                let text = refusal_text(response).await;
-                return Err(refusal(status, &text, after, Asked::Upload));
-            }
+            // `202`: there is more to come, from where the answer says.
+            _ => offset = next_offset(&said(response).await).unwrap_or(end),
         }
     }
 }
@@ -457,55 +397,13 @@ fn json_len(value: &Value) -> usize {
     serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
 }
 
-/// A Graph id as one path segment. Ids are base64, so `/` and `+` can occur in them.
-pub(crate) fn segment(id: &str) -> String {
-    percent_encoding::utf8_percent_encode(id, SEGMENT).to_string()
-}
-
-/// What a Graph id keeps as it is in a path segment: letters, digits and `-._~=`.
-const SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
-    .remove(b'-')
-    .remove(b'.')
-    .remove(b'_')
-    .remove(b'~')
-    .remove(b'=');
-
 /// `bytes`, in whole megabytes.
 fn megabytes(bytes: impl TryInto<u64>) -> u64 {
     bytes.try_into().unwrap_or(u64::MAX) / (1024 * 1024)
 }
 
-/// What a refusal means, from its status and Graph's error body.
-fn refusal(status: u16, body: &str, after: Option<Duration>, asked: Asked) -> RuntimeError {
-    GraphError::refused(asked, status, body, after).into()
-}
-
-/// The words of a refusal's body, for [`refusal`] to read. Ignoring a body that does not arrive
-/// is right: the status still speaks, and the refusal is never lost for want of its words.
-pub(crate) async fn refusal_text(response: reqwest::Response) -> String {
-    let text = crate::net::http::text_up_to(response, crate::net::http::MAX_REFUSAL).await;
-    // Deliberately: see above.
-    text.unwrap_or_default()
-}
-
-/// What Graph's error body says, or the start of the body when it is not Graph's shape.
-///
-/// `{"error":{"code":"ErrorAccessDenied","message":"Access is denied. …"}}`
-pub(crate) fn detail(body: &str) -> String {
-    serde_json::from_str::<serde_json::Value>(body)
-        // a body that is no JSON has no detail to give
-        .ok()
-        .and_then(|v| {
-            let error = v.get("error")?;
-            let code = error.get("code")?.as_str()?.to_owned();
-            let message = error.get("message").and_then(|m| m.as_str()).unwrap_or("");
-            Some(format!("{code}: {message}"))
-        })
-        .unwrap_or_else(|| body.chars().take(300).collect())
-}
-
 /// `mime` with a `Bcc:` header naming every envelope recipient its `To` and `Cc` do not.
-fn with_blind_copies(mime: &[u8], rcpt_to: &[String]) -> Result<Vec<u8>, RuntimeError> {
+fn with_blind_copies(mime: &[u8], rcpt_to: &[String]) -> Result<Vec<u8>, Error> {
     let parsed = mail_domain::mime::parse(mime)?;
     let named: Vec<String> = parsed
         .to
@@ -530,7 +428,6 @@ fn with_blind_copies(mime: &[u8], rcpt_to: &[String]) -> Result<Vec<u8>, Runtime
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_domain::{Retry, Retryable};
 
     const MIME: &[u8] = b"From: me@contoso.example\r\nTo: Ada <ada@example.test>\r\n\
         Cc: bob@example.test\r\nSubject: s\r\n\r\nhello\r\n";
@@ -582,37 +479,11 @@ mod tests {
     }
 
     #[test]
-    fn a_graph_id_is_one_path_segment() {
-        assert_eq!(segment("AAMk/a+b=="), "AAMk%2Fa%2Bb==");
-    }
-
-    #[test]
     fn an_upload_goes_on_from_the_first_range_graph_expects() {
         assert_eq!(
             next_offset(&json!({ "nextExpectedRanges": ["2097152-", "5000000-6000000"] })),
             Some(2_097_152)
         );
         assert_eq!(next_offset(&json!({})), None);
-    }
-
-    #[test]
-    fn refusals_say_what_to_do() {
-        let body = r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#;
-        let denied = refusal(403, body, None, Asked::SendMail);
-        let why = denied.to_string();
-        assert!(
-            why.contains("ErrorAccessDenied: Access is denied."),
-            "{why}"
-        );
-        assert!(why.contains("Mail.Send"), "{why}");
-        assert_eq!(denied.retry(), Retry::Fatal);
-        assert_eq!(
-            refusal(401, "", None, Asked::SendMail).retry(),
-            Retry::NeedsReauth
-        );
-        assert_eq!(
-            refusal(429, "", Some(Duration::from_secs(7)), Asked::SendMail).retry(),
-            Retry::After(Duration::from_secs(7))
-        );
     }
 }

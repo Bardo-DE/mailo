@@ -25,9 +25,6 @@ pub enum ExchangeFault {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum UnusableCredential {
-    /// Graph is the account's route, and nothing Graph can use is stored for it.
-    #[error("no Microsoft Graph sign-in is stored for {address}")]
-    NoGraphSignIn { address: String },
     /// Sending through Graph needs a token, and the account keeps a password.
     #[error("sending through Graph needs a Microsoft sign-in, not a password")]
     GraphNeedsToken,
@@ -37,9 +34,6 @@ pub enum UnusableCredential {
     /// No OAuth client is configured for Microsoft, so there is no way to sign in to Graph.
     #[error("no OAuth client id is configured, so Microsoft Graph cannot be signed in to")]
     NoOAuthClient,
-    /// What is kept for Graph is not a token.
-    #[error("the Microsoft Graph credential kept for this account is not a token")]
-    GraphNotAToken,
     /// What is kept is an API key or a key pair, which is never kept as a sign-in.
     #[error("the credential kept for this account is not a password or token")]
     NotAPasswordOrToken,

@@ -50,7 +50,7 @@ pub enum CoreError {
     Calendar(#[from] mail_domain::calendar::CalendarError),
     /// A push relay's address that cannot be one (`sync::graph_push::set_relay`).
     #[error(transparent)]
-    Relay(#[from] crate::runtime::graph::push::RelayRefused),
+    Relay(#[from] crate::backend::graph::relay::RelayRefused),
     #[error(transparent)]
     ProfileId(#[from] mail_logic::profile::NotAProfileId),
     /// A recipient the box could not read as an address.

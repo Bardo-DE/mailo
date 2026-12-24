@@ -313,7 +313,7 @@ async fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
         store.clone(),
         secrets.clone(),
     )
-    .with_graph_url(format!("http://127.0.0.1:{port}/v1.0/me/sendMail"));
+    .with_graph_at(format!("http://127.0.0.1:{port}/v1.0/me"));
     Sending {
         store,
         engine,
@@ -559,19 +559,22 @@ fn json(request: &Request) -> serde_json::Value {
     serde_json::from_slice(&request.body).expect("a JSON body")
 }
 
+fn client(port: u16) -> mail_core::runtime::graph::Client {
+    let token = Credential::OAuth {
+        access: SecretText::new("graph-token".to_owned()),
+        refresh: SecretText::new("r1".to_owned()),
+        expires_at: now() + jiff::SignedDuration::from_hours(1),
+        granted: None,
+    };
+    mail_core::runtime::graph::Client::new(Arc::new(mail_core::secrets::Held::new(token)))
+        .unwrap()
+        .at(format!("http://127.0.0.1:{port}/v1.0/me"))
+}
+
 async fn send_small(port: u16, mime: &[u8]) -> Result<(), mail_core::runtime::RuntimeError> {
-    send_mime_within(
-        &{
-            mail_core::net::roots::install_provider();
-            reqwest::Client::new()
-        },
-        &format!("http://127.0.0.1:{port}/v1.0/me/sendMail"),
-        "graph-token",
-        mime,
-        &rcpt_to(),
-        &SMALL,
-    )
-    .await
+    send_mime_within(&client(port), mime, &rcpt_to(), &SMALL)
+        .await
+        .map_err(Into::into)
 }
 
 fn retry_of(result: Result<(), mail_core::runtime::RuntimeError>) -> (String, Retry) {
@@ -838,12 +841,7 @@ async fn a_message_larger_than_graph_sends_is_refused_before_anything_is_asked()
     let port = serve_script(seen.clone(), drafting(take_the_range, None)).await;
 
     let result = send_mime_within(
-        &{
-            mail_core::net::roots::install_provider();
-            reqwest::Client::new()
-        },
-        &format!("http://127.0.0.1:{port}/v1.0/me/sendMail"),
-        "graph-token",
+        &client(port),
         &message_with(&[("big.bin", 10_000)]),
         &rcpt_to(),
         &Limits {
@@ -853,7 +851,7 @@ async fn a_message_larger_than_graph_sends_is_refused_before_anything_is_asked()
     )
     .await;
 
-    let (why, retry) = retry_of(result);
+    let (why, retry) = retry_of(result.map_err(Into::into));
     assert!(why.contains("share the file by link"), "{why}");
     assert!(matches!(retry, Retry::Fatal), "{retry:?}");
     assert!(seen.lock().unwrap().is_empty(), "nothing was created");

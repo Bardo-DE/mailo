@@ -436,8 +436,7 @@ async fn reading(imap_port: u16, registration: OAuthClient, incoming: Credential
 
 async fn ask(it: &mut Reading) -> Result<AccountCaps, RuntimeError> {
     let cancel = CancellationToken::new();
-    let now = t0();
-    it.engine.refresh_caps(&cancel, now).await
+    it.engine.refresh_caps(&cancel).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -851,7 +850,7 @@ async fn queued(graph_port: u16, registration: OAuthClient, graph: Credential) -
         store.clone(),
         secrets.clone(),
     )
-    .with_graph_url(format!("http://127.0.0.1:{graph_port}/v1.0/me/sendMail"))
+    .with_graph_at(format!("http://127.0.0.1:{graph_port}/v1.0/me"))
     .with_tokens(Arc::new(renewal));
     Sending {
         engine,

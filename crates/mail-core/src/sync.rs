@@ -21,6 +21,7 @@ pub use error::{PassError, SyncError};
 
 mod access;
 mod body;
+mod driven;
 pub use body::fetch_body_with;
 mod jmap;
 mod quota;
@@ -30,11 +31,11 @@ mod search;
 use crate::engine::{AccountEngine, PartBudget};
 use crate::error::{CoreError, Logged};
 use crate::runtime::SyncReport;
-use crate::runtime::graph::read::{OverHttp, Reader};
 use crate::secrets::Credential;
 use crate::secrets::tokens::{self, Now};
 use crate::secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
 use access::{Pass, access};
+use driven::Driven;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
@@ -871,26 +872,6 @@ fn imap_engine(
     )
 }
 
-/// An engine for an account that reads through Microsoft Graph.
-///
-/// It presents the Graph token kept as the account's outgoing credential, which the pass has
-/// just made sure of ([`sending_token`]); the incoming credential `one` read is not used.
-fn graph_engine(
-    store: &Arc<Store>,
-    account: &Configured,
-    secrets: crate::secrets::Vault,
-) -> Result<AccountEngine<OverHttp>, crate::runtime::RuntimeError> {
-    let reader = Reader::new(account.id.clone(), account.caps.clone())?;
-    Ok(AccountEngine::new(
-        account.id.clone(),
-        account.plan.clone(),
-        OverHttp::new(account.caps.clone()),
-        store.clone(),
-        secrets,
-    )
-    .with_graph_reader(reader))
-}
-
 /// [`SyncOps::fetch_part`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn fetch_part_with(
     store: &Arc<Store>,
@@ -1004,14 +985,14 @@ fn poll_floor(watch: &WatchMode) -> std::time::Duration {
 
 /// One whole sync pass, whatever the protocol underneath.
 ///
-/// Shared rather than written once per backend, so POP3 and IMAP cannot drift: both fetch
+/// Shared rather than written once per protocol ([`Driven`]), so they cannot drift: each fetches
 /// headers, then bodies, then drain the outbox. The surest way to make two paths the same is for
 /// there to be one.
 ///
-/// The pass's connection is closed as it ends, however it ends ([`AccountEngine::let_go`]): the
+/// The pass's connection is closed as it ends, however it ends ([`Driven::let_go`]): the
 /// next pass is minutes away, and the connection would only sit open until then.
-async fn pass<B: mail_proto::Backend>(
-    engine: &mut AccountEngine<B>,
+async fn pass<E: Driven>(
+    engine: &mut E,
     mailboxes: &[MailboxRef],
     account: &Configured,
     cancel: &CancellationToken,
@@ -1024,8 +1005,8 @@ async fn pass<B: mail_proto::Backend>(
 }
 
 /// [`pass`], on whatever connection it is given.
-async fn pass_on<B: mail_proto::Backend>(
-    engine: &mut AccountEngine<B>,
+async fn pass_on<E: Driven>(
+    engine: &mut E,
     mailboxes: &[MailboxRef],
     account: &Configured,
     cancel: &CancellationToken,
@@ -1077,19 +1058,13 @@ async fn pass_on<B: mail_proto::Backend>(
     // so that what they queue leaves in the same pass. After the bodies, so a rule about words in
     // the body finds them for every message the pass had room to fetch.
     let arrived = done.counts.arrived.clone();
-    arrival(
-        engine.store(),
-        account,
-        engine.caps(),
-        &arrived,
-        now,
-        &mut done,
-    )
-    .await;
+    if let Some(caps) = engine.caps() {
+        arrival(engine.store(), account, caps, &arrived, now, &mut done).await;
+    }
 
     say(emit, Progress::Sending);
     let drained = engine
-        .drain_outbox(cancel, now)
+        .drain(cancel, now)
         .await
         .map_err(|e| PassFailure::of("", e))?;
     done.counts.outbox_settled += drained.outbox_settled;
@@ -1194,8 +1169,8 @@ const PARTS_PER_PASS: PartBudget = PartBudget {
 /// a refusal of the protocol itself ([`report::ProtocolRefused`]), which is the account's and not
 /// the folder's: every other folder would meet it too, and the pass ends on it so the account
 /// says so once.
-async fn one_mailbox<B: mail_proto::Backend>(
-    engine: &mut AccountEngine<B>,
+async fn one_mailbox<E: Driven>(
+    engine: &mut E,
     mailbox: &MailboxRef,
     keep: mail_logic::offline::Keep,
     cancel: &CancellationToken,
@@ -1210,29 +1185,30 @@ async fn one_mailbox<B: mail_proto::Backend>(
         of: None,
     };
     say(emit, headers(0));
-    let one = match engine.sync(mailbox, cancel, now, HEADERS_PER_PASS).await {
-        Ok(report) => report,
-        // Named, because "cannot select" on a folder the server listed is worth seeing and
-        // is not a reason to abandon the mail already in hand.
-        Err(e) => {
-            // Classified while the error is still typed. By the time it reaches the user it
-            // is prose, and prose is not something a loop can safely decide on.
-            let (retry, said) = (e.retry(), format!("{path}: {e}"));
-            let failure = PassFailure::of("", e);
-            if failure.refused.is_some() {
-                return Err(failure);
-            }
-            done.trouble(Some(path), retry, said);
-            return Ok(());
-        }
-    };
+    let mut one = SyncReport::default();
+    let ended = engine
+        .headers(mailbox, cancel, now, HEADERS_PER_PASS, &mut one)
+        .await;
     done.counts.headers_fetched += one.headers_fetched;
     done.counts.arrived.extend(one.arrived);
     done.notes(Some(path), one.needs_attention);
     say(emit, headers(done_count(one.headers_fetched)));
+    // Named, because "cannot select" on a folder the server listed is worth seeing and is not a
+    // reason to abandon the mail already in hand.
+    if let Err(e) = ended {
+        // Classified while the error is still typed. By the time it reaches the user it is
+        // prose, and prose is not something a loop can safely decide on.
+        let (retry, said) = (e.retry(), format!("{path}: {e}"));
+        let failure = PassFailure::of("", e);
+        if failure.refused.is_some() {
+            return Err(failure);
+        }
+        done.trouble(Some(path), retry, said);
+        return Ok(());
+    }
 
     // What the server knows and a header fetch does not carry: flags, Gmail's labels, and
-    // messages that have gone. Without `AccountEngine::sweep`, mail read on a phone would stay
+    // messages that have gone. Without [`Driven::sweep`], mail read on a phone would stay
     // bold, unread counts would be the size of the mailbox, and labels would never arrive,
     // since they ride the same survey.
     //
@@ -1253,30 +1229,28 @@ async fn one_mailbox<B: mail_proto::Backend>(
     // Headers first, then bodies smallest-band-first behind them, so the inbox is usable
     // long before the hundred large attachments finish.
     say(emit, Progress::Bodies { done: 0, of: None });
-    match engine
-        .fetch_bodies(mailbox, cancel, now, BODIES_PER_PASS)
-        .await
-    {
-        Ok(bodies) => {
-            done.counts.bodies_fetched += bodies.bodies_fetched;
-            done.notes(Some(path), bodies.needs_attention);
-            say(
-                emit,
-                Progress::Bodies {
-                    done: done_count(bodies.bodies_fetched),
-                    of: None,
-                },
-            );
-            // Then, for an account kept offline in full, what the bodies left on the server,
-            // largest last. Only once this pass had room to spare for bodies: while a first
-            // sync still has messages to fetch, reading them comes before their attachments.
-            if keep == mail_logic::offline::Keep::Everything
-                && bodies.bodies_fetched < BODIES_PER_PASS
-            {
-                remote_parts(engine, mailbox, cancel, done).await;
-            }
-        }
-        Err(e) => done.trouble(Some(path), e.retry(), format!("{path}: {e}")),
+    let mut bodies = SyncReport::default();
+    let ended = engine
+        .bodies(mailbox, cancel, now, BODIES_PER_PASS, &mut bodies)
+        .await;
+    done.counts.bodies_fetched += bodies.bodies_fetched;
+    done.notes(Some(path), bodies.needs_attention);
+    if let Err(e) = ended {
+        done.trouble(Some(path), e.retry(), format!("{path}: {e}"));
+        return Ok(());
+    }
+    say(
+        emit,
+        Progress::Bodies {
+            done: done_count(bodies.bodies_fetched),
+            of: None,
+        },
+    );
+    // Then, for an account kept offline in full, what the bodies left on the server, largest
+    // last. Only once this pass had room to spare for bodies: while a first sync still has
+    // messages to fetch, reading them comes before their attachments.
+    if keep == mail_logic::offline::Keep::Everything && bodies.bodies_fetched < BODIES_PER_PASS {
+        remote_parts(engine, mailbox, cancel, done).await;
     }
     Ok(())
 }
@@ -1287,17 +1261,14 @@ fn done_count(n: usize) -> u32 {
 }
 
 /// Fetch a pass's share of the attachments earlier passes left on the server in `mailbox`.
-async fn remote_parts<B: mail_proto::Backend>(
-    engine: &mut AccountEngine<B>,
+async fn remote_parts<E: Driven>(
+    engine: &mut E,
     mailbox: &MailboxRef,
     cancel: &CancellationToken,
     done: &mut Done,
 ) {
     let path = mailbox.path.as_str();
-    match engine
-        .fetch_remote_parts(mailbox, cancel, PARTS_PER_PASS)
-        .await
-    {
+    match engine.parts(mailbox, cancel, PARTS_PER_PASS).await {
         Ok(parts) => {
             done.counts.parts_fetched += parts.parts_fetched;
             done.flags(&parts);
@@ -1350,8 +1321,8 @@ pub async fn folder_now_with(
 
 /// Fetch `path` on `engine`, which is signed in and reachable: the part of
 /// [`folder_now_with`] every protocol that can fetch one folder shares.
-async fn fetch_folder<B: mail_proto::Backend>(
-    engine: &mut AccountEngine<B>,
+async fn fetch_folder<E: Driven>(
+    engine: &mut E,
     run: &Run<'_>,
     path: &str,
 ) -> Result<Done, PassFailure> {

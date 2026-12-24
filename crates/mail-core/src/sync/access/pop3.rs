@@ -58,7 +58,7 @@ impl Access for Pop3 {
             let mut engine = signed_engine(run, Mode::Once)
                 .await
                 .map_err(crate::sync::pass_error)?;
-            let asked = engine.refresh_caps(&cancel, run.now).await;
+            let asked = engine.refresh_caps(&cancel).await;
             verdict(run, asked)
         })
     }

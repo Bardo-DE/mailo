@@ -801,7 +801,7 @@ async fn a_pass_over_two_mailboxes_signs_in_once_on_one_connection() {
     };
 
     it.engine.reachable().await.unwrap();
-    it.engine.refresh_caps(&cancel, now()).await.unwrap();
+    it.engine.refresh_caps(&cancel).await.unwrap();
     let mut bodies_fetched = 0;
     for mailbox in [inbox(), sent] {
         let report = it.engine.sync(&mailbox, &cancel, now(), 200).await.unwrap();
@@ -841,7 +841,7 @@ async fn mailboxes_are_left_between_operations_and_the_connection_logs_out_when_
     let cancel = CancellationToken::new();
 
     it.engine.reachable().await.unwrap();
-    it.engine.refresh_caps(&cancel, now()).await.unwrap();
+    it.engine.refresh_caps(&cancel).await.unwrap();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     it.engine.let_go().await;
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
@@ -1735,7 +1735,7 @@ mod discovery {
 
         assert_eq!(caps().move_ext, MoveExt::Absent, "precondition: the guess");
 
-        let found = it.engine.refresh_caps(&cancel, now()).await.unwrap();
+        let found = it.engine.refresh_caps(&cancel).await.unwrap();
         assert_eq!(
             found.move_ext,
             MoveExt::Supported,
@@ -1756,7 +1756,7 @@ mod discovery {
         let mut it = pessimistic(port).await;
         let cancel = CancellationToken::new();
 
-        it.engine.refresh_caps(&cancel, now()).await.unwrap();
+        it.engine.refresh_caps(&cancel).await.unwrap();
 
         let sent = seen.lock().unwrap().commands.clone();
         let login = sent.iter().position(|c| c == "LOGIN").expect("logged in");
@@ -1780,7 +1780,7 @@ mod discovery {
         let mut it = pessimistic(port).await;
         let cancel = CancellationToken::new();
 
-        let found = it.engine.refresh_caps(&cancel, now()).await.unwrap();
+        let found = it.engine.refresh_caps(&cancel).await.unwrap();
         assert!(
             found
                 .folders
@@ -1801,15 +1801,14 @@ mod discovery {
         let cancel = CancellationToken::new();
 
         // `caps()` is observed at `now()`, so nothing is stale.
-        assert!(!it.engine.caps_are_stale(now()).await);
+        assert!(!it.engine.caps_are_stale(now()));
         // A day later it is.
         assert!(
             it.engine
                 .caps_are_stale(now() + jiff::SignedDuration::from_hours(24 * 2))
-                .await
         );
 
-        it.engine.refresh_caps(&cancel, now()).await.unwrap();
+        it.engine.refresh_caps(&cancel).await.unwrap();
     }
 }
 
@@ -2037,7 +2036,7 @@ async fn an_exchange_listing_finds_every_role_and_the_first_pass_syncs_the_inbox
 
     let caps = it
         .engine
-        .refresh_caps(&cancel, now())
+        .refresh_caps(&cancel)
         .await
         .expect("an Exchange listing is a listing");
     for (role, path) in [
@@ -2095,7 +2094,7 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
 
     let e = it
         .engine
-        .refresh_caps(&cancel, now())
+        .refresh_caps(&cancel)
         .await
         .expect_err("no inbox is not a listing to keep");
     assert!(
@@ -2109,7 +2108,7 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
 
     let e = it
         .engine
-        .refresh_folders(&cancel, now())
+        .refresh_folders(&cancel)
         .await
         .expect_err("the same listing, asked for on its own");
     assert!(

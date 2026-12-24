@@ -446,6 +446,9 @@ pub struct OAuthTokens {
     incoming: Incoming,
     secrets: Vault,
     held: Held,
+    /// The Graph token last read or minted, so that presenting it for one request after another
+    /// does not ask the keyring each time.
+    graph: Mutex<Option<Credential>>,
     now: Now,
     spent: Mutex<Spent>,
     /// Held across a renewal, so two sessions finding the token due at once spend its refresh
@@ -488,6 +491,7 @@ impl OAuthTokens {
             incoming: plan.incoming.clone(),
             secrets,
             held,
+            graph: Mutex::new(None),
             now: Arc::new(Timestamp::now),
             spent: Mutex::new(Spent::default()),
             renewing: tokio::sync::Mutex::new(()),
@@ -519,6 +523,11 @@ impl OAuthTokens {
                 self.incoming(&refresh_token, now).await.map(|_| ())
             }
             Token::Sending => {
+                if let Some(kept) = &*self.graph()
+                    && due_refresh(kept, now).is_none()
+                {
+                    return Ok(());
+                }
                 let minted = graph_token(
                     self.account.clone(),
                     &self.client,
@@ -527,7 +536,9 @@ impl OAuthTokens {
                     now,
                 )
                 .await;
-                self.judge(Token::Sending, minted).map(|_| ())
+                let minted = self.judge(Token::Sending, minted)?;
+                *self.graph() = Some(minted);
+                Ok(())
             }
         }
     }
@@ -572,6 +583,7 @@ impl OAuthTokens {
                 .await;
                 let minted = self.judge(Token::Sending, minted)?;
                 self.spent().sending = access_of(&minted);
+                *self.graph() = Some(minted);
             }
         }
         Ok(AfterRefusal::TryAgain)
@@ -664,6 +676,13 @@ impl OAuthTokens {
         Entry::new(&self.account, Slot::OutgoingPassword)
     }
 
+    fn graph(&self) -> std::sync::MutexGuard<'_, Option<Credential>> {
+        // One credential, written whole: a poisoned lock still holds a coherent value.
+        self.graph
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn spent(&self) -> std::sync::MutexGuard<'_, Spent> {
         // Four `Option`s, each written whole: a poisoned lock still holds a coherent value.
         self.spent
@@ -685,11 +704,13 @@ impl TokenSource for OAuthTokens {
         Box::pin(async move {
             match self.which(token) {
                 Token::Incoming => Ok(self.held.current()),
-                Token::Sending => self
-                    .secrets
-                    .get(&self.sending_key())
-                    .await
-                    .map_err(CredentialError::from),
+                Token::Sending => {
+                    let kept = self.graph().clone();
+                    match kept {
+                        Some(kept) => Ok(kept),
+                        None => Ok(self.secrets.get(&self.sending_key()).await?),
+                    }
+                }
             }
         })
     }
@@ -724,6 +745,40 @@ mod tests {
             SecretTrouble::of(&why),
             SecretTrouble::Unreachable("the keyring is not reachable")
         );
+    }
+
+    /// A Graph token that is not due is read from the keyring once, however many requests
+    /// present it.
+    #[tokio::test]
+    async fn a_graph_token_not_yet_due_is_read_from_the_keyring_once() {
+        let now = Timestamp::UNIX_EPOCH;
+        let account = mail_domain::id::account_id_from_uuid(uuid::uuid!(
+            "00000000-0000-4000-8000-0000000000a1"
+        ));
+        let token = |access: &str| Credential::OAuth {
+            access: SecretText::new(access.to_owned()),
+            refresh: SecretText::new("r1".to_owned()),
+            expires_at: now + jiff::SignedDuration::from_hours(1),
+            granted: None,
+        };
+        let kept = Entry::new(&account, Slot::OutgoingPassword);
+        let secrets = Vault::in_memory();
+        secrets.blocking_set(&kept, &token("first")).unwrap();
+        let preset = mail_domain::presets::microsoft_preset("me@example.test", now);
+        let source = OAuthTokens::new(
+            account,
+            &mail_domain::presets::receive_through_graph(preset).plan,
+            crate::secrets::clients::entry(mail_domain::OAuthIssuer::Microsoft, "client-id", None),
+            secrets.clone(),
+            Held::new(token("sign-in")),
+        )
+        .with_clock(Arc::new(move || now));
+        source.ahead(Token::Incoming).await.unwrap();
+
+        secrets.blocking_set(&kept, &token("second")).unwrap();
+        source.ahead(Token::Incoming).await.unwrap();
+        let presented = access_of(&source.current(Token::Incoming).await.unwrap());
+        assert_eq!(presented.unwrap().expose(), "first");
     }
 
     fn scopes(list: &[&str]) -> Vec<String> {

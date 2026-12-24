@@ -526,8 +526,8 @@ pub use mail_proto::Storage;
 pub mod junk {
     pub use mail_logic::junk::{Filtering, Heed, Order, Policy, Treat};
 }
+pub use crate::backend::graph::relay::RelayRefused;
 pub use crate::runtime::Logged;
-pub use crate::runtime::graph::push::RelayRefused;
 pub use mail_store::account::Syncing;
 pub mod erase {
     pub use mail_logic::erase::{Delete, Keep, Policy};

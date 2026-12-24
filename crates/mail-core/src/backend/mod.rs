@@ -7,12 +7,15 @@
 //!
 //! Every method takes `&self`, so one session serves them all and a wait can sit beside a pass.
 
+pub(crate) mod graph;
 pub(crate) mod jmap;
+mod login;
 
 use crate::net::NetError;
 use crate::secrets::CredentialError;
 use crate::secrets::UnusableCredential;
 use jiff::Timestamp;
+use mail_domain::mime::MimeError;
 use mail_domain::{
     AccountCaps, DeliveryReport, Filter, Folder, FolderWork, Hue, LabelId, MailboxRole, ReadState,
     RemoteRef, Retry, Retryable, Star, SyncCursor, SystemFlag, Vacation,
@@ -41,6 +44,15 @@ pub enum Error {
     /// The server refused a token the issuer had just renewed: signing in again would not help.
     #[error("{0}: the server refused a sign-in the issuer has just renewed")]
     RefusedFresh(String),
+    /// The message to send could not be read, so could not be put the way the server takes it.
+    #[error("composing: {0}")]
+    Compose(#[from] MimeError),
+    #[error(transparent)]
+    Graph(#[from] graph::GraphError),
+    /// The list of folders named no inbox, on a server where every account has one: not a list
+    /// to keep.
+    #[error("the server listed no Inbox among its folders")]
+    NoInbox,
     #[error("cancelled")]
     Cancelled,
 }
@@ -58,7 +70,9 @@ impl Retryable for Error {
             Error::Proto(e) => proto_retry(e),
             Error::Credential(e) => e.retry(),
             Error::Unusable(_) => Retry::NeedsReauth,
-            Error::RefusedFresh(_) | Error::Cancelled => Retry::Fatal,
+            Error::Compose(e) => e.retry(),
+            Error::Graph(e) => e.retry(),
+            Error::RefusedFresh(_) | Error::NoInbox | Error::Cancelled => Retry::Fatal,
         }
     }
 }
@@ -107,6 +121,14 @@ pub struct Got<T> {
 }
 
 impl<T> Got<T> {
+    /// All of it done, and nothing to tell.
+    pub fn nothing() -> Self {
+        Self {
+            got: Vec::new(),
+            end: Ok(()),
+        }
+    }
+
     pub fn none(error: Error) -> Self {
         Self {
             got: Vec::new(),
@@ -144,11 +166,13 @@ pub struct Seen {
     pub remote: RemoteRef,
     pub read: ReadState,
     pub star: Star,
-    pub hue: Hue,
-    /// Every label it has, not only those added.
-    pub labels: Vec<String>,
-    /// Where it is filed.
-    pub role: MailboxRole,
+    /// `None` where the server keeps no colours: what is held here stands.
+    pub hue: Option<Hue>,
+    /// Every label it has, not only those added. `None` where the server keeps no labels: what is
+    /// held here stands.
+    pub labels: Option<Vec<String>>,
+    /// Where it is filed. `None` where only the folder it is in says so.
+    pub role: Option<MailboxRole>,
 }
 
 /// How much of a message is asked for.
@@ -178,6 +202,8 @@ pub struct Message {
     pub bytes: Bytes,
     /// Its state, unless the server was asked for its bytes alone.
     pub seen: Option<Seen>,
+    /// How large it is whole, where the server says without giving it.
+    pub size: Option<u64>,
 }
 
 /// One page of what the server says. Good on its own: it is saved before the next is asked for.
@@ -187,6 +213,8 @@ pub struct Page {
     pub seen: Vec<Seen>,
     /// Messages the server holds, by address: the caller asks for those it lacks.
     pub named: Vec<RemoteRef>,
+    /// Messages the page brought itself, headers and all, held here or not.
+    pub came: Vec<Message>,
     pub gone: Vec<RemoteRef>,
     pub next: Next,
 }
@@ -197,6 +225,7 @@ impl Page {
         Self {
             seen: Vec::new(),
             named: Vec::new(),
+            came: Vec::new(),
             gone: Vec::new(),
             next,
         }
@@ -215,7 +244,7 @@ pub enum Next {
         cursor: SyncCursor,
         holds: Option<u64>,
     },
-    /// The cursor asked from is one the server no longer knows: list from the beginning.
+    /// The cursor asked from is one the server no longer knows: start from the beginning.
     Expired,
 }
 
@@ -308,6 +337,10 @@ pub enum Action {
 pub enum Did {
     /// The change is on the server, or the message is gone and nothing is left to change.
     Changed(RemoteRef),
+    /// The message is at another address now.
+    Moved { from: RemoteRef, to: RemoteRef },
+    /// The message is at another address as well.
+    Copied { from: RemoteRef, to: RemoteRef },
     /// An upload is on the server, here if it said where.
     Kept(Option<RemoteRef>),
 }
@@ -350,8 +383,9 @@ pub trait Submit: Send + Sync {
 pub enum Hits {
     /// It cannot be asked faithfully, and was not sent.
     Unsaid(mail_proto::search::Unsaid),
-    /// The newest, and how many there are in all.
-    Found { newest: Vec<RemoteRef>, total: u64 },
+    /// The first of them, each with what the search itself said of it, and how many there are in
+    /// all: at least that many, where the server does not count.
+    Found { found: Vec<Message>, total: u64 },
 }
 
 pub trait Search: Send + Sync {
@@ -384,5 +418,9 @@ pub trait Quota: Send + Sync {
 
 pub trait AutoReply: Send + Sync {
     /// Make the reply `vacation`, or switch it off for `None`.
-    fn reply<'a>(&'a self, vacation: Option<&'a Vacation>) -> Answer<'a, Result<(), Error>>;
+    fn reply<'a>(
+        &'a self,
+        vacation: Option<&'a Vacation>,
+        now: Timestamp,
+    ) -> Answer<'a, Result<(), Error>>;
 }

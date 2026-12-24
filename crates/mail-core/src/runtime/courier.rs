@@ -8,18 +8,22 @@ use crate::backend::{
     Submit,
 };
 use crate::net::NetError;
-use crate::runtime::assemble::{Arrival, Destination, absorb_counted};
-use crate::runtime::pass::{dispatched, first_stored, given_up, settle};
+use crate::runtime::assemble::{Arrival, Destination, Keep, absorb_counted};
+use crate::runtime::pass::{
+    dispatched, first_stored, given_up, hold_folder, keep_server_sizes, settle,
+};
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
 use crate::runtime::sending::{self, Login, Outcome, Then};
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{Logged, RuntimeError, SyncReport};
 use jiff::Timestamp;
+use mail_domain::archive::Placement;
 use mail_domain::{
     AccountCaps, AccountId, Filter, Ingest, LabelId, MailboxRef, MailboxRole, MessageId, OutboxId,
-    ProtoOp, RemoteRef, Retry, Retryable, SendState, SyncCursor, SystemFlag, UidValidity,
+    ProtoOp, RemoteRef, Retry, Retryable, SendState, SyncCursor, UidValidity,
 };
 use mail_logic::dispatch::Dispatch;
+use mail_proto::{ProtoError, Refusal};
 use mail_store::outbox::Settle;
 use mail_store::{Store, account, folder, message, outbox, remote};
 use std::collections::HashSet;
@@ -43,6 +47,10 @@ pub(crate) struct Courier {
     pub caps: Option<AccountCaps>,
     /// Which listing of the folders is stored.
     pub listed: Option<String>,
+    /// How far back bodies are fetched by themselves. `None` for all the way.
+    pub since: Option<Timestamp>,
+    /// Whether the server keeps the copies of drafts a client uploads.
+    pub server_drafts: bool,
 }
 
 /// What the changes since the last pass came to.
@@ -85,8 +93,10 @@ impl Courier {
         account::put_caps(&mut write, &self.account, &listing.caps).await?;
         account::put_send_limit(&mut write, &self.account, listing.send_limit).await?;
         write.commit().await?;
-        self.caps = Some(listing.caps);
         self.listed = listing.version;
+        // Read back with the folders the person picked over the server's, to file by.
+        let mut read = self.store.read().await?;
+        self.caps = account::caps(&mut read, &self.account).await?;
         Ok(())
     }
 
@@ -96,7 +106,96 @@ impl Courier {
         Ok(mail_store::sync::cursor(&mut read, &self.mailbox).await?)
     }
 
-    /// What changed, what is missing, and the headers of what is new, at most `budget` of them.
+    /// Where a message in this mailbox is filed when the server says nothing but the folder it is
+    /// in. For one the store knows no folder for that is `Archive`, which moves nothing.
+    fn filed(&self, mailbox: &MailboxRef) -> MailboxRole {
+        self.caps.as_ref().map_or(MailboxRole::Archive, |caps| {
+            caps.folders.filed_as(&mailbox.path)
+        })
+    }
+
+    /// The mailbox `remote` is held under: the folder it names, or this one where an address names
+    /// none.
+    fn holding(&self, remote: &RemoteRef) -> MailboxRef {
+        let path = match remote {
+            RemoteRef::Graph { mailbox, .. } | RemoteRef::Imap { mailbox, .. } => mailbox,
+            _ => &self.mailbox.path,
+        };
+        MailboxRef {
+            account: self.account.clone(),
+            path: path.clone(),
+        }
+    }
+
+    /// Follow what changed since the last pass, for a server whose pages bring the messages with
+    /// them, until it has no more or `budget` messages have been met.
+    ///
+    /// Every page is whole when its cursor is saved, so a pass that stops part way, or is stopped,
+    /// goes on from there.
+    pub async fn follow(
+        &self,
+        pull: &dyn Pull,
+        cancel: &CancellationToken,
+        now: Timestamp,
+        budget: usize,
+        report: &mut SyncReport,
+    ) -> Result<(), RuntimeError> {
+        let mut at = self.cursor().await?;
+        let mut read = self.store.read().await?;
+        let held = remote::held_in(&mut read, &self.mailbox).await?;
+        drop(read);
+        let mut held: HashSet<RemoteRef> = held.into_iter().collect();
+        // Set when the server forgot the cursor, until there is a page to replace what it voids.
+        let mut void = false;
+        let mut met = 0;
+        for _ in 0..PAGES {
+            let start = at.as_ref().map_or(Start::Beginning, Start::Since);
+            let page = pull.page(&self.mailbox.path, start, cancel).await?;
+            let (cursor, more) = match page.next {
+                Next::Since(cursor) => (cursor, true),
+                Next::End { cursor, .. } => (cursor, false),
+                Next::Expired if at.is_some() => {
+                    (at, void) = (None, true);
+                    continue;
+                }
+                Next::Expired | Next::Onward(_) => {
+                    return Err(NetError::Unsupported(
+                        "changes with no place to go on from".to_owned(),
+                    )
+                    .into());
+                }
+            };
+            if std::mem::take(&mut void) {
+                // Every address held here is stale. The messages stay, and the pages that follow
+                // give each its address again.
+                let reset = Ingest {
+                    validity: UidValidity::Reset,
+                    ..self.nothing()
+                };
+                self.ingest(reset, now).await?;
+                held.clear();
+            }
+            met += page.came.len() + page.gone.len();
+            // One held already came again because something about it changed: its state, below.
+            let (new, known): (Vec<_>, Vec<_>) = page
+                .came
+                .into_iter()
+                .partition(|message| held.insert(message.remote.clone()));
+            self.absorb(new, now, report).await?;
+            let mut seen = page.seen;
+            seen.extend(known.into_iter().filter_map(|message| message.seen));
+            let moved = (at.as_ref() != Some(&cursor)).then(|| cursor.clone());
+            self.write(seen, page.gone, moved, now).await?;
+            at = Some(cursor);
+            if !more || met >= budget {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// What changed, what is missing, and the headers of what is new, at most `budget` of them:
+    /// for a server whose pages only name messages.
     pub async fn sync(
         &mut self,
         pull: &dyn Pull,
@@ -105,7 +204,6 @@ impl Courier {
         budget: usize,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
-        self.folders(pull, now).await?;
         let changed = match self.cursor().await? {
             Some(cursor) => self.changes(pull, cancel, cursor, now).await?,
             None => Changed {
@@ -134,11 +232,11 @@ impl Courier {
             let on_server: HashSet<&RemoteRef> = listed.iter().collect();
             let (still, gone): (Vec<RemoteRef>, Vec<RemoteRef>) =
                 held.iter().cloned().partition(|r| on_server.contains(r));
-            self.write(Vec::new(), gone, now).await?;
+            self.write(Vec::new(), gone, None, now).await?;
             if changed.expired {
                 let Got { got, end } = pull.fetch(&still, Depth::State, cancel).await;
                 let seen = got.into_iter().filter_map(|m| m.seen).collect();
-                self.write(seen, Vec::new(), now).await?;
+                self.write(seen, Vec::new(), None, now).await?;
                 end?;
             }
             wanted.extend(listed);
@@ -158,17 +256,7 @@ impl Courier {
             report,
         )
         .await?;
-        if let Some(cursor) = cursor {
-            self.ingest(
-                Ingest {
-                    cursor: Some(cursor),
-                    ..self.nothing()
-                },
-                now,
-            )
-            .await?;
-        }
-        Ok(())
+        self.write(Vec::new(), Vec::new(), cursor, now).await
     }
 
     /// Save what changed since `cursor`, page by page.
@@ -184,7 +272,7 @@ impl Courier {
             let page = pull
                 .page(&self.mailbox.path, Start::Since(&cursor), cancel)
                 .await?;
-            self.write(page.seen, page.gone, now).await?;
+            self.write(page.seen, page.gone, None, now).await?;
             named.extend(page.named);
             let (reached, holds) = match page.next {
                 Next::Since(next) => {
@@ -258,49 +346,55 @@ impl Courier {
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
-        let mut batches: Vec<(MailboxRole, bool, Vec<Arrival>)> = Vec::new();
+        let mut batches: Vec<(Destination, bool, Vec<Arrival>)> = Vec::new();
         let mut seen = Vec::new();
+        let mut sizes = Vec::new();
         for message in came {
-            // With nothing said of where it is filed, the one role that moves nothing.
+            let mailbox = self.holding(&message.remote);
             let role = message
                 .seen
                 .as_ref()
-                .map_or(MailboxRole::Archive, |s| s.role);
+                .and_then(|seen| seen.role)
+                .unwrap_or_else(|| self.filed(&mailbox));
             seen.extend(message.seen);
+            sizes.extend(message.size.map(|size| (message.remote.clone(), size)));
             let (raw, headers_only) = match message.bytes {
                 Bytes::None => continue,
                 Bytes::Headers(raw) => (raw, true),
                 Bytes::Whole(raw) => (raw, false),
             };
+            let to = Destination { mailbox, role };
             let arrival = Arrival {
                 remote: message.remote,
                 raw,
             };
             match batches
                 .iter_mut()
-                .find(|(r, h, _)| *r == role && *h == headers_only)
+                .find(|(d, h, _)| *d == to && *h == headers_only)
             {
                 Some((_, _, batch)) => batch.push(arrival),
-                None => batches.push((role, headers_only, vec![arrival])),
+                None => batches.push((to, headers_only, vec![arrival])),
             }
         }
-        for (role, headers_only, arrivals) in batches {
+        for (to, headers_only, arrivals) in batches {
             report.headers_fetched += arrivals.len();
+            let mailbox = to.mailbox.clone();
             let stored = self
-                .keep(role, arrivals, headers_only, now)
+                .keep(to, arrivals, headers_only, now)
                 .await
                 .inspect_err(|e| {
                     report.stopped_by(e);
                 })?;
-            report.unreadable(&self.mailbox, stored.unreadable);
+            report.unreadable(&mailbox, stored.unreadable);
             report.arrived.extend(first_stored(&stored.patch));
         }
-        self.write(seen, Vec::new(), now).await
+        keep_server_sizes(&self.store, &self.account, sizes).await?;
+        self.write(seen, Vec::new(), None, now).await
     }
 
     async fn keep(
         &self,
-        role: MailboxRole,
+        to: Destination,
         arrivals: Vec<Arrival>,
         headers_only: bool,
         now: Timestamp,
@@ -308,10 +402,7 @@ impl Courier {
         absorb_counted(
             &self.store,
             self.account.clone(),
-            Destination {
-                mailbox: self.mailbox.clone(),
-                role,
-            },
+            to,
             None,
             arrivals,
             headers_only,
@@ -320,7 +411,8 @@ impl Courier {
         .await
     }
 
-    /// Download and store the bodies of the newest messages held without one.
+    /// Download and store the bodies of messages held without one, at most `budget`: what the
+    /// window is showing first, and nothing it is fetching for itself.
     pub async fn bodies(
         &self,
         pull: &dyn Pull,
@@ -329,70 +421,119 @@ impl Courier {
         budget: usize,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
-        // What the window is showing first, and nothing it is fetching for itself.
         let mut read = self.store.read().await?;
-        let (backlog, _) = crate::runtime::wanted::backlog(
+        let backlog = crate::runtime::wanted::backlog(
             &self.wanted,
             &mut read,
             &self.mailbox,
-            None,
+            self.since,
+            now,
             budget as u32,
         )
         .await?;
         drop(read);
         for batch in backlog.chunks(WHOLE_AT_ONCE) {
             let Got { got, end } = pull.fetch(batch, Depth::Whole, cancel).await;
-            let arrivals: Vec<Arrival> = got
-                .into_iter()
-                .filter_map(|m| match m.bytes {
-                    Bytes::Whole(raw) => Some(Arrival {
-                        remote: m.remote,
-                        raw,
-                    }),
-                    Bytes::None | Bytes::Headers(_) => None,
-                })
-                .collect();
-            report.bodies_fetched += arrivals.len();
-            // Every one of these is already held and keeps its role: a body arriving says nothing
-            // about where a message is filed, and `Archive` is the one role the store never
-            // refiles an arrival for (`filing::after_arrival` moves only into the inbox).
-            let stored = self
-                .keep(MailboxRole::Archive, arrivals, false, now)
-                .await?;
-            report.unreadable(&self.mailbox, stored.unreadable);
+            report.bodies_fetched += self.keep_bodies(got, now, report).await?;
             end?;
         }
         Ok(())
     }
 
+    /// Download and store the body of the one message at `remote`, for whoever is waiting on it.
+    pub async fn body(
+        &self,
+        pull: &dyn Pull,
+        remote: RemoteRef,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        let Got { got, end } = pull.fetch(&[remote], Depth::Whole, cancel).await;
+        end?;
+        // One message asked for: unreadable bytes are logged where they were skipped, and the
+        // window that asked shows the message as it was.
+        match self
+            .keep_bodies(got, now, &mut SyncReport::default())
+            .await?
+        {
+            0 => Err(RuntimeError::Proto(ProtoError::Refused {
+                kind: Refusal::Permanent,
+                text: "the server no longer has that message".to_owned(),
+            })),
+            _ => Ok(()),
+        }
+    }
+
+    /// Store whole messages, and rest those that could not be read. How many came.
+    async fn keep_bodies(
+        &self,
+        got: Vec<backend::Message>,
+        now: Timestamp,
+        report: &mut SyncReport,
+    ) -> Result<usize, RuntimeError> {
+        let mut folders: Vec<(MailboxRef, Vec<Arrival>)> = Vec::new();
+        let mut count = 0;
+        for message in got {
+            let Bytes::Whole(raw) = message.bytes else {
+                continue;
+            };
+            count += 1;
+            let mailbox = self.holding(&message.remote);
+            let arrival = Arrival {
+                remote: message.remote,
+                raw,
+            };
+            match folders.iter_mut().find(|(at, _)| *at == mailbox) {
+                Some((_, arrivals)) => arrivals.push(arrival),
+                None => folders.push((mailbox, vec![arrival])),
+            }
+        }
+        for (mailbox, arrivals) in folders {
+            let to = Destination {
+                role: self.filed(&mailbox),
+                mailbox: mailbox.clone(),
+            };
+            let stored = self.keep(to, arrivals, false, now).await?;
+            report.unreadable(&mailbox, stored.unreadable);
+            if !stored.skipped.is_empty() {
+                let mut write = self.store.write().await?;
+                remote::unreadable::mark(&mut write, &self.account, &stored.skipped, now).await?;
+                write.commit().await?;
+            }
+        }
+        Ok(count)
+    }
+
     /// Search the server for `filter`, and keep the headers of what it finds. A message whose
     /// server gives no headers apart is left there: a search never fetches a body.
     pub async fn search(
-        &mut self,
+        &self,
         pull: &dyn Pull,
         search: &dyn Search,
         filter: &Filter,
         labels: &[(LabelId, String)],
         now: Timestamp,
     ) -> Result<Searched, RuntimeError> {
-        self.folders(pull, now).await?;
         // A relative date (`newer:7d`) is fixed against the clock first: a server has no clause
         // that counts back from its own.
         let (found, total) = match search.search(&filter.at(now), labels, SERVER_HITS).await? {
             Hits::Unsaid(unsaid) => return Ok(Searched::Unsaid(unsaid)),
-            Hits::Found { newest, total } => (newest, total),
+            Hits::Found { found, total } => (found, total),
         };
-        let held = self.held_at(&found).await?;
-        let wanted: Vec<RemoteRef> = found
-            .iter()
-            .filter(|r| !held.iter().any(|(h, _)| h == *r))
-            .cloned()
-            .collect();
+        let at: Vec<RemoteRef> = found.iter().map(|m| m.remote.clone()).collect();
+        let held = self.held_at(&at).await?;
+        // What the search brought itself, and what it only named.
+        let (named, came): (Vec<_>, Vec<_>) = found
+            .into_iter()
+            .filter(|m| !held.iter().any(|(h, _)| *h == m.remote))
+            .partition(|m| matches!(m.bytes, Bytes::None));
+        let named: Vec<RemoteRef> = named.into_iter().map(|m| m.remote).collect();
         let mut report = SyncReport::default();
+        self.absorb(came, now, &mut report).await?;
         self.headers(
             pull,
             &CancellationToken::new(),
-            &wanted,
+            &named,
             Depth::Headers { or_whole: false },
             now,
             &mut report,
@@ -403,10 +544,10 @@ impl Courier {
         write.commit().await?;
         let mut hits = ServerHits {
             fetched: report.arrived.len(),
-            more: total.saturating_sub(found.len() as u64),
+            more: total.saturating_sub(at.len() as u64),
             ..ServerHits::default()
         };
-        hits.hold(self.held_at(&found).await?.into_iter().map(|(_, id)| id));
+        hits.hold(self.held_at(&at).await?.into_iter().map(|(_, id)| id));
         Ok(Searched::Found(hits))
     }
 
@@ -432,22 +573,26 @@ impl Courier {
     }
 
     async fn ingest(&self, ingest: Ingest, now: Timestamp) -> Result<(), RuntimeError> {
+        hold_folder(&self.store, &ingest.mailbox).await?;
         crate::write::ingest(&self.store, &self.account, ingest, &[], now).await?;
         Ok(())
     }
 
-    /// Write what the server said of messages held here, and which are gone.
+    /// Write what the server said of messages held here, which are gone, and the cursor it said it
+    /// up to.
     async fn write(
         &self,
         seen: Vec<Seen>,
         gone: Vec<RemoteRef>,
+        cursor: Option<SyncCursor>,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
-        if seen.is_empty() && gone.is_empty() {
+        if seen.is_empty() && gone.is_empty() && cursor.is_none() {
             return Ok(());
         }
         let mut ingest = Ingest {
             gone,
+            cursor,
             ..self.nothing()
         };
         let mut filed = Vec::new();
@@ -460,12 +605,19 @@ impl Courier {
             role,
         } in seen
         {
-            ingest.flags.push((remote.clone(), read, star));
-            ingest.flag_colors.push((remote.clone(), hue));
-            ingest.label_names.push((remote.clone(), labels));
-            filed.push((remote, role));
+            ingest
+                .flag_colors
+                .extend(hue.map(|hue| (remote.clone(), hue)));
+            ingest
+                .label_names
+                .extend(labels.map(|labels| (remote.clone(), labels)));
+            filed.extend(role.map(|role| (remote.clone(), role)));
+            ingest.flags.push((remote, read, star));
         }
         self.ingest(ingest, now).await?;
+        if filed.is_empty() {
+            return Ok(());
+        }
         let mut write = self.store.write().await?;
         crate::write::refile(&mut write, &self.account, &filed, now).await?;
         write.commit().await?;
@@ -588,6 +740,9 @@ impl Courier {
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<bool, RuntimeError> {
+        // Whatever the rest came to, and before the row settles: what follows, addressed as it is
+        // reached, finds each message where the server now has it.
+        self.readdress(&did).await?;
         let settled = match &end {
             Ok(()) => sending::settle(op, self.login, Outcome::Accepted, now),
             Err(error) => {
@@ -615,7 +770,7 @@ impl Courier {
                 }
                 Then::KeepUpload => {
                     let kept = did.iter().find_map(|d| match d {
-                        Did::Kept(Some(remote)) => Some(remote.clone()),
+                        Did::Kept(remote) => Some(remote.clone()),
                         _ => None,
                     });
                     if let (Some(remote), ProtoOp::Append { .. }) = (kept, op) {
@@ -646,12 +801,38 @@ impl Courier {
         Ok(settled.halt)
     }
 
+    /// Keep the address the server gave each message it moved or copied.
+    async fn readdress(&self, did: &[Did]) -> Result<(), RuntimeError> {
+        let mut write = None;
+        for one in did {
+            let (Did::Moved { from, to } | Did::Copied { from, to }) = one else {
+                continue;
+            };
+            let write = match &mut write {
+                Some(write) => write,
+                none => none.insert(self.store.write().await?),
+            };
+            match one {
+                Did::Copied { .. } => remote::copied(write, &self.account, from, to).await?,
+                _ => {
+                    remote::remap(write, &self.account, from, to).await?;
+                }
+            }
+        }
+        if let Some(write) = write {
+            write.commit().await?;
+        }
+        Ok(())
+    }
+
     /// The messages the server has the change for.
     async fn done(&self, did: &[Did]) -> Result<Vec<MessageId>, RuntimeError> {
         let at: Vec<RemoteRef> = did
             .iter()
             .filter_map(|d| match d {
-                Did::Changed(at) => Some(at.clone()),
+                Did::Changed(at) | Did::Moved { to: at, .. } | Did::Copied { from: at, .. } => {
+                    Some(at.clone())
+                }
                 Did::Kept(_) => None,
             })
             .collect();
@@ -749,6 +930,7 @@ impl Courier {
         let Some(path) = self
             .caps
             .as_ref()
+            .filter(|_| self.server_drafts)
             .and_then(|caps| caps.folders.path(MailboxRole::Drafts))
         else {
             return Ok(());
@@ -767,11 +949,12 @@ impl Courier {
         Ok(())
     }
 
-    /// Keep a message just uploaded by `op`, at the address the server gave it.
+    /// Keep a message just uploaded by `op`, at the address the server gave it. With none it is
+    /// kept by identity, and the sync that finds it on the server gives it one.
     async fn keep_appended(
         &self,
         op: &ProtoOp,
-        remote: RemoteRef,
+        remote: Option<RemoteRef>,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
         let ProtoOp::Append {
@@ -783,19 +966,27 @@ impl Courier {
         else {
             return Ok(());
         };
-        let flags: &[SystemFlag] = flags;
-        let role = self.caps.as_ref().map_or(MailboxRole::Archive, |caps| {
-            caps.folders.filed_as(&mailbox.path)
-        });
+        let raw = self.blob(raw).await?;
+        // Filed as the folder it was put in says, whichever mailbox its address is held under.
+        let role = self.filed(mailbox);
+        let Some(remote) = remote else {
+            let placement = Placement::new(role, flags.clone(), Vec::new());
+            let mut write = self.store.write().await?;
+            let kept = vec![Keep { raw, placement }];
+            crate::runtime::assemble::keep(&mut write, self.account.clone(), kept, now).await?;
+            write.commit().await?;
+            return Ok(());
+        };
+        let to = Destination {
+            mailbox: self.holding(&remote),
+            role,
+        };
         crate::runtime::assemble::appended(
             &self.store,
             self.account.clone(),
-            Destination {
-                mailbox: self.mailbox.clone(),
-                role,
-            },
+            to,
             remote,
-            self.blob(raw).await?,
+            raw,
             flags,
             now,
         )

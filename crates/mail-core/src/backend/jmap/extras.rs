@@ -1,8 +1,9 @@
 //! What a JMAP server may also offer: a search, a quota (RFC 9425), a vacation reply (RFC 8621 §8).
 
 use super::{Jmap, at};
-use crate::backend::{Answer, AutoReply, Error, Hits, Quota, Search};
-use mail_domain::{Filter, LabelId, RemoteRef, Vacation};
+use crate::backend::{Answer, AutoReply, Bytes, Error, Hits, Message, Quota, Search};
+use jiff::Timestamp;
+use mail_domain::{Filter, LabelId, Vacation};
 use mail_proto::jmap::{
     CORE, MAIL, QUOTA, QueryPage, Quotas, VACATION, Vacations, quota_get, storage, vacation_set,
     vacation_set_done,
@@ -29,7 +30,7 @@ impl Jmap {
             Err(unsaid) => return Ok(Hits::Unsaid(unsaid)),
             Ok(Asked::Nothing) => {
                 return Ok(Hits::Found {
-                    newest: Vec::new(),
+                    found: Vec::new(),
                     total: 0,
                 });
             }
@@ -44,10 +45,20 @@ impl Jmap {
         );
         let responses = client.call(&[CORE, MAIL], &[call]).await?;
         let page = QueryPage::parse(responses.answer("q", "Email/query")?)?;
-        let newest: Vec<RemoteRef> = page.ids.iter().take(most).map(at).collect();
+        let found: Vec<Message> = page
+            .ids
+            .iter()
+            .take(most)
+            .map(|id| Message {
+                remote: at(id),
+                bytes: Bytes::None,
+                seen: None,
+                size: None,
+            })
+            .collect();
         Ok(Hits::Found {
-            total: page.total.unwrap_or(newest.len() as u64),
-            newest,
+            total: page.total.unwrap_or(found.len() as u64),
+            found,
         })
     }
 
@@ -97,7 +108,11 @@ impl Quota for Jmap {
 }
 
 impl AutoReply for Jmap {
-    fn reply<'a>(&'a self, vacation: Option<&'a Vacation>) -> Answer<'a, Result<(), Error>> {
+    fn reply<'a>(
+        &'a self,
+        vacation: Option<&'a Vacation>,
+        _: Timestamp,
+    ) -> Answer<'a, Result<(), Error>> {
         Box::pin(async move { self.noted(self.replying(vacation).await).await })
     }
 }

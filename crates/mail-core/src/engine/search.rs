@@ -1,23 +1,21 @@
-//! Searching an IMAP account's server, or a Microsoft Graph account's, from its engine.
+//! Searching an IMAP account's server from its engine.
 //!
-//! Both end the same way: the addresses the server named, newest first and at most
+//! It ends as every search does: the addresses the server named, newest first and at most
 //! [`SERVER_HITS`]; those not held here fetched as headers and absorbed by
 //! [`AccountEngine::absorb_headers`], the path a sync keeps headers by; the new ones marked as
 //! found on the server.
 
 use super::AccountEngine;
-use crate::net::NetError;
 use crate::runtime::error::refused_fresh;
 use crate::runtime::pass::first_stored;
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
 use crate::runtime::{RuntimeError, drive};
-use crate::secrets::UnusableCredential;
 use crate::secrets::tokens::{AfterRefusal, Token};
 use jiff::Timestamp;
 use mail_domain::{Filter, LabelId, MailboxRef, ProtoOp, RemoteRef, Retry, Retryable};
 use mail_proto::backend::{Found, ImapBackend};
 use mail_proto::search::imap::{ImapCtx, ImapPlan};
-use mail_proto::search::{Asked, graph, imap};
+use mail_proto::search::{Asked, imap};
 use mail_proto::{Backend, ProtoOutcome};
 use mail_store::{message, remote};
 use tokio_util::sync::CancellationToken;
@@ -143,92 +141,6 @@ impl AccountEngine<ImapBackend> {
 }
 
 impl<B: Backend> AccountEngine<B> {
-    /// Search Microsoft Graph for `filter`, and keep what it finds here. For an engine that
-    /// reads through Graph ([`Self::with_graph_reader`]); any other is refused.
-    ///
-    /// The headers are written from the search's own answer, as a delta's are, so nothing but
-    /// the search itself is asked of Graph.
-    pub async fn search_graph(
-        &mut self,
-        filter: &Filter,
-        now: Timestamp,
-    ) -> Result<Searched, RuntimeError> {
-        let plan = match graph::translate(&filter.at(now), self.account.clone()) {
-            Err(unsaid) => return Ok(Searched::Unsaid(unsaid)),
-            Ok(Asked::Nothing) => return Ok(Searched::Found(ServerHits::default())),
-            Ok(Asked::Ask(plan)) => plan,
-        };
-        if let Some(tokens) = &self.tokens {
-            tokens.ahead(Token::Incoming).await?;
-        }
-        let token = match self.presented(Token::Sending).await {
-            Ok(crate::secrets::Credential::OAuth { access, .. }) => access,
-            _ => {
-                return Err(UnusableCredential::NoGraphSignIn {
-                    address: self.plan.address.clone(),
-                }
-                .into());
-            }
-        };
-        let Some(reader) = self.graph.as_mut() else {
-            return Err(RuntimeError::Net(NetError::Unsupported(
-                "this account does not read through Microsoft Graph".to_owned(),
-            )));
-        };
-        let found = reader.search(&plan, token.expose(), SERVER_HITS).await?;
-        let mut hits = ServerHits {
-            more: u64::from(found.more),
-            ..ServerHits::default()
-        };
-        // Grouped by folder, in the order Graph gave them: each folder is a mailbox here.
-        let mut folders: Vec<String> = Vec::new();
-        for hit in &found.hits {
-            if let RemoteRef::Graph { mailbox, .. } = &hit.remote
-                && !folders.contains(mailbox)
-            {
-                folders.push(mailbox.clone());
-            }
-        }
-        for path in folders {
-            let mailbox = MailboxRef {
-                account: self.account.clone(),
-                path: path.clone(),
-            };
-            let here: Vec<_> = found
-                .hits
-                .iter()
-                .filter(
-                    |h| matches!(&h.remote, RemoteRef::Graph { mailbox, .. } if *mailbox == path),
-                )
-                .collect();
-            let remotes: Vec<RemoteRef> = here.iter().map(|h| h.remote.clone()).collect();
-            let wanted = self.not_held(&remotes).await?;
-            let items = here
-                .iter()
-                .filter(|h| wanted.contains(&h.remote))
-                .map(|h| (h.remote.clone(), h.headers.clone()))
-                .collect::<Vec<_>>();
-            let flags = here
-                .iter()
-                .filter(|h| wanted.contains(&h.remote))
-                .map(|h| (h.remote.clone(), h.read, h.star))
-                .collect();
-            // Graph keeps no colours and no keywords: what is held here stands.
-            let said = super::Said {
-                flags,
-                flag_colors: Vec::new(),
-                label_names: Vec::new(),
-            };
-            if !items.is_empty() {
-                self.keep_found(&mailbox, items, said, now, &mut hits)
-                    .await?;
-            }
-        }
-        let every: Vec<RemoteRef> = found.hits.iter().map(|h| h.remote.clone()).collect();
-        hits.hold(self.held(&every).await?);
-        Ok(Searched::Found(hits))
-    }
-
     /// Of `remotes`, those that name nothing held here.
     async fn not_held(&self, remotes: &[RemoteRef]) -> Result<Vec<RemoteRef>, RuntimeError> {
         let mut read = self.store.read().await?;

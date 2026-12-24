@@ -16,11 +16,6 @@ use jiff::{SignedDuration, Timestamp};
 use mail_domain::Vacation;
 use serde_json::{Value, json};
 
-/// The signed-in user's mailbox settings.
-pub fn mailbox_settings() -> String {
-    format!("{}/mailboxSettings", mail_domain::providers::graph().me)
-}
-
 /// How long a reply with a start and no end lasts.
 pub const OPEN_END: SignedDuration = SignedDuration::from_hours(24 * 3650);
 
