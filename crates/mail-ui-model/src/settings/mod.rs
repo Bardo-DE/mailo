@@ -387,6 +387,9 @@ pub struct SyncSettings {
 /// login item.
 pub const WHILE_QUIT: &str = "sync.while_quit";
 
+/// Which releases mailo updates itself to, which the default Profile's settings say.
+pub const UPDATE_CHANNEL: &str = "updates.channel";
+
 /// `attachments.*`: where attachments are saved, and what becomes of the ones opened.
 #[derive(
     Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
@@ -809,13 +812,12 @@ fn with_word_labels(mut key: KeySpec) -> KeySpec {
     key
 }
 
-/// What the number on the app's icon counts, as the person's settings say; the Inbox where there
-/// are none to read. Asked on every poll of the count, so `settings.toml` is read again only
-/// when the file has changed.
-pub fn badge_places() -> mail_core::client::notify::Places {
+/// What the number on the app's icon counts, as `file` says; the Inbox where there is none to
+/// read. Asked on every poll of the count, so `settings.toml` is read again only when the file
+/// has changed: a process is over one Profile, and so asks of one file.
+pub fn badge_places(file: Option<&SettingsFile>) -> mail_core::client::notify::Places {
     static MEMO: Mutex<Option<Counted>> = Mutex::new(None);
-    SettingsFile::person()
-        .map(|file| badge_places_in(&file, &MEMO))
+    file.map(|file| badge_places_in(file, &MEMO))
         // No config directory to read counts the Inbox.
         .unwrap_or_default()
 }

@@ -9,6 +9,5 @@
 //! words a burst gets, the [`Notifier`](mail_logic::notify::Notifier) seam the watch announces
 //! through), so this crate depends on it and it never names this one.
 
-mod lock;
 pub mod notify;
 pub mod watching;

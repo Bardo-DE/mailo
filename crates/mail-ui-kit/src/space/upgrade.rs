@@ -2,11 +2,8 @@
 //!
 //! Such a Space kept a `scope`: some accounts, or every account (`{"kind":"all"}`), which also
 //! took in each account added later. It now names its accounts: the ones its scope listed, or,
-//! for every account, the accounts the store has as it is read, which is what it showed. A
-//! Space of another Profile, whose store is not open here, cannot be told its accounts, and
-//! names none.
+//! for every account, the accounts the store has as it is read, which is what it showed.
 
-use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use serde_json::{Map, Value};
 
@@ -19,7 +16,7 @@ pub(super) enum Named {
 }
 
 /// Give each Space in `file` that has no `accounts` the ones its old `scope` stood for, `known`
-/// standing for every account in the default Profile. Whether any Space changed.
+/// standing for every account. Whether any Space changed.
 pub(super) fn name_accounts(file: &mut Value, known: &[AccountId]) -> Named {
     let Some(list) = file.get_mut("spaces").and_then(Value::as_array_mut) else {
         return Named::Already;
@@ -47,13 +44,6 @@ fn accounts_of(space: &Map<String, Value>, known: &[AccountId]) -> Vec<Value> {
         .and_then(Value::as_array);
     if let Some(listed) = listed {
         return listed.clone();
-    }
-    let profile = space
-        .get("profile")
-        .and_then(|profile| serde_json::from_value::<ProfileId>(profile.clone()).ok())
-        .unwrap_or_default();
-    if profile != ProfileId::default() {
-        return Vec::new();
     }
     known
         .iter()
@@ -91,11 +81,6 @@ mod tests {
             // Unreadable or missing was every account.
             (json!({"scope": {"kind": "team"}}), json!([id(1), id(2)])),
             (json!({"name": "A"}), json!([id(1), id(2)])),
-            // Another Profile's store is not open here.
-            (
-                json!({"profile": "0123abcd", "scope": {"kind": "all"}}),
-                json!([]),
-            ),
         ];
         for (space, want) in cases {
             let mut file = json!({ "spaces": [space.clone()] });

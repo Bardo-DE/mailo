@@ -2,8 +2,9 @@
 //! is running when it is clicked, which need not be the process that posted it (`mailo watch`
 //! posts banners too), and with nothing kept in memory between the post and the click.
 //!
-//! What the banner opens and whether it offers Reply ride along in its `userInfo` as text
-//! ([`info`]); a click is the key of what was pressed (the same keys the other platforms' servers
+//! What the banner opens, whose mail that is and whether it offers Reply ride along in its
+//! `userInfo` as text ([`info`]), since the window that hears the click may be another Profile's
+//! than the one that posted; a click is the key of what was pressed (the same keys the other platforms' servers
 //! report, [`mail_logic::notify::act_for`]) with that text handed back ([`launch`]). Both are pure, so what a
 //! click does is tested without a notification centre.
 
@@ -11,6 +12,7 @@ use super::desktop::Launch;
 use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_logic::notify::{DEFAULT_ACTION, Notification, Opens, act_for};
+use mail_logic::profile::ProfileId;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
@@ -61,9 +63,12 @@ pub struct Click {
 const OPENS: &str = "mailo.opens";
 /// The `userInfo` key present, as `1`, when the banner offers Reply.
 const REPLY: &str = "mailo.reply";
+/// The `userInfo` key of the Profile whose mail it is, absent for the default one.
+const PROFILE: &str = "mailo.profile";
 
-/// What a click on `n`'s banner needs, as the text pairs its `userInfo` holds.
-pub fn info(n: &Notification) -> Vec<(String, String)> {
+/// What a click on `n`'s banner needs, as the text pairs its `userInfo` holds. `profile` is
+/// whose mail `n` is about.
+pub fn info(n: &Notification, profile: &ProfileId) -> Vec<(String, String)> {
     let opens = match &n.opens {
         Opens::Thread(thread) => format!("thread:{thread}"),
         Opens::Inbox(account) => format!("inbox:{}", account.as_str()),
@@ -71,6 +76,9 @@ pub fn info(n: &Notification) -> Vec<(String, String)> {
     let mut info = vec![(OPENS.to_owned(), opens)];
     if n.reply {
         info.push((REPLY.to_owned(), "1".to_owned()));
+    }
+    if !profile.is_default() {
+        info.push((PROFILE.to_owned(), profile.as_str().to_owned()));
     }
     info
 }
@@ -95,7 +103,16 @@ pub fn launch(action: Option<&str>, info: &HashMap<String, String>) -> Option<La
     let opens = opens(info)?;
     let reply = info.get(REPLY).is_some_and(|value| value == "1");
     let act = act_for(action?, &opens, reply)?;
-    Some(Launch { opens, act })
+    let profile = match info.get(PROFILE) {
+        // A garbled id names no Profile, and the default's mail is not what was announced.
+        Some(id) => id.parse().ok()?,
+        None => ProfileId::default(),
+    };
+    Some(Launch {
+        opens,
+        act,
+        profile,
+    })
 }
 
 /// The key a press of the banner itself, or of its main button (Open), reports.
@@ -127,7 +144,7 @@ mod tests {
     }
 
     fn carried(n: &Notification) -> HashMap<String, String> {
-        info(n).into_iter().collect()
+        info(n, &ProfileId::default()).into_iter().collect()
     }
 
     #[test]
@@ -183,8 +200,18 @@ mod tests {
             ),
         ];
         for (name, action, info, expect) in cases {
-            let expect = expect.map(|(opens, act)| Launch { opens, act });
+            let expect = expect.map(|(opens, act)| Launch {
+                opens,
+                act,
+                profile: ProfileId::default(),
+            });
             assert_eq!(launch(action, info), expect, "{name}");
         }
+        let work: ProfileId = "1a2b3c4d".parse().unwrap_or_else(|e| panic!("{e}"));
+        let at_work = info(&note(thread(), false), &work).into_iter().collect();
+        assert_eq!(
+            launch(Some(CONTENT), &at_work).map(|launch| launch.profile),
+            Some(work)
+        );
     }
 }

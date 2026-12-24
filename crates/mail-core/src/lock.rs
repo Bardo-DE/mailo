@@ -1,4 +1,5 @@
-//! The one mechanism that makes "one watch per user" true: an advisory lock on a file.
+//! Advisory locks on files: what makes "one watch per user" true, keeps a Profile that is in use
+//! from being removed, and keeps two edits of the Profile registry apart.
 //!
 //! # Why a lock
 //!
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 /// Why the lock could not be taken or looked at.
 #[derive(Debug, thiserror::Error)]
-pub(super) enum Error {
+pub(crate) enum Error {
     /// Another holder has the lock.
     #[error("the lock is held")]
     Taken,
@@ -28,6 +29,8 @@ pub(super) enum Error {
     },
     /// The directory or file is not this user's alone: it belongs to someone else, is a
     /// symlink, or is not what it should be.
+    /// Asked of Unix alone: on Windows the folder's inherited access list is the person's own.
+    #[cfg(unix)]
     #[error("{} is not a private directory or file of this user, so it was not used", .0.display())]
     Unsafe(PathBuf),
 }
@@ -43,7 +46,7 @@ impl Error {
 
 /// The lock, held until this is dropped or the process ends by any route at all.
 #[derive(Debug)]
-pub(super) struct Held {
+pub(crate) struct Held {
     file: File,
 }
 
@@ -52,7 +55,7 @@ impl Drop for Held {
     /// child process being started at this moment holds a copy of it until its own program runs.
     fn drop(&mut self) {
         if let Err(why) = self.file.unlock() {
-            log::warn!("the watch's lock was not released: {why}");
+            log::warn!("a lock was not released: {why}");
         }
     }
 }
@@ -61,12 +64,50 @@ impl Drop for Held {
 ///
 /// Creates the parent directory, `0700` on Unix, and the file. A directory that already exists is
 /// trusted only if this user owns it and it is not a symlink (see [`private_dir`]).
-pub(super) fn take(path: &Path) -> Result<Held, Error> {
+pub(crate) fn take(path: &Path) -> Result<Held, Error> {
     if let Some(parent) = path.parent() {
         private_dir(parent)?;
     }
     let file = open(path, true)?;
-    match file.try_lock() {
+    let tried = file.try_lock();
+    held(path, file, tried)
+}
+
+/// Hold the lock at `path` shared, with any number of others, or report that it is
+/// [`Error::Taken`] by one holding it alone. Never waits.
+///
+/// Like [`exclude`] and [`wait`], for a lock in mailo's data folder: the folder is made and not
+/// judged, since its owner may have put it elsewhere by a link; the file is judged as [`take`]'s
+/// is.
+pub(crate) fn share(path: &Path) -> Result<Held, Error> {
+    let file = in_data(path)?;
+    let tried = file.try_lock_shared();
+    held(path, file, tried)
+}
+
+/// Hold the lock at `path` alone, or report that it is [`Error::Taken`]. Never waits.
+pub(crate) fn exclude(path: &Path) -> Result<Held, Error> {
+    let file = in_data(path)?;
+    let tried = file.try_lock();
+    held(path, file, tried)
+}
+
+/// Hold the lock at `path` alone, waiting for whoever has it.
+pub(crate) fn wait(path: &Path) -> Result<Held, Error> {
+    let file = in_data(path)?;
+    file.lock().map_err(|e| Error::at(path, e))?;
+    Ok(Held { file })
+}
+
+fn in_data(path: &Path) -> Result<File, Error> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| Error::at(parent, e))?;
+    }
+    open(path, true)
+}
+
+fn held(path: &Path, file: File, tried: Result<(), TryLockError>) -> Result<Held, Error> {
+    match tried {
         Ok(()) => Ok(Held { file }),
         Err(TryLockError::WouldBlock) => Err(Error::Taken),
         Err(TryLockError::Error(e)) => Err(Error::at(path, e)),
@@ -78,7 +119,7 @@ pub(super) fn take(path: &Path) -> Result<Held, Error> {
 ///
 /// Asked by taking the lock shared and letting it go at once, so that two asking at the same
 /// moment do not take each other for a holder.
-pub(super) fn is_taken(path: &Path) -> Result<bool, Error> {
+pub(crate) fn is_taken(path: &Path) -> Result<bool, Error> {
     let file = match open(path, false) {
         Ok(file) => file,
         Err(Error::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
@@ -282,10 +323,7 @@ mod tests {
         let path = lock_in(dir.path());
         let mut holder = KillOnDrop(
             std::process::Command::new(std::env::current_exe().expect("this binary"))
-                .args([
-                    "--exact",
-                    "agent::lock::tests::the_holder_a_second_process_runs",
-                ])
+                .args(["--exact", "lock::tests::the_holder_a_second_process_runs"])
                 .env("MAILO_TEST_LOCK", &path)
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())

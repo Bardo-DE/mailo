@@ -108,7 +108,7 @@ pub fn start(
         let mut next = first;
         loop {
             match next.take() {
-                Some(held) => watch(&store, held, config.as_deref(), &wanted).await,
+                Some(held) => watch(&store, &profile, held, config.as_deref(), &wanted).await,
                 None => tokio::time::sleep(AGAIN).await,
             }
             next = claimed(&profile).await;
@@ -129,13 +129,14 @@ async fn claimed(profile: &mail_logic::profile::ProfileId) -> Option<Watching> {
 /// the process once taken, so a watch that ended on an error is started again after [`AGAIN`].
 async fn watch(
     store: &Arc<Store>,
+    profile: &mail_logic::profile::ProfileId,
     _held: Watching,
     config: Option<&std::path::Path>,
     wanted: &mail_core::wanted::Wanted,
 ) {
     let accounts = crate::watch::follow_accounts(store, config);
     let notices = crate::watch::notices(
-        mail_os::desktop::connect_in_window(mail_os::process::runtime().handle()),
+        mail_os::desktop::connect_in_window(mail_os::process::runtime().handle(), profile.clone()),
         config,
     );
     let mut down = Duration::ZERO;

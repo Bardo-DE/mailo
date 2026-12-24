@@ -86,7 +86,7 @@ pub(crate) async fn gone(store: &Store, id: &AccountId, otherwise: CoreError) ->
 fn pass_error(failure: PassFailure) -> CoreError {
     CoreError::from(SyncError::Pass {
         retry: failure.retry,
-        error: Arc::new(failure.error),
+        error: failure.error,
     })
 }
 
@@ -458,7 +458,7 @@ fn ended(
             account: account.id.clone(),
             address: account.address.clone(),
             retry,
-            error: Arc::new(error),
+            error,
             pause,
             // Refused the protocol, an account set up another way may be served.
             offer: refused.and_then(|_| crate::account::graph_offer(&account.plan)),
@@ -536,7 +536,7 @@ pub(crate) async fn stored_credential(
                 retry: trouble.retry(),
                 pause: crate::fetch::Pause::ServerBusy { said: None },
                 refused: None,
-                error: PassError::KeyringUnreachable { why },
+                error: Arc::new(PassError::KeyringUnreachable { why }),
             },
         })
 }

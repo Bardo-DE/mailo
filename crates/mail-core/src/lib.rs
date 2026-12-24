@@ -43,6 +43,7 @@ pub mod identity;
 pub mod import;
 pub mod invite;
 pub mod junk;
+pub(crate) mod lock;
 pub mod mail;
 pub mod message;
 pub mod notify;

@@ -266,7 +266,6 @@ pub(in crate::ui) async fn work() -> Work {
                 email: "ci@example.com".to_owned(),
             },
         ],
-        profile: mail_core::client::profile::ProfileId::default(),
     };
     let spaces = space::built(vec![("Work".to_owned(), work, mail)], 0);
     space::save(

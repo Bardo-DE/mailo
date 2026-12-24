@@ -56,12 +56,16 @@ impl Beat {
 ///
 /// `None` on macOS too: the Dock tile is mailo.app's own, which no other process can badge, and
 /// the app keeps its count itself while it runs, with a window open or not (`ui::launch::native`).
-pub fn keep_the_launchers_badge(store: Arc<Store>) -> Option<tokio::task::JoinHandle<()>> {
-    if cfg!(target_os = "macos") {
+/// And `None` over a Profile other than the default: the desktop entry has one count.
+pub fn keep_the_launchers_badge(
+    store: Arc<Store>,
+    config: Option<&std::path::Path>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    if cfg!(target_os = "macos") || !mail_os::process::profile().id().is_default() {
         return None;
     }
     let launcher = mail_os::launcher::platform(mail_os::process::runtime().handle())?;
-    Some(keep_the_badge(store, launcher.0, EVERY))
+    Some(keep_the_badge(store, launcher.0, config, EVERY))
 }
 
 /// Wait until a commit is heard on `written`, or `within` passes, and take every commit heard by
@@ -82,13 +86,16 @@ async fn wait_for_write(written: &mut broadcast::Receiver<Topics>, within: Durat
 /// Read the count when `store` has been written to, by this process or another, at most every
 /// `every`, and tell
 /// `badge` when it is due, on a task of the process's runtime, for as long as the process runs.
+/// `config` is the config directory whose settings say what is counted.
 /// With nothing written, read it every [`REPEAT`]. A read that fails (the database is busy, or
 /// gone) is skipped: the next one says it.
 pub fn keep_the_badge(
     store: Arc<Store>,
     badge: Arc<dyn Badge>,
+    config: Option<&std::path::Path>,
     every: Duration,
 ) -> tokio::task::JoinHandle<()> {
+    let settings = config.map(mail_ui_model::settings::SettingsFile::in_dir);
     let mut written = store.subscribe();
     mail_os::process::runtime().spawn(async move {
         let _hearing = store.hear_others().await;
@@ -98,7 +105,7 @@ pub fn keep_the_badge(
                 &store,
                 &Scope::All,
                 jiff::Timestamp::now(),
-                mail_ui_model::settings::badge_places(),
+                mail_ui_model::settings::badge_places(settings.as_ref()),
             )
             .await
                 && beat.due(Instant::now(), count)
@@ -114,8 +121,12 @@ pub fn keep_the_badge(
 
 /// [`keep_the_badge`] for a badge already found, over the store the app opened: what the macOS
 /// app keeps its Dock tile with.
-pub fn keep_the_badge_over(store: Arc<Store>, badge: Arc<dyn Badge>) {
-    drop(keep_the_badge(store, badge, EVERY));
+pub fn keep_the_badge_over(
+    store: Arc<Store>,
+    badge: Arc<dyn Badge>,
+    config: Option<&std::path::Path>,
+) {
+    drop(keep_the_badge(store, badge, config, EVERY));
 }
 
 /// Count them, as `places` says ([`mail_core::client::query::unread`]), off the thread that draws.

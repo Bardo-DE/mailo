@@ -186,6 +186,13 @@ fn Groups(
     // the launched app's on macOS and Windows (`login_item::platform`). Elsewhere the switch
     // would say what nothing does.
     let keeps = try_consume_context::<mail_os::login_item::LoginItems>().is_some();
+    // And the update channel only where the window updates mailo.
+    let updates = try_consume_context::<mail_os::update::Running>().is_some();
+    let drawn = |line: Line| match line {
+        Line::Key(mail_ui_model::settings::WHILE_QUIT) => keeps,
+        Line::Key(mail_ui_model::settings::UPDATE_CHANNEL) => updates,
+        _ => shown(line, &settings),
+    };
     let onedit = move |(path, value): (String, toml::Value)| {
         let changed = mail_ui_kit::prefs::change_key(&path, value);
         if changed.is_ok() && path == mail_ui_model::settings::WHILE_QUIT {
@@ -195,11 +202,10 @@ fn Groups(
     };
     rsx! {
         Form {
-            for (at, section) in sections.iter().enumerate() {
+            for (at, section) in sections.iter().enumerate().filter(|(_, section)| section.lines.iter().any(|line| drawn(*line))) {
                 FormSection { key: "{at}", title: section.title.map(str::to_owned),
-                    for line in section.lines.iter().copied().filter(|line| shown(*line, &settings)) {
+                    for line in section.lines.iter().copied().filter(|line| drawn(*line)) {
                         match line {
-                            Line::Key(path) if path == mail_ui_model::settings::WHILE_QUIT && !keeps => rsx! {},
                             Line::Key(path) => match key_at(path) {
                                 Some(spec) => rsx! {
                                     KeyRow { key: "{path}", value: value_of(&values, &spec), spec, onedit }

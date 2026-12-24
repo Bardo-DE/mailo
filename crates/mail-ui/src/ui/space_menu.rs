@@ -11,7 +11,6 @@
 use crate::ui::add_account::{AddPick, Join, add_menu, offered_redirects, picked};
 use dioxus::prelude::*;
 use mail_core::client::Logged;
-use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use mail_ui_kit::appearance::WindowDirs;
 pub(in crate::ui) use mail_ui_kit::data::account_names as accounts;
@@ -92,7 +91,7 @@ pub(in crate::ui) fn MailSpaceMenu(handle: Handle, mut today: Signal<Today>) -> 
     rsx! {
         SpaceMenu::<AccountPick> {
             handle,
-            new_payload: move |()| Mail::new_in(&ProfileId::default()),
+            new_payload: move |()| Mail::default(),
             extra,
             on_extra: move |(space, pick): (SpaceId, AccountPick)| match pick {
                 AccountPick::Toggle(account) => {

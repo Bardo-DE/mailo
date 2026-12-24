@@ -46,8 +46,9 @@ pub fn open(
         // The Dock's count, kept by the app itself, whether a window is open or not and whoever
         // watches: no other process can badge the tile.
         keep_badge: stays.then(|| {
+            let config = config.clone();
             std::sync::Arc::new(move |badge| {
-                crate::cli::session::keep_the_badge_over(store.clone(), badge);
+                crate::cli::session::keep_the_badge_over(store.clone(), badge, config.as_deref());
             })
                 as std::sync::Arc<
                     dyn Fn(std::sync::Arc<dyn mail_os::launcher::Badge>) + Send + Sync,

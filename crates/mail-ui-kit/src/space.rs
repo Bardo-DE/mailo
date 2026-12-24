@@ -10,12 +10,13 @@
 //! else. A Space may show no account, and an account may be in no Space; it still syncs, and is
 //! in Settings › Accounts.
 //!
-//! Stored in `spaces.json` under the config directory, beside appearance and not in the mail
-//! database: a cosmetic choice must not be a write against someone's mail. The file is read
+//! Each Profile has Spaces of its own, over the accounts of its store.
+//!
+//! Stored in `spaces.json` under the Profile's config directory, beside appearance and not in the
+//! mail database: a cosmetic choice must not be a write against someone's mail. The file is read
 //! leniently, field by field; [`Mail`] reads its own fields the same way.
 
 use crate::appearance::{Legacy, WindowDirs};
-use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -63,10 +64,6 @@ pub enum Pinned {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Mail {
-    /// The Profile whose store this Space's accounts are in. A Space written before Profiles
-    /// existed has none, and belongs to the default Profile.
-    #[serde(deserialize_with = "de_profile")]
-    pub profile: ProfileId,
     /// The accounts whose mail this Space shows, in the order they were put in it. None is a
     /// Space that shows nothing until one is put in it.
     #[serde(deserialize_with = "de_accounts")]
@@ -84,14 +81,6 @@ impl Mail {
         }
     }
 
-    /// A new Space's mail in `profile`: no account until some are put in it, nothing pinned.
-    pub fn new_in(profile: &ProfileId) -> Mail {
-        Mail {
-            profile: profile.clone(),
-            ..Mail::default()
-        }
-    }
-
     /// The accounts this Space shows, as a view asks over them.
     pub fn scope(&self) -> Scope {
         Scope::Accounts(self.accounts.clone())
@@ -102,25 +91,14 @@ impl Mail {
         self.accounts.contains(account)
     }
 
-    /// Put `account`, one of `profile`'s, in this Space when it belongs to `profile` and does
-    /// not show it yet. Returns whether it changed: a Space of another Profile does not take
-    /// this store's accounts.
-    pub fn widen(&mut self, profile: &ProfileId, account: AccountId) -> bool {
-        if self.profile != *profile || self.shows(&account) {
+    /// Put `account` in this Space when it does not show it yet. Returns whether it changed.
+    pub fn widen(&mut self, account: AccountId) -> bool {
+        if self.shows(&account) {
             return false;
         }
         self.accounts.push(account);
         true
     }
-}
-
-/// A stored Profile id, or the default Profile's when it is not one: the file stays readable.
-fn de_profile<'de, D>(deserializer: D) -> Result<ProfileId, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// The stored accounts, each read on its own: one that is not an account id is passed over, and
@@ -186,8 +164,7 @@ pub fn built(spaces: Vec<(String, SpaceLook, Mail)>, current: usize) -> Spaces {
     made
 }
 
-/// The window's first Spaces: the stored ones, else a first run over `accounts`, the default
-/// Profile's. Written when that was a first run, or when reading them changed them.
+/// The window's first Spaces: the stored ones, else a first run over `accounts`, its store's. Written when that was a first run, or when reading them changed them.
 ///
 /// The theme moved from `appearance.json` into each Space. A Space written before that has
 /// none, and takes the window-wide one `legacy` read, so the first read after the upgrade looks

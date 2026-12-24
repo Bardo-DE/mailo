@@ -9,7 +9,8 @@
 //! place, and the worker looks again on the new one.
 //!
 //! Only a mailo the release workflow built, run from an `.app` it can replace, looks
-//! ([`mail_os::update::Running::here`]): a test's window, and a mailo built by hand, never do.
+//! ([`Running::here`]), and over the default Profile: its window is handed that mailo
+//! (`launch::native`). A test's window, and a mailo built by hand, are not.
 
 use crate::ui::style::css;
 use dioxus::prelude::*;
@@ -75,10 +76,14 @@ pub(super) struct Ready(Signal<Option<String>>);
 /// Start the process's updater once, and keep this window's banner and channel in step with it.
 pub(super) fn use_updates() {
     let settings = use_hook(try_consume_context::<Signal<MailSettings>>);
+    let running = use_signal(try_consume_context::<Running>);
     let mut ready = use_context_provider(|| Ready(Signal::new(None))).0;
     use_future(move || async move {
+        let Some(running) = running() else {
+            return;
+        };
         if !STARTED.swap(true, Ordering::SeqCst) {
-            start();
+            start(running);
         }
         loop {
             let chosen = channel_of(
@@ -102,11 +107,8 @@ pub(super) fn use_updates() {
     });
 }
 
-/// The worker, on the network runtime, when this process is a mailo that may update.
-fn start() {
-    let Some(running) = Running::here() else {
-        return;
-    };
+/// The worker, on the network runtime, updating `running`.
+fn start(running: Running) {
     let Some(dir) = mail_core::client::config::cache_dir().map(|dir| dir.join("update")) else {
         return;
     };

@@ -3,37 +3,38 @@
 //! the core does not reach up to, so this is where the two are joined.
 
 use mail_core::client::notify::desktop::Desktop;
+use mail_core::client::profile::ProfileId;
 
 /// The notification service for a process with no run loop to hear a click on: `mailo watch`.
-/// On Linux it is reached on `runtime`, the application's.
-pub fn connect(runtime: &tokio::runtime::Handle) -> Desktop {
+/// On Linux it is reached on `runtime`, the application's. What it says is about `profile`'s mail.
+pub fn connect(runtime: &tokio::runtime::Handle, profile: ProfileId) -> Desktop {
     #[cfg(target_os = "macos")]
     {
         let _ = runtime;
-        Desktop::connect(std::sync::Arc::new(macos::Centre))
+        Desktop::connect(std::sync::Arc::new(macos::Centre), profile)
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        Desktop::connect(runtime.clone())
+        Desktop::connect(runtime.clone(), profile)
     }
     #[cfg(windows)]
     {
         let _ = runtime;
-        Desktop::connect()
+        Desktop::connect(profile)
     }
 }
 
 /// As [`connect`], for the window: the process that runs the application's main run loop. On
 /// macOS that is what lets a click on a banner be heard, by the one delegate this installs (the
 /// first time; later calls leave it be); everywhere else it is the same as `connect`.
-pub fn connect_in_window(runtime: &tokio::runtime::Handle) -> Desktop {
+pub fn connect_in_window(runtime: &tokio::runtime::Handle, profile: ProfileId) -> Desktop {
     #[cfg(target_os = "macos")]
     {
         // False when a delegate is installed already, or there is no centre: either way there is
         // nothing more to do.
         let _ = mail_appkit::banner::hear_banners(macos::heard);
     }
-    connect(runtime)
+    connect(runtime, profile)
 }
 
 #[cfg(target_os = "macos")]

@@ -10,7 +10,6 @@ use crate::ui::style::css;
 use dioxus::prelude::*;
 use keymap::StandardAction;
 use mail_core::client::Logged;
-use mail_core::client::profile::ProfileId;
 use mail_domain::*;
 use mail_ui_kit::actions::{self, Heard};
 use mail_ui_kit::data::PAGE;
@@ -443,9 +442,7 @@ fn Opened(boot: Booted) -> Element {
             return;
         };
         let mut next = spaces.peek().clone();
-        // The window opens the default Profile until it can open others.
-        let profile = ProfileId::default();
-        if mail_ui_kit::space::forget_unknown(&mut next, &profile, &known)
+        if mail_ui_kit::space::forget_unknown(&mut next, &known)
             == mail_ui_kit::space::Forgot::Changed
         {
             frame::keep(&next);

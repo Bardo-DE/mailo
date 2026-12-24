@@ -37,6 +37,7 @@ pub use signature::{
 const GET: &str = include_str!("../sql/account/get.sql");
 const BY_ADDRESS: &str = include_str!("../sql/account/by_address.sql");
 const LIST: &str = include_str!("../sql/account/list.sql");
+const COUNT: &str = include_str!("../sql/account/count.sql");
 const EXISTS: &str = include_str!("../sql/account/exists.sql");
 const UPSERT: &str = include_str!("../sql/account/upsert.sql");
 const UPDATE_PLAN: &str = include_str!("../sql/account/update_plan.sql");
@@ -132,6 +133,15 @@ pub async fn list(reads: &mut impl Reads) -> Result<Vec<StoredAccount>, StoreErr
         }
     }
     Ok(accounts)
+}
+
+/// How many accounts are stored, the ones [`list`] leaves out for not reading included.
+pub async fn count(reads: &mut impl Reads) -> Result<u64, StoreError> {
+    let rows = sqlx::query_scalar::<_, i64>(COUNT)
+        .fetch_one(reads.connection())
+        .await?;
+    // A count of rows is never negative.
+    Ok(u64::try_from(rows).unwrap_or_default())
 }
 
 /// The account with this id, if there is one.

@@ -128,11 +128,12 @@ pub fn tidy(dir: &Path, keep: Option<u64>) {
 }
 
 /// Opens `bundle` once this process has ended, from a shell left behind to wait for it: mailo
-/// hands a second start to the one running, so the new one must start after.
+/// hands a second start to the one running, so the new one must start after. A new instance
+/// (`-n`), since `open` would otherwise only bring forward another Profile's that is running.
 pub fn relaunch(bundle: &Path) -> Result<(), Failure> {
     Command::new("/bin/sh")
         .arg("-c")
-        .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open "$2""#)
+        .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open -n "$2""#)
         .arg("sh")
         .arg(std::process::id().to_string())
         .arg(bundle)

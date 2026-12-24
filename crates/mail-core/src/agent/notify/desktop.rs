@@ -8,8 +8,8 @@
 //!
 //! A click opens what the notification was about: `mailo open <thread>` for one
 //! conversation, `mailo open --inbox <account>` for a summary's
-//! account's inbox, started with the activation token the server minted
-//! for the click so the compositor lets the window take focus. On Linux one listener for the whole
+//! account's inbox, each behind `--profile <id>` for a Profile other than the default, started
+//! with the activation token the server minted for the click so the compositor lets the window take focus. On Linux one listener for the whole
 //! process hears the server's `ActivationToken`, `ActionInvoked` and `NotificationClosed`
 //! ([`super::click`]); on macOS one delegate for the whole process hears every click, and what a
 //! click needs rides in the banner itself ([`super::banner`]); on Windows each notification shown
@@ -38,6 +38,7 @@
 //!   is a Wayland and X11 notion.
 
 use mail_logic::notify::{Act, Notification, Notifier, Opens, Sound};
+use mail_logic::profile::ProfileId;
 #[cfg(windows)]
 use notify_rust::NotificationResponse;
 #[cfg(windows)]
@@ -51,6 +52,8 @@ use super::click::{Clicked, Clicks};
 /// The platform's notification service.
 #[derive(Debug, Clone)]
 pub struct Desktop {
+    /// Whose mail is announced, so that a click opens it there.
+    profile: ProfileId,
     /// Linux: the runtime the service is asked and told on.
     #[cfg(all(unix, not(target_os = "macos")))]
     runtime: tokio::runtime::Handle,
@@ -68,36 +71,39 @@ pub struct Desktop {
 
 impl Desktop {
     /// The session's notification service, reached on `runtime`. Whether there is one is asked
-    /// when the first notification is shown, and that answer stands.
+    /// when the first notification is shown, and that answer stands. What is shown is
+    /// `profile`'s mail.
     #[cfg(all(unix, not(target_os = "macos")))]
-    pub fn connect(runtime: tokio::runtime::Handle) -> Self {
+    pub fn connect(runtime: tokio::runtime::Handle, profile: ProfileId) -> Self {
         Desktop {
+            profile,
             runtime,
             service: std::sync::Arc::default(),
         }
     }
 
-    /// The toast service.
+    /// The toast service, for `profile`'s mail.
     #[cfg(windows)]
-    pub fn connect() -> Self {
+    pub fn connect(profile: ProfileId) -> Self {
         Desktop {
+            profile,
             waiting: Arc::default(),
         }
     }
 
     /// The notification centre, posted to by `banners`. Whoever should hear the clicks installs
     /// the delegate for them and hands each to [`heard`]; a process with no run loop to deliver
-    /// them on (`mailo watch`) posts all the same.
+    /// them on (`mailo watch`) posts all the same. What is posted is `profile`'s mail.
     #[cfg(target_os = "macos")]
-    pub fn connect(banners: std::sync::Arc<dyn super::banner::Posts>) -> Self {
-        Desktop { banners }
+    pub fn connect(banners: std::sync::Arc<dyn super::banner::Posts>, profile: ProfileId) -> Self {
+        Desktop { profile, banners }
     }
 }
 
 /// The notification server on the session bus, listened to for clicks, or `None` where there is
 /// no bus or no server answers on it.
 #[cfg(all(unix, not(target_os = "macos")))]
-async fn service() -> Option<Clicks> {
+async fn service(profile: ProfileId) -> Option<Clicks> {
     // no bus is a headless machine: nothing to say anything on
     let connection = zbus::Connection::session().await.ok()?;
     connection
@@ -112,8 +118,16 @@ async fn service() -> Option<Clicks> {
         // no server answering is nowhere to show a bubble
         .ok()?;
     Some(
-        Clicks::listening(&connection, |Clicked { opens, act, token }| {
-            start(Launch { opens, act }, token.as_deref());
+        Clicks::listening(&connection, move |Clicked { opens, act, token }| {
+            let profile = profile.clone();
+            start(
+                Launch {
+                    opens,
+                    act,
+                    profile,
+                },
+                token.as_deref(),
+            );
         })
         .await,
     )
@@ -139,7 +153,7 @@ pub fn heard(click: super::banner::Click) {
 /// by name.
 #[cfg(windows)]
 macro_rules! wait_on {
-    ($shown:expr, $notification:expr, $waiting:expr) => {{
+    ($shown:expr, $notification:expr, $waiting:expr, $profile:expr) => {{
         // Past the bound the notification is still shown; only its click opens nothing.
         if let Some(_place) = $waiting.enter() {
             let mut clicked = None;
@@ -148,7 +162,12 @@ macro_rules! wait_on {
                 reason = "a notification closed without an answer is a click nobody made"
             )]
             let _ = $shown.wait_for_response(|response: &NotificationResponse| {
-                clicked = answer(response, &$notification.opens, $notification.reply);
+                clicked = answer(
+                    response,
+                    &$notification.opens,
+                    $notification.reply,
+                    &$profile,
+                );
             });
             if let Some(launch) = clicked {
                 start(launch, None);
@@ -174,12 +193,13 @@ impl Desktop {
     pub fn show_with(&self, notification: &Notification, sound: Sound) {
         let notification = notification.clone();
         let cell = self.service.clone();
+        let profile = self.profile.clone();
         // A task of its own, because a notification service may be slow to answer, and this is
         // called between passes of a loop that fetches mail for every account. One that is
         // registered and wedged never answers, so it is not waited for past `ANSWERS_WITHIN`.
         self.runtime.spawn(async move {
             let showing = async {
-                let Some(clicks) = cell.get_or_init(service).await else {
+                let Some(clicks) = cell.get_or_init(|| service(profile)).await else {
                     return;
                 };
                 let Ok(shown) = built(&notification, sound).show_async().await else {
@@ -199,13 +219,14 @@ impl Desktop {
     pub fn show_with(&self, notification: &Notification, sound: Sound) {
         let notification = notification.clone();
         let waiting = self.waiting.clone();
+        let profile = self.profile.clone();
         // On a thread of its own: showing may be slow, and the same thread then waits for the
         // click.
         std::thread::spawn(move || {
             let Ok(shown) = built(&notification, sound).show() else {
                 return;
             };
-            wait_on!(shown, notification, waiting);
+            wait_on!(shown, notification, waiting, profile);
         });
     }
 
@@ -215,7 +236,8 @@ impl Desktop {
     pub fn show_with(&self, notification: &Notification, sound: Sound) {
         // Posted, not waited on: the click is heard by the delegate, from what the banner carries.
         // No bundle identifier means no centre to post to, and nothing to say about that.
-        self.banners.post(&banner(notification, sound));
+        self.banners
+            .post(&banner(notification, sound, &self.profile));
     }
 }
 
@@ -276,14 +298,27 @@ impl Drop for Place<'_> {
 pub struct Launch {
     pub opens: Opens,
     pub act: Act,
+    /// Whose mail it is.
+    pub profile: ProfileId,
 }
 
 impl Launch {
     /// The arguments that start the program: `open <thread>`, or `open --inbox <account>` for a
     /// summary's account's inbox, `open --archive <thread>` for the Archive button, and
     /// `open --reply <thread>` for Reply: each button runs in the window, where its result is
-    /// seen and an Undo is offered.
+    /// seen and an Undo is offered. For a Profile other than the default, `--profile <id>` goes
+    /// ahead of the verb.
     pub fn args(&self) -> Vec<String> {
+        let mut args = if self.profile.is_default() {
+            Vec::new()
+        } else {
+            vec!["--profile".to_owned(), self.profile.as_str().to_owned()]
+        };
+        args.extend(self.verb());
+        args
+    }
+
+    fn verb(&self) -> Vec<String> {
         match (&self.act, &self.opens) {
             // The archive the window does, with its Undo; a failure is the window's to say.
             (Act::Archive, Opens::Thread(thread)) => {
@@ -315,7 +350,12 @@ impl Launch {
 /// a Reply button when `reply`: a program to start for a click on the notification or on a button
 /// it offered, and nothing for a close or for any other action.
 #[cfg(windows)]
-pub fn answer(response: &NotificationResponse, opens: &Opens, reply: bool) -> Option<Launch> {
+pub fn answer(
+    response: &NotificationResponse,
+    opens: &Opens,
+    reply: bool,
+    profile: &ProfileId,
+) -> Option<Launch> {
     let act = match response {
         NotificationResponse::Default => Some(Act::Open),
         NotificationResponse::Action(action) => mail_logic::notify::act_for(action, opens, reply),
@@ -324,6 +364,7 @@ pub fn answer(response: &NotificationResponse, opens: &Opens, reply: bool) -> Op
     Some(Launch {
         opens: opens.clone(),
         act,
+        profile: profile.clone(),
     })
 }
 
@@ -421,12 +462,12 @@ fn platform(out: &mut notify_rust::Notification, n: &Notification, sound: Sound)
 /// conversation offers Open as its main button, with Archive and Reply among its further ones. What
 /// a click needs to know comes back with it ([`super::banner::info`]).
 #[cfg(target_os = "macos")]
-fn banner(n: &Notification, sound: Sound) -> super::banner::Banner {
+fn banner(n: &Notification, sound: Sound, profile: &ProfileId) -> super::banner::Banner {
     let mut out = super::banner::Banner {
         title: n.summary.clone(),
         body: n.body.clone(),
         sound: sound_name(sound).map(str::to_owned),
-        info: super::banner::info(n),
+        info: super::banner::info(n, profile),
         ..Default::default()
     };
     if matches!(n.opens, Opens::Thread(_)) {
@@ -523,7 +564,7 @@ mod tests {
         }
 
         let recorder = Arc::new(Recorder::default());
-        let desktop = Desktop::connect(recorder.clone());
+        let desktop = Desktop::connect(recorder.clone(), ProfileId::default());
         desktop.show_with(
             &Notification {
                 account: mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(1)),
@@ -585,8 +626,17 @@ mod tests {
                 vec!["open", "--reply", "00000000-0000-0000-0000-000000000001"],
             ),
         ];
+        let work: ProfileId = "1a2b3c4d".parse().unwrap_or_else(|e| panic!("{e}"));
         for (name, opens, act, args) in cases {
-            assert_eq!(Launch { opens, act }.args(), args, "{name}");
+            let launch = |profile| Launch {
+                opens: opens.clone(),
+                act: act.clone(),
+                profile,
+            };
+            assert_eq!(launch(ProfileId::default()).args(), args, "{name}");
+            let mut there = vec!["--profile", "1a2b3c4d"];
+            there.extend(args);
+            assert_eq!(launch(work.clone()).args(), there, "{name}, at Work");
         }
     }
 
@@ -638,6 +688,7 @@ mod tests {
                 Some(Launch {
                     opens: thread(1),
                     act: Act::Open,
+                    profile: ProfileId::default(),
                 }),
             ),
             (
@@ -646,6 +697,7 @@ mod tests {
                 Some(Launch {
                     opens: thread(1),
                     act: Act::Open,
+                    profile: ProfileId::default(),
                 }),
             ),
             (
@@ -659,6 +711,7 @@ mod tests {
                 Some(Launch {
                     opens: thread(1),
                     act: Act::Archive,
+                    profile: ProfileId::default(),
                 }),
             ),
             (
@@ -678,13 +731,20 @@ mod tests {
             ),
         ];
         for (name, response, expect) in cases {
-            assert_eq!(answer(&response, &thread(1), false), expect, "{name}");
+            let got = answer(&response, &thread(1), false, &ProfileId::default());
+            assert_eq!(got, expect, "{name}");
         }
         assert_eq!(
-            answer(&NotificationResponse::Default, &inbox(), false),
+            answer(
+                &NotificationResponse::Default,
+                &inbox(),
+                false,
+                &ProfileId::default()
+            ),
             Some(Launch {
                 opens: inbox(),
-                act: Act::Open
+                act: Act::Open,
+                profile: ProfileId::default(),
             }),
             "a summary opens the inbox"
         );
@@ -692,7 +752,8 @@ mod tests {
             answer(
                 &NotificationResponse::Action("reply".to_owned()),
                 &thread(1),
-                true
+                true,
+                &ProfileId::default()
             )
             .map(|launch| launch.act),
             Some(Act::Reply),

@@ -360,7 +360,7 @@ pub async fn execute(
         };
         // The unread count on the launcher, kept up whether or not a window is open. (Not on
         // macOS, where the Dock tile is mailo.app's, which keeps it itself.)
-        crate::cli::session::keep_the_launchers_badge(store.clone());
+        crate::cli::session::keep_the_launchers_badge(store.clone(), config);
         println!("watching. Ctrl-C to stop.");
         // Said as it happens, and flushed: a watch is read by someone waiting on it.
         let mail = crate::reach::mail(&store, config);
@@ -385,7 +385,10 @@ pub async fn execute(
         let notices = match notify {
             super::WatchNotify::Never => None,
             super::WatchNotify::AsSet => Some(crate::watch::notices(
-                mail_os::desktop::connect(mail_os::process::runtime().handle()),
+                mail_os::desktop::connect(
+                    mail_os::process::runtime().handle(),
+                    mail_os::process::profile().id().clone(),
+                ),
                 config,
             )),
         };

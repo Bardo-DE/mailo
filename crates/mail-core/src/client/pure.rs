@@ -140,11 +140,6 @@ pub mod config {
         crate::config::home_dir()
     }
 
-    /// mailo's config directory, in the system's per-user place; `None` when there is none.
-    pub fn config_dir() -> Option<PathBuf> {
-        crate::config::config_dir()
-    }
-
     /// mailo's state directory: what was opened and expires, rather than a preference.
     pub fn state_dir() -> Option<PathBuf> {
         crate::config::state_dir()

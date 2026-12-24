@@ -806,3 +806,22 @@ fn no_two_pages_share_an_icon() {
         }
     }
 }
+
+/// Which releases mailo updates itself to is asked only by a window that updates it.
+#[tokio::test]
+async fn the_update_channel_is_shown_only_where_mailo_updates_itself() {
+    let built = work().await;
+    let (without, _) = opened_on(&built, PageId::GENERAL).await;
+    assert!(!dioxus_ssr::render(&without).contains(mail_ui_model::copy::headers::UPDATES));
+
+    let mut with = VirtualDom::new(settings_root)
+        .with_root_context(crate::ui::fixtures::client(&built.store))
+        .with_root_context(built.dirs.clone())
+        .with_root_context(mail_os::update::Running {
+            build: 1,
+            bundle: "/Applications/mailo.app".into(),
+        });
+    rebuild_into(&mut with);
+    settled(&mut with).await;
+    assert!(dioxus_ssr::render(&with).contains(mail_ui_model::copy::headers::UPDATES));
+}

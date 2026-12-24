@@ -99,7 +99,7 @@ impl Page for General {
             },
             Section {
                 title: Some(copy::headers::UPDATES),
-                lines: &[Line::Key("updates.channel")],
+                lines: &[Line::Key(mail_ui_model::settings::UPDATE_CHANNEL)],
             },
         ]
     }

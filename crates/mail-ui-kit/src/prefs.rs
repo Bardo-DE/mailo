@@ -36,13 +36,10 @@ pub fn use_prefs(dirs: Option<&WindowDirs>) -> Signal<MailSettings> {
     use_context_provider(|| loaded)
 }
 
-/// The file a window keeps its settings in: its config directory's, else the person's, so every
-/// window, the command line and `watch` read one `settings.toml`. `None` where there is neither.
+/// The file a window keeps its settings in: its config directory's, the same `settings.toml`
+/// the command line and `watch` read over its Profile. `None` in a window handed no directory.
 pub(crate) fn window_file() -> Option<SettingsFile> {
-    try_consume_context::<WindowDirs>()
-        .as_ref()
-        .map(file_in)
-        .or_else(SettingsFile::person)
+    try_consume_context::<WindowDirs>().as_ref().map(file_in)
 }
 
 /// What every window's root does first: load the settings, provide them, and follow

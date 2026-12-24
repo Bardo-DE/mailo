@@ -94,7 +94,7 @@ pub(crate) struct PassFailure {
     /// still typed, so the account's [`Offer`] can be decided once the account is known.
     pub refused: Option<ProtocolRefused>,
     /// What went wrong, as data. Its `Display` is what a person is told.
-    pub error: PassError,
+    pub error: Arc<PassError>,
 }
 
 /// An error that knows why a wait after it is a wait.
@@ -264,7 +264,7 @@ impl PassFailure {
             retry: Retry::Fatal,
             pause: Pause::ServerBusy { said: None },
             refused: None,
-            error,
+            error: Arc::new(error),
         }
     }
 
@@ -274,7 +274,7 @@ impl PassFailure {
             retry: Retry::NeedsReauth,
             pause: Pause::ServerBusy { said: None },
             refused: None,
-            error,
+            error: Arc::new(error),
         }
     }
 
@@ -285,7 +285,7 @@ impl PassFailure {
             retry,
             pause,
             refused,
-            error: e.into_error(prefix),
+            error: Arc::new(e.into_error(prefix)),
         }
     }
 }

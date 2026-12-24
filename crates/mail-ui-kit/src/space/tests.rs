@@ -4,7 +4,6 @@
 
 use super::{Mail, Pinned, Recall, Scope, SpaceId, Spaces, boot, first_run, load};
 use crate::appearance::{Legacy, WindowDirs};
-use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_domain::id::account_id_from_uuid;
@@ -83,7 +82,6 @@ fn a_spaces_file_with_flat_look_fields_still_loads_and_round_trips() {
                     name: "Dana".to_owned(),
                     email: "dana@example.com".to_owned(),
                 }],
-                profile: ProfileId::default(),
             },
         ),
         (
@@ -196,25 +194,16 @@ fn mail_s_own_fields_read_leniently() {
 }
 
 #[test]
-fn a_space_belongs_to_the_default_profile_unless_it_says_otherwise() {
+fn a_profile_key_in_a_stored_space_is_passed_over() {
     let (_dir, dirs) = dirs();
     write(
         &dirs,
-        r#"{"spaces":[{"name":"Old"},{"name":"Other","profile":"0123abcd"},{"name":"Bad","profile":"nope"}]}"#,
+        &format!(
+            r#"{{"spaces":[{{"name":"Old","profile":"default","accounts":["{}"]}}]}}"#,
+            account(1)
+        ),
     );
-    let profiles: Vec<ProfileId> = load(&dirs)
-        .list()
-        .iter()
-        .map(|space| space.payload.profile.clone())
-        .collect();
-    assert_eq!(
-        profiles,
-        vec![ProfileId::default(), other_profile(), ProfileId::default()]
-    );
-}
-
-fn other_profile() -> ProfileId {
-    "0123abcd".parse().expect("a profile id")
+    assert_eq!(load(&dirs).current().payload, Mail::of(vec![account(1)]));
 }
 
 #[test]
@@ -281,20 +270,12 @@ fn boot_writes_a_first_run_and_inherits_a_missing_theme() {
 }
 
 #[test]
-fn a_new_account_joins_the_space_it_is_put_in_and_only_one_of_its_profile() {
-    let profile = ProfileId::default();
+fn a_new_account_joins_the_space_it_is_put_in_once() {
     let mut mail = Mail::of(vec![account(2)]);
-    assert!(mail.widen(&profile, account(1)));
-    assert!(!mail.widen(&profile, account(1)), "added twice");
+    assert!(mail.widen(account(1)));
+    assert!(!mail.widen(account(1)), "added twice");
     assert_eq!(mail.accounts, vec![account(2), account(1)]);
     assert_eq!(mail.scope(), Scope::Accounts(vec![account(2), account(1)]));
-
-    let mut foreign = Mail {
-        profile: other_profile(),
-        ..Mail::of(vec![account(2)])
-    };
-    assert!(!foreign.widen(&profile, account(1)));
-    assert_eq!(foreign.accounts, vec![account(2)]);
 }
 
 /// At boot, an account the store has and no Space holds (added from a terminal while no window

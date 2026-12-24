@@ -1,15 +1,16 @@
 //! Whose mail a store holds, so that one person can keep two lives apart: a Profile's id, its
 //! name, and where on disk and in the keyring it keeps what is its own.
 //!
-//! A Profile is a store of its own: its own mail database and blobs, its accounts' settings, its
-//! own signing keys in the keyring, and its own agent. Spaces sit over Profiles the way Arc's do,
-//! each Space showing the mail of one; two Profiles share only the program and its app-wide
-//! settings.
+//! A Profile is a mailo of its own: its own mail database and blobs, settings, Spaces and window
+//! state, its own signing keys in the keyring, and its own watch. A new one starts with default
+//! settings. Profiles share the program and what describes this installation: the providers and
+//! OAuth clients files, and the caches.
 //!
 //! The default Profile is the install that was here before Profiles were: its database stays in
-//! the data directory itself and its settings in the config directory, and its keyring entries and
-//! agent keep the names they always had, so nothing moves and an older mailo still finds it. Every
-//! other Profile lives in a folder of its own, `profiles/<id>/` under the data directory.
+//! the data directory itself, its settings in the config directory and its window state in the
+//! state directory, and its keyring entries and watch keep the names they always had, so nothing
+//! moves and an older mailo still finds it. Every other Profile lives whole in a folder of its own,
+//! `profiles/<id>/` under the data directory.
 //!
 //! The directories are the caller's to find and hand in ([`Roots`]); nothing here reads the
 //! environment, the disk or a source of randomness. Which Profiles there are, kept in
@@ -108,16 +109,18 @@ pub enum Home {
     /// Where the install before Profiles kept it: the data directory itself holds the database
     /// and blobs, and the settings are the config directory's files.
     Legacy,
-    /// `profiles/<id>/` under the data directory, settings in its `settings/`.
+    /// `profiles/<id>/` under the data directory, settings in its `settings/` and window state
+    /// in its `state/`.
     Folder,
 }
 
-/// The two directories every Profile's paths are under, found by the caller: mailo's data
-/// directory and its config directory.
+/// The directories every Profile's paths are under, found by the caller: mailo's data, config
+/// and state directories.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Roots {
     pub data: PathBuf,
     pub config: PathBuf,
+    pub state: PathBuf,
 }
 
 /// One Profile: its id, and the name it was given.
@@ -180,6 +183,23 @@ impl Profile {
         }
     }
 
+    /// The directory its settings are in: `settings.toml`, the Spaces, the key bindings.
+    pub fn config_dir(&self, roots: &Roots) -> PathBuf {
+        match self.home() {
+            Home::Legacy => roots.config.clone(),
+            Home::Folder => self.data_dir(roots).join("settings"),
+        }
+    }
+
+    /// The directory what its window remembers and lets expire is in: what was opened, saved
+    /// and asked.
+    pub fn state_dir(&self, roots: &Roots) -> PathBuf {
+        match self.home() {
+            Home::Legacy => roots.state.clone(),
+            Home::Folder => self.data_dir(roots).join("state"),
+        }
+    }
+
     /// Its mail database.
     pub fn db(&self, roots: &Roots) -> PathBuf {
         self.data_dir(roots).join("mail.db")
@@ -229,10 +249,13 @@ mod tests {
         let roots = Roots {
             data: PathBuf::from("/data/mailo"),
             config: PathBuf::from("/config/mailo"),
+            state: PathBuf::from("/state/mailo"),
         };
         let default = Profile::default();
         assert_eq!(default.db(&roots), Path::new("/data/mailo/mail.db"));
         assert_eq!(default.blobs(&roots), Path::new("/data/mailo/blobs"));
+        assert_eq!(default.config_dir(&roots), Path::new("/config/mailo"));
+        assert_eq!(default.state_dir(&roots), Path::new("/state/mailo"));
         assert_eq!(default.signing_service(), "mailo");
 
         let work = Profile {
@@ -247,6 +270,14 @@ mod tests {
         assert_eq!(
             work.blobs(&roots),
             Path::new("/data/mailo/profiles/0a1b2c3d/blobs")
+        );
+        assert_eq!(
+            work.config_dir(&roots),
+            Path::new("/data/mailo/profiles/0a1b2c3d/settings")
+        );
+        assert_eq!(
+            work.state_dir(&roots),
+            Path::new("/data/mailo/profiles/0a1b2c3d/state")
         );
         assert_eq!(work.signing_service(), "mailo/0a1b2c3d");
     }

@@ -34,7 +34,9 @@ pub enum Channel {
     Stable,
 }
 
-/// The mailo this process is.
+/// The mailo this process is, as a root context of a window that updates it. Only the launched
+/// app's has one, and only the default Profile's: the mailo installed and what is downloaded are
+/// every Profile's, and two updaters would write over each other's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Running {
     /// The release workflow's run number this mailo was built in (`MAILO_BUILD`).

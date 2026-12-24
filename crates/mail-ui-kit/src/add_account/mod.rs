@@ -8,7 +8,6 @@ pub mod direct;
 
 use crate::space::{self, SpaceId, Spaces};
 use dioxus::prelude::*;
-use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use std::sync::{Arc, OnceLock};
 
@@ -121,9 +120,7 @@ pub fn into_scope(spaces: &mut Signal<Spaces>, account: AccountId, join: Join) {
             Join::OnScreen | Join::Nowhere => all.current().id,
         };
         let mut widened = false;
-        all.edit(into, |space| {
-            widened = space.payload.widen(&ProfileId::default(), account)
-        });
+        all.edit(into, |space| widened = space.payload.widen(account));
         widened
     };
     if widened {

@@ -39,13 +39,8 @@ fn main() {
     if let Ok(exe) = std::env::current_exe() {
         environment.program = mail_core::Program::of_executable(&exe);
     }
-    let settings = mail_ui_model::settings::SettingsFile::person();
-    if let Some(settings) = &settings {
-        mail_app::edge::bring_look(settings, |name| std::env::var_os(name));
-    }
-    environment.hours = mail_app::edge::hour_cycle(settings.as_ref());
-    mail_os::process::install_environment(environment);
-    // The mail providers it knows, with any the person's own file adds.
+    // The mail providers it knows, with any the person's own file adds. That file and the OAuth
+    // clients' describe this installation, so every Profile reads the same ones.
     if let Some(config) = mail_core::config::config_dir() {
         mail_os::process::install_providers(mail_core::config::providers(&config));
     }
@@ -107,28 +102,43 @@ fn main() {
     };
     // Every folder mailo keeps is its owner's alone, a folder an earlier version made included.
     // One that cannot be narrowed is said, and the run goes on: the mail is still the person's.
-    for dir in places_kept(&roots) {
-        if let Err(e) = mail_core::config::make_private(&dir) {
-            eprintln!("cannot make {} private: {e}", dir.display());
-        }
-    }
+    make_private(places_kept(&roots));
     // Whose mail this run is over: the default Profile's, which is the store as it was before
     // Profiles, unless `--profile` names another. A registry that cannot be read stops the run,
-    // since going on over the default would hide the others.
-    let registry = match mail_core::profile::Registry::load(&roots.data) {
-        Ok(registry) => registry,
-        Err(e) => {
-            eprintln!("{e}");
-            std::process::exit(2);
+    // since going on over the default would hide the others. Held to the end of the run, which
+    // is what keeps another from removing the Profile.
+    let (chosen, _in_use) =
+        match mail_core::profile::enter(&roots.data, profile.as_deref().unwrap_or("default")) {
+            Ok(entered) => entered,
+            Err(e) => {
+                eprintln!("{}", mail_app::cli::remedy::told(&e));
+                std::process::exit(2);
+            }
+        };
+    // Every setting and every file the window keeps is the chosen Profile's own.
+    let config = chosen.config_dir(&roots);
+    let settings = mail_ui_model::settings::SettingsFile::in_dir(&config);
+    // The desktop's look belongs to the install that was here: another Profile starts with the
+    // defaults.
+    if chosen.id().is_default() {
+        mail_app::edge::bring_look(&settings, |name| std::env::var_os(name));
+    }
+    environment.hours = mail_app::edge::hour_cycle(Some(&settings));
+    mail_os::process::install_environment(environment);
+    // The Profiles themselves are no one Profile's mail: done before any store is opened.
+    if let Some(mail_app::cli::Command::Profile(work)) = &command {
+        let done =
+            mail_os::process::block_on(mail_app::cli::profile::run(work, &roots, chosen.id()));
+        match done {
+            Ok(said) => print!("{said}"),
+            Err(message) => {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
         }
-    };
-    let chosen = match registry.resolve(profile.as_deref().unwrap_or("default")) {
-        Ok(chosen) => chosen.clone(),
-        Err(e) => {
-            eprintln!("{e}");
-            std::process::exit(2);
-        }
-    };
+        return;
+    }
+    let state = chosen.state_dir(&roots);
     let dirs = Paths {
         db: chosen.db(&roots),
         blobs: chosen.blobs(&roots),
@@ -149,6 +159,8 @@ fn main() {
     {
         return;
     }
+    // Another Profile's folders are made as private as the default's, which already are.
+    make_private([chosen.data_dir(&roots), config.clone(), state.clone()]);
     mail_os::process::install_profile(chosen);
     if let Err(e) = std::fs::create_dir_all(&dirs.blobs) {
         eprintln!("cannot create {}: {e}", dirs.blobs.display());
@@ -176,7 +188,7 @@ fn main() {
         let done = mail_os::process::block_on(mail_app::cli::exec::execute(
             store,
             command,
-            Some(roots.config.as_path()),
+            Some(config.as_path()),
         ));
         if let Err(message) = done {
             eprintln!("{message}");
@@ -185,24 +197,18 @@ fn main() {
         return;
     }
     {
-        let config = Some(roots.config.clone());
         let look = mail_ui_kit::view::Appearance {
-            marks: mail_ui_model::settings::load(&mail_ui_model::settings::SettingsFile::in_dir(
-                &roots.config,
-            ))
-            .window
-            .provider_marks,
+            marks: mail_ui_model::settings::load(&settings)
+                .window
+                .provider_marks,
         };
         // What mailo wrote before the UI kit: read only, for Spaces made before theme and motion
         // were theirs.
-        let legacy = config
-            .as_deref()
-            .map(mail_ui_kit::appearance::legacy)
-            .unwrap_or_default();
+        let legacy = mail_ui_kit::appearance::legacy(&config);
         let ids = mail_os::process::block_on(account_ids(&store));
-        let dirs = config.and_then(|config| {
-            mail_core::config::state_dir()
-                .map(|state| mail_ui_kit::appearance::WindowDirs { config, state })
+        let dirs = Some(mail_ui_kit::appearance::WindowDirs {
+            config: config.clone(),
+            state,
         });
         // The stored Spaces, or a first run over the accounts, written where the window
         // keeps them.
@@ -212,7 +218,7 @@ fn main() {
             look,
             spaces,
             dirs,
-            Some(roots.config.clone()),
+            Some(config),
             start.unwrap_or_else(mail_ui_model::ask::Open::raise),
         ) {
             eprintln!("mailo: the window could not open: {why}");
@@ -237,19 +243,23 @@ struct Paths {
     blobs: std::path::PathBuf,
 }
 
-/// The directories Profiles' paths are under: mailo's data directory (`$XDG_DATA_HOME/mailo` on
-/// Linux, the local application data folder on macOS and Windows; `mail_core::config`) and its
-/// config directory.
+/// Make each of `dirs` its owner's alone. One that cannot be narrowed is said, and the run goes
+/// on.
+fn make_private(dirs: impl IntoIterator<Item = std::path::PathBuf>) {
+    for dir in dirs {
+        if let Err(e) = mail_core::config::make_private(&dir) {
+            eprintln!("cannot make {} private: {e}", dir.display());
+        }
+    }
+}
+
 /// The folders mailo keeps: the data and config roots, and the state and cache folders where they
 /// are elsewhere (on Linux each place is its own folder).
 fn places_kept(roots: &mail_logic::profile::Roots) -> Vec<std::path::PathBuf> {
     let mut kept = vec![roots.data.clone(), roots.config.clone()];
-    for path in [
-        mail_core::config::state_dir(),
-        mail_core::config::cache_dir(),
-    ]
-    .into_iter()
-    .flatten()
+    for path in [Some(roots.state.clone()), mail_core::config::cache_dir()]
+        .into_iter()
+        .flatten()
     {
         if !kept.contains(&path) {
             kept.push(path);
@@ -258,9 +268,14 @@ fn places_kept(roots: &mail_logic::profile::Roots) -> Vec<std::path::PathBuf> {
     kept
 }
 
+/// The directories Profiles' paths are under: mailo's data, config and state directories
+/// (`mail_core::config`).
 fn roots() -> Option<mail_logic::profile::Roots> {
+    let data = mail_core::config::data_dir()?;
     Some(mail_logic::profile::Roots {
-        data: mail_core::config::data_dir()?,
         config: mail_core::config::config_dir()?,
+        // A machine with a data directory and no state directory keeps the state beside the data.
+        state: mail_core::config::state_dir().unwrap_or_else(|| data.join("state")),
+        data,
     })
 }

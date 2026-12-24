@@ -133,9 +133,9 @@ pub fn run(
 /// The settings are mailo's own (`mail_ui_model::settings`), over what the system prefers of the
 /// look, both watched, so a theme, accent or motion change restyles this
 /// window while it runs, wherever it was made; and the person's own `style.css`, watched the same
-/// way and drawn after the UI kit's and mailo's sheets unless "Use my styles" is off. `main`
-/// brought the look the window had before it kept its own into the settings before the window
-/// opened (`settings::bring_look`). Only the launched
+/// way and drawn after the UI kit's and mailo's sheets unless "Use my styles" is off. Over the
+/// default Profile, `main` brought the look the window had before it kept its own into the
+/// settings before the window opened (`settings::bring_look`). Only the launched
 /// window watches; a test renders `App` (or [`Shell`]) without this and never touches the real
 /// config directory.
 #[component]

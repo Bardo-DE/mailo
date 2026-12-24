@@ -47,10 +47,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // What earlier runs' Open left in the temporary folder, cleared off the thread that draws.
     std::thread::spawn(crate::reader::reading::sweep_left_open);
     // Where the settings are, for what the quit removes.
-    let quit_root = dirs
-        .as_ref()
-        .map(mail_ui_kit::prefs::file_in)
-        .or_else(mail_ui_model::settings::SettingsFile::person);
+    let quit_root = dirs.as_ref().map(mail_ui_kit::prefs::file_in);
     // The program's one runtime: the window's tasks run on it, and so does everything else.
     let runtime = program.client.net().runtime();
     // Whether they are on is asked as each is said (`follow_up::speaking`), so Settings' switch
@@ -58,7 +55,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // Which mailboxes, which sound and which accounts are muted are read as well, for the same
     // reason (`settings::Notices`).
     let notices = dirs.as_ref().map(|dirs| {
-        let desktop = mail_os::desktop::connect_in_window(&runtime);
+        let desktop = mail_os::desktop::connect_in_window(&runtime, program.profile.clone());
         mail_ui_kit::notices::Notices(std::sync::Arc::new(mail_ui_model::settings::Notices::new(
             Box::new(move |notification, sound| desktop.show_with(notification, sound)),
             Some(mail_ui_kit::prefs::file_in(dirs)),
@@ -148,6 +145,8 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // closes, which a dock would otherwise forget along with this window's connection. On macOS
     // the Dock tile is the app's, and the app is the one voice, in a task of its own, whether
     // a window is open or not and whoever watches: no other process can badge it.
+    // Elsewhere the desktop entry has one count, which is the default Profile's: another's window
+    // says none.
     let config = match mail_os::launcher::platform(&runtime) {
         Some(launcher) if stays => {
             if let Some(keep) = &resident.keep_badge {
@@ -155,7 +154,10 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
             }
             config
         }
-        Some(launcher) if !mail_core::client::watching::running(&profile, &lock.environment) => {
+        Some(launcher)
+            if profile.is_default()
+                && !mail_core::client::watching::running(&profile, &lock.environment) =>
+        {
             config.with_context(launcher)
         }
         _ => config,
@@ -163,8 +165,9 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // "Check for mail when quit": where the system keeps `mailo watch` to start at login. Only
     // the launched app has one; a test's window has none, so no test registers a login item.
     // Handed the switch as it stands once now, so an item made by a mailo since moved names the
-    // program where it is.
-    let config = match mail_os::login_item::platform() {
+    // program where it is. The item is the machine's one and watches the default Profile, so only
+    // that Profile's window has the switch.
+    let config = match mail_os::login_item::platform().filter(|_| profile.is_default()) {
         Some(items) => {
             if while_quit == Some(mail_ui_model::settings::WhileQuit::On) {
                 let kept = items.clone();
@@ -182,6 +185,11 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
             }
             config.with_context(items)
         }
+        None => config,
+    };
+    // The mailo installed, for the window that updates it.
+    let config = match mail_os::update::Running::here().filter(|_| profile.is_default()) {
+        Some(running) => config.with_context(running),
         None => config,
     };
     // Which application opens email links, and the system's question to make it mailo. Only an

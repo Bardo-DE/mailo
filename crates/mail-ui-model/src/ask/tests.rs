@@ -93,6 +93,7 @@ fn every_ask_reads_back_from_the_command_line_it_writes() {
         let launch = mail_core::client::notify::desktop::Launch {
             opens: mail_logic::notify::Opens::Thread(one),
             act,
+            profile: Default::default(),
         };
         assert_eq!(launch.args(), want);
     }
@@ -101,6 +102,7 @@ fn every_ask_reads_back_from_the_command_line_it_writes() {
             uuid::Uuid::from_u128(0xacc),
         )),
         act: mail_logic::notify::Act::Open,
+        profile: Default::default(),
     };
     assert_eq!(
         summary.args(),

@@ -1,5 +1,5 @@
-//! The registry reads no file into one default Profile and writes nothing, keeps what it is told
-//! across a save, and never lets an id that is not one onto disk.
+//! The registry reads no file into one default Profile and writes nothing, keeps what it is told,
+//! by edits that run at once too, and never lets an id that is not one onto disk.
 
 use super::*;
 use crate::profile::ProfileError;
@@ -33,12 +33,16 @@ fn a_missing_registry_is_one_default_profile_and_writes_nothing() {
 }
 
 #[test]
-fn added_and_renamed_profiles_survive_a_save_with_fresh_valid_ids() {
+fn added_and_renamed_profiles_are_kept_with_fresh_valid_ids() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = Registry::load(dir.path()).unwrap();
-    let work = registry.add("Work").unwrap();
+    let work = Registry::add(dir.path(), "Work").unwrap();
     let ids: BTreeSet<_> = (0..40)
-        .map(|n| registry.add(&format!("Side {n}")).unwrap().id().clone())
+        .map(|n| {
+            Registry::add(dir.path(), &format!("Side {n}"))
+                .unwrap()
+                .id()
+                .clone()
+        })
         .chain([work.id().clone()])
         .collect();
     assert_eq!(ids.len(), 41, "every id is new");
@@ -46,21 +50,33 @@ fn added_and_renamed_profiles_survive_a_save_with_fresh_valid_ids() {
         assert!(!id.is_default());
         assert_eq!(id.as_str().parse::<ProfileId>().as_ref(), Ok(id));
     }
-    registry.rename(work.id(), "Office").unwrap();
-    registry.rename(&ProfileId::default(), "Home").unwrap();
-    registry.save().unwrap();
+    Registry::rename(dir.path(), work.id(), "Office").unwrap();
+    Registry::rename(dir.path(), &ProfileId::default(), "Home").unwrap();
 
     let again = Registry::load(dir.path()).unwrap();
-    assert_eq!(again.profiles(), registry.profiles());
+    assert_eq!(again.profiles().len(), 42);
     assert_eq!(again.get(work.id()).unwrap().name(), Some("Office"));
     assert_eq!(again.profiles()[0].name(), Some("Home"));
 }
 
 #[test]
+fn edits_made_at_once_all_survive() {
+    let dir = tempfile::tempdir().unwrap();
+    std::thread::scope(|scope| {
+        for n in 0..8 {
+            let dir = dir.path();
+            scope.spawn(move || Registry::add(dir, &format!("Side {n}")).unwrap());
+        }
+    });
+    let after = Registry::load(dir.path()).unwrap();
+    assert_eq!(after.profiles().len(), 9, "{:?}", after.profiles());
+}
+
+#[test]
 fn a_profile_is_found_by_its_id_or_its_name_in_any_case() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = Registry::load(dir.path()).unwrap();
-    let work = registry.add("Work").unwrap();
+    let work = Registry::add(dir.path(), "Work").unwrap();
+    let registry = Registry::load(dir.path()).unwrap();
 
     assert_eq!(registry.resolve(work.id().as_str()).unwrap(), &work);
     assert_eq!(
@@ -80,17 +96,17 @@ fn a_profile_is_found_by_its_id_or_its_name_in_any_case() {
     for name in ["", "  ", "default", "DEADBEEF"] {
         assert!(
             matches!(
-                registry.add(name),
+                Registry::add(dir.path(), name),
                 Err(CoreError::Profile(ProfileError::NameUnusable(_)))
             ),
             "{name:?}"
         );
     }
     assert!(matches!(
-        registry.add(" work "),
+        Registry::add(dir.path(), " work "),
         Err(CoreError::Profile(ProfileError::NameTaken(_)))
     ));
-    registry.rename(work.id(), "WORK").unwrap();
+    Registry::rename(dir.path(), work.id(), "WORK").unwrap();
 }
 
 #[test]
@@ -102,30 +118,4 @@ fn an_id_that_is_not_one_is_refused_when_read() {
     )
     .unwrap();
     assert!(Registry::load(dir.path()).is_err());
-}
-
-#[test]
-fn a_removal_is_remembered_until_it_is_finished_and_the_default_cannot_be_removed() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut registry = Registry::load(dir.path()).unwrap();
-    let work = registry.add("Work").unwrap();
-    registry.save().unwrap();
-
-    assert!(matches!(
-        registry.begin_remove(&ProfileId::default()),
-        Err(CoreError::Profile(ProfileError::DefaultStays))
-    ));
-    registry.begin_remove(work.id()).unwrap();
-    let mut again = Registry::load(dir.path()).unwrap();
-    assert_eq!(again.file.removing, [work.id().clone()]);
-    assert!(
-        again.get(work.id()).is_some(),
-        "listed until the removal finishes"
-    );
-
-    again.finish_remove(work.id()).unwrap();
-    let after = Registry::load(dir.path()).unwrap();
-    assert!(after.file.removing.is_empty());
-    assert!(after.get(work.id()).is_none());
-    assert_eq!(after.profiles().len(), 1);
 }

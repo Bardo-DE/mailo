@@ -18,7 +18,6 @@
 
 use crate::settings::css;
 use dioxus::prelude::*;
-use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use mail_ui_kit::data::account_names as accounts;
 use mail_ui_kit::space::toggled;
@@ -394,7 +393,7 @@ fn NewSpacePage(shell: Signal<Shell>, handle: Handle) -> Element {
 /// makes one, over no account; in no list yet.
 fn drafted(spaces: &mail_ui_kit::space::Spaces) -> Option<Space> {
     let mut probe = spaces.clone();
-    let id = probe.add(Mail::new_in(&ProfileId::default()));
+    let id = probe.add(Mail::default());
     probe.get(id).cloned()
 }
 

@@ -7,17 +7,17 @@
 //! launcher count itself: with a watch running, the watch is the one voice, and it keeps the count
 //! when the window closes (a dock forgets a count when its sender leaves the bus).
 //!
-//! The answer is an advisory lock on a file in a per-user directory ([`super::lock`]), a kernel
+//! The answer is an advisory lock on a file in a per-user directory ([`crate::lock`]), a kernel
 //! fact that dies with the process.
 //!
 //! One per Profile, not one per user: a watch fetches the one store its Profile names, so a watch
 //! over the default Profile's mail is no reason for `mailo --profile work` to leave its own
-//! fetching to it. The default Profile's lock has the plain name ([`name_of`]), so watches and
-//! windows of different versions of mailo find each other. mailo.app on macOS holds the lock
-//! itself while it runs (`mail_app::background`), whatever windows it has.
+//! fetching to it. The default Profile's lock has the plain name ([`name_of`]), at a path every
+//! version of mailo uses, so two watches over one Profile never run at once. mailo.app on macOS
+//! holds the lock itself while it runs (`mail_app::background`), whatever windows it has.
 
-use super::lock;
 use crate::Environment;
+use crate::lock;
 use mail_logic::profile::ProfileId;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

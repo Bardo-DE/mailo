@@ -150,6 +150,7 @@ servers.
 
 ```sh
 mailo account add you@example.org     # `mailo account` and the help list OAuth and manual hosts
+mailo profile add Work                # a second set of mail and accounts: mailo --profile Work …
 mailo watch                           # fetch continuously, with notifications
 mailo                                 # open the window
 ```

@@ -6,6 +6,7 @@
 use mail_core::account::AccountError;
 use mail_core::compose::DraftError;
 use mail_core::error::CoreError;
+use mail_core::profile::ProfileError;
 use mail_core::rules::RuleError;
 use mail_domain::OAuthIssuer;
 use mail_logic::remedy::{Remedy, SignInWith};
@@ -86,6 +87,11 @@ pub fn error(failure: impl Into<CoreError>) -> String {
 
 /// [`error`] for a failure held by reference.
 pub fn told(failure: &CoreError) -> String {
+    if let CoreError::Profile(why) = failure
+        && let Some(step) = profile_step(why)
+    {
+        return format!("{failure}; {step}");
+    }
     if let Some(flag) = flag_for(failure) {
         return format!("{failure}; {flag}");
     }
@@ -93,6 +99,41 @@ pub fn told(failure: &CoreError) -> String {
         Some(remedy) => format!("{failure}; {}", words(&remedy)),
         None => failure.to_string(),
     }
+}
+
+/// What to type about a Profile that could not be run over or removed.
+fn profile_step(why: &ProfileError) -> Option<String> {
+    Some(match why {
+        ProfileError::Unknown(_) => "`mailo profile` says which there are".to_owned(),
+        ProfileError::BeingRemoved { id, .. } => {
+            format!("`mailo profile remove {id} --yes` finishes it")
+        }
+        ProfileError::Current(_) => "run it without --profile".to_owned(),
+        ProfileError::HasAccounts { id, addresses, .. } => {
+            let commands: String = addresses
+                .iter()
+                .map(|address| format!("\n  mailo --profile {id} account remove {address}"))
+                .collect();
+            format!("remove each first:{commands}")
+        }
+        ProfileError::HasPrivateKeys {
+            id, openpgp, smime, ..
+        } => {
+            let pgp = openpgp.iter().map(|key| ("pgp", key));
+            let smime = smime.iter().map(|cert| ("smime", cert));
+            let commands: String = pgp
+                .chain(smime)
+                .map(|(family, key)| {
+                    format!("\n  mailo --profile {id} {family} delete {key} --with-secret")
+                })
+                .collect();
+            format!(
+                "delete each first, which cannot be undone, keeping a copy of any you still \
+                 need to read old mail:{commands}"
+            )
+        }
+        _ => return None,
+    })
 }
 
 /// The command-line flag that mends a failure whose words name none: core does not know the

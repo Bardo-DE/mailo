@@ -107,6 +107,13 @@ impl Store {
         })
     }
 
+    /// Close every connection, and wait until the database's files are let go: before a
+    /// caller deletes them.
+    pub async fn close(self) {
+        self.readers.close().await;
+        self.writer.close().await;
+    }
+
     /// The database file.
     pub fn path(&self) -> &Path {
         &self.path

@@ -40,6 +40,7 @@ pub mod import;
 pub mod invite;
 pub mod offline;
 pub mod pgp;
+pub mod profile;
 pub mod receipt;
 pub mod remedy;
 pub mod rules;
@@ -90,6 +91,8 @@ pub enum Command {
     AccountRemove { address: String, consent: Consent },
     /// Configured accounts, and what each still needs.
     AccountList,
+    /// List, make, name or remove Profiles.
+    Profile(profile::ProfileCommand),
     /// Folders on every account, or on the one named.
     FolderList { account: Option<String> },
     /// Create, rename, delete, or follow a folder on one account, by its address.
@@ -514,6 +517,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "rules" => rules::parse(&args[1..]).map(Command::Rules),
         "vacation" => rules::parse_vacation(&args[1..]).map(Command::Vacation),
         "sieve" => rules::parse_sieve(&args[1..]).map(Command::Sieve),
+        "profile" => profile::parse(&args[1..]).map(Command::Profile),
         "pgp" => pgp::parse(&args[1..])
             .map(Command::Pgp)
             .map_err(|e| e.to_string()),
@@ -1478,6 +1482,12 @@ usage: mailo <command>
                              keep every attachment of an account here too, fetched
                              a few each sync, largest last (default off); alone,
                              how much of each account is here
+  profile [list]             the profiles, each with mail and accounts of its own
+  profile add <name>         make one
+  profile rename <id-or-name> <name>
+  profile remove <id-or-name> [--yes]
+                             what removing it deletes; --yes removes it. Its accounts
+                             and private keys are removed first
 
 options, before the command:
   --profile <id-or-name>     run over that profile's mail instead of the default's
@@ -1666,6 +1676,8 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             Err("--write-schema is dispatched before this point".to_owned())
         }
         Command::Offline { .. } => Err("offline is dispatched before this point".to_owned()),
+        // Dispatched in main before the store opens: it is over no store of this run's.
+        Command::Profile(_) => Err("profile is dispatched before this point".to_owned()),
         Command::Reply {
             message,
             scope,
@@ -2319,6 +2331,55 @@ mod tests {
         ] {
             let said = parse(&args(wrong)).unwrap_err();
             assert!(said.contains("sync [--folder <account> <path>]"), "{said}");
+        }
+    }
+
+    #[test]
+    fn the_profile_verbs_parse() {
+        use profile::ProfileCommand as P;
+        let remove = |consent| P::Remove {
+            profile: "Work".to_owned(),
+            consent,
+        };
+        let add = P::Add {
+            name: "Side job".to_owned(),
+        };
+        let rename = P::Rename {
+            profile: "0a1b2c3d".to_owned(),
+            name: "Office".to_owned(),
+        };
+        let cases: Vec<(&[&str], P)> = vec![
+            (&["profile"], P::List),
+            (&["profile", "list"], P::List),
+            (&["profile", "add", "Side job"], add),
+            (&["profile", "rename", "0a1b2c3d", "Office"], rename),
+            (&["profile", "remove", "Work"], remove(Consent::Ask)),
+            (
+                &["profile", "remove", "Work", "--yes"],
+                remove(Consent::Given),
+            ),
+            (
+                &["profile", "remove", "--yes", "Work"],
+                remove(Consent::Given),
+            ),
+        ];
+        for (words, expect) in cases {
+            assert_eq!(
+                parse(&args(words)),
+                Ok(Command::Profile(expect)),
+                "{words:?}"
+            );
+        }
+        for wrong in [
+            &["profile", "add"][..],
+            &["profile", "add", "a", "b"],
+            &["profile", "rename", "a"],
+            &["profile", "remove"],
+            &["profile", "remove", "--yes"],
+            &["profile", "remove", "a", "b"],
+            &["profile", "delete", "a"],
+        ] {
+            assert!(parse(&args(wrong)).is_err(), "{wrong:?}");
         }
     }
 

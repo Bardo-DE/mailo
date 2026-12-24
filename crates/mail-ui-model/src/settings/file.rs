@@ -35,12 +35,6 @@ impl SettingsFile {
         }
     }
 
-    /// The person's own, in the directory `mail_core::client::config::config_dir()` names. `None`
-    /// where the machine has no config directory.
-    pub fn person() -> Option<Self> {
-        mail_core::client::config::config_dir().map(|dir| SettingsFile { dir })
-    }
-
     /// The directory it is in.
     pub fn dir(&self) -> &Path {
         &self.dir

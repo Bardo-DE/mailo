@@ -12,7 +12,6 @@ use super::join::{self, Plus};
 use super::tile_menu::TileMenu;
 use crate::ui::reauth::Reauth;
 use dioxus::prelude::*;
-use mail_core::client::profile::ProfileId;
 use mail_core::client::provider::{Provider, provider};
 use mail_core::client::query::{Account, Counted, Counts};
 use mail_domain::AccountId;
@@ -289,7 +288,7 @@ pub(super) fn AccountTiles(
 fn bring_in(handle: Handle, account: AccountId) {
     let current = handle.spaces().peek().current().id;
     handle.apply(current, |space| {
-        space.payload.widen(&ProfileId::default(), account);
+        space.payload.widen(account);
     });
 }
 
