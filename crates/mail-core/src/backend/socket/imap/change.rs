@@ -4,12 +4,11 @@
 
 use super::{Imap, by_mailbox};
 use crate::backend::{Action, Answer, Did, Got, Remote};
-use mail_domain::{BlobHash, DraftId, ProtoOp, RemoteRef};
-use mail_proto::backend::imap::move_target;
-use mail_proto::{Backend, Moved, ProtoOutcome};
+use mail_domain::RemoteRef;
+use mail_proto::backend::{Ask, Moved, Told};
 use tokio_util::sync::CancellationToken;
 
-impl<B: Backend + Send> Remote for Imap<B> {
+impl Remote for Imap {
     fn pieces(&self, action: Action) -> Vec<Action> {
         pieces(action)
     }
@@ -20,14 +19,12 @@ impl<B: Backend + Send> Remote for Imap<B> {
         cancel: &'a CancellationToken,
     ) -> Answer<'a, Got<Did>> {
         Box::pin(async move {
-            let caps = self.believed().await;
             let mut got = Vec::new();
             for piece in pieces(action) {
-                let (op, upload) = self.asked(piece);
+                let op = self.asked(piece);
                 let remotes = remotes_of(&op).to_vec();
-                let into = move_target(&caps, &op);
-                match self.run(op, upload, cancel).await {
-                    Ok(outcome) => got.extend(did(outcome, remotes, into.as_deref())),
+                match self.run(op, cancel).await {
+                    Ok(outcome) => got.extend(did(outcome, remotes)),
                     Err(e) => return Got { got, end: Err(e) },
                 }
             }
@@ -36,74 +33,66 @@ impl<B: Backend + Send> Remote for Imap<B> {
     }
 }
 
-impl<B: Backend + Send> Imap<B> {
-    /// `action` as the session is asked it, and the bytes it uploads.
-    fn asked(&self, action: Action) -> (ProtoOp, Option<Vec<u8>>) {
-        let op = match action {
+impl Imap {
+    /// `action` as the session is asked it.
+    fn asked(&self, action: Action) -> Ask {
+        match action {
             Action::Flags {
                 remotes,
                 read,
                 star,
-            } => ProtoOp::SetFlags {
+            } => Ask::SetFlags {
                 remotes,
                 read,
                 star,
             },
-            Action::Hue { remotes, hue } => ProtoOp::SetFlag { remotes, hue },
-            Action::Keyword { remotes, keyword } => ProtoOp::AddKeyword { remotes, keyword },
-            Action::Role { remotes, role } => ProtoOp::SetMailbox { remotes, role },
+            Action::Hue { remotes, hue } => Ask::SetFlag { remotes, hue },
+            Action::Keyword { remotes, keyword } => Ask::AddKeyword { remotes, keyword },
+            Action::Role { remotes, role } => Ask::SetMailbox { remotes, role },
             Action::Labels {
                 remotes,
                 add,
                 remove,
-            } => ProtoOp::SetLabels {
+            } => Ask::SetLabels {
                 remotes,
                 add,
                 remove,
             },
-            Action::File { remotes, folder } => ProtoOp::File { remotes, folder },
-            Action::Copy { remotes, folder } => ProtoOp::Copy { remotes, folder },
-            Action::Expunge { remotes } => ProtoOp::Expunge { remotes },
-            Action::Destroy { remotes } => ProtoOp::Destroy { remotes },
-            Action::Folder(work) => ProtoOp::Folder(work),
+            Action::File { remotes, folder } => Ask::File { remotes, folder },
+            Action::Copy { remotes, folder } => Ask::Copy { remotes, folder },
+            Action::Expunge { remotes } => Ask::Expunge { remotes },
+            Action::Destroy { remotes } => Ask::Destroy { remotes },
+            Action::Folder(work) => Ask::Folder(work),
             Action::Append {
                 folder,
                 flags,
                 date,
                 raw,
-            } => {
-                let op = ProtoOp::Append {
-                    mailbox: self.mailbox(&folder),
-                    flags,
-                    date,
-                    raw: BlobHash::of(&raw),
-                };
-                return (op, Some(raw));
-            }
+            } => Ask::Append {
+                mailbox: self.mailbox(&folder),
+                flags,
+                date,
+                raw,
+            },
             Action::Draft {
                 folder,
                 message_id,
                 raw,
             } => {
                 let mailbox = self.mailbox(&folder);
-                // Not read: the copies are found by `message_id`.
-                let draft = DraftId::generate();
-                let op = match raw {
-                    Some(_) => ProtoOp::KeepDraft {
-                        draft,
+                match raw {
+                    Some(raw) => Ask::KeepDraft {
+                        mailbox,
+                        message_id,
+                        raw,
+                    },
+                    None => Ask::DropDraft {
                         mailbox,
                         message_id,
                     },
-                    None => ProtoOp::DropDraft {
-                        draft,
-                        mailbox,
-                        message_id,
-                    },
-                };
-                return (op, raw);
+                }
             }
-        };
-        (op, None)
+        }
     }
 }
 
@@ -134,35 +123,35 @@ fn pieces(mut action: Action) -> Vec<Action> {
 }
 
 /// The addresses `op` acts on; none for one on no message.
-fn remotes_of(op: &ProtoOp) -> &[RemoteRef] {
+fn remotes_of(op: &Ask) -> &[RemoteRef] {
     match op {
-        ProtoOp::SetFlags { remotes, .. }
-        | ProtoOp::SetFlag { remotes, .. }
-        | ProtoOp::SetMailbox { remotes, .. }
-        | ProtoOp::SetLabels { remotes, .. }
-        | ProtoOp::File { remotes, .. }
-        | ProtoOp::Copy { remotes, .. }
-        | ProtoOp::AddKeyword { remotes, .. }
-        | ProtoOp::Expunge { remotes }
-        | ProtoOp::Destroy { remotes } => remotes,
+        Ask::SetFlags { remotes, .. }
+        | Ask::SetFlag { remotes, .. }
+        | Ask::SetMailbox { remotes, .. }
+        | Ask::SetLabels { remotes, .. }
+        | Ask::File { remotes, .. }
+        | Ask::Copy { remotes, .. }
+        | Ask::AddKeyword { remotes, .. }
+        | Ask::Expunge { remotes }
+        | Ask::Destroy { remotes } => remotes,
         _ => &[],
     }
 }
 
-/// What `outcome` says was done to `remotes`, which a move took into `into`.
-fn did(outcome: ProtoOutcome, remotes: Vec<RemoteRef>, into: Option<&str>) -> Vec<Did> {
+/// What `outcome` says was done to `remotes`.
+fn did(outcome: Told, remotes: Vec<RemoteRef>) -> Vec<Did> {
     match outcome {
-        ProtoOutcome::Moved(moved) => moved
+        Told::Moved { moved, into } => moved
             .into_iter()
             .map(|Moved { from, to }| match to {
                 Some(to) => Did::Moved { from, to },
                 None => Did::Lost {
                     from,
-                    into: into.map(str::to_owned),
+                    into: Some(into.clone()),
                 },
             })
             .collect(),
-        ProtoOutcome::Copied(copied) => copied
+        Told::Copied(copied) => copied
             .into_iter()
             .map(|Moved { from, to }| match to {
                 Some(to) => Did::Copied { from, to },
@@ -170,7 +159,7 @@ fn did(outcome: ProtoOutcome, remotes: Vec<RemoteRef>, into: Option<&str>) -> Ve
                 None => Did::Changed(from),
             })
             .collect(),
-        ProtoOutcome::Appended { remote } => vec![Did::Kept(remote)],
+        Told::Appended { remote } => vec![Did::Kept(remote)],
         _ => remotes.into_iter().map(Did::Changed).collect(),
     }
 }

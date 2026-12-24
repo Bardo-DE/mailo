@@ -45,7 +45,7 @@ other work.
 - **Parse, don't validate.** Untrusted input becomes a type that cannot be wrong, once, at the
   boundary. A fallible constructor returns `Result`; one that cannot fail returns `Self`.
 - **Traits are seams.** A trait earns its place when two implementations are swapped at that
-  boundary (`Store`, `Backend`). Closed vocabulary (`Op`, `Filter`, `RemoteRef`) is an
+  boundary (`Pull`, `Submit`). Closed vocabulary (`Op`, `Filter`, `RemoteRef`) is an
   exhaustive enum, so a new variant lists every site that must change.
 - **Data apart from logic.** A type's own `impl` holds construction, derivation and accessors;
   a decision about several values is a free function or lives with the type that owns it.

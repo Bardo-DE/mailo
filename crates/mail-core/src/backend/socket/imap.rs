@@ -17,9 +17,10 @@ use crate::net::time::Clock;
 use crate::net::{NetError, Transport};
 use crate::secrets::TokenSource;
 use crate::secrets::tokens::{AfterRefusal, Token};
-use mail_domain::{AccountCaps, AccountId, Endpoint, ProtoOp, RemoteRef, Retry, Retryable};
+use mail_domain::{AccountCaps, AccountId, Endpoint, RemoteRef, Retry, Retryable};
 use mail_logic::fetch::IDLE_REARM;
-use mail_proto::{Backend, IoReady, Machine, Progress, ProtoError, ProtoOutcome};
+use mail_proto::backend::{Ask, ImapBackend, Told};
+use mail_proto::{IoReady, Machine, Progress, ProtoError};
 use std::pin::Pin;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -32,7 +33,7 @@ pub type Dial = Arc<
 >;
 
 /// One account's connection to its server.
-pub(crate) struct Imap<B> {
+pub(crate) struct Imap {
     account: AccountId,
     /// `None` for an account that keeps its mail here.
     server: Option<Endpoint>,
@@ -42,17 +43,17 @@ pub(crate) struct Imap<B> {
     tokens: Option<Arc<dyn TokenSource>>,
     clock: Clock,
     /// Held for the whole of an operation: a session is one dialogue.
-    wire: Mutex<Wire<B>>,
+    wire: Mutex<Wire>,
 }
 
-struct Wire<B> {
-    backend: B,
+struct Wire {
+    backend: ImapBackend,
     /// The connection the last operation finished on, or the one [`Imap::reach`] opened.
     kept: Option<Line>,
 }
 
-impl<B: Backend> Imap<B> {
-    pub fn new(account: AccountId, server: Option<Endpoint>, backend: B) -> Self {
+impl Imap {
+    pub fn new(account: AccountId, server: Option<Endpoint>, backend: ImapBackend) -> Self {
         Self {
             account,
             server,
@@ -113,20 +114,15 @@ impl<B: Backend> Imap<B> {
         self.wire.lock().await.backend.caps().clone()
     }
 
-    /// Do `op`, with the bytes it uploads if it uploads any: with a token that is fresh, and once
+    /// Do `op`, with a token that is fresh, and once
     /// more with a new one if the server refuses one that looked valid.
     ///
     /// A token can be refused before its expiry: a revoked session, a wrong clock, an issuer that
     /// shortened a lifetime. One renewal answers that, and a second would not.
-    pub async fn run(
-        &self,
-        op: ProtoOp,
-        upload: Option<Vec<u8>>,
-        cancel: &CancellationToken,
-    ) -> Result<ProtoOutcome, Error> {
+    pub async fn run(&self, op: Ask, cancel: &CancellationToken) -> Result<Told, Error> {
         let mut wire = self.wire.lock().await;
         let Some(tokens) = &self.tokens else {
-            return self.once(&mut wire, op, upload, cancel).await;
+            return self.once(&mut wire, op, cancel).await;
         };
         let before = tokens.current(Token::Incoming).await?;
         tokens.ahead(Token::Incoming).await?;
@@ -134,14 +130,12 @@ impl<B: Backend> Imap<B> {
         if tokens.current(Token::Incoming).await? != before {
             wire.kept = None;
         }
-        let first = self
-            .once(&mut wire, op.clone(), upload.clone(), cancel)
-            .await;
+        let first = self.once(&mut wire, op.clone(), cancel).await;
         match self.renewed(&first).await? {
             Renewed::No => first,
             Renewed::StillRefused => first.map_err(refused_fresh),
             Renewed::Yes => self
-                .once(&mut wire, op, upload, cancel)
+                .once(&mut wire, op, cancel)
                 .await
                 .map_err(refused_fresh),
         }
@@ -150,7 +144,7 @@ impl<B: Backend> Imap<B> {
     /// Hold the dialogue `walk` on a connection of its own, signed in as every operation is.
     pub async fn walk<T>(
         &self,
-        walk: impl for<'a> Fn(&'a mut B, &'a mut Transport) -> Answer<'a, Result<T, Error>>,
+        walk: impl for<'a> Fn(&'a mut ImapBackend, &'a mut Transport) -> Answer<'a, Result<T, Error>>,
     ) -> Result<T, Error> {
         let mut wire = self.wire.lock().await;
         if let Some(tokens) = &self.tokens {
@@ -185,18 +179,14 @@ impl<B: Backend> Imap<B> {
     /// operation opens another.
     async fn once(
         &self,
-        wire: &mut Wire<B>,
-        op: ProtoOp,
-        upload: Option<Vec<u8>>,
+        wire: &mut Wire,
+        op: Ask,
         cancel: &CancellationToken,
-    ) -> Result<ProtoOutcome, Error> {
-        if let Some(raw) = upload {
-            wire.backend.stage_append(raw);
-        }
+    ) -> Result<Told, Error> {
         // A watch is quiet by design, parked in IDLE until there is news, and whoever waits ends
         // it at `IDLE_REARM`; this is only the floor under that.
         let quiet = match op {
-            ProtoOp::Watch { .. } => IDLE_REARM + QUIET,
+            Ask::Watch { .. } => IDLE_REARM + QUIET,
             _ => QUIET,
         };
         // Asked last, so nothing that can fail comes between the session agreeing to go on and the
@@ -282,16 +272,16 @@ fn refused_fresh(e: Error) -> Error {
     }
 }
 
-/// One operation of a [`Backend`], as a dialogue to drive.
-struct Step<'a, B> {
-    backend: &'a mut B,
-    op: Option<ProtoOp>,
+/// One question to an [`ImapBackend`], as a dialogue to drive.
+struct Step<'a> {
+    backend: &'a mut ImapBackend,
+    op: Option<Ask>,
 }
 
-impl<B: Backend> Machine for Step<'_, B> {
-    type Out = ProtoOutcome;
+impl Machine for Step<'_> {
+    type Out = Told;
 
-    fn start(&mut self) -> Progress<ProtoOutcome> {
+    fn start(&mut self) -> Progress<Told> {
         match self.op.take() {
             Some(op) => self.backend.begin(op),
             None => Progress::Failed(ProtoError::Malformed(
@@ -300,7 +290,7 @@ impl<B: Backend> Machine for Step<'_, B> {
         }
     }
 
-    fn feed(&mut self, ready: IoReady) -> Progress<ProtoOutcome> {
+    fn feed(&mut self, ready: IoReady) -> Progress<Told> {
         self.backend.feed(ready)
     }
 }

@@ -1,11 +1,12 @@
 //! An account kept offline in full: a pass fetches the attachments a large message left on the
 //! server, largest last, and an account not kept so leaves them there.
 //!
-//! One whole pass through `sync::drive`, against a scripted IMAP backend: two large messages
+//! One whole pass through `sync::drive`, against an IMAP server: two large messages
 //! arrive as headers, then as their text with their attachments left behind,
 //! and then, only with the setting on, each attachment on its own. What is asserted is which
 //! parts the pass asked the server for, in what order, and what the store says is held after.
 
+use crate::imap_fake::{self, Inbox, Want};
 use crate::support::{account, caps, now};
 use mail_core::Store;
 use mail_core::fixtures::{in_read, seed};
@@ -15,7 +16,6 @@ use mail_core::sync::report::{AccountReport, PassEnd};
 use mail_domain::*;
 use mail_logic::accounts::Configured;
 use mail_logic::offline::Keep;
-use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -24,14 +24,6 @@ fn inbox() -> MailboxRef {
     MailboxRef {
         account: account(),
         path: "INBOX".to_owned(),
-    }
-}
-
-fn at(uid: u32) -> RemoteRef {
-    RemoteRef::Imap {
-        mailbox: "INBOX".to_owned(),
-        uidvalidity: 1,
-        uid,
     }
 }
 
@@ -67,33 +59,26 @@ fn parts_of(uid: u32) -> &'static [Part] {
 
 const TEXT: &str = "The numbers are attached.";
 
-fn tree(uid: u32) -> PartTree {
-    let mut parts = vec![PartTree::Leaf {
-        section: "1".parse().unwrap(),
-        mime: mail_domain::media_type::parse("text/plain"),
-        octets: TEXT.len() as u64,
-        attachment: false,
-    }];
-    parts.extend(
-        parts_of(uid)
-            .iter()
-            .map(|(section, mime, octets)| PartTree::Leaf {
-                section: section.parse().unwrap(),
-                mime: mail_domain::media_type::parse(mime),
-                octets: *octets,
-                attachment: true,
-            }),
-    );
-    PartTree::Multipart {
-        section: mail_domain::Section::root(),
-        subtype: "mixed".to_owned(),
-        boundary: "mix".to_owned(),
-        parts,
-    }
+/// The server's description of the message.
+fn structure(uid: u32) -> String {
+    let files: String = parts_of(uid)
+        .iter()
+        .map(|(_, mime, octets)| {
+            let (kind, sub) = mime.split_once('/').unwrap();
+            format!(
+                "(\"{kind}\" \"{sub}\" NIL NIL NIL \"BASE64\" {octets} NIL (\"ATTACHMENT\" NIL) NIL NIL)"
+            )
+        })
+        .collect();
+    format!(
+        "((\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" {} 1 NIL NIL NIL NIL){files} \
+          \"MIXED\" (\"BOUNDARY\" \"mix\") NIL NIL NIL)",
+        TEXT.len()
+    )
 }
 
-fn section(uid: u32, name: &str) -> Vec<u8> {
-    let bytes = match name {
+fn section(uid: u32, name: &str) -> String {
+    match name {
         "HEADER" => header(uid),
         "1.MIME" => "Content-Type: text/plain; charset=utf-8\r\n\r\n".to_owned(),
         "1" => TEXT.to_owned(),
@@ -111,109 +96,37 @@ fn section(uid: u32, name: &str) -> Vec<u8> {
                 _ => "JVBERi0xLjQ=".to_owned(),
             }
         }
-    };
-    bytes.into_bytes()
-}
-
-fn uid(remote: &RemoteRef) -> u32 {
-    match remote {
-        RemoteRef::Imap { uid, .. } => *uid,
-        other => panic!("IMAP only here: {other:?}"),
     }
 }
 
 /// Every attachment fetched on its own, as `uid:section`, in the order asked.
 type Asked = Arc<Mutex<Vec<String>>>;
 
-struct Scripted {
-    caps: AccountCaps,
-    parts: Asked,
-}
-
-impl Backend for Scripted {
-    fn begin(&mut self, op: ProtoOp) -> Progress<ProtoOutcome> {
-        Progress::Done(match op {
-            ProtoOp::FetchEnvelopes { mailbox, .. }
-            | ProtoOp::FetchFlags { mailbox, .. }
-            | ProtoOp::ListRemote { mailbox, .. } => ProtoOutcome::Ingested(Box::new(Ingest {
-                mailbox,
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Imap {
-                    uidvalidity: 1,
-                    uidnext: 9,
-                    modseq: None,
-                }),
-                messages: Vec::new(),
-                flags: Vec::new(),
-                flag_colors: Vec::new(),
-                labels: Vec::new(),
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: Vec::new(),
-            })),
-            ProtoOp::FetchHeaders { remotes } => ProtoOutcome::Fetched {
-                items: remotes
-                    .into_iter()
-                    .map(|r| {
-                        let raw = header(uid(&r)).into_bytes();
-                        (r, raw)
-                    })
-                    .collect(),
-                flags: Vec::new(),
-                flag_colors: Vec::new(),
-                label_names: Vec::new(),
-            },
-            ProtoOp::FetchStructure { remotes } => ProtoOutcome::Structures(
-                remotes
-                    .into_iter()
-                    .map(|r| (r.clone(), tree(uid(&r))))
-                    .collect(),
-            ),
-            ProtoOp::FetchSections { remote, sections } => {
-                let n = uid(&remote);
+/// Both messages, well over the size above which a message is fetched by its parts.
+async fn server(parts: Asked) -> u16 {
+    let answer = move |uids: &[u32], want: &Want| {
+        let said = |uid: u32| match want {
+            Want::Header => vec![header(uid)],
+            Want::Structure => vec![structure(uid)],
+            Want::Sections(names) => {
                 // A part on its own is its header and its content and nothing else; the first
                 // fetch of a large message always asks for the message's own header too.
-                if let [mime, content] = sections.as_slice()
-                    && mime.as_str() == format!("{content}.MIME")
+                if let [mime, content] = names.as_slice()
+                    && *mime == format!("{content}.MIME")
                 {
-                    self.parts.lock().unwrap().push(format!("{n}:{content}"));
+                    parts.lock().unwrap().push(format!("{uid}:{content}"));
                 }
-                let parts = sections
-                    .iter()
-                    .map(|s| (s.to_string(), section(n, s.as_str())))
-                    .collect();
-                ProtoOutcome::Sections { remote, parts }
+                names.iter().map(|name| section(uid, name)).collect()
             }
-            ProtoOp::FetchBody { remotes } => panic!("fetched whole, not by part: {remotes:?}"),
-            _ => ProtoOutcome::Applied,
-        })
-    }
-
-    fn feed(&mut self, _: IoReady) -> Progress<ProtoOutcome> {
-        unreachable!("every op above is answered without I/O")
-    }
-
-    fn caps(&self) -> &AccountCaps {
-        &self.caps
-    }
-
-    /// The server's listing: both messages, well over the size above which a message is
-    /// fetched by its parts.
-    fn surveyed(&self) -> Vec<(RemoteRef, u64)> {
-        vec![(at(7), 11_000_500), (at(8), 3_000_500)]
-    }
-}
-
-/// A port that accepts and says nothing: a pass connects before it asks the backend anything.
-fn somewhere_to_connect() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for sock in listener.incoming().flatten() {
-            held.push(sock);
-        }
-    });
+            Want::Whole => panic!("fetched whole, not by part: {uid}"),
+        };
+        Some(uids.iter().map(|uid| said(*uid)).collect())
+    };
+    let (port, _) = imap_fake::serve(Inbox {
+        held: vec![(7, 11_000_500), (8, 3_000_500)],
+        answer: Arc::new(answer),
+    })
+    .await;
     port
 }
 
@@ -230,33 +143,12 @@ async fn one_pass(keep: Keep) -> Passed {
     let (dir, store) = seed::open().await;
     seed::add(&store, &account(), "me@example.test").await;
     let store = Arc::new(store);
-    let port = somewhere_to_connect();
-    let plan = AccountPlan {
-        address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap(Endpoint {
-            host: "127.0.0.1".to_owned(),
-            port,
-            tls: Tls::Plaintext,
-        }),
-        outgoing: Outgoing::Smtp(Endpoint {
-            host: "127.0.0.1".to_owned(),
-            port,
-            tls: Tls::Plaintext,
-        }),
-        auth: AuthPlan::Password {
-            username: Username::SameAsAddress,
-            sasl: vec![SaslMech::Plain],
-        },
-        identities: Vec::new(),
-    };
     let parts: Asked = Arc::default();
+    let plan = imap_fake::plan(server(parts.clone()).await);
     let mut engine = ImapEngine::new(
         account(),
         plan.clone(),
-        Scripted {
-            caps: caps(),
-            parts: parts.clone(),
-        },
+        imap_fake::backend(account(), caps()),
         store.clone(),
         mail_core::secrets::Vault::in_memory(),
     );

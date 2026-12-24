@@ -1,60 +1,5 @@
 [
   {
-    "kind": "fetch_caps"
-  },
-  {
-    "kind": "list_folders"
-  },
-  {
-    "kind": "fetch_envelopes",
-    "v": {
-      "mailbox": {
-        "account": "01010101-0101-0101-0101-010101010101",
-        "path": "[Gmail]/All Mail"
-      },
-      "since": {
-        "kind": "beginning"
-      }
-    }
-  },
-  {
-    "kind": "fetch_envelopes",
-    "v": {
-      "mailbox": {
-        "account": "01010101-0101-0101-0101-010101010101",
-        "path": "[Gmail]/All Mail"
-      },
-      "since": {
-        "kind": "after",
-        "v": {
-          "cursor": {
-            "kind": "imap",
-            "v": {
-              "uidvalidity": 12,
-              "uidnext": 900,
-              "modseq": 4294967296
-            }
-          }
-        }
-      }
-    }
-  },
-  {
-    "kind": "fetch_body",
-    "v": {
-      "remotes": [
-        {
-          "kind": "imap",
-          "v": {
-            "mailbox": "[Gmail]/All Mail",
-            "uidvalidity": 12,
-            "uid": 4294967295
-          }
-        }
-      ]
-    }
-  },
-  {
     "kind": "set_flags",
     "v": {
       "remotes": [
@@ -142,15 +87,6 @@
           }
         }
       ]
-    }
-  },
-  {
-    "kind": "watch",
-    "v": {
-      "mailbox": {
-        "account": "01010101-0101-0101-0101-010101010101",
-        "path": "[Gmail]/All Mail"
-      }
     }
   }
 ]

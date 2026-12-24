@@ -9,10 +9,8 @@ use common::{Driven, password_backend, replay};
 use mail_domain::testing::account;
 use mail_domain::*;
 use mail_proto::Credential;
-use mail_proto::backend::{Authenticate, ImapBackend};
-use mail_proto::{
-    Backend, ImapAuth, ImapCommand, ImapSession, IoReady, Moved, Progress, ProtoError, ProtoOutcome,
-};
+use mail_proto::backend::{Ask, Authenticate, FetchSince, ImapBackend, Moved, Resync, Told};
+use mail_proto::{ImapAuth, ImapCommand, ImapSession, IoReady, Progress, ProtoError};
 
 fn caps(labels: ServerLabels, archive: ArchiveMeans) -> AccountCaps {
     AccountCaps {
@@ -73,17 +71,17 @@ fn imap_ref(mailbox: &str, uid: u32) -> RemoteRef {
 #[test]
 fn an_operation_interrupted_before_its_answer_is_not_done() {
     let ops = [
-        ProtoOp::FetchCaps,
-        ProtoOp::ListFolders,
-        ProtoOp::FetchEnvelopes {
+        Ask::FetchCaps,
+        Ask::ListFolders,
+        Ask::FetchEnvelopes {
             mailbox: inbox(),
             since: FetchSince::Beginning,
         },
-        ProtoOp::ListRemote {
+        Ask::ListRemote {
             mailbox: inbox(),
             since: None,
         },
-        ProtoOp::SetMailbox {
+        Ask::SetMailbox {
             remotes: vec![imap_ref("INBOX", 42)],
             role: MailboxRole::Archive,
         },
@@ -119,7 +117,7 @@ fn fetching_headers_uses_body_peek() {
     );
     let mut driven = Driven::new(
         backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-        ProtoOp::FetchHeaders {
+        Ask::FetchHeaders {
             remotes: vec![imap_ref("INBOX", 42)],
         },
     );
@@ -133,7 +131,7 @@ fn fetching_headers_uses_body_peek() {
     // mail, so anything found by backfill stayed unread for ever. See `CONTRIBUTING.md`, "An
     // assertion that was already true proves nothing".
     match outcome {
-        ProtoOutcome::Fetched { flags, .. } => assert_eq!(
+        Told::Fetched { flags, .. } => assert_eq!(
             flags,
             vec![(
                 imap_ref("INBOX", 42),
@@ -177,7 +175,7 @@ fn bodies_are_matched_by_uid_not_by_order() {
     );
     let mut driven = Driven::new(
         backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-        ProtoOp::FetchBody {
+        Ask::FetchBody {
             remotes: vec![
                 imap_ref("INBOX", 9),
                 imap_ref("INBOX", 5),
@@ -185,7 +183,7 @@ fn bodies_are_matched_by_uid_not_by_order() {
             ],
         },
     );
-    let ProtoOutcome::Fetched { items, .. } = replay(&mut driven, trace).unwrap() else {
+    let Told::Fetched { items, .. } = replay(&mut driven, trace).unwrap() else {
         panic!("not a fetch");
     };
     let got: Vec<(u32, String)> = items
@@ -232,15 +230,12 @@ fn archiving_on_gmail_removes_the_inbox_label() {
     );
     let mut driven = Driven::new(
         backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-        ProtoOp::SetMailbox {
+        Ask::SetMailbox {
             remotes: vec![imap_ref("INBOX", 42)],
             role: MailboxRole::Archive,
         },
     );
-    assert!(matches!(
-        replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Applied
-    ));
+    assert!(matches!(replay(&mut driven, trace).unwrap(), Told::Applied));
 }
 
 /// Filing into a folder on Gmail is the folder's label added and the inbox's taken away.
@@ -261,15 +256,12 @@ fn filing_on_gmail_adds_the_folders_label_and_drops_the_inbox() {
     );
     let mut driven = Driven::new(
         backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-        ProtoOp::File {
+        Ask::File {
             remotes: vec![imap_ref("INBOX", 42)],
             folder: "Money/Bills".to_owned(),
         },
     );
-    assert!(matches!(
-        replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Applied
-    ));
+    assert!(matches!(replay(&mut driven, trace).unwrap(), Told::Applied));
 }
 
 /// Elsewhere it is a `MOVE` into the folder, its name in modified UTF-7.
@@ -291,7 +283,7 @@ fn filing_elsewhere_moves_into_the_folder() {
             ServerLabels::LocalOnly,
             ArchiveMeans::MoveToFolder("Archive".to_owned()),
         )),
-        ProtoOp::File {
+        Ask::File {
             remotes: vec![imap_ref("INBOX", 7), imap_ref("INBOX", 9)],
             folder: "其他文件".to_owned(),
         },
@@ -299,16 +291,19 @@ fn filing_elsewhere_moves_into_the_folder() {
     // No `COPYUID`: moved, and where to is for a sync to find.
     assert_eq!(
         replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Moved(vec![
-            Moved {
-                from: imap_ref("INBOX", 7),
-                to: None,
-            },
-            Moved {
-                from: imap_ref("INBOX", 9),
-                to: None,
-            },
-        ])
+        Told::Moved {
+            moved: vec![
+                Moved {
+                    from: imap_ref("INBOX", 7),
+                    to: None,
+                },
+                Moved {
+                    from: imap_ref("INBOX", 9),
+                    to: None,
+                },
+            ],
+            into: "其他文件".to_owned()
+        }
     );
 }
 
@@ -336,7 +331,7 @@ fn a_move_answered_with_copyuid_says_where_each_message_went() {
             ServerLabels::LocalOnly,
             ArchiveMeans::MoveToFolder("Archive".to_owned()),
         )),
-        ProtoOp::SetMailbox {
+        Ask::SetMailbox {
             remotes: vec![
                 imap_ref("INBOX", 9),
                 imap_ref("INBOX", 7),
@@ -354,20 +349,23 @@ fn a_move_answered_with_copyuid_says_where_each_message_went() {
     };
     assert_eq!(
         replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Moved(vec![
-            Moved {
-                from: imap_ref("INBOX", 9),
-                to: landed(1202),
-            },
-            Moved {
-                from: imap_ref("INBOX", 7),
-                to: landed(1203),
-            },
-            Moved {
-                from: imap_ref("INBOX", 8),
-                to: landed(1201),
-            },
-        ])
+        Told::Moved {
+            moved: vec![
+                Moved {
+                    from: imap_ref("INBOX", 9),
+                    to: landed(1202),
+                },
+                Moved {
+                    from: imap_ref("INBOX", 7),
+                    to: landed(1203),
+                },
+                Moved {
+                    from: imap_ref("INBOX", 8),
+                    to: landed(1201),
+                },
+            ],
+            into: "Archive".to_owned()
+        }
     );
 }
 
@@ -392,21 +390,24 @@ fn a_copy_answered_with_copyuid_in_its_completion_says_where_it_went() {
     );
     let mut driven = Driven::new(
         password_backend(roles),
-        ProtoOp::SetMailbox {
+        Ask::SetMailbox {
             remotes: vec![imap_ref("INBOX", 42)],
             role: MailboxRole::Archive,
         },
     );
     assert_eq!(
         replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Moved(vec![Moved {
-            from: imap_ref("INBOX", 42),
-            to: Some(RemoteRef::Imap {
-                mailbox: "Archive".to_owned(),
-                uidvalidity: 9,
-                uid: 5,
-            }),
-        }])
+        Told::Moved {
+            moved: vec![Moved {
+                from: imap_ref("INBOX", 42),
+                to: Some(RemoteRef::Imap {
+                    mailbox: "Archive".to_owned(),
+                    uidvalidity: 9,
+                    uid: 5,
+                }),
+            }],
+            into: "Archive".to_owned()
+        }
     );
 }
 
@@ -431,12 +432,12 @@ fn a_copyuid_that_does_not_pair_up_says_nothing() {
             ServerLabels::LocalOnly,
             ArchiveMeans::MoveToFolder("Archive".to_owned()),
         )),
-        ProtoOp::SetMailbox {
+        Ask::SetMailbox {
             remotes: vec![imap_ref("INBOX", 7), imap_ref("INBOX", 9)],
             role: MailboxRole::Archive,
         },
     );
-    let ProtoOutcome::Moved(moved) = replay(&mut driven, trace).unwrap() else {
+    let Told::Moved { moved, .. } = replay(&mut driven, trace).unwrap() else {
         panic!("a move answers Moved");
     };
     assert!(moved.iter().all(|m| m.to.is_none()), "{moved:?}");
@@ -458,12 +459,12 @@ fn moving_back_to_the_inbox_on_gmail_only_adds_the_inbox_label() {
     );
     let mut driven = Driven::new(
         backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-        ProtoOp::SetMailbox {
+        Ask::SetMailbox {
             remotes: vec![imap_ref("[Gmail]/All Mail", 42)],
             role: MailboxRole::Inbox,
         },
     );
-    assert_eq!(replay(&mut driven, trace).unwrap(), ProtoOutcome::Applied);
+    assert_eq!(replay(&mut driven, trace).unwrap(), Told::Applied);
 }
 
 /// On a server with folders, each role goes to its own folder. Trash went to the archive
@@ -510,13 +511,13 @@ fn trash_and_spam_go_to_their_own_folders_not_the_archive() {
         );
         let mut driven = Driven::new(
             password_backend(roles.clone()),
-            ProtoOp::SetMailbox {
+            Ask::SetMailbox {
                 remotes: vec![imap_ref("Work", 5)],
                 role,
             },
         );
         assert!(
-            matches!(replay(&mut driven, &trace).unwrap(), ProtoOutcome::Moved(_)),
+            matches!(replay(&mut driven, &trace).unwrap(), Told::Moved { .. }),
             "{role:?}"
         );
     }
@@ -527,7 +528,7 @@ fn trash_and_spam_go_to_their_own_folders_not_the_archive() {
             ServerLabels::LocalOnly,
             ArchiveMeans::MoveToFolder("Archive".to_owned()),
         )),
-        ProtoOp::SetMailbox {
+        Ask::SetMailbox {
             remotes: vec![imap_ref("INBOX", 5)],
             role: MailboxRole::Trash,
         },
@@ -553,20 +554,20 @@ fn a_move_into_the_folder_the_message_is_already_in_sends_nothing() {
         roles.move_ext = move_ext;
         roles.folders = FolderRoles(vec![("Trash".to_owned(), MailboxRole::Trash)]);
         for op in [
-            ProtoOp::SetMailbox {
+            Ask::SetMailbox {
                 remotes: vec![imap_ref("Archive", 5)],
                 role: MailboxRole::Archive,
             },
-            ProtoOp::SetMailbox {
+            Ask::SetMailbox {
                 remotes: vec![imap_ref("Trash", 5)],
                 role: MailboxRole::Trash,
             },
             // `INBOX` is one mailbox in any case (RFC 9051 §5.1).
-            ProtoOp::SetMailbox {
+            Ask::SetMailbox {
                 remotes: vec![imap_ref("inbox", 5)],
                 role: MailboxRole::Inbox,
             },
-            ProtoOp::File {
+            Ask::File {
                 remotes: vec![imap_ref("Projects", 5)],
                 folder: "Projects".to_owned(),
             },
@@ -574,7 +575,7 @@ fn a_move_into_the_folder_the_message_is_already_in_sends_nothing() {
             let mut driven = Driven::new(password_backend(roles.clone()), op.clone());
             assert_eq!(
                 replay(&mut driven, "DONE\n").unwrap(),
-                ProtoOutcome::Applied,
+                Told::Applied,
                 "{move_ext:?} {op:?}"
             );
         }
@@ -644,22 +645,19 @@ fn a_receipt_answered_sets_mdnsent() {
     );
     let mut driven = Driven::new(
         backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-        ProtoOp::AddKeyword {
+        Ask::AddKeyword {
             remotes: vec![imap_ref("INBOX", 42)],
             keyword: Keyword::MdnSent,
         },
     );
-    assert!(matches!(
-        replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Applied
-    ));
+    assert!(matches!(replay(&mut driven, trace).unwrap(), Told::Applied));
 }
 
 /// Expunging is refused outright, not gated on a capability.
 #[test]
 fn expunge_is_refused_because_the_setting_cannot_be_read() {
     let mut backend = backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox));
-    let outcome = backend.begin(ProtoOp::Expunge {
+    let outcome = backend.begin(Ask::Expunge {
         remotes: vec![imap_ref("INBOX", 42)],
     });
     // Gmail may be configured to delete permanently and IMAP cannot report that, so there is
@@ -685,7 +683,7 @@ fn a_flag_sweep_without_a_modseq_fetches_everything() {
     );
     let mut driven = Driven::new(
         backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-        ProtoOp::FetchFlags {
+        Ask::FetchFlags {
             mailbox: MailboxRef {
                 account: account(),
                 path: "INBOX".to_owned(),
@@ -695,7 +693,7 @@ fn a_flag_sweep_without_a_modseq_fetches_everything() {
     );
     assert!(matches!(
         replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Ingested(_)
+        Told::Ingested(_)
     ));
 }
 
@@ -714,7 +712,7 @@ fn a_flag_sweep_with_a_modseq_uses_changedsince() {
     );
     let mut driven = Driven::new(
         backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-        ProtoOp::FetchFlags {
+        Ask::FetchFlags {
             mailbox: MailboxRef {
                 account: account(),
                 path: "INBOX".to_owned(),
@@ -724,23 +722,7 @@ fn a_flag_sweep_with_a_modseq_uses_changedsince() {
     );
     assert!(matches!(
         replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Ingested(_)
-    ));
-}
-
-/// Submission belongs to another backend and another connection.
-#[test]
-fn submission_is_refused_here() {
-    let mut backend = backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox));
-    assert!(matches!(
-        backend.begin(ProtoOp::Submit {
-            draft: DraftId::generate(),
-            raw: BlobHash::of(b"raw message"),
-            mail_from: "ada@example.com".to_owned(),
-            rcpt_to: vec!["bob@example.com".to_owned()],
-            delivery: mail_domain::DeliveryReport::Unrequested,
-        }),
-        Progress::Failed(_)
+        Told::Ingested(_)
     ));
 }
 
@@ -849,13 +831,13 @@ mod gmail_labels {
         );
         let mut driven = Driven::new(
             backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-            ProtoOp::FetchEnvelopes {
+            Ask::FetchEnvelopes {
                 mailbox: inbox(),
                 since: FetchSince::Beginning,
             },
         );
         match replay(&mut driven, &trace).unwrap() {
-            ProtoOutcome::Ingested(ingest) => *ingest,
+            Told::Ingested(ingest) => *ingest,
             other => panic!("{other:?}"),
         }
     }
@@ -933,8 +915,8 @@ fn qresync_caps() -> AccountCaps {
     }
 }
 
-fn resync(uidvalidity: u32, modseq: u64) -> ProtoOp {
-    ProtoOp::ListRemote {
+fn resync(uidvalidity: u32, modseq: u64) -> Ask {
+    Ask::ListRemote {
         mailbox: inbox(),
         since: Some(Resync {
             uidvalidity,
@@ -970,7 +952,7 @@ fn a_qresync_sweep_asks_the_server_what_vanished() {
         backend(qresync_caps()),
         resync(67_890_007, 20_050_715_194_045_000),
     );
-    let ProtoOutcome::Resynced { ingest, vanished } = replay(&mut driven, trace).unwrap() else {
+    let Told::Resynced { ingest, vanished } = replay(&mut driven, trace).unwrap() else {
         panic!("a QRESYNC select is not a listing, and must not come back as one");
     };
     assert_eq!(
@@ -1024,7 +1006,7 @@ fn a_qresync_sweep_after_a_renumbering_reports_nothing() {
         backend(qresync_caps()),
         resync(67_890_007, 20_050_715_194_045_000),
     );
-    let ProtoOutcome::Resynced { ingest, vanished } = replay(&mut driven, trace).unwrap() else {
+    let Told::Resynced { ingest, vanished } = replay(&mut driven, trace).unwrap() else {
         panic!("expected a resync");
     };
     assert!(vanished.is_empty());
@@ -1055,7 +1037,7 @@ fn without_qresync_the_sweep_still_lists_every_uid() {
     );
     assert!(matches!(
         replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Ingested(_)
+        Told::Ingested(_)
     ));
 }
 
@@ -1083,9 +1065,9 @@ fn qresync_is_believed_only_alongside_condstore() {
         );
         let mut driven = Driven::new(
             backend(caps(ServerLabels::LocalOnly, ArchiveMeans::LocalOnly)),
-            ProtoOp::FetchCaps,
+            Ask::FetchCaps,
         );
-        let ProtoOutcome::Caps(found) = replay(&mut driven, &trace).unwrap() else {
+        let Told::Caps(found) = replay(&mut driven, &trace).unwrap() else {
             panic!("expected caps");
         };
         assert_eq!(found.condstore, expected, "{advertised}");
@@ -1114,11 +1096,11 @@ mod parts {
         );
         let mut driven = Driven::new(
             backend(caps(ServerLabels::LocalOnly, ArchiveMeans::LocalOnly)),
-            ProtoOp::FetchStructure {
+            Ask::FetchStructure {
                 remotes: vec![imap_ref("INBOX", 7)],
             },
         );
-        let ProtoOutcome::Structures(found) = replay(&mut driven, &trace).unwrap() else {
+        let Told::Structures(found) = replay(&mut driven, &trace).unwrap() else {
             panic!("expected structures");
         };
         let leaf = |section: &str, mime: &str, octets: u64, attachment: bool| PartTree::Leaf {
@@ -1172,7 +1154,7 @@ mod parts {
         );
         let mut driven = Driven::new(
             backend(caps(ServerLabels::LocalOnly, ArchiveMeans::LocalOnly)),
-            ProtoOp::FetchSections {
+            Ask::FetchSections {
                 remote: imap_ref("INBOX", 7),
                 sections: vec![
                     "HEADER".parse().unwrap(),
@@ -1181,7 +1163,7 @@ mod parts {
                 ],
             },
         );
-        let ProtoOutcome::Sections { parts, .. } = replay(&mut driven, &trace).unwrap() else {
+        let Told::Sections { parts, .. } = replay(&mut driven, &trace).unwrap() else {
             panic!("expected sections");
         };
         assert_eq!(
@@ -1204,7 +1186,7 @@ mod parts {
         }
         for bad in ["TEXT", "", "1.TEXT", "1.HEADER"] {
             let mut b = backend(caps(ServerLabels::LocalOnly, ArchiveMeans::LocalOnly));
-            let progress = b.begin(ProtoOp::FetchSections {
+            let progress = b.begin(Ask::FetchSections {
                 remote: imap_ref("INBOX", 7),
                 sections: vec![bad.parse().unwrap()],
             });
@@ -1216,8 +1198,8 @@ mod parts {
     }
 }
 
-fn flags_of(path: &str) -> ProtoOp {
-    ProtoOp::FetchFlags {
+fn flags_of(path: &str) -> Ask {
+    Ask::FetchFlags {
         mailbox: MailboxRef {
             account: account(),
             path: path.to_owned(),
@@ -1274,7 +1256,7 @@ fn a_resumed_operation_takes_no_news_of_the_mailbox_before_it() {
                  DONE\n";
     let mut driven = Driven::new(backend, op);
     let outcome = replay(&mut driven, trace).unwrap();
-    let ProtoOutcome::Ingested(ingest) = outcome else {
+    let Told::Ingested(ingest) = outcome else {
         panic!("{outcome:?}");
     };
     let flagged: Vec<RemoteRef> = ingest.flags.iter().map(|(at, ..)| at.clone()).collect();
@@ -1353,13 +1335,13 @@ fn junk_marks_travel_with_a_move_into_and_out_of_junk() {
         ));
         let mut driven = Driven::new(
             password_backend(roles.clone()),
-            ProtoOp::SetMailbox {
+            Ask::SetMailbox {
                 remotes: vec![imap_ref(from, 5)],
                 role: *role,
             },
         );
         assert!(
-            matches!(replay(&mut driven, &trace).unwrap(), ProtoOutcome::Moved(_)),
+            matches!(replay(&mut driven, &trace).unwrap(), Told::Moved { .. }),
             "{name}"
         );
     }
@@ -1388,13 +1370,13 @@ fn a_refused_junk_mark_does_not_cancel_the_move() {
          DONE\n";
     let mut driven = Driven::new(
         password_backend(roles),
-        ProtoOp::SetMailbox {
+        Ask::SetMailbox {
             remotes: vec![imap_ref("INBOX", 5)],
             role: MailboxRole::Spam,
         },
     );
     assert!(matches!(
         replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Moved(_)
+        Told::Moved { .. }
     ));
 }

@@ -9,7 +9,6 @@ use crate::id::AccountId;
 use crate::id::DraftId;
 use crate::jmap_id::JmapEmailId;
 use crate::receipt::DeliveryReport;
-use crate::section::Section;
 use crate::state::MailboxRole;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -156,52 +155,11 @@ impl UidValidity {
     }
 }
 
-/// A mailbox state the server can resynchronise from: `SELECT … (QRESYNC (uidvalidity modseq))`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Resync {
-    pub uidvalidity: u32,
-    pub modseq: u64,
-}
-
-/// Where to resume a fetch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "v", rename_all = "snake_case")]
-pub enum FetchSince {
-    Beginning,
-    After { cursor: SyncCursor },
-}
-
 /// A unit of remote work. Queued in the outbox, retried with backoff, drained serially per
 /// account so that two operations on one thread have a defined result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
 pub enum ProtoOp {
-    /// Refresh [`crate::AccountCaps`] from `CAPABILITY` / `CAPA`.
-    FetchCaps,
-    /// `LIST` the server's folders, to rebuild [`crate::FolderRoles`].
-    ListFolders,
-    FetchEnvelopes {
-        mailbox: MailboxRef,
-        since: FetchSince,
-    },
-    /// Headers only, without marking the message read.
-    ///
-    /// POP3 `TOP n 0` and IMAP envelope fetches both do this, for the same reason: retrieving
-    /// whole messages to populate a list view is slow, and on POP3 it is also destructive —
-    /// `RETR` sets the seen flag on Dovecot and `TOP` does not, so a first sync over a large
-    /// maildrop would mark the user's entire mailbox read in their webmail.
-    FetchHeaders {
-        /// A batch, not one message.
-        ///
-        /// A connection is authenticated once and then used for many commands. Asking for one
-        /// message per operation means either a new connection each time — 2372 of them on the
-        /// maildrop we measured, which a server will rate-limit — or a session waiting forever
-        /// for a greeting the connection already consumed. An end-to-end test found the second.
-        remotes: Vec<RemoteRef>,
-    },
-    FetchBody {
-        remotes: Vec<RemoteRef>,
-    },
     SetFlags {
         remotes: Vec<RemoteRef>,
         read: Option<crate::state::ReadState>,
@@ -270,38 +228,9 @@ pub enum ProtoOp {
         #[serde(default)]
         delivery: DeliveryReport,
     },
-    /// Flag changes since a known point, without refetching anything else.
-    ///
-    /// The second of the three things a sync pass must do. Gmail's IDLE reports **new mail
-    /// only** — a message read or starred on another device never arrives through it — so
-    /// without a timed sweep the client never learns that anything changed elsewhere. With
-    /// `CONDSTORE` this is one `CHANGEDSINCE` fetch and costs almost nothing; without it, or
-    /// where `HIGHESTMODSEQ` is observed not to advance, it degrades to a full flag fetch on a
-    /// longer interval.
-    FetchFlags {
-        mailbox: MailboxRef,
-        /// `None` means "everything": no modseq, or one we no longer trust.
-        since_modseq: Option<u64>,
-    },
-    /// What was expunged from this mailbox elsewhere.
-    ///
-    /// The third thing a sync pass must do. Without `QRESYNC` — Gmail does not offer it — the
-    /// only way is to list every UID the server holds, and RFC 7162 says outright that a
-    /// CONDSTORE-only client "still has to issue a UID FETCH or a UID SEARCH"; the caller diffs
-    /// that listing against `remote_map`. With `since`, and a server that has `QRESYNC`, the
-    /// server names what vanished itself and there is no listing to diff.
-    ListRemote {
-        mailbox: MailboxRef,
-        /// Where the caller's knowledge of this mailbox stands, for `QRESYNC`. `None` asks for
-        /// the full listing, which is always correct and is what every server without it gets.
-        #[serde(default)]
-        since: Option<Resync>,
-    },
     /// Expunge in general. Refused by every backend: see [`crate::ExpungeMeans`]. What deletes
     /// mail is [`ProtoOp::Destroy`], which is narrower.
-    Expunge {
-        remotes: Vec<RemoteRef>,
-    },
+    Expunge { remotes: Vec<RemoteRef> },
     /// Delete these messages for good, from the Trash or Spam folder they are in.
     ///
     /// Queued only by the user's own "Delete forever" or "Empty Trash" ([`crate::Op::Destroy`]).
@@ -310,44 +239,12 @@ pub enum ProtoOp {
     /// `UID STORE +FLAGS.SILENT (\Deleted)` and `UID EXPUNGE` of exactly those UIDs (RFC 4315),
     /// and never a bare `EXPUNGE`, which would take other clients' `\Deleted` mail with it; on
     /// JMAP `Email/set` `destroy`; on Graph `DELETE` of the message.
-    Destroy {
-        remotes: Vec<RemoteRef>,
-    },
-    /// The MIME structure of each message, and none of its content: IMAP `BODYSTRUCTURE`.
-    ///
-    /// Asked only about messages large enough for the answer to pay for itself, and never in
-    /// the envelope walk, where it would cost many times the response; here its answer decides
-    /// which megabytes not to download.
-    FetchStructure {
-        remotes: Vec<RemoteRef>,
-    },
-    /// Named sections of one message: `HEADER`, `2.MIME`, `2.1`. IMAP only.
-    FetchSections {
-        remote: RemoteRef,
-        sections: Vec<Section>,
-    },
-    Watch {
-        mailbox: MailboxRef,
-        /// The `UIDNEXT` this client has synced the mailbox to, when it has. A server reports
-        /// its own on `SELECT`; a higher one means mail arrived after the last pass looked, and
-        /// the watch returns at once rather than idling past it. `IDLE` announces only what
-        /// arrives while it is running, so without this such mail waited for the next,
-        /// unrelated wake-up.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        uidnext: Option<u32>,
-        /// Other mailboxes to hear about on the same connection, IMAP `NOTIFY` (RFC 5465).
-        ///
-        /// Empty to watch only `mailbox`. Where the server has no `NOTIFY` a watch that names
-        /// any ends with `ProtoError::Unsupported` and the caller watches them another
-        /// way.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        also: Vec<String>,
-    },
+    Destroy { remotes: Vec<RemoteRef> },
     /// Create, rename, delete or follow a mailbox. IMAP only.
     Folder(crate::folder::FolderWork),
     /// Put the draft's latest bytes in the Drafts mailbox at `mailbox`, and remove the copies of
-    /// it already there. The bytes are made from the draft when this runs, and staged as an
-    /// [`ProtoOp::Append`]'s are; nothing is stored for them.
+    /// it already there. The bytes are made from the draft when this runs; nothing is stored for
+    /// them.
     ///
     /// The copies are found by `message_id`, which is the draft's own and the same in every
     /// copy, rather than by where an earlier upload said it landed: a server need not say

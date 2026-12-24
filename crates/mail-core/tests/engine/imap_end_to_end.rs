@@ -588,7 +588,7 @@ fn caps_with(condstore: Condstore) -> AccountCaps {
 
 struct Fixture {
     store: Arc<Store>,
-    engine: ImapEngine<ImapBackend>,
+    engine: ImapEngine,
     _dir: tempfile::TempDir,
 }
 
@@ -610,7 +610,7 @@ async fn engine_with(port: u16, dir: tempfile::TempDir, caps: AccountCaps) -> Fi
 
 /// An engine wired to the server on `port` over a store that already holds the account, as the
 /// next pass's engine is: built afresh, remembering nothing but what the store does.
-fn engine_over(port: u16, store: Arc<Store>, caps: AccountCaps) -> ImapEngine<ImapBackend> {
+fn engine_over(port: u16, store: Arc<Store>, caps: AccountCaps) -> ImapEngine {
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
@@ -1863,7 +1863,7 @@ mod discovery {
 
 /// Waiting for the server to say something, which nothing had ever asked it to do.
 ///
-/// `ProtoOp::Watch` and `ProtoOutcome::Woken` were both implemented and neither was reachable:
+/// `Ask::Watch` and `Told::Woken` were both implemented and neither was reachable:
 /// no caller sent the op, no handler matched the outcome. So IDLE was never used on any server
 /// that offered it, and new mail appeared only when something ran a sync — up to a full poll
 /// interval after it arrived.

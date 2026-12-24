@@ -7,8 +7,8 @@
 use crate::fixture::{acct_account, inbox, now, store};
 use mail_core::fixtures::{in_read, in_write};
 use mail_domain::*;
-use mail_proto::backend::{Authenticate, ImapBackend};
-use mail_proto::{Backend, ImapAuth, ImapCommand, ImapSession, IoReady, Progress, ProtoOutcome};
+use mail_proto::backend::{Ask, Authenticate, FetchSince, ImapBackend, Told};
+use mail_proto::{ImapAuth, ImapCommand, ImapSession, IoReady, Progress};
 
 fn gmail_caps() -> AccountCaps {
     AccountCaps {
@@ -56,7 +56,7 @@ fn backend() -> ImapBackend {
 pub(crate) fn survey(responses: &[&str]) -> Ingest {
     let mut backend = backend();
     let mut replies = responses.iter();
-    let mut progress = backend.begin(ProtoOp::FetchEnvelopes {
+    let mut progress = backend.begin(Ask::FetchEnvelopes {
         mailbox: MailboxRef {
             account: acct_account(),
             path: "INBOX".to_owned(),
@@ -71,7 +71,7 @@ pub(crate) fn survey(responses: &[&str]) -> Ingest {
                 let next = replies.next().expect("the transcript ran out");
                 progress = backend.feed(IoReady::Bytes(next.as_bytes().to_vec()));
             }
-            Progress::Done(ProtoOutcome::Ingested(ingest)) => return *ingest,
+            Progress::Done(Told::Ingested(ingest)) => return *ingest,
             other => panic!("{other:?}"),
         }
     }

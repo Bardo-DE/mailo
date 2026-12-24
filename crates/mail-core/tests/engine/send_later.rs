@@ -1,10 +1,10 @@
 //! Send later, against a submission server on a real socket: held until its time, stamped with
 //! the moment it leaves, and woken for by a watch that would otherwise sleep through it.
 //!
-//! The incoming side is a stub backend over a socket that never says anything, which is what an
-//! IDLE with no new mail looks like from here: the only way out of the wait is the outbox.
+//! The incoming server has no news, so an IDLE on it is ended by nothing but the outbox.
 
-use crate::fixture::{IDENTITY, acct_account, seed_identity};
+use crate::fixture::{IDENTITY, acct_account, idle_only, seed_identity};
+use crate::imap_fake::{self, Heard, Inbox};
 use jiff::{SignedDuration, Timestamp};
 use mail_core::fixtures::{in_read, seed};
 use mail_core::runtime::ImapEngine;
@@ -15,7 +15,6 @@ use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
-use mail_proto::{Backend, IoNeed, IoReady, Progress, ProtoOutcome};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -105,66 +104,6 @@ async fn smtp() -> (u16, Delivered) {
     (port, delivered)
 }
 
-/// A port that accepts and never says a word: an IDLE with nothing to report.
-fn silent() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for sock in listener.incoming() {
-            match sock {
-                Ok(sock) => held.push(sock),
-                Err(_) => return,
-            }
-        }
-    });
-    port
-}
-
-/// Parks every `Watch` on a read that never completes, and records being interrupted.
-struct Parked {
-    caps: AccountCaps,
-    interrupted: Arc<Mutex<bool>>,
-}
-
-impl Backend for Parked {
-    fn begin(&mut self, op: ProtoOp) -> Progress<ProtoOutcome> {
-        match op {
-            ProtoOp::Watch { .. } => Progress::Need(vec![IoNeed::Read]),
-            _ => Progress::Done(ProtoOutcome::Applied),
-        }
-    }
-
-    fn feed(&mut self, ready: IoReady) -> Progress<ProtoOutcome> {
-        if ready == IoReady::Interrupt {
-            *self.interrupted.lock().unwrap() = true;
-            return Progress::Done(ProtoOutcome::Applied);
-        }
-        Progress::Need(vec![IoNeed::Read])
-    }
-
-    fn caps(&self) -> &AccountCaps {
-        &self.caps
-    }
-}
-
-fn caps(watch: WatchMode) -> AccountCaps {
-    AccountCaps {
-        labels: ServerLabels::LocalOnly,
-        threads: ServerThreads::Jwz,
-        watch,
-        archive: ArchiveMeans::LocalOnly,
-        folders: FolderRoles::default(),
-        condstore: Condstore::Absent,
-        move_ext: MoveExt::Absent,
-        expunge: ExpungeMeans::Forbidden,
-        top: Supported::Absent,
-        pipelining: Supported::Absent,
-        connections: ConnectionBudget { max: 1 },
-        observed_at: written(),
-    }
-}
-
 fn identity() -> Identity {
     Identity {
         id: IDENTITY,
@@ -181,8 +120,9 @@ fn identity() -> Identity {
 
 struct Fixture {
     store: Arc<Store>,
-    engine: ImapEngine<Parked>,
-    interrupted: Arc<Mutex<bool>>,
+    engine: ImapEngine,
+    /// What the incoming server heard.
+    heard: Heard,
     delivered: Delivered,
     _dir: tempfile::TempDir,
 }
@@ -203,32 +143,28 @@ async fn fixture(watch: WatchMode) -> Fixture {
         )
         .unwrap();
     let (smtp_port, delivered) = smtp().await;
+    let (port, heard) = imap_fake::serve(Inbox {
+        held: Vec::new(),
+        answer: Arc::new(|_, want| panic!("nothing is here to fetch: {want:?}")),
+    })
+    .await;
     let plan = AccountPlan {
-        address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap(Endpoint {
-            host: "127.0.0.1".to_owned(),
-            port: silent(),
-            tls: Tls::Plaintext,
-        }),
         outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: smtp_port,
             tls: Tls::Plaintext,
         }),
-        auth: AuthPlan::Password {
-            username: Username::SameAsAddress,
-            sasl: vec![SaslMech::Plain],
-        },
         identities: vec![identity()],
+        ..imap_fake::plan(port)
     };
-    let interrupted = Arc::new(Mutex::new(false));
+    let caps = AccountCaps {
+        watch,
+        ..idle_only(written())
+    };
     let engine = ImapEngine::new(
         acct_account(),
         plan,
-        Parked {
-            caps: caps(watch),
-            interrupted: interrupted.clone(),
-        },
+        imap_fake::backend(acct_account(), caps),
         store.clone(),
         secrets.clone(),
     )
@@ -239,7 +175,7 @@ async fn fixture(watch: WatchMode) -> Fixture {
     Fixture {
         store,
         engine,
-        interrupted,
+        heard,
         delivered,
         _dir: dir,
     }
@@ -422,8 +358,18 @@ async fn woken_for(
     )
     .await
     .expect("the wait slept through a send that came due");
-    let interrupted = *it.interrupted.lock().unwrap();
-    (woke, started.elapsed(), interrupted)
+    let took = started.elapsed();
+    let ends = async {
+        while !it.heard.lock().unwrap().iter().any(|line| line == "DONE") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    // The wait is over once `DONE` is sent, which is before the server has read it.
+    let interrupted = mode == WatchMode::Idle
+        && tokio::time::timeout(Duration::from_secs(5), ends)
+            .await
+            .is_ok();
+    (woke, took, interrupted)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

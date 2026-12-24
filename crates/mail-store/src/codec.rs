@@ -614,11 +614,6 @@ impl Word for Attendance {
 pub(crate) fn op_kind(op: &mail_domain::ProtoOp) -> &'static str {
     use mail_domain::ProtoOp;
     match op {
-        ProtoOp::FetchCaps => "fetch_caps",
-        ProtoOp::ListFolders => "list_folders",
-        ProtoOp::FetchEnvelopes { .. } => "fetch_envelopes",
-        ProtoOp::FetchHeaders { .. } => "fetch_headers",
-        ProtoOp::FetchBody { .. } => "fetch_body",
         ProtoOp::SetFlags { .. } => "set_flags",
         ProtoOp::SetMailbox { .. } => "set_mailbox",
         ProtoOp::SetLabels { .. } => "set_labels",
@@ -626,13 +621,8 @@ pub(crate) fn op_kind(op: &mail_domain::ProtoOp) -> &'static str {
         ProtoOp::AddKeyword { .. } => "add_keyword",
         ProtoOp::Append { .. } => "append",
         ProtoOp::Submit { .. } => "submit",
-        ProtoOp::FetchFlags { .. } => "fetch_flags",
-        ProtoOp::ListRemote { .. } => "list_remote",
         ProtoOp::Expunge { .. } => "expunge",
         ProtoOp::Destroy { .. } => "destroy",
-        ProtoOp::FetchStructure { .. } => "fetch_structure",
-        ProtoOp::FetchSections { .. } => "fetch_sections",
-        ProtoOp::Watch { .. } => "watch",
         ProtoOp::Folder(_) => "folder",
         ProtoOp::KeepDraft { .. } => "keep_draft",
         ProtoOp::DropDraft { .. } => "drop_draft",

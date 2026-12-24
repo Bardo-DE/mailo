@@ -9,8 +9,8 @@ use crate::common;
 
 use common::{Driven, password_backend, replay};
 use mail_domain::*;
-use mail_proto::backend::ImapBackend;
-use mail_proto::{ProtoError, ProtoOutcome, Refusal};
+use mail_proto::backend::{Ask, ImapBackend, Told};
+use mail_proto::{ProtoError, Refusal};
 
 fn caps(labels: ServerLabels) -> AccountCaps {
     AccountCaps {
@@ -26,8 +26,8 @@ fn backend(labels: ServerLabels) -> ImapBackend {
     password_backend(caps(labels))
 }
 
-fn driven(work: FolderWork) -> Driven<ImapBackend> {
-    Driven::new(backend(ServerLabels::LocalOnly), ProtoOp::Folder(work))
+fn driven(work: FolderWork) -> Driven {
+    Driven::new(backend(ServerLabels::LocalOnly), Ask::Folder(work))
 }
 
 /// The greeting and sign-in every walk below begins with.
@@ -148,7 +148,7 @@ fn applied() -> Vec<(&'static str, FolderWork, String)> {
 fn each_folder_change_the_server_takes_is_applied() {
     for (shows, work, walk) in applied() {
         let outcome = replay(&mut driven(work), &trace(&format!("{walk}DONE\n"))).unwrap();
-        assert_eq!(outcome, ProtoOutcome::Applied, "{shows}");
+        assert_eq!(outcome, Told::Applied, "{shows}");
     }
 }
 
@@ -258,12 +258,12 @@ fn deleting_with_its_mail_sends_delete_and_nothing_else() {
     ));
     let mut gmail = Driven::new(
         backend(ServerLabels::Supported),
-        ProtoOp::Folder(FolderWork::Delete {
+        Ask::Folder(FolderWork::Delete {
             path: "Old".to_owned(),
             non_empty: NonEmpty::Allow,
         }),
     );
-    assert_eq!(replay(&mut gmail, &walk).unwrap(), ProtoOutcome::Applied);
+    assert_eq!(replay(&mut gmail, &walk).unwrap(), Told::Applied);
     assert!(!walk.contains("EXPUNGE") && !walk.contains("\\Deleted"));
 }
 
@@ -290,8 +290,8 @@ fn a_listing_reports_every_folder_with_its_use_and_subscription() {
         "S: a003 OK LSUB completed\n",
         "DONE\n",
     ));
-    let mut listing = Driven::new(backend(ServerLabels::Supported), ProtoOp::ListFolders);
-    let ProtoOutcome::Folders { caps, listed } = replay(&mut listing, &walk).unwrap() else {
+    let mut listing = Driven::new(backend(ServerLabels::Supported), Ask::ListFolders);
+    let Told::Folders { caps, listed } = replay(&mut listing, &walk).unwrap() else {
         panic!("a listing reports folders");
     };
     let row = |path: &str| {
@@ -336,8 +336,8 @@ fn a_listed_name_may_be_an_atom() {
         "S: a003 OK LSUB completed\n",
         "DONE\n",
     ));
-    let mut listing = Driven::new(backend(ServerLabels::LocalOnly), ProtoOp::ListFolders);
-    let ProtoOutcome::Folders { listed, .. } = replay(&mut listing, &walk).unwrap() else {
+    let mut listing = Driven::new(backend(ServerLabels::LocalOnly), Ask::ListFolders);
+    let Told::Folders { listed, .. } = replay(&mut listing, &walk).unwrap() else {
         panic!("a listing reports folders");
     };
     let paths: Vec<(&str, Option<char>)> = listed
@@ -379,8 +379,8 @@ fn an_exchange_listing_gives_every_role_its_own_folder() {
         "S: a003 OK LSUB completed.\n",
         "DONE\n",
     ));
-    let mut listing = Driven::new(backend(ServerLabels::LocalOnly), ProtoOp::ListFolders);
-    let ProtoOutcome::Folders { caps, listed } = replay(&mut listing, &walk).unwrap() else {
+    let mut listing = Driven::new(backend(ServerLabels::LocalOnly), Ask::ListFolders);
+    let Told::Folders { caps, listed } = replay(&mut listing, &walk).unwrap() else {
         panic!("a listing reports folders");
     };
 
@@ -434,8 +434,8 @@ fn a_listed_name_may_be_a_literal() {
         "S: a003 OK LSUB completed\n",
         "DONE\n",
     ));
-    let mut listing = Driven::new(backend(ServerLabels::LocalOnly), ProtoOp::ListFolders);
-    let ProtoOutcome::Folders { caps, listed } = replay(&mut listing, &walk).unwrap() else {
+    let mut listing = Driven::new(backend(ServerLabels::LocalOnly), Ask::ListFolders);
+    let Told::Folders { caps, listed } = replay(&mut listing, &walk).unwrap() else {
         panic!("a listing reports folders");
     };
     assert_eq!(caps.folders.path(MailboxRole::Sent), Some("Sent \"Old\""));

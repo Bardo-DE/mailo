@@ -643,7 +643,7 @@ fn fetch(held: &[(u32, String, Vec<String>)], upper: &str, tag: &str) -> String 
     out
 }
 
-fn engine(port: u16, store: Arc<Store>) -> ImapEngine<ImapBackend> {
+fn engine(port: u16, store: Arc<Store>) -> ImapEngine {
     let auth = ImapAuth {
         username: ME.to_owned(),
         credential: mail_proto::Credential::password("s3cr3t".to_owned()),

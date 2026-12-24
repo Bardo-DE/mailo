@@ -716,7 +716,7 @@ fn imap_engine(
     account: &Configured,
     held: Held,
     secrets: crate::secrets::Vault,
-) -> ImapEngine<ImapBackend> {
+) -> ImapEngine {
     // Password *and* bearer token. Only Gmail needs OAuth; every other IMAP server this client
     // will meet authenticates with `LOGIN`, and refusing one meant the IMAP path could not be
     // used at all without registering an OAuth client.
@@ -854,8 +854,8 @@ pub enum Mode {
 /// How the pass ended is the return. Passes over time are the scheduler's
 /// (`crate::schedule`), which `mailo watch` and the window share; what a watch says
 /// between them is [`watcher::told`].
-pub async fn drive<B: mail_proto::Backend + Send>(
-    engine: &mut ImapEngine<B>,
+pub async fn drive(
+    engine: &mut ImapEngine,
     account: &Configured,
     mailboxes: &[MailboxRef],
     cancel: &CancellationToken,

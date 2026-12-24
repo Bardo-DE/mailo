@@ -133,9 +133,9 @@ if library_code "${CORE_OWN[@]}" | grep -vE '^crates/mail-core/src/agent/notify/
   echo "mail-core reads the environment: take it from mail_core::Environment, which mail-app builds in main"
   fail=1
 fi
-# The layers inside `mail-core`, each once a crate of its own. The drivers sit under the engines:
-# the wire (`net`) names no other module of the crate, the secrets (`secrets`) only the wire, and the
-# what a server is asked (`backend`) only those two, and the protocol drivers (`runtime`) only those
+# The layers inside `mail-core`, each once a crate of its own. The engines sit under the scheduler:
+# the wire (`net`) names no other module of the crate, the secrets (`secrets`) only the wire,
+# what a server is asked (`backend`) only those two, and the engines (`runtime`) only those
 # three and the store's own reads and writes (`read`, `write`, `file`), which name nothing else of
 # the crate; the wire, the secrets and the backends do not name the store. The
 # background watch (`agent`) sits over the rest and is named by the client alone, and the client
@@ -149,7 +149,7 @@ for layer in "net:net" "secrets:secrets|net" "backend:backend|net|secrets" \
   "runtime:runtime|backend|net|secrets|read|write|file" \
   "write:write|read|file" "read.rs:read" "file.rs:file"; do
   if reaches_only "crates/mail-core/src/${layer%%:*}" "${layer#*:}"; then
-    echo "mail-core's ${layer%%:*} names a module above it (it may name ${layer#*:}): the drivers sit under the engines (scripts/check-source.sh)"
+    echo "mail-core's ${layer%%:*} names a module above it (it may name ${layer#*:}): the engines sit under the scheduler (scripts/check-source.sh)"
     fail=1
   fi
 done
@@ -165,7 +165,7 @@ if grep -rnE 'crate::client\b' crates/mail-core/src --include='*.rs' | grep -vE 
 fi
 if grep -rnE 'crate::agent\b' crates/mail-core/src --include='*.rs' | grep -vE '^crates/mail-core/src/(agent|client)/' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
-  echo "a module of mail-core other than the client names crate::agent: the background watch is over the engines"
+  echo "a module of mail-core other than the client names crate::agent: the background watch is over the rest"
   fail=1
 fi
 # What the crates over `mail-core` may name of it. The program's crates name no driver (the wire,

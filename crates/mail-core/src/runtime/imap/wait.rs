@@ -11,7 +11,6 @@ use crate::runtime::RuntimeError;
 use crate::runtime::pass::due_alarm;
 use crate::runtime::{IDLE_REARM, Woke};
 use mail_domain::{MailboxRef, WatchMode};
-use mail_proto::Backend;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -26,7 +25,7 @@ enum Ended {
     Cancelled,
 }
 
-impl<B: Backend + Send> ImapEngine<B> {
+impl ImapEngine {
     /// Wait for new mail, the way the server prefers, or until the outbox has something due.
     ///
     /// IDLE where the server offers it, raced against the outbox and held for at most

@@ -1,22 +1,24 @@
-//! IMAP as a [`Backend`].
+//! An IMAP account, one question at a time: an [`Ask`] in, what it [`Told`] out.
 //!
 //! Submission is not here: it is a connection to another host, with a session of its own
 //! ([`crate::SmtpSession`]).
 
+mod ask;
 mod quota;
 mod search;
 
+pub use ask::{Ask, FetchSince, Moved, Resync, Told};
 pub use quota::Quota;
 pub use search::{Found, Searching};
 
 use super::folders::{already_so, folder_commands, listing, roles};
 use crate::imap::{Access, ImapCommand, ImapSession, Resume};
-use crate::machine::{Backend, IoReady, Machine, Moved, Progress, ProtoError, ProtoOutcome};
+use crate::machine::{IoReady, Machine, Progress, ProtoError};
 use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, ArchiveMeans, Condstore, ExpungeMeans, FetchSince, FolderWork, Ingest, MailboxRef,
-    MailboxRole, MoveExt, PartTree, ProtoOp, RemoteRef, Resync, ServerLabels, ServerThreads,
-    SyncCursor, SystemFlag, UidValidity,
+    AccountCaps, ArchiveMeans, Condstore, ExpungeMeans, FolderWork, Ingest, MailboxRef,
+    MailboxRole, MoveExt, PartTree, RemoteRef, ServerLabels, ServerThreads, SyncCursor, SystemFlag,
+    UidValidity,
 };
 
 /// Builds a session for one command walk, owning the credential so the backend never sees it.
@@ -86,21 +88,16 @@ pub struct ImapBackend {
     caps: AccountCaps,
     build: SessionFactory,
     session: Option<ImapSession>,
-    /// Bytes for the next [`ProtoOp::Append`].
-    ///
-    /// Staged separately because the op names a
-    /// `BlobHash`, and resolving one means reading the blob store, which is above this crate.
-    staged: Option<Vec<u8>>,
     /// What the last envelope walk found on the server: every UID, with its size.
     ///
-    /// Held because the runtime asks for it through [`Backend::surveyed`] after the walk, for
+    /// Held because the runtime asks for it through [`ImapBackend::surveyed`] after the walk, for
     /// the same reason POP3 does — on a first sync the store knows nothing, so "what should I
     /// fetch" cannot be answered by asking the store.
     survey: Vec<(RemoteRef, u64)>,
     job: Job,
     /// What the last session left its connection with, when it finished cleanly.
     left: Option<Resume>,
-    /// Whether the next operation goes on that connection ([`Backend::resume`]).
+    /// Whether the next operation goes on that connection ([`ImapBackend::resume`]).
     resuming: bool,
     /// What the operation under way resumes from, until its session is built.
     going_on: Option<Resume>,
@@ -113,7 +110,6 @@ impl ImapBackend {
             caps,
             build,
             session: None,
-            staged: None,
             survey: Vec::new(),
             job: Job::Idle,
             left: None,
@@ -126,15 +122,11 @@ impl ImapBackend {
         self.account.clone()
     }
 
-    fn queue(&mut self, commands: Vec<ImapCommand>) -> Progress<ProtoOutcome> {
+    fn queue(&mut self, commands: Vec<ImapCommand>) -> Progress<Told> {
         self.queue_as(Authenticate::First, commands)
     }
 
-    fn queue_as(
-        &mut self,
-        auth: Authenticate,
-        mut commands: Vec<ImapCommand>,
-    ) -> Progress<ProtoOutcome> {
+    fn queue_as(&mut self, auth: Authenticate, mut commands: Vec<ImapCommand>) -> Progress<Told> {
         // Resumed, the connection is signed in already, and signing in twice is refused.
         let going_on = self.going_on.take();
         let going_on_is_new = going_on.is_none();
@@ -186,7 +178,7 @@ impl ImapBackend {
         remotes: &[RemoteRef],
         add: &[String],
         remove: &[String],
-    ) -> Progress<ProtoOutcome> {
+    ) -> Progress<Told> {
         let keywords = |names: &[String]| -> Vec<String> {
             names
                 .iter()
@@ -195,7 +187,7 @@ impl ImapBackend {
         };
         let (add, remove) = (keywords(add), keywords(remove));
         let Some(set) = uid_set(remotes).filter(|_| !add.is_empty() || !remove.is_empty()) else {
-            return Progress::Done(ProtoOutcome::Applied);
+            return Progress::Done(Told::Applied);
         };
         let mailbox = mailbox_of(remotes, self.account.clone());
         let mut commands = vec![Self::select(&mailbox, Access::ReadWrite)];
@@ -260,7 +252,7 @@ impl ImapBackend {
     /// `MOVE` where the server has it (RFC 6851): atomic, names no flag, and the only way to
     /// actually move a message. It is not the `\Deleted` + `EXPUNGE` dance in disguise — it is
     /// the primitive that dance was always a poor imitation of, which is why it is safe here
-    /// while `ProtoOp::Expunge` stays refused.
+    /// while `Ask::Expunge` stays refused.
     ///
     /// Without it, `COPY` and stop, and the original stays in the source mailbox. That is not
     /// cosmetic: the next survey reports the message as still in the inbox, server truth wins
@@ -268,7 +260,7 @@ impl ImapBackend {
     /// right trade — the alternative is `\Deleted` on a server whose expunge semantics we cannot
     /// read — but it is a known limitation, not a non-issue.
     ///
-    /// Either way the answer is [`ProtoOutcome::Moved`], naming where each message landed when
+    /// Either way the answer is [`Told::Moved`], naming where each message landed when
     /// the server said (`COPYUID`), so the next operation on it is sent there and not to a UID
     /// that no longer holds it. After a `COPY` the original is still in the source, but the
     /// message this client shows is the one it filed, and that is the copy.
@@ -279,14 +271,14 @@ impl ImapBackend {
         set: String,
         target: String,
         marks: Vec<ImapCommand>,
-    ) -> Progress<ProtoOutcome> {
+    ) -> Progress<Told> {
         // Already where it is going: nothing to do, and nothing sent. The retry of a move split
         // per mailbox, interrupted after its first part, finds that part's messages in the
         // destination. RFC 6851 and RFC 9051 say nothing of a `MOVE` whose
         // source is its destination, so what a server does with one is its own affair; `COPY`,
         // which stands in where `MOVE` is absent, puts a second copy of the message there.
         if same_folder(&source.path, &target) {
-            return Progress::Done(ProtoOutcome::Applied);
+            return Progress::Done(Told::Applied);
         }
         self.job = Job::Moving {
             remotes: remotes
@@ -324,9 +316,9 @@ impl ImapBackend {
         remotes: &[RemoteRef],
         set: String,
         target: String,
-    ) -> Progress<ProtoOutcome> {
+    ) -> Progress<Told> {
         if same_folder(&source.path, &target) {
-            return Progress::Done(ProtoOutcome::Applied);
+            return Progress::Done(Told::Applied);
         }
         self.job = Job::Copying {
             remotes: remotes
@@ -358,7 +350,7 @@ impl ImapBackend {
     /// 9051 §6.4.9) nothing is sent, and the refusal says so. The only way left would be a bare
     /// `EXPUNGE`, which removes every message marked `\Deleted` in the mailbox, including ones
     /// another client marked and meant to keep until it expunged them itself.
-    fn destroy(&mut self, remotes: &[RemoteRef]) -> Progress<ProtoOutcome> {
+    fn destroy(&mut self, remotes: &[RemoteRef]) -> Progress<Told> {
         let mut held: Vec<(&str, u32, u32)> = Vec::new();
         for remote in remotes {
             match remote {
@@ -375,7 +367,7 @@ impl ImapBackend {
             }
         }
         let Some(&(path, uidvalidity, _)) = held.first() else {
-            return Progress::Done(ProtoOutcome::Applied);
+            return Progress::Done(Told::Applied);
         };
         // The engine splits per mailbox; a set that still spans two would expunge
         // one mailbox's UIDs in the other.
@@ -421,8 +413,8 @@ impl ImapBackend {
     }
 
     /// Put `raw` in the Drafts folder at `mailbox` in place of the copies of the draft whose
-    /// `Message-ID` is `message_id` already there ([`ProtoOp::KeepDraft`]), or with no `raw`
-    /// only remove them ([`ProtoOp::DropDraft`]).
+    /// `Message-ID` is `message_id` already there ([`Ask::KeepDraft`]), or with no `raw`
+    /// only remove them ([`Ask::DropDraft`]).
     ///
     /// The folder must be the one the server lists as Drafts, as Trash or Spam must be for a
     /// deletion forever: this marks messages `\Deleted`, and nowhere else is that this client's
@@ -444,7 +436,7 @@ impl ImapBackend {
         mailbox: &MailboxRef,
         message_id: &str,
         raw: Option<Vec<u8>>,
-    ) -> Progress<ProtoOutcome> {
+    ) -> Progress<Told> {
         if self.caps.folders.role(&mailbox.path) != Some(MailboxRole::Drafts) {
             return Progress::Failed(ProtoError::Unsupported(format!(
                 "keeping a draft outside the Drafts folder: the server does not list {} as \
@@ -485,7 +477,7 @@ impl ImapBackend {
     ///
     /// A batch rather than one message per operation: a connection authenticates once and then
     /// serves many commands, and a fetch per connection would be thousands of them.
-    fn fetch(&mut self, remotes: Vec<RemoteRef>, items: &str) -> Progress<ProtoOutcome> {
+    fn fetch(&mut self, remotes: Vec<RemoteRef>, items: &str) -> Progress<Told> {
         let Some(set) = uid_set(&remotes) else {
             return Progress::Failed(ProtoError::Unsupported(
                 "a POP reference cannot be fetched over IMAP".to_owned(),
@@ -503,13 +495,17 @@ impl ImapBackend {
     }
 }
 
-impl Backend for ImapBackend {
-    fn resume(&mut self, op: &ProtoOp) -> bool {
+impl ImapBackend {
+    /// Whether `op` can go on the connection the last one finished on, greeted and signed in
+    /// already, and if so, that the next [`ImapBackend::begin`] is to put it there.
+    ///
+    /// Asked just before that `begin`, and only of a connection the last one finished on cleanly.
+    pub fn resume(&mut self, op: &Ask) -> bool {
         // `ENABLE` is for a connection with no mailbox selected yet (RFC 5161 §3.1), and one
         // an earlier operation used may have one.
         let enables = matches!(
             op,
-            ProtoOp::ListRemote { since: Some(_), .. } if self.caps.condstore == Condstore::Qresync
+            Ask::ListRemote { since: Some(_), .. } if self.caps.condstore == Condstore::Qresync
         );
         let can = self
             .left
@@ -520,13 +516,16 @@ impl Backend for ImapBackend {
         self.resuming
     }
 
-    fn farewell(&mut self) -> Option<Vec<u8>> {
+    /// The bytes that end, politely, the connection the last one finished on (`LOGOUT`), and it is
+    /// forgotten: the next has a new one. `None` when there is nothing to say.
+    pub fn farewell(&mut self) -> Option<Vec<u8>> {
         self.resuming = false;
         let left = self.left.take().or_else(|| self.going_on.take())?;
         Some(left.logout())
     }
 
-    fn begin(&mut self, op: ProtoOp) -> Progress<ProtoOutcome> {
+    /// Begin work on `op`. Called once for each.
+    pub fn begin(&mut self, op: Ask) -> Progress<Told> {
         // Only the operation `resume` was asked about goes on the earlier connection; any other
         // has a new one, greeted and signed in afresh. One before it that sent nothing left the
         // connection as it found it.
@@ -534,7 +533,7 @@ impl Backend for ImapBackend {
         let left = self.left.take().or_else(|| self.going_on.take());
         self.going_on = left.filter(|_| resuming);
         match op {
-            ProtoOp::FetchCaps => {
+            Ask::FetchCaps => {
                 self.job = Job::Caps;
                 // Ask, authenticate, ask again. Gmail's pre-auth list omits CONDSTORE, MOVE and
                 // SPECIAL-USE, so believing the first answer reports a far less capable server
@@ -556,18 +555,18 @@ impl Backend for ImapBackend {
                     ),
                 ])
             }
-            ProtoOp::ListFolders => {
+            Ask::ListFolders => {
                 self.job = Job::Folders;
                 // `LSUB` beside `LIST`, because only it says which mailboxes the user follows,
                 // and every server has it; `LIST ... RETURN (SUBSCRIBED)` needs LIST-EXTENDED.
                 self.queue(vec![ImapCommand::List, ImapCommand::Lsub])
             }
-            ProtoOp::Folder(work) => {
+            Ask::Folder(work) => {
                 let commands = folder_commands(&work);
                 self.job = Job::Folder(work);
                 self.queue(commands)
             }
-            ProtoOp::FetchEnvelopes { mailbox, since } => {
+            Ask::FetchEnvelopes { mailbox, since } => {
                 let set = match since {
                     FetchSince::Beginning => "1:*".to_owned(),
                     FetchSince::After { cursor } => match cursor {
@@ -618,19 +617,19 @@ impl Backend for ImapBackend {
                     ImapCommand::UidFetch { set, items },
                 ])
             }
-            ProtoOp::FetchHeaders { remotes } => {
+            Ask::FetchHeaders { remotes } => {
                 // BODY.PEEK, never BODY: the peeking form does not set \Seen. This is IMAP's
                 // equivalent of POP3's TOP, and fetching headers with BODY would mark every
                 // message read as a side effect of populating a list.
                 self.fetch(remotes, "(UID FLAGS BODY.PEEK[HEADER])")
             }
-            ProtoOp::FetchBody { remotes } => self.fetch(remotes, "(UID BODY.PEEK[])"),
-            ProtoOp::FetchStructure { remotes } => {
+            Ask::FetchBody { remotes } => self.fetch(remotes, "(UID BODY.PEEK[])"),
+            Ask::FetchStructure { remotes } => {
                 let progress = self.fetch(remotes.clone(), "(UID BODYSTRUCTURE)");
                 self.job = Job::Structure { remotes };
                 progress
             }
-            ProtoOp::FetchSections { remote, sections } => {
+            Ask::FetchSections { remote, sections } => {
                 // Each name goes into the command line, so each is checked against the grammar
                 // rather than trusted: they come from a stored row, which came from a server.
                 if sections.is_empty() || !sections.iter().all(|s| is_section(s.as_str())) {
@@ -647,13 +646,13 @@ impl Backend for ImapBackend {
                 self.job = Job::Sections { remote };
                 progress
             }
-            ProtoOp::SetFlags {
+            Ask::SetFlags {
                 remotes,
                 read,
                 star,
             } => {
                 let Some(set) = uid_set(&remotes) else {
-                    return Progress::Done(ProtoOutcome::Applied);
+                    return Progress::Done(Told::Applied);
                 };
                 let mut add = Vec::new();
                 let mut remove = Vec::new();
@@ -693,9 +692,9 @@ impl Backend for ImapBackend {
                 self.job = Job::Applied;
                 self.queue(commands)
             }
-            ProtoOp::SetFlag { remotes, hue } => {
+            Ask::SetFlag { remotes, hue } => {
                 let Some(set) = uid_set(&remotes) else {
-                    return Progress::Done(ProtoOutcome::Applied);
+                    return Progress::Done(Told::Applied);
                 };
                 // A server that keeps no keywords keeps the flag, and the colour stays here.
                 let (bits, clear) = if self.keeps_keywords() {
@@ -724,9 +723,9 @@ impl Backend for ImapBackend {
                 self.job = Job::Applied;
                 self.queue(commands)
             }
-            ProtoOp::AddKeyword { remotes, keyword } => {
+            Ask::AddKeyword { remotes, keyword } => {
                 let Some(set) = uid_set(&remotes) else {
-                    return Progress::Done(ProtoOutcome::Applied);
+                    return Progress::Done(Told::Applied);
                 };
                 let mailbox = mailbox_of(&remotes, self.account.clone());
                 self.job = Job::Applied;
@@ -743,7 +742,7 @@ impl Backend for ImapBackend {
                     },
                 ])
             }
-            ProtoOp::SetLabels {
+            Ask::SetLabels {
                 remotes,
                 add,
                 remove,
@@ -752,10 +751,10 @@ impl Backend for ImapBackend {
                     return self.store_label_keywords(&remotes, &add, &remove);
                 }
                 if !matches!(self.caps.labels, ServerLabels::Supported) {
-                    return Progress::Done(ProtoOutcome::Applied);
+                    return Progress::Done(Told::Applied);
                 }
                 let Some(set) = uid_set(&remotes) else {
-                    return Progress::Done(ProtoOutcome::Applied);
+                    return Progress::Done(Told::Applied);
                 };
                 let mailbox = mailbox_of(&remotes, self.account.clone());
                 let mut commands = vec![Self::select(&mailbox, Access::ReadWrite)];
@@ -776,13 +775,13 @@ impl Backend for ImapBackend {
                 self.job = Job::Applied;
                 self.queue(commands)
             }
-            ProtoOp::SetMailbox { remotes, role } => {
+            Ask::SetMailbox { remotes, role } => {
                 let Some(set) = uid_set(&remotes) else {
-                    return Progress::Done(ProtoOutcome::Applied);
+                    return Progress::Done(Told::Applied);
                 };
                 let source = mailbox_of(&remotes, self.account.clone());
                 match &self.caps.archive {
-                    ArchiveMeans::LocalOnly => Progress::Done(ProtoOutcome::Applied),
+                    ArchiveMeans::LocalOnly => Progress::Done(Told::Applied),
                     ArchiveMeans::DropInbox => {
                         // Gmail: filing is label membership. Removing \Inbox archives, and
                         // nothing is deleted.
@@ -820,13 +819,13 @@ impl Backend for ImapBackend {
                     }
                 }
             }
-            ProtoOp::File { remotes, folder } => {
+            Ask::File { remotes, folder } => {
                 let Some(set) = uid_set(&remotes) else {
-                    return Progress::Done(ProtoOutcome::Applied);
+                    return Progress::Done(Told::Applied);
                 };
                 let source = mailbox_of(&remotes, self.account.clone());
                 match &self.caps.archive {
-                    ArchiveMeans::LocalOnly => Progress::Done(ProtoOutcome::Applied),
+                    ArchiveMeans::LocalOnly => Progress::Done(Told::Applied),
                     // Gmail: the folder is a label. Added, and the inbox's taken away — which
                     // is what its own web client's "Move to" does.
                     ArchiveMeans::DropInbox => {
@@ -850,13 +849,13 @@ impl Backend for ImapBackend {
                     }
                 }
             }
-            ProtoOp::Copy { remotes, folder } => {
+            Ask::Copy { remotes, folder } => {
                 let Some(set) = uid_set(&remotes) else {
-                    return Progress::Done(ProtoOutcome::Applied);
+                    return Progress::Done(Told::Applied);
                 };
                 let source = mailbox_of(&remotes, self.account.clone());
                 match &self.caps.archive {
-                    ArchiveMeans::LocalOnly => Progress::Done(ProtoOutcome::Applied),
+                    ArchiveMeans::LocalOnly => Progress::Done(Told::Applied),
                     // Gmail: the folder is a label, and a copy into it is the label added. A
                     // `COPY` would do the same, under a UID in a mailbox this client does not
                     // sync; the label is how the folder is listed here.
@@ -874,7 +873,7 @@ impl Backend for ImapBackend {
                     ArchiveMeans::MoveToFolder(_) => self.copy_into(&source, &remotes, set, folder),
                 }
             }
-            ProtoOp::FetchFlags {
+            Ask::FetchFlags {
                 mailbox,
                 since_modseq,
             } => {
@@ -899,7 +898,7 @@ impl Backend for ImapBackend {
                     },
                 ])
             }
-            ProtoOp::ListRemote {
+            Ask::ListRemote {
                 mailbox,
                 since: Some(since),
             } if self.caps.condstore == Condstore::Qresync => {
@@ -919,7 +918,7 @@ impl Backend for ImapBackend {
                     },
                 ])
             }
-            ProtoOp::ListRemote { mailbox, .. } => {
+            Ask::ListRemote { mailbox, .. } => {
                 self.job = Job::Listing {
                     mailbox: mailbox.clone(),
                 };
@@ -932,7 +931,7 @@ impl Backend for ImapBackend {
                     },
                 ])
             }
-            ProtoOp::Watch {
+            Ask::Watch {
                 mailbox,
                 uidnext,
                 also,
@@ -962,13 +961,13 @@ impl Backend for ImapBackend {
                 }
                 self.queue(walk)
             }
-            ProtoOp::Expunge { .. } => Progress::Failed(ProtoError::Unsupported(
+            Ask::Expunge { .. } => Progress::Failed(ProtoError::Unsupported(
                 "expunging is forbidden: Gmail may be configured to delete permanently, and \
                  that setting cannot be read over IMAP"
                     .to_owned(),
             )),
-            ProtoOp::Destroy { remotes } => self.destroy(&remotes),
-            ProtoOp::Append {
+            Ask::Destroy { remotes } => self.destroy(&remotes),
+            Ask::Append {
                 mailbox,
                 flags,
                 date,
@@ -978,15 +977,6 @@ impl Backend for ImapBackend {
                 // into a folder over *this* connection, where `Submit` hands one to an entirely
                 // different server. Refusing them together is why a draft composed here never
                 // reached the Drafts folder on any other device.
-                //
-                // The bytes are a `BlobHash` in the op and `Vec<u8>` on the command, because
-                // reading a blob is I/O: the runtime resolves it before calling.
-                let _ = raw;
-                let Some(body) = self.staged.take() else {
-                    return Progress::Failed(ProtoError::Malformed(
-                        "append was not staged: call stage() with the message bytes".to_owned(),
-                    ));
-                };
                 self.job = Job::Appending {
                     mailbox: mailbox.path.clone(),
                 };
@@ -999,35 +989,24 @@ impl Backend for ImapBackend {
                         mailbox: mailbox.path,
                         flags: flags.iter().map(|f| wire_flag(*f).to_owned()).collect(),
                         date,
-                        raw: body,
+                        raw,
                     },
                 ])
             }
-            ProtoOp::Submit { .. } => Progress::Failed(ProtoError::Unsupported(
-                "submission is a separate backend".to_owned(),
-            )),
-            ProtoOp::KeepDraft {
+            Ask::KeepDraft {
                 mailbox,
                 message_id,
-                ..
-            } => {
-                // Staged as an `Append`'s bytes are, made from the draft by the runtime.
-                let Some(body) = self.staged.take() else {
-                    return Progress::Failed(ProtoError::Malformed(
-                        "a draft was not staged: call stage() with its bytes".to_owned(),
-                    ));
-                };
-                self.draft_copy(&mailbox, &message_id, Some(body))
-            }
-            ProtoOp::DropDraft {
+                raw,
+            } => self.draft_copy(&mailbox, &message_id, Some(raw)),
+            Ask::DropDraft {
                 mailbox,
                 message_id,
-                ..
             } => self.draft_copy(&mailbox, &message_id, None),
         }
     }
 
-    fn feed(&mut self, ready: IoReady) -> Progress<ProtoOutcome> {
+    /// Go on with the result of an [`IoNeed`](crate::IoNeed) returned before.
+    pub fn feed(&mut self, ready: IoReady) -> Progress<Told> {
         let Some(session) = self.session.as_mut() else {
             return Progress::Failed(ProtoError::Malformed(
                 "bytes arrived with no session in flight".to_owned(),
@@ -1044,7 +1023,7 @@ impl Backend for ImapBackend {
                     // undoing it here would leave this client disagreeing with the server.
                     Job::Folder(work) if already_so(work, &e) => {
                         self.job = Job::Idle;
-                        Progress::Done(ProtoOutcome::Applied)
+                        Progress::Done(Told::Applied)
                     }
                     _ => Progress::Failed(e),
                 };
@@ -1098,7 +1077,7 @@ impl Backend for ImapBackend {
                 // Never inferred from a capability: see ExpungeMeans.
                 caps.expunge = ExpungeMeans::Forbidden;
                 self.caps = caps.clone();
-                Progress::Done(ProtoOutcome::Caps(Box::new(caps)))
+                Progress::Done(Told::Caps(Box::new(caps)))
             }
             Job::Folders => {
                 // One reading of the listing, by `imap-proto`, for both halves: the roles are
@@ -1110,7 +1089,7 @@ impl Backend for ImapBackend {
                 let mut caps = self.caps.clone();
                 caps.folders = roles(&listed);
                 self.caps = caps.clone();
-                Progress::Done(ProtoOutcome::Folders {
+                Progress::Done(Told::Folders {
                     caps: Box::new(caps),
                     listed,
                 })
@@ -1128,7 +1107,7 @@ impl Backend for ImapBackend {
                     .into_iter()
                     .map(|remote| (remote, 0))
                     .collect();
-                Progress::Done(ProtoOutcome::Ingested(Box::new(Ingest {
+                Progress::Done(Told::Ingested(Box::new(Ingest {
                     mailbox,
                     validity: UidValidity::Same,
                     cursor: Some(SyncCursor::Imap {
@@ -1165,13 +1144,13 @@ impl Backend for ImapBackend {
                 // cursor where it was, so the next sweep does not resume from a mailbox that no
                 // longer exists.
                 if uidvalidity != since.uidvalidity {
-                    return Progress::Done(ProtoOutcome::Resynced {
+                    return Progress::Done(Told::Resynced {
                         ingest: Box::new(nothing),
                         vanished: Vec::new(),
                     });
                 }
                 let changed = parse_fetches(&transcript.untagged, &mailbox.path, uidvalidity);
-                Progress::Done(ProtoOutcome::Resynced {
+                Progress::Done(Told::Resynced {
                     ingest: Box::new(Ingest {
                         cursor: Some(SyncCursor::Imap {
                             uidvalidity,
@@ -1206,7 +1185,7 @@ impl Backend for ImapBackend {
                     .map(|row| (row.remote.clone(), row.size))
                     .collect();
 
-                Progress::Done(ProtoOutcome::Ingested(Box::new(Ingest {
+                Progress::Done(Told::Ingested(Box::new(Ingest {
                     mailbox,
                     validity: UidValidity::Same,
                     // A survey, so it does move the cursor.
@@ -1278,7 +1257,7 @@ impl Backend for ImapBackend {
                     .into_iter()
                     .map(|row| (row.remote, row.read, row.star))
                     .collect();
-                Progress::Done(ProtoOutcome::Fetched {
+                Progress::Done(Told::Fetched {
                     items: remotes
                         .into_iter()
                         .filter_map(|remote| {
@@ -1305,7 +1284,7 @@ impl Backend for ImapBackend {
                         out.push((remote.clone(), tree));
                     }
                 }
-                Progress::Done(ProtoOutcome::Structures(out))
+                Progress::Done(Told::Structures(out))
             }
             Job::Sections { remote } => {
                 let mut parts = Vec::new();
@@ -1325,9 +1304,9 @@ impl Backend for ImapBackend {
                         }
                     }
                 }
-                Progress::Done(ProtoOutcome::Sections { remote, parts })
+                Progress::Done(Told::Sections { remote, parts })
             }
-            Job::Appending { mailbox } => Progress::Done(ProtoOutcome::Appended {
+            Job::Appending { mailbox } => Progress::Done(Told::Appended {
                 remote: transcript
                     .completed
                     .iter()
@@ -1347,7 +1326,10 @@ impl Backend for ImapBackend {
                     .map(|u| u.text.as_str())
                     .chain(transcript.completed.iter().map(|done| done.text.as_str()))
                     .find_map(copyuid);
-                Progress::Done(ProtoOutcome::Moved(landed_at(remotes, &target, landed)))
+                Progress::Done(Told::Moved {
+                    moved: landed_at(remotes, &target, landed),
+                    into: target,
+                })
             }
             // In the tagged `OK`, as for a `UID COPY` standing in for a move.
             Job::Copying { remotes, target } => {
@@ -1355,23 +1337,23 @@ impl Backend for ImapBackend {
                     .completed
                     .iter()
                     .find_map(|done| copyuid(&done.text));
-                Progress::Done(ProtoOutcome::Copied(landed_at(remotes, &target, landed)))
+                Progress::Done(Told::Copied(landed_at(remotes, &target, landed)))
             }
-            Job::Applied | Job::Folder(_) => Progress::Done(ProtoOutcome::Applied),
-            Job::Watching => Progress::Done(ProtoOutcome::Woken),
+            Job::Applied | Job::Folder(_) => Progress::Done(Told::Applied),
+            Job::Watching => Progress::Done(Told::Woken),
         }
     }
 
-    fn caps(&self) -> &AccountCaps {
+    /// What the server is believed to support, brought up to date by [`Ask::FetchCaps`] and
+    /// [`Ask::ListFolders`].
+    pub fn caps(&self) -> &AccountCaps {
         &self.caps
     }
 
-    fn surveyed(&self) -> Vec<(RemoteRef, u64)> {
+    /// Every address the last [`Ask::FetchEnvelopes`] found, with its size: on a first sync the
+    /// store knows nothing, so what to fetch is known only from here.
+    pub fn surveyed(&self) -> Vec<(RemoteRef, u64)> {
         self.survey.clone()
-    }
-
-    fn stage_append(&mut self, raw: Vec<u8>) {
-        self.staged = Some(raw);
     }
 }
 
@@ -1930,13 +1912,13 @@ fn uid_list(set: &str) -> Option<Vec<u32>> {
 ///
 /// Public so the runtime can tell which folder's sync should find a message the server moved
 /// without saying where (no `COPYUID`), from the same answer the move itself was sent with.
-pub fn move_target(caps: &AccountCaps, op: &ProtoOp) -> Option<String> {
+pub fn move_target(caps: &AccountCaps, op: &mail_domain::ProtoOp) -> Option<String> {
     let ArchiveMeans::MoveToFolder(archive) = &caps.archive else {
         return None;
     };
     match op {
-        ProtoOp::SetMailbox { role, .. } => role_folder(caps, archive, *role),
-        ProtoOp::File { folder, .. } => Some(folder.clone()),
+        mail_domain::ProtoOp::SetMailbox { role, .. } => role_folder(caps, archive, *role),
+        mail_domain::ProtoOp::File { folder, .. } => Some(folder.clone()),
         _ => None,
     }
 }

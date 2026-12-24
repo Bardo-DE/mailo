@@ -6,9 +6,8 @@ use mail_core::fixtures::{in_write, seed};
 use mail_core::runtime::pop3::ServerCopies;
 use mail_core::runtime::{Pop3Engine, SyncReport};
 use mail_core::secrets::TokenSource;
-use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
-use mail_domain::{AccountCaps, AccountPlan, Identity, IdentityId, IsDefault, MailboxRef};
+use mail_domain::*;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -32,6 +31,25 @@ pub const IDENTITY: IdentityId =
 /// A fixed moment, so nothing a test stores depends on when it ran.
 pub fn now() -> Timestamp {
     Timestamp::from_second(1_700_000_000).unwrap()
+}
+
+/// What `crate::imap_fake` supports, as an account that signed in to it before believes: `IDLE`, and
+/// nothing besides.
+pub fn idle_only(observed_at: Timestamp) -> AccountCaps {
+    AccountCaps {
+        labels: ServerLabels::LocalOnly,
+        threads: ServerThreads::Jwz,
+        watch: WatchMode::Idle,
+        archive: ArchiveMeans::LocalOnly,
+        folders: FolderRoles::default(),
+        condstore: Condstore::Absent,
+        move_ext: MoveExt::Absent,
+        expunge: ExpungeMeans::Forbidden,
+        top: Supported::Absent,
+        pipelining: Supported::Absent,
+        connections: ConnectionBudget { max: 1 },
+        observed_at,
+    }
 }
 
 /// Gives that account the identity [`IDENTITY`], sending as `me@example.test` and the default.

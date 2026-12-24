@@ -8,6 +8,8 @@
 
 // The helpers the tests share, declared once.
 mod fixture;
+#[path = "../imap_fake/mod.rs"]
+mod imap_fake;
 
 mod end_to_end;
 mod folder_outbox;

@@ -1,13 +1,12 @@
-//! Backends: `ProtoOp` in, domain values out.
+//! IMAP, one connection's worth: a question in, domain values out.
 //!
-//! A backend is **one connection**. POP3 and SMTP are different connections to different hosts,
-//! so submission is not part of an incoming backend: the caller drives a
-//! [`SmtpSession`](crate::SmtpSession) over a connection of its own.
+//! Submission is a connection to another host, with a session of its own
+//! ([`SmtpSession`](crate::SmtpSession)).
 
 mod folders;
 pub mod imap;
 
-pub use imap::{Found, ImapBackend, Quota, Searching};
+pub use imap::{Ask, FetchSince, Found, ImapBackend, Moved, Quota, Resync, Searching, Told};
 
 /// Whether a command walk needs the account's authentication in front of it.
 ///

@@ -104,10 +104,7 @@ pub use pgp::{
 pub use priority::Priority;
 pub use protect::Mode;
 pub use receipt::{DeliveryReport, Keyword, ReceiptAnswer, ReceiptRequest};
-pub use remote::{
-    FetchSince, JMAP_ALL, MailboxRef, ProtoOp, RemoteRef, Resync, SyncCursor, SystemFlag,
-    UidValidity,
-};
+pub use remote::{JMAP_ALL, MailboxRef, ProtoOp, RemoteRef, SyncCursor, SystemFlag, UidValidity};
 pub use retry::{Retry, Retryable};
 pub use rule::{AfterMatch, Rule, RuleAction, RuleState, Vacation};
 pub use section::Section;

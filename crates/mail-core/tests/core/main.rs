@@ -4,6 +4,8 @@
 //! dependency graph again. A file here is a module, so a test's name gains its file's name
 //! as a prefix: `cargo test -p mail-core --test core -- <file>::`.
 
+#[path = "../imap_fake/mod.rs"]
+mod imap_fake;
 mod support;
 
 mod accounts_read;

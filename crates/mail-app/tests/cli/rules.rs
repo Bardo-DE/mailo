@@ -467,7 +467,7 @@ async fn session(mut sock: tokio::net::TcpStream, drop: Maildrop, heard: Heard) 
     }
 }
 
-fn engine(port: u16, store: Arc<Store>) -> ImapEngine<ImapBackend> {
+fn engine(port: u16, store: Arc<Store>) -> ImapEngine {
     let auth = ImapAuth {
         username: ME.to_owned(),
         credential: mail_proto::Credential::password("s3cr3t".to_owned()),

@@ -309,7 +309,7 @@ fn caps() -> AccountCaps {
 
 struct Fixture {
     store: Arc<Store>,
-    engine: ImapEngine<ImapBackend>,
+    engine: ImapEngine,
     _dir: tempfile::TempDir,
 }
 

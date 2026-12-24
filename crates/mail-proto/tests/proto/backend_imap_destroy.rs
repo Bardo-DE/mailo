@@ -10,8 +10,8 @@ use crate::common;
 
 use common::{Driven, password_backend, replay};
 use mail_domain::*;
-use mail_proto::backend::ImapBackend;
-use mail_proto::{Backend, Progress, ProtoError, ProtoOutcome};
+use mail_proto::backend::{Ask, Told};
+use mail_proto::{Progress, ProtoError};
 
 fn caps() -> AccountCaps {
     AccountCaps {
@@ -35,8 +35,8 @@ fn at(mailbox: &str, uidvalidity: u32, uid: u32) -> RemoteRef {
     }
 }
 
-fn destroy(remotes: Vec<RemoteRef>) -> Driven<ImapBackend> {
-    Driven::new(password_backend(caps()), ProtoOp::Destroy { remotes })
+fn destroy(remotes: Vec<RemoteRef>) -> Driven {
+    Driven::new(password_backend(caps()), Ask::Destroy { remotes })
 }
 
 #[test]
@@ -64,10 +64,7 @@ fn with_uidplus_the_named_uids_are_marked_and_expunged_by_uid() {
         "DONE\n"
     );
     let mut driven = destroy(vec![at("Trash", 1700, 7), at("Trash", 1700, 9)]);
-    assert!(matches!(
-        replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Applied
-    ));
+    assert!(matches!(replay(&mut driven, trace).unwrap(), Told::Applied));
 }
 
 #[test]
@@ -92,10 +89,7 @@ fn an_imap4rev2_server_has_uid_expunge_without_advertising_uidplus() {
         "DONE\n"
     );
     let mut driven = destroy(vec![at("Junk", 5, 12)]);
-    assert!(matches!(
-        replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Applied
-    ));
+    assert!(matches!(replay(&mut driven, trace).unwrap(), Told::Applied));
 }
 
 #[test]
@@ -154,7 +148,7 @@ fn outside_trash_and_spam_nothing_is_sent() {
     ];
     for (folder, why) in CASES {
         let mut backend = password_backend(caps());
-        let outcome = backend.begin(ProtoOp::Destroy {
+        let outcome = backend.begin(Ask::Destroy {
             remotes: vec![at(folder, 1, 7)],
         });
         match outcome {
@@ -169,7 +163,7 @@ fn outside_trash_and_spam_nothing_is_sent() {
 #[test]
 fn one_deletion_never_spans_two_mailboxes() {
     let mut backend = password_backend(caps());
-    let outcome = backend.begin(ProtoOp::Destroy {
+    let outcome = backend.begin(Ask::Destroy {
         remotes: vec![at("Trash", 1, 7), at("Junk", 1, 7)],
     });
     assert!(
@@ -182,7 +176,7 @@ fn one_deletion_never_spans_two_mailboxes() {
 fn expunging_in_general_stays_refused() {
     // Destroy is the exception, not a change of rule: Expunge is still refused, in Trash too.
     let mut backend = password_backend(caps());
-    let outcome = backend.begin(ProtoOp::Expunge {
+    let outcome = backend.begin(Ask::Expunge {
         remotes: vec![at("Trash", 1, 7)],
     });
     assert!(matches!(outcome, Progress::Failed(_)), "{outcome:?}");

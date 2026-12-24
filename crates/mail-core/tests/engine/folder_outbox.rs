@@ -128,7 +128,7 @@ async fn open(dir: &tempfile::TempDir) -> Arc<Store> {
     store
 }
 
-fn engine(port: u16, store: Arc<Store>) -> ImapEngine<ImapBackend> {
+fn engine(port: u16, store: Arc<Store>) -> ImapEngine {
     let secrets = mail_core::secrets::Vault::in_memory();
     let password = Credential::Password(SecretText::new("s3cr3t".to_owned()));
     secrets

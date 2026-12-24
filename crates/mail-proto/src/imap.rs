@@ -17,11 +17,11 @@
 //! - **`\Deleted` and `EXPUNGE` serve two purposes only.** Gmail routes `EXPUNGE` through a
 //!   per-account setting that may be `deleteForever` and cannot be read over IMAP, so nothing
 //!   here moves or cleans up by expunging. One use is the user's own "Delete forever" of mail
-//!   in the Trash or Spam folder (`ProtoOp::Destroy`), where deleting for good is the point:
+//!   in the Trash or Spam folder (`Ask::Destroy`), where deleting for good is the point:
 //!   `UID STORE +FLAGS.SILENT (\Deleted)` then `UID EXPUNGE` of the same UIDs (RFC 4315), behind
 //!   a [`ImapCommand::RequireCapability`] guard for `UIDPLUS`. The other is this client's own
-//!   copies of a draft in the Drafts folder, replaced or sent (`ProtoOp::KeepDraft`,
-//!   `ProtoOp::DropDraft`): the same two commands, on the UIDs a search for the draft's
+//!   copies of a draft in the Drafts folder, replaced or sent (`Ask::KeepDraft`,
+//!   `Ask::DropDraft`): the same two commands, on the UIDs a search for the draft's
 //!   `Message-ID` found, and the expunge left out without `UIDPLUS`. A bare `EXPUNGE` does not
 //!   exist here, because it removes every `\Deleted` message in the mailbox, other clients'
 //!   included.
@@ -74,7 +74,7 @@ pub enum ImapCommand {
         mailbox: String,
         access: Access,
         /// `(QRESYNC (<uidvalidity> <modseq>))`, only after `ENABLE QRESYNC` succeeded.
-        qresync: Option<mail_domain::Resync>,
+        qresync: Option<crate::backend::Resync>,
     },
     /// `UID FETCH <set> <items>`.
     UidFetch {

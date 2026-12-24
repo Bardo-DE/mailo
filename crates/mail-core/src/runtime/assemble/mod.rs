@@ -2,7 +2,7 @@
 //!
 //! This is the seam the protocol crates deliberately cannot cross. A `Message` needs a
 //! `MessageId`, a `ThreadId` and a stored `BlobHash`, and none of the three is anything the wire
-//! supplies — so `mail-proto` hands back `ProtoOutcome::Fetched { remote, raw }` and the work
+//! supplies — so `mail-proto` hands back `backend::Told::Fetched { remote, raw }` and the work
 //! of turning that into something the store will accept happens here, where the blob store,
 //! `mail_domain::mime` and the id space all exist.
 //!

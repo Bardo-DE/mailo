@@ -11,13 +11,12 @@
 use mail_domain::testing::{account, now};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, MoveExt,
-    ProtoOp, SaslMech, ServerLabels, ServerThreads, Supported, WatchMode,
+    SaslMech, ServerLabels, ServerThreads, Supported, WatchMode,
 };
 use mail_proto::Credential;
-use mail_proto::backend::{Authenticate, ImapBackend};
+use mail_proto::backend::{Ask, Authenticate, ImapBackend, Told};
 use mail_proto::{
-    Backend, ImapAuth, ImapCommand, ImapSession, IoNeed, IoReady, Machine, Progress, ProtoError,
-    ProtoOutcome,
+    ImapAuth, ImapCommand, ImapSession, IoNeed, IoReady, Machine, Progress, ProtoError,
 };
 
 /// A plain IMAP server's capabilities: no labels, no CONDSTORE, no MOVE, an Archive folder to
@@ -65,13 +64,13 @@ pub fn password_backend(caps: AccountCaps) -> ImapBackend {
 
 /// A backend and the one op it is to do, as a [`Machine`]: the harness drives a machine, and a
 /// backend starts from an op, so this adapts rather than duplicating the loop.
-pub struct Driven<B> {
-    pub backend: B,
-    pub op: Option<ProtoOp>,
+pub struct Driven {
+    pub backend: ImapBackend,
+    pub op: Option<Ask>,
 }
 
-impl<B> Driven<B> {
-    pub fn new(backend: B, op: ProtoOp) -> Self {
+impl Driven {
+    pub fn new(backend: ImapBackend, op: Ask) -> Self {
         Self {
             backend,
             op: Some(op),
@@ -79,15 +78,15 @@ impl<B> Driven<B> {
     }
 }
 
-impl<B: Backend> Machine for Driven<B> {
-    type Out = ProtoOutcome;
+impl Machine for Driven {
+    type Out = Told;
 
-    fn start(&mut self) -> Progress<ProtoOutcome> {
+    fn start(&mut self) -> Progress<Told> {
         let op = self.op.take().expect("start called twice");
         self.backend.begin(op)
     }
 
-    fn feed(&mut self, ready: IoReady) -> Progress<ProtoOutcome> {
+    fn feed(&mut self, ready: IoReady) -> Progress<Told> {
         self.backend.feed(ready)
     }
 }

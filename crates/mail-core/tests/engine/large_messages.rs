@@ -5,16 +5,16 @@
 //! engine putting them together: which sections it asks for, what it stores, when it falls back
 //! to fetching the message whole, and the download when someone opens the attachment.
 //!
-//! The backend is scripted rather than a server: what is asserted is the engine's decisions, and
-//! every wire format involved is tested where it is parsed.
+//! What is asserted is the engine's decisions; every wire format involved is tested where it is
+//! parsed.
 
-use crate::fixture::{acct_account, inbox, now};
+use crate::fixture::{acct_account, idle_only, inbox, now};
+use crate::imap_fake::{self, Inbox, Want};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::Arrival;
 use mail_core::runtime::ImapEngine;
 use mail_core::{Store, read};
 use mail_domain::*;
-use mail_proto::{Backend, IoReady, Progress, ProtoError, ProtoOutcome};
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
@@ -25,37 +25,28 @@ const PDF_MIME: &str = "Content-Type: application/pdf; name=\"report.pdf\"\r\nCo
 /// `%PDF-1.4` in base64. The server's figure below says nine megabytes, which is the point.
 const PDF: &str = "JVBERi0xLjQ=";
 
-fn remote() -> RemoteRef {
+const UID: u32 = 7;
+
+fn at(uid: u32) -> RemoteRef {
     RemoteRef::Imap {
         mailbox: "INBOX".to_owned(),
         uidvalidity: 1,
-        uid: 7,
+        uid,
     }
 }
 
-fn tree() -> PartTree {
-    PartTree::Multipart {
-        section: mail_domain::Section::root(),
-        subtype: "mixed".to_owned(),
-        boundary: "mix".to_owned(),
-        parts: vec![
-            PartTree::Leaf {
-                section: "1".parse().unwrap(),
-                mime: mail_domain::media_type::parse("text/plain"),
-                octets: TEXT.len() as u64,
-                attachment: false,
-            },
-            PartTree::Leaf {
-                section: "2".parse().unwrap(),
-                mime: mail_domain::media_type::parse("application/pdf"),
-                octets: 9_000_000,
-                attachment: true,
-            },
-        ],
-    }
+/// The server's description: a short text, and a PDF it says is nine megabytes.
+fn structure() -> String {
+    format!(
+        "((\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" {} 1 NIL NIL NIL NIL)\
+          (\"APPLICATION\" \"PDF\" (\"NAME\" \"report.pdf\") NIL NIL \"BASE64\" 9000000 NIL \
+          (\"ATTACHMENT\" (\"FILENAME\" \"report.pdf\")) NIL NIL) \
+          \"MIXED\" (\"BOUNDARY\" \"mix\") NIL NIL NIL)",
+        TEXT.len()
+    )
 }
 
-fn section(name: &str) -> Vec<u8> {
+fn section(name: &str) -> String {
     match name {
         "HEADER" => HEADER,
         "1.MIME" => TEXT_MIME,
@@ -64,88 +55,18 @@ fn section(name: &str) -> Vec<u8> {
         "2" => PDF,
         other => panic!("asked for a section the message does not have: {other}"),
     }
-    .as_bytes()
-    .to_vec()
+    .to_owned()
 }
 
-fn whole() -> Vec<u8> {
+fn whole() -> String {
     format!("{HEADER}--mix\r\n{TEXT_MIME}{TEXT}\r\n--mix\r\n{PDF_MIME}{PDF}\r\n--mix--\r\n")
-        .into_bytes()
 }
 
 /// What the engine asked for, in order.
 type Asked = Arc<Mutex<Vec<String>>>;
 
-struct Scripted {
-    caps: AccountCaps,
-    asked: Asked,
-    /// A server that fails producing a structure.
-    structure_fails: bool,
-}
-
-impl Backend for Scripted {
-    fn begin(&mut self, op: ProtoOp) -> Progress<ProtoOutcome> {
-        match op {
-            ProtoOp::FetchStructure { .. } => {
-                self.asked.lock().unwrap().push("structure".to_owned());
-                if self.structure_fails {
-                    return Progress::Failed(ProtoError::Malformed("server crashed".to_owned()));
-                }
-                Progress::Done(ProtoOutcome::Structures(vec![(remote(), tree())]))
-            }
-            ProtoOp::FetchSections { remote, sections } => {
-                self.asked.lock().unwrap().push(format!(
-                    "sections {}",
-                    sections
-                        .iter()
-                        .map(|s| s.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                ));
-                let parts = sections
-                    .iter()
-                    .map(|s| (s.to_string(), section(s.as_str())))
-                    .collect();
-                Progress::Done(ProtoOutcome::Sections { remote, parts })
-            }
-            ProtoOp::FetchBody { remotes } => {
-                self.asked.lock().unwrap().push("whole".to_owned());
-                Progress::Done(ProtoOutcome::Fetched {
-                    items: remotes.into_iter().map(|r| (r, whole())).collect(),
-                    flags: Vec::new(),
-                    flag_colors: Vec::new(),
-                    label_names: Vec::new(),
-                })
-            }
-            other => panic!("not scripted: {other:?}"),
-        }
-    }
-
-    fn feed(&mut self, _: IoReady) -> Progress<ProtoOutcome> {
-        unreachable!("every op above is answered without I/O")
-    }
-
-    fn caps(&self) -> &AccountCaps {
-        &self.caps
-    }
-}
-
-/// Somewhere for the engine to connect before it asks the backend anything. Nothing is read or
-/// written: the backend answers every op without I/O.
-fn somewhere_to_connect() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for sock in listener.incoming().flatten() {
-            held.push(sock);
-        }
-    });
-    port
-}
-
 struct Fixture {
-    engine: ImapEngine<Scripted>,
+    engine: ImapEngine,
     store: Arc<Store>,
     asked: Asked,
     _dir: tempfile::TempDir,
@@ -162,7 +83,7 @@ async fn fixture(structure_fails: bool) -> Fixture {
         inbox(),
         None,
         vec![Arrival {
-            remote: remote(),
+            remote: at(UID),
             raw: HEADER.as_bytes().to_vec(),
         }],
         true,
@@ -178,48 +99,29 @@ async fn fixture(structure_fails: bool) -> Fixture {
     .await
     .unwrap());
 
-    let caps = AccountCaps {
-        labels: ServerLabels::LocalOnly,
-        threads: ServerThreads::Jwz,
-        watch: WatchMode::Idle,
-        archive: ArchiveMeans::LocalOnly,
-        folders: FolderRoles::default(),
-        condstore: Condstore::Absent,
-        move_ext: MoveExt::Absent,
-        expunge: ExpungeMeans::Forbidden,
-        top: Supported::Absent,
-        pipelining: Supported::Absent,
-        connections: ConnectionBudget { max: 1 },
-        observed_at: now(),
-    };
-    let plan = AccountPlan {
-        address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap(Endpoint {
-            host: "127.0.0.1".to_owned(),
-            port: somewhere_to_connect(),
-            tls: Tls::Plaintext,
-        }),
-        outgoing: Outgoing::Smtp(Endpoint {
-            host: "127.0.0.1".to_owned(),
-            port: 1,
-            tls: Tls::Plaintext,
-        }),
-        auth: AuthPlan::Password {
-            username: Username::SameAsAddress,
-            sasl: vec![SaslMech::Plain],
-        },
-        identities: Vec::new(),
-    };
     let asked: Asked = Arc::default();
-    let backend = Scripted {
-        caps,
-        asked: asked.clone(),
-        structure_fails,
-    };
+    let recorded = asked.clone();
+    let (port, _) = imap_fake::serve(Inbox {
+        held: vec![(UID, 9_000_500), (8, 1_000)],
+        answer: Arc::new(move |_, want| {
+            let (asked, said) = match want {
+                Want::Structure => ("structure".to_owned(), vec![structure()]),
+                Want::Sections(names) => (
+                    format!("sections {}", names.join(" ")),
+                    names.iter().map(|name| section(name)).collect(),
+                ),
+                Want::Whole => ("whole".to_owned(), vec![whole()]),
+                Want::Header => panic!("the header is held already"),
+            };
+            recorded.lock().unwrap().push(asked);
+            (*want != Want::Structure || !structure_fails).then(|| vec![said])
+        }),
+    })
+    .await;
     let engine = ImapEngine::new(
         acct_account(),
-        plan,
-        backend,
+        imap_fake::plan(port),
+        imap_fake::backend(acct_account(), idle_only(now())),
         store.clone(),
         mail_core::secrets::Vault::in_memory(),
     );
@@ -327,11 +229,7 @@ async fn a_server_that_cannot_describe_the_message_sends_it_whole() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_that_could_not_be_read_rests_without_taking_anothers_place() {
     let mut it = fixture(false).await;
-    let newer = RemoteRef::Imap {
-        mailbox: "INBOX".to_owned(),
-        uidvalidity: 1,
-        uid: 8,
-    };
+    let newer = at(8);
     let raw = HEADER
         .replace("report@", "newer@")
         .replace("14 Nov", "15 Nov");

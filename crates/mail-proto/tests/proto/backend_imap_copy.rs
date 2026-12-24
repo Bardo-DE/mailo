@@ -8,7 +8,8 @@ use crate::common;
 
 use common::{Driven, password_backend, replay};
 use mail_domain::*;
-use mail_proto::{Backend, Moved, Progress, ProtoOutcome};
+use mail_proto::Progress;
+use mail_proto::backend::{Ask, Moved, Told};
 
 fn caps(archive: ArchiveMeans) -> AccountCaps {
     AccountCaps {
@@ -48,14 +49,14 @@ fn copying_sends_uid_copy_of_the_set_and_reads_where_each_copy_landed() {
     );
     let mut driven = Driven::new(
         password_backend(folders()),
-        ProtoOp::Copy {
+        Ask::Copy {
             remotes: vec![at("INBOX", 1, 9), at("INBOX", 1, 7)],
             folder: "其他文件".to_owned(),
         },
     );
     assert_eq!(
         replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Copied(vec![
+        Told::Copied(vec![
             Moved {
                 from: at("INBOX", 1, 9),
                 to: Some(at("其他文件", 77, 302)),
@@ -85,14 +86,14 @@ fn a_copy_the_server_does_not_place_is_left_to_the_sync() {
     );
     let mut driven = Driven::new(
         password_backend(folders()),
-        ProtoOp::Copy {
+        Ask::Copy {
             remotes: vec![at("Projects/2026", 3, 4)],
             folder: "Projects".to_owned(),
         },
     );
     assert_eq!(
         replay(&mut driven, trace).unwrap(),
-        ProtoOutcome::Copied(vec![Moved {
+        Told::Copied(vec![Moved {
             from: at("Projects/2026", 3, 4),
             to: None,
         }])
@@ -118,12 +119,12 @@ fn copying_on_gmail_adds_the_folders_label_and_keeps_the_inbox() {
             labels: ServerLabels::Supported,
             ..caps(ArchiveMeans::DropInbox)
         }),
-        ProtoOp::Copy {
+        Ask::Copy {
             remotes: vec![at("INBOX", 1, 42)],
             folder: "Money/Bills".to_owned(),
         },
     );
-    assert_eq!(replay(&mut driven, trace).unwrap(), ProtoOutcome::Applied);
+    assert_eq!(replay(&mut driven, trace).unwrap(), Told::Applied);
 }
 
 /// Nothing is sent for a copy into the folder it is in, which `COPY` would duplicate, nor where
@@ -135,7 +136,7 @@ fn a_copy_with_nowhere_new_to_go_sends_nothing() {
         (
             "into the folder it is in",
             folders(),
-            ProtoOp::Copy {
+            Ask::Copy {
                 remotes: vec![at("Projects", 1, 4)],
                 folder: "Projects".to_owned(),
             },
@@ -143,7 +144,7 @@ fn a_copy_with_nowhere_new_to_go_sends_nothing() {
         (
             "into the inbox, spelled another way",
             folders(),
-            ProtoOp::Copy {
+            Ask::Copy {
                 remotes: vec![at("INBOX", 1, 4)],
                 folder: "Inbox".to_owned(),
             },
@@ -151,7 +152,7 @@ fn a_copy_with_nowhere_new_to_go_sends_nothing() {
         (
             "a server that files nothing",
             caps(ArchiveMeans::LocalOnly),
-            ProtoOp::Copy {
+            Ask::Copy {
                 remotes: vec![at("INBOX", 1, 4)],
                 folder: "Projects".to_owned(),
             },
@@ -159,7 +160,7 @@ fn a_copy_with_nowhere_new_to_go_sends_nothing() {
         (
             "no address to copy from",
             folders(),
-            ProtoOp::Copy {
+            Ask::Copy {
                 remotes: Vec::new(),
                 folder: "Projects".to_owned(),
             },
@@ -168,7 +169,7 @@ fn a_copy_with_nowhere_new_to_go_sends_nothing() {
     for (case, caps, op) in cases {
         let mut backend = password_backend(caps);
         match backend.begin(op) {
-            Progress::Done(ProtoOutcome::Applied) => {}
+            Progress::Done(Told::Applied) => {}
             other => panic!("{case}: {other:?}"),
         }
     }

@@ -8,14 +8,15 @@ use crate::backend::{
 };
 use jiff::Timestamp;
 use mail_domain::{
-    AccountCaps, Condstore, FetchSince, Hue, Ingest, MailboxRef, PartTree, ProtoOp, ReadState,
-    RemoteRef, Resync, Section, SpecialUse, Star, SyncCursor, UidValidity,
+    AccountCaps, Condstore, Hue, Ingest, MailboxRef, PartTree, ReadState, RemoteRef, Section,
+    SpecialUse, Star, SyncCursor, UidValidity,
 };
-use mail_proto::{Backend, ProtoError, ProtoOutcome, SizeLimit};
+use mail_proto::backend::{Ask, FetchSince, Resync, Told};
+use mail_proto::{ProtoError, SizeLimit};
 use std::collections::{HashMap, HashSet};
 use tokio_util::sync::CancellationToken;
 
-impl<B: Backend + Send> Imap<B> {
+impl Imap {
     pub(super) fn mailbox(&self, path: &str) -> MailboxRef {
         MailboxRef {
             account: self.account.clone(),
@@ -25,16 +26,16 @@ impl<B: Backend + Send> Imap<B> {
 
     /// Ask the server what it supports, before signing in and after.
     pub async fn supports(&self, cancel: &CancellationToken) -> Result<AccountCaps, Error> {
-        match self.run(ProtoOp::FetchCaps, None, cancel).await? {
-            ProtoOutcome::Caps(caps) => Ok(*caps),
+        match self.run(Ask::FetchCaps, cancel).await? {
+            Told::Caps(caps) => Ok(*caps),
             _ => Err(unasked("a question of capabilities")),
         }
     }
 
     /// Ask `op`, answered by what the server says of messages.
-    async fn state(&self, op: ProtoOp, cancel: &CancellationToken) -> Result<Ingest, Error> {
-        match self.run(op, None, cancel).await? {
-            ProtoOutcome::Ingested(ingest) => Ok(*ingest),
+    async fn state(&self, op: Ask, cancel: &CancellationToken) -> Result<Ingest, Error> {
+        match self.run(op, cancel).await? {
+            Told::Ingested(ingest) => Ok(*ingest),
             _ => Err(unasked("a listing")),
         }
     }
@@ -47,8 +48,8 @@ impl<B: Backend + Send> Imap<B> {
     ) -> Result<Vec<Message>, Error> {
         let whole = depth == Depth::Whole;
         let op = match depth {
-            Depth::Whole => ProtoOp::FetchBody { remotes },
-            Depth::Headers { .. } => ProtoOp::FetchHeaders { remotes },
+            Depth::Whole => Ask::FetchBody { remotes },
+            Depth::Headers { .. } => Ask::FetchHeaders { remotes },
             Depth::State => {
                 return Err(ProtoError::Unsupported(
                     "the state of some messages alone: ask for the mailbox's".to_owned(),
@@ -56,12 +57,12 @@ impl<B: Backend + Send> Imap<B> {
                 .into());
             }
         };
-        let ProtoOutcome::Fetched {
+        let Told::Fetched {
             items,
             flags,
             flag_colors,
             label_names,
-        } = self.run(op, None, cancel).await?
+        } = self.run(op, cancel).await?
         else {
             return Err(unasked("a fetch"));
         };
@@ -153,7 +154,7 @@ fn modseq(cursor: Option<&SyncCursor>) -> Option<u64> {
     }
 }
 
-impl<B: Backend + Send> Pull for Imap<B> {
+impl Pull for Imap {
     fn folders<'a>(
         &'a self,
         _: Option<&'a str>,
@@ -161,9 +162,7 @@ impl<B: Backend + Send> Pull for Imap<B> {
         _: Timestamp,
     ) -> Answer<'a, Result<Option<Listing>, Error>> {
         Box::pin(async move {
-            let ProtoOutcome::Folders { caps, listed } =
-                self.run(ProtoOp::ListFolders, None, cancel).await?
-            else {
+            let Told::Folders { caps, listed } = self.run(Ask::ListFolders, cancel).await? else {
                 return Err(unasked("a listing of folders"));
             };
             // Every account has an inbox (RFC 9051 §5.1), so a list without one is a list that
@@ -201,7 +200,7 @@ impl<B: Backend + Send> Pull for Imap<B> {
                 ),
                 Start::Onward(_) => return Err(unasked("a listing of one page")),
             };
-            let op = ProtoOp::FetchEnvelopes {
+            let op = Ask::FetchEnvelopes {
                 mailbox: self.mailbox(mailbox),
                 since,
             };
@@ -241,7 +240,7 @@ impl<B: Backend + Send> Pull for Imap<B> {
     }
 }
 
-impl<B: Backend + Send> Recheck for Imap<B> {
+impl Recheck for Imap {
     /// Without a change number to go by, every message's: a server with no `CONDSTORE` answers
     /// `CHANGEDSINCE` with an error.
     fn states<'a>(
@@ -252,7 +251,7 @@ impl<B: Backend + Send> Recheck for Imap<B> {
     ) -> Answer<'a, Result<Page, Error>> {
         Box::pin(async move {
             let condstore = self.believed().await.condstore;
-            let op = ProtoOp::FetchFlags {
+            let op = Ask::FetchFlags {
                 mailbox: self.mailbox(mailbox),
                 since_modseq: modseq(since).filter(|_| condstore.changedsince()),
             };
@@ -280,14 +279,14 @@ impl<B: Backend + Send> Recheck for Imap<B> {
                 }
                 _ => None,
             };
-            let op = ProtoOp::ListRemote {
+            let op = Ask::ListRemote {
                 mailbox: self.mailbox(mailbox),
                 since,
             };
-            let (ingest, gone) = match self.run(op, None, cancel).await? {
+            let (ingest, gone) = match self.run(op, cancel).await? {
                 // The ranges are as wide as the server cared to make them: only a UID held here
                 // can be gone.
-                ProtoOutcome::Resynced { ingest, vanished } => {
+                Told::Resynced { ingest, vanished } => {
                     let went = |remote: &&RemoteRef| {
                         matches!((*remote, since), (
                             RemoteRef::Imap { uidvalidity, uid, .. },
@@ -297,7 +296,7 @@ impl<B: Backend + Send> Recheck for Imap<B> {
                     };
                     (ingest, held.iter().filter(went).cloned().collect())
                 }
-                ProtoOutcome::Ingested(ingest) => {
+                Told::Ingested(ingest) => {
                     let left: HashSet<RemoteRef> = self
                         .surveyed()
                         .await
@@ -323,18 +322,18 @@ impl<B: Backend + Send> Recheck for Imap<B> {
     }
 }
 
-impl<B: Backend + Send> Parts for Imap<B> {
+impl Parts for Imap {
     fn trees<'a>(
         &'a self,
         remotes: &'a [RemoteRef],
         cancel: &'a CancellationToken,
     ) -> Answer<'a, Result<Vec<(RemoteRef, PartTree)>, Error>> {
         Box::pin(async move {
-            let op = ProtoOp::FetchStructure {
+            let op = Ask::FetchStructure {
                 remotes: remotes.to_vec(),
             };
-            match self.run(op, None, cancel).await? {
-                ProtoOutcome::Structures(trees) => Ok(trees),
+            match self.run(op, cancel).await? {
+                Told::Structures(trees) => Ok(trees),
                 _ => Err(unasked("a structure")),
             }
         })
@@ -347,12 +346,12 @@ impl<B: Backend + Send> Parts for Imap<B> {
         cancel: &'a CancellationToken,
     ) -> Answer<'a, Result<HashMap<String, Vec<u8>>, Error>> {
         Box::pin(async move {
-            let op = ProtoOp::FetchSections {
+            let op = Ask::FetchSections {
                 remote: remote.clone(),
                 sections,
             };
-            match self.run(op, None, cancel).await? {
-                ProtoOutcome::Sections { parts, .. } => Ok(parts.into_iter().collect()),
+            match self.run(op, cancel).await? {
+                Told::Sections { parts, .. } => Ok(parts.into_iter().collect()),
                 _ => Err(unasked("a part")),
             }
         })

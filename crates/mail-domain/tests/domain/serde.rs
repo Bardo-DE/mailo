@@ -356,21 +356,6 @@ fn imap_cursor() -> SyncCursor {
 
 fn proto_ops() -> Vec<ProtoOp> {
     vec![
-        ProtoOp::FetchCaps,
-        ProtoOp::ListFolders,
-        ProtoOp::FetchEnvelopes {
-            mailbox: mailbox_ref(),
-            since: FetchSince::Beginning,
-        },
-        ProtoOp::FetchEnvelopes {
-            mailbox: mailbox_ref(),
-            since: FetchSince::After {
-                cursor: imap_cursor(),
-            },
-        },
-        ProtoOp::FetchBody {
-            remotes: vec![imap_ref()],
-        },
         ProtoOp::SetFlags {
             remotes: vec![imap_ref()],
             read: Some(ReadState::Read),
@@ -405,11 +390,6 @@ fn proto_ops() -> Vec<ProtoOp> {
             remotes: vec![RemoteRef::Pop {
                 uidl: "UID-1".to_owned(),
             }],
-        },
-        ProtoOp::Watch {
-            mailbox: mailbox_ref(),
-            uidnext: None,
-            also: Vec::new(),
         },
         ProtoOp::AddKeyword {
             remotes: vec![imap_ref()],
@@ -910,15 +890,6 @@ fn remote_types_round_trip() {
         ],
     );
     round_trip_each("UidValidity", vec![UidValidity::Same, UidValidity::Reset]);
-    round_trip_each(
-        "FetchSince",
-        vec![
-            FetchSince::Beginning,
-            FetchSince::After {
-                cursor: SyncCursor::Pop,
-            },
-        ],
-    );
     round_trip_each("ProtoOp", proto_ops());
     round_trip_each(
         "Retry",
@@ -1477,10 +1448,6 @@ fixtures! {
         SyncCursor::Jmap { email_state: "e42".to_owned(), mailbox_state: "m7".to_owned() },
     ],
     "uid_validity.json" => Vec<UidValidity> = vec![UidValidity::Same, UidValidity::Reset],
-    "fetch_since.json" => Vec<FetchSince> = vec![
-        FetchSince::Beginning,
-        FetchSince::After { cursor: imap_cursor() },
-    ],
     // Regenerated once, when `ProtoOp::Submit` gained `mail_from` and `rcpt_to`. The corpus is
     // append-only precisely so that a break like this cannot pass unnoticed, so the argument
     // for retiring the old file is recorded rather than assumed: the only writer of a stored
@@ -1488,6 +1455,10 @@ fixtures! {
     // matched `SetFlags | SetMailbox | SetLabels` and nothing else. No `Submit` had ever been
     // written to any outbox, so no row of the old shape exists to be read back. The retired
     // content remains in git history.
+    //
+    // What reads the server (`fetch_caps`, `list_folders`, `fetch_*`, `watch`) left it, and
+    // `fetch_since.json` with it, for the same reason: nothing ever queued one. A pass asked them
+    // of a session directly.
     "proto_ops.json" => Vec<ProtoOp> = proto_ops(),
     "retries.json" => Vec<Retry> = vec![
         Retry::Now,

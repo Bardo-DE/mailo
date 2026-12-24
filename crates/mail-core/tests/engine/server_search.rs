@@ -216,7 +216,7 @@ fn caps() -> AccountCaps {
 
 struct Fixture {
     store: Arc<Store>,
-    engine: ImapEngine<ImapBackend>,
+    engine: ImapEngine,
     _dir: tempfile::TempDir,
 }
 
@@ -348,7 +348,7 @@ async fn searches_all_mail_and_keeps_only_what_is_new(esearch: bool) {
     let mut f = fixture(port).await;
     assert_eq!(subjects(&f.store).await, vec!["lunch on friday"]);
 
-    let Searched::Found(hits) = f.engine.search_imap(&lunch(), &[], now()).await.unwrap() else {
+    let Searched::Found(hits) = f.engine.search(&lunch(), &[], now()).await.unwrap() else {
         panic!("the search was not asked");
     };
     assert_eq!(hits.messages.len(), 2, "both lunches: {hits:?}");
@@ -395,7 +395,7 @@ async fn searches_all_mail_and_keeps_only_what_is_new(esearch: bool) {
     );
 
     // Again: everything it finds is held now, so nothing is fetched.
-    let Searched::Found(again) = f.engine.search_imap(&lunch(), &[], now()).await.unwrap() else {
+    let Searched::Found(again) = f.engine.search(&lunch(), &[], now()).await.unwrap() else {
         panic!("the search was not asked");
     };
     assert_eq!(again.messages, hits.messages);
@@ -441,7 +441,7 @@ async fn a_query_that_cannot_be_asked_sends_nothing() {
     let (port, seen) = serve(true).await;
     let mut f = fixture(port).await;
     let pinned = Filter::And(vec![Filter::Pinned, lunch()]);
-    let said = f.engine.search_imap(&pinned, &[], now()).await.unwrap();
+    let said = f.engine.search(&pinned, &[], now()).await.unwrap();
     assert_eq!(
         said,
         Searched::Unsaid(mail_core::runtime::Unsaid(vec![

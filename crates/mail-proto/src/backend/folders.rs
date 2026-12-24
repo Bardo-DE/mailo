@@ -1,4 +1,4 @@
-//! Mailbox management over IMAP: the walks `ProtoOp::Folder` becomes, reading a listing, and
+//! Mailbox management over IMAP: the walks `Ask::Folder` becomes, reading a listing, and
 //! telling a refusal that means "already done" from one that means "no".
 //!
 //! Separate from `imap.rs` because none of it touches a message, and that file is long enough.
@@ -156,7 +156,7 @@ fn unescape(quoted: &str) -> String {
     out
 }
 
-/// Which listed folder plays which role, as [`ProtoOutcome::Folders`] carries them in the
+/// Which listed folder plays which role, as [`Told::Folders`] carries them in the
 /// capabilities.
 ///
 /// From the parsed listing and nothing else, so a role's path is the folder's path, however
@@ -170,7 +170,7 @@ fn unescape(quoted: &str) -> String {
 /// layouts keep them, so a user's `Projects/Sent` is never taken for the account's; and only for
 /// Sent, Drafts, Trash and Junk, since the archive is found another way ([`role_of`]).
 ///
-/// [`ProtoOutcome::Folders`]: crate::ProtoOutcome::Folders
+/// [`Told::Folders`]: crate::Told::Folders
 pub(crate) fn roles(listed: &[Folder]) -> FolderRoles {
     let mut named: Vec<(String, MailboxRole)> = listed
         .iter()

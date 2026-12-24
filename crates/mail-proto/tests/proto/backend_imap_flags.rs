@@ -8,7 +8,7 @@ use crate::common;
 
 use common::{Driven, password_backend, replay};
 use mail_domain::*;
-use mail_proto::ProtoOutcome;
+use mail_proto::backend::{Ask, FetchSince, Told};
 
 fn caps(labels: ServerLabels) -> AccountCaps {
     AccountCaps {
@@ -41,7 +41,7 @@ const SELECTED: &str = concat!(
 
 /// What `op` sends against a server keeping labels as `labels`, checked line by line by the
 /// harness: `stores` are the client's `UID STORE` lines after the select.
-fn stores(labels: ServerLabels, op: ProtoOp, stores: &[&str]) {
+fn stores(labels: ServerLabels, op: Ask, stores: &[&str]) {
     let mut trace = format!("{SIGN_IN}{SELECTED}");
     for (n, line) in stores.iter().enumerate() {
         let tag = format!("a{:03}", n + 3);
@@ -50,7 +50,7 @@ fn stores(labels: ServerLabels, op: ProtoOp, stores: &[&str]) {
     trace.push_str("DONE\n");
     let mut driven = Driven::new(password_backend(caps(labels)), op);
     assert!(
-        matches!(replay(&mut driven, &trace).unwrap(), ProtoOutcome::Applied),
+        matches!(replay(&mut driven, &trace).unwrap(), Told::Applied),
         "{stores:?}"
     );
 }
@@ -85,7 +85,7 @@ fn a_colour_is_stored_as_apple_mail_stores_it() {
     for (hue, lines) in cases {
         stores(
             ServerLabels::Keywords,
-            ProtoOp::SetFlag {
+            Ask::SetFlag {
                 remotes: vec![at(7)],
                 hue,
             },
@@ -100,7 +100,7 @@ fn a_colour_is_stored_as_apple_mail_stores_it() {
 fn a_server_without_keywords_is_sent_the_flag_alone() {
     stores(
         ServerLabels::LocalOnly,
-        ProtoOp::SetFlag {
+        Ask::SetFlag {
             remotes: vec![at(7)],
             hue: Hue::Blue,
         },
@@ -108,7 +108,7 @@ fn a_server_without_keywords_is_sent_the_flag_alone() {
     );
     stores(
         ServerLabels::LocalOnly,
-        ProtoOp::SetFlags {
+        Ask::SetFlags {
             remotes: vec![at(7)],
             read: None,
             star: Some(Star::Unstarred),
@@ -123,7 +123,7 @@ fn a_server_without_keywords_is_sent_the_flag_alone() {
 fn gmail_is_sent_the_flag_alone_and_its_keywords_are_no_colour() {
     stores(
         ServerLabels::Supported,
-        ProtoOp::SetFlag {
+        Ask::SetFlag {
             remotes: vec![at(7)],
             hue: Hue::Orange,
         },
@@ -131,7 +131,7 @@ fn gmail_is_sent_the_flag_alone_and_its_keywords_are_no_colour() {
     );
     stores(
         ServerLabels::Supported,
-        ProtoOp::SetFlags {
+        Ask::SetFlags {
             remotes: vec![at(7)],
             read: None,
             star: Some(Star::Unstarred),
@@ -149,7 +149,7 @@ fn gmail_is_sent_the_flag_alone_and_its_keywords_are_no_colour() {
 fn unflagging_clears_the_colour() {
     stores(
         ServerLabels::Keywords,
-        ProtoOp::SetFlags {
+        Ask::SetFlags {
             remotes: vec![at(7)],
             read: None,
             star: Some(Star::Unstarred),
@@ -164,7 +164,7 @@ fn unflagging_clears_the_colour() {
 fn labels_are_stored_as_keywords() {
     stores(
         ServerLabels::Keywords,
-        ProtoOp::SetLabels {
+        Ask::SetLabels {
             remotes: vec![at(7), at(9)],
             add: vec![
                 "To Do".to_owned(),
@@ -182,7 +182,7 @@ fn labels_are_stored_as_keywords() {
 fn local_labels_are_not_sent() {
     let mut driven = Driven::new(
         password_backend(caps(ServerLabels::LocalOnly)),
-        ProtoOp::SetLabels {
+        Ask::SetLabels {
             remotes: vec![at(7)],
             add: vec!["Work".to_owned()],
             remove: Vec::new(),
@@ -190,7 +190,7 @@ fn local_labels_are_not_sent() {
     );
     assert!(matches!(
         replay(&mut driven, "DONE\n").unwrap(),
-        ProtoOutcome::Applied
+        Told::Applied
     ));
 }
 
@@ -213,7 +213,7 @@ fn surveyed(labels: ServerLabels, fetch_lines: &str) -> Ingest {
     );
     let mut driven = Driven::new(
         password_backend(caps(labels)),
-        ProtoOp::FetchEnvelopes {
+        Ask::FetchEnvelopes {
             mailbox: MailboxRef {
                 account: mail_domain::testing::account(),
                 path: "INBOX".to_owned(),
@@ -222,7 +222,7 @@ fn surveyed(labels: ServerLabels, fetch_lines: &str) -> Ingest {
         },
     );
     match replay(&mut driven, &trace).unwrap() {
-        ProtoOutcome::Ingested(ingest) => *ingest,
+        Told::Ingested(ingest) => *ingest,
         other => panic!("{other:?}"),
     }
 }
@@ -299,9 +299,9 @@ fn permanent_flags_decide_whether_labels_are_keywords() {
         );
         let mut driven = Driven::new(
             password_backend(caps(ServerLabels::LocalOnly)),
-            ProtoOp::FetchCaps,
+            Ask::FetchCaps,
         );
-        let ProtoOutcome::Caps(found) = replay(&mut driven, &trace).unwrap() else {
+        let Told::Caps(found) = replay(&mut driven, &trace).unwrap() else {
             panic!("expected caps: {permanent}");
         };
         assert_eq!(found.labels, want, "{advertised} / {permanent}");

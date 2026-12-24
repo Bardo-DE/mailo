@@ -1,7 +1,7 @@
 # Trace format
 
 Every protocol test is a transcript. No test in this crate opens a socket; the replay harness
-in `crates/mail-proto/tests/common/mod.rs` feeds a [`Machine`] or [`Backend`] from a file and
+in `crates/mail-proto/tests/common/mod.rs` feeds a [`Machine`] or an [`ImapBackend`] from a file and
 asserts what it writes back.
 
 This format is part of the frozen interface: every session is tested through the one harness.

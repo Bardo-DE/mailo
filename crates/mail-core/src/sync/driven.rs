@@ -90,7 +90,7 @@ pub(super) trait Driven {
     async fn let_go(&mut self) {}
 }
 
-impl<B: mail_proto::Backend + Send> Driven for ImapEngine<B> {
+impl Driven for ImapEngine {
     fn store(&self) -> &Store {
         self.store()
     }

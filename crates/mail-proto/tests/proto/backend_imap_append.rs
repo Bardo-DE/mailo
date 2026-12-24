@@ -1,4 +1,4 @@
-//! `ProtoOp::Append` on the wire: the literal sent the way the server asked for it, and the
+//! `Ask::Append` on the wire: the literal sent the way the server asked for it, and the
 //! address the server gave the message read back out of its completion.
 //!
 //! SYNTHETIC traces, written from RFC 3501 §6.3.11, RFC 7888 (`LITERAL+`, `LITERAL-`) and
@@ -11,24 +11,21 @@ use base64::engine::general_purpose::STANDARD;
 use common::{Driven, password_backend, replay};
 use mail_domain::testing::account;
 use mail_domain::*;
-use mail_proto::backend::ImapBackend;
-use mail_proto::{Backend, Machine, Progress, ProtoOutcome};
+use mail_proto::backend::{Ask, Told};
 
 const RAW: &[u8] = b"Subject: hi\r\n\r\nbody\r\n";
 
-fn append() -> Driven<ImapBackend> {
-    let mut backend = password_backend(common::caps());
-    backend.stage_append(RAW.to_vec());
+fn append() -> Driven {
     Driven {
-        backend,
-        op: Some(ProtoOp::Append {
+        backend: password_backend(common::caps()),
+        op: Some(Ask::Append {
             mailbox: MailboxRef {
                 account: account(),
                 path: "Archive".to_owned(),
             },
             flags: vec![SystemFlag::Seen, SystemFlag::Flagged],
             date: jiff::Timestamp::from_second(1_641_032_430).ok(),
-            raw: BlobHash::of(b"raw message"),
+            raw: RAW.to_vec(),
         }),
     }
 }
@@ -59,7 +56,7 @@ fn a_synchronizing_literal_waits_for_the_continuation_and_appenduid_is_kept() {
     let outcome = replay(&mut append(), &trace).unwrap();
     assert_eq!(
         outcome,
-        ProtoOutcome::Appended {
+        Told::Appended {
             remote: Some(RemoteRef::Imap {
                 mailbox: "Archive".to_owned(),
                 uidvalidity: 38505,
@@ -88,7 +85,7 @@ fn a_non_synchronizing_literal_follows_the_line_at_once() {
         STANDARD.encode(&write)
     );
     let outcome = replay(&mut append(), &trace).unwrap();
-    assert_eq!(outcome, ProtoOutcome::Appended { remote: None });
+    assert_eq!(outcome, Told::Appended { remote: None });
 }
 
 /// `LITERAL-` promises the same only up to 4096 bytes; a small message qualifies.
@@ -110,14 +107,6 @@ fn literal_minus_covers_a_small_message() {
     );
     assert!(matches!(
         replay(&mut append(), &trace).unwrap(),
-        ProtoOutcome::Appended { remote: Some(_) }
+        Told::Appended { remote: Some(_) }
     ));
-}
-
-/// An upload with nothing staged is refused before anything is sent.
-#[test]
-fn an_append_with_no_bytes_staged_is_refused() {
-    let mut driven = append();
-    driven.backend = password_backend(common::caps());
-    assert!(matches!(driven.start(), Progress::Failed(_)));
 }

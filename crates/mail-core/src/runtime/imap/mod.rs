@@ -17,10 +17,10 @@ use crate::secrets::tokens::{Stored, TokenSource};
 use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, AccountId, AccountPlan, BlobHash, Filter, Folder, LabelId, MailboxRef, MessageId,
-    ProtoOp, RemoteRef, SyncCursor, WatchMode,
+    RemoteRef, SyncCursor, WatchMode,
 };
-use mail_proto::backend::ImapBackend;
-use mail_proto::{Backend, ProtoOutcome, Storage};
+use mail_proto::Storage;
+use mail_proto::backend::{Ask, ImapBackend, Told};
 use mail_store::{Store, StoreError, account, folder, remote};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -65,10 +65,10 @@ impl Default for Cadence {
 }
 
 /// Drives one account.
-pub struct ImapEngine<B: Backend> {
+pub struct ImapEngine {
     courier: Courier,
     /// The incoming server.
-    server: Imap<B>,
+    server: Imap,
     /// What the server was last seen to support, before what the person chose is laid over it.
     believed: AccountCaps,
     secrets: crate::secrets::Vault,
@@ -100,11 +100,11 @@ pub enum Notify {
     Absent,
 }
 
-impl<B: Backend + Send> ImapEngine<B> {
+impl ImapEngine {
     pub fn new(
         account: AccountId,
         plan: AccountPlan,
-        backend: B,
+        backend: ImapBackend,
         store: Arc<Store>,
         secrets: crate::secrets::Vault,
     ) -> Self {
@@ -381,19 +381,19 @@ impl<B: Backend + Send> ImapEngine<B> {
             Notify::Unasked | Notify::Works => self.also.iter().map(|m| m.path.clone()).collect(),
         };
         let asking = !also.is_empty();
-        let watch = ProtoOp::Watch {
+        let watch = Ask::Watch {
             mailbox: mailbox.clone(),
             uidnext,
             also,
         };
-        let watched = self.server.run(watch, None, cancel).await;
+        let watched = self.server.run(watch, cancel).await;
         match watched.map_err(RuntimeError::from) {
             // The server took the other mailboxes, or was never asked to.
-            Ok(ProtoOutcome::Woken) if asking => {
+            Ok(Told::Woken) if asking => {
                 self.notify = Notify::Works;
                 Ok(true)
             }
-            Ok(ProtoOutcome::Woken) => Ok(true),
+            Ok(Told::Woken) => Ok(true),
             // No `NOTIFY`: nothing was sent past the capability check, and the other mailboxes
             // are the caller's to watch.
             Err(RuntimeError::Proto(ref e))
@@ -526,12 +526,12 @@ impl<B: Backend + Send> ImapEngine<B> {
     }
 }
 
-impl ImapEngine<ImapBackend> {
+impl ImapEngine {
     /// Search the server for `filter`, and keep the headers of what it finds here.
     ///
     /// `labels` is every label this client knows on the account, by name, for `label:` on Gmail.
     /// [`Searched::Unsaid`], with nothing sent, when the query cannot be asked faithfully.
-    pub async fn search_imap(
+    pub async fn search(
         &mut self,
         filter: &Filter,
         labels: &[(LabelId, String)],
@@ -554,7 +554,7 @@ impl ImapEngine<ImapBackend> {
     }
 
     /// The account's storage as the server counts it: `None` when the server offers no quota.
-    pub async fn quota_imap(&self) -> Result<Option<Storage>, RuntimeError> {
+    pub async fn quota(&self) -> Result<Option<Storage>, RuntimeError> {
         Ok(self.server.quota().await?)
     }
 }
@@ -562,7 +562,7 @@ impl ImapEngine<ImapBackend> {
 // Written by hand rather than derived: the plan holds the account's configuration and a
 // backend holds a credential factory, so a derived Debug would either not compile or print more
 // than it should. This prints what is useful for a log and nothing that is secret.
-impl<B: Backend> std::fmt::Debug for ImapEngine<B> {
+impl std::fmt::Debug for ImapEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ImapEngine")
             .field("account", &self.courier.account)

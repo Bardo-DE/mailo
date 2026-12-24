@@ -6,12 +6,12 @@ use crate::backend::socket::drive::drive;
 use crate::backend::{Answer, Bytes, Error, Hits, Message, Quota, Search};
 use mail_domain::{AccountCaps, Filter, Folder, LabelId, RemoteRef};
 use mail_proto::Storage;
-use mail_proto::backend::{Found, ImapBackend};
+use mail_proto::backend::Found;
 use mail_proto::search::Asked;
 use mail_proto::search::imap::{ImapCtx, translate};
 use tokio_util::sync::CancellationToken;
 
-impl Quota for Imap<ImapBackend> {
+impl Quota for Imap {
     fn quota(&self) -> Answer<'_, Result<Option<Storage>, Error>> {
         Box::pin(self.walk(|backend, line| {
             Box::pin(
@@ -24,7 +24,7 @@ impl Quota for Imap<ImapBackend> {
 /// Searching the folders an account is known to have: a query names mailboxes, and IMAP is asked
 /// of one at a time.
 pub(crate) struct Within<'a> {
-    pub server: &'a Imap<ImapBackend>,
+    pub server: &'a Imap,
     pub folders: &'a [Folder],
     pub caps: &'a AccountCaps,
 }

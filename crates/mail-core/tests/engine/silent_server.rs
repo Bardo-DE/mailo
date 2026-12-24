@@ -172,7 +172,7 @@ fn caps() -> AccountCaps {
 }
 
 struct Fixture {
-    engine: ImapEngine<ImapBackend>,
+    engine: ImapEngine,
     _dir: tempfile::TempDir,
 }
 

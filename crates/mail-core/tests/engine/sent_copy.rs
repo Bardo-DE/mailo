@@ -234,7 +234,7 @@ fn draft() -> Draft {
 
 struct Sending {
     store: Arc<Store>,
-    engine: ImapEngine<ImapBackend>,
+    engine: ImapEngine,
     draft: Draft,
     _dir: tempfile::TempDir,
 }

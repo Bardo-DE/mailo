@@ -376,7 +376,7 @@ fn secrets(incoming: &Credential) -> mail_core::secrets::Vault {
 }
 
 struct Reading {
-    engine: ImapEngine<ImapBackend>,
+    engine: ImapEngine,
     secrets: mail_core::secrets::Vault,
     clock: Clock,
     _dir: tempfile::TempDir,

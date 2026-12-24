@@ -16,8 +16,8 @@ use base64::engine::general_purpose::STANDARD;
 use common::{Driven, password_backend, replay};
 use mail_domain::testing::account;
 use mail_domain::*;
-use mail_proto::backend::ImapBackend;
-use mail_proto::{Backend, Progress, ProtoError, ProtoOutcome};
+use mail_proto::backend::{Ask, Told};
+use mail_proto::{Progress, ProtoError};
 
 const RAW: &[u8] = b"Subject: hi\r\n\r\nbody\r\n";
 const ID: &str = "0b5e7c1a-0000-4000-8000-00000000d1a7@example.test";
@@ -39,24 +39,21 @@ fn drafts(path: &str) -> MailboxRef {
     }
 }
 
-fn keep() -> Driven<ImapBackend> {
-    let mut backend = password_backend(caps());
-    backend.stage_append(RAW.to_vec());
+fn keep() -> Driven {
     Driven::new(
-        backend,
-        ProtoOp::KeepDraft {
-            draft: DraftId::generate(),
+        password_backend(caps()),
+        Ask::KeepDraft {
             mailbox: drafts("Drafts"),
             message_id: ID.to_owned(),
+            raw: RAW.to_vec(),
         },
     )
 }
 
-fn drop_draft() -> Driven<ImapBackend> {
+fn drop_draft() -> Driven {
     Driven::new(
         password_backend(caps()),
-        ProtoOp::DropDraft {
-            draft: DraftId::generate(),
+        Ask::DropDraft {
             mailbox: drafts("Drafts"),
             message_id: ID.to_owned(),
         },
@@ -106,7 +103,7 @@ fn a_first_copy_is_searched_for_then_uploaded_and_nothing_is_marked() {
         prelude("IMAP4rev1 UIDPLUS"),
         append("a005"),
     );
-    assert_eq!(replay(&mut keep(), &trace).unwrap(), ProtoOutcome::Applied);
+    assert_eq!(replay(&mut keep(), &trace).unwrap(), Told::Applied);
 }
 
 #[test]
@@ -128,7 +125,7 @@ fn the_copies_found_before_the_upload_are_marked_and_expunged_by_uid_after_it() 
         prelude("IMAP4rev1 UIDPLUS"),
         append("a005"),
     );
-    assert_eq!(replay(&mut keep(), &trace).unwrap(), ProtoOutcome::Applied);
+    assert_eq!(replay(&mut keep(), &trace).unwrap(), Told::Applied);
 }
 
 #[test]
@@ -146,7 +143,7 @@ fn without_uidplus_the_old_copies_are_marked_and_left_unexpunged() {
         prelude("IMAP4rev1"),
         append("a005"),
     );
-    assert_eq!(replay(&mut keep(), &trace).unwrap(), ProtoOutcome::Applied);
+    assert_eq!(replay(&mut keep(), &trace).unwrap(), Told::Applied);
 }
 
 #[test]
@@ -165,7 +162,7 @@ fn an_imap4rev2_server_expunges_the_old_copies_without_advertising_uidplus() {
         prelude("IMAP4rev1 IMAP4rev2"),
         append("a005"),
     );
-    assert_eq!(replay(&mut keep(), &trace).unwrap(), ProtoOutcome::Applied);
+    assert_eq!(replay(&mut keep(), &trace).unwrap(), Told::Applied);
 }
 
 #[test]
@@ -183,10 +180,7 @@ fn dropping_a_draft_marks_and_expunges_every_copy_found_and_uploads_nothing() {
          DONE\n",
         prelude("IMAP4rev1 UIDPLUS"),
     );
-    assert_eq!(
-        replay(&mut drop_draft(), &trace).unwrap(),
-        ProtoOutcome::Applied
-    );
+    assert_eq!(replay(&mut drop_draft(), &trace).unwrap(), Told::Applied);
 }
 
 #[test]
@@ -198,10 +192,7 @@ fn dropping_a_draft_with_no_copy_there_sends_nothing_after_the_search() {
          DONE\n",
         prelude("IMAP4rev1 UIDPLUS"),
     );
-    assert_eq!(
-        replay(&mut drop_draft(), &trace).unwrap(),
-        ProtoOutcome::Applied
-    );
+    assert_eq!(replay(&mut drop_draft(), &trace).unwrap(), Told::Applied);
 }
 
 #[test]
@@ -224,10 +215,7 @@ fn only_the_search_s_own_answer_names_what_is_marked() {
          S: a004 OK done\n\
          DONE\n",
     );
-    assert_eq!(
-        replay(&mut drop_draft(), &trace).unwrap(),
-        ProtoOutcome::Applied
-    );
+    assert_eq!(replay(&mut drop_draft(), &trace).unwrap(), Told::Applied);
 }
 
 #[test]
@@ -240,19 +228,17 @@ fn outside_the_drafts_folder_nothing_is_sent() {
     ];
     for (folder, why) in CASES {
         for op in [
-            ProtoOp::KeepDraft {
-                draft: DraftId::generate(),
+            Ask::KeepDraft {
                 mailbox: drafts(folder),
                 message_id: ID.to_owned(),
+                raw: RAW.to_vec(),
             },
-            ProtoOp::DropDraft {
-                draft: DraftId::generate(),
+            Ask::DropDraft {
                 mailbox: drafts(folder),
                 message_id: ID.to_owned(),
             },
         ] {
             let mut backend = password_backend(caps());
-            backend.stage_append(RAW.to_vec());
             match backend.begin(op) {
                 Progress::Failed(ProtoError::Unsupported(text)) => {
                     assert!(text.contains(folder), "{folder} ({why}): {text}")
@@ -274,8 +260,7 @@ fn a_message_id_that_could_break_out_of_the_search_is_refused() {
         "a>@example.test",
     ] {
         let mut backend = password_backend(caps());
-        let outcome = backend.begin(ProtoOp::DropDraft {
-            draft: DraftId::generate(),
+        let outcome = backend.begin(Ask::DropDraft {
             mailbox: drafts("Drafts"),
             message_id: id.to_owned(),
         });

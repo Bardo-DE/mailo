@@ -13,7 +13,6 @@ use crate::sync::{Mode, fetch_folder, imap_engine, poll_floor, pushed_folders, t
 use mail_domain::{Filter, LabelId, MailboxRef, MessageId};
 use mail_logic::schedule::Lost;
 use mail_proto::Storage;
-use mail_proto::backend::ImapBackend;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -24,10 +23,7 @@ const WIND_DOWN: Duration = Duration::from_secs(3);
 pub(crate) struct Imap;
 
 /// An engine for `run`'s account, signed in with a fresh credential and kept fresh.
-pub(crate) async fn signed_engine(
-    run: &Run<'_>,
-    mode: Mode,
-) -> Result<ImapEngine<ImapBackend>, PassFailure> {
+pub(crate) async fn signed_engine(run: &Run<'_>, mode: Mode) -> Result<ImapEngine, PassFailure> {
     let Signed { held, renewal } = signed_in(run, mode).await?;
     let engine = imap_engine(run.store, run.account, held, run.secrets.clone())
         .with_wanted(run.wanted.clone());
@@ -86,7 +82,7 @@ impl Access for Imap {
         Box::pin(async move {
             let mut engine = signed_engine(run, Mode::Once).await?;
             engine
-                .search_imap(filter, labels, run.now)
+                .search(filter, labels, run.now)
                 .await
                 .map_err(|e| PassFailure::of("the server was not searched: ", e))
         })
@@ -95,7 +91,7 @@ impl Access for Imap {
     fn quota<'a>(&'a self, run: &'a Run<'a>) -> Answer<'a, Option<Storage>> {
         Box::pin(async move {
             let engine = signed_engine(run, Mode::Once).await?;
-            engine.quota_imap().await.map_err(|e| {
+            engine.quota().await.map_err(|e| {
                 PassFailure::of("the server did not say how much storage is used: ", e)
             })
         })
@@ -160,12 +156,12 @@ impl Access for Imap {
 
 /// An IMAP connection kept open on the inbox.
 struct Idling {
-    engine: Box<ImapEngine<ImapBackend>>,
+    engine: Box<ImapEngine>,
     inbox: MailboxRef,
     floor: Duration,
     /// Engines for folders besides the inbox, used only where the server has no `NOTIFY` for the
     /// main one to hear of them through. Opened lazily: building one connects to nothing.
-    extras: Vec<(MailboxRef, ImapEngine<ImapBackend>)>,
+    extras: Vec<(MailboxRef, ImapEngine)>,
     clock: Clock,
 }
 
@@ -195,10 +191,10 @@ impl Wait for Idling {
 /// An extra that fails, or whose server ends its IDLE without news, drops out of this wait and
 /// is tried again on the next: a folder another client deleted must not end the account's push.
 async fn wait_on_each(
-    engine: &mut ImapEngine<ImapBackend>,
+    engine: &mut ImapEngine,
     inbox: &MailboxRef,
     floor: Duration,
-    extras: &mut [(MailboxRef, ImapEngine<ImapBackend>)],
+    extras: &mut [(MailboxRef, ImapEngine)],
     cancel: &CancellationToken,
     clock: &Clock,
 ) -> Result<Woke, RuntimeError> {
