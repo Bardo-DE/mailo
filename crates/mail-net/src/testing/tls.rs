@@ -1,9 +1,11 @@
 //! The HTTPS servers the tests here stand up, all on one certificate.
 //!
-//! `tests/fixtures/tls/` holds a self-signed certificate, valid until 2126, for every name a test
+//! `tests/fixtures/tls/` holds a self-signed certificate, valid until 2119, for every name a test
 //! points at a local listener: `example.test`, `wkd.test`, `openpgpkey.wkd.test`,
 //! `direct-only.test`, `openpgpkey.direct-only.test`, `unsubscribe.test`, `plain.test` and
 //! `dav.test`. A client trusts it through [`root`] and resolves those names to the listener.
+//!
+//! It is dated before July 2019: a Mac refuses a later one that is valid for more than 825 days.
 
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};

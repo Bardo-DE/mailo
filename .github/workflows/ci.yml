@@ -244,7 +244,7 @@ jobs:
           tool: cargo-nextest
       # No network, as in `check`: everything that talks to a socket is `#[ignore]`d.
       - name: Tests
-        run: cargo nextest run --workspace --no-default-features
+        run: cargo nextest run --workspace --no-fail-fast --no-default-features
       - name: Doctests
         run: cargo test --workspace --doc --no-default-features
       # The default features on a Mac: the build a person gets from a plain `cargo build`, which
