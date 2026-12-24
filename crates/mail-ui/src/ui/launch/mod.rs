@@ -148,6 +148,8 @@ pub fn run(
 /// config directory.
 #[component]
 pub(super) fn ShellRoot() -> Element {
+    // Above the damaged settings' question, which the window may be closed at.
+    crate::ui::handoff::use_queue();
     mail_ui_kit::prefs::use_window_settings();
     mail_ui_kit::look::use_styles();
     rsx! { gate::Gate {} }
@@ -155,12 +157,16 @@ pub(super) fn ShellRoot() -> Element {
 
 /// The main window opened again, after the last one closed while mailo.app ran on (the Dock icon
 /// clicked, a banner's conversation, a `mailto:` link: `crate::background`). [`ShellRoot`], but
-/// at the inbox, whatever the launch was opened on, and past the damaged settings' question, which
-/// the first window asked: what it carries in from outside comes through the hand-off's queue.
+/// at the inbox, whatever the launch was opened on: what it carries in from outside comes through
+/// the hand-off's queue. The damaged settings are looked for again, since the window before may
+/// have been closed at the question; answered, they were set aside and none are found.
 #[component]
 pub(super) fn ReopenedRoot() -> Element {
     use_context_provider(mail_ui_model::ask::Open::raise);
-    use_context_provider(gate::Found::default);
+    use_context_provider(|| {
+        let dirs = try_consume_context::<WindowDirs>();
+        gate::Found(dirs.as_ref().map(gate::found).unwrap_or_default())
+    });
     rsx! { ShellRoot {} }
 }
 

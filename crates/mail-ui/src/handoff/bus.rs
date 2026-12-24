@@ -14,9 +14,12 @@ use zbus::zvariant::OwnedValue;
 /// the name is owned for as long as the window's contexts are.
 #[derive(Clone)]
 pub struct Requests {
-    queue: Arc<Mutex<Option<UnboundedReceiver<Open>>>>,
+    queue: Arc<Mutex<Option<Reading>>>,
     _connection: Option<Connection>,
 }
+
+/// The queue as the window that reads it holds it.
+pub type Reading = UnboundedReceiver<Open>;
 
 impl std::fmt::Debug for Requests {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -36,7 +39,7 @@ impl Requests {
     }
 
     /// The queue, once: the window reads it on the thread that draws.
-    pub fn take(&self) -> Option<UnboundedReceiver<Open>> {
+    pub fn take(&self) -> Option<Reading> {
         self.queue
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

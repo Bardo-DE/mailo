@@ -28,11 +28,20 @@ define_class!(
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn application_should_handle_reopen(
             &self,
-            _application: &NSApplication,
-            _has_visible_windows: bool,
+            application: &NSApplication,
+            has_visible_windows: bool,
         ) -> bool {
+            // Answering `false` skips AppKit's own handling, which is what brings a minimized
+            // window back, and the callback's raise cannot: winit leaves a minimized window be.
+            if !has_visible_windows {
+                for window in application.windows().to_vec() {
+                    if window.isMiniaturized() {
+                        window.deminiaturize(None);
+                    }
+                }
+            }
             (self.ivars())();
-            // The event is ours: the callback raises the window, so AppKit need not.
+            // The event is ours: the callback raises the window or opens one.
             false
         }
     }

@@ -73,7 +73,7 @@ dioxus-ssr = "0.8.0-alpha.3"
 # The macOS bindings (`mail-os`, `mail-appkit`): each crate adds the AppKit and Foundation classes it calls.
 block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSBundle", "NSURL"] }
 # tokio names no feature here: each crate says which it needs. Its default feature set is empty.
 tokio = "1"

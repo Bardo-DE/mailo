@@ -21,12 +21,12 @@
 #[cfg(not(any(target_os = "macos", windows)))]
 mod bus;
 #[cfg(not(any(target_os = "macos", windows)))]
-pub use bus::{Requests, serve};
+pub use bus::{Reading, Requests, serve};
 
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::{Requests, hear_reopen, serve};
+pub use macos::{Reading, Requests, hear_reopen, serve};
 
 #[cfg(windows)]
 mod none;

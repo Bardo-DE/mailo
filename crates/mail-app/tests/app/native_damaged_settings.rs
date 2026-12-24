@@ -6,7 +6,7 @@
 use crate::drive::Drive;
 use crate::settle::settle_until;
 use mail_core::Store;
-use mail_ui::ui::native::{Found, damaged_files};
+use mail_ui::ui::native::{Found, Requests, damaged_files};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::look::System;
 use std::sync::Arc;
@@ -41,6 +41,7 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
 
         let found = damaged_files(&dirs);
         assert_eq!(found.len(), 2, "{found:?}");
+        let (requests, _asks) = Requests::local();
         let contexts = mail_ui::ui::native::contexts(
             mail_core::client::Client::open(
                 Arc::new(mail),
@@ -52,6 +53,7 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
             mail_ui_model::ask::Open::raise(),
         )
         .with(Found(found))
+        .with(requests.clone())
         .with(System::Fixed(SystemSettings::default()));
         let config = HarnessConfig::new(VIEW)
             .with_net(NetPolicy::Local)
@@ -70,6 +72,12 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
             window.count(".card"),
             0,
             "the window opened before the answer"
+        );
+        // What is asked from outside is this window's from now: closed at the question, it gives
+        // the queue back, and on a Mac the Dock icon opens another.
+        assert!(
+            requests.take().is_none(),
+            "nobody holds the queue at the question"
         );
         assert_eq!(
             std::fs::read_to_string(dirs.config.join("keyboard.json")).unwrap(),
