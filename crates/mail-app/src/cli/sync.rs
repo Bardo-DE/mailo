@@ -294,7 +294,7 @@ mod tests {
             error: std::sync::Arc::new(mail_core::sync::PassError::KeyringUnreachable {
                 why: "not signed in",
             }),
-            pause: Pause::ServerBusy,
+            pause: Pause::ServerBusy { said: None },
             offer: None,
         };
         assert_eq!(folder_text(&failed, "INBOX").unwrap_err(), "not signed in");
@@ -310,7 +310,7 @@ mod tests {
             error: std::sync::Arc::new(mail_core::sync::PassError::KeyringUnreachable {
                 why: "refused",
             }),
-            pause: Pause::ServerBusy,
+            pause: Pause::ServerBusy { said: None },
             offer: None,
         };
         assert_eq!(

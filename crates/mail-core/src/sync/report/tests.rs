@@ -240,12 +240,14 @@ fn each_failure_says_what_kind_of_wait_it_asks_for() {
                 kind: Refusal::Transient,
                 text: "try later".into(),
             }),
-            Pause::ServerBusy,
+            Pause::ServerBusy {
+                said: Some("try later".into()),
+            },
         ),
         (
             "unreadable answer",
             proto(ProtoError::Malformed("x".into())),
-            Pause::ServerBusy,
+            Pause::ServerBusy { said: None },
         ),
     ];
     for (name, error, expected) in cases {

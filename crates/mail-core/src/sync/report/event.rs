@@ -51,7 +51,7 @@ fn ended(end: PassEnd) -> Event {
                 return Event::Failed {
                     retry: asked.retry.clone(),
                     why: asked.said(),
-                    pause: Pause::ServerBusy,
+                    pause: Pause::ServerBusy { said: None },
                 };
             }
             match hold(&report.trouble) {
@@ -98,7 +98,7 @@ pub fn outcome<E: std::fmt::Display>(done: Result<Vec<PassEnd>, E>, account: Acc
         Err(why) => Event::Failed {
             retry: Retry::After(Duration::ZERO),
             why: why.to_string(),
-            pause: Pause::ServerBusy,
+            pause: Pause::ServerBusy { said: None },
         },
     }
 }

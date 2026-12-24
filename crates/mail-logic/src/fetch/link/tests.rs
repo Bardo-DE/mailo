@@ -213,14 +213,14 @@ fn failing_after_doubles_to_the_ceiling() {
 fn the_named_wait_is_a_floor() {
     let (to, _) = go(
         &syncing(First::No, Link::Fresh),
-        failed(Retry::After(secs(900)), Pause::ServerBusy),
+        failed(Retry::After(secs(900)), Pause::ServerBusy { said: None }),
         t(0, 0),
     );
     assert_eq!(
         to,
         Link::Waiting {
             until: t(15, 0),
-            why: Pause::ServerBusy,
+            why: Pause::ServerBusy { said: None },
             failures: 1,
             first: First::No
         }
@@ -375,7 +375,10 @@ fn failures_from_fresh() -> Vec<(&'static str, Event)> {
         ),
         ("dropped", failed(Retry::Now, Pause::Unreachable)),
         ("rejected", failed(Retry::NeedsReauth, Pause::Unreachable)),
-        ("fatal", failed(Retry::Fatal, Pause::ServerBusy)),
+        (
+            "fatal",
+            failed(Retry::Fatal, Pause::ServerBusy { said: None }),
+        ),
     ]
 }
 
@@ -557,4 +560,28 @@ fn backoff_is_table_driven() {
     }
     // An interval longer than the ceiling is not shortened by it.
     assert_eq!(backoff(1, secs(3600)), secs(3600));
+}
+
+#[test]
+fn a_servers_words_are_kept_as_one_short_plain_line() {
+    let long = "x".repeat(300);
+    let cut = format!("{}\u{2026}", "x".repeat(100));
+    let cases = [
+        ("[UNAVAILABLE] Down for repair.", Some("Down for repair")),
+        ("Try  later\r\nplease", Some("Try later please")),
+        ("safe\u{202e}desrever", Some("safe desrever")),
+        (long.as_str(), Some(cut.as_str())),
+        ("[INUSE]", None),
+        ("[never closed", Some("[never closed")),
+        ("", None),
+    ];
+    for (text, said) in cases {
+        assert_eq!(
+            Pause::busy(text),
+            Pause::ServerBusy {
+                said: said.map(str::to_owned)
+            },
+            "{text:?}"
+        );
+    }
 }

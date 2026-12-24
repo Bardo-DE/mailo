@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use crate::runtime::pass::Verdict;
 use crate::runtime::{RuntimeError, SyncReport};
+use mail_backends::graph::GraphError;
 use mail_domain::AccountId;
 use mail_domain::{MessageId, Retry, Retryable};
 use mail_proto::ProtoError;
@@ -114,10 +115,13 @@ impl Pauses for RuntimeError {
             RuntimeError::Credential(error) => error.pause(),
             RuntimeError::Proto(ProtoError::UnexpectedEof) => Pause::Unreachable,
             RuntimeError::Proto(ProtoError::Throttled { .. }) => Pause::Throttled,
-            // A transient refusal is the server saying "not now". Everything else that waits is
-            // a server that answered, and answered badly. Graph folds a `429` in with `503`
-            // (`graph::refused`), so the two cannot be told apart here and are not guessed at.
-            _ => Pause::ServerBusy,
+            // A transient refusal is the server saying "not now", in words of its own.
+            RuntimeError::Proto(ProtoError::Refused { text, .. }) => Pause::busy(text),
+            // Graph folds a `429` in with `503` (`graph::refused`), so the two cannot be told
+            // apart here and are not guessed at.
+            RuntimeError::Graph(GraphError::Refused(refused)) => Pause::busy(&refused.detail),
+            // Everything else that waits is a server that answered, and answered badly.
+            _ => Pause::ServerBusy { said: None },
         }
     }
 
@@ -136,7 +140,7 @@ impl Pauses for mail_auth::CredentialError {
                 ..
             } => Pause::Unreachable,
             mail_auth::CredentialError::Net(net) if net.is_unreachable() => Pause::Unreachable,
-            _ => Pause::ServerBusy,
+            _ => Pause::ServerBusy { said: None },
         }
     }
 }
@@ -145,7 +149,7 @@ impl Pauses for mail_auth::CredentialError {
 /// the same wait, so it takes the mildest.
 impl Pauses for mail_store::StoreError {
     fn pause(&self) -> Pause {
-        Pause::ServerBusy
+        Pause::ServerBusy { said: None }
     }
 }
 
@@ -258,7 +262,7 @@ impl PassFailure {
     pub fn fatal(error: PassError) -> Self {
         PassFailure {
             retry: Retry::Fatal,
-            pause: Pause::ServerBusy,
+            pause: Pause::ServerBusy { said: None },
             refused: None,
             error,
         }
@@ -268,7 +272,7 @@ impl PassFailure {
     pub fn reauth(error: PassError) -> Self {
         PassFailure {
             retry: Retry::NeedsReauth,
-            pause: Pause::ServerBusy,
+            pause: Pause::ServerBusy { said: None },
             refused: None,
             error,
         }

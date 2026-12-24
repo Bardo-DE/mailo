@@ -534,7 +534,7 @@ pub(crate) async fn stored_credential(
             }),
             trouble @ mail_auth::SecretTrouble::Unreachable(why) => PassFailure {
                 retry: trouble.retry(),
-                pause: crate::fetch::Pause::ServerBusy,
+                pause: crate::fetch::Pause::ServerBusy { said: None },
                 refused: None,
                 error: PassError::KeyringUnreachable { why },
             },

@@ -148,7 +148,7 @@ fn how_a_pass_ended_is_what_the_link_hears() {
             Event::Failed {
                 retry: Retry::NeedsReauth,
                 why: "rules: refused".into(),
-                pause: Pause::ServerBusy,
+                pause: Pause::ServerBusy { said: None },
             },
         ),
         (
@@ -202,7 +202,7 @@ fn a_whole_run_is_read_for_the_account_that_asked() {
         address: "b".into(),
         retry: Retry::NeedsReauth,
         error: Arc::new(PassError::KeyringUnreachable { why: "not yours" }),
-        pause: Pause::ServerBusy,
+        pause: Pause::ServerBusy { said: None },
         offer: None,
     };
     assert_eq!(
@@ -228,7 +228,7 @@ fn a_run_that_could_not_happen_waits_and_backs_off_like_any_failure() {
         Event::Failed {
             retry: Retry::After(Duration::ZERO),
             why: "cannot start the async runtime".into(),
-            pause: Pause::ServerBusy,
+            pause: Pause::ServerBusy { said: None },
         }
     );
     // Through the machine: it waits at least the interval, and is not given up on.

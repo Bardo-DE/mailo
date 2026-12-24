@@ -78,7 +78,7 @@ fn refused() -> PassEnd {
                 why: "the server refused the password",
             },
         ),
-        pause: Pause::ServerBusy,
+        pause: Pause::ServerBusy { said: None },
         offer: None,
     }
 }

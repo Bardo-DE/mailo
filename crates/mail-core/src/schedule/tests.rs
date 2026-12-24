@@ -872,7 +872,7 @@ async fn a_refused_sign_in_ends_a_run_that_waits_for_that() {
     let refused = Event::Failed {
         retry: Retry::NeedsReauth,
         why: "the server refused the password".to_owned(),
-        pause: Pause::ServerBusy,
+        pause: Pause::ServerBusy { said: None },
     };
     let host = Arc::new(Scripted::ending(refused));
     let (_dir, store) = mail_store::testing::open().await;
@@ -909,7 +909,7 @@ async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
     let refused = Event::Failed {
         retry: Retry::NeedsReauth,
         why: "no credential stored".to_owned(),
-        pause: Pause::ServerBusy,
+        pause: Pause::ServerBusy { said: None },
     };
     let host = Arc::new(Scripted::ending(refused));
     let (_dir, store) = mail_store::testing::open().await;

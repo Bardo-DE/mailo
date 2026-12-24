@@ -123,14 +123,51 @@ pub enum Step {
 }
 
 /// Why the server is being left alone for a while.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pause {
     /// The connection could not be made.
     Unreachable,
     /// The server asked to be left alone, and named how long.
     Throttled,
     /// The server answered that it could not serve us now.
-    ServerBusy,
+    ServerBusy {
+        /// The server's own words for it, when it gave any, fit to show ([`Pause::busy`]).
+        said: Option<String>,
+    },
+}
+
+/// The most of a server's words that is shown, in characters: a line's worth.
+const SAID_AT_MOST: usize = 100;
+
+impl Pause {
+    /// A server that cannot serve us now and answered `text`. The words are a stranger's, so
+    /// they are kept as one short line: a leading response code (`[UNAVAILABLE]`) goes, control
+    /// and direction characters become spaces, and what is past [`SAID_AT_MOST`] is cut.
+    pub fn busy(text: &str) -> Pause {
+        let words = match text.trim_start().strip_prefix('[') {
+            Some(coded) => coded.split_once(']').map_or(text, |(_, words)| words),
+            None => text,
+        };
+        let plain: String = words
+            .chars()
+            .map(|c| {
+                if c.is_control() || crate::attach::is_format(c) {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+        let line = line.trim_end_matches('.');
+        let said = match line.char_indices().nth(SAID_AT_MOST) {
+            Some((end, _)) => format!("{}\u{2026}", line[..end].trim_end()),
+            None => line.to_owned(),
+        };
+        Pause::ServerBusy {
+            said: (!said.is_empty()).then_some(said),
+        }
+    }
 }
 
 /// Progress through a step.
@@ -361,6 +398,13 @@ fn failed(
         Link::Waiting { failures, .. } => failures.saturating_add(1),
         _ => 1,
     };
+    // The wait is the server's to choose when it slows us down: capping it would turn "wait an
+    // hour" into knocking twice inside it, and a rate limit is the refusal where knocking early
+    // lengthens the lockout.
+    let ceiling = match pause {
+        Pause::Throttled => Duration::MAX,
+        Pause::Unreachable | Pause::ServerBusy { .. } => BACKOFF_CEILING,
+    };
     let wait = |wait: Duration| {
         let until = later(now, wait);
         (
@@ -380,16 +424,7 @@ fn failed(
         // machine for nothing.
         Retry::Now if failures < 2 => wait(RETRY_NOW),
         Retry::Now => wait(backoff(failures, every).max(RETRY_NOW)),
-        Retry::After(named) => {
-            let own = backoff(failures, every);
-            match pause {
-                // The wait is the server's to choose: capping it would turn "wait an hour"
-                // into knocking twice inside it, and a rate limit is the refusal where
-                // knocking early lengthens the lockout.
-                Pause::Throttled => wait(named.max(own)),
-                Pause::Unreachable | Pause::ServerBusy => wait(named.max(own).min(BACKOFF_CEILING)),
-            }
-        }
+        Retry::After(named) => wait(named.max(backoff(failures, every)).min(ceiling)),
         Retry::NeedsReauth => (Link::NeedsSignIn { why, first }, vec![]),
         Retry::NeedsGrant => (Link::NeedsAllow { why, first }, vec![]),
         Retry::Fatal => (Link::Broken { why, first }, vec![]),

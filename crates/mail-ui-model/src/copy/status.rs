@@ -59,6 +59,12 @@ pub fn draft_to(who: &str) -> String {
     format!("To {who}")
 }
 
+/// A server that cannot serve the account now, in the server's own words: "Server busy:
+/// “Temporary authentication failure”".
+pub fn server_said(words: &str) -> String {
+    format!("Server busy: \u{201c}{words}\u{201d}")
+}
+
 /// "at 14:05", for an update an hour or more ago.
 pub fn at_clock(clock: &str) -> String {
     format!("at {clock}")

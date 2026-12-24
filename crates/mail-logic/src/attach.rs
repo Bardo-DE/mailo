@@ -56,7 +56,7 @@ pub fn safe_name(claimed: &str) -> String {
 
 /// Whether `c` is a format character (Unicode's general category Cf, as of Unicode 15.1): one
 /// that is not drawn, but changes how what is around it is drawn or read.
-fn is_format(c: char) -> bool {
+pub(crate) fn is_format(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'

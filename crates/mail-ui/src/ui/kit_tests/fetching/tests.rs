@@ -84,7 +84,7 @@ pub(super) fn refused() -> PassEnd {
                 why: "the server refused the password",
             },
         ),
-        pause: mail_core::client::testing::core::fetch::Pause::ServerBusy,
+        pause: mail_core::client::testing::core::fetch::Pause::ServerBusy { said: None },
         offer: None,
     }
 }

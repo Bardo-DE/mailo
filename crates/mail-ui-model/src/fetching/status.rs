@@ -1,5 +1,6 @@
 //! What mail fetching is doing, in a few words: the sidebar sync mark's tip and its warning.
 
+use crate::copy;
 use mail_core::client::fetch::{Count, Link, Live, Pause, Step};
 use mail_core::client::sync::fresh::{self, Freshness, Pace};
 use mail_logic::when::HourCycle;
@@ -144,7 +145,7 @@ fn trouble_rank(link: &Link) -> Option<u8> {
             ..
         } => Some(3),
         Link::Waiting {
-            why: Pause::ServerBusy,
+            why: Pause::ServerBusy { .. },
             ..
         } => Some(2),
         Link::Waiting {
@@ -162,9 +163,10 @@ fn trouble(link: &Link, zone: &jiff::tz::TimeZone, clock: HourCycle) -> StatusLi
         Link::NeedsAllow { .. } => line("Mail not allowed", Tone::Warn),
         Link::Waiting { until, why, .. } => {
             let what = match why {
-                Pause::Unreachable => "Offline",
-                Pause::Throttled => "Slowing down",
-                Pause::ServerBusy => "Server busy",
+                Pause::Unreachable => "Offline".to_owned(),
+                Pause::Throttled => "Slowing down".to_owned(),
+                Pause::ServerBusy { said: None } => "Server busy".to_owned(),
+                Pause::ServerBusy { said: Some(said) } => copy::status::server_said(said),
             };
             line(
                 format!(
@@ -639,8 +641,13 @@ mod tests {
                 Tone::Warn,
             ),
             (
-                waiting(Pause::ServerBusy, at),
+                waiting(Pause::ServerBusy { said: None }, at),
                 "Server busy \u{b7} trying again at 12:30",
+                Tone::Warn,
+            ),
+            (
+                waiting(Pause::busy("[UNAVAILABLE] Backend down for repair."), at),
+                "Server busy: \u{201c}Backend down for repair\u{201d} \u{b7} trying again at 12:30",
                 Tone::Warn,
             ),
             (
