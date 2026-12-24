@@ -15,6 +15,7 @@ use crate::runtime::pass::{
 };
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
 use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
+use crate::runtime::turn::turn;
 use crate::runtime::wanted::{UNREADABLE_RETRY, Wanted, by_band, header_slice};
 use crate::runtime::{Logged, RuntimeError, SyncReport};
 use jiff::Timestamp;
@@ -792,6 +793,24 @@ impl Courier {
         let mut again = false;
         for entry in due {
             let id = entry.id;
+            // Held until what the server did is written down, and the entry looked at again under
+            // it: another process that empties this outbox may have got to it first.
+            let _turn = turn(&self.store, &self.account, cancel).await?;
+            let current = {
+                let mut read = self.store.read().await?;
+                outbox::get(&mut read, id).await?
+            };
+            match current {
+                // Done there, or taken back by the person since.
+                None => continue,
+                Some(current) if current.superseded => continue,
+                // Tried there and put off: what comes after it waits as it does here.
+                Some(current) if current.next_attempt != entry.next_attempt => {
+                    again = false;
+                    break;
+                }
+                Some(_) => {}
+            }
             // Addressed as it is reached: one before it may have moved its messages.
             let dispatch = {
                 let mut read = self.store.read().await?;

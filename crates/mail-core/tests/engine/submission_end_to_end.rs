@@ -368,6 +368,23 @@ async fn send_limit(store: &Store) -> Option<u64> {
 }
 
 /// The account, its store and its engine, with a draft written and nothing queued yet.
+/// An engine for the account of `store`, signed in with the password unless `tokens` say otherwise.
+fn engine_on(
+    store: &Arc<Store>,
+    plan: AccountPlan,
+    tokens: Option<Arc<dyn TokenSource>>,
+) -> Pop3Engine {
+    let secrets = mail_auth::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        )
+        .unwrap();
+    let tokens = tokens.unwrap_or_else(|| Arc::new(Stored::new(acct_account(), &plan, secrets)));
+    pop3_engine(plan, caps(), store, tokens)
+}
+
 async fn open(smtp_port: u16, pop_port: u16, tokens: Option<Arc<dyn TokenSource>>) -> Sending {
     let (dir, store) = seed::open().await;
     let store = Arc::new(store);
@@ -379,19 +396,8 @@ async fn open(smtp_port: u16, pop_port: u16, tokens: Option<Arc<dyn TokenSource>
     .await
     .unwrap());
 
-    let secrets = mail_auth::Vault::in_memory();
-    secrets
-        .blocking_set(
-            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
-            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-        )
-        .unwrap();
-
+    let engine = engine_on(&store, plan(smtp_port, pop_port), tokens);
     let draft = draft();
-
-    let plan = plan(smtp_port, pop_port);
-    let tokens = tokens.unwrap_or_else(|| Arc::new(Stored::new(acct_account(), &plan, secrets)));
-    let engine = pop3_engine(plan, caps(), &store, tokens);
     Sending {
         store,
         engine,
@@ -1065,4 +1071,34 @@ async fn a_sending_token_refused_after_renewal_is_not_renewed_again() {
     );
     assert!(bodies.is_empty());
     assert_eq!(sign_ins, 2);
+}
+
+/// The window and a `mailo sync` in a terminal, emptying one outbox at the same moment.
+#[tokio::test]
+async fn two_that_empty_one_outbox_send_each_message_once_and_in_order() {
+    let seen: Shared = Arc::default();
+    let port = serve(seen.clone()).await;
+    let mut it = compose(port).await;
+    for subject in ["second", "third"] {
+        let next = Draft {
+            subject: subject.to_owned(),
+            ..draft()
+        };
+        queue(&it.store, &next, None).await;
+    }
+    let mut other = engine_on(&it.store, plan(port, 1), None);
+    let cancel = CancellationToken::new();
+    let (one, two) = tokio::join!(
+        it.engine.drain_outbox(&cancel, now()),
+        other.drain_outbox(&cancel, now())
+    );
+    assert_eq!(one.unwrap().still_queued, 0);
+    assert_eq!(two.unwrap().still_queued, 0);
+    let seen = seen.lock().unwrap();
+    let subjects: Vec<&str> = seen
+        .bodies
+        .iter()
+        .filter_map(|body| body.lines().find_map(|line| line.strip_prefix("Subject: ")))
+        .collect();
+    assert_eq!(subjects, ["lunch on friday", "second", "third"]);
 }
