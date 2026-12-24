@@ -1,4 +1,4 @@
-//! Send later and templates in the real window's layout, drawn for the style lint.
+//! Send later and templates in the real window's layout, as they are drawn.
 
 use super::render::with_identities;
 use super::*;
@@ -143,9 +143,9 @@ async fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work)
     (dioxus_ssr::render(&dom), built)
 }
 
-/// Send-later's place and pill, and the templates menu, each in the window, for the style lint
-/// in `style::tests`.
-pub(in crate::ui) async fn drawn_states() -> String {
+/// A page sent for tomorrow shows in the Scheduled place, and a kept template in the menu.
+#[tokio::test]
+async fn a_scheduled_page_and_a_kept_template_are_drawn() {
     let (scheduled, _built) = window(|_| {}, Before::Schedule).await;
     assert!(
         scheduled.contains(r#"data-place="Scheduled""#),
@@ -160,5 +160,4 @@ pub(in crate::ui) async fn drawn_states() -> String {
     )
     .await;
     assert!(templates.contains("Weekly update"), "{templates}");
-    scheduled + &templates
 }

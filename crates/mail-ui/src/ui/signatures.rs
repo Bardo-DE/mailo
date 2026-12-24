@@ -474,7 +474,7 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
             FormSection {
                 title: Some(copy::fields::SIGNATURE.to_owned()),
                 footer: unkept.get().then(|| copy::errors::NOT_KEPT_HERE.to_owned()),
-                div { class: "sig-edit",
+                div { class: crate::settings::css::sig_edit,
                     Body { page, shell, on_attach: move |()| {} }
                 }
             }
@@ -485,7 +485,7 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                     style: ListStyle::Grouped,
                 }
             }
-            div { class: "acct-actions",
+            div { class: crate::settings::css::acct_actions,
                 Button {
                     label: copy::controls::DELETE_SIGNATURE,
                     destructive: true,

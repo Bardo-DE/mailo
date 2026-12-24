@@ -9,8 +9,8 @@ pub fn OriginalFrame(html: String) -> Element {
     rsx! {
         style { {mail_ui_kit::kit::stylesheet()} }
         style { {*crate::ui::style::STYLE} }
-        div { class: "reader-body",
-            article { class: "frame",
+        div { class: crate::reader::css::reader_body,
+            article { class: crate::reader::css::frame,
                 crate::reader::reading::blocks::Sandbox { html }
             }
         }

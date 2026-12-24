@@ -3,6 +3,7 @@
 //! spinner leading the words), [`Meter`] where it has one (the words above a full-width bar).
 //! Only ds's own pieces are used and no word is written here: each caller brings its own.
 
+use crate::style::css;
 use dioxus::prelude::*;
 use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::controls::progress::model::{Progress, ProgressStyle};
@@ -16,7 +17,7 @@ use ui_components::style::tokens::control_size::ControlSize;
 #[component]
 pub fn Outline(rows: usize) -> Element {
     rsx! {
-        div { class: "outline", "aria-busy": "true",
+        div { class: css::outline, "aria-busy": "true",
             for n in 0..rows {
                 SkeletonRow {
                     key: "{n}",
@@ -32,7 +33,7 @@ pub fn Outline(rows: usize) -> Element {
 pub fn Pending(label: String) -> Element {
     let running = use_hook(|| Operation::Running(PendingToken::start()));
     rsx! {
-        div { class: "pending", role: "status",
+        div { class: css::pending, role: "status",
             ProgressIndicator {
                 style: ProgressStyle::Spinner,
                 progress: Progress::Unknown(running),
@@ -47,7 +48,7 @@ pub fn Pending(label: String) -> Element {
 #[component]
 pub fn Meter(label: String, thousandths: u16) -> Element {
     rsx! {
-        div { class: "meter", role: "status",
+        div { class: css::meter, role: "status",
             Label { text: label.clone(), role: LabelRole::Secondary, style: LabelStyle::Footnote }
             ProgressIndicator {
                 style: ProgressStyle::Bar,

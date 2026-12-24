@@ -66,6 +66,8 @@ pub mod saved;
 pub mod sensitive_copy;
 pub mod settings_at;
 pub mod space;
+pub mod spaces;
+pub mod style;
 pub mod summon;
 pub mod template_list;
 pub mod text;

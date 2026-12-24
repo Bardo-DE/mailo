@@ -7,6 +7,7 @@
 //! not send one itself (`rules::server` says why), so on those accounts there is the reason and
 //! no form.
 
+use crate::settings::css;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::{DateRange, Vacation};
@@ -348,7 +349,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                             label: copy::fields::SUBJECT.to_owned(),
                             value: form.subject.clone(),
                             placeholder: copy::fields::AWAY_SUBJECT_EXAMPLE.to_owned(),
-                            common: classed("rules-field"),
+                            common: classed(css::rules_field),
                             oninput: move |value: String| away.write().subject = value,
                         }
                     }
@@ -360,7 +361,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                         rows: FieldRows::Four,
                         value: form.body.clone(),
                         placeholder: copy::fields::REPLY_TEXT.to_owned(),
-                        common: classed("rules-field"),
+                        common: classed(css::rules_field),
                         oninput: move |value: String| away.write().body = value,
                     }
                 }
@@ -370,7 +371,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                             label: copy::fields::ANSWERS_MAIL_TO.to_owned(),
                             value: form.addresses.clone(),
                             placeholder: "you@example.com".to_owned(),
-                            common: classed("rules-field"),
+                            common: classed(css::rules_field),
                             oninput: move |value: String| away.write().addresses = value,
                         }
                     }
@@ -383,7 +384,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                         value: form.from.clone(),
                         placeholder: copy::fields::FROM_EXAMPLE.to_owned(),
                         validity: from_validity,
-                        common: classed("rules-field"),
+                        common: classed(css::rules_field),
                         oninput: move |value: String| away.write().from = value,
                     }
                 }
@@ -393,14 +394,14 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                         value: form.until.clone(),
                         placeholder: copy::fields::UNTIL_EXAMPLE.to_owned(),
                         validity: until_validity,
-                        common: classed("rules-field"),
+                        common: classed(css::rules_field),
                         oninput: move |value: String| away.write().until = value,
                     }
                 }
             }
             // Keep Reply stands alone under the groups, at their end, as a Space's Create Space
             // does.
-            div { class: "acct-actions",
+            div { class: css::acct_actions,
                     Button {
                         label: copy::controls::KEEP_REPLY.to_owned(),
                         availability: available(readable),

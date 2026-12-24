@@ -21,6 +21,7 @@ use super::message;
 use super::panel::{Drawn, Fetch, Reads, World, panel_rows};
 use super::sections::{completion, lights};
 use super::suggest::suggestions;
+use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_core::client::search::without_operator;
 use mail_ui_kit::menu::anchor_at;
@@ -81,7 +82,7 @@ pub(in crate::ui) fn Spotlight(
         // The line the card hangs from, centred under it: the width of the window, a little
         // way down from its top, as Spotlight sits on the screen.
         div {
-            class: "spotlight-line",
+            class: css::spotlight_line,
             onmounted: move |event| top.set(Some(MountedRef(event.data()))),
         }
     };

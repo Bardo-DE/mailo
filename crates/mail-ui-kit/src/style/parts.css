@@ -1,0 +1,105 @@
+/* What the kit's own parts draw with, and what two parts of the window share. It is the first of
+   the window's sheets, so a part's own rule for one of these (`.list-head .status`) comes after. */
+/* The frame, flush as a standard Mac window is: the sidebar on the Space's tint and the card on
+   paper side by side, with no inset, no rounded card and no shadow around either. Focusable for
+   the keyboard, without a ring around the entire window. */
+.app:focus { outline: none; }
+/* Line heights, named once: message text 1.65, a title 1.15 (the subject, tight over the lines
+   under it), a heading written in a message 1.25. the UI kit has no line-height token. */
+.app { --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25; }
+/* One line, cut short with an ellipsis where it no longer fits (Blitz draws `text-overflow`), and
+   whole where it does: no fade over text that fits. mailo's own, since a `ds-` class is the UI kit's to
+   put on its elements (`common::classed`). */
+.truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Positioned: the edge strip, the peeking sidebar and the send pill are placed against the window. */
+.app {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  height: 100vh;
+  min-height: 0;
+  color: var(--f-ink);
+  background: transparent;
+}
+/* A folder the person does not follow is drawn quieter. */
+.dim:not([*|aria-selected="true"]) { color: var(--ink-faint); }
+/* Downloads in the title row: the button's hold carries a dot, which says a file is being saved, or
+   one was saved since the list was last opened. */
+.downloads-hold { position: relative; display: flex; }
+.downloads-dot {
+  position: absolute; top: var(--s-3); right: var(--s-3); width: var(--s-6); height: var(--s-6);
+  border-radius: var(--r-pill); background: var(--ok); pointer-events: none;
+}
+.downloads-dot.going { background: var(--ink-faint); }
+.downloads { display: flex; flex-direction: column; gap: var(--s-4); width: 320px; max-height: 420px; overflow-y: auto; scrollbar-width: none; padding: var(--s-8); }
+.downloads-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-8); padding: 0 var(--s-6); }
+.downloads .gone { color: var(--ink-faint); }
+.downloads-row { display: block; }
+/* A line of what the list is doing or why it is not: faint.
+   The header's takes the room left of the title (`list.css`). */
+.status { font-size: var(--fs-help); color: var(--ink-faint); }
+/* The selection's actions are toolbar-sized buttons, set close as a toolbar's icon group is.
+   They take the room they need before the count does, so the usual set stays on one line in the
+   list column and the count gives way first. */
+.pick-tools {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+  gap: var(--s-4); flex: 0 1 auto; min-width: 0;
+}
+/* A toolbar's icon group at its end. The list's and the reader's are set at different gaps. */
+.bar-tools { display: flex; align-items: center; margin-left: auto; position: relative; flex: none; }
+/* A sheet hangs from the card's top edge, which is the window's: the window is flush. */
+.in-card { top: 0; }
+/* Work that has not finished (`mail_ui_kit::pending`): rows in outline where content comes, a
+   small spinner leading its words where the wait has no count, the words over a bar where it has
+   one. Layout only. */
+.outline { display: flex; flex-direction: column; gap: var(--s-2); }
+.pending { display: flex; align-items: center; gap: var(--s-6); min-width: 0; color: var(--ink-soft); font-style: italic; }
+.meter { display: grid; gap: var(--s-4); width: 100%; min-width: 0; }
+/* A VIP's mark, beside their name in a row and in the reader: small, and in the quiet ink. */
+.vip-mark { display: inline-flex; align-items: center; flex: none; color: var(--ink-faint); }
+/* The middle of a page with nothing on it, the reader's and the composer's. */
+.reader-empty { flex: 1; display: grid; place-items: center; padding: var(--s-22); }
+/* A header line (`lines`), read or written: its label in one column, its value from the same x. */
+.c-line {
+  display: grid; grid-template-columns: 4.5em minmax(0, 1fr); column-gap: var(--s-8); align-items: center;
+  min-height: var(--ctl-h-m); min-width: 0;
+}
+.c-line-k { justify-self: start; }
+.c-line-v { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); min-width: 0; }
+/* Send later, snooze's Choose Time and remind: the popover that reads a time. One column the popover's width, so the field and the line under it that says
+   what it read fill it rather than shrinking to their longest word. */
+.pick-time { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); width: 260px; padding: var(--s-8); }
+.pick-field { min-width: 0; width: 100%; }
+/* The layout of the sheets that ask for a file or a rule: the UI kit's `Sheet` is the panel, and
+   what is here places the parts inside it. A column of form rows, then a row of buttons at the
+   trailing end with the default one last. */
+.sheet-form { display: grid; gap: var(--s-12); padding: var(--s-16); min-width: 0; }
+.sheet-path { display: flex; align-items: center; gap: var(--s-6); min-width: 0; width: 100%; }
+.sheet-path-field { flex: 1; min-width: 0; }
+.sheet-actions {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--s-8); flex-wrap: wrap;
+}
+.sheet-actions > [role="status"] { flex: 1; min-width: 0; }
+/* An account's row in Settings › Accounts leads with its provider's mark at the size of a row's
+   tile, as Add Account…'s is: the UI kit's marks step from 14 to a 64 px avatar, with none between. */
+.acct-mark { width: var(--row-icon-tile); height: var(--row-icon-tile); border-radius: var(--r-tiny); font-size: var(--fs-control); }
+/* A row that adds something leads with a bare plus (`common::add_mark`), plain beside the colour
+   of the rows it adds to, in a box a row's tile wide so its title starts where theirs do. */
+.add-mark { display: grid; place-items: center; width: var(--row-icon-tile); height: var(--row-icon-tile); color: var(--ink-soft); }
+/* ---- OpenPGP and S/MIME ----
+   What a message's signature and encryption say, under its head: the UI kit's Label per line, a
+   mark before it that says how it went. A bad signature is the one line that must not be
+   missed, so it alone takes the danger ground; a signature nobody can check is amber, never
+   green. */
+.seal { display: grid; gap: var(--s-3); margin: var(--s-2) 0 var(--s-10); }
+/* The passphrase field: in the reader under a locked message, and in the composer's warning bar. */
+.unlock {
+  display: grid; gap: var(--s-6); padding: var(--s-8) var(--s-10);
+  border: var(--hair) solid var(--line); border-radius: var(--r-media); background: var(--surface-2);
+}
+.unlock .say { margin: 0; }
+.unlock-row { display: flex; align-items: center; gap: var(--s-8); }
+.unlock-field { flex: 1; min-width: 0; }
+/* The keys and certificates Settings lists, an account's on its page and the rest on Other Keys:
+   one group of the UI kit's rows; the identity file's password is asked in a sheet. */
+.keys-ask { display: grid; gap: var(--s-12); }

@@ -2,6 +2,7 @@
 //! shows under the toolbar. What the toggles mean is [`mail_ui_kit::quick`]: operators of the
 //! search line, which this draws as pressed or not and writes into the line when they turn.
 
+use crate::list::css;
 use dioxus::prelude::*;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::quick::{self, Row, Toggle};
@@ -86,7 +87,7 @@ pub fn QuickRow(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
         return rsx! {};
     }
     rsx! {
-        div { class: "quick-filter", role: "group", aria_label: copy::aria::QUICK_FILTER,
+        div { class: css::quick_filter, role: "group", aria_label: copy::aria::QUICK_FILTER,
             for one in Toggle::ALL {
                 Chip {
                     key: "{one.term()}",

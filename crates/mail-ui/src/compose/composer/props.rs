@@ -8,6 +8,7 @@
 //! and the foot's ⋯ (`foot.rs`). Every choice is a the UI kit `Menu` and every input a the UI kit
 //! `TextField`.
 
+use crate::compose::css;
 use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
 };
@@ -68,7 +69,7 @@ pub fn Props(page: Signal<Page>, shell: Signal<Shell>) -> Element {
     // One address to send from is no choice: the row is drawn only when there is another.
     let senders = offered(all.clone(), &page.read()).len();
     rsx! {
-        div { class: "c-props",
+        div { class: css::c_props,
             if senders > 1 {
                 FromRow { page, shell, all }
             }
@@ -142,7 +143,7 @@ fn Reveal(page: Signal<Page>, list: List) -> Element {
             title_shortcut: reveal_key(list).and_then(actions::tip_own),
             onclick: on_primary(move || reveal(page, list)),
             common: Common {
-                extra_class: ExtraClass::parse("c-reveal").ok(),
+                extra_class: ExtraClass::parse(css::c_reveal).ok(),
                 aria_label: Some(format!("Add {name}")),
                 ..Common::default()
             },
@@ -450,7 +451,7 @@ pub(super) fn Attached(page: Signal<Page>) -> Element {
         return rsx! {};
     }
     rsx! {
-        div { class: "c-attached", role: "group", aria_label: "Attachments", "data-row": "attached",
+        div { class: css::c_attached, role: "group", aria_label: "Attachments", "data-row": "attached",
             for (index, (name, size)) in attached.into_iter().enumerate() {
                 Chip {
                     key: "{index}-{name}",
@@ -530,7 +531,7 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
             }
         }
         div {
-            class: "c-pin",
+            class: css::c_pin,
             onmounted: move |event| field_at.set(Some(MountedRef(event.data()))),
             onkeydown: move |event: KeyboardEvent| {
                 // Only a key that changes the page writes it: a write is a render, and one under
@@ -598,7 +599,7 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                         name_from_book(page, &mail_ui_kit::live::client()).await;
                     });
                 },
-                common: Common { extra_class: ExtraClass::parse("pinput").ok(), ..Common::default() },
+                common: Common { extra_class: ExtraClass::parse(css::pinput).ok(), ..Common::default() },
             }
             if let Some(active) = menu {
                 if !items.is_empty() {

@@ -1,6 +1,7 @@
 //! Favourites, the places and labels.
 
 use super::lit::{Landing, Under, lit};
+use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_core::client::query::{self};
 use mail_domain::*;
@@ -314,7 +315,7 @@ fn PlaceRow(
     let hue = label.as_ref().and_then(|label| label.color);
     let leading = match hue {
         Some(hue) => RowLeading::Element(rsx! {
-            span { class: "label-hue", "data-hue": hue.as_str(),
+            span { class: css::label_hue, "data-hue": hue.as_str(),
                 ui_components::style::icon::render::Glyph { icon, size: IconSize::Compact }
             }
         }),

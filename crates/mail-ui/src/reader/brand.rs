@@ -10,6 +10,7 @@
 //! nothing is looked up at all. The logo reaches the page as a PNG `data:` URL, drawn from the
 //! SVG beforehand; the SVG itself is never put in the page.
 
+use crate::reader::css;
 use base64::Engine as _;
 use dioxus::prelude::*;
 use mail_core::client::bimi::{Cached, Lookup, cached};
@@ -184,7 +185,7 @@ pub fn ReaderAvatar(
         let alt = mail_ui_model::copy::aria::photo_of(&from);
         let side = side_of(face.size);
         return rsx! {
-            div { class: "reader-av reader-logo", style: "width: {side}px; height: {side}px;",
+            div { class: "{css::reader_av} {css::reader_logo}", style: "width: {side}px; height: {side}px;",
                 img { src: "{src}", alt: "{alt}" }
             }
         };
@@ -194,13 +195,13 @@ pub fn ReaderAvatar(
             let alt = format!("Logo of {}", domain_of(&from).unwrap_or_default());
             let side = side_of(face.size);
             rsx! {
-                div { class: "reader-av reader-logo", style: "width: {side}px; height: {side}px;",
+                div { class: "{css::reader_av} {css::reader_logo}", style: "width: {side}px; height: {side}px;",
                     img { src: "{src}", alt: "{alt}" }
                 }
             }
         }
         None => rsx! {
-            div { class: "reader-av",
+            div { class: css::reader_av,
                 ui_components::components::content::avatar::Avatar { initial: face.initial, size: face.size, tone: face.tone }
             }
         },

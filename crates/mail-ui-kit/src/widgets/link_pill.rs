@@ -6,6 +6,8 @@
 //! a lying link turns the pill loud. The consumer mounts it in the reader the moment the pointer is
 //! over a link; it fades in over `--t-quick` like every floating surface.
 
+stylance::import_style!(css, "link_pill.css");
+
 use crate::widgets::hold_for::{Begin, HoldFor, HoldForIn, use_hold_for};
 use dioxus::prelude::*;
 use mail_ui_model::copy::{controls, errors, tooltips};
@@ -71,11 +73,11 @@ pub fn LinkPill(
             "honest",
             rsx! {
                 if expanded {
-                    span { class: "ds-link-pill-dim", "{scheme_sub}" }
+                    span { class: css::ds_link_pill_dim, "{scheme_sub}" }
                 }
                 b { "{registered}" }
                 if expanded {
-                    span { class: "ds-link-pill-dim", "data-part": "path", "{path}" }
+                    span { class: css::ds_link_pill_dim, "data-part": "path", "{path}" }
                 }
             },
         ),
@@ -93,7 +95,7 @@ pub fn LinkPill(
             },
         ),
     };
-    let class = common.class("ds-link-pill");
+    let class = common.class(css::ds_link_pill);
     let data = common.data_attributes();
     rsx! {
         div {

@@ -3,6 +3,12 @@
 //! A dot, the sender's name and via, subject, snippet, time, tags, star, a trailing `more` action
 //! and a hover-strip slot.
 
+stylance::import_style!(pub(super) css, "thread_row.css");
+
+// The UI kit's own parts, as they sit in this one.
+const _: &[&str] = &[css::ds_row, css::ds_row_words];
+
+use crate::style::worn::TRUNCATE;
 use crate::widgets::thread_row_hooks::{PartHooks, use_back};
 use crate::widgets::thread_row_star::StarButton;
 use dioxus::prelude::*;
@@ -26,11 +32,11 @@ const NAME_BUDGET: usize = 26;
 
 /// The name span's class list: a name longer than the column (what [`clip_chars`] would cut) fades
 /// at its end (`.ds-truncate`); one that fits is drawn whole.
-fn name_class(name: &str, budget: usize) -> &'static str {
+fn name_class(name: &str, budget: usize) -> String {
     if clip_chars(name, budget) == name {
-        "ds-thread-name"
+        css::ds_thread_name.to_owned()
     } else {
-        "ds-thread-name ds-truncate"
+        format!("{} {TRUNCATE}", css::ds_thread_name)
     }
 }
 
@@ -77,12 +83,12 @@ pub fn ThreadRow(
 ) -> Element {
     let back = use_back(onpointerback);
     let content = rsx! {
-        div { class: "ds-thread",
-            div { class: "ds-thread-dot",
-                span { class: "ds-dot" }
+        div { class: css::ds_thread,
+            div { class: css::ds_thread_dot,
+                span { class: css::ds_dot }
             }
-            div { class: "ds-thread-main",
-                div { class: "ds-thread-from",
+            div { class: css::ds_thread_main,
+                div { class: css::ds_thread_from,
                     span {
                         class: name_class(&name, NAME_BUDGET),
                         onpointerenter: back.part_enter(on_sender),
@@ -90,16 +96,16 @@ pub fn ThreadRow(
                         "{name}"
                     }
                     if let Some(via) = via {
-                        span { class: "ds-thread-via", {via} }
+                        span { class: css::ds_thread_via, {via} }
                     }
-                    span { class: "ds-thread-tail",
+                    span { class: css::ds_thread_tail,
                         span {
-                            class: "ds-thread-time",
+                            class: css::ds_thread_time,
                             onpointerenter: back.part_enter(on_time),
                             onpointerleave: back.part_leave(on_time),
                             "{time}"
                         }
-                        span { class: "ds-thread-tags",
+                        span { class: css::ds_thread_tags,
                             {tags}
                             if let Some(more) = more {
                                 {more}
@@ -107,9 +113,9 @@ pub fn ThreadRow(
                         }
                     }
                 }
-                div { class: "ds-thread-sub ds-truncate", {text(&subject)} }
+                div { class: "{css::ds_thread_sub} {TRUNCATE}", {text(&subject)} }
                 if let Some(snippet) = snippet {
-                    div { class: "ds-thread-snip ds-truncate", {text(&snippet)} }
+                    div { class: "{css::ds_thread_snip} {TRUNCATE}", {text(&snippet)} }
                 }
             }
             if let Some((state, onchange)) = star {

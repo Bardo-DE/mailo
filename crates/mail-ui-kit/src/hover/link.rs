@@ -1,6 +1,7 @@
 //! The link pill: where a link in the reader really goes, read from the parsed blocks.
 
 use super::hover;
+use crate::style::css;
 use crate::widgets::link_pill::{LinkPill as Pill, LinkTarget};
 use dioxus::prelude::*;
 use mail_logic::trust::Destination;
@@ -64,9 +65,9 @@ pub fn LinkPill() -> Element {
 /// cannot fake, made the part that is read.
 fn web(scheme: &str, sub: &str, registered: &str, path: &str) -> Element {
     rsx! {
-        span { class: "dim", "{scheme}{sub}" }
+        span { class: css::dim, "{scheme}{sub}" }
         b { "{registered}" }
-        span { class: "dim", "{path}" }
+        span { class: css::dim, "{path}" }
     }
 }
 
@@ -81,7 +82,7 @@ pub fn url_spans(url: &str) -> Element {
             path,
         } => web(&scheme, &sub, &registered, &path),
         Destination::Lies { .. } | Destination::Other(_) => {
-            rsx! { span { class: "dim", "{url}" } }
+            rsx! { span { class: css::dim, "{url}" } }
         }
     }
 }

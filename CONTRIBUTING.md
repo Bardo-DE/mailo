@@ -197,15 +197,17 @@ Ellipsis is `…` and the apostrophe `’`. `docs/design-language.md` has the re
 
 ## CSS
 
-mailo's stylesheets (`crates/mail-ui/src/ui/style/*.css`) say where things go, never how they
+mailo's stylesheets (each part's own, beside its code; `crates/mail-ui-kit/src/style/parts.css` is
+what they share) say where things go, never how they
 look: every colour, size, radius, weight, shadow and duration is a the UI kit token, every control a
 the UI kit component. The style tests hold four coherence rules:
 
-1. mailo's stylesheet lints clean at the UI kit's `Profile::Strict`, spacing included.
-2. The rendered window has no class nothing styles, no raw control, no raw vector and no literal
-   colour in a `style`.
+1. A class is a constant `stylance` makes of the sheet (`class: css::reader_head`), never a quoted
+   name: one with no rule does not compile, and a rule nothing draws is an unused constant.
+2. A rule's colours, spacing, sizes and radii are tokens, and every token it reads is declared. A
+   raw control or vector is drawn in `mail-ui-kit`'s `widgets` and `spaces` and nowhere else.
 3. A value or component the UI kit lacks is requested from the UI kit, never written as a literal or
-   patched here. An exception in `ui/style/exceptions.rs` names its selector and its reason.
+   patched here.
 4. Motion is the UI kit's, timed by the UI kit's motion clock, never by an `animationend` event.
 
 ## Borrowing from other projects

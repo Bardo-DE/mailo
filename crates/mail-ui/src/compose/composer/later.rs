@@ -4,6 +4,7 @@
 //! The times are the snooze menu's: a typed phrase goes through [`mail_logic::snooze::snooze_until`],
 //! and every time is written by [`when_words`], so "Tomorrow 08:00" reads the same everywhere.
 
+use mail_ui_kit::style as shared;
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::fields::text_field_model::Invalid;
 use ui_components::host::measure::MountedRef;
@@ -131,7 +132,7 @@ pub fn PickTime(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
             arrow: false,
             onclose: move |()| page.write().float = Float::Closed,
             div {
-                class: "pick-time",
+                class: shared::pick_time,
                 onkeydown: move |event: KeyboardEvent| {
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {
@@ -157,7 +158,7 @@ pub fn PickTime(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
                     help: says.map(TextLine::from),
                     focus: FieldFocus::OnMount,
                     oninput: move |value: String| page.write().float = Float::PickTime(value),
-                    common: Common { extra_class: ExtraClass::parse("pick-field").ok(), ..Common::default() },
+                    common: Common { extra_class: ExtraClass::parse(shared::pick_field).ok(), ..Common::default() },
                 }
             }
         }

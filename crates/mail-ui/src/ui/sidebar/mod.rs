@@ -20,10 +20,12 @@ use self::folders::FolderList;
 pub(in crate::ui) use self::panes::place_icon;
 use self::panes::{Favourites, PlaceList, counted_of, pins_of};
 use self::tiles::{AccountTiles, tile_filter, tile_rows};
+use crate::ui::style::css;
 use dioxus::prelude::*;
-use mail_core::client::profile::ProfileId;
 use mail_ui_kit::live::use_live;
-use mail_ui_kit::space::{Handle, Mail};
+use mail_ui_kit::space::Handle;
+use mail_ui_kit::spaces::{SpaceHead, SpacesFoot};
+use mail_ui_kit::style as shared;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 use ui_components::components::app::edge_peek::EdgePeek;
@@ -31,7 +33,6 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::root::pass_through::ExtraClass;
 use ui_components::style::scope::use_scope;
-use ui_spaces::spaces::{SpaceHead, SpacesFoot};
 
 /// Go to the place at `index`, from the first page of its list: the one way a click, a ⌘K pick
 /// or a drop of the sidebar's own rows turns the window to another place.
@@ -43,7 +44,7 @@ pub(in crate::ui) fn go_to(mut shell: Signal<Shell>, mut pages: Signal<u32>, ind
 /// `common`, with the class that quietens a folder the person does not follow.
 pub(super) fn dimmed(common: Common) -> Common {
     Common {
-        extra_class: ExtraClass::parse("dim").ok(),
+        extra_class: ExtraClass::parse(shared::dim).ok(),
         ..common
     }
 }
@@ -212,14 +213,14 @@ pub(super) fn Places(
             pinned,
             onpin: move |()| side_hidden.set(false),
             common: Common {
-                extra_class: ExtraClass::parse("side").ok(),
+                extra_class: ExtraClass::parse(css::side).ok(),
                 mounted: Some(EventHandler::new(move |event: MountedEvent| pager.on_mounted(event))),
                 ..Common::default()
             },
             // The current Space's name heads the sidebar, as a browser's does; a plain press on it
             // does nothing. Downloads stands at the row's right end, its list opening below it.
-            div { class: "side-head", oncontextmenu: space_menu,
-                div { class: moved("side-title"),
+            div { class: css::side_head, oncontextmenu: space_menu,
+                div { class: moved(css::side_title),
                     "data-swipe": swiping,
                     "data-pulse": pulse,
                     style: carried.clone(),
@@ -227,7 +228,7 @@ pub(super) fn Places(
                 }
                 mail_ui_kit::downloads::DownloadsButton { shell }
             }
-            div { class: moved("slide"), oncontextmenu: space_menu,
+            div { class: moved(css::slide), oncontextmenu: space_menu,
                 "data-swipe": swiping,
                 "data-pulse": pulse,
                 style: carried,
@@ -249,15 +250,13 @@ pub(super) fn Places(
             div { oncontextmenu: space_menu,
                 SpacesFoot {
                     handle,
-                    new_payload: move |()| Mail::new_in(&ProfileId::default()),
-                    new_space: false,
                     leading: rsx! {
-                        div { class: "foot-lead",
+                        div { class: css::foot_lead,
                             sync::SyncMark { shell }
                         }
                     },
                     trailing: rsx! {
-                        div { class: "foot-end",
+                        div { class: css::foot_end,
                             foot::MoreMenu { shell, pages, side_hidden }
                         }
                     },

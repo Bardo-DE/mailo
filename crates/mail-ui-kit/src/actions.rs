@@ -11,7 +11,7 @@
 //!   Standard actions are never declared: ⌘N is `StandardAction::New`, ⌘F `Find`, ⌘P `Print`,
 //!   ⌘Z `Undo`, ⌘, `Settings`, ⌃⌘S `ToggleSidebar`, ⌘A `SelectAll`, ⌘⌫ `MoveToTrash` (Delete
 //!   where the platform says so), ⌘B, ⌘I, ⌘U the editor's.
-//!   ⌘1 to ⌘9 are the UI kit's: the Spaces kit reads `SwitchChord::Primary` itself.
+//!   ⌘1 to ⌘9 switch Spaces: `spaces::space_pressed` reads them.
 //! - [`heard`], which names what a press asks of mailo. The keys the person chose in
 //!   `keyboard.json` are keymap `Overrides` ([`overrides_of`]) that the launch lays over the
 //!   keymap, so they are the keymap's own chords and nothing here looks at that file.

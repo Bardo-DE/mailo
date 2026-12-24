@@ -8,6 +8,7 @@
 //! first [`SHOWN`] bytes, cut at a line's end, and says how much there was; Download in the ⋯
 //! writes all of it.
 
+use crate::reader::css;
 use dioxus::prelude::*;
 use mail_core::client::CallError;
 use mail_core::client::Client;
@@ -15,6 +16,7 @@ use mail_core::client::export::RawHead;
 use mail_domain::{MessageId, ThreadId, human_size};
 use mail_ui_kit::common::in_card;
 use mail_ui_kit::press::{SheetClose, on_primary};
+use mail_ui_kit::style as shared;
 use mail_ui_kit::view::{Raw, RawAsked, Shell};
 use mail_ui_model::copy;
 use ui_components::components::content::label::{Label, LabelRole, LabelStyle};
@@ -194,25 +196,25 @@ fn RawBody(asked: RawAsked, title: &'static str, shell: Signal<Shell>) -> Elemen
     let read_so_far: Option<Read> = (*reading.read()).clone();
     let Some((text, note)) = read_so_far else {
         return rsx! {
-            div { class: "raw-sheet",
+            div { class: css::raw_sheet,
                 Label { text: title, style: LabelStyle::Title }
                 mail_ui_kit::pending::Pending { label: copy::status::LOADING.to_owned() }
-                div { class: "sheet-actions",
+                div { class: shared::sheet_actions,
                     SheetClose { label: copy::controls::DONE, on_close: move |()| close(shell) }
                 }
             }
         };
     };
     rsx! {
-        div { class: "raw-sheet",
+        div { class: css::raw_sheet,
             Label { text: title, style: LabelStyle::Title }
             if let Some(note) = note {
                 Label { text: note, role: LabelRole::Tertiary, style: LabelStyle::Footnote }
             }
             if let Some(text) = text.clone() {
-                div { class: "raw-text", "data-raw": "{asked.raw:?}", "{text}" }
+                div { class: css::raw_text, "data-raw": "{asked.raw:?}", "{text}" }
             }
-            div { class: "sheet-actions",
+            div { class: shared::sheet_actions,
                 if let Some(text) = text {
                     Button {
                         label: copy::controls::COPY_ALL,

@@ -1,7 +1,7 @@
 //! Spaces: a tint, and whose mail they show.
 //!
-//! The Spaces are the UI kit's kit (`ui_spaces::spaces`): the list, its ids, switching,
-//! the look, the menu and Today are the same in every app. What a Space holds that is mail's is
+//! The list, its ids, switching, the look and Today are the UI kit's (`style::space::list`); what
+//! draws them and drives a window's is [`crate::spaces`]. What a Space holds that is mail's is
 //! its [`Mail`] payload: whose mail it shows and what stays pinned. Where
 //! a Space was left is mailo's [`Recall`].
 //!
@@ -20,7 +20,7 @@ use mail_domain::AccountId;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 use ui_components::prelude::SpaceLook;
-use ui_spaces::spaces;
+use ui_components::style::space::list;
 
 mod forget;
 mod member;
@@ -31,16 +31,16 @@ pub use forget::{Forgot, forget_account, forget_unknown};
 pub use mail_logic::scope::Scope;
 pub use member::{Member, with_member};
 pub use recall::Recall;
-pub use ui_spaces::spaces::SpaceId;
+pub use ui_components::style::space::list::SpaceId;
 
 /// One context: the UI kit's Space over mail's payload.
-pub type Space = spaces::Space<Mail>;
+pub type Space = list::Space<Mail>;
 
 /// Every Space, which one is on screen, and where each was left.
-pub type Spaces = spaces::Spaces<Mail, Recall>;
+pub type Spaces = list::Spaces<Mail, Recall>;
 
-/// The window's Spaces as the UI kit's controller drives them: switching, the menu, and writing.
-pub type Handle = spaces::SpacesHandle<Mail, Recall>;
+/// The window's Spaces as their controller drives them: switching, the menu, and writing.
+pub type Handle = crate::spaces::SpacesHandle;
 
 /// A shortcut that stays in the sidebar.
 ///

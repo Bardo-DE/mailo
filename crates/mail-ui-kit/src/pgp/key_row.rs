@@ -1,6 +1,7 @@
 //! One OpenPGP key in the keys Settings lists, its actions, and the questions the page
 //! asks again before an act that cannot be undone — for the certificates' rows too.
 
+use crate::style::css;
 use std::path::PathBuf;
 use ui_components::base::press::{PointerButton, Press};
 use ui_components::components::content::label::LabelRole;
@@ -297,7 +298,7 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
                     width: SheetWidth::Narrow,
                     common: in_card(),
                     onclose: move |()| confirm.set(Confirm::Nothing),
-                    div { class: "keys-ask",
+                    div { class: css::keys_ask,
                         Label { text: format!("{file} is an identity file. Type its password to import it."), role: LabelRole::Secondary }
                         Passphrase {
                             prompt: format!("{file} is an identity file. Type its password to import it."),
@@ -309,7 +310,7 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
                                 run.call(Job::Cert(CertJob::ImportWith(path.clone(), password)));
                             },
                         }
-                        div { class: "sheet-actions",
+                        div { class: css::sheet_actions,
                             Button {
                                 label: "Cancel",
                                 answers: Answers::Escape,

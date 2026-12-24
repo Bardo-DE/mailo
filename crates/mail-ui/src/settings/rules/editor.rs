@@ -3,6 +3,7 @@
 //! it to the mail already here. Save keeps it, puts the account's rules on its server, starts the
 //! run when asked and goes back to the list; the back button leaves it as it was.
 
+use crate::settings::css;
 use dioxus::prelude::*;
 use mail_domain::AccountId;
 use mail_domain::{AfterMatch, Rule, RuleAction};
@@ -395,7 +396,7 @@ fn RuleEditor(
                     label: "Name".to_owned(),
                     value: draft.name.clone(),
                     placeholder: "Bills".to_owned(),
-                    common: classed("rules-field"),
+                    common: classed(css::rules_field),
                     oninput: move |value: String| {
                         if let Some(draft) = editing.write().as_mut() {
                             draft.name = value;
@@ -425,7 +426,7 @@ fn RuleEditor(
         // What the rule does, a line each, then the line that adds one.
         FormSection { title: Some("Do".to_owned()),
                     for (at, action) in draft.actions.iter().enumerate() {
-                        div { key: "{at}", class: "rules-line",
+                        div { key: "{at}", class: css::rules_line,
                             Glyph { icon: icon_of(action), size: IconSize::Compact }
                             Label { text: copy::menus::rule_action(action) }
                             Button {
@@ -434,7 +435,7 @@ fn RuleEditor(
                                 icon: Icon::Minus,
                                 label: format!("Remove {}", copy::menus::rule_action(action)),
                                 title: Some("Remove".to_owned()),
-                                common: classed("rules-end"),
+                                common: classed(css::rules_end),
                                 onclick: on_primary(move || {
                                     if let Some(draft) = editing.write().as_mut()
                                         && at < draft.actions.len()
@@ -445,7 +446,7 @@ fn RuleEditor(
                             }
                         }
                     }
-                div { class: "rules-line",
+                div { class: css::rules_line,
                     Button {
                         label: copy::aria::ADD_ACTION,
                         icon: Icon::Plus,
@@ -515,7 +516,7 @@ fn RuleEditor(
                         label: copy::fields::REPLY_AGAIN_AFTER.to_owned(),
                         value: draft.reply_days.to_string(),
                         placeholder: mail_core::client::rules::manage::DEFAULT_REPLY_DAYS.to_string(),
-                        common: classed("rules-field"),
+                        common: classed(css::rules_field),
                         oninput: move |value: String| {
                             if let Some(draft) = editing.write().as_mut()
                                 && let Ok(days) = value.trim().parse::<u32>()
@@ -554,7 +555,7 @@ fn RuleEditor(
             }
         }
         // Save stands alone under the groups, at their end, as a Space's Create Space does.
-        div { class: "acct-actions",
+        div { class: css::acct_actions,
                 Button {
                     label: copy::controls::SAVE,
                     availability: available(readable),

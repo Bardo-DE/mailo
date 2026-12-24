@@ -13,6 +13,7 @@
 //! sign-in prompt instead of syncing.
 
 use crate::ui::reauth::Reauth;
+use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_core::client::fetch::Link;
 use mail_ui_kit::data::syncs_nothing;
@@ -45,11 +46,11 @@ pub(super) fn mark_tip(line: Option<&StatusLine>, asks: bool) -> String {
 
 /// The class of the dot a line puts on the mark: none when all is well or busy, else the
 /// warning's.
-pub(super) fn dot(line: &StatusLine) -> Option<&'static str> {
+pub(super) fn dot(line: &StatusLine) -> Option<String> {
     match line.tone {
         Tone::Plain => None,
-        Tone::Warn => Some("sync-dot"),
-        Tone::Danger => Some("sync-dot bad"),
+        Tone::Warn => Some(css::sync_dot.to_owned()),
+        Tone::Danger => Some(format!("{} {}", css::sync_dot, css::bad)),
     }
 }
 
@@ -94,7 +95,7 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
     let tip = mark_tip(line.as_ref(), asks);
     let warned = line.as_ref().and_then(dot);
     rsx! {
-        span { class: "sync-hold",
+        span { class: css::sync_hold,
             // The foot's right click is the Space's menu; here it is nobody's.
             oncontextmenu: move |event: MouseEvent| {
                 event.prevent_default();
@@ -156,17 +157,17 @@ mod tests {
             (
                 line("Not updated since 14:05", Tone::Warn, None),
                 "Sync \u{b7} Not updated since 14:05",
-                Some("sync-dot"),
+                Some(css::sync_dot.to_owned()),
             ),
             (
                 line("Offline \u{b7} trying again at 14:05", Tone::Warn, None),
                 "Sync \u{b7} Offline \u{b7} trying again at 14:05",
-                Some("sync-dot"),
+                Some(css::sync_dot.to_owned()),
             ),
             (
                 line("Can\u{2019}t fetch mail", Tone::Danger, None),
                 "Sync \u{b7} Can\u{2019}t fetch mail",
-                Some("sync-dot bad"),
+                Some(format!("{} {}", css::sync_dot, css::bad)),
             ),
         ];
         for (line, tip, warned) in cases {

@@ -1,7 +1,6 @@
 crates/mail-ui/src/ui/app.rs 3
 crates/mail-ui/src/ui/no_account.rs 3
 crates/mail-ui/src/ui/reauth.rs 4
-crates/mail-ui/src/ui/space_menu.rs 1
 crates/mail-ui/src/ui/command/items.rs 2
 crates/mail-ui/src/ui/command/spotlight.rs 1
 crates/mail-ui/src/ui/command/templates.rs 1
@@ -36,7 +35,7 @@ crates/mail-ui-kit/src/pgp/mod.rs 4
 crates/mail-ui-kit/src/pgp/seal.rs 4
 crates/mail-ui-kit/src/pgp/unlock.rs 2
 crates/mail-ui/src/reader/brand.rs 1
-crates/mail-ui/src/reader/invite/card.rs 25
+crates/mail-ui/src/reader/invite/card.rs 20
 crates/mail-ui/src/reader/invite/draw.rs 22
 crates/mail-ui/src/reader/print/mod.rs 10
 crates/mail-ui/src/reader/print/paper.rs 1
@@ -56,7 +55,7 @@ crates/mail-ui/src/compose/composer/float.rs 2
 crates/mail-ui/src/compose/composer/items.rs 6
 crates/mail-ui/src/compose/composer/later.rs 6
 crates/mail-ui/src/compose/composer/life.rs 1
-crates/mail-ui/src/compose/composer/mod.rs 6
+crates/mail-ui/src/compose/composer/mod.rs 5
 crates/mail-ui/src/compose/composer/page.rs 3
 crates/mail-ui/src/compose/composer/pill.rs 10
 crates/mail-ui/src/compose/composer/props.rs 6

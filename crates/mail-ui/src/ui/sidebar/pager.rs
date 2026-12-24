@@ -17,6 +17,7 @@ use base_machine::machine::Machine;
 use dioxus::core::queue_effect;
 use dioxus::prelude::*;
 use mail_ui_kit::space::{Handle, SpaceId};
+use mail_ui_kit::spaces::SlideIn;
 use ui_components::base::geometry::units::{Point, Px, Rect};
 use ui_components::host::gesture::{Gesture, GesturePhase, ScrollSource, use_gestures};
 use ui_components::host::measure::{RectProbe, use_rect};
@@ -28,7 +29,6 @@ use ui_components::motion::spring_spec::SpringSpec;
 use ui_components::motion::timeline::spring::PxPerUnit;
 use ui_components::motion::use_spring::{SpringMotion, use_spring_motion};
 use ui_components::style::appearance::motion::MotionLevel;
-use ui_spaces::spaces::SlideIn;
 
 /// What the last render drew of the carried content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

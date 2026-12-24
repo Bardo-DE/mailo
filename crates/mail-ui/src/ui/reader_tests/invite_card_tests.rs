@@ -262,9 +262,9 @@ fn a_long_description_is_folded_with_more() {
     assert!(!page.contains("aria-label=\"More\""), "{page}");
 }
 
-/// The card in each of its faces, and with the note row open, for the style lint in
-/// `style::tests`.
-pub(in crate::ui) fn drawn_states() -> String {
+/// The card draws each of its faces, and a press on an answer opens the note row.
+#[test]
+fn every_face_of_the_card_draws() {
     let update = request(2);
     let cancelled = ics("CANCEL", 1, "CANCELLED", "ada@example.test", &[], "");
     let reply = ics(
@@ -286,7 +286,6 @@ pub(in crate::ui) fn drawn_states() -> String {
         .map(|(name, address)| (name.as_str(), address.as_str(), "NEEDS-ACTION"))
         .collect();
     let crowd = ics("REQUEST", 0, "CONFIRMED", "ada@example.test", &people, "");
-    let mut page = String::new();
     for (calendar, answered) in [
         (request(0), None),
         (request(0), Some((Attendance::Accepted, 0))),
@@ -295,7 +294,8 @@ pub(in crate::ui) fn drawn_states() -> String {
         (reply, None),
         (crowd, None),
     ] {
-        page += &drawn(card(&calendar, answered));
+        let page = drawn(card(&calendar, answered));
+        assert!(page.contains("class=\"invite\""), "{page}");
     }
     // The note row, which opens only on a press.
     crate::ui::fixtures::dispatching();
@@ -312,7 +312,6 @@ pub(in crate::ui) fn drawn_states() -> String {
     );
     let noting = dioxus_ssr::render(&dom);
     assert!(noting.contains("inv-noting"), "{noting}");
-    page + &noting
 }
 
 #[test]

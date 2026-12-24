@@ -10,6 +10,7 @@
 use super::log::Entry;
 use super::{Shelf, forget, opener, reread};
 use crate::motion::{motion, tell_through};
+use crate::style::css;
 use crate::view::Shell;
 use dioxus::prelude::*;
 use mail_domain::ThreadId;
@@ -60,14 +61,14 @@ pub fn DownloadsButton(shell: Signal<Shell>) -> Element {
     let menu = use_signal(|| None::<Held>);
     let going = !shelf.read().going.is_empty();
     let dot = if going {
-        Some("downloads-dot going")
+        Some(format!("{} {}", css::downloads_dot, css::going))
     } else if shelf.read().unseen {
-        Some("downloads-dot")
+        Some(css::downloads_dot.to_owned())
     } else {
         None
     };
     rsx! {
-        span { class: "downloads-hold",
+        span { class: css::downloads_hold,
             onmounted: move |event: MountedEvent| hold.set(Some(MountedRef(event.data()))),
             // The title row's right click is the Space's menu; here it is nobody's.
             oncontextmenu: move |event: MouseEvent| {
@@ -150,7 +151,7 @@ fn DownloadsList(
             Key::Saved(path.clone()),
             name.clone(),
             rsx! {
-                div { class: "downloads-row",
+                div { class: css::downloads_row,
                     oncontextmenu: move |event: MouseEvent| {
                         event.prevent_default();
                         event.stop_propagation();
@@ -165,7 +166,7 @@ fn DownloadsList(
                         title: name.clone(),
                         detail: Some(TextLine::from(detail(entry, here, now, hours))),
                         common: Common {
-                            extra_class: if here { None } else { ExtraClass::parse("gone").ok() },
+                            extra_class: if here { None } else { ExtraClass::parse(css::gone).ok() },
                             ..Common::default()
                         },
                         // A right click is the menu's, not an open.
@@ -189,8 +190,8 @@ fn DownloadsList(
                     onclose.call(());
                 }
             },
-            div { class: "downloads",
-                div { class: "downloads-head",
+            div { class: css::downloads,
+                div { class: css::downloads_head,
                     Label { text: "Downloads".to_owned(), role: LabelRole::Secondary }
                 }
                 if empty {

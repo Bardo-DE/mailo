@@ -317,7 +317,7 @@ async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_c
         "the opened conversation is not in Recent: {recent}"
     );
 
-    // Nothing drops off by time: an entry idle past the kit's `IDLE` is still listed.
+    // Nothing drops off by time: an entry idle past the UI kit's `IDLE` is still listed.
     let space = mail_ui_kit::space::SpaceId(0);
     let now = jiff::Timestamp::now();
     let mut today = mail_ui_kit::today::Today::default();
@@ -326,7 +326,7 @@ async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_c
         space,
         thread,
         mail_ui_kit::today::at(
-            now - jiff::SignedDuration::try_from(ui_spaces::spaces::IDLE).unwrap()
+            now - jiff::SignedDuration::try_from(ui_components::style::space::list::IDLE).unwrap()
                 - jiff::SignedDuration::from_secs(5),
         ),
     );

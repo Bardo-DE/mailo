@@ -1,6 +1,6 @@
-//! The Space's menu: the UI kit's (`SpaceMenu`), with mail's Accounts ▸ in its slot.
+//! The Space's menu (`mail_ui_kit::spaces`), with mail's Accounts ▸ in its slot.
 //!
-//! Appearance, New Space and Delete are the kit's; Edit Space… opens the Space's page in Settings
+//! Appearance, New Space and Delete are its own; Edit Space… opens the Space's page in Settings
 //! (`settings_window::open_space`), where its name, colour, theme and accounts are. Accounts
 //! lists every account with a check on the ones the Space shows; a pick puts it in or takes it
 //! out and leaves the menu open, so several can be switched. Under them is Add Account: the
@@ -17,12 +17,12 @@ use mail_ui_kit::appearance::WindowDirs;
 pub(in crate::ui) use mail_ui_kit::data::account_names as accounts;
 use mail_ui_kit::data::use_account_rows;
 pub(in crate::ui) use mail_ui_kit::space::toggled;
-use mail_ui_kit::space::{Handle, Mail, Recall, SpaceId};
+use mail_ui_kit::space::{Handle, Mail, SpaceId};
+use mail_ui_kit::spaces::SpaceMenu;
 use mail_ui_kit::today::Today;
 use mail_ui_model::copy;
 use ui_components::components::menus::item::item::MenuItem;
 use ui_components::prelude::{Availability, Check, Icon, MenuImage};
-use ui_spaces::spaces::SpaceMenu;
 
 /// A pick in Accounts ▸: an account put in or taken out, or a way to add one.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,7 +90,7 @@ pub(in crate::ui) fn MailSpaceMenu(handle: Handle, mut today: Signal<Today>) -> 
         })
         .unwrap_or_default();
     rsx! {
-        SpaceMenu::<Mail, Recall, AccountPick> {
+        SpaceMenu::<AccountPick> {
             handle,
             new_payload: move |()| Mail::new_in(&ProfileId::default()),
             extra,
@@ -102,7 +102,6 @@ pub(in crate::ui) fn MailSpaceMenu(handle: Handle, mut today: Signal<Today>) -> 
                 }
                 AccountPick::Add(pick) => picked(pick, Join::Into(space)),
             },
-            kept: "Your mail".to_owned(),
             on_edit: move |space: SpaceId| mail_ui_kit::settings_at::open_space(space),
             on_deleted: move |space: SpaceId| {
                 today.write().drop_space(space);

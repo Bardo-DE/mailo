@@ -1,5 +1,6 @@
 //! The sandboxed frame displaying the message body.
 
+use crate::reader::css;
 use dioxus::core::Task;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -148,7 +149,7 @@ pub fn Sandbox(
     let mut held = use_signal(|| None::<(u64, words::Held)>);
     rsx! {
         iframe {
-            class: "html",
+            class: css::html,
             "data-plain": plain,
             "data-fit": fit,
             style,

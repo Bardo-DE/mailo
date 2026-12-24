@@ -8,6 +8,7 @@
 //! folder of its own and opens it in the app the system gives its kind, recording the copy so
 //! `attachments.remove_unedited` can remove it again (`downloads::unedited`).
 
+use crate::reader::css;
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
@@ -417,13 +418,13 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
         .then_some(viewing.pages)
         .flatten();
     let main = match drawn {
-        None => rsx! { p { class: "peek-note", {copy::status::LOADING} } },
+        None => rsx! { p { {copy::status::LOADING} } },
         Some(Drawn::Picture(picture)) => rsx! {
-            img { class: "peek-picture", alt: "{name}", src: "{picture.uri}" }
+            img { class: css::peek_picture, alt: "{name}", src: "{picture.uri}" }
         },
         Some(Drawn::Page(page)) => rsx! {
             img {
-                class: "peek-picture peek-sheet",
+                class: "{css::peek_picture} {css::peek_sheet}",
                 alt: copy::aria::page_picture(&name, page.number + 1),
                 src: "{page.picture.uri}",
             }
@@ -431,7 +432,7 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
         Some(Drawn::Sheet(sheet)) => rsx! { SheetView { sheet } },
         #[cfg(feature = "anyview")]
         Some(Drawn::Peeked(peeked)) => rsx! {
-            div { class: "peek-card",
+            div { class: css::peek_card,
                 anyview_peek::Card {
                     peeked,
                     // The name is in the head already.
@@ -449,9 +450,9 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
             mode: PeekMode::Center,
             label: name.clone(),
             onclose: move |()| super::close(shell),
-            div { class: "peek-body",
-                div { class: "peek-head",
-                    h3 { class: "peek-name", "{name}" }
+            div { class: css::peek_body,
+                div { class: css::peek_head,
+                    h3 { class: css::peek_name, "{name}" }
                     if let Some(count) = pages {
                         Button {
                             bezel: Bezel::Toolbar,
@@ -463,7 +464,7 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
                             availability: mail_ui_kit::press::available(viewing.page > 0),
                             onclick: mail_ui_kit::press::on_primary(move || super::pressed(|| super::turn(shell, -1))),
                         }
-                        span { class: "peek-page", {copy::status::page_of(viewing.page + 1, count)} }
+                        span { class: css::peek_page, {copy::status::page_of(viewing.page + 1, count)} }
                         Button {
                             bezel: Bezel::Toolbar,
                             image: ImagePosition::Only,
@@ -485,7 +486,7 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
                         onclick: mail_ui_kit::press::on_primary(move || super::pressed(|| open_in_app(viewing))),
                     }
                 }
-                div { class: "peek-main", {main} }
+                div { class: css::peek_main, {main} }
             }
         }
     }
@@ -502,11 +503,11 @@ fn SheetView(sheet: Sheet) -> Element {
         })
         .collect();
     rsx! {
-        div { class: "peek-own",
-            h2 { class: "peek-own-title", "{sheet.title}" }
+        div { class: css::peek_own,
+            h2 { class: css::peek_own_title, "{sheet.title}" }
             ui_components::components::fields::fact_list::FactList { facts }
             if let Some(text) = sheet.text {
-                p { class: "peek-own-text", "{text}" }
+                p { class: css::peek_own_text, "{text}" }
             }
         }
     }

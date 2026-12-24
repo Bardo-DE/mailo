@@ -449,8 +449,9 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     );
 }
 
-/// The keys page asking whether to delete a key, for the style lint in `style::tests`.
-pub(in crate::ui) async fn drawn_states() -> String {
+/// Delete on a key asks first.
+#[tokio::test]
+async fn deleting_a_key_asks_first() {
     let (store, _dir, secrets, mine, _) = two_keys().await;
     let (mut dom, seen) = sheet(&store, seams_with(secrets)).await;
     pick(
@@ -462,5 +463,4 @@ pub(in crate::ui) async fn drawn_states() -> String {
     .await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("class=\"ds-alert"), "{page}");
-    page
 }

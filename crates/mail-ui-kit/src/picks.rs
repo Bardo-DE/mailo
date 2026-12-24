@@ -8,6 +8,7 @@
 
 use crate::motion::{act_all, act_kind_all};
 use crate::press::on_primary;
+use crate::style::css;
 use crate::toolbar::{Tool, ToolButton};
 use crate::view::{Shell, Shortcut, mute_label, op_for_selection};
 use dioxus::prelude::*;
@@ -146,9 +147,9 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
         .iter()
         .any(|summary| crate::bin::offered(bin, summary));
     rsx! {
-        span { class: "status", {status::selected(count)} }
+        span { class: css::status, {status::selected(count)} }
         // The actions wrap within the list column when it is too narrow for one line.
-        div { class: "pick-tools",
+        div { class: css::pick_tools,
             for (action, tool) in buttons {
                 // Keyed by the action, not its label: Star turning into Unstar is the same button,
                 // so the keyboard is not dropped with a button drawn anew.

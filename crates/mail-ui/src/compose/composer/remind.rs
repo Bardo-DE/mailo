@@ -6,9 +6,11 @@
 //! comes back on Thursday. A typed time goes through [`mail_logic::follow_up::due`], which reads it as
 //! snooze does. The reminder is held until the message has left (`mail_logic::follow_up`).
 
+use crate::compose::css;
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_logic::when::HourCycle;
+use mail_ui_kit::style as shared;
 
 use super::page::{Float, Page};
 use super::props::ChoiceRow;
@@ -221,7 +223,7 @@ pub fn PickRemind(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
             arrow: false,
             onclose: move |()| page.write().float = Float::Closed,
             div {
-                class: "pick-time",
+                class: shared::pick_time,
                 onkeydown: move |event: KeyboardEvent| {
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {
@@ -248,7 +250,7 @@ pub fn PickRemind(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
                     help: says.map(TextLine::from),
                     focus: FieldFocus::OnMount,
                     common: Common {
-                        extra_class: ExtraClass::parse("remind-field").ok(),
+                        extra_class: ExtraClass::parse(css::remind_field).ok(),
                         ..Common::default()
                     },
                     oninput: move |value: String| page.write().float = Float::PickRemind(value),

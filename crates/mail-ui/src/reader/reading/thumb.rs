@@ -12,6 +12,7 @@
 //! SVG, a recording's cover) is drawn by anyview's pane, media only; one it has only facts for
 //! keeps the paperclip (`peek/previewer.rs` says who draws which).
 
+use crate::reader::css;
 use std::sync::Mutex;
 
 use dioxus::prelude::*;
@@ -161,20 +162,20 @@ pub(super) fn Thumb(
     // The paperclip stands in a thumbnail's room, so every name in the list starts in line.
     let (class, face) = match &shown {
         Shown::Nothing | Shown::Refused(_) => (
-            "att-mark",
+            css::att_mark,
             rsx! { Glyph { icon: Icon::Paperclip, size: IconSize::Compact } },
         ),
         Shown::Image(picture) => (
-            "att-thumb",
+            css::att_thumb,
             rsx! { img { alt: "{name}", src: "{picture.uri}" } },
         ),
         Shown::Pdf(page) => (
-            "att-thumb",
+            css::att_thumb,
             rsx! { PdfThumb { page: page.clone(), size: room, label: Some(name.clone()) } },
         ),
         #[cfg(feature = "anyview")]
         Shown::Peeked(peeked) => (
-            "att-thumb",
+            css::att_thumb,
             rsx! {
                 anyview_peek::Card {
                     peeked: peeked.clone(),
@@ -200,7 +201,7 @@ pub(super) fn Thumb(
             {face}
         }
         if let Shown::Refused(why) = shown {
-            span { class: "att-note", "{why}" }
+            span { class: css::att_note, "{why}" }
         }
     }
 }

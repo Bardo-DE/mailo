@@ -11,6 +11,7 @@
 //! Only a mailo the release workflow built, run from an `.app` it can replace, looks
 //! ([`mail_os::update::Running::here`]): a test's window, and a mailo built by hand, never do.
 
+use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_os::update::{Channel, Failure, Running, fetch, install, manifest};
 use mail_ui_kit::press::on_primary;
@@ -237,7 +238,7 @@ pub(super) fn UpdateBanner() -> Element {
         }
     };
     rsx! {
-        div { class: "update-banner",
+        div { class: css::update_banner,
             InlineBanner {
                 severity: Severity::Info,
                 text: copy::status::update_ready(&version),

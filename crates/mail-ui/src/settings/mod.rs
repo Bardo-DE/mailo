@@ -15,12 +15,11 @@ pub mod keyboard;
 pub mod rules;
 pub mod window;
 
-/// The Contacts page's rules, and the sender's popover's. Layout only; the window lays its own
-/// sheet out around it (`mail-ui`'s `style`).
-pub const CONTACTS_STYLE: &str = include_str!("style/contacts.css");
+/// The Settings window's rules, its pages' with them. Layout only; the window lays its own sheet
+/// out around it (`mail-ui`'s `style`).
+pub const STYLE: &str = include_str!("style/settings.css");
+stylance::import_style!(pub(crate) css, "style/settings.css");
 
-/// The Settings window's rules and the Rules page's. Layout only.
-pub const STYLE: &str = concat!(
-    include_str!("style/settings.css"),
-    include_str!("style/rules.css"),
-);
+/// Classes a rule here names for what is drawn elsewhere, so they are not constants of the
+/// drawing code: the composer's body, in a signature's page.
+const _: &[&str] = &[css::c_body];

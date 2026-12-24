@@ -335,9 +335,10 @@ async fn the_sheet_says_when_a_key_was_made_and_until_when_it_holds() {
     }
 }
 
-/// The certificates half asking to import, saying a change, and asking whether to delete, for
-/// the style lint in `style::tests`.
-pub(in crate::ui) async fn drawn_states() -> String {
+/// The certificates' page asks for an identity file's password, says a change on the row it
+/// changed, and asks before it deletes.
+#[tokio::test]
+async fn the_certificates_ask_and_say_what_changed() {
     let (store, dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let mine = with_identity(&store, &secrets).await;
@@ -381,5 +382,4 @@ pub(in crate::ui) async fn drawn_states() -> String {
     crate::ui::fixtures::drain(&mut dom);
     page += &markup(&dom);
     assert!(page.contains("class=\"ds-alert\""), "{page}");
-    page
 }

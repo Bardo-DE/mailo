@@ -1,5 +1,6 @@
 //! The Import sheet: a path, what is at it, where it goes, and the run.
 
+use crate::style::css;
 use ui_components::base::press::Press;
 use ui_components::components::content::avatar::AvatarSize;
 use ui_components::components::controls::button_model::Answers;
@@ -135,20 +136,20 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
             common: in_card(),
             label: "Import mail".to_owned(),
             onclose: move |()| super::close(shell),
-            div { class: "sheet-form",
+            div { class: css::sheet_form,
                 FieldGroup {
                     FieldRow {
                         label: copy::fields::FROM,
                         help: Some(look_words.into()),
                         layout: RowLayout::Form,
-                        div { class: "sheet-path",
+                        div { class: css::sheet_path,
                             TextField {
                                 label: "The file or directory to import".to_owned(),
                                 value: path,
                                 placeholder: hint,
                                 validity,
                                 focus: FieldFocus::OnMount,
-                                common: classed("sheet-path-field"),
+                                common: classed(css::sheet_path_field),
                                 oninput: move |value: String| set_typed(shell, value),
                             }
                             Button {
@@ -214,7 +215,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                         }
                     }
                 }
-                div { class: "sheet-actions",
+                div { class: css::sheet_actions,
                     Report { phase: phase(), verb: "Importing" }
                     SheetClose { label: "Cancel".to_owned(), on_close: move |()| super::close(shell) }
                     Button {

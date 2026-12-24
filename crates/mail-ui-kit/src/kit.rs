@@ -1,5 +1,5 @@
-//! The kits mailo's windows are drawn with: the design system's, the Spaces' parts and the
-//! window's own controls (`widgets`), and the one stylesheet they come to.
+//! The kits mailo's windows are drawn with: the design system's and the
+//! window's own controls (`widgets`, `spaces`), and the one stylesheet they come to.
 
 use std::sync::LazyLock;
 
@@ -28,6 +28,11 @@ pub static KIT: Kit = Kit {
             after: "pin_tile",
         },
         Sheet {
+            name: "spaces",
+            css: include_str!("spaces/spaces.css"),
+            after: "scrubber",
+        },
+        Sheet {
             name: "send_pill",
             css: include_str!("widgets/send_pill.css"),
             after: "segmented",
@@ -43,13 +48,7 @@ pub static KIT: Kit = Kit {
 
 /// Every kit a window of mailo's is drawn with.
 pub fn kits() -> Kits {
-    Kits::of(&[
-        &STYLE_KIT,
-        &motion::kit::KIT,
-        &ui_components::KIT,
-        &ui_spaces::KIT,
-        &KIT,
-    ])
+    Kits::of(&[&STYLE_KIT, &motion::kit::KIT, &ui_components::KIT, &KIT])
 }
 
 /// Every rule of [`kits`], in cascade order. Built once, on first use.

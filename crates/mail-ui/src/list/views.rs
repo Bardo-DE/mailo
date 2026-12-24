@@ -13,6 +13,7 @@ use mail_ui_kit::common::{Seg, in_card, refusal};
 use mail_ui_kit::menu::{Floating, MenuItem, Right, Tile};
 use mail_ui_kit::press::{SheetClose, on_primary};
 use mail_ui_kit::saved::{self, ViewDraft, group_choices, group_name};
+use mail_ui_kit::style as shared;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 use ui_components::components::content::label::{Label, LabelStyle};
@@ -175,7 +176,7 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
             attach: Attach::Window,
             common: in_card(),
             onclose: move |()| close(shell),
-            div { class: "sheet-form",
+            div { class: shared::sheet_form,
                 Label { text: title, style: LabelStyle::Title }
                 FieldGroup {
                     FieldRow { label: copy::fields::NAME, layout: RowLayout::Form,
@@ -280,7 +281,7 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
                         }
                     }
                 }
-                div { class: "sheet-actions",
+                div { class: shared::sheet_actions,
                     if editing {
                         Button {
                             label: copy::controls::DELETE_VIEW.to_owned(),

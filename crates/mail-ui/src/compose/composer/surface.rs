@@ -25,6 +25,7 @@
 //! with which checker). The page hands it the setting, its caret, so the word being typed waits
 //! until the caret leaves it, and takes a picked suggestion back as one editor edit.
 
+use crate::compose::css;
 use std::cell::Cell;
 use std::rc::Rc;
 use ui_components::prelude::*;
@@ -275,23 +276,23 @@ pub(super) fn Surface(
             }
             // Over the text: the selection, the caret, and what the IME is composing, at the
             // caret. Under it, a code block's or a picture's own ground would hide the selection.
-            div { class: "c-marks", aria_hidden: "true",
+            div { class: css::c_marks, aria_hidden: "true",
                 onmounted: move |event| corner.set(Some(event.data())),
                 for (index, rect) in shown.selection.iter().enumerate() {
-                    div { key: "{index}", class: "c-sel", style: boxed(rect) }
+                    div { key: "{index}", class: css::c_sel, style: boxed(rect) }
                 }
                 div {
-                    class: "c-at",
+                    class: css::c_at,
                     style: shown.caret.as_ref().map(boxed).unwrap_or_default(),
                     onmounted: move |event| at_caret_mark.set(Some(event.data())),
                 }
                 if let Some(rect) = caret {
                     // At its rect as given: `--caret-w` wide, whole device pixels.
-                    div { class: "c-caret", style: boxed(&rect) }
+                    div { class: css::c_caret, style: boxed(&rect) }
                 }
                 if let (Some(text), Some(rect)) = (showing, shown.caret) {
                     span {
-                        class: "c-preedit",
+                        class: css::c_preedit,
                         style: "left:{rect.origin.x.0:.2}px;top:{rect.origin.y.0:.2}px;line-height:{rect.size.height.0:.2}px",
                         "{text}"
                     }

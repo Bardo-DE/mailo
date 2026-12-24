@@ -1,15 +1,44 @@
+/* An account's page: what mends a problem in its row, and Remove Account… under its servers. */
+.doctor-acts { display: flex; align-items: center; gap: var(--s-4); }
+.acct-actions { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-8); }
+/* An alias's Save, Remove Alias and Cancel, in a row under its fields at the end. */
+.alias-actions { display: flex; justify-content: flex-end; gap: var(--s-8); }
+/* Settings › Contacts: a card's photo, round as an avatar is, on its row and on its page, with
+   Choose Photo… and Remove Photo beside it. */
+.contact-photo { display: block; border-radius: var(--r-pill); object-fit: cover; flex: none; }
+.contact-photo[*|data-size="row"] { width: 28px; height: 28px; }
+.contact-photo[*|data-size="page"] { width: 48px; height: 48px; }
+.contact-photo-row { display: flex; align-items: center; gap: var(--s-8); }
 /* Settings, a window of its own: the sidebar of pages beside the page, laid out as the desktop's
    Settings app lays out a program's page. The sidebar stays put; the page scrolls under it. Each
    page is the UI kit's Form, which owns the page's margin and the gap between its sections. */
 .settings { display: grid; grid-template-columns: 13rem minmax(0, 1fr); height: 100%; min-height: 0; }
 .settings-scroll { height: 100%; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .settings-page { min-width: 0; }
-/* A row that adds something leads with a bare plus (`common::add_mark`), plain beside the colour
-   of the rows it adds to, in a box a row's tile wide so its title starts where theirs do. */
-.add-mark { display: grid; place-items: center; width: var(--row-icon-tile); height: var(--row-icon-tile); color: var(--ink-soft); }
 /* A signature's page (`settings_window::signatures`): the composer's body in a group of its own,
    inset from the group's edge as a row's title is, and a few lines tall rather than a letter's. */
 .sig-edit { padding: var(--s-12) var(--s-18); }
 .sig-edit .c-body { min-height: 90px; }
+/* A Space's row leads with its colours, painted as its swatches are (`--dot-c1..3`, inline). */
+.space-swatch { width: 14px; height: 14px; border-radius: var(--r-pill); flex: none; background: var(--dot-c1); }
+.space-swatch[data-stops="2"] { background: linear-gradient(135deg, var(--dot-c1) 0%, var(--dot-c2) 100%); }
+.space-swatch[data-stops="3"] { background: linear-gradient(135deg, var(--dot-c1) 0%, var(--dot-c2) 50%, var(--dot-c3) 100%); }
 /* General › VIPs: the address field and its Add, side by side in their row. */
 .vip-add { display: flex; align-items: center; gap: var(--s-6); }
+/* The Rules page of Settings is the UI kit's groups of rows; what it sizes here is a control in a
+   row: the vacation reply's fields. */
+.rules-field { width: 18rem; max-width: 100%; }
+/* The Keyboard page: an action's keys, side by side in its row. */
+.kb-key { display: inline-flex; align-items: center; gap: var(--s-6); }
+/* A line of a rule's "When all of these match" or "Do" group: a condition's menus and value, an
+   action, or the line that adds one. As tall and inset as a row of the group, with the group's
+   hairline from its text above every line after the first. */
+.rules-line {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-6); box-sizing: border-box;
+  min-height: var(--row-settings-h); padding: var(--s-6) var(--s-14); min-width: 0;
+}
+.rules-line + .rules-line::before { content: ""; position: absolute; top: 0; left: var(--s-14); right: 0; height: var(--hair); background: var(--line); }
+/* What closes a line (a remove button, Edit as Text) stands at its end. */
+.rules-end { margin-inline-start: auto; }
+/* The value takes what the menus leave, and its own line under them when that is too little. */
+.rules-value { flex: 1 1 9rem; min-width: 9rem; }

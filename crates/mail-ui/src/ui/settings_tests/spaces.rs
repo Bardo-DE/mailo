@@ -34,7 +34,7 @@ async fn the_list_names_each_space_and_offers_a_new_one() {
     assert!(page.contains(">Work<"), "{page}");
     assert!(page.contains(copy::controls::NEW_SPACE), "{page}");
     assert!(
-        page.contains("class=\"ds-space-swatch"),
+        page.contains("class=\"space-swatch"),
         "each Space wears its colour: {page}"
     );
 }

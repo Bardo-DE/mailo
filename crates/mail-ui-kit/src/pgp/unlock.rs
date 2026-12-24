@@ -7,6 +7,7 @@
 //! zeroed wherever it is dropped. The field is [`FieldKind::Secret`], which never draws a value:
 //! the markup never holds it.
 
+use crate::style::css;
 use std::cell::RefCell;
 use std::rc::Rc;
 use ui_components::components::content::label::LabelRole;
@@ -47,8 +48,8 @@ pub fn Unlock(
         Validity::Valid
     };
     rsx! {
-        div { class: "unlock", role: "group", aria_label: "{prompt}",
-            p { class: "say", Label { text: prompt.clone(), role: LabelRole::Secondary } }
+        div { class: css::unlock, role: "group", aria_label: "{prompt}",
+            p { class: css::say, Label { text: prompt.clone(), role: LabelRole::Secondary } }
             Passphrase {
                 prompt: prompt.clone(),
                 act,
@@ -92,7 +93,7 @@ pub fn Passphrase(
     let label = format!("{noun}: {prompt}");
     rsx! {
         div {
-            class: "unlock-row",
+            class: css::unlock_row,
             onkeydown: move |event: KeyboardEvent| {
                 if event.key().to_string() == "Enter" {
                     event.prevent_default();
@@ -106,7 +107,7 @@ pub fn Passphrase(
                 validity,
                 placeholder: label,
                 oninput: move |value: String| *held.borrow_mut() = Password::new(value),
-                common: Common { extra_class: ExtraClass::parse("unlock-field").ok(), ..Common::default() },
+                common: Common { extra_class: ExtraClass::parse(css::unlock_field).ok(), ..Common::default() },
             }
             Button {
                 answers: Answers::Return,

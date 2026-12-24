@@ -1,6 +1,7 @@
 //! The provider mark on a row or in a field: the UI kit's `ProviderMark`, given the cached icon
 //! when the setting says icons.
 
+use crate::style::css;
 use dioxus::prelude::*;
 use mail_core::client::provider::Provider;
 use mail_core::client::provider::icon::Loaded;
@@ -164,7 +165,7 @@ pub fn ProvChip(provider: Provider, marks: ProviderMarks) -> Element {
 
 /// What leads an account's row in Settings (Accounts, Vacation Reply): its provider's mark, as the
 /// provider-marks setting draws it, or the mark of mail kept on this computer, a row's tile wide
-/// (`acct-mark`, `style/accounts.css`).
+/// (`acct-mark`, `style/parts.css`).
 pub fn account_mark(row: &AccountRow) -> RowLeading {
     let provider = mail_core::client::provider::provider(&row.plan);
     let marks = crate::prefs::current().window.provider_marks;
@@ -179,7 +180,7 @@ pub fn account_mark(row: &AccountRow) -> RowLeading {
             provider: mark,
             size: ControlSize::Regular,
             style,
-            common: Common { extra_class: ExtraClass::parse("acct-mark").ok(), ..Common::default() },
+            common: Common { extra_class: ExtraClass::parse(css::acct_mark).ok(), ..Common::default() },
         }
     })
 }

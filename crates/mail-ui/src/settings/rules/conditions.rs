@@ -2,6 +2,7 @@
 //! match or any one of them, or the search language as text for a condition the rows cannot
 //! hold. Either way the rule keeps the text; the rows write it as they change.
 
+use crate::settings::css;
 use dioxus::prelude::*;
 use mail_domain::LabelId;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
@@ -67,20 +68,20 @@ pub fn ConditionRows(
         };
         let back = when::rows_of(&query);
         return rsx! {
-            div { class: "rules-line",
+            div { class: css::rules_line,
                 TextField {
                     label: copy::fields::CONDITION.to_owned(),
                     value: query.clone(),
                     placeholder: copy::fields::CONDITION_EXAMPLE.to_owned(),
                     validity,
-                    common: classed("rules-value"),
+                    common: classed(css::rules_value),
                     oninput: move |value: String| on_query.call(value),
                 }
             }
-            div { class: "rules-line",
+            div { class: css::rules_line,
                 Button {
                     label: copy::controls::EDIT_AS_CONDITIONS,
-                    common: Common { aria_label: Some(copy::controls::EDIT_AS_CONDITIONS.to_owned()), ..classed("rules-end") },
+                    common: Common { aria_label: Some(copy::controls::EDIT_AS_CONDITIONS.to_owned()), ..classed(css::rules_end) },
                     bezel: Bezel::Inline,
                     availability: available(back.is_some()),
                     onclick: on_primary(move || {
@@ -97,7 +98,7 @@ pub fn ConditionRows(
     let several = shown.len() > 1;
     rsx! {
                 if several {
-                    div { class: "rules-line",
+                    div { class: css::rules_line,
                         SegmentedControl::<Joined> {
                             label: copy::fields::MATCHES.to_owned(),
                             choices: vec![
@@ -133,7 +134,7 @@ pub fn ConditionRows(
                         },
                     }
                 }
-                div { class: "rules-line",
+                div { class: css::rules_line,
                     Button {
                         label: copy::controls::ADD_CONDITION,
                     common: Common { aria_label: Some(copy::controls::ADD_CONDITION.to_owned()), ..Common::default() },
@@ -146,7 +147,7 @@ pub fn ConditionRows(
                     }
                     Button {
                         label: copy::controls::EDIT_AS_TEXT,
-                    common: Common { aria_label: Some(copy::controls::EDIT_AS_TEXT.to_owned()), ..classed("rules-end") },
+                    common: Common { aria_label: Some(copy::controls::EDIT_AS_TEXT.to_owned()), ..classed(css::rules_end) },
                         bezel: Bezel::Inline,
                         onclick: on_primary(move || writing.set(Writing::Text)),
                     }
@@ -179,7 +180,7 @@ fn ConditionRow(
     let chosen = row.clone();
     let first_label = names.first().cloned();
     rsx! {
-        div { class: "rules-line",
+        div { class: css::rules_line,
             PopUpButton::<Field> {
                 items: fields,
                 value: Some(row.field),
@@ -238,7 +239,7 @@ fn ConditionRow(
                             _ => String::new(),
                         },
                         validity,
-                        common: classed("rules-value"),
+                        common: classed(css::rules_value),
                         oninput: move |value: String| on_change.call(Some(Condition { value, ..typed.clone() })),
                     }
                 },
@@ -249,7 +250,7 @@ fn ConditionRow(
                     image: ImagePosition::Only,
                     icon: Icon::Minus,
                     label: copy::aria::REMOVE_CONDITION,
-                    common: Common { aria_label: Some(copy::aria::REMOVE_CONDITION.to_owned()), ..classed("rules-end") },
+                    common: Common { aria_label: Some(copy::aria::REMOVE_CONDITION.to_owned()), ..classed(css::rules_end) },
                     onclick: on_primary(move || on_change.call(None)),
                 }
             }

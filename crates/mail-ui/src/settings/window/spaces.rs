@@ -16,12 +16,14 @@
 //! or when the page is left. A colour is shown as it is dragged and written when Custom's popover
 //! closes, or at once for a preset.
 
+use crate::settings::css;
 use dioxus::prelude::*;
 use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use mail_ui_kit::data::account_names as accounts;
 use mail_ui_kit::space::toggled;
 use mail_ui_kit::space::{Handle, Mail, Space, SpaceId};
+use mail_ui_kit::spaces::colour::PresetSwatches;
 use mail_ui_kit::view::{Shell, SpacesPage};
 use mail_ui_model::copy;
 use ui_components::components::controls::choice::Choice;
@@ -39,7 +41,6 @@ use ui_components::style::scope::use_scope;
 use ui_components::style::space::dot_paint::DotPaint;
 use ui_components::style::space::look::SpaceLook;
 use ui_components::style::space::palette::derive;
-use ui_spaces::space_editor::swatches::PresetSwatches;
 
 /// The key of the New Space row, which no Space's id can be.
 const NEW: &str = " new";
@@ -126,7 +127,7 @@ fn SpaceList(shell: Signal<Shell>, handle: Handle) -> Element {
                 Row {
                     leading: RowLeading::Element(rsx! {
                         span {
-                            class: "ds-space-swatch",
+                            class: css::space_swatch,
                             "data-stops": paint.count(),
                             style: paint.style_attr(),
                         }
@@ -268,7 +269,7 @@ fn SpacePage(shell: Signal<Shell>, handle: Handle, space: SpaceId) -> Element {
             // Deleting is the page's last part, alone and outside any group, as Remove Account…
             // is: it cannot be undone, so it asks first. The last Space cannot go.
             if several {
-                div { class: "acct-actions",
+                div { class: css::acct_actions,
                     Button {
                         label: copy::controls::DELETE_SPACE,
                         destructive: true,
@@ -377,7 +378,7 @@ fn NewSpacePage(shell: Signal<Shell>, handle: Handle) -> Element {
                     List::<String> { label: copy::aria::ACCOUNTS_IN_SPACE, items: rows, style: ListStyle::Grouped }
                 }
             }
-            div { class: "acct-actions",
+            div { class: css::acct_actions,
                 Button {
                     label: copy::controls::CREATE_SPACE,
                     availability: if named == Named::Named { Availability::Enabled } else { Availability::Disabled },

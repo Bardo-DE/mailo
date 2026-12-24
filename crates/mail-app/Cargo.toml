@@ -164,10 +164,8 @@ email-sanitize.workspace = true
 tempfile.workspace = true
 jiff.workspace = true
 uuid = { workspace = true }
-# The linter (`lint::assert_clean`, the markup lint) and the test driver (`Harness`, `Driver`,
-# `Query`, `snapshot`; `pdf` is `Harness::pdf` for the print tests): the UI kit's own crates, at the
-# same tag.
-ui-lint.workspace = true
+# The test driver (`Harness`, `Driver`, `Query`, `snapshot`; `pdf` is `Harness::pdf` for the print
+# tests): the UI kit's own crate, at the same tag.
 ui-harness.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 

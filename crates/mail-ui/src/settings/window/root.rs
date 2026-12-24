@@ -13,8 +13,9 @@ use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::frame::Frame;
 use mail_ui_kit::settings_at::SettingsAsked;
 use mail_ui_kit::space::{Recall, Spaces};
+use mail_ui_kit::spaces::{Switched, use_spaces};
+use mail_ui_kit::style as shared;
 use mail_ui_kit::view::{PageId, Shell};
-use ui_spaces::spaces::{Switched, use_spaces};
 
 /// The window as the UI kit opens it: the settings watched as the first
 /// window's root watches them, then [`SettingsShell`].
@@ -157,7 +158,7 @@ fn SettingsShell(slots: Slots) -> Element {
     rsx! {
         Frame { spaces,
             style { {slots.style} }
-            div { class: "app",
+            div { class: shared::app,
                 tabindex: "0",
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,

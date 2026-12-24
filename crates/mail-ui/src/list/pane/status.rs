@@ -5,6 +5,7 @@
 //! no words about syncing. A count is the one thing drawn here as well, because it is the list
 //! it is filling. A component of its own, so a tick of the clock draws the bar and not the list.
 
+use crate::list::css;
 use dioxus::prelude::*;
 use mail_ui_kit::fetching::use_status;
 use mail_ui_kit::pending::Meter;
@@ -20,7 +21,7 @@ pub fn ListProgress(shell: Signal<Shell>) -> Element {
         return rsx! {};
     };
     rsx! {
-        div { class: "list-progress",
+        div { class: css::list_progress,
             Meter { label: line.text, thousandths: thousandths(done, of) }
         }
     }

@@ -13,6 +13,7 @@
 //! Graph, which signs it in again for Graph in the browser. Everything else a connection can
 //! suffer it retries by itself, and the sidebar foot's mark says while it does.
 
+use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_core::client::fetch::Link;
 use mail_core::client::sync::report::Offer;
@@ -399,7 +400,7 @@ pub(in crate::ui) fn ReauthPrompt() -> Element {
                 attach: Attach::Window,
                 common: in_card(),
                 onclose: move |()| reauth.later(),
-                div { class: "doctor",
+                div { class: css::doctor,
                     Label { text: MANY, style: LabelStyle::Title }
                     Label { text: MESSAGE }
                     for (account, name, need) in asked.clone() {
@@ -424,7 +425,7 @@ pub(in crate::ui) fn ReauthPrompt() -> Element {
                             }),
                         }
                     }
-                    div { class: "doctor-foot",
+                    div { class: css::doctor_foot,
                         SheetClose { label: LATER, on_close: move |()| reauth.later() }
                     }
                 }

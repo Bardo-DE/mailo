@@ -6,6 +6,7 @@
 //! reader and the VIPs place together.
 
 use crate::motion::tell_through;
+use crate::style::css;
 use crate::view::Shell;
 use dioxus::prelude::*;
 use mail_core::client::vip::Mark;
@@ -72,7 +73,7 @@ pub const GLYPH: Icon = Icon::Sparkles;
 pub fn VipMark() -> Element {
     rsx! {
         Tooltip { text: copy::aria::VIP.to_owned(),
-            span { class: "vip-mark", aria_label: copy::aria::VIP, "data-vip": "true",
+            span { class: css::vip_mark, aria_label: copy::aria::VIP, "data-vip": "true",
                 Glyph { icon: GLYPH, size: IconSize::Compact }
             }
         }

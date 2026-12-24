@@ -12,6 +12,7 @@
 //! browser sign-in has no form at all. So the name is given here, for a new account and an old
 //! one alike.
 
+use crate::settings::css;
 use dioxus::prelude::*;
 use mail_core::client::identity::Typed;
 use mail_domain::AccountId;
@@ -293,7 +294,7 @@ pub fn SendsAs(account: AccountId) -> Element {
                     }
                 }
             }
-            div { class: "alias-actions",
+            div { class: css::alias_actions,
                 Button {
                     label: copy::controls::SAVE,
                     common: Common { aria_label: Some(copy::controls::SAVE.to_owned()), ..Common::default() },

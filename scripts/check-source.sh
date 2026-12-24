@@ -31,6 +31,23 @@ for part in "${FEATURES[@]}"; do
   fi
 done
 
+# A class is a constant made of the sheet that has its rule (`css::reader_head`, stylance), so one
+# with no rule does not compile; a quoted name would get past that. And a control or a vector is
+# the UI kit's or one of the kit's own (`widgets`, `spaces`), never an element drawn raw. Test files are left out.
+window_code() {
+  grep -rnE "$1" crates/mail-ui/src crates/mail-ui-kit/src --include='*.rs' \
+    | grep -vE '^[^:]*(_tests?|/tests?|/fixtures|/pictures)(/|\.rs|_)' \
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'
+}
+if window_code '\bclass: *(if [^{]*\{ *)?"[^"{]|\b(classed|ExtraClass::parse|\.class)\("'; then
+  echo "a class is named through its sheet's constants (css::..), never quoted: see scripts/check-source.sh"
+  fail=1
+fi
+if window_code '^[[:space:]]*(button|input|select|textarea|svg) \{' | grep -v -E '^crates/mail-ui-kit/src/(widgets|spaces)/'; then
+  echo "a raw control or vector: draw it with the UI kit, or as a widget of mail-ui-kit (scripts/check-source.sh)"
+  fail=1
+fi
+
 # Within the window, anyview is named by the reader's attachment code only
 # (`mail-ui`'s `reader::reading`), behind the `anyview` feature: the strip's thumbnail, Peek's card, and the adapter
 # between them.

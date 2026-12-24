@@ -908,7 +908,7 @@ async fn a_signature_on_only_part_of_a_message_says_so() {
 }
 
 #[tokio::test]
-async fn a_plain_message_says_nothing_and_every_seal_class_is_styled() {
+async fn a_plain_message_says_nothing_and_a_seal_says_how_it_went() {
     let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let plain = arrive(&store, letter("finch", "no openpgp here").into_bytes()).await;
@@ -940,16 +940,14 @@ async fn a_plain_message_says_nothing_and_every_seal_class_is_styled() {
         drawn.contains("unlock-field") && shows(&drawn, "seal-line bad"),
         "{drawn}"
     );
-    let offences = crate::ui::style::tests::markup_offences(&drawn);
-    assert!(offences.is_empty(), "the markup lint: {offences:#?}");
 }
 
 /// Every `div.seal` in `page`, whole: what this module draws, and nothing of the reader around it.
 pub(super) fn seals(page: &str) -> String {
     let mut out = String::new();
     let mut rest = page;
-    while let Some(at) = rest.find("<div class=\"seal\"") {
-        rest = &rest[at..];
+    while let Some(at) = rest.find("class=\"seal\"") {
+        rest = &rest[rest[..at].rfind('<').unwrap_or(at)..];
         let mut depth = 0usize;
         let mut end = 0;
         while end < rest.len() {

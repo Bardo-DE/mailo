@@ -51,7 +51,6 @@ confidence-threshold = 0.9
 # versions churn:
 #
 #   cssparser 0.38, cssparser-macros, dtoa-short   ← ammonia, and email-sanitize's CSS scrub
-#   cssparser 0.37                                 ← ui-lint (the UI kit's stylesheet lint, a dev-dependency)
 #   nucleo-matcher                                 ← mail-core (the menus' fuzzy match)
 #   option-ext                                     ← dirs
 #   stylo and its crates, selectors 0.40, app_units, to_shmem, uluru

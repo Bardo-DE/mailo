@@ -40,7 +40,9 @@ pub mod surface;
 pub mod templates;
 pub mod wire;
 
+use crate::compose::css;
 use mail_ui_kit::actions::{self, Heard, Own};
+use mail_ui_kit::style as shared;
 use ui_components::components::controls::button_model::Bezel;
 use ui_components::components::overlays::inline_banner::InlineBanner;
 use ui_components::prelude::*;
@@ -188,7 +190,7 @@ fn Writing(draft: DraftId, shell: Signal<Shell>) -> Element {
     match loaded {
         Some(initial) => rsx! { PageView { initial, shell } },
         None => rsx! {
-            div { class: "reader-empty",
+            div { class: shared::reader_empty,
                 EmptyState { title: "That draft is gone." }
             }
         },
@@ -299,10 +301,10 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
     let read = page.read();
     let reply = read.kind == PageKind::Reply;
     let root = match (reply, read.phase) {
-        (true, Phase::Folding) => "inline-reply parking",
-        (true, _) => "inline-reply",
-        (false, Phase::Folding) => "cpage sending",
-        (false, _) => "cpage",
+        (true, Phase::Folding) => format!("{} {}", css::inline_reply, css::parking),
+        (true, _) => css::inline_reply.to_owned(),
+        (false, Phase::Folding) => format!("{} {}", css::cpage, css::sending),
+        (false, _) => css::cpage.to_owned(),
     };
     let subject = read.subject.clone();
     let notice = read.notice.clone();
@@ -326,7 +328,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
 
     rsx! {
         div {
-            class: "{root}",
+            class: root,
             "data-drop": target.drop_attr(),
             onmounted: move |event| target.mounted(event),
             onkeydown: move |event: KeyboardEvent| {
@@ -351,15 +353,15 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                     escape(page, shell, desk);
                 }
             },
-            div { class: "c-scroll",
+            div { class: css::c_scroll,
                 // The head is a message's in the reader (`reader.css`): the reader's bar, holding
                 // what a message can do (Attach, ⋯, Send ▾ at its end), the subject where its title
                 // is, at its size, and the header lines under it, one hairline under them all. A
                 // reply, under its thread, has the thread's bar above it and keeps its own foot.
                 if !reply {
-                    div { class: "c-head",
-                        div { class: "head-row",
-                            div { class: "bar-tools",
+                    div { class: css::c_head,
+                        div { class: css::head_row,
+                            div { class: css::bar_tools,
                                 Attach { page, label: mail_ui_model::copy::controls::ATTACH, bezel: Bezel::Toolbar }
                                 MoreButton {
                                     page,
@@ -383,12 +385,12 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                                 write.subject = value;
                                 write.touch();
                             },
-                            common: Common { extra_class: ExtraClass::parse("c-title").ok(), ..Common::default() },
+                            common: Common { extra_class: ExtraClass::parse(css::c_title).ok(), ..Common::default() },
                         }
                     }
                 }
                 Props { page, shell }
-                div { class: "c-main",
+                div { class: css::c_main,
                     if let Some(notice) = notice {
                         InlineBanner {
                             severity: Severity::Info,
@@ -399,7 +401,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                     // `/` › Attachment opens the picker the foot's Attach does.
                     Body { page, shell, on_attach: move |_| attach::choose(page) }
                     if let Some(flowed) = flowed {
-                        div { class: "plain", "{flowed}" }
+                        div { class: css::plain, "{flowed}" }
                     }
                     Attached { page }
                 }
@@ -407,7 +409,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
             // What stands between the page and its sending, said under it; a reply's foot is its
             // bar as well.
             if reply || warn || over || seal_bar != SealBar::Clear {
-            div { class: "c-foot",
+            div { class: css::c_foot,
                 if warn {
                     InlineBanner {
                         severity: Severity::Warn,
@@ -436,7 +438,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                                         spawn(async move { delete_draft(page, shell, desk).await });
                                     },
                     }
-                    span { class: "grow" }
+                    span { class: css::grow }
                     SendButton { page, on_send: move |()| send(Anyway::No) }
                 }
             }

@@ -20,6 +20,7 @@ mod thumb;
 mod tools;
 mod words;
 
+use crate::reader::css;
 use attachments::Attachments;
 pub use column::reading_column;
 use dioxus::prelude::*;
@@ -31,6 +32,7 @@ use mail_domain::*;
 use mail_logic::reader::FrameBody;
 use mail_ui_kit::cache::{use_frames, use_looks};
 use mail_ui_kit::press::on_primary;
+use mail_ui_kit::style as shared;
 use mail_ui_kit::text::{attachment_rows, stamp};
 use mail_ui_kit::view::Raw;
 use mail_ui_kit::view::Shell;
@@ -185,7 +187,7 @@ pub enum ReaderIn {
 /// A conversation that is no longer there.
 fn gone() -> Element {
     rsx! {
-        div { class: "reader-empty",
+        div { class: shared::reader_empty,
             EmptyState { title: "Conversation gone" }
         }
     }
@@ -195,7 +197,7 @@ fn gone() -> Element {
 /// conversation that is gone.
 fn cannot_load() -> Element {
     rsx! {
-        div { class: "reader-empty",
+        div { class: shared::reader_empty,
             EmptyState {
                 form: EmptyForm::Failure,
                 title: copy::status::CONVERSATION_CANNOT_LOAD,
@@ -213,7 +215,7 @@ const OUTLINE_ROWS: usize = 3;
 /// these same rows, so a wait is one look from opening to drawn.
 pub(crate) fn loading() -> Element {
     rsx! {
-        div { class: "reader-loading", mail_ui_kit::pending::Outline { rows: OUTLINE_ROWS } }
+        div { class: css::reader_loading, mail_ui_kit::pending::Outline { rows: OUTLINE_ROWS } }
     }
 }
 
@@ -629,10 +631,9 @@ pub fn Reader(
         &loaded.summary,
     ));
     rsx! {
-        div { class: "reader-head",
-            div { class: "head-row",
-                span { class: "spacer" }
-                div { class: "bar-tools",
+        div { class: css::reader_head,
+            div { class: css::head_row,
+                div { class: css::bar_tools,
                     if tools {
                         tools::ReaderTools { summary: loaded.summary.clone(), ops: toolbar.clone(), shell }
                         tools::ReaderMore {
@@ -649,20 +650,20 @@ pub fn Reader(
             }
             h2 {
                 if loaded.summary.star == Star::Starred {
-                    span { class: "flag-mark", "data-flag": loaded.summary.flag.as_str(),
+                    span { class: css::flag_mark, "data-flag": loaded.summary.flag.as_str(),
                         role: "img", aria_label: mail_ui_model::copy::aria::flagged(loaded.summary.flag),
                         ui_components::style::icon::render::Glyph { icon: Icon::Star, size: IconSize::Compact }
                     }
                 }
-                Label { text: subject, style: LabelStyle::Title, common: mail_ui_kit::common::classed("reader-subject") }
+                Label { text: subject, style: LabelStyle::Title, common: mail_ui_kit::common::classed(css::reader_subject) }
             }
             crate::reader::receipt::Receipts { key: "{leave_key}", bodies: bodies.clone(), settled: !is_unread(&snapshot, thread, only) }
             crate::reader::unsubscribe::Lookout { key: "{leave_key}", thread, bodies: bodies.clone(), tag: leave_key.clone(), found: way_out }
             list_post::PostLookout { key: "{leave_key}", thread, bodies: bodies.clone(), tag: leave_key.clone(), found: list_post }
         }
-        div { class: "reader-body",
+        div { class: css::reader_body,
             for (at, (((message, body, ..), attached), fold)) in shown.into_iter().zip(attached).zip(folds).enumerate() {
-                article { key: "{message.id}", class: "frame",
+                article { key: "{message.id}", class: css::frame,
                     oncontextmenu: {
                         let id = message.id;
                         move |event: MouseEvent| {
@@ -713,7 +714,7 @@ pub fn Reader(
                             ImagesHidden { shell, offer: offer.clone(), problem: route_problem }
                     }
                     if fold != fold::Fold::Folded && body.as_deref().is_some_and(FrameBody::cut_short) {
-                        p { class: "cut-short", role: "status",
+                        p { role: "status",
                             Label { text: mail_ui_model::copy::status::CUT_SHORT, role: ui_components::components::content::label::LabelRole::Tertiary, style: LabelStyle::Footnote }
                         }
                     }
@@ -737,7 +738,7 @@ pub fn Reader(
                             // Being rendered off the thread: the frame's own box, so nothing moves
                             // when it lands, holding the same outline a download shows.
                             None => rsx! {
-                                div { key: "{message.id}-rendering", class: "html", aria_busy: "true",
+                                div { key: "{message.id}-rendering", class: css::html, aria_busy: "true",
                                     {loading()}
                                 }
                             },
@@ -851,13 +852,13 @@ fn ImagesHidden(
     use ui_components::root::common::Common;
     if let Some(problem) = problem {
         return rsx! {
-            p { class: "images-hidden", role: "status",
+            p { class: css::images_hidden, role: "status",
                 Label { text: status::images_not_routed(problem), role: ui_components::components::content::label::LabelRole::Tertiary, style: LabelStyle::Footnote }
             }
         };
     }
     rsx! {
-        p { class: "images-hidden", role: "status",
+        p { class: css::images_hidden, role: "status",
             Label { text: status::IMAGES_HIDDEN, role: ui_components::components::content::label::LabelRole::Tertiary, style: LabelStyle::Footnote }
             Button {
                 bezel: Bezel::Inline,

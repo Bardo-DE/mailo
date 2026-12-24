@@ -4,6 +4,7 @@
 //! Every write goes through `mail_core::client::template`, the module `mailo template` uses. Templates are
 //! local only; see `mail_domain::template`.
 
+use crate::compose::css;
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::content::avatar::AvatarSize;
 use ui_components::components::content::label::LabelRole;
@@ -295,7 +296,7 @@ pub(crate) fn TemplateFloat(
                     arrow: false,
                     onclose: move |()| page.write().float = Float::Closed,
                     div {
-                        class: "tpl-save",
+                        class: css::tpl_save,
                         onkeydown: move |event: KeyboardEvent| match menu_key(&event.key().to_string()) {
                             Some(MenuKey::Enter) => {
                                 event.prevent_default();
@@ -315,7 +316,7 @@ pub(crate) fn TemplateFloat(
                             help: None,
                             focus: FieldFocus::OnMount,
                             oninput: move |value: String| page.write().float = Float::SaveTemplate(value),
-                            common: Common { extra_class: ExtraClass::parse("tpl-name").ok(), ..Common::default() },
+                            common: Common { extra_class: ExtraClass::parse(css::tpl_name).ok(), ..Common::default() },
                         }
                     }
                 }

@@ -12,6 +12,7 @@ mod listed_tests;
 #[cfg(test)]
 mod tests;
 
+use crate::list::css;
 use crate::list::marked::{Piece, pieces};
 use dioxus::prelude::*;
 use keymap::Platform;
@@ -183,7 +184,7 @@ pub fn ListRow(
     let open_on = listed.clone();
     let id = thread.as_ref().map(|summary| summary.id);
     rsx! {
-        div { key: "{listed.key()}", class: "row", role: "none", "data-flag": flag,
+        div { key: "{listed.key()}", class: css::row, role: "none", "data-flag": flag,
             onmounted: move |event: MountedEvent| row_box.set(Some(MountedRef(event.data()))),
             oncontextmenu: move |event: MouseEvent| {
                 event.prevent_default();
@@ -315,19 +316,19 @@ fn Tags(summary: ThreadSummary, chips: Vec<String>, shown: bool) -> Element {
         }
         if muted {
             Tooltip { text: "Muted".to_owned(),
-                span { class: "mute-mark", aria_label: "Muted", "data-muted": "true",
+                span { class: css::mute_mark, aria_label: "Muted", "data-muted": "true",
                     Glyph { icon: Icon::BellOff, size: IconSize::Compact }
                 }
             }
         }
         if let Some(words) = no_reply {
-            span { class: "no-reply", "data-follow-up": "returned",
+            span { class: css::no_reply, "data-follow-up": "returned",
                 Glyph { icon: Icon::Bell, size: IconSize::Compact }
                 "{words}"
             }
         }
         if files {
-            span { class: "clip", aria_label: copy::aria::HAS_ATTACHMENTS,
+            span { class: css::clip, aria_label: copy::aria::HAS_ATTACHMENTS,
                 Glyph { icon: Icon::Paperclip, size: IconSize::Compact }
             }
         }
@@ -364,7 +365,7 @@ pub struct AccountMark {
 fn ViaChip(via: AccountMark, marks: ProviderMarks) -> Element {
     rsx! {
         Tooltip { text: via.name.clone(),
-            span { class: "via", aria_label: via.name.clone(),
+            span { class: css::via, aria_label: via.name.clone(),
                 ProvChip { provider: via.provider, marks }
             }
         }

@@ -7,6 +7,7 @@
 //! menu sets it back. What the menus list and what a pick does are pure ([`send_items`], [`pick_send`],
 //! [`more_items`], [`pick_more`]), so the tests can say them without a window.
 
+use crate::compose::css;
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_ui_model::copy;
@@ -279,7 +280,7 @@ pub(super) fn SendButton(page: Signal<Page>, on_send: EventHandler<()>) -> Eleme
         Vec::new()
     };
     rsx! {
-        span { class: "c-send",
+        span { class: css::c_send,
             Button {
                 answers: Answers::Return,
                 label: copy::controls::SEND,

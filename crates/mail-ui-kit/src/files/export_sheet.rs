@@ -1,5 +1,6 @@
 //! The Export sheet: which messages, how many, in which format, to where, and the run.
 
+use crate::style::css;
 use ui_components::components::controls::button_model::Answers;
 use ui_components::components::controls::segmented::Tracking;
 use ui_components::components::fields::field_row::{FieldGroup, FieldRow, RowLayout};
@@ -107,7 +108,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
             common: in_card(),
             label: "Export mail".to_owned(),
             onclose: move |()| super::close(shell),
-            div { class: "sheet-form",
+            div { class: css::sheet_form,
                 FieldGroup {
                     FieldRow {
                         label: "Which",
@@ -141,12 +142,12 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                     FieldRow {
                         label: "To",
                         layout: RowLayout::Form,
-                        div { class: "sheet-path",
+                        div { class: css::sheet_path,
                             TextField {
                                 label: "Where to write it".to_owned(),
                                 value: target_path.clone(),
                                 placeholder: "Where to write it".to_owned(),
-                                common: classed("sheet-path-field"),
+                                common: classed(css::sheet_path_field),
                                 oninput: move |value: String| place.set(Place::Typed(value)),
                             }
                             Button {
@@ -164,7 +165,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                         }
                     }
                 }
-                div { class: "sheet-actions",
+                div { class: css::sheet_actions,
                     Report { phase: phase(), verb: "Exporting" }
                     SheetClose { label: "Cancel".to_owned(), on_close: move |()| super::close(shell) }
                     Button {

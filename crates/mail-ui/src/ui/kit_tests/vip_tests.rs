@@ -39,7 +39,7 @@ async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_plac
     let opened = click(&mut dom, seen.one("aria-label", &format!("Open {UIDL}")));
     let seen = quiet(&mut dom, seen.merge(opened)).await;
     let name = *seen
-        .fixed("class", "person-name")
+        .all("class", "person-name")
         .last()
         .expect("the reader names the sender");
     let menu = right_click(&mut dom, name);

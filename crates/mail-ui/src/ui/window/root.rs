@@ -9,6 +9,7 @@ use super::note::left;
 use crate::compose::composer::{self, SendPill};
 use crate::reader::reading::{ReaderIn, reading_column};
 use crate::ui::style::STYLE;
+use crate::ui::style::css;
 use crate::ui::window_core::{use_window_core, use_window_desk};
 use dioxus::prelude::*;
 use keymap::StandardAction;
@@ -215,7 +216,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     rsx! {
         Frame { spaces,
             style { {*STYLE} }
-            div { class: "app message-window",
+            div { class: "{css::app} {css::message_window}",
                 tabindex: "0",
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,
@@ -225,8 +226,8 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 if shell.read().raw.is_some() {
                     crate::reader::reading::RawSheet { shell }
                 }
-                div { class: "card",
-                    section { class: "reader",
+                div { class: css::card,
+                    section { class: crate::reader::css::reader,
                         if let Some(note) = note {
                             InlineBanner { severity: Severity::Info, text: note }
                         }

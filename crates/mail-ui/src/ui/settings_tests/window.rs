@@ -487,8 +487,6 @@ async fn every_page_is_drawn_in_the_window_from_its_sidebar_row() {
             markup.contains(drawn),
             "{page:?} drew no {drawn:?}: {markup}"
         );
-        let offences = crate::ui::style::tests::markup_offences(&markup);
-        assert!(offences.is_empty(), "{page:?}: {offences:#?}");
     }
 }
 

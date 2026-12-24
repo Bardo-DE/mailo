@@ -9,6 +9,7 @@
 //! picks, and Escape closes; a pick goes in at the body's caret as one undo step
 //! ([`super::float::insert_emoji`]) and the body takes the keyboard back.
 
+use crate::compose::css;
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use ui_components::components::controls::segmented::Tracking;
@@ -156,7 +157,7 @@ pub(super) fn Picker(page: Signal<Page>, on_done: EventHandler<()>) -> Element {
         copy::empty::no_emoji_called(typed.trim())
     };
     rsx! {
-        div { class: "em-picker",
+        div { class: css::em_picker,
             TextField {
                 label: copy::fields::SEARCH_EMOJI.to_owned(),
                 value: typed.clone(),
@@ -170,7 +171,7 @@ pub(super) fn Picker(page: Signal<Page>, on_done: EventHandler<()>) -> Element {
                 onkey: keys,
                 focus: FieldFocus::OnMount,
             }
-            div { class: "em-tabs",
+            div { class: css::em_tabs,
                 SegmentedControl {
                     label: "Emoji groups".to_owned(),
                     choices: Tab::all()
@@ -186,9 +187,9 @@ pub(super) fn Picker(page: Signal<Page>, on_done: EventHandler<()>) -> Element {
                 }
             }
             if count == 0 {
-                p { class: "em-none", "{empty}" }
+                p { class: css::em_none, "{empty}" }
             } else {
-                div { class: "em-cells",
+                div { class: css::em_cells,
                     EmojiGrid::<&'static str> {
                         cells: grid,
                         onpick: move |glyph: &'static str| {
@@ -204,7 +205,7 @@ pub(super) fn Picker(page: Signal<Page>, on_done: EventHandler<()>) -> Element {
                     }
                 }
             }
-            p { class: "em-name", {chosen.map(|emoji| emoji.name).unwrap_or("")} }
+            p { class: css::em_name, {chosen.map(|emoji| emoji.name).unwrap_or("")} }
         }
     }
 }

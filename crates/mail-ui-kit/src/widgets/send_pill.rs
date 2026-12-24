@@ -10,6 +10,15 @@
 //! can say Cancel or be absent ([`PillAction`]), and a refusal reads as a second line under the
 //! text.
 
+stylance::import_style!(css, "send_pill.css");
+
+// The UI kit's own parts, as they sit in this one.
+const _: &[&str] = &[
+    css::ds_progress,
+    css::ds_progress_fill,
+    css::ds_progress_track,
+];
+
 use crate::widgets::hold_for::{Begin, HoldFor, HoldForIn, use_hold_for};
 use crate::widgets::send_mood::SendMood;
 use base_machine::time::FRAME_SLACK;
@@ -89,7 +98,7 @@ pub fn SendPill(
         (HoldFor::Held(_), _) | (_, HoldFor::Done) => false,
         (HoldFor::Rest | HoldFor::Done, HoldFor::Rest | HoldFor::Held(_)) => true,
     };
-    let class = common.class("ds-send-pill");
+    let class = common.class(css::ds_send_pill);
     let data = common.data_attributes();
     let busy = (!sent).then_some("true");
     rsx! {
@@ -109,9 +118,9 @@ pub fn SendPill(
                 size: ControlSize::Small,
             }
             if let Some(why) = refusal {
-                span { class: "ds-send-pill-text",
+                span { class: css::ds_send_pill_text,
                     span { "{text}" }
-                    span { class: "ds-send-pill-why", "{why}" }
+                    span { class: css::ds_send_pill_why, "{why}" }
                 }
             } else {
                 span { "{text}" }
@@ -119,7 +128,7 @@ pub fn SendPill(
             if let Some(word) = word {
                 button {
                     r#type: "button",
-                    class: "ds-send-pill-undo",
+                    class: css::ds_send_pill_undo,
                     onclick: move |_| onundo.call(()),
                     "{word}"
                 }

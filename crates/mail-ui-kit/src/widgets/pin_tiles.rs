@@ -4,6 +4,7 @@
 //! takes it (the drop line shows where it lands). The grid never reorders itself: it hands the new
 //! order to the caller, who owns it.
 
+use super::pin_tile::css;
 use crate::widgets::pin_tile::{PinFace, PinStatus, PinTile};
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -147,7 +148,7 @@ pub fn PinTiles<K: Clone + PartialEq + 'static>(
         }
     };
     let mut leave = finish.clone();
-    let class = common.class("ds-pin-tiles");
+    let class = common.class(css::ds_pin_tiles);
     let data = common.data_attributes();
     let name = common.aria_label.clone().unwrap_or(label);
     let tiles = items.into_iter().enumerate().map(|(index, item)| {

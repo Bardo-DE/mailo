@@ -759,8 +759,9 @@ async fn every_state(store: &Arc<Store>) -> String {
         + &dioxus_ssr::render(&phases)
 }
 
-/// Every state the page draws, on a seeded store, for the style lint in `style::tests`.
-pub(in crate::ui) async fn drawn_states() -> String {
+/// The Rules page draws a refused condition, an open menu, a vacation reply and every phase.
+#[tokio::test]
+async fn the_rules_page_draws_every_state() {
     dispatching();
     let (store, _dir) = crate::ui::fixtures::seeded().await;
     let markup = every_state(&store).await;
@@ -778,7 +779,6 @@ pub(in crate::ui) async fn drawn_states() -> String {
     ] {
         assert!(markup.contains(class), "{class} was not drawn: {markup}");
     }
-    markup
 }
 
 /// Delete Rule says so in a toast with an Undo, and the Undo puts the rule back as it was: its

@@ -6,6 +6,7 @@ use super::window_core::{use_window_core, use_window_desk};
 use crate::compose::composer::{self, SendPill};
 use crate::reader::reading::{ReaderIn, reading_column};
 use crate::ui::ask::{self, Window};
+use crate::ui::style::css;
 use dioxus::prelude::*;
 use keymap::StandardAction;
 use mail_core::client::Logged;
@@ -18,6 +19,8 @@ use mail_ui_kit::list_query::{ListView, use_list};
 use mail_ui_kit::live::use_live;
 use mail_ui_kit::ops::{Writes, open_composer};
 use mail_ui_kit::space::Handle;
+use mail_ui_kit::spaces::{Showing, Switched, space_pressed, use_spaces};
+use mail_ui_kit::style as shared;
 use mail_ui_kit::view::{
     Appearance, Listing, PageMenu, Peek, Shell, Shortcut, nothing_to_show, places_with,
     scoped_unread_filter,
@@ -27,7 +30,6 @@ use mail_ui_model::selection::Toward;
 use ui_components::components::chrome::split_view::model::{PaneSize, PaneSpec, SplitPane};
 use ui_components::components::chrome::split_view::view::SplitView;
 use ui_components::prelude::*;
-use ui_spaces::spaces::{Showing, SwitchChord, Switched, use_spaces};
 
 /// Put the window in the Space [`ask::space_for`] chooses for a window started on `ask` (`mailo
 /// open`, its conversation already in the shell), written so that is where the window is. Shown
@@ -644,10 +646,9 @@ fn Opened(boot: Booted) -> Element {
         // A Space's menu, or the part it opened, owns the keyboard while it shows: the name
         // field takes letters, the colour field's handles the arrows, and the UI kit's layer stack
         // closes it on Escape. A part that holds no focus (the Delete question) never sees the
-        // key, so an Escape that reaches the window closes it here. Edit Space… opens Settings
-        // instead of the kit's sheet (`space_menu`), so `Edit` never shows here.
+        // key, so an Escape that reaches the window closes it here.
         if let Some(open) = handle.open() {
-            if key == "Escape" && !matches!(open.showing, Showing::Menu | Showing::Edit) {
+            if key == "Escape" && open.showing != Showing::Menu {
                 handle.close_menu();
             }
             return;
@@ -676,10 +677,8 @@ fn Opened(boot: Booted) -> Element {
         ) {
             return;
         }
-        // ⌘1 to ⌘9 are Space n: the UI kit's kit says which, on the platform's primary key.
-        if let Some(number) =
-            SwitchChord::Primary.pressed(keys.platform(), &event.key(), event.modifiers())
-        {
+        // ⌘1 to ⌘9 are Space n.
+        if let Some(number) = space_pressed(keys.platform(), &event.key(), event.modifiers()) {
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "a number past the last Space switches nowhere"
@@ -892,7 +891,11 @@ fn Opened(boot: Booted) -> Element {
     mail_ui_kit::downloads::unedited::use_remove_unedited();
 
     let peek = shell.read().peek;
-    let frame_class = if side_hidden() { "app no-side" } else { "app" };
+    let frame_class = if side_hidden() {
+        format!("{} {}", shared::app, crate::compose::css::no_side)
+    } else {
+        shared::app.to_owned()
+    };
     // The open thread or the composer: a column of the card, or, floating, the UI kit's `Peek` over it.
     let reading = rsx! {
         {reading_column(shell.read().open, shell, ReaderIn::Pane, composer::beside(shell))}
@@ -912,7 +915,7 @@ fn Opened(boot: Booted) -> Element {
     // The card: the list in a pane of its own (resizable, with a hairline between it and the
     // reader), then the reader, which takes what is left.
     let card = rsx! {
-        div { class: "card",
+        div { class: css::card,
             SplitView {
                 label: "List and reader",
                 panes: vec![SplitPane::new(LIST, rsx! {
@@ -921,7 +924,7 @@ fn Opened(boot: Booted) -> Element {
                         marking, top, paging, side_hidden, question: asked, failed,
                     }
                 })],
-                section { class: "reader",
+                section { class: crate::reader::css::reader,
                     match (peek, floating) {
                         (Peek::Float(mode), true) => rsx! {
                             ui_components::components::app::peek::Peek {
@@ -967,7 +970,7 @@ fn Opened(boot: Booted) -> Element {
                 {card}
             }
             if side_hidden() {
-                div { class: "edge-host",
+                div { class: css::edge_host,
                     Places {
                         shell, pages, badges, handle,
                         side_hidden,

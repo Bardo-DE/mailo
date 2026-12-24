@@ -275,7 +275,7 @@ async fn scheduling_holds_the_draft_until_its_time_and_cancel_brings_back_the_pa
 
     click(
         &mut window.dom,
-        painted.fixed("class", "ds-send-pill-undo")[0],
+        painted.all("class", "ds-send-pill-undo")[0],
     );
     let mut cancelled = crate::ui::fixtures::Seen::default();
     let markup = window
@@ -554,7 +554,7 @@ async fn cancel_of_a_send_already_on_the_wire_says_so_and_changes_nothing() {
 
     click(
         &mut window.dom,
-        painted.fixed("class", "ds-send-pill-undo")[0],
+        painted.all("class", "ds-send-pill-undo")[0],
     );
     let markup = window.settled().await;
     assert!(

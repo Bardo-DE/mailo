@@ -4,6 +4,7 @@
 //!
 //! The colour is this computer's: no server keeps a label's colour where mailo can write it.
 
+use crate::ui::style::css;
 use mail_core::client::Client;
 
 use dioxus::prelude::*;
@@ -84,7 +85,7 @@ pub(super) fn LabelEditor(
             gap: Px(4.0),
             arrow: false,
             onclose: move |()| on_close.call(()),
-            div { class: "label-editor",
+            div { class: css::label_editor,
                 Label { text: name, role: LabelRole::Secondary, style: LabelStyle::Footnote }
                 RadioGroup::<Option<Hue>> {
                     label: copy::fields::COLOUR.to_owned(),

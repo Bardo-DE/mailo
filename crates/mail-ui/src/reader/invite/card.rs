@@ -1,6 +1,7 @@
 //! What the invitation card says, worked out from the invitation. Pure, so every wording is a
 //! table test away, and the time zone is an argument so a test can name one.
 
+use crate::reader::css;
 use jiff::tz::TimeZone;
 use mail_core::client::invite::{repeats_words, say_when};
 use mail_domain::pim::ical::{PartStat, Party};
@@ -46,12 +47,15 @@ impl Tag {
         }
     }
 
-    pub fn class(self) -> &'static str {
+    pub fn class(self) -> String {
         match self {
-            Tag::Invitation | Tag::Event => "inv-tag",
-            Tag::Updated => "inv-tag updated",
-            Tag::Cancelled => "inv-tag cancelled",
-            Tag::Answer | Tag::Proposal | Tag::Refresh => "inv-tag answer",
+            Tag::Cancelled => format!("{} {}", css::inv_tag, css::cancelled),
+            Tag::Invitation
+            | Tag::Event
+            | Tag::Updated
+            | Tag::Answer
+            | Tag::Proposal
+            | Tag::Refresh => css::inv_tag.to_owned(),
         }
     }
 }
@@ -275,11 +279,11 @@ fn own_answer(invite: &Invite, answered: Option<&InviteAnswer>, email: &str) -> 
 /// An answer in words, and the class of the chip that carries it.
 fn partstat(answer: PartStat) -> (&'static str, &'static str) {
     match answer {
-        PartStat::Accepted => ("accepted", "att yes"),
-        PartStat::Declined => ("declined", "att no"),
-        PartStat::Tentative => ("maybe", "att maybe"),
-        PartStat::Delegated => ("delegated", "att waiting"),
-        PartStat::NeedsAction => ("not answered", "att waiting"),
+        PartStat::Accepted => ("accepted", css::yes),
+        PartStat::Declined => ("declined", css::no),
+        PartStat::Tentative => ("maybe", css::maybe),
+        PartStat::Delegated => ("delegated", css::waiting),
+        PartStat::NeedsAction => ("not answered", css::waiting),
     }
 }
 

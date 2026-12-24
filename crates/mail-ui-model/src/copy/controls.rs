@@ -17,6 +17,10 @@ pub const NEW: &str = "New";
 pub const NEW_SPACE: &str = "New Space";
 /// A new Space's page: the button that adds it and turns the windows to it.
 pub const CREATE_SPACE: &str = "Create Space";
+/// A Space's colours: one more, up to three.
+pub const ADD_COLOUR: &str = "Colour";
+/// A Space's colours: the swatch after the presets, and the popover it opens.
+pub const CUSTOM_COLOUR: &str = "Custom";
 /// A Space's page in Settings: the button that asks before deleting it.
 pub const DELETE_SPACE: &str = "Delete Space\u{2026}";
 /// The question's confirming button when a Space is deleted.

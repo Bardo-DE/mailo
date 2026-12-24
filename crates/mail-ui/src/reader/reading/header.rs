@@ -10,10 +10,12 @@
 
 use super::sender_face;
 use crate::reader::checks::{TrustMark, trust_of, use_checks};
+use crate::reader::css;
 use dioxus::prelude::*;
 use mail_domain::{BlobHash, Message, MessageId};
 use mail_ui_kit::lines::{Line, List, list_label};
 use mail_ui_kit::person::Person;
+use mail_ui_kit::style as shared;
 use mail_ui_kit::text::{address, from_name};
 use ui_components::components::content::avatar::{AvatarFace, AvatarSize};
 use ui_components::components::content::label::{LabelRole, LabelStyle};
@@ -74,10 +76,10 @@ pub fn MessageHead(
     let (name, _) = named(&message);
     match detail {
         Detail::Compact => rsx! {
-            header { class: "msg-head", "data-detail": "compact",
+            header { class: css::msg_head, "data-detail": "compact",
                 Avatar { initial: face.initial, size: AvatarSize::Size22, tone: face.tone }
-                div { class: "msg-line",
-                    Label { text: name, style: LabelStyle::Headline, common: mail_ui_kit::common::classed("truncate") }
+                div { class: css::msg_line,
+                    Label { text: name, style: LabelStyle::Headline, common: mail_ui_kit::common::classed(shared::truncate) }
                     crate::reader::receipt::ReceiptMark { message: message.id }
                     {date}
                 }
@@ -130,7 +132,7 @@ fn FullHead(
     rsx! {
         {full_head(&message, date, &yours, Some(avatar), Some(trust))}
         if let Some(said) = forged {
-            div { class: "trust-warn",
+            div { class: css::trust_warn,
                 InlineBanner { severity: Severity::Warn, icon: Some(Icon::TriangleAlert), text: said }
             }
         }
@@ -167,7 +169,7 @@ pub(super) fn when_label(short: String, full: String) -> Element {
     rsx! {
         Tooltip { text: full.clone(),
             // The full date is the time's name as well as its tip: what a screen reader says.
-            time { class: "msg-when", aria_label: full,
+            time { class: css::msg_when, aria_label: full,
                 Label { text: short, role: LabelRole::Tertiary, style: LabelStyle::Footnote }
             }
         }
@@ -194,7 +196,7 @@ fn full_head(
     let cc = (!message.cc.is_empty()).then(|| message.cc.clone());
     let avatar = avatar.unwrap_or_else(|| {
         rsx! {
-            div { class: "reader-av",
+            div { class: css::reader_av,
                 Avatar { initial: face.initial, size: face.size, tone: face.tone }
             }
         }
@@ -205,13 +207,13 @@ fn full_head(
         .map(|standing| standing.word());
     let mark = trust.and_then(|trust| trust.mark.map(|mark| (mark, trust.lines)));
     rsx! {
-        header { class: "msg-head reader-meta", "data-detail": "full", "data-standing": standing,
+        header { class: "{css::msg_head} {css::reader_meta}", "data-detail": "full", "data-standing": standing,
             Line { label: mail_ui_model::copy::fields::FROM, row: "from",
                 {avatar}
                 if message.from.is_some() {
                     crate::reader::sender::PersonName { person: sender }
                 } else {
-                    span { class: "person-none", {mail_ui_model::copy::empty::NO_SENDER} }
+                    span { {mail_ui_model::copy::empty::NO_SENDER} }
                 }
                 if let Some((mark, lines)) = mark {
                     TrustMark { mark, lines }

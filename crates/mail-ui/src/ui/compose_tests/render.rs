@@ -1,5 +1,4 @@
-//! The page drawn in the real window's layout: every kind of node, and the states the style lint
-//! reads.
+//! The page drawn in the real window's layout: every kind of node, and every state.
 
 use base64::Engine as _;
 
@@ -8,7 +7,7 @@ use crate::compose::composer::page::{Float, Fold, Guard, RowShown, When};
 use crate::ui::app::App;
 use crate::ui::fixtures::{key, settle_quiet, work};
 use mail_core::client::testing::Store;
-use mail_logic::editor::{Check, Doc, ImageRef, Level, Object, ParaKind, Range, Table};
+use mail_logic::editor::{Check, Doc, ImageRef, Level, Object, ParaKind, Table};
 use std::sync::Arc;
 
 /// A small picture, embedded the way an image in a draft is: never fetched.
@@ -128,66 +127,97 @@ pub(super) async fn with_identities(built: &crate::ui::fixtures::Work) {
     }
 }
 
-/// Every state the composer draws, each in the window, for the style lint in `style::tests`.
-pub(in crate::ui) async fn drawn_states() -> String {
-    let states: Vec<Dress> = vec![
-        Box::new(composed),
-        Box::new(|page: &mut Page| {
-            composed(page);
-            page.float = Float::Closed;
-            page.selection = Some(Range {
-                start: Pos::new(1, 0),
-                end: Pos::new(1, 7),
-            });
-        }),
-        Box::new(|page: &mut Page| {
-            composed(page);
-            page.float = Float::Object(8);
-            page.session
-                .doc
-                .nodes
-                .push(Node::Object(Object::Table(Table {
-                    rows: vec![vec!["Item".to_owned(), "Detail".to_owned()]],
-                })));
-            page.session.doc.nodes.push(Node::Object(Object::Divider));
-            page.session.doc.nodes.push(Node::Object(Object::Signature));
-            page.session
-                .doc
-                .nodes
-                .push(Node::plain(ParaKind::Code, "cargo run"));
-        }),
-        Box::new(|page: &mut Page| {
-            composed(page);
-            page.when = When::Tomorrow;
-            page.float = Float::Sends;
-            page.guard = Guard::NoRecipient(1);
-        }),
+/// Every state the composer has draws in the window, each showing what it is for. A selection's
+/// bubble needs a laid-out page with the keyboard: `mail-app`'s `format` tests draw it.
+#[tokio::test]
+async fn every_state_of_the_composer_draws() {
+    let states: Vec<(&str, Dress)> = vec![
+        ("class=\"c-head", Box::new(composed)),
+        (
+            "o-table\"",
+            Box::new(|page: &mut Page| {
+                composed(page);
+                page.float = Float::Object(8);
+                page.session
+                    .doc
+                    .nodes
+                    .push(Node::Object(Object::Table(Table {
+                        rows: vec![vec!["Item".to_owned(), "Detail".to_owned()]],
+                    })));
+                page.session.doc.nodes.push(Node::Object(Object::Divider));
+                page.session.doc.nodes.push(Node::Object(Object::Signature));
+                page.session
+                    .doc
+                    .nodes
+                    .push(Node::plain(ParaKind::Code, "cargo run"));
+            }),
+        ),
+        (
+            "role=\"menu\"",
+            Box::new(|page: &mut Page| {
+                composed(page);
+                page.when = When::Tomorrow;
+                page.float = Float::Sends;
+                page.guard = Guard::NoRecipient(1);
+            }),
+        ),
         // Every row a choice draws, Bcc, the plain text and the attachments strip.
-        Box::new(|page: &mut Page| {
-            composed(page);
-            page.float = Float::Closed;
-            page.bcc = vec![dana()];
-            page.when = When::Monday;
-            page.remind = crate::compose::composer::remind::Remind::After("three-days");
-            page.protection = crate::compose::composer::protection::Protection::OpenPgp(Mode::Sign);
-            page.receipt = ReceiptRequest::Requested;
-            page.plain = Fold::Open;
-            page.attached = vec![("agenda.pdf".to_owned(), "1.2 MB".to_owned())];
-        }),
-        Box::new(|page: &mut Page| page.float = Float::SendMenu),
-        Box::new(|page: &mut Page| page.float = Float::More),
-        Box::new(|page: &mut Page| page.float = Float::PickRemind("fri 9".to_owned())),
-        Box::new(|page: &mut Page| page.float = Float::EmojiPicker),
-        Box::new(|page: &mut Page| page.float = Float::PickTime("tomorrow 9".to_owned())),
-        Box::new(|page: &mut Page| page.float = Float::PickTime("2020-01-01 10:00".to_owned())),
-        Box::new(|page: &mut Page| page.float = Float::SaveTemplate("Weekly".to_owned())),
-        Box::new(|page: &mut Page| page.float = Float::Templates { active: 0 }),
+        (
+            "agenda.pdf",
+            Box::new(|page: &mut Page| {
+                composed(page);
+                page.float = Float::Closed;
+                page.bcc = vec![dana()];
+                page.when = When::Monday;
+                page.remind = crate::compose::composer::remind::Remind::After("three-days");
+                page.protection =
+                    crate::compose::composer::protection::Protection::OpenPgp(Mode::Sign);
+                page.receipt = ReceiptRequest::Requested;
+                page.plain = Fold::Open;
+                page.attached = vec![("agenda.pdf".to_owned(), "1.2 MB".to_owned())];
+            }),
+        ),
+        (
+            "role=\"menu\"",
+            Box::new(|page: &mut Page| page.float = Float::SendMenu),
+        ),
+        (
+            "role=\"menu\"",
+            Box::new(|page: &mut Page| page.float = Float::More),
+        ),
+        (
+            "remind-field\"",
+            Box::new(|page: &mut Page| page.float = Float::PickRemind("fri 9".to_owned())),
+        ),
+        (
+            "em-picker\"",
+            Box::new(|page: &mut Page| page.float = Float::EmojiPicker),
+        ),
+        (
+            "pick-time\"",
+            Box::new(|page: &mut Page| page.float = Float::PickTime("tomorrow 9".to_owned())),
+        ),
+        (
+            "pick-time\"",
+            Box::new(|page: &mut Page| page.float = Float::PickTime("2020-01-01 10:00".to_owned())),
+        ),
+        (
+            "tpl-save\"",
+            Box::new(|page: &mut Page| page.float = Float::SaveTemplate("Weekly".to_owned())),
+        ),
+        (
+            "c-float\"",
+            Box::new(|page: &mut Page| page.float = Float::Templates { active: 0 }),
+        ),
     ];
-    let mut drawn = String::new();
-    for dress in states {
-        drawn.push_str(&window_with_page(dress).await.0);
+    let mut missing = Vec::new();
+    for (shown, dress) in states {
+        let (markup, _root) = window_with_page(dress).await;
+        if !markup.contains(shown) {
+            missing.push(shown);
+        }
     }
-    drawn
+    assert!(missing.is_empty(), "not drawn: {missing:?}");
 }
 
 /// Every kind of node, marked for the UI kit's `EditSurface`: `data-edit-node` on each, every object
@@ -203,7 +233,7 @@ async fn the_composed_message_draws_every_kind_of_node_on_the_surface() {
         r#"class="obj o-img" data-edit-kind="atom" data-edit-node="8""#,
         // The surface is `.c-body` itself: the UI kit's class, then mailo's, and no wrapper inside.
         r#"class="ds-edit c-body""#,
-        r#"class="c-float" data-anchor="below""#,
+        r#"data-anchor="below" class="c-float""#,
         r#"class="ds-inline-banner""#,
     ] {
         assert!(markup.contains(needle), "no {needle} in:\n{markup}");

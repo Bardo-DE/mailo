@@ -332,7 +332,7 @@ async fn a_body_that_is_downloading_shows_outline_rows_not_the_large_spinner() {
         reason = "the fake server's client may have hung up first"
     )]
     let _ = release.send(());
-    assert!(markup.contains("body-pane"), "{markup}");
+    assert!(markup.contains("data-body=\"missing\""), "{markup}");
     // Each outline the pane draws is the reader's three rows.
     let outlines = markup.matches(r#"class="reader-loading""#).count();
     assert!(outlines >= 1, "no reader outline");

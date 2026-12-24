@@ -12,6 +12,16 @@
 //! that never also presses the tile or starts its drag; `Busy` is a Mini spinner that turns only
 //! while its `Operation` runs (R4).
 
+stylance::import_style!(pub(super) css, "pin_tile.css");
+
+// The UI kit's own parts, as they sit in this one.
+const _: &[&str] = &[
+    css::ds_avatar,
+    css::ds_badge,
+    css::ds_hover_target,
+    css::ds_provider,
+];
+
 use dioxus::prelude::*;
 use mail_ui_model::copy::aria;
 use ui_components::base::press::Press;
@@ -130,7 +140,7 @@ pub fn PinTile(
     let name = common.aria_label.clone().unwrap_or_else(|| label(&face));
     let listen = PressListeners::new(onclick);
     let pressing = use_pressing();
-    let class = common.class("ds-pin-tile");
+    let class = common.class(css::ds_pin_tile);
     let data = common.data_attributes();
     let filter = !matches!(face, PinFace::Add { .. });
     let slug = face.slug();
@@ -138,7 +148,7 @@ pub fn PinTile(
     let mark_of_status = match status {
         PinStatus::Quiet => rsx! {},
         PinStatus::Busy(operation) => rsx! {
-            span { class: "ds-pin-tile-status", "data-status": "busy",
+            span { class: css::ds_pin_tile_status, "data-status": "busy",
                 ProgressIndicator {
                     style: ProgressStyle::Spinner,
                     progress: Progress::Unknown(operation),
@@ -150,7 +160,7 @@ pub fn PinTile(
         PinStatus::Attention { why } => rsx! {
             Tooltip { text: why.clone(),
                 span {
-                    class: "ds-pin-tile-status",
+                    class: css::ds_pin_tile_status,
                     "data-status": "attention",
                     role: if onstatus.is_some() { "button" } else { "img" },
                     "aria-label": why,
@@ -178,7 +188,7 @@ pub fn PinTile(
     let tip = use_tip(hint.map(TipText::new));
     let picture = match face {
         PinFace::All => rsx! {
-            span { class: "ds-pin-tile-face", Glyph { icon: Icon::Inbox, size: IconSize::Large } }
+            span { class: css::ds_pin_tile_face, Glyph { icon: Icon::Inbox, size: IconSize::Large } }
         },
         PinFace::Account {
             initial,
@@ -195,7 +205,7 @@ pub fn PinTile(
             ProviderMark { provider, size: ControlSize::Regular, style: mark }
         },
         PinFace::Add { .. } => rsx! {
-            span { class: "ds-pin-tile-face", Glyph { icon: Icon::Plus, size: IconSize::Compact } }
+            span { class: css::ds_pin_tile_face, Glyph { icon: Icon::Plus, size: IconSize::Compact } }
         },
     };
     rsx! {
@@ -245,7 +255,7 @@ pub fn PinTile(
             },
             ..data,
             if drop == DropState::Target {
-                span { class: "ds-pin-tile-drop", "aria-hidden": "true" }
+                span { class: css::ds_pin_tile_drop, "aria-hidden": "true" }
             }
             {picture}
             Badge { content: BadgeContent::Number(unread), tone: BadgeTone::Alert, size: ControlSize::Mini }

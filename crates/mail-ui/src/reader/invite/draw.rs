@@ -1,6 +1,7 @@
 //! The invitation card: what the event is, who is asked, and the three answers.
 
 use super::{CHIPS, Calendar, Card, Stand, answer, cached, lookup, save_ics};
+use crate::reader::css;
 use dioxus::prelude::*;
 use mail_core::client::message::Looks;
 use mail_domain::{Attendance, BlobHash, MessageId};
@@ -135,9 +136,9 @@ pub fn InviteCard(
         .as_deref()
         .is_some_and(|text| text.lines().count() > FOLD_LINES || text.chars().count() > FOLD_CHARS);
     let desc_class = if long && !more() {
-        "inv-desc folded"
+        format!("{} {}", css::inv_desc, css::folded)
     } else {
-        "inv-desc"
+        css::inv_desc.to_owned()
     };
     let title = card.title.clone();
     let save = "Save .ics";
@@ -166,15 +167,15 @@ pub fn InviteCard(
         Disclosure::Open => aria::HIDE_DETAILS,
     };
     rsx! {
-        section { class: "invite", role: "group", aria_label: "Calendar invitation",
-            div { class: "inv-row",
+        section { class: css::invite, role: "group", aria_label: "Calendar invitation",
+            div { class: css::inv_row,
                 span { class: card.tag.class(), Chip { variant: card.tag.chip(), text: card.tag.word().to_owned() } }
-                div { class: "inv-what",
-                    h3 { class: "inv-title", Label { text: card.title.clone(), style: LabelStyle::Headline } }
+                div { class: css::inv_what,
+                    h3 { class: css::inv_title, Label { text: card.title.clone(), style: LabelStyle::Headline } }
                     Label { text: card.when.clone(), role: LabelRole::Secondary, style: LabelStyle::Footnote }
                 }
                 if offered {
-                    div { class: "inv-acts",
+                    div { class: css::inv_acts,
                         SegmentedControl::<Attendance> {
                             label: "Answer",
                             choices: CHOICES.into_iter().map(|(attendance, label)| Choice::new(attendance, label)).collect::<Vec<_>>(),
@@ -195,7 +196,7 @@ pub fn InviteCard(
                 }
             }
             if desk.is_some() && (card.calendar != Calendar::None || card.propose) {
-                div { class: "inv-cal",
+                div {
                     match card.calendar {
                         Calendar::Add => rsx! {
                             Button {
@@ -259,8 +260,8 @@ pub fn InviteCard(
                         },
                     }
                 },
-                Stand::Answered { said, .. } => rsx! { p { class: "inv-before", Label { text: format!("{said}."), role: LabelRole::Secondary } } },
-                Stand::Open { before: Some(before) } => rsx! { p { class: "inv-before", Label { text: before.clone(), role: LabelRole::Secondary } } },
+                Stand::Answered { said, .. } => rsx! { p { class: css::inv_before, Label { text: format!("{said}."), role: LabelRole::Secondary } } },
+                Stand::Open { before: Some(before) } => rsx! { p { class: css::inv_before, Label { text: before.clone(), role: LabelRole::Secondary } } },
                 Stand::Open { before: None } => rsx! {},
             }
             if let Phase::Noting { attendance, note } = now.clone() {
@@ -270,18 +271,18 @@ pub fn InviteCard(
                 Proposing { start, note, phase, on_send: propose_it }
             }
             if working {
-                p { class: "inv-before", mail_ui_kit::pending::Pending { label: "Sending\u{2026}".to_owned() } }
+                p { class: css::inv_before, mail_ui_kit::pending::Pending { label: "Sending\u{2026}".to_owned() } }
             }
             if let Phase::Failed(why) = now {
                 InlineBanner { severity: Severity::Danger, text: why }
             }
             if open {
-                div { class: "inv-details",
+                div { class: css::inv_details,
                     FactList { facts: facts_of(&card) }
                     if !card.attendees.is_empty() {
-                        ul { class: "inv-people", aria_label: "Attendees",
+                        ul { class: css::inv_people, aria_label: "Attendees",
                             for chip in card.attendees.iter().take(shown) {
-                                li { class: "{chip.class}", title: "{chip.name}: {chip.said}",
+                                li { class: "{css::att} {chip.class}", title: "{chip.name}: {chip.said}",
                                     Chip {
                                         variant: ChipVariant::Person(AvatarFace {
                                             initial: chip.name.chars().next().unwrap_or('?'),
@@ -294,7 +295,7 @@ pub fn InviteCard(
                                 }
                             }
                             if hidden > 0 {
-                                li { class: "att rest",
+                                li { class: "{css::att} {css::rest}",
                                     Button {
                                         bezel: Bezel::Inline,
                                         label: format!("+{hidden}"),
@@ -306,14 +307,14 @@ pub fn InviteCard(
                         }
                     }
                     if let Some(summary) = &card.summary {
-                        p { class: "inv-summary", Label { text: summary.clone(), style: LabelStyle::Headline } }
+                        p { class: css::inv_summary, Label { text: summary.clone(), style: LabelStyle::Headline } }
                     }
                     if let Some(comment) = &card.comment {
-                        p { class: "inv-comment", Label { text: format!("\u{201c}{comment}\u{201d}"), role: LabelRole::Secondary } }
+                        p { class: css::inv_comment, Label { text: format!("\u{201c}{comment}\u{201d}"), role: LabelRole::Secondary } }
                     }
                     if let Some(description) = &card.description {
-                        div { class: "inv-about",
-                            p { class: "{desc_class}", Label { text: description.clone(), role: LabelRole::Secondary } }
+                        div { class: css::inv_about,
+                            p { class: desc_class.as_str(), Label { text: description.clone(), role: LabelRole::Secondary } }
                             if long {
                                 Button {
                                     bezel: Bezel::Inline,
@@ -324,7 +325,7 @@ pub fn InviteCard(
                             }
                         }
                     }
-                    div { class: "inv-save",
+                    div { class: css::inv_save,
                         Button {
                             bezel: Bezel::Inline,
                             label: save,
@@ -379,7 +380,7 @@ fn Noting(
     let typed = note.clone();
     rsx! {
             div {
-                class: "inv-noting",
+                class: css::inv_noting,
                 onkeydown: move |event: KeyboardEvent| {
                     // Everything typed here stays here: a letter in the note is not a shortcut.
                     event.stop_propagation();
@@ -399,7 +400,7 @@ fn Noting(
                     oninput: move |value: String| {
                         phase.set(Phase::Noting { attendance, note: value });
                     },
-                    common: Common { extra_class: ExtraClass::parse("inv-note-field").ok(), ..Common::default() },
+                    common: Common { extra_class: ExtraClass::parse(css::inv_note_field).ok(), ..Common::default() },
                 }
                 Button {
         label: "Cancel".to_owned(),
@@ -593,7 +594,7 @@ fn Proposing(
     let (typed_start, typed_note) = (start.clone(), note.clone());
     rsx! {
         div {
-            class: "inv-noting",
+            class: css::inv_noting,
             onkeydown: move |event: KeyboardEvent| {
                 event.stop_propagation();
                 match menu_key(&event.key().to_string()) {
@@ -613,7 +614,7 @@ fn Proposing(
                     let note = note.clone();
                     move |value: String| phase.set(Phase::Proposing { start: value, note: note.clone() })
                 },
-                common: Common { extra_class: ExtraClass::parse("inv-note-field").ok(), ..Common::default() },
+                common: Common { extra_class: ExtraClass::parse(css::inv_note_field).ok(), ..Common::default() },
             }
             TextField {
                 label: fields::NOTE.to_owned(),
@@ -623,7 +624,7 @@ fn Proposing(
                     let start = start.clone();
                     move |value: String| phase.set(Phase::Proposing { start: start.clone(), note: value })
                 },
-                common: Common { extra_class: ExtraClass::parse("inv-note-field").ok(), ..Common::default() },
+                common: Common { extra_class: ExtraClass::parse(css::inv_note_field).ok(), ..Common::default() },
             }
             Button {
                 label: controls::CANCEL.to_owned(),

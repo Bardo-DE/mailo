@@ -13,6 +13,7 @@
 //! While a recorder listens it keeps every key from the window's actions, so a key pressed to be
 //! bound does nothing else.
 
+use crate::settings::css;
 use dioxus::prelude::*;
 use mail_ui_kit::actions::{chord_of_key, key_of_chord};
 use mail_ui_kit::appearance::WindowDirs;
@@ -124,7 +125,7 @@ fn KeyCaps(named: String) -> Element {
     let spoken = keymap::spoken(&named);
     rsx! {
         Tooltip { text: spoken.clone(),
-            span { class: "kb-key", aria_label: spoken,
+            span { class: css::kb_key, aria_label: spoken,
                 if drawn.is_empty() {
                     "{named}"
                 } else {

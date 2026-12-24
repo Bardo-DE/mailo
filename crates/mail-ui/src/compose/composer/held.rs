@@ -4,6 +4,7 @@
 //! reach what leaves. The bar over it names the time and offers Cancel Sending, which makes it a
 //! draft again; the page then opens it in the composer, where it can be changed and sent anew.
 
+use crate::compose::css;
 use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_core::client::compose::addresses::join_addresses;
@@ -45,8 +46,8 @@ pub(super) fn HeldPage(
     .map(|(list, who): (List, &Vec<Address>)| (list, join_addresses(who)))
     .collect::<Vec<_>>();
     rsx! {
-        div { class: "cpage held", "data-held": "{subject}",
-            div { class: "c-scroll",
+        div { class: css::cpage, "data-held": "{subject}",
+            div { class: css::c_scroll,
                 InlineBanner {
                     severity: Severity::Info,
                     icon: Some(Icon::Clock),
@@ -69,18 +70,18 @@ pub(super) fn HeldPage(
                         }
                     },
                 }
-                div { class: "c-head",
-                    h1 { class: "c-title", "{subject}" }
+                div { class: css::c_head,
+                    h1 { class: css::c_title, "{subject}" }
                 }
-                div { class: "c-props",
+                div { class: css::c_props,
                     for (list, who) in lines {
                         Line { key: "{list_label(list)}", label: list_label(list), row: list_label(list),
                             span { "{who}" }
                         }
                     }
                 }
-                div { class: "c-main",
-                    div { class: "held-text", "{draft.text}" }
+                div { class: css::c_main,
+                    div { class: css::held_text, "{draft.text}" }
                 }
             }
         }

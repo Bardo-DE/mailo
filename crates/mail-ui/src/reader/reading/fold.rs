@@ -9,6 +9,7 @@
 use super::header::{named, when_label};
 use super::sender_face;
 use super::thumb::pressed;
+use crate::reader::css;
 use dioxus::prelude::*;
 use mail_domain::{Message, MessageId};
 use mail_ui_kit::common::classed;
@@ -79,7 +80,7 @@ pub(super) fn FoldedLine(
     let (short, full) = when;
     rsx! {
         div {
-            class: "fold-line",
+            class: css::fold_line,
             role: "button",
             tabindex: "0",
             "aria-label": label,
@@ -92,8 +93,8 @@ pub(super) fn FoldedLine(
                 }
             },
             Avatar { initial: face.initial, size: AvatarSize::Size22, tone: face.tone }
-            Label { text: name, style: LabelStyle::Headline, common: classed("fold-name") }
-            Label { text: snippet(&message), role: LabelRole::Tertiary, style: LabelStyle::Footnote, common: classed("fold-snippet") }
+            Label { text: name, style: LabelStyle::Headline, common: classed(css::fold_name) }
+            Label { text: snippet(&message), role: LabelRole::Tertiary, style: LabelStyle::Footnote, common: classed(css::fold_snippet) }
             {when_label(short, full)}
         }
     }

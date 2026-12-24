@@ -187,7 +187,7 @@ fn attachment_tiles(markup: &str) -> Vec<&str> {
         panic!("the reader drew no attachment strip:\n{markup}");
     };
     let strip = rest.split("</article>").next().unwrap_or(rest);
-    let mut tiles: Vec<&str> = strip.split(r#"<div class="att-tile""#).skip(1).collect();
+    let mut tiles: Vec<&str> = strip.split(r#"class="att-tile""#).skip(1).collect();
     // What follows the last tile is the rest of the message, not part of it.
     if let Some(last) = tiles.last_mut() {
         *last = last.split("<iframe").next().unwrap_or(last);

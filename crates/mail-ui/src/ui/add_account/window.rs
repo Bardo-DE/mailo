@@ -8,6 +8,7 @@
 //! window's notice: the current Space takes it in when it shows some accounts and not others.
 //! Every window draws the new account as the client says the store moved.
 
+use crate::ui::style::css;
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use std::sync::Arc;
 
@@ -202,7 +203,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
         Frame { spaces,
             style { {*STYLE} }
             div {
-                class: "add-account-window",
+                class: css::add_account_window,
                 "data-step": slug,
                 tabindex: "0",
                 onkeydown: move |event| {
@@ -214,7 +215,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
                     // One column per step: a new step mounts afresh and the keyboard lands on its
                     // default control again.
                     div {
-                        class: "add-account-step",
+                        class: css::add_account_step,
                         key: "{slug}",
                         onmounted: move |event| fit.on_mounted(event),
                         {steps::draw(&on_screen.step, &on_screen.choices, marks, send)}

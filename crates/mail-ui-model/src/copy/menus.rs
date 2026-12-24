@@ -33,6 +33,11 @@ pub const IMPORT_MAIL: &str = "Import Mail…";
 pub const EXPORT_MAIL: &str = "Export Mail…";
 pub const NEW_VIEW: &str = "New View…";
 
+// The Space's menu.
+pub const EDIT_SPACE: &str = "Edit Space…";
+/// A submenu of the themes, a check on the Space's.
+pub const SPACE_APPEARANCE: &str = "Appearance";
+
 // The Space's menu › Accounts.
 pub const ACCOUNTS: &str = "Accounts";
 /// Add Account when it opens the window itself.

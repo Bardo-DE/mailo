@@ -5,9 +5,11 @@
 //! the name; Return or Save keeps it ([`book::name`]), and the entry is then the user's, so mail
 //! never renames it. Escape or a click outside leaves the book as it was.
 
+use crate::reader::css;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::Address;
+use mail_ui_kit::style as shared;
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::controls::button_model::Bezel;
@@ -91,7 +93,7 @@ fn ContactForm(
             arrow: false,
             onclose: move |()| on_close.call(()),
             div {
-                class: "contact-editor",
+                class: css::contact_editor,
                 onkeydown: move |event: KeyboardEvent| match menu_key(&event.key().to_string()) {
                     Some(MenuKey::Enter) => {
                         event.prevent_default();
@@ -222,7 +224,7 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
     let shown = person.shown().to_owned();
     rsx! {
         span {
-            class: "person-name",
+            class: css::person_name,
             role: "button",
             "aria-haspopup": "menu",
             "aria-expanded": if open { "true" } else { "false" },
@@ -236,7 +238,7 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
                 asked.set(Asked::Menu(mail_ui_kit::menu::point_rect(event.client_coordinates())));
             },
             onmounted: move |event: MountedEvent| at.set(Some(MountedRef(event.data()))),
-            Label { text: shown, style, common: mail_ui_kit::common::classed("truncate") }
+            Label { text: shown, style, common: mail_ui_kit::common::classed(shared::truncate) }
         }
         if vip {
             mail_ui_kit::vip::VipMark {}
@@ -306,13 +308,13 @@ fn PersonCard(
             gap: Px(4.0),
             arrow: false,
             onclose: move |()| on_close.call(()),
-            div { class: "person-card",
-                div { class: "person-card-head",
+            div { class: css::person_card,
+                div { class: css::person_card_head,
                     Avatar { initial: face.initial, size: face.size, tone: face.tone }
-                    div { class: "person-card-who",
-                        Label { text: person.shown().to_owned(), style: LabelStyle::Headline, common: mail_ui_kit::common::classed("truncate") }
+                    div { class: css::person_card_who,
+                        Label { text: person.shown().to_owned(), style: LabelStyle::Headline, common: mail_ui_kit::common::classed(shared::truncate) }
                         if named {
-                            Label { text: person.address.clone(), role: LabelRole::Secondary, style: LabelStyle::Footnote, common: mail_ui_kit::common::classed("truncate") }
+                            Label { text: person.address.clone(), role: LabelRole::Secondary, style: LabelStyle::Footnote, common: mail_ui_kit::common::classed(shared::truncate) }
                         }
                     }
                 }
@@ -342,9 +344,9 @@ pub fn People(people: Vec<Address>) -> Element {
     };
     let last = shown.saturating_sub(1);
     rsx! {
-        span { class: "people", "data-all": if all() { "true" } else { "false" },
+        span { class: css::people, "data-all": if all() { "true" } else { "false" },
             for (at, person) in people.iter().take(shown).enumerate() {
-                span { key: "{at}-{person.email}", class: "person",
+                span { key: "{at}-{person.email}", class: css::person,
                     PersonName { person: person_of(person), quiet: true }
                     if at < last {
                         Label { text: copy::status::LIST_SEPARATOR.to_owned() }

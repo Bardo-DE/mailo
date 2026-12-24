@@ -3,6 +3,7 @@
 //! link whose text names another site says so before anyone goes there. Nothing is fetched to
 //! draw it: the card is the address, read, and Open Link is the only way to the page.
 
+use crate::reader::css;
 use dioxus::prelude::*;
 use mail_logic::trust::Destination;
 use ui_components::components::controls::button_model::Answers;
@@ -73,19 +74,19 @@ pub(super) fn LinkPeek(card: LinkCard, shell: Signal<Shell>) -> Element {
             mode: PeekMode::Center,
             label: copy::aria::LINK_DESTINATION.to_owned(),
             onclose: move |()| super::close(shell),
-            div { class: "peek-body peek-link",
+            div { class: "{css::peek_body} {css::peek_link}",
                 IconView {
                     source: IconSource::Glyph(Icon::Link),
                     size: IconSize::Px(IconPx(64)),
                     plate: Some(if warning.is_some() { PlateFamily::Red } else { PlateFamily::Blue }),
                 }
-                h2 { class: "peek-link-title", "{title}" }
-                p { class: "peek-link-site", "{site}" }
-                p { class: "peek-link-url", {mail_ui_kit::hover::url_spans(&href)} }
+                h2 { class: css::peek_link_title, "{title}" }
+                p { class: css::peek_link_site, "{site}" }
+                p { class: css::peek_link_url, {mail_ui_kit::hover::url_spans(&href)} }
                 if let Some(warning) = warning {
                     InlineBanner { severity: Severity::Warn, text: warning }
                 }
-                div { class: "peek-link-actions",
+                div { class: css::peek_link_actions,
                     Button {
                         label: copy::controls::COPY_LINK.to_owned(),
                         onclick: mail_ui_kit::press::on_primary({

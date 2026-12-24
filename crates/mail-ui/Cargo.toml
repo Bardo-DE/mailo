@@ -16,7 +16,12 @@ testing = ["dep:ui-harness"]
 # anyview's previews in the reader (`mail-ui`'s reader, behind `anyview`), named by `mail-app`.
 anyview = ["dep:anyview-peek", "dep:anyview-core"]
 
+# A class keeps the name its sheet gives it: the sheets are drawn as they are written.
+[package.metadata.stylance]
+class_name_pattern = "[name]"
+
 [dependencies]
+stylance.workspace = true
 email-headers.workspace = true
 email-quote.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
@@ -69,7 +74,6 @@ dioxus.workspace = true
 keymap.workspace = true
 ui-components.workspace = true
 # The Spaces: the sidebar's head and foot, the menu, switching and the Space editor's swatches.
-ui-spaces.workspace = true
 # The window's clock (`time::clock::sleep`) and the state machines it runs.
 base-machine.workspace = true
 # What a job of the Add Account window says, read as it is said (`StreamExt::next`).
@@ -146,8 +150,6 @@ pdfrum.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 dioxus-ssr.workspace = true
 uuid = { workspace = true }
-# The linter (`lint::assert_clean`, the markup lint): the UI kit's own crate, at the same tag.
-ui-lint.workspace = true
 # The throwaway certificate authority the S/MIME tests build their fixtures with.
 email-crypto = { workspace = true, features = ["testing"] }
 # What a test reads back of a key the keyring holds (`ui/pgp/tests.rs`).

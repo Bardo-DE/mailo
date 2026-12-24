@@ -4,6 +4,7 @@
 //! gone. A press on either brings up the panel ([`super::spotlight`]), as ⌘K does; nothing is
 //! typed here.
 
+use crate::list::css;
 use crate::list::server_search::Asked;
 use dioxus::prelude::*;
 use mail_core::client::search;
@@ -73,7 +74,7 @@ pub fn terms(query: &str) -> Terms {
 pub fn SearchBox(shell: Signal<Shell>) -> Element {
     let keys = mail_ui_kit::actions::tip_own(mail_ui_kit::actions::Own::Search);
     rsx! {
-        div { class: "bar",
+        div { class: css::bar,
             Button {
                 bezel: Bezel::Toolbar,
                 size: ControlSize::Large,
@@ -108,7 +109,7 @@ pub fn SearchHead(
     let Terms { chips, words } = terms(&shell.read().search);
     rsx! {
         div {
-            class: "search-face",
+            class: css::search_face,
             role: "button",
             tabindex: "0",
             "aria-label": copy::aria::EDIT_SEARCH,
@@ -121,18 +122,18 @@ pub fn SearchHead(
                     summon(shell);
                 }
             },
-            span { class: "search-glyph",
+            span { class: css::search_glyph,
                 IconView { source: IconSource::Glyph(Icon::Search), size: IconSize::Px(IconPx(16)) }
             }
-            span { class: "search-terms",
+            span { class: css::search_terms,
                 for chip in chips {
                     Chip { variant: ChipVariant::Token, text: chip }
                 }
                 if !words.is_empty() {
-                    span { class: "search-words", "{words}" }
+                    span { class: css::search_words, "{words}" }
                 }
             }
-            span { class: if bad { "search-scope bad" } else { "search-scope" }, "{scope}" }
+            span { class: if bad { format!("{} {}", css::search_scope, css::bad) } else { css::search_scope.to_owned() }, "{scope}" }
         }
         // Where the server can be asked, its button; and what it said.
         crate::list::server_search::ServerStrip { input: line, accounts: servers, asked }

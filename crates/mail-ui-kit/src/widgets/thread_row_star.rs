@@ -1,6 +1,7 @@
 //! A thread row's star: the button that toggles it. Split
 //! from `list_row` so the row's own file holds the row.
 
+use super::thread_row::css;
 use dioxus::prelude::*;
 use mail_ui_model::copy::{aria, menus};
 use ui_components::base::vocab::{Check, Shortcut};
@@ -36,7 +37,7 @@ pub(crate) fn StarButton(
     rsx! {
         button {
             r#type: "button",
-            class: "ds-star",
+            class: css::ds_star,
             "aria-pressed": state.aria(),
             "aria-label": label,
             title: tip.native(),
@@ -62,7 +63,7 @@ pub(crate) fn StarButton(
                 onchange.call(state.flipped());
                 kept_click(&event);
             },
-            span { class: "ds-star-glyph", {star_glyph(state)} }
+            span { class: css::ds_star_glyph, {star_glyph(state)} }
         }
         {tip.surface()}
     }

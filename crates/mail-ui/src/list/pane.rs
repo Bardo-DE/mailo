@@ -4,6 +4,7 @@
 //! ask for another page. Split from [`super::app`]. The queries stay in
 //! `App`; this reads the memos it is handed rather than cloning their answers in the parent.
 
+use crate::list::css;
 use crate::list::page::ListMore;
 use crate::list::row::listed::Listed;
 use crate::list::row::{AccountMark, ListRow};
@@ -24,6 +25,7 @@ use mail_ui_kit::ops::{Writes, open_composer};
 use mail_ui_kit::picks::PickBar;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
+use mail_ui_kit::style as shared;
 use mail_ui_kit::view::{Nothing, Shell};
 use mail_ui_kit::widgets::thread_height::{ThreadLines, thread_card_gap, thread_card_height};
 use mail_ui_model::copy;
@@ -367,7 +369,7 @@ pub fn ThreadList(
     if !strip.is_empty() {
         let slot = Slot::TopHeading;
         order.push(slot.clone());
-        held.headings.insert(slot, rsx! { div { class: "band", SectionHeader { title: copy::headers::TOP_RESULTS.to_owned() } } });
+        held.headings.insert(slot, rsx! { div { class: css::band, SectionHeader { title: copy::headers::TOP_RESULTS.to_owned() } } });
         for summary in strip {
             mail_row(Slot::Top(summary.id), conversation(summary), &mut order);
         }
@@ -384,7 +386,7 @@ pub fn ThreadList(
             order.push(slot.clone());
             held.headings.insert(
                 slot,
-                rsx! { div { class: "band", SectionHeader { title } } },
+                rsx! { div { class: css::band, SectionHeader { title } } },
             );
         }
         for row in band.threads {
@@ -398,7 +400,7 @@ pub fn ThreadList(
     if !server_rows.is_empty() {
         let slot = Slot::ServerHeading;
         order.push(slot.clone());
-        held.headings.insert(slot, rsx! { div { class: "band", SectionHeader { title: copy::headers::FROM_SERVER.to_owned() } } });
+        held.headings.insert(slot, rsx! { div { class: css::band, SectionHeader { title: copy::headers::FROM_SERVER.to_owned() } } });
         for summary in server_rows {
             mail_row(Slot::Server(summary.id), conversation(summary), &mut order);
         }
@@ -537,7 +539,7 @@ pub fn ThreadList(
     };
     let retry = EventHandler::new(move |()| mail_ui_kit::fetching::sync_now(&shell.read()));
     rsx! {
-        div { class: "list-col",
+        div { class: css::list_col,
             // The list's header is the UI kit's 52 px `Toolbar`: the place's title, New Message, the
             // quick filter's button, the search and a ⋯ for the rest (`page::ListMore`). How fresh the mail is, and any
             // warning, is the sidebar's sync mark's to say. While anything listed is picked, the
@@ -582,7 +584,7 @@ pub fn ThreadList(
             // rows, which fade in when they arrive. Keyed by the question, so another place or
             // another search is a new list, from its top, not this one losing every row through
             // its exit.
-            div { class: "list",
+            div { class: css::list,
                 Loadable {
                     phase,
                     placeholder: rsx! { FirstSyncRows {} },
@@ -608,7 +610,7 @@ pub fn ThreadList(
                     // Over the empty list, not under it: the list fills the pane, and what the
                     // pane says (and Clear Filter, Add Account) would be drawn past its end.
                     if nothing_here && !unread {
-                        div { class: "list-empty",
+                        div { class: css::list_empty,
                             EmptyState {
                                 form: empty_form,
                                 title: nothing().message(),
@@ -636,11 +638,10 @@ enum Head {
 }
 
 impl Head {
-    fn class(&self) -> &'static str {
+    fn class(&self) -> String {
         match self {
-            Head::Idle => "list-head",
-            Head::Picking => "list-head picking",
-            Head::Searching(_) => "list-head searching",
+            Head::Idle | Head::Picking => css::list_head.to_owned(),
+            Head::Searching(_) => format!("{} {}", css::list_head, css::searching),
         }
     }
 }
@@ -699,10 +700,10 @@ fn PlaceTools(
     side_hidden: Signal<bool>,
 ) -> Element {
     rsx! {
-        div { class: "list-title",
-            Label { text: place, style: LabelStyle::Title, common: classed("truncate") }
+        div { class: css::list_title,
+            Label { text: place, style: LabelStyle::Title, common: classed(shared::truncate) }
         }
-        div { class: "bar-tools",
+        div { class: css::bar_tools,
             // Trash and Spam alone: everything in them, deleted forever, once asked.
             mail_ui_kit::destroy::EmptyButton { shell }
             // A search being typed can be kept as a view, and a view shown can be changed.

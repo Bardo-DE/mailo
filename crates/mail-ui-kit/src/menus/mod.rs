@@ -14,6 +14,7 @@ use crate::menu::{Floating, MenuItem, MenuKey, Right, anchor_for, menu_key, pale
 use crate::motion::with_selection;
 use crate::motion::{act, act_all};
 use crate::picks::label_all;
+use crate::style::css;
 use crate::view::Shell;
 use crate::widgets::pick_list::PickList;
 use dioxus::prelude::*;
@@ -261,7 +262,7 @@ fn ChooseTime(
             arrow: false,
             onclose: move |()| on_close.call(()),
             div {
-                class: "pick-time",
+                class: css::pick_time,
                 onkeydown: move |event: KeyboardEvent| {
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {
@@ -285,7 +286,7 @@ fn ChooseTime(
                     help: says.map(TextLine::from),
                     focus: FieldFocus::OnMount,
                     oninput: move |value: String| typed.set(value),
-                    common: Common { extra_class: ExtraClass::parse("pick-field").ok(), ..Common::default() },
+                    common: Common { extra_class: ExtraClass::parse(css::pick_field).ok(), ..Common::default() },
                 }
             }
         }

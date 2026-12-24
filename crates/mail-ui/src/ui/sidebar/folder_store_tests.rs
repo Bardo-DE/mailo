@@ -422,8 +422,6 @@ async fn the_menu_and_the_field_are_the_shared_ones_and_styled() {
         naming.contains("A folder name can’t contain “/”"),
         "the refusal is not said: {naming}"
     );
-    let offences = crate::ui::style::tests::markup_offences(&(menu + &naming));
-    assert!(offences.is_empty(), "the markup lint: {offences:#?}");
 }
 
 /// The window with `Projects`' menu open and its Rename picked, and the rename field.
@@ -526,6 +524,4 @@ async fn several_accounts_are_each_named_over_their_folders() {
     rebuild_settled(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("me@elsewhere.example"), "{page}");
-    let offences = crate::ui::style::tests::markup_offences(&page);
-    assert!(offences.is_empty(), "the markup lint: {offences:#?}");
 }

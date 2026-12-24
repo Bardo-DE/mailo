@@ -1,6 +1,7 @@
 //! Each step of the Add Account sheet, drawn: a title, a body and a row of buttons, from a
 //! [`Step`] and nothing else. What the person does goes out as an [`Event`].
 
+use crate::ui::style::css;
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use mail_domain::providers::ProviderId;
@@ -295,7 +296,7 @@ fn browser(choice: &Choice, page: &Page, marks: ProviderMarks, send: Callback<Ev
             send,
             body: rsx! {
                 {waiting(status::finish_in_browser(&spoken(choice)))}
-                div { class: "add-account-url", "{page.url}" }
+                div { class: css::add_account_url, "{page.url}" }
             },
             actions: rsx! {
                 Button {
@@ -324,10 +325,10 @@ fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element 
             onenter: Some(default),
             send,
             body: rsx! {
-                div { class: "add-account-caption", role: "alert", {sentence(failure.fault)} }
+                div { class: css::add_account_caption, role: "alert", {sentence(failure.fault)} }
                 if let Some(detail) = &failure.detail {
                     // What the sentence leaves out: the server's own words.
-                    p { class: "add-account-detail", role: "alert", "{detail}" }
+                    p { class: css::add_account_detail, role: "alert", "{detail}" }
                 }
             },
             actions: rsx! {
@@ -378,7 +379,7 @@ fn Frame(
 ) -> Element {
     rsx! {
         div {
-            class: "add-account-column",
+            class: css::add_account_column,
             onkeydown: move |event| {
                 let pressed = match event.key() {
                     Key::Named(NamedKey::Escape) => Some(Pressed::Cancel),
@@ -391,19 +392,19 @@ fn Frame(
                     send.call(pressed.into());
                 }
             },
-            div { class: "add-account-header",
+            div { class: css::add_account_header,
                 if let Some((provider, style)) = mark {
                     match picture(provider, &style, MarkAt::Header) {
                         Some(source) => rsx! {
-                            span { class: "add-account-disc", IconView { source } }
+                            span { class: css::add_account_disc, IconView { source } }
                         },
                         None => face(provider.avatar(AvatarSize::Size48)),
                     }
                 }
-                div { class: "add-account-title", "{title}" }
+                div { class: css::add_account_title, "{title}" }
             }
-            div { class: "add-account-body", {body} }
-            div { class: "add-account-actions", {actions} }
+            div { class: css::add_account_body, {body} }
+            div { class: css::add_account_actions, {actions} }
         }
     }
 }
@@ -451,7 +452,7 @@ fn Advanced(forced: bool, children: Element) -> Element {
             shown: forced || opened(),
             on_toggle: move |shown| opened.set(shown),
             label: controls::ADVANCED.to_owned(),
-            div { class: "add-account-advanced", {children} }
+            div { class: css::add_account_advanced, {children} }
         }
     }
 }
@@ -459,7 +460,7 @@ fn Advanced(forced: bool, children: Element) -> Element {
 /// A spinner and what it waits on.
 fn waiting(line: String) -> Element {
     rsx! {
-        div { class: "add-account-waiting",
+        div { class: css::add_account_waiting,
             Spinner {}
             span { "{line}" }
         }

@@ -5,6 +5,7 @@
 //! place and "Notify for: VIPs only" all read it there. Pinned people are a Space's shortcuts and
 //! stay so; they are offered here, never made VIPs by being pinned.
 
+use crate::settings::css;
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use mail_core::client::vip::{Mark, Vip, Vips};
@@ -154,7 +155,7 @@ pub fn VipsPage() -> Element {
                 }
                 FieldRow { label: copy::fields::VIP_ADDRESS,
                     div {
-                        class: "vip-add",
+                        class: css::vip_add,
                         onkeydown: move |event: KeyboardEvent| {
                             if event.key() == Key::Named(NamedKey::Enter) {
                                 event.prevent_default();

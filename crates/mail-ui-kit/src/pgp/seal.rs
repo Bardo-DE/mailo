@@ -6,6 +6,7 @@
 //! not check, one that is not to be believed, and a message that could not be opened are drawn
 //! under the head, as banners nobody can miss.
 
+use crate::style::css;
 use dioxus::prelude::*;
 use mail_domain::{BlobHash, MessageId};
 use std::sync::Arc;
@@ -76,7 +77,7 @@ pub fn Seal(message: MessageId, body: Option<BlobHash>, landed: Signal<u64>) -> 
     match known() {
         None | Some(Look::Plain) => rsx! {},
         Some(Look::Failed(why)) => rsx! {
-            div { class: "seal", role: "status", aria_label: "Signature and encryption",
+            div { class: css::seal, role: "status", aria_label: "Signature and encryption",
                 InlineBanner { severity: Severity::Danger, text: why.clone() }
             }
         },
@@ -90,7 +91,7 @@ pub fn Seal(message: MessageId, body: Option<BlobHash>, landed: Signal<u64>) -> 
                 return rsx! {};
             }
             rsx! {
-                div { class: "seal", role: "status", aria_label: opened.scheme.name(),
+                div { class: css::seal, role: "status", aria_label: opened.scheme.name(),
                     for (at, said) in wrong.into_iter().enumerate() {
                         {said_line(at, said)}
                     }
@@ -100,7 +101,7 @@ pub fn Seal(message: MessageId, body: Option<BlobHash>, landed: Signal<u64>) -> 
         Some(Look::Locked { key, tried }) => {
             let prompt = format!("Passphrase for key {}", short(key));
             rsx! {
-                div { class: "seal", role: "status", aria_label: "OpenPGP",
+                div { class: css::seal, role: "status", aria_label: "OpenPGP",
                     Unlock {
                         prompt,
                         tried,

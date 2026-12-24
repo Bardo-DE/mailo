@@ -15,6 +15,18 @@ pub const SIDEBAR_MENU: &str = "Sidebar Menu";
 pub const SYNC_NOW: &str = "Sync Now";
 /// The row of account tiles at the sidebar's top.
 pub const ACCOUNTS_IN_SPACE: &str = "Accounts in This Space";
+/// The Space's name at the head of the sidebar.
+pub fn the_space(name: &str) -> String {
+    format!("The {name} Space")
+}
+/// A Space's dot in the sidebar's foot, and its menu.
+pub fn space_named(name: &str) -> String {
+    format!("{name} Space")
+}
+/// The handle of a Space's `number`th colour, on the colour field.
+pub fn space_colour(number: usize) -> String {
+    format!("Colour {number}")
+}
 /// Settings › Spaces' list under the Spaces, which holds New Space.
 pub const ADD_A_SPACE: &str = "Add a Space";
 /// The keys Settings list under the keys, which holds Make a Key and Import.

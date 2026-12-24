@@ -51,6 +51,7 @@ pub use account::Seams as AccountSeams;
 pub use page::PAGES;
 pub use root::{settings_root_with, settings_window_with};
 
+use crate::settings::css;
 use dioxus::prelude::*;
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAsked, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::{
@@ -207,7 +208,7 @@ pub fn SettingsView(shell: Signal<Shell>) -> Element {
         .collect();
     let shown = PAGES.iter().copied().find(|each| each.id() == current);
     rsx! {
-        div { class: "settings",
+        div { class: css::settings,
             Sidebar::<PageId> {
                 label: TITLE,
                 sections: vec![SidebarSection::List(items)],
@@ -215,7 +216,7 @@ pub fn SettingsView(shell: Signal<Shell>) -> Element {
                 onselect: move |next: PageId| go(shell, next),
             }
             div {
-                class: "settings-scroll settings-page",
+                class: "{css::settings_scroll} {css::settings_page}",
                 "data-page": shown.map(|each| each.name()),
                 if let Some(page) = shown {
                     {page.body(shell)}

@@ -11,6 +11,7 @@
 use crate::menu::{MenuKey, anchor_for, menu_key};
 use crate::motion::{Follow, Restore, tell};
 use crate::ops::newest;
+use crate::style::css;
 use crate::view::Shell;
 use dioxus::prelude::*;
 use mail_core::client::Client;
@@ -84,7 +85,7 @@ pub(crate) fn RedirectMenu(
             arrow: false,
             onclose: move |()| done(),
             div {
-                class: "pick-time redirect",
+                class: css::pick_time,
                 onkeydown: move |event: KeyboardEvent| {
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {
@@ -120,7 +121,7 @@ pub(crate) fn RedirectMenu(
                         typed.set(value);
                         refused.set(None);
                     },
-                    common: Common { extra_class: ExtraClass::parse("pick-field").ok(), ..Common::default() },
+                    common: Common { extra_class: ExtraClass::parse(css::pick_field).ok(), ..Common::default() },
                 }
             }
         }

@@ -24,6 +24,7 @@ pub mod edit;
 pub mod sends_as;
 pub mod words;
 
+use crate::settings::css;
 use dioxus::prelude::*;
 use mail_core::client::Storage;
 use mail_domain::AccountId;
@@ -330,7 +331,7 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
             if let Some(need) = need {
                 FormSection {
                     FieldRow { label: copy::fields::STATUS,
-                        div { class: "doctor-acts",
+                        div { class: css::doctor_acts,
                             Label { text: words::WAITING }
                             Button {
                                 label: SIGN_IN,
@@ -375,7 +376,7 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
             }
             // Removing is the page's last part, alone and outside any group, as System Settings
             // puts it: it cannot be undone, so it asks first.
-            div { class: "acct-actions",
+            div { class: css::acct_actions,
                 Button {
                     label: ASK,
                     destructive: true,

@@ -4,34 +4,33 @@
 //! them in the UI kit's `app` cascade layer (after `ds`, before the person's own `style.css`). What
 //! these files hold is where mailo puts things (the window's grid, the reader's column, the
 //! composer's page); how anything looks is the UI kit's: every colour, size, radius, weight, shadow
-//! and duration is a token, every control a the UI kit component, every animation the UI kit's. the UI kit's
-//! lint holds the line (`lint::assert_clean` at `Profile::Strict`, and the markup lint over the
-//! rendered window); a rule that needs a value the UI kit has no token for is a request to the UI kit,
+//! and duration is a token, every control a the UI kit component, every animation the UI kit's. The tests
+//! below and `scripts/check-source.sh` hold the line; a rule that needs a value the UI kit has no token for is a request to the UI kit,
 //! never a literal here.
 //!
-//! The order below is the cascade and is load-bearing. Each run of files is one `concat!` and not
-//! several named pieces because `concat!` takes literals only: `include_str!` expands to one, a
-//! `const` does not.
+//! The order below is the cascade and is load-bearing. Each part keeps its sheet beside its code and
+//! names its classes through the constants `stylance` makes of it (`css::..`), so a class with no
+//! rule does not compile and a rule nothing draws is an unused constant.
 
-#[cfg(test)]
-mod exceptions;
+stylance::import_style!(pub(in crate::ui) css, "shell.css");
 
-/// The sheet, in the cascade's order: the window's own rules, then the reader's and the composer's (each crate
-/// brings its files as one), then the rest. Joined once, on first use, and kept for the run.
+/// Classes a rule here names for what is drawn elsewhere, so they are not constants of the
+/// drawing code: the kit's Downloads button, in the sidebar's head.
+const _: &[&str] = &[css::downloads_hold];
+
+/// The sheet, in the cascade's order: what the parts share, then the window's own rules, then each
+/// part's. Joined once, on first use, and kept for the run.
 pub(super) static STYLE: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(|| {
-    let shell = include_str!("shell.css");
-    let menus = include_str!("menus.css");
-    let files_accounts = concat!(include_str!("files.css"), include_str!("accounts.css"));
-    let pgp_controls = concat!(include_str!("pgp.css"), include_str!("controls.css"));
     Box::leak(
-        format!(
-            "{shell}{}{menus}{}{}{}{files_accounts}{}{pgp_controls}",
+        [
+            mail_ui_kit::style::PARTS,
+            include_str!("shell.css"),
             crate::list::STYLE,
             crate::reader::STYLE,
             crate::compose::STYLE,
-            crate::settings::CONTACTS_STYLE,
-            crate::settings::STYLE
-        )
+            crate::settings::STYLE,
+        ]
+        .concat()
         .into_boxed_str(),
     )
 });
@@ -39,7 +38,6 @@ pub(super) static STYLE: std::sync::LazyLock<&'static str> = std::sync::LazyLock
 #[cfg(test)]
 pub(in crate::ui) mod tests {
     use super::STYLE;
-    use ui_lint::{LintConfig, Offence, Profile, Rule, assert_clean, markup};
 
     /// Everything the window's markup is styled by: the UI kit's stylesheet, then mailo's.
     pub(in crate::ui) fn full_css() -> String {
@@ -48,158 +46,32 @@ pub(in crate::ui) mod tests {
 
     /// The custom properties mailo's own rules use that the stylesheet does not declare: the
     /// element that needs one carries it as an inline `style`, set from Rust beside the number it
-    /// comes from (the window's root its sidebar width, the swiped sidebar its offset).
-    const PER_ELEMENT: &[&str] = &["--side-w", "--space-dx"];
+    /// comes from (the window's root its sidebar width, the swiped sidebar its offset, and the UI
+    /// kit's root the Space's ink and tint, a swatch its Space's colours).
+    const PER_ELEMENT: &[&str] = &[
+        "--side-w",
+        "--space-dx",
+        "--f-ink",
+        "--f-solid",
+        "--dot-c1",
+        "--dot-c2",
+        "--dot-c3",
+    ];
 
-    fn config() -> LintConfig {
-        LintConfig {
-            profile: Profile::Strict,
-            own_vars: PER_ELEMENT.iter().map(|name| (*name).to_owned()).collect(),
-            exceptions: super::exceptions::STYLE,
-            ..LintConfig::new(&mail_ui_kit::kit::kits())
-        }
-    }
-
-    /// The offences the markup lint finds in `html` drawn with mailo's and the UI kit's sheets: raw
-    /// controls, raw vectors and literal colours in a `style`, beside unstyled classes.
-    pub(in crate::ui) fn markup_offences(html: &str) -> Vec<Offence> {
-        markup(
-            &distinct_tags(html),
-            &full_css(),
-            &LintConfig {
-                exceptions: super::exceptions::MARKUP,
-                ..LintConfig::new(&mail_ui_kit::kit::kits())
-            },
-        )
-    }
-
-    /// Each tag `html` draws, once and a line apiece, read as the lint reads them: a quoted value
-    /// may hold a `>`, and closing tags and comments are passed over. The lint finds a tag's line
-    /// by counting from the top, so a whole window costs the square of its length; its distinct
-    /// tags, without the text between them, hold the same offences.
-    fn distinct_tags(html: &str) -> String {
-        let mut seen = std::collections::HashSet::new();
-        let mut tags = String::new();
-        let mut rest = html;
-        while let Some(start) = rest.find('<') {
-            let tail = &rest[start..];
-            let mut quote = None;
-            let end = tail
-                .char_indices()
-                .skip(1)
-                .find(|&(_, c)| match quote {
-                    Some(q) => {
-                        if c == q {
-                            quote = None;
-                        }
-                        false
-                    }
-                    None if c == '"' || c == '\'' => {
-                        quote = Some(c);
-                        false
-                    }
-                    None => c == '>',
-                })
-                .map_or(tail.len(), |(at, _)| at + 1);
-            let tag = &tail[..end];
-            if !tag.starts_with("</") && !tag.starts_with("<!") && seen.insert(tag) {
-                tags.push_str(tag);
-                tags.push('\n');
-            }
-            rest = &tail[end..];
-        }
-        tags
-    }
-
-    /// The window's first frame with a conversation open in the reader, and the command menu's
-    /// open menus. The Space's menu and its parts are the UI kit's, styled by the UI kit's sheet.
-    async fn frame_markup() -> String {
-        use crate::ui::app::App;
-        use crate::ui::fixtures::work;
-        use dioxus::prelude::*;
-        let built = work().await;
-        let store = built.store.clone();
-        let mut dom = VirtualDom::new(App)
-            .with_root_context(crate::ui::fixtures::client(&built.store))
-            .with_root_context(built.dirs);
-        crate::ui::fixtures::rebuild_settled(&mut dom).await;
-        let mut menus = VirtualDom::new(crate::ui::command::pictures::OpenMenus)
-            .with_root_context(crate::ui::fixtures::client(&store));
-        crate::ui::fixtures::rebuild_settled(&mut menus).await;
-        // The palette floats in the root's overlay, drawn the render after it asks.
-        crate::ui::fixtures::drain(&mut menus);
-        dioxus_ssr::render(&dom) + &dioxus_ssr::render(&menus)
-    }
-
-    /// Coherence rule 1: mailo's own stylesheet at the UI kit's strictest profile, spacing included.
-    /// Every exception is named with its reason, and one that no longer suppresses anything
-    /// fails here (`assert_clean` reports a stale exception) rather than hiding a later offence.
+    /// A `var()` nothing declares draws as though the declaration were not there, so a misspelt
+    /// token is named here.
     #[test]
-    fn our_stylesheet_lints_clean() {
-        assert_clean(*STYLE, &config());
-    }
-
-    /// Coherence rule 2, surface by surface: no class nothing styles, no raw control, no raw
-    /// vector, no literal colour in a `style`, except those `exceptions::MARKUP` names with their
-    /// reasons. Each surface is drawn once in the states that show its classes, and an offence is
-    /// named with its surface.
-    #[tokio::test]
-    async fn every_class_each_surface_draws_is_styled() {
-        use crate::ui::{
-            compose_tests,
-            kit_tests::{files_sheet_tests, pgp_certs_tests, pgp_keys_tests},
-            reader_tests::invite_card_tests,
-        };
-        let surfaces = [
-            ("the frame", frame_markup().await),
-            ("the composer", compose_tests::render::drawn_states().await),
-            (
-                "the people menu",
-                compose_tests::people::drawn_states().await,
-            ),
-            (
-                "send later and templates",
-                compose_tests::later_render::drawn_states().await,
-            ),
-            (
-                "the composer's seal bar",
-                compose_tests::openpgp::drawn_states().await,
-            ),
-            ("the invitation card", invite_card_tests::drawn_states()),
-            (
-                "the rules page",
-                crate::ui::settings_tests::rules_page::drawn_states().await,
-            ),
-            (
-                "the mail file sheets",
-                files_sheet_tests::drawn_states().await,
-            ),
-            ("the keys page", pgp_keys_tests::drawn_states().await),
-            ("the certificates", pgp_certs_tests::drawn_states().await),
-        ];
-        let offences: Vec<String> = surfaces
-            .iter()
-            .flat_map(|(surface, html)| {
-                markup_offences(html).into_iter().map(move |offence| {
-                    format!("{surface}: {}: {}", offence.selector, offence.text)
-                })
-            })
+    fn every_variable_a_rule_reads_is_declared() {
+        let css = full_css();
+        let undeclared: std::collections::BTreeSet<&str> = STYLE
+            .split("var(")
+            .skip(1)
+            .filter_map(|rest| rest.split([')', ',']).next())
+            .map(str::trim)
+            .filter(|name| !PER_ELEMENT.contains(name))
+            .filter(|name| !css.contains(&format!("{name}:")))
             .collect();
-        assert!(offences.is_empty(), "{offences:#?}");
-    }
-
-    /// The failure is the class name: a stylesheet that merely exists would pass a test that
-    /// only asked "is there CSS".
-    #[test]
-    fn a_class_with_no_rule_is_named() {
-        let offences = markup_offences("<div class=\"zz-missing\"></div>");
-        assert!(
-            offences
-                .iter()
-                .any(|offence| offence.rule == Rule::UnstyledClass
-                    && offence.text.contains("zz-missing")),
-            "{offences:#?}"
-        );
+        assert!(undeclared.is_empty(), "declared nowhere: {undeclared:?}");
     }
 
     /// mailo's stylesheet with its comments removed.
@@ -417,7 +289,7 @@ pub(in crate::ui) mod tests {
         ] {
             assert_eq!(values_of(selector, "width"), [width], "{selector}");
         }
-        for selector in [".downloads", ".em-picker", ".checklist"] {
+        for selector in [".downloads", ".em-picker"] {
             assert_eq!(values_of(selector, "padding"), ["var(--s-8)"], "{selector}");
         }
     }
@@ -448,7 +320,6 @@ pub(in crate::ui) mod tests {
             (".c-main", "padding"),
             (".c-foot", "padding"),
             (".peek-main", "padding"),
-            (".banners", "margin"),
         ];
         for (selector, property) in BANDS {
             let value = values_of(selector, property);
@@ -564,7 +435,7 @@ pub(in crate::ui) mod tests {
     fn the_accent_is_in_seven_places_and_no_more() {
         const TAKEN: &[&str] = &[
             ".c-body",
-            ".c-body ul.todo > li.done .box",
+            ".c-body ul.todo > li.done .todo-box",
             ".c-body .m-a",
             ".c-sel",
             ".c-caret",
@@ -720,13 +591,7 @@ pub(in crate::ui) mod tests {
         ] {
             assert_eq!(values_of(".app", name), [number], "{name}");
         }
-        for selector in [
-            ".reader-body",
-            ".reader-body pre.text",
-            ".peek-own-text",
-            ".c-body",
-            ".held-text",
-        ] {
+        for selector in [".reader-body", ".peek-own-text", ".c-body", ".held-text"] {
             for (property, want) in [
                 ("font-size", "var(--fs-reading)"),
                 ("line-height", "var(--lh-read)"),
@@ -791,15 +656,11 @@ pub(in crate::ui) mod tests {
         }
     }
 
-    /// Type rule: a quote's bar is two steps wide (`--s-2`) in `--ink-soft`, in the reader, the
-    /// composer and the quoted text of a reply alike.
+    /// Type rule: a quote's bar is two steps wide (`--s-2`) in `--ink-soft`, in the composer
+    /// and the quoted text of a reply alike.
     #[test]
     fn a_quote_bar_is_one_bar() {
-        for selector in [
-            ".reader-body .quote",
-            ".c-body blockquote",
-            ".o-rq .rq-body",
-        ] {
+        for selector in [".c-body blockquote", ".o-rq .rq-body"] {
             assert_eq!(
                 values_of(selector, "border-left"),
                 ["var(--s-2) solid var(--ink-soft)"],

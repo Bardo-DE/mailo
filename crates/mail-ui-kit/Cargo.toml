@@ -21,7 +21,12 @@ desktop = []
 # that answers, a write applied at once): off in the program.
 testing = []
 
+# A class keeps the name its sheet gives it: the sheets are drawn as they are written.
+[package.metadata.stylance]
+class_name_pattern = "[name]"
+
 [dependencies]
+stylance.workspace = true
 mail-domain.workspace = true
 email-crypto.workspace = true
 mail-logic.workspace = true
@@ -52,8 +57,6 @@ dioxus.workspace = true
 # `Chord` as well. The rev the UI kit pins (`docs/workspace-deps.toml`), so one keymap is built.
 keymap.workspace = true
 ui-components.workspace = true
-# The Spaces: their list, switching, the head and foot of a sidebar (`space.rs`, `today.rs`).
-ui-spaces.workspace = true
 # The state machines the widgets run, and the window's clock (`time::clock::sleep`).
 base-machine.workspace = true
 settings-types.workspace = true

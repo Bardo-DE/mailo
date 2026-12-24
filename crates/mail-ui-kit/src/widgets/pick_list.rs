@@ -8,6 +8,16 @@
 //! toggles a label keeps it open and the caller redraws the row with its new check, a row that
 //! moves the thread closes it.
 
+stylance::import_style!(css, "pick_list.css");
+
+// The UI kit's own parts, as they sit in this one.
+const _: &[&str] = &[
+    css::ds_input,
+    css::ds_input_placeholder,
+    css::ds_text_field,
+    css::ds_text_field_frame,
+];
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -217,7 +227,7 @@ pub fn PickList(
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(4.0),
             onclose,
-            div { class: "ds-pick-list", role: "dialog", "aria-label": "{label}",
+            div { class: css::ds_pick_list, role: "dialog", "aria-label": "{label}",
                 TextField {
                     label: label.clone(),
                     value: query,
@@ -232,12 +242,12 @@ pub fn PickList(
                     onkey,
                 }
                 div {
-                    class: "ds-pick-list-rows",
+                    class: css::ds_pick_list_rows,
                     role: "listbox",
                     onmousedown: move |event| event.prevent_default(),
                     onmounted: move |event| elements.borrow_mut().list = Some(MountedRef(event.data())),
                     if all.is_empty() {
-                        div { class: "ds-pick-list-empty", "{empty}" }
+                        div { class: css::ds_pick_list_empty, "{empty}" }
                     }
                     {drawn.into_iter()}
                 }

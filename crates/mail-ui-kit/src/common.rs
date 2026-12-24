@@ -1,5 +1,6 @@
 //! What mailo puts on a the UI kit component's own element.
 
+use crate::style::css;
 use dioxus::prelude::*;
 use mail_ui_model::copy;
 use ui_components::components::fields::text_field_model::Invalid;
@@ -34,7 +35,7 @@ pub fn classed(class: &str) -> Common {
 /// ends, and not from the window's (the UI kit's `Attach::Window` is the window's; a sheet has no
 /// attachment to a pane, which is a the UI kit request).
 pub fn in_card() -> Common {
-    classed("in-card")
+    classed(css::in_card)
 }
 
 /// A failure the person has to see, as a dialog: `title`, the reason under it, and OK, which
@@ -75,7 +76,7 @@ pub fn tile(icon: Icon, family: PlateFamily) -> RowLeading {
 /// bare plus, plain where the rows above it lead with colour (`style/settings.css`).
 pub fn add_mark() -> RowLeading {
     RowLeading::Element(rsx! {
-        span { class: "add-mark",
+        span { class: css::add_mark,
             Glyph { icon: Icon::Plus, size: IconSize::Compact }
         }
     })

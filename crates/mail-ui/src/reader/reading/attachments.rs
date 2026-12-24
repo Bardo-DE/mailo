@@ -20,7 +20,9 @@
 //! what is stored is only its wrapping, the signature or the ciphertext. Those parts are in
 //! memory, in what the reader was opened to; Save writes one off the thread that draws.
 
+use crate::reader::css;
 use mail_core::client::Client;
+use mail_ui_kit::style as shared;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -155,7 +157,7 @@ pub(super) fn Attachments(
                 true,
             ),
             Kept::OnServer | Kept::Opened => (
-                rsx! { div { class: "att-away", Glyph { icon: Icon::Paperclip, size: IconSize::Compact } } },
+                rsx! { div { class: css::att_away, Glyph { icon: Icon::Paperclip, size: IconSize::Compact } } },
                 false,
             ),
         };
@@ -165,7 +167,7 @@ pub(super) fn Attachments(
             name: name.clone(),
         };
         tiles.push(rsx! {
-            div { key: "{index}", class: "att-tile", role: "listitem",
+            div { key: "{index}", class: css::att_tile, role: "listitem",
                 oncontextmenu: move |event: MouseEvent| {
                     event.prevent_default();
                     event.stop_propagation();
@@ -177,14 +179,14 @@ pub(super) fn Attachments(
                 },
                 {face}
                 div {
-                    class: "att-text",
+                    class: css::att_text,
                     onclick: move |_| {
                         if opens {
                             super::peek::open(shell, message, index);
                         }
                     },
                     Name { name: name.clone() }
-                    Label { text: row.size.clone(), role: LabelRole::Tertiary, style: LabelStyle::Footnote, common: classed("truncate") }
+                    Label { text: row.size.clone(), role: LabelRole::Tertiary, style: LabelStyle::Footnote, common: classed(shared::truncate) }
                 }
                 Button {
                     bezel: Bezel::Inline,
@@ -276,9 +278,9 @@ pub(super) fn Attachments(
         }
     });
     rsx! {
-        div { class: "attachments",
+        div { class: css::attachments,
             if several {
-                div { class: "att-head",
+                div { class: css::att_head,
                     Button {
                         bezel: Bezel::Inline,
                         label: copy::controls::SAVE_ALL,
@@ -291,7 +293,7 @@ pub(super) fn Attachments(
                     }
                 }
             }
-            div { class: "att-strip", role: "list", aria_label: "Attachments", {tiles.into_iter()} }
+            div { class: css::att_strip, role: "list", aria_label: "Attachments", {tiles.into_iter()} }
             {failures.into_iter()}
             if let Some(held) = menu() {
                 TileMenu { held, several, menu, picked }
@@ -446,12 +448,12 @@ fn Name(name: String) -> Element {
             style: LabelStyle::Footnote,
             common: Common {
                 mounted: Some(EventHandler::new(move |event| stem_at.on_mounted(event))),
-                ..classed("truncate")
+                ..classed(shared::truncate)
             },
         }
     };
     rsx! {
-        div { class: "att-name", onmounted: move |event| row.on_mounted(event),
+        div { class: css::att_name, onmounted: move |event| row.on_mounted(event),
             if cut {
                 Tooltip { text: name.clone(), {stem} }
             } else {

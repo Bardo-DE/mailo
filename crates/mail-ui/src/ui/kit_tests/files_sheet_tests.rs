@@ -201,15 +201,15 @@ async fn every_state(store: &Arc<Store>, root: &Path) -> String {
     dioxus_ssr::render(&import) + &dioxus_ssr::render(&export) + &dioxus_ssr::render(&phases)
 }
 
-/// Every state the sheets draw, for the style lint in `style::tests`.
-pub(in crate::ui) async fn drawn_states() -> String {
+/// Both sheets and every phase of a run draw.
+#[tokio::test]
+async fn the_file_sheets_draw_every_phase() {
     dispatching();
     let (store, dir) = crate::ui::fixtures::seeded().await;
     let markup = every_state(&store, &a_maildir(dir.path())).await;
     for class in ["ds-progress", "role=\"alert\""] {
         assert!(markup.contains(class), "{class} was not drawn");
     }
-    markup
 }
 
 /// Whether the window offers a sync: the sync mark at the sidebar's foot.

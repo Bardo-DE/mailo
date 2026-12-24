@@ -6,6 +6,7 @@
 //! a reply. What the sheet lists is what its button archives ([`candidates`] is both), as one
 //! gesture with one undo.
 
+use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::*;
@@ -180,8 +181,8 @@ pub(in crate::ui) fn TidySheet(shell: Signal<Shell>) -> Element {
             attach: Attach::Window,
             common: in_card(),
             onclose: move |()| close(shell),
-            div { class: "tidy-sheet",
-                div { class: "tidy-title",
+            div { class: css::tidy_sheet,
+                div { class: css::tidy_title,
                     Label { text: copy::titles::TIDY_UP, style: LabelStyle::Title }
                 }
                 Form {
@@ -209,7 +210,7 @@ pub(in crate::ui) fn TidySheet(shell: Signal<Shell>) -> Element {
                         }
                     }
                 }
-                div { class: "sheet-actions",
+                div { class: css::sheet_actions,
                     SheetClose { label: copy::controls::CANCEL, on_close: move |()| close(shell) }
                     Button {
                         answers: Answers::Return,

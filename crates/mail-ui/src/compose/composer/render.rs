@@ -6,6 +6,7 @@
 //! Dioxus compares the props and skips it. That is what keeps Rust's hands off a paragraph an
 //! IME is composing in, since during a composition the document does not change at all.
 
+use crate::compose::css;
 use dioxus::prelude::*;
 use mail_ui_model::copy;
 use ui_components::components::content::text_runs::RunTone;
@@ -195,7 +196,7 @@ pub fn body(page: Signal<Page>) -> Element {
                     match tag {
                         ListTag::Numbered => rsx! { ol { key: "l{first}", style, {children} } },
                         ListTag::Bullet => rsx! { ul { key: "l{first}", style, {children} } },
-                        ListTag::Todo => rsx! { ul { key: "l{first}", class: "todo", style, {children} } },
+                        ListTag::Todo => rsx! { ul { key: "l{first}", class: css::todo, style, {children} } },
                     }
                 }
             }
@@ -206,11 +207,11 @@ pub fn body(page: Signal<Page>) -> Element {
 /// The classes a run's marks draw with.
 fn mark_class(run: &Run) -> String {
     [
-        (Mark::Bold, "m-b"),
-        (Mark::Italic, "m-i"),
-        (Mark::Underline, "m-u"),
-        (Mark::Strike, "m-s"),
-        (Mark::Code, "m-code"),
+        (Mark::Bold, css::m_b),
+        (Mark::Italic, css::m_i),
+        (Mark::Underline, css::m_u),
+        (Mark::Strike, css::m_s),
+        (Mark::Code, css::m_code),
     ]
     .into_iter()
     .filter(|(mark, _)| run.marks.has(*mark))
@@ -281,7 +282,7 @@ fn text(runs: &[Run], kind: ParaKind) -> Element {
     rsx! {
         for (index, run) in runs.iter().enumerate() {
             if let Some(url) = &run.marks.link {
-                a { key: "{index}", class: "m-a {mark_class(run)}", style: run_style(run, kind), href: "{url.as_str()}", "{run.text}" }
+                a { key: "{index}", class: "{css::m_a} {mark_class(run)}", style: run_style(run, kind), href: "{url.as_str()}", "{run.text}" }
             } else {
                 span { key: "{index}", class: "{mark_class(run)}", style: run_style(run, kind), "{run.text}" }
             }
@@ -318,12 +319,12 @@ fn Para(
         ParaKind::Todo(check) => {
             let (class, next, checked) = match check {
                 Check::Open => ("", Check::Done, "false"),
-                Check::Done => ("done", Check::Open, "true"),
+                Check::Done => (css::done, Check::Open, "true"),
             };
             rsx! {
                 li { style, ..todo_attrs(n, class),
                     span {
-                        class: "box",
+                        class: css::todo_box,
                         role: "checkbox",
                         aria_checked: checked,
                         aria_label: "Done",
@@ -356,7 +357,7 @@ fn grip(
         // the UI kit's tip, not a `title`: the Mac help tag every other control in the window shows.
         Tooltip { text: "Options".to_owned(),
             span {
-                class: "ograb",
+                class: css::ograb,
                 aria_label: "Options",
                 onmounted: move |event: MountedEvent| handle.set(Some(MountedRef(event.data()))),
                 onmousedown: move |event| event.prevent_default(),
@@ -390,13 +391,13 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
     let handle = use_signal(|| None::<MountedRef>);
     match object {
         Object::Divider => rsx! {
-            div { class: "obj o-hr", ..obj_attrs(n),
+            div { class: "{css::obj} {css::o_hr}", ..obj_attrs(n),
                 {grip(n, menu, page, handle)}
                 hr {}
             }
         },
         Object::Signature => rsx! {
-            div { class: "obj o-sig", ..obj_attrs(n) }
+            div { class: "{css::obj} {css::o_sig}", ..obj_attrs(n) }
         },
         Object::Image { src, alt } => {
             // The draft's own picture is drawn from the page's copy; any other source as written.
@@ -407,15 +408,15 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
                 None => src.as_str().to_owned(),
             };
             rsx! {
-                figure { class: "obj o-img", ..obj_attrs(n),
+                figure { class: "{css::obj} {css::o_img}", ..obj_attrs(n),
                     {grip(n, menu, page, handle)}
                     if drawn.is_empty() {
-                        div { class: "pick",
+                        div { class: css::pick,
                             Glyph { icon: Icon::Paperclip, size: IconSize::Base }
                             span { "Add an image" }
                         }
                     } else {
-                        div { class: "imgbox", img { src: "{drawn}", alt: "{alt}" } }
+                        div { class: css::imgbox, img { src: "{drawn}", alt: "{alt}" } }
                         if !alt.is_empty() {
                             figcaption { "{alt}" }
                         }
@@ -424,9 +425,9 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
             }
         }
         Object::Table(table) => rsx! {
-            div { class: "obj o-table", ..obj_attrs(n),
+            div { class: "{css::obj} {css::o_table}", ..obj_attrs(n),
                 {grip(n, menu, page, handle)}
-                div { class: "tbl",
+                div { class: css::tbl,
                     table {
                         tbody {
                             for (r, row) in table.rows.iter().enumerate() {
@@ -442,7 +443,7 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
             }
         },
         Object::Attachment(file) => rsx! {
-            div { class: "obj o-att", ..obj_attrs(n),
+            div { class: "{css::obj} {css::o_att}", ..obj_attrs(n),
                 {grip(n, menu, page, handle)}
                 Glyph { icon: Icon::Paperclip }
                 span { "{file.name()}" }
@@ -456,7 +457,7 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
                 .filter(|line| !line.is_empty())
                 .collect();
             rsx! {
-                div { class: "obj o-rq", ..obj_attrs(n),
+                div { class: "{css::obj} {css::o_rq}", ..obj_attrs(n),
                     {grip(n, menu, page, handle)}
                     Button {
                         bezel: Bezel::Inline,
@@ -483,7 +484,7 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
                         },
                     }
                     if open {
-                        div { class: "rq-body",
+                        div { class: css::rq_body,
                             for (index, line) in lines.iter().enumerate() {
                                 p { key: "{index}", "{line}" }
                             }

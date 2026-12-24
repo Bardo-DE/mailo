@@ -4,6 +4,7 @@
 //! Every handler here calls `mail_logic::editor::` through [`super::wire`] and [`super::float`]. The only
 //! thing this file decides is which key goes where.
 
+use crate::compose::css;
 use dioxus::prelude::*;
 use keymap::StandardAction;
 use ui_components::base::geometry::placement::{Align, Side};
@@ -69,8 +70,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 Float::Link(_) | Float::Colour | Float::FormatMenu
             ));
     drop(read);
-    let editable =
-        rsx! { super::surface::Surface { page, shell, on_attach, class: "c-body", marks, focus } };
+    let editable = rsx! { super::surface::Surface { page, shell, on_attach, class: css::c_body, marks, focus } };
     // Where the `/` and `@` menus float: the caret's own rect, and the float boxes and the bubble
     // are placed from the surface's measures.
     let (at, below, above) = (
@@ -84,12 +84,12 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
         marks.read().above_selection(),
     );
     rsx! {
-        div { class: "c-edit",
+        div { class: css::c_edit,
             {editable}
             // The surface draws its own text, so the hint is an element laid over where the
             // first paragraph starts, and lets every press through to the page.
             if only_empty {
-                div { class: "c-hint", {copy::fields::WRITE_OR_SLASH} }
+                div { class: css::c_hint, {copy::fields::WRITE_OR_SLASH} }
             }
             match float {
                 // the UI kit's menus, their cursor the editor's: the caret keeps the keyboard, and
@@ -99,7 +99,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 // find something again.
                 Float::Slash { active, .. } if !page_slash_items(&page.read()).is_empty() => rsx! {
                     div {
-                        class: "c-float",
+                        class: css::c_float,
                         "data-anchor": "below",
                         style: below.clone(),
                         onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
@@ -120,7 +120,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 },
                 Float::Mention { active, .. } if !mention_items(&page.read()).is_empty() => rsx! {
                     div {
-                        class: "c-float",
+                        class: css::c_float,
                         "data-anchor": "below",
                         style: below.clone(),
                         onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
@@ -141,7 +141,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 },
                 Float::Emoji { active, .. } => rsx! {
                     div {
-                        class: "c-float",
+                        class: css::c_float,
                         "data-anchor": "below",
                         style: below.clone(),
                         onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
@@ -163,7 +163,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 // `/` › Emoji…: the picker at the caret. A pick or Esc gives the body its keys back.
                 Float::EmojiPicker => rsx! {
                     div {
-                        class: "c-float",
+                        class: css::c_float,
                         "data-anchor": "below",
                         style: below.clone(),
                         onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
@@ -178,7 +178,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 },
                 Float::SaveTemplate(_) | Float::Templates { .. } => rsx! {
                     div {
-                        class: "c-float",
+                        class: css::c_float,
                         "data-anchor": "below",
                         style: below.clone(),
                         onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
@@ -465,14 +465,13 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
     ];
     rsx! {
         div {
-            class: "bubble",
+            class: css::bubble,
             "data-anchor": "above",
             style: place,
             onmousedown: move |event| event.prevent_default(),
             match float {
                 Float::Link(typed) => rsx! {
                     div {
-                        class: "link-in",
                         onkeydown: move |event: KeyboardEvent| {
                             let key = event.key().to_string();
                             if key == "Enter" {
@@ -491,7 +490,7 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
                             bezeled: false,
                             placeholder: "Paste a link, then Enter".to_owned(),
                             value: typed,
-                            common: classed("link-field"),
+                            common: classed(css::link_field),
                             oninput: move |value: String| page.write().float = Float::Link(value),
                         }
                     }

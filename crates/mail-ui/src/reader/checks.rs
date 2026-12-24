@@ -11,6 +11,7 @@
 //! shows nothing — fetching it to find out would be a POP3 `RETR`, which marks it read. What its
 //! OpenPGP or S/MIME says is the seal's to find; this reads what the seal kept.
 
+use crate::reader::css;
 use dioxus::prelude::*;
 use email_headers::AuthenticationResults;
 use mail_core::client::auth::{Standing, standing};
@@ -146,7 +147,7 @@ pub fn TrustMark(mark: Mark, lines: Vec<Said>) -> Element {
     let mut at = use_signal(|| None::<MountedRef>);
     let (tip, title) = named(mark);
     rsx! {
-        span { class: "trust", "data-mark": word(mark),
+        span { class: css::trust, "data-mark": word(mark),
             Button {
                 bezel: Bezel::Toolbar,
                 size: ControlSize::Small,
@@ -167,7 +168,7 @@ pub fn TrustMark(mark: Mark, lines: Vec<Said>) -> Element {
                     gap: Px(4.0),
                     onclose: move |()| open.set(false),
                     common: Common {
-                        extra_class: ExtraClass::parse("trust-said").ok(),
+                        extra_class: ExtraClass::parse(css::trust_said).ok(),
                         aria_label: Some(title.to_owned()),
                         ..Common::default()
                     },

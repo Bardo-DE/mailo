@@ -28,6 +28,8 @@ repository = "https://github.com/Bardo-DE/mailo"
 rust-version = "1.98"
 
 [workspace.dependencies]
+# The classes of a stylesheet as constants, read as the crate compiles. MIT OR Apache-2.0.
+stylance = "0.8"
 mail-appkit = { path = "crates/mail-appkit" }
 mail-os = { path = "crates/mail-os" }
 mail-ui-model = { path = "crates/mail-ui-model" }
@@ -63,8 +65,6 @@ ui-blitz = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1", features = 
 ui-components = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 ui-harness = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1", features = ["pdf"] }
 ui-host-hooks = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
-ui-lint = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
-ui-spaces = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 # The state machines a control runs (`Machine`) and the clock they run on (`time::clock`).
 base-machine = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 # dioxus is an alpha, built from the fork patched in below.

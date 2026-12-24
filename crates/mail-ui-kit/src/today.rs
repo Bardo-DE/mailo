@@ -1,6 +1,6 @@
 //! Today: threads opened recently, and drafts put aside, per Space.
 //!
-//! the UI kit's kit (`ui_spaces::spaces::Today`) over mail's items: a thread is what opens,
+//! The UI kit's list (`style::space::list::Today`) over mail's items: a thread is what opens,
 //! a draft is what parks. Stored in `today.json` under the state directory. An entry is a
 //! shortcut in the sidebar's menu (the chevron at the foot, which lists the newest few). Nothing
 //! drops off by time: an entry stays until Clear Today, which removes the shortcut and does not
@@ -13,16 +13,16 @@
 use jiff::Timestamp;
 use mail_domain::{DraftId, ThreadId};
 use std::path::Path;
-use ui_spaces::spaces::{self, Epoch};
+use ui_components::style::space::list::{self, Epoch};
 
 /// The threads opened and the drafts parked, in every Space.
-pub type Today = spaces::Today<ThreadId, DraftId>;
+pub type Today = list::Today<ThreadId, DraftId>;
 
 /// One opened thread, in one Space.
-pub type Entry = spaces::Entry<ThreadId>;
+pub type Entry = list::Entry<ThreadId>;
 
 /// A draft put aside with Esc, in one Space.
-pub type Parked = spaces::Parked<DraftId>;
+pub type Parked = list::Parked<DraftId>;
 
 /// `time` as the kit counts it.
 pub fn at(time: Timestamp) -> Epoch {

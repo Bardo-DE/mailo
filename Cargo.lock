@@ -5127,7 +5127,6 @@ dependencies = [
  "ui-components",
  "ui-harness",
  "ui-host-hooks",
- "ui-lint",
  "uuid",
  "zbus",
 ]
@@ -5427,14 +5426,13 @@ dependencies = [
  "serde",
  "serde_json",
  "settings-types",
+ "stylance",
  "tempfile",
  "tokio",
  "toml",
  "ui-blitz",
  "ui-components",
  "ui-harness",
- "ui-lint",
- "ui-spaces",
  "unicode-segmentation",
  "uuid",
  "webbrowser",
@@ -5467,13 +5465,13 @@ dependencies = [
  "serde",
  "serde_json",
  "settings-types",
+ "stylance",
  "tempfile",
  "tokio",
  "toml",
  "ui-blitz",
  "ui-components",
  "ui-host-hooks",
- "ui-spaces",
  "url",
  "uuid",
  "webbrowser",
@@ -9073,6 +9071,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "stylance"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "252bdc37547d27ee7ccd20e028dced7acfdb64b561ac4d8a58393cf1adec0f14"
+dependencies = [
+ "stylance-macros",
+]
+
+[[package]]
+name = "stylance-core"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd267d69de4c0bcb01423fdd641a3007798842c19fe4da6b6acac0efa9ed0b41"
+dependencies = [
+ "anyhow",
+ "serde",
+ "siphasher",
+ "toml",
+ "winnow 1.0.4",
+]
+
+[[package]]
+name = "stylance-macros"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c7a1fdbb4d152b969919646561e8a2d3beb0b03b1014570fd573e55a3b3b627"
+dependencies = [
+ "anyhow",
+ "proc-macro2",
+ "quote",
+ "stylance-core",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "stylo"
 version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10058,16 +10091,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ui-lint"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.1.1#b55836a6630ad1c320771b06e4d8720d5ce9273f"
-dependencies = [
- "base-words",
- "cssparser",
- "ui-style",
-]
-
-[[package]]
 name = "ui-motion"
 version = "0.1.0"
 source = "git+https://github.com/Bardo-DE/ui?tag=v0.1.1#b55836a6630ad1c320771b06e4d8720d5ce9273f"
@@ -10077,22 +10100,6 @@ dependencies = [
  "base-words",
  "dioxus",
  "ui-core",
- "ui-style",
-]
-
-[[package]]
-name = "ui-spaces"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.1.1#b55836a6630ad1c320771b06e4d8720d5ce9273f"
-dependencies = [
- "base-ids",
- "base-machine",
- "base-words",
- "dioxus",
- "keymap",
- "ui-components",
- "ui-core",
- "ui-motion",
  "ui-style",
 ]
 

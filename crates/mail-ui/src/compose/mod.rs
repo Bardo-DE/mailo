@@ -14,3 +14,8 @@ pub mod spelling;
 /// The composer's rules: its page, its rows and its floats. Layout only; the window lays its own
 /// sheet out around it (`mail-ui`'s `style`).
 pub const STYLE: &str = include_str!("style/composer.css");
+stylance::import_style!(pub(crate) css, "style/composer.css");
+
+/// Classes a rule here names for what is drawn elsewhere, so they are not constants of the
+/// drawing code: the window's root, which the send pill is placed against.
+const _: &[&str] = &[css::app];

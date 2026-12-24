@@ -326,7 +326,7 @@ fn BodyFetching(
     let reauth = try_consume_context::<SignAgain>();
     match body_face(&state(), op(), &address) {
         BodyFace::Prompt => rsx! {
-            div { class: "body-pane",
+            div { "data-body": "missing",
                 EmptyState {
                     title: PROMPT,
                     action: rsx! {
@@ -340,7 +340,7 @@ fn BodyFetching(
             }
         },
         BodyFace::Pane(phase, again) => rsx! {
-            div { class: "body-pane",
+            div { "data-body": "missing",
                 Loadable {
                     phase,
                     placeholder: super::loading(),

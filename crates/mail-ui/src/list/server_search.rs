@@ -12,6 +12,7 @@
 //! not), and only once per line and account. What searches is a root context, [`ServerSearcher`],
 //! so a test can answer for a server.
 
+use crate::list::css;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::AccountId;
@@ -275,13 +276,13 @@ pub fn ServerStrip(
     rsx! {
         // The line the button searches for, which the list settles a beat after the typing: a
         // press is for this line, and its answer shows while the line is still this one.
-        div { class: "search-server", "data-line": "{input}",
+        div { class: css::search_server, "data-line": "{input}",
             for (address , answer) in answers {
                 {
                     let said = said(&address, &answer).unwrap_or_default();
                     if matches!(answer, Answer::Running) {
                         rsx! {
-                            span { class: "search-server-said", title: "{said}",
+                            span { class: css::search_server_said, title: "{said}",
                                 mail_ui_kit::pending::Pending { label: said.clone() }
                             }
                         }
@@ -289,7 +290,7 @@ pub fn ServerStrip(
                         let bad = matches!(answer, Answer::Failed(_));
                         rsx! {
                             span {
-                                class: if bad { "search-server-said bad" } else { "search-server-said" },
+                                class: if bad { format!("{} {}", css::search_server_said, css::bad) } else { css::search_server_said.to_owned() },
                                 role: "status",
                                 title: "{said}",
                                 "{said}"

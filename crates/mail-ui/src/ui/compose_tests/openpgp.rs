@@ -481,8 +481,9 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     assert!(text.contains("multipart/signed"), "{text}");
 }
 
-/// The bar asking for a missing key, then for a locked one, for the style lint in `style::tests`.
-pub(in crate::ui) async fn drawn_states() -> String {
+/// The bar asks for a missing key, then for the passphrase of a locked one.
+#[tokio::test]
+async fn the_bar_asks_for_a_missing_key_then_a_locked_one() {
     let (store, _dir) = seeded().await;
     let draft = asking(&store, Some(Mode::Encrypt)).await;
     let secrets = mail_core::client::Vault::in_memory();
@@ -510,5 +511,4 @@ pub(in crate::ui) async fn drawn_states() -> String {
     });
     markup += &window.render();
     assert!(markup.contains("unlock-field"), "{markup}");
-    markup
 }

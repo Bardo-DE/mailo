@@ -94,7 +94,7 @@ pub fn PullDownButton<T: Clone + PartialEq + 'static>(
     let anchor = anchor.or_else(|| element().map(Anchor::Mounted));
     rsx! {
         span {
-            class: "ds-popup",
+            class: crate::style::worn::POPUP,
             "data-kind": "pull-down",
             "data-size": size.slug(),
             onkeydown: onkey,

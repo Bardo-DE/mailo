@@ -1,4 +1,10 @@
-/* The list inside the card: the header is in shell.css, the rows are the UI kit's `VirtualList` of
+.list-col { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; background: var(--surface); }
+/* The list's header: the UI kit's `Toolbar` holds it as its centre. */
+.list-head { display: flex; align-items: center; gap: var(--s-8); width: 100%; min-width: 0; }
+.list-head h2 { font-size: var(--fs-title); min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; }
+.list-head .status { min-width: 0; flex: 1 1 0; white-space: nowrap; overflow: hidden; }
+.list-head .bar-tools { gap: var(--s-6); }
+/* The list inside the card: the header is above, the rows are the UI kit's `VirtualList` of
    `ThreadRow`s (they enter, leave and close the gap on the UI kit's roster); this is layout only. */
 .list-title { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; overflow: hidden; }
 /* The title starts where the rows' words do: a row's text sits the list's margin, the card's
@@ -50,10 +56,6 @@
 }
 .search-server-said.bad { color: var(--danger); }
 .search-server .pending { min-width: 0; }
-/* The search panel: the UI kit's search card hangs from a line across the window a little way down from
-   its top, centred under it, as Spotlight sits on the screen. The card and its rows are the UI kit's
-   (`.ds-search-card`); this is only the line. */
-.spotlight-line { position: absolute; left: 0; right: 0; top: 14%; height: var(--hair); pointer-events: none; }
 /* The box around the UI kit's list. The list scrolls itself (`VirtualList` holds the scroller), so this
    does not, and its padding goes to the sides of each item: at the top or bottom it would shift
    every row off the offsets the window is computed from. Each item is held to its slot. */
@@ -65,8 +67,6 @@
 .via { display: inline-flex; align-items: center; gap: var(--s-2); flex: none; }
 .clip { display: inline-flex; align-items: center; gap: var(--s-2); }
 .mute-mark { display: inline-flex; align-items: center; }
-/* A VIP's mark, beside their name in a row and in the reader: small, and in the quiet ink. */
-.vip-mark { display: inline-flex; align-items: center; flex: none; color: var(--ink-faint); }
 .no-reply { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
 /* Why the list is empty, laid over the empty list rather than after it, where it would be past
    the pane's end. */
@@ -79,21 +79,16 @@
 }
 /* What the accounts are doing: a bar across the list's top, under its toolbar, while a download
    counts (its words are the sidebar's sync mark's tip), the placeholder rows before the first
-   mail, the sheet that lists accounts needing attention, and the mark beside an account's name.
-   Layout only. */
+   mail. Layout only. */
 .list-progress { display: flex; flex: none; padding: 0 var(--s-10); }
 .list-progress > * { width: 100%; }
-.first-sync { display: flex; flex-direction: column; gap: var(--s-2); }
-.doctor { display: flex; flex-direction: column; gap: var(--s-12); padding: var(--s-16); }
-.doctor-foot { display: flex; justify-content: flex-end; gap: var(--s-8); }
-.doctor-acts { display: flex; align-items: center; gap: var(--s-4); }
 /* A flag's colour: the row's star (the UI kit draws it in --warn) and the reader's mark before the
-   subject wear the tag colour of the flag's name, which has its own dark value; a label's tag in
-   the sidebar wears its colour the same way. */
-.row[data-flag="red"], .flag-mark[data-flag="red"], .label-hue[data-hue="red"] { --warn: var(--tag-red); }
-.row[data-flag="orange"], .flag-mark[data-flag="orange"], .label-hue[data-hue="orange"] { --warn: var(--tag-orange); }
-.row[data-flag="yellow"], .flag-mark[data-flag="yellow"], .label-hue[data-hue="yellow"] { --warn: var(--tag-yellow); }
-.row[data-flag="green"], .flag-mark[data-flag="green"], .label-hue[data-hue="green"] { --warn: var(--tag-green); }
-.row[data-flag="blue"], .flag-mark[data-flag="blue"], .label-hue[data-hue="blue"] { --warn: var(--tag-blue); }
-.row[data-flag="purple"], .flag-mark[data-flag="purple"], .label-hue[data-hue="purple"] { --warn: var(--tag-purple); }
-.row[data-flag="gray"], .flag-mark[data-flag="gray"], .label-hue[data-hue="gray"] { --warn: var(--tag-gray); }
+   subject wear the tag colour of the flag's name, which has its own dark value; so does a label's
+   tag in the sidebar. */
+.row[data-flag="red"] { --warn: var(--tag-red); }
+.row[data-flag="orange"] { --warn: var(--tag-orange); }
+.row[data-flag="yellow"] { --warn: var(--tag-yellow); }
+.row[data-flag="green"] { --warn: var(--tag-green); }
+.row[data-flag="blue"] { --warn: var(--tag-blue); }
+.row[data-flag="purple"] { --warn: var(--tag-purple); }
+.row[data-flag="gray"] { --warn: var(--tag-gray); }

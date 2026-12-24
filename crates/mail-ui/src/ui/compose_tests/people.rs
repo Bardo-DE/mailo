@@ -94,14 +94,14 @@ async fn with_the_menu_open() -> (String, tempfile::TempDir) {
     .await
 }
 
-/// The people menu open in the window, for the style lint in `style::tests`.
-pub(in crate::ui) async fn drawn_states() -> String {
+/// A letter typed in To opens the people menu in the window.
+#[tokio::test]
+async fn a_letter_in_to_opens_the_people_menu() {
     let (markup, _root) = with_the_menu_open().await;
     assert!(
         markup.contains(r#"role="menu""#),
         "no people menu:\n{markup}"
     );
-    markup
 }
 
 #[tokio::test]

@@ -537,8 +537,6 @@ async fn a_signature_from_an_authority_nobody_trusts_is_amber_and_says_why() {
         listed.iter().any(|(look, _)| look == "seal-line detail"),
         "{listed:?}"
     );
-    let offences = crate::ui::style::tests::markup_offences(&drawn);
-    assert!(offences.is_empty(), "the markup lint: {offences:#?}");
 }
 
 #[tokio::test]

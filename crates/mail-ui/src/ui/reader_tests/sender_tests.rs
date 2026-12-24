@@ -76,7 +76,7 @@ async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
     let seen = rebuild_into(&mut dom);
     let seen = settled(&mut dom, seen).await;
 
-    let opened = right_click(&mut dom, seen.fixed("class", "person-name")[0]);
+    let opened = right_click(&mut dom, seen.all("class", "person-name")[0]);
     let opened = settled(&mut dom, opened).await;
     let editing = pick_named(&mut dom, &opened, copy::menus::EDIT_CONTACT).await;
     let editing = settled(&mut dom, editing).await;
@@ -124,7 +124,7 @@ async fn a_click_on_a_name_opens_their_card() {
     let seen = rebuild_into(&mut dom);
     let seen = settled(&mut dom, seen).await;
 
-    let opened = click(&mut dom, seen.fixed("class", "person-name")[0]);
+    let opened = click(&mut dom, seen.all("class", "person-name")[0]);
     let opened = settled(&mut dom, opened).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("person-card"), "no card: {page}");

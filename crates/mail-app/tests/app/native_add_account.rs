@@ -1,6 +1,6 @@
 //! The add-account window on Blitz, driven the way a person drives it, over fakes that count: a
-//! whole password add, a whole browser add and a whole add of servers typed by hand; Escape cancelling, a failure and Try Again; the size each
-//! step asks of the window; and the markup lint. The window is the real one
+//! whole password add, a whole browser add and a whole add of servers typed by hand; Escape cancelling, a failure and Try Again; and the size
+//! each step asks of the window. The window is the real one
 //! (`mail_ui::ui::native::add_account_root`); the lookup, the browser sign-in, the browser and the
 //! add are fakes, the store is a `TempDir`'s, and nothing reaches the network or a keyring.
 
@@ -224,20 +224,6 @@ fn type_text(w: &mut Window, text: &str) {
     w.harness.advance(Duration::from_millis(100));
 }
 
-/// The markup lint's offences in `html`, against the window's own styles.
-fn lint(html: &str) -> Vec<ui_lint::Offence> {
-    let css = format!(
-        "{}\n{}",
-        mail_ui_kit::kit::stylesheet(),
-        include_str!("../../../mail-ui/src/ui/style/accounts.css")
-    );
-    ui_lint::markup(
-        html,
-        &css,
-        &ui_lint::LintConfig::new(&mail_ui_kit::kit::kits()),
-    )
-}
-
 /// What the window asked for, each size once in a row.
 fn asked(w: &Window) -> Vec<Extent> {
     let mut sizes: Vec<Extent> = Vec::new();
@@ -310,13 +296,12 @@ async fn add_fails(fault: Fault, said: &str) -> Window {
 /// The window opens on the list of providers, looking nothing up, and asks for its size; the
 /// sign-in form is shorter. The address field has the keyboard and the password follows with
 /// Tab, never reaching the markup; with nothing to choose, Return adds the account, no empty
-/// review between. Both steps pass the markup lint.
+/// review between.
 #[test]
-fn a_whole_password_add_looks_nothing_up_from_the_list_and_passes_the_lint() {
+fn a_whole_password_add_looks_nothing_up_from_the_list() {
     crate::lane(async move {
         let mut w = open(Script::default(), None).await;
         on_step(&mut w, "providers");
-        let providers = w.harness.html();
         assert!(
             w.log.lookups.lock().unwrap().is_empty(),
             "the list looked something up"
@@ -327,13 +312,8 @@ fn a_whole_password_add_looks_nothing_up_from_the_list_and_passes_the_lint() {
         type_text(&mut w, "fast");
         w.harness.key(Key::Enter);
         on_step(&mut w, "sign-in");
-        let form = w.harness.html();
         let short = *asked(&w).last().unwrap();
         assert!(short.height < list[0].height, "{short:?} against {list:?}");
-        for (name, html) in [("providers", providers), ("sign-in", form)] {
-            let offences = lint(&html);
-            assert!(offences.is_empty(), "the lint on {name}: {offences:#?}");
-        }
 
         type_text(&mut w, "ada@example.test");
         w.harness.key(Key::Tab);
@@ -511,10 +491,6 @@ fn a_whole_add_of_typed_servers_follows_the_protocol_and_refuses_a_wrong_port() 
             asked(&w).last().unwrap().height < server.height,
             "the window kept its height"
         );
-        for (name, html) in [("imap", imap), ("jmap", jmap)] {
-            let offences = lint(&html);
-            assert!(offences.is_empty(), "the lint on {name}: {offences:#?}");
-        }
         pick_protocol(&mut w, 1);
         assert_eq!(*asked(&w).last().unwrap(), server, "and back");
 

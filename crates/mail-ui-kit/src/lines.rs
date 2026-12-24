@@ -2,6 +2,7 @@
 //! name small and secondary on the label column's edge, then the value, and what the recipient
 //! lists are called.
 
+use crate::style::css;
 use dioxus::prelude::*;
 use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::prelude::*;
@@ -29,14 +30,14 @@ pub fn list_label(list: List) -> &'static str {
 #[component]
 pub fn Line(#[props(into)] label: String, row: &'static str, children: Element) -> Element {
     rsx! {
-        div { class: "c-line", role: "group", aria_label: "{label}", "data-row": row,
+        div { class: css::c_line, role: "group", aria_label: "{label}", "data-row": row,
             Label {
                 text: label.clone(),
                 role: LabelRole::Secondary,
                 style: LabelStyle::Footnote,
-                common: crate::common::classed("c-line-k"),
+                common: crate::common::classed(css::c_line_k),
             }
-            div { class: "c-line-v", {children} }
+            div { class: css::c_line_v, {children} }
         }
     }
 }

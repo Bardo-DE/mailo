@@ -14,6 +14,7 @@
 //! member added from the field under the members, one taken out by its row's Remove. Every
 //! write moves the pane's `edits`, which the pages read, so what they list follows.
 
+use crate::settings::css;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_core::client::contacts::people::Details;
@@ -90,7 +91,7 @@ fn face(card: &Card, photo: Option<String>, size: AvatarSize) -> RowLeading {
     let address = card.addresses.first().cloned().unwrap_or_default();
     match photo {
         Some(src) => RowLeading::Element(rsx! {
-            img { class: "contact-photo", "data-size": "row", src: "{src}", alt: "" }
+            img { class: css::contact_photo, "data-size": "row", src: "{src}", alt: "" }
         }),
         None => RowLeading::Avatar(AvatarFace {
             initial: initial(&card.name),
@@ -390,10 +391,10 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
         Form {
             FormSection {
                 FieldRow { label: copy::fields::PHOTO,
-                    div { class: "contact-photo-row",
+                    div { class: css::contact_photo_row,
                         match photo {
                             Some(src) => rsx! {
-                                img { class: "contact-photo", "data-size": "page", src: "{src}", alt: copy::aria::photo_of(&name) }
+                                img { class: css::contact_photo, "data-size": "page", src: "{src}", alt: copy::aria::photo_of(&name) }
                             },
                             None => rsx! {
                                 Avatar {
@@ -459,7 +460,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                 for (at, postal) in shown.postal.iter().cloned().enumerate() {
                     PostalFields { key: "postal-{at}", draft, at, postal }
                 }
-                div { class: "acct-actions",
+                div { class: css::acct_actions,
                     Button {
                         label: copy::controls::ADD_ADDRESS,
                         onclick: on_primary(move || draft.write().postal.push(Postal::default())),
@@ -477,7 +478,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                     }
                 }
             }
-            div { class: "acct-actions",
+            div { class: css::acct_actions,
                 Button {
                     label: if id.is_some() { copy::controls::SAVE } else { copy::controls::ADD_CONTACT },
                     onclick: on_primary(save),
@@ -766,7 +767,7 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
                 }
             }
             if local {
-                div { class: "acct-actions",
+                div { class: css::acct_actions,
                     Button {
                         label: copy::controls::DELETE_GROUP,
                         destructive: true,

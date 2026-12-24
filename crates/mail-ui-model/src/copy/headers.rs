@@ -63,6 +63,8 @@ pub const TEMPLATES: &str = "Templates";
 pub const WITH_THEM: &str = "Conversations";
 /// ⌘K's New Message to…: who to write to.
 pub const WRITE_TO: &str = "Write To";
+/// A Space's colour: how much grain is over it, 0 to 100.
+pub const GRAIN: &str = "Grain";
 /// Under a Space's name in ⌘K, saying what it is.
 pub const SPACE: &str = "Space";
 

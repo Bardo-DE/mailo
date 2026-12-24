@@ -19,7 +19,16 @@ pub mod unsubscribe;
 
 /// The reader's rules, in the cascade's order: the reader's column, then the invitation card.
 /// Layout only; the window lays its own sheet out around it (`mail-ui`'s `style`).
-pub const STYLE: &str = concat!(
-    include_str!("style/reader.css"),
-    include_str!("style/invite.css")
-);
+pub const STYLE: &str = include_str!("style/reader.css");
+stylance::import_style!(pub(crate) css, "style/reader.css");
+
+/// Classes a rule here names for what is drawn elsewhere, so they are not constants of the
+/// drawing code: anyview's card in a tile, the inline reply the composer draws, and the kit's
+/// pending words; and Peek's card of anyview's, drawn with that feature on.
+const _: &[&str] = &[
+    css::anyview_pane,
+    css::anyview_pane_media,
+    css::inline_reply,
+    css::peek_card,
+    css::pending,
+];

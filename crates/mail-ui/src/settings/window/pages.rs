@@ -14,6 +14,7 @@ use super::rows::link_row;
 use dioxus::prelude::*;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::press::on_primary;
+use mail_ui_kit::style as shared;
 use mail_ui_model::copy;
 use settings_types::schema::{Help, KeySpec};
 use ui_components::components::fields::field_row::FieldRow;
@@ -375,7 +376,7 @@ fn FolderRow(
     let reset = path.clone();
     rsx! {
         FieldRow { label: TextLine::from(spec.label.0.clone()),
-            Label { text: shown.display().to_string(), common: mail_ui_kit::common::classed("truncate") }
+            Label { text: shown.display().to_string(), common: mail_ui_kit::common::classed(shared::truncate) }
             Button {
                 label: copy::controls::CHOOSE_FOLDER,
                 size: ControlSize::Small,

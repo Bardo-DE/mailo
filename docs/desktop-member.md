@@ -142,7 +142,6 @@ uncommitted `.cargo/config.toml`:
 [patch."https://github.com/Bardo-DE/bardo"]
 ui-components = { path = "../bardo/crates/ui/ui-components" }
 ui-blitz = { path = "../bardo/crates/ui/ui-blitz" }
-ui-lint = { path = "../bardo/crates/ui/ui-lint" }
 ui-harness = { path = "../bardo/crates/ui/ui-harness" }
 ```
 

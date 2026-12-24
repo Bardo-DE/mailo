@@ -647,7 +647,7 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
     // the UI kit's pill names its button by its word alone, a static class and its text.
     click(
         &mut window.dom,
-        painted.fixed("class", "ds-send-pill-undo")[0],
+        painted.all("class", "ds-send-pill-undo")[0],
     );
     let markup = window.settled().await;
     assert_eq!(
