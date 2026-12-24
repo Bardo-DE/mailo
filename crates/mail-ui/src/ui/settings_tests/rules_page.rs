@@ -28,7 +28,7 @@ use mail_ui_model::copy;
 
 /// The first render, then the ones after it, keeping every attribute they set: what floats in
 /// the UI kit's overlay, and a page the stack pushes, are drawn the frames after the one that asked
-/// for them, on the UI kit's clock. Waits too for a push on its blocking thread to land.
+/// for them, on the UI kit's clock. Waits too for a push in its task to land.
 async fn landed(dom: &mut VirtualDom, mut seen: Seen) -> Seen {
     for _ in 0..40 {
         let quiet = std::time::Duration::from_millis(150);
@@ -402,7 +402,9 @@ async fn a_push_the_server_refuses_is_said_at_the_head_of_the_page() {
     let (store, _dir) = crate::ui::fixtures::empty().await;
     let row = own_server(&store).await;
     two_rules(&store, row.id.clone()).await;
-    let refusing = Pusher(Arc::new(|_, _, _| Err("the server is down".to_owned())));
+    let refusing = Pusher(Arc::new(|_, _, _| {
+        Box::pin(async { Err("the server is down".to_owned()) })
+    }));
     let mut dom = sheet(&store, row.id.clone(), refusing);
     let seen = {
         let first = rebuild_into(&mut dom);
@@ -585,16 +587,16 @@ async fn a_jmap_account_s_reply_is_set_on_its_server_and_no_script_is_pushed() {
     let set = Arc::new(AtomicUsize::new(0));
     let setter = AwaySetter(Arc::new({
         let set = set.clone();
-        move |client: &mail_core::client::Client, account: &mail_logic::accounts::Configured| {
+        move |client: mail_core::client::Client, account: mail_logic::accounts::Configured| {
             set.fetch_add(1, Ordering::SeqCst);
-            // The switch kept the reply off here first, and that is what the server is given.
-            assert_eq!(
-                tokio::runtime::Handle::current()
-                    .block_on(client.stored().vacation(account.id.clone()))
-                    .unwrap(),
-                None
-            );
-            Ok(())
+            Box::pin(async move {
+                // The switch kept the reply off here first, and that is what the server is given.
+                assert_eq!(
+                    client.stored().vacation(account.id.clone()).await.unwrap(),
+                    None
+                );
+                Ok(())
+            })
         }
     }));
     let mut dom = vacation_sheet(&store, row.id.clone(), pusher).with_root_context(setter);
@@ -625,9 +627,9 @@ async fn switching_off_a_reply_that_was_never_kept_here_sets_nothing_on_the_serv
     let set = Arc::new(AtomicUsize::new(0));
     let setter = AwaySetter(Arc::new({
         let set = set.clone();
-        move |_: &mail_core::client::Client, _: &mail_logic::accounts::Configured| {
+        move |_: mail_core::client::Client, _: mail_logic::accounts::Configured| {
             set.fetch_add(1, Ordering::SeqCst);
-            Ok(())
+            Box::pin(async { Ok(()) })
         }
     }));
     let mut dom = vacation_sheet(&store, row.id.clone(), pusher).with_root_context(setter);

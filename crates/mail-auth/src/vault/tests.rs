@@ -448,10 +448,10 @@ fn the_vault_runs_inside_a_runtime_whose_keyring_starts_one() {
         vault.blocking_set(&entry, &password("b")).unwrap();
         assert_eq!(vault.blocking_get(&entry).unwrap(), password("b"));
         let secret = SigningSecret::OpenPgp("-----BEGIN PGP PRIVATE KEY BLOCK-----".into());
-        vault.set_signing_key(&key, &secret).unwrap();
-        assert_eq!(vault.signing_key(&key).unwrap(), secret);
-        vault.delete_signing_key(&key).unwrap();
-        assert!(vault.signing_key(&key).is_err());
+        vault.blocking_set_signing_key(&key, &secret).unwrap();
+        assert_eq!(vault.blocking_signing_key(&key).unwrap(), secret);
+        vault.blocking_delete_signing_key(&key).unwrap();
+        assert!(vault.blocking_signing_key(&key).is_err());
     });
 }
 
@@ -559,8 +559,8 @@ fn the_frozen_signing_fixtures_read_and_write_back_through_the_vault() {
             &user,
             &serde_json::to_string(&entries[0]).unwrap(),
         );
-        let secret = vault.signing_key(&key).unwrap();
-        vault.set_signing_key(&key, &secret).unwrap();
+        let secret = vault.blocking_signing_key(&key).unwrap();
+        vault.blocking_set_signing_key(&key, &secret).unwrap();
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&raw(&store, "mailo", &user).unwrap())
                 .unwrap(),
@@ -589,16 +589,16 @@ fn a_key_over_the_credential_managers_limit_is_kept_in_parts_and_forgotten_whole
         (pgp_ref(), SigningSecret::OpenPgp(armored)),
         (smime, SigningSecret::SmimeKey(pem)),
     ] {
-        vault.set_signing_key(&key, &secret).unwrap();
+        vault.blocking_set_signing_key(&key, &secret).unwrap();
         let user = signing::user(&key);
         let head = raw(&store, "mailo", &user).unwrap();
         assert!(head.starts_with("mailo-parts:"), "{head}");
         assert!(raw(&store, "mailo", &format!("{user}#1")).is_some());
-        assert_eq!(vault.signing_key(&key).unwrap(), secret);
-        vault.delete_signing_key(&key).unwrap();
+        assert_eq!(vault.blocking_signing_key(&key).unwrap(), secret);
+        vault.blocking_delete_signing_key(&key).unwrap();
         assert!(raw(&store, "mailo", &user).is_none());
         assert!(raw(&store, "mailo", &format!("{user}#1")).is_none());
-        assert!(vault.signing_key(&key).is_err());
+        assert!(vault.blocking_signing_key(&key).is_err());
     }
 }
 
@@ -613,19 +613,21 @@ fn two_services_keep_the_same_key_apart() {
         SigningSecret::OpenPgp("first".into()),
         SigningSecret::OpenPgp("second".into()),
     );
-    default.set_signing_key(&pgp_ref(), &first).unwrap();
+    default
+        .blocking_set_signing_key(&pgp_ref(), &first)
+        .unwrap();
     assert!(
-        work.signing_key(&pgp_ref()).is_err(),
+        work.blocking_signing_key(&pgp_ref()).is_err(),
         "the other service has none"
     );
-    work.set_signing_key(&pgp_ref(), &second).unwrap();
-    assert_eq!(default.signing_key(&pgp_ref()).unwrap(), first);
-    assert_eq!(work.signing_key(&pgp_ref()).unwrap(), second);
+    work.blocking_set_signing_key(&pgp_ref(), &second).unwrap();
+    assert_eq!(default.blocking_signing_key(&pgp_ref()).unwrap(), first);
+    assert_eq!(work.blocking_signing_key(&pgp_ref()).unwrap(), second);
     // The default's entry is where every earlier build kept it.
     assert!(raw(&store, "mailo", &signing::user(&pgp_ref())).is_some());
-    work.delete_signing_key(&pgp_ref()).unwrap();
-    assert!(work.signing_key(&pgp_ref()).is_err());
-    assert_eq!(default.signing_key(&pgp_ref()).unwrap(), first);
+    work.blocking_delete_signing_key(&pgp_ref()).unwrap();
+    assert!(work.blocking_signing_key(&pgp_ref()).is_err());
+    assert_eq!(default.blocking_signing_key(&pgp_ref()).unwrap(), first);
 }
 
 #[test]
@@ -637,5 +639,5 @@ fn an_account_entry_is_not_a_signing_key() {
             &password("x"),
         )
         .unwrap();
-    assert!(vault.signing_key(&pgp_ref()).is_err());
+    assert!(vault.blocking_signing_key(&pgp_ref()).is_err());
 }

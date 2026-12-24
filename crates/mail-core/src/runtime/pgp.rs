@@ -26,12 +26,12 @@ fn entry(account: AccountId, fingerprint: Fingerprint) -> SigningKeyRef {
 }
 
 /// The secret key with `fingerprint`, from the keyring.
-pub fn secret_key(
+pub async fn secret_key(
     secrets: &Vault,
     account: AccountId,
     fingerprint: Fingerprint,
 ) -> Result<SecretKey, RuntimeError> {
-    match secrets.signing_key(&entry(account, fingerprint))? {
+    match secrets.signing_key(&entry(account, fingerprint)).await? {
         SigningSecret::OpenPgp(armored) => {
             Ok(SecretKey::from_armored_str(&armored, &reading::crypto())?)
         }
@@ -46,24 +46,28 @@ pub fn secret_key(
 }
 
 /// Keep `key`'s secret half in the keyring, as it is — passphrase-protected if it was.
-pub fn keep_secret_key(
+pub async fn keep_secret_key(
     secrets: &Vault,
     account: AccountId,
     key: &SecretKey,
 ) -> Result<(), RuntimeError> {
-    Ok(secrets.set_signing_key(
-        &entry(account, key.fingerprint()),
-        &SigningSecret::OpenPgp(key.to_armored_string()?.as_str().to_owned()),
-    )?)
+    Ok(secrets
+        .set_signing_key(
+            &entry(account, key.fingerprint()),
+            &SigningSecret::OpenPgp(key.to_armored_string()?.as_str().to_owned()),
+        )
+        .await?)
 }
 
 /// Remove the secret half of `fingerprint` from the keyring. Already gone is success.
-pub fn forget_secret_key(
+pub async fn forget_secret_key(
     secrets: &Vault,
     account: AccountId,
     fingerprint: Fingerprint,
 ) -> Result<(), RuntimeError> {
-    Ok(secrets.delete_signing_key(&entry(account, fingerprint))?)
+    Ok(secrets
+        .delete_signing_key(&entry(account, fingerprint))
+        .await?)
 }
 
 /// Keep what an encrypted message's `Autocrypt-Gossip` headers said, for the addresses it was

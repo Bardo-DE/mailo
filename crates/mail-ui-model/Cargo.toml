@@ -29,8 +29,9 @@ toml_edit = "0.25"
 # store hears other processes with. MIT OR Apache-2.0.
 notify-debouncer-mini = "0.7"
 serde.workspace = true
-# The threads the Add Account sheet's lookup and add block on.
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
+# The Add Account sheet's two searches side by side (`add_account::run`), and the settings file's
+# watch (`watched`). MIT.
+tokio = { workspace = true, features = ["macros", "time", "sync"] }
 log.workspace = true
 serde_json.workspace = true
 # A link read into its host (`settings::url_with_host`).
@@ -40,6 +41,8 @@ toml.workspace = true
 
 mail-core.workspace = true
 [dev-dependencies]
+# The runtimes the tests run on.
+tokio = { workspace = true, features = ["rt", "rt-multi-thread"] }
 tempfile.workspace = true
 uuid.workspace = true
 mail-domain = { workspace = true, features = ["testing"] }

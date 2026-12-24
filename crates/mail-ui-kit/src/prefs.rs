@@ -74,11 +74,11 @@ pub fn use_window_settings() {
             let Some(client) = crate::live::try_client() else {
                 return;
             };
-            let read = tokio::task::spawn_blocking(move || client.net().relay_key())
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .flatten();
+            let read =
+                mail_core::client::survive("reading the relay key", client.net().relay_key())
+                    .await
+                    .and_then(Result::ok)
+                    .flatten();
             relay_key.set(Some(read));
         }
     });

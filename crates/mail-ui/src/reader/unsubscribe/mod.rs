@@ -103,12 +103,11 @@ pub async fn lookup(
     client.looking(looks).offer(thread, key).await
 }
 
-/// Take the preferred way out, through [`mail_core::client::unsubscribe::perform`]. Blocking: the net
-/// call waits on the application's runtime, so the window calls it on a blocking thread.
+/// Take the preferred way out, through [`mail_core::client::unsubscribe::perform`].
 ///
 /// `http` is asked for a client only when one could be used. A web page returns before it is
 /// called, so leaving by a page cannot make a request: no client is ever built for it.
-pub fn leave(
+pub async fn leave(
     client: &Client,
     found: &Found,
     now: Timestamp,
@@ -123,6 +122,7 @@ pub fn leave(
     client
         .net()
         .unsubscribe(found, &http, now)
+        .await
         .map_err(String::from)
 }
 

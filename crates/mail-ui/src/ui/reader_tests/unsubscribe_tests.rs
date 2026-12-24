@@ -308,7 +308,8 @@ async fn a_web_page_is_never_given_a_client() {
         &offer.found,
         jiff::Timestamp::now(),
         || panic!("a client was built for a page"),
-    );
+    )
+    .await;
     assert_eq!(
         outcome,
         Ok(Outcome::Page {

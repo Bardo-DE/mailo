@@ -216,16 +216,18 @@ async fn the_menu_offers_the_accounts_own_folders_and_nothing_else() {
 async fn window(store: Arc<Store>) -> (VirtualDom, Seen) {
     dispatching();
     let fetcher = Fetcher(Arc::new(|_, account, _, _| {
-        Ok(
-            mail_core::client::testing::core::sync::report::PassEnd::Finished(
-                mail_core::client::testing::core::sync::report::AccountReport {
-                    account,
-                    address: "me@nowhere.example".to_owned(),
-                    counts: mail_core::client::testing::core::sync::report::Counts::default(),
-                    trouble: Vec::new(),
-                },
-            ),
-        )
+        Box::pin(async move {
+            Ok(
+                mail_core::client::testing::core::sync::report::PassEnd::Finished(
+                    mail_core::client::testing::core::sync::report::AccountReport {
+                        account,
+                        address: "me@nowhere.example".to_owned(),
+                        counts: mail_core::client::testing::core::sync::report::Counts::default(),
+                        trouble: Vec::new(),
+                    },
+                ),
+            )
+        })
     }));
     let mut dom = VirtualDom::new(crate::ui::app::App)
         .with_root_context(crate::ui::fixtures::client(&store))

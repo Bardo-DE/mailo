@@ -462,9 +462,9 @@ fn RelayKey(mut failed: Signal<Option<String>>) -> Element {
         let Some(client) = mail_ui_kit::live::try_client() else {
             return false;
         };
-        tokio::task::spawn_blocking(move || client.net().relay_key())
+        mail_core::client::survive("reading the relay key", client.net().relay_key())
             .await
-            .is_ok_and(|read| read.ok().flatten().is_some())
+            .is_some_and(|read| read.ok().flatten().is_some())
     });
     let is_kept = (*kept.read()).unwrap_or(false);
     let keep = move |key: String| {
@@ -472,9 +472,10 @@ fn RelayKey(mut failed: Signal<Option<String>>) -> Element {
             return;
         };
         spawn(async move {
-            let done = tokio::task::spawn_blocking(move || client.net().set_relay_key(&key))
+            let net = client.net();
+            let done = mail_core::client::survive("keeping the relay key", net.set_relay_key(&key))
                 .await
-                .unwrap_or_else(|why| Err(why.to_string()));
+                .unwrap_or_else(|| Err(copy::errors::BROKE_OFF.to_owned()));
             match done {
                 Ok(()) => {
                     typed.set(String::new());

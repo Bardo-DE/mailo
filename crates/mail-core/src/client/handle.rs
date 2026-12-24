@@ -628,11 +628,12 @@ impl Inner {
     }
 }
 
-/// Run `work` for one of the client's tasks, and say what it came to: `None` when it panicked,
-/// which is logged. A task that lets a panic unwind is gone for good, and what it did for the
-/// client (applying the person's changes, hearing commits) stops without a word, so each pass of
-/// its loop is run through this and the next one goes on.
-pub(crate) async fn survive<T>(what: &str, work: impl Future<Output = T>) -> Option<T> {
+/// Run `work` and say what it came to: `None` when it panicked, which is logged. A task that
+/// lets a panic unwind is gone for good, and what it did (applying the person's changes, hearing
+/// commits) stops without a word, so each pass of the client's loops is run through this and the
+/// next one goes on. A caller of the client that has words of its own for a call that broke
+/// waits for it through this too: a panic in the client's task comes out in the caller's.
+pub async fn survive<T>(what: &str, work: impl Future<Output = T>) -> Option<T> {
     match std::panic::AssertUnwindSafe(work).catch_unwind().await {
         Ok(done) => Some(done),
         Err(panicked) => {

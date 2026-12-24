@@ -242,12 +242,13 @@ pub(crate) async fn import_then_send(
     let Some(account) = done.queued else {
         return Ok(done.said);
     };
-    // Sending waits on the servers from a thread that may block.
-    let net = client.clone();
-    let drained = tokio::task::spawn_blocking(move || net.net().drain(account))
+    let drained = mail_core::client::survive("uploading an import", client.net().drain(account))
         .await
-        .map_err(|why| why.to_string());
-    let sent = match drained.and_then(|drained| drained.map_err(|why| why.to_string())) {
+        .map_or_else(
+            || Err(mail_ui_model::copy::errors::BROKE_OFF.to_owned()),
+            |drained| drained.map_err(|why| why.to_string()),
+        );
+    let sent = match drained {
         Ok(report) => {
             let mut out = format!("{}. {} uploaded", done.said, report.appended);
             if report.still_queued > 0 {

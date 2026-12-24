@@ -281,20 +281,32 @@ async fn gossip_is_kept_only_for_the_messages_own_recipients() {
 async fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
     let secrets = mail_auth::Vault::in_memory();
     let mine = key_for("me@example.test", 8);
-    pgp::keep_secret_key(&secrets, acct_account(), &mine).unwrap();
+    pgp::keep_secret_key(&secrets, acct_account(), &mine)
+        .await
+        .unwrap();
     // A secret key has no `==` (comparing secrets is not offered); the same key is the same
     // fingerprint and the same armored text.
-    let back = pgp::secret_key(&secrets, acct_account(), mine.fingerprint()).unwrap();
+    let back = pgp::secret_key(&secrets, acct_account(), mine.fingerprint())
+        .await
+        .unwrap();
     assert_eq!(
         back.to_armored_string().unwrap(),
         mine.to_armored_string().unwrap()
     );
     // Named by the key, not the account: another account's identity with the same key finds it.
     let other = new_account_id();
-    let found = pgp::secret_key(&secrets, other, mine.fingerprint()).unwrap();
+    let found = pgp::secret_key(&secrets, other, mine.fingerprint())
+        .await
+        .unwrap();
     assert_eq!(found.public().fingerprint(), mine.public().fingerprint());
-    pgp::forget_secret_key(&secrets, acct_account(), mine.fingerprint()).unwrap();
-    assert!(pgp::secret_key(&secrets, acct_account(), mine.fingerprint()).is_err());
+    pgp::forget_secret_key(&secrets, acct_account(), mine.fingerprint())
+        .await
+        .unwrap();
+    assert!(
+        pgp::secret_key(&secrets, acct_account(), mine.fingerprint())
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

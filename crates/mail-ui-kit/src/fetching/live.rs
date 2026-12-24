@@ -64,9 +64,11 @@ impl Listener {
     pub fn server(_: &Client) -> Self {
         Self {
             listen: Arc::new(|_, _, _, _, _| {
-                Err(Lost {
-                    retry: mail_domain::Retry::Fatal,
-                    why: "a test watched without providing a Listener".to_owned(),
+                Box::pin(async {
+                    Err(Lost {
+                        retry: mail_domain::Retry::Fatal,
+                        why: "a test watched without providing a Listener".to_owned(),
+                    })
                 })
             }),
             pushers: Arc::new(|_, _| Box::pin(std::future::ready(Vec::new()))),

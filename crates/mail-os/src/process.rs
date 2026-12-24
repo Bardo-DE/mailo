@@ -44,7 +44,8 @@ static PROVIDERS: OnceLock<Arc<Providers>> = OnceLock::new();
 pub fn runtime() -> &'static Runtime {
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
+            // Fetching parses mail on these too, and must not hold up what the window reads.
+            .worker_threads(4)
             .thread_name("mailo-runtime")
             .enable_all()
             .build()

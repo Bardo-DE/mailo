@@ -137,7 +137,7 @@ async fn two_keys() -> (
 
 fn held(secrets: &mail_core::client::Vault, key: &PgpKey) -> bool {
     secrets
-        .signing_key(&SigningKeyRef {
+        .blocking_signing_key(&SigningKeyRef {
             account: crate::ui::fixtures::acct_account(),
             key: SigningKeyId::OpenPgp(key.fingerprint),
         })

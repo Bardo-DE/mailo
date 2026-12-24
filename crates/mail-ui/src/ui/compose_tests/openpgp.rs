@@ -261,15 +261,20 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
         let asked = asked.clone();
         // What a domain's Web Key Directory answering would leave in the store.
         Arc::new(move |client, address| {
-            asked.lock().unwrap().push(address.to_owned());
-            let found = tokio::runtime::Handle::current()
-                .block_on(client.keys().import(
-                    &mail_core::client::Vault::in_memory(),
-                    armored.as_bytes(),
-                    jiff::Timestamp::now(),
-                ))
-                .map_err(|e| e.to_string())?;
-            Ok(found.into_iter().next().map(|one| one.key))
+            asked.lock().unwrap().push(address);
+            let armored = armored.clone();
+            Box::pin(async move {
+                let found = client
+                    .keys()
+                    .import(
+                        &mail_core::client::Vault::in_memory(),
+                        armored.as_bytes(),
+                        jiff::Timestamp::now(),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(found.into_iter().next().map(|one| one.key))
+            })
         })
     };
     let draft = asking(&store, Some(Mode::Encrypt)).await;

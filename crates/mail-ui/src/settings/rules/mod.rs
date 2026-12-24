@@ -203,8 +203,8 @@ fn apply(rule: Rule, phase: Signal<Phase>, mut running: Signal<String>) {
     });
 }
 
-/// Put `row`'s rules and vacation reply on its server, when it has one that runs them: on a
-/// blocking thread, saying only a failure, in `said`.
+/// Put `row`'s rules and vacation reply on its server, when it has one that runs them, in a task of
+/// the window's, saying only a failure, in `said`.
 fn push(row: AccountRow, mut said: Said) {
     if let Err(why) = reach(&row.plan) {
         log::debug!("{}: no server to put the rules on: {why}", row.address);
@@ -223,8 +223,8 @@ fn push(row: AccountRow, mut said: Said) {
 }
 
 /// Put `row`'s vacation reply where its server keeps one: with its rules in its Sieve script
-/// ([`push`]), or set on its JMAP or Graph server. On a blocking thread, saying only a failure,
-/// in `said`.
+/// ([`push`]), or set on its JMAP or Graph server. In a task of the window's, saying only a
+/// failure, in `said`.
 fn push_away(row: AccountRow, mut said: Said) {
     match reach_away(&row.plan) {
         Ok(AwayServer::Sieve) => return push(row, said),

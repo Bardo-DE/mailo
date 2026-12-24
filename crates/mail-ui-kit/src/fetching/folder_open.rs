@@ -21,14 +21,18 @@ impl Fetcher {
         // The client keeps this closure (it is one of its seams), so it holds the client weakly:
         // a strong clone here would keep the client's threads running for good.
         let client = client.downgrade();
-        Self(Arc::new(move |_, account, path, _now| {
-            let client = client
-                .upgrade()
-                .ok_or_else(|| mail_ui_model::copy::errors::WINDOW_CLOSED.to_owned())?;
-            client
-                .net()
-                .folder_now(account, path)
-                .map_err(crate::remedy::told)
+        Self(Arc::new(move |_, account, path: String, _now| {
+            let client = client.upgrade();
+            Box::pin(async move {
+                let Some(client) = client else {
+                    return Err(mail_ui_model::copy::errors::WINDOW_CLOSED.to_owned());
+                };
+                client
+                    .net()
+                    .folder_now(account, &path)
+                    .await
+                    .map_err(crate::remedy::told)
+            })
         }))
     }
 
@@ -36,10 +40,12 @@ impl Fetcher {
     /// to provide its own fetcher must fail in words rather than reach either.
     #[cfg(any(test, feature = "testing"))]
     pub fn server(_: &Client) -> Self {
-        Self(Arc::new(|_, _, path, _| {
-            Err(format!(
-                "a test opened {path} without providing a Fetcher; the real one reaches the server"
-            ))
+        Self(Arc::new(|_, _, path: String, _| {
+            Box::pin(async move {
+                Err(format!(
+                    "a test opened {path} without providing a Fetcher; the real one reaches the server"
+                ))
+            })
         }))
     }
 }

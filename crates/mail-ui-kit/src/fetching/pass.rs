@@ -23,16 +23,18 @@ impl Passer {
     #[cfg(any(test, feature = "testing"))]
     pub fn server(_: &Client) -> Self {
         Self(Arc::new(|_, _, _, _| {
-            Err(
-                "a test ran a pass without providing a Passer; the real one reaches the servers"
-                    .to_owned(),
-            )
+            Box::pin(async {
+                Err(
+                    "a test ran a pass without providing a Passer; the real one reaches the servers"
+                        .to_owned(),
+                )
+            })
         }))
     }
 
     /// A pass that ends at once having fetched nothing: a window that must reach no server.
     pub fn idle() -> Self {
-        Self(Arc::new(|_, _, _, _| Ok(Vec::new())))
+        Self(Arc::new(|_, _, _, _| Box::pin(async { Ok(Vec::new()) })))
     }
 }
 

@@ -2,25 +2,30 @@
 //! `mailo sieve push` does: what every save on the Rules page ends with.
 //!
 //! What pushes is a context, [`Pusher`], so a test can answer for the server; the real one signs
-//! in the way the command line does (`rules::server::pushed`). It runs on a blocking thread, as
-//! it waits on the application's runtime. A server with no ManageSieve is not asked.
+//! in the way the command line does (`rules::server::pushed`). A server with no ManageSieve is not
+//! asked.
 //!
 //! A vacation reply kept where a JMAP or Graph server keeps one (`rules::server::away_server`)
 //! is set there instead, through [`AwaySetter`], a context for the same reason.
 
+use futures_util::future::BoxFuture;
 use mail_core::client::Client;
 use mail_core::client::rules::server::AwayServer;
+use mail_core::client::survive;
 use mail_domain::AccountPlan;
 use mail_proto::sieve::Pushed;
 use std::sync::Arc;
 
 use mail_core::client::sync::Configured;
 use mail_ui_kit::data::AccountRow;
+use mail_ui_model::copy::errors::BROKE_OFF;
 
-/// Install an account's script: [`mail_core::client::RuleOps::push`], with the takeover decided. Given the
-/// client by `Arc`, which is what a `Mail` is made over.
-pub type Push =
-    Arc<dyn Fn(&Client, &Configured, jiff::Timestamp) -> Result<Pushed, String> + Send + Sync>;
+/// Install an account's script: [`mail_core::client::RuleOps::push`], with the takeover decided.
+pub type Push = Arc<
+    dyn Fn(Client, Configured, jiff::Timestamp) -> BoxFuture<'static, Result<Pushed, String>>
+        + Send
+        + Sync,
+>;
 
 /// What puts rules on a server. The real one unless a test provided its own.
 #[derive(Clone)]
@@ -38,10 +43,13 @@ impl Pusher {
     #[cfg(not(any(test, feature = "testing")))]
     pub fn server() -> Self {
         Self(Arc::new(|client, account, _now| {
-            client
-                .net()
-                .push_rules(account)
-                .map_err(mail_ui_kit::remedy::told)
+            Box::pin(async move {
+                client
+                    .net()
+                    .push_rules(account)
+                    .await
+                    .map_err(mail_ui_kit::remedy::told)
+            })
         }))
     }
 
@@ -50,17 +58,20 @@ impl Pusher {
     #[cfg(any(test, feature = "testing"))]
     pub fn server() -> Self {
         Self(Arc::new(|_, account, _| {
-            Err(format!(
-                "a test pushed {} without providing a Pusher; the real one reaches the server",
-                account.address
-            ))
+            Box::pin(async move {
+                Err(format!(
+                    "a test pushed {} without providing a Pusher; the real one reaches the server",
+                    account.address
+                ))
+            })
         }))
     }
 }
 
 /// Set an account's kept vacation reply where its JMAP or Graph server keeps one:
-/// [`mail_core::client::testing::core::RuleOps::put_away`]. Given the client by `Arc`, which is what a `Mail` is made over.
-pub type SetAway = Arc<dyn Fn(&Client, &Configured) -> Result<(), String> + Send + Sync>;
+/// [`mail_core::client::testing::core::RuleOps::put_away`].
+pub type SetAway =
+    Arc<dyn Fn(Client, Configured) -> BoxFuture<'static, Result<(), String>> + Send + Sync>;
 
 /// What sets a vacation reply on a JMAP or Graph server. The real one unless a test provided its
 /// own; a Sieve server's reply goes with the rules, through [`Pusher`].
@@ -79,10 +90,12 @@ impl AwaySetter {
     pub fn server() -> Self {
         use mail_core::client::rules::server::PushDone;
         Self(Arc::new(|client, account| {
-            match client.net().put_away(account) {
-                PushDone::NotPushed(why) => Err(mail_ui_kit::remedy::told(why)),
-                PushDone::Set { .. } | PushDone::Pushed { .. } => Ok(()),
-            }
+            Box::pin(async move {
+                match client.net().put_away(account).await {
+                    PushDone::NotPushed(why) => Err(mail_ui_kit::remedy::told(why)),
+                    PushDone::Set { .. } | PushDone::Pushed { .. } => Ok(()),
+                }
+            })
         }))
     }
 
@@ -90,11 +103,13 @@ impl AwaySetter {
     #[cfg(any(test, feature = "testing"))]
     pub fn server() -> Self {
         Self(Arc::new(|_, account| {
-            Err(format!(
-                "a test set {}'s vacation reply without providing an AwaySetter; the real one \
-                 reaches the server",
-                account.address
-            ))
+            Box::pin(async move {
+                Err(format!(
+                    "a test set {}'s vacation reply without providing an AwaySetter; the real one \
+                     reaches the server",
+                    account.address
+                ))
+            })
         }))
     }
 }
@@ -105,8 +120,7 @@ pub fn reach_away(plan: &AccountPlan) -> Result<AwayServer, String> {
     mail_core::client::rules::server::away_server(plan).map_err(|why| why.to_string())
 }
 
-/// Set `row`'s kept reply on its JMAP or Graph server through `set`, which waits on the
-/// application's runtime and so runs on a blocking thread.
+/// Set `row`'s kept reply on its JMAP or Graph server through `set`.
 pub async fn set_away(
     client: &Client,
     row: &AccountRow,
@@ -114,10 +128,9 @@ pub async fn set_away(
     now: jiff::Timestamp,
 ) -> Result<(), String> {
     let account = configured(client, row, now).await;
-    let (client, set) = (client.clone(), set.clone());
-    tokio::task::spawn_blocking(move || set(&client, &account))
+    survive("setting the vacation reply", set(client.clone(), account))
         .await
-        .map_err(|why| why.to_string())?
+        .unwrap_or_else(|| Err(BROKE_OFF.to_owned()))
 }
 
 /// Whether the account's server can run rules at all, and why not, in a sentence.
@@ -148,8 +161,7 @@ pub async fn configured(client: &Client, row: &AccountRow, now: jiff::Timestamp)
     }
 }
 
-/// Push `row`'s rules and reply through `push`, which waits on the application's runtime and so
-/// runs on a blocking thread, and say what the server did.
+/// Push `row`'s rules and reply through `push`, and say what the server did.
 pub async fn put(
     client: &Client,
     row: &AccountRow,
@@ -159,9 +171,8 @@ pub async fn put(
     reach(&row.plan)?;
     let account = configured(client, row, now).await;
     let address = account.address.clone();
-    let (client, push) = (client.clone(), push.clone());
-    let pushed = tokio::task::spawn_blocking(move || push(&client, &account, now))
+    let pushed = survive("pushing the rules", push(client.clone(), account, now))
         .await
-        .map_err(|why| why.to_string())??;
+        .ok_or_else(|| BROKE_OFF.to_owned())??;
     Ok(mail_os::said::rules::said(&address, &pushed))
 }

@@ -83,8 +83,7 @@ pub(crate) async fn sealable(
 }
 
 /// Ask each address's domain for its OpenPGP key, then ask again what stands in the way.
-/// The lookups block on the network, so they run on a blocking thread; only "Look up keys"
-/// asks. Returns the bar, and what the lookups found in words.
+/// Only "Look up keys" asks. Returns the bar, and what the lookups found in words.
 pub(crate) async fn look_up(
     client: &Client,
     lookup: std::sync::Arc<mail_ui_kit::pgp::Lookup>,
@@ -92,20 +91,25 @@ pub(crate) async fn look_up(
     addresses: &[String],
     now: Timestamp,
 ) -> Result<(SealBar, String), String> {
-    let asked = (client.clone(), addresses.to_vec());
-    let said = tokio::task::spawn_blocking(move || {
-        let (client, addresses) = asked;
-        addresses
-            .iter()
-            .map(|address| match lookup(&client, address) {
+    let asking = async {
+        let mut said = Vec::with_capacity(addresses.len());
+        for address in addresses {
+            said.push(match lookup(client.clone(), address.clone()).await {
                 Ok(Some(key)) => format!("found {address}'s key {}", short(key.fingerprint)),
                 Ok(None) => format!("{address}'s domain publishes no key"),
                 Err(why) => format!("could not ask about {address}: {why}"),
-            })
-            .collect::<Vec<_>>()
-    })
-    .await
-    .map_err(|error| format!("The lookup stopped: {error}"))?;
+            });
+        }
+        said
+    };
+    let said = mail_core::client::survive("looking up keys", asking)
+        .await
+        .ok_or_else(|| {
+            format!(
+                "The lookup stopped: {}",
+                mail_ui_model::copy::errors::BROKE_OFF
+            )
+        })?;
     let bar = sealable(client, draft, now).await?;
     let mut sentence = said.join("; ");
     if let Some(first) = sentence.get(..1) {

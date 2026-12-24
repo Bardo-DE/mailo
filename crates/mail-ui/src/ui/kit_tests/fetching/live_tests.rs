@@ -18,9 +18,10 @@ use mail_ui_kit::fetching::live::Listener;
 use mail_ui_kit::fetching::{Fetching, Passer};
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, mpsc};
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000e9"))
@@ -112,23 +113,24 @@ struct Script {
     alive: Arc<AtomicUsize>,
     then: Arc<Mutex<VecDeque<Then>>>,
     daemon: Arc<AtomicBool>,
-    release: Arc<Mutex<Option<mpsc::Sender<Ending>>>>,
+    release: Arc<Mutex<Option<mpsc::UnboundedSender<Ending>>>>,
 }
 
 impl Script {
     fn passer(&self) -> Passer {
-        let (release, waiting) = mpsc::channel::<Ending>();
+        let (release, waiting) = mpsc::unbounded_channel::<Ending>();
         *self.release.lock().unwrap() = Some(release);
-        let waiting = Arc::new(Mutex::new(waiting));
+        let waiting = Arc::new(tokio::sync::Mutex::new(waiting));
         let runs = self.runs.clone();
         Passer(Arc::new(move |_store, _now, _account, _hooks| {
             runs.fetch_add(1, Ordering::SeqCst);
-            let end = waiting
-                .lock()
-                .unwrap()
-                .recv()
-                .map_err(|_| "never let go".to_owned())?;
-            Ok(vec![end()])
+            let waiting = waiting.clone();
+            Box::pin(async move {
+                match waiting.lock().await.recv().await {
+                    Some(end) => Ok(vec![end()]),
+                    None => Err("never let go".to_owned()),
+                }
+            })
         }))
     }
 
@@ -136,27 +138,33 @@ impl Script {
         let (starts, alive, then) = (self.starts.clone(), self.alive.clone(), self.then.clone());
         let daemon = self.daemon.clone();
         Listener {
-            listen: Arc::new(move |_store, _account, stop, _hold, heard| {
+            listen: Arc::new(move |_store, _account, stop, hold, heard| {
                 starts.fetch_add(1, Ordering::SeqCst);
                 alive.fetch_add(1, Ordering::SeqCst);
-                loop {
-                    if stop.is_cancelled() {
-                        alive.fetch_sub(1, Ordering::SeqCst);
-                        return Ok(());
-                    }
-                    match then.lock().unwrap().pop_front() {
-                        Some(Then::Hear(said)) => heard(said),
-                        Some(Then::Lose(retry)) => {
+                let (alive, then) = (alive.clone(), then.clone());
+                Box::pin(async move {
+                    // Kept while the watch runs, as a real one keeps it.
+                    let _hold = hold;
+                    loop {
+                        if stop.is_cancelled() {
                             alive.fetch_sub(1, Ordering::SeqCst);
-                            return Err(Lost {
-                                retry,
-                                why: "the connection dropped".to_owned(),
-                            });
+                            return Ok(());
                         }
-                        None => {}
+                        let next = then.lock().unwrap().pop_front();
+                        match next {
+                            Some(Then::Hear(said)) => heard(said),
+                            Some(Then::Lose(retry)) => {
+                                alive.fetch_sub(1, Ordering::SeqCst);
+                                return Err(Lost {
+                                    retry,
+                                    why: "the connection dropped".to_owned(),
+                                });
+                            }
+                            None => {}
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
                     }
-                    std::thread::sleep(Duration::from_millis(5));
-                }
+                })
             }),
             pushers: Arc::new(|_, _| Box::pin(std::future::ready(vec![acct_account()]))),
             daemon: Arc::new(move || {

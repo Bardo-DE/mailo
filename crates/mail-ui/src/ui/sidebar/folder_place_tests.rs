@@ -163,10 +163,10 @@ async fn deliver(
 fn counting(answer: Result<(), &'static str>) -> (Fetcher, Arc<AtomicUsize>) {
     let calls = Arc::new(AtomicUsize::new(0));
     let seen = calls.clone();
-    let fetcher = Fetcher(Arc::new(move |_store, account, path: &str, _now| {
-        assert!([PROJECTS, RECEIPTS, OLD].contains(&path), "{path}");
+    let fetcher = Fetcher(Arc::new(move |_store, account, path: String, _now| {
+        assert!([PROJECTS, RECEIPTS, OLD].contains(&path.as_str()), "{path}");
         seen.fetch_add(1, Ordering::SeqCst);
-        answer
+        let end = answer
             .map(|()| {
                 PassEnd::Finished(AccountReport {
                     account,
@@ -175,7 +175,8 @@ fn counting(answer: Result<(), &'static str>) -> (Fetcher, Arc<AtomicUsize>) {
                     trouble: Vec::new(),
                 })
             })
-            .map_err(str::to_owned)
+            .map_err(str::to_owned);
+        Box::pin(async move { end })
     }));
     (fetcher, calls)
 }

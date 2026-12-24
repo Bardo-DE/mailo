@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio_util::sync::CancellationToken;
 
 /// `work`, run to its end on the shared runtime from the test's own thread: the store is opened
 /// and written on the runtime the client reads on.
@@ -582,24 +583,28 @@ fn counting() -> (mail_core::client::fetch::Seams, Arc<Mutex<Vec<AccountId>>>) {
     let seams = mail_core::client::fetch::Seams {
         pass: Arc::new(move |_, _, account, _| {
             counted.lock().unwrap().push(account.clone());
-            Ok(vec![PassEnd::Finished(AccountReport {
-                account,
-                address: String::new(),
-                counts: Counts::default(),
-                trouble: vec![],
-            })])
+            Box::pin(async move {
+                Ok(vec![PassEnd::Finished(AccountReport {
+                    account,
+                    address: String::new(),
+                    counts: Counts::default(),
+                    trouble: vec![],
+                })])
+            })
         }),
         listen: Arc::new(|_, _, _, _, _| {
-            Err(mail_logic::schedule::Lost {
-                retry: mail_domain::Retry::Fatal,
-                why: "no watch here".to_owned(),
+            Box::pin(async {
+                Err(mail_logic::schedule::Lost {
+                    retry: mail_domain::Retry::Fatal,
+                    why: "no watch here".to_owned(),
+                })
             })
         }),
         pushers: Arc::new(no_pushers),
         announce: None,
         daemon: Arc::new(|| mail_logic::schedule::Daemon::Absent),
         schedule: Arc::new(|| mail_logic::schedule::Schedule::Window),
-        folder: Arc::new(|_, _, _, _| Err("no folders here".to_owned())),
+        folder: Arc::new(|_, _, _, _| Box::pin(async { Err("no folders here".to_owned()) })),
         timing: mail_logic::schedule::Timing {
             beat: Duration::ZERO,
             first: Duration::ZERO,
@@ -728,15 +733,16 @@ fn queue_send(store: &Store, account: &AccountId, due: Timestamp) {
 }
 
 /// `seams` with every pass held, once it has begun, until the returned gate is opened.
-fn held(seams: &mut mail_core::client::fetch::Seams) -> Arc<std::sync::atomic::AtomicBool> {
-    let gate = Arc::new(std::sync::atomic::AtomicBool::new(false));
+fn held(seams: &mut mail_core::client::fetch::Seams) -> CancellationToken {
+    let gate = CancellationToken::new();
     let inner = seams.pass.clone();
     let waiting = gate.clone();
     seams.pass = Arc::new(move |store, started, account, hooks| {
-        while !waiting.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        inner(store, started, account, hooks)
+        let (inner, waiting) = (inner.clone(), waiting.clone());
+        Box::pin(async move {
+            waiting.cancelled().await;
+            inner(store, started, account, hooks).await
+        })
     });
     gate
 }
@@ -775,7 +781,7 @@ fn a_send_that_comes_due_while_its_account_is_fetching_is_asked_for_when_the_pas
     // Past due, the link still busy: nothing can have been asked for.
     client.advance(Duration::from_millis(600));
     assert!(passes.lock().unwrap().is_empty(), "the pass is still held");
-    gate.store(true, Ordering::SeqCst);
+    gate.cancel();
     // At least one: the outbox may still have been reading when the pass was let go, and then it
     // finds the account free and asks at once.
     until("the first pass", || !passes.lock().unwrap().is_empty());
@@ -828,12 +834,17 @@ fn stopping_ends_a_pass_in_flight_and_waits_for_it() {
     // A pass that goes on until it is told to end, as one parked in a socket does.
     seams.pass = Arc::new(move |_, _, account, hooks| {
         began.store(true, Ordering::SeqCst);
-        let cancel = hooks.cancel.get(&account).expect("a signal to end it");
-        while !cancel.is_cancelled() {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        finished.store(true, Ordering::SeqCst);
-        Err("ended".to_owned())
+        let cancel = hooks
+            .cancel
+            .get(&account)
+            .expect("a signal to end it")
+            .clone();
+        let finished = finished.clone();
+        Box::pin(async move {
+            cancel.cancelled().await;
+            finished.store(true, Ordering::SeqCst);
+            Err("ended".to_owned())
+        })
     });
     client.fetch(seams);
     until("the pass begun", || begun.load(Ordering::SeqCst));
@@ -941,21 +952,6 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
         value(&now).is_some_and(|read| *read >= ends)
     });
     assert_eq!(run(client.next_clock()), None, "nothing more to wake for");
-}
-
-#[test]
-fn work_that_is_not_send_runs_on_a_thread_of_its_own_and_is_awaited_from_another_runtime() {
-    let (store, _dir) = on_disk();
-    let client = client(&store);
-    let local = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
-    let got = local.block_on(client.net().on_thread("mailo-test", || {
-        // Not `Send`: the thread makes it and waits on it.
-        let held = std::rc::Rc::new(21);
-        async move { *held * 2 }
-    }));
-    assert_eq!(got, Some(42));
 }
 
 /// A reading that panics.
@@ -1188,12 +1184,12 @@ fn the_relay_key_is_kept_in_the_keyring() {
     client.reach(mail_core::client::Reach::new(move |store| {
         mail_core::Mail::new(store, handle.clone()).with_vault(held.clone())
     }));
-    assert_eq!(client.net().relay_key(), Ok(None), "none kept yet");
-    client.net().set_relay_key("  s3cret ").unwrap();
-    assert_eq!(client.net().relay_key(), Ok(Some("s3cret".to_owned())));
-    client.net().set_relay_key("").unwrap();
+    assert_eq!(run(client.net().relay_key()), Ok(None), "none kept yet");
+    run(client.net().set_relay_key("  s3cret ")).unwrap();
+    assert_eq!(run(client.net().relay_key()), Ok(Some("s3cret".to_owned())));
+    run(client.net().set_relay_key("")).unwrap();
     assert_eq!(
-        client.net().relay_key(),
+        run(client.net().relay_key()),
         Ok(None),
         "an empty key forgets it"
     );

@@ -16,7 +16,8 @@ use mail_domain::{
 };
 use mail_ui::ui::native::ServerSearcher;
 use mail_ui_model::copy;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc;
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::look::conversation;
@@ -34,7 +35,7 @@ const OFFER: &str = ".list-head .search-server button";
 const SAID: &str = ".list-head .search-server .search-server-said";
 
 /// Held until a unit is sent, so a test sees the server being asked before it answers.
-type Gate = Arc<Mutex<mpsc::Receiver<()>>>;
+type Gate = Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<()>>>;
 
 /// The account as an IMAP account, which a server can be searched on.
 async fn on_imap(store: &Store) {
@@ -76,74 +77,75 @@ async fn with_incoming(store: &Store, incoming: Incoming) {
 
 /// A server that holds [`HIT`] in its All Mail: asked, it is kept here as headers and marked
 /// found, as the protocol drivers' search keeps what it finds. Records each line it was asked, and
-/// answers once `gate`, if there is one, lets it. The search runs on a thread of the blocking pool,
-/// as the window's does, and waits on `runtime` for the store.
+/// answers once `gate`, if there is one, lets it. The store is written on a thread of `runtime`'s
+/// blocking pool.
 fn server(
     asked: Arc<Mutex<Vec<String>>>,
     gate: Option<Gate>,
     runtime: tokio::runtime::Handle,
 ) -> ServerSearcher {
-    ServerSearcher(Arc::new(move |client, account, input, now| {
-        if let Some(gate) = &gate {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the other end of the gate may be gone already"
-            )]
-            let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
-        }
-        let store = client.store_for_test();
-        asked
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(input.to_owned());
-        let head = format!(
-            "From: Bob <bob@example.test>\r\nTo: {ME}\r\nSubject: {HIT}\r\n\
+    ServerSearcher(Arc::new(move |client, account, input: String, now| {
+        let (asked, gate, runtime) = (Arc::clone(&asked), gate.clone(), runtime.clone());
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                // `None` is a gate whose other end is gone, which lets the answer through too.
+                gate.lock().await.recv().await;
+            }
+            let store = client.store_for_test();
+            asked.lock().unwrap_or_else(|e| e.into_inner()).push(input);
+            let head = format!(
+                "From: Bob <bob@example.test>\r\nTo: {ME}\r\nSubject: {HIT}\r\n\
              Date: Wed, 6 Mar 2019 12:00:00 +0000\r\nMessage-ID: <budget@example.test>\r\n\r\n"
-        );
-        let remote = RemoteRef::Imap {
-            mailbox: "[Gmail]/All Mail".to_owned(),
-            uidvalidity: 11,
-            uid: 502,
-        };
-        let mailbox = MailboxRef {
-            account: account.clone(),
-            path: "[Gmail]/All Mail".to_owned(),
-        };
-        let arrival = Arrival {
-            remote: remote.clone(),
-            raw: head.into_bytes(),
-        };
-        runtime.block_on(async {
-            let patch = absorb(
-                &store,
-                account.clone(),
-                mailbox,
-                None,
-                vec![arrival],
-                true,
-                now,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-            let new: Vec<MessageId> = patch
-                .changes
-                .iter()
-                .filter_map(|change| match change {
-                    Change::MessageUpsert(message) => Some(message.id),
-                    _ => None,
+            );
+            let remote = RemoteRef::Imap {
+                mailbox: "[Gmail]/All Mail".to_owned(),
+                uidvalidity: 11,
+                uid: 502,
+            };
+            let mailbox = MailboxRef {
+                account: account.clone(),
+                path: "[Gmail]/All Mail".to_owned(),
+            };
+            let arrival = Arrival {
+                remote: remote.clone(),
+                raw: head.into_bytes(),
+            };
+            let inner = runtime.clone();
+            let kept = runtime.spawn_blocking(move || {
+                inner.block_on(async {
+                    let patch = absorb(
+                        &store,
+                        account.clone(),
+                        mailbox,
+                        None,
+                        vec![arrival],
+                        true,
+                        now,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    let new: Vec<MessageId> = patch
+                        .changes
+                        .iter()
+                        .filter_map(|change| match change {
+                            Change::MessageUpsert(message) => Some(message.id),
+                            _ => None,
+                        })
+                        .collect();
+                    seed::mark_found(&store, &account, &new, now).await;
+                    let messages = seed::held_at(&store, &account, &[remote])
+                        .await
+                        .into_iter()
+                        .map(|(_, id)| id)
+                        .collect();
+                    Ok(Searched::Found(ServerHits {
+                        messages,
+                        fetched: new.len(),
+                        more: 0,
+                    }))
                 })
-                .collect();
-            seed::mark_found(&store, &account, &new, now).await;
-            let messages = seed::held_at(&store, &account, &[remote])
-                .await
-                .into_iter()
-                .map(|(_, id)| id)
-                .collect();
-            Ok(Searched::Found(ServerHits {
-                messages,
-                fetched: new.len(),
-                more: 0,
-            }))
+            });
+            kept.await.map_err(|e| e.to_string())?
         })
     }))
 }
@@ -521,8 +523,13 @@ fn the_header_offers_the_server_only_while_a_searchable_account_is_searched() {
 fn the_header_says_the_server_is_asked_and_then_what_it_found() {
     crate::lane(async move {
         let asked = Arc::new(Mutex::new(Vec::new()));
-        let (release, gate) = mpsc::channel();
-        let mut window = open_gated(&asked, Some(Arc::new(Mutex::new(gate))), |_| {}).await;
+        let (release, gate) = mpsc::unbounded_channel();
+        let mut window = open_gated(
+            &asked,
+            Some(Arc::new(tokio::sync::Mutex::new(gate))),
+            |_| {},
+        )
+        .await;
         search(&mut window, "spreadsheet");
         window.harness.advance(ms(400));
         put_away(&mut window);

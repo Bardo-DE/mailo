@@ -210,10 +210,12 @@ async fn the_page_says_how_much_storage_the_server_counts_once_it_has_said() {
             let asked = asked.clone();
             move |_, account| {
                 asked.lock().unwrap().push(account);
-                Ok(Some(Storage {
-                    used: 3 << 30,
-                    limit: 15 << 30,
-                }))
+                Box::pin(async {
+                    Ok(Some(Storage {
+                        used: 3 << 30,
+                        limit: 15 << 30,
+                    }))
+                })
             }
         }),
     };
@@ -258,7 +260,7 @@ async fn an_account_waiting_to_sign_in_is_not_asked_for_its_storage() {
             let asked = asked.clone();
             move |_, account| {
                 asked.lock().unwrap().push(account);
-                Ok(None)
+                Box::pin(async { Ok(None) })
             }
         }),
     };
@@ -296,7 +298,7 @@ async fn a_paused_account_is_not_asked_for_its_storage() {
             let asked = asked.clone();
             move |_, account| {
                 asked.lock().unwrap().push(account);
-                Ok(None)
+                Box::pin(async { Ok(None) })
             }
         }),
     };
@@ -338,18 +340,30 @@ async fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
         Arc::new(move |_, _| {
             let mut calls = calls.lock().unwrap();
             *calls += 1;
-            if fail_first && *calls == 1 {
-                return Err("refused".to_owned());
-            }
-            Ok(Some(Storage {
-                used: 1 << 30,
-                limit: 2 << 30,
-            }))
+            let answer = if fail_first && *calls == 1 {
+                Err("refused".to_owned())
+            } else {
+                Ok(Some(Storage {
+                    used: 1 << 30,
+                    limit: 2 << 30,
+                }))
+            };
+            Box::pin(async move { answer })
         })
     };
     let kept = crate::settings::window::account::remembered(ask(false), Duration::from_secs(60));
-    assert!(kept(client.clone(), account.clone()).unwrap().is_some());
-    assert!(kept(client.clone(), account.clone()).unwrap().is_some());
+    assert!(
+        kept(client.clone(), account.clone())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        kept(client.clone(), account.clone())
+            .await
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(*calls.lock().unwrap(), 1, "the second look did not ask");
 
     *calls.lock().unwrap() = 0;
@@ -358,12 +372,12 @@ async fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
         clippy::let_underscore_must_use,
         reason = "forgetting twice must not fail the second time; what it returns is not the point"
     )]
-    let _ = forgotten(client.clone(), account.clone());
+    let _ = forgotten(client.clone(), account.clone()).await;
     #[expect(
         clippy::let_underscore_must_use,
         reason = "forgetting twice must not fail the second time; what it returns is not the point"
     )]
-    let _ = forgotten(client.clone(), account.clone());
+    let _ = forgotten(client.clone(), account.clone()).await;
     assert_eq!(
         *calls.lock().unwrap(),
         2,
@@ -372,8 +386,8 @@ async fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
 
     *calls.lock().unwrap() = 0;
     let failing = crate::settings::window::account::remembered(ask(true), Duration::from_secs(60));
-    assert!(failing(client.clone(), account.clone()).is_err());
-    assert!(failing(client, account).unwrap().is_some());
+    assert!(failing(client.clone(), account.clone()).await.is_err());
+    assert!(failing(client, account).await.unwrap().is_some());
     assert_eq!(*calls.lock().unwrap(), 2, "a failure is not kept");
 }
 
@@ -384,11 +398,13 @@ async fn a_server_that_does_not_answer_in_time_leaves_storage_unsaid() {
     let client = crate::ui::fixtures::client(&built.store);
     let account = poh(&built).await;
     let slow: crate::settings::window::account::ReadStorage = Arc::new(|_, _| {
-        std::thread::sleep(Duration::from_millis(600));
-        Ok(Some(Storage { used: 1, limit: 2 }))
+        Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            Ok(Some(Storage { used: 1, limit: 2 }))
+        })
     });
     let fast: crate::settings::window::account::ReadStorage =
-        Arc::new(|_, _| Ok(Some(Storage { used: 1, limit: 2 })));
+        Arc::new(|_, _| Box::pin(async { Ok(Some(Storage { used: 1, limit: 2 })) }));
     assert_eq!(
         crate::settings::window::account::asked_within(
             Duration::from_millis(50),

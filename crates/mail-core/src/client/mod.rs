@@ -34,7 +34,7 @@ pub use caches::{Framing, Looking};
 pub use changed::{Changed, Watch};
 pub use error::ClientError;
 pub use fault::{CallError, Fault};
-pub use handle::{Client, ClientConfig, WeakClient};
+pub use handle::{Client, ClientConfig, WeakClient, survive};
 pub use live::{Live, Query, Snapshot, bucket_of};
 pub use mail_auth::{Credential, SecretText, Vault};
 pub use mail_store::{Generation, Read, Topics};

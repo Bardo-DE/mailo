@@ -21,6 +21,7 @@ use crate::schedule::{
     self, Change, End, Heard, Hold, Host, ListenCall, Local, Note, PassCall, Scheduler,
 };
 use crate::sync::report::{Hooks, PassEnd, Progress, outcome};
+use futures_util::future::BoxFuture;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{MailboxRef, Retry};
@@ -36,20 +37,29 @@ use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 
-/// Run one account's pass: the signature of `crate::SyncOps::run_due`.
+/// Run one account's pass: the signature of `crate::SyncOps::run_due`. The future is run as a
+/// task of the client's runtime.
 pub type Pass = Arc<
-    dyn Fn(Arc<Store>, Timestamp, AccountId, Hooks) -> Result<Vec<PassEnd>, String> + Send + Sync,
+    dyn Fn(
+            Arc<Store>,
+            Timestamp,
+            AccountId,
+            Hooks,
+        ) -> BoxFuture<'static, Result<Vec<PassEnd>, String>>
+        + Send
+        + Sync,
 >;
 
-/// Hold one connection of a watch: the signature of `crate::SyncOps::listen`.
+/// Hold one connection of a watch: the signature of `crate::SyncOps::listen`. The future is run
+/// as a task of the client's runtime.
 pub type Listen = Arc<
     dyn Fn(
             Arc<Store>,
             AccountId,
             CancellationToken,
             Hold,
-            &(dyn Fn(Heard) + Sync),
-        ) -> Result<(), Lost>
+            Arc<dyn Fn(Heard) + Send + Sync>,
+        ) -> BoxFuture<'static, Result<(), Lost>>
         + Send
         + Sync,
 >;
@@ -67,11 +77,14 @@ pub fn pushers() -> Pushers {
 }
 
 /// Fetch one folder now: the signature of `crate::SyncOps::folder_now`.
-pub type FetchFolder =
-    Arc<dyn Fn(Arc<Store>, AccountId, &str, Timestamp) -> Result<PassEnd, String> + Send + Sync>;
+pub type FetchFolder = Arc<
+    dyn Fn(Arc<Store>, AccountId, String, Timestamp) -> BoxFuture<'static, Result<PassEnd, String>>
+        + Send
+        + Sync,
+>;
 
 /// Whether the notices speak, and whose new mail they say: the settings as they stand, handed to a
-/// pass that runs on a thread of the client's, which cannot read what the caller's settings are.
+/// pass that runs in a task of the client's, which cannot read what the caller's settings are.
 #[derive(Debug, Clone, Copy)]
 pub struct Speaking {
     pub on: bool,
@@ -138,7 +151,7 @@ async fn announce(store: &Store, ends: &[PassEnd], on: &Announce, at: Timestamp)
 /// What fetching reaches outside the client.
 ///
 /// The client keeps these for as long as it lives, so none may own a [`Client`](crate::client::Client):
-/// that is an `Arc` cycle, and the client's threads are never stopped. A seam that needs the
+/// that is an `Arc` cycle, and the client's tasks are never stopped. A seam that needs the
 /// client holds a [`WeakClient`](crate::client::WeakClient).
 #[derive(Clone)]
 pub struct Seams {
@@ -167,7 +180,7 @@ impl std::fmt::Debug for Seams {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Fetched {
     /// Whether the accounts have been found yet: false from the ask to fetch until the fetching
-    /// thread has read them, so a front end does not take the empty `links` for accounts none.
+    /// task has read them, so a front end does not take the empty `links` for accounts none.
     pub began: bool,
     /// Each account that has a server, and its link.
     pub links: BTreeMap<AccountId, Link>,
@@ -236,7 +249,7 @@ struct Told {
 
 impl Fetcher {
     /// Fetching asked for, nothing read yet: the accounts are found by [`Self::begin`], on the
-    /// thread that fetches, so asking from the window's thread reads no store.
+    /// task that fetches, so asking from the window's thread reads no store.
     pub(crate) fn new(seams: Seams) -> Fetcher {
         let (tx, inbox) = unbounded_channel();
         let (folders_tx, folders) = unbounded_channel();
@@ -252,7 +265,7 @@ impl Fetcher {
     }
 
     /// Find the accounts to fetch and where each one's link stands, and tell the scheduler. Reads
-    /// the store, so it is called on the fetching thread and never on the caller's.
+    /// the store, so it is called from the fetching task and never from the caller.
     async fn begin(&self, config: Option<&std::path::Path>, store: &Store, now: Timestamp) {
         let mut told = self.told.lock().await;
         // Those it knew before when they cannot be read just now, which at the start are none.
@@ -449,27 +462,27 @@ impl Host for ClientHost {
                 progress,
             } = call;
             let this_account = account.clone();
-            // A thread of its own: a pass waits on the network, and may wait on a runtime of its
-            // own, which an async task must not.
+            let said = move |_: AccountId, step: Progress| {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the scheduler stops listening only once it is gone"
+                )]
+                let _ = progress.send(step.event());
+            };
+            let hooks = Hooks {
+                progress: Some(Arc::new(said)),
+                cancel: BTreeMap::from([(this_account.clone(), cancel)]),
+                wanted,
+                now: Some(started),
+            };
+            // A task of its own, so that a pass that panics ends alone, and a stop waits for it.
             let done = self
                 .shared
                 .tracker
-                .spawn_blocking(move || {
-                    let said = move |_: AccountId, step: Progress| {
-                        #[expect(
-                            clippy::let_underscore_must_use,
-                            reason = "the scheduler stops listening only once it is gone"
-                        )]
-                        let _ = progress.send(step.event());
-                    };
-                    let hooks = Hooks {
-                        progress: Some(Arc::new(said)),
-                        cancel: BTreeMap::from([(this_account.clone(), cancel)]),
-                        wanted,
-                        now: Some(started),
-                    };
-                    pass(store, started, this_account, hooks)
-                })
+                .spawn_on(
+                    async move { pass(store, started, this_account, hooks).await },
+                    &self.shared.runtime,
+                )
                 .await
                 .unwrap_or_else(|e| Err(format!("the sync pass stopped: {e}")));
             if let (Some(on), Ok(ends)) = (&announcing, &done) {
@@ -501,13 +514,13 @@ impl Host for ClientHost {
                 hold,
                 heard,
             } = call;
-            // A thread of its own: the watch parks in a socket.
+            // A task of its own, as a pass has.
             self.shared
                 .tracker
-                .spawn_blocking(move || {
-                    let say = |said: Heard| heard(said);
-                    listen(store, account, stop, hold, &say)
-                })
+                .spawn_on(
+                    async move { listen(store, account, stop, hold, heard).await },
+                    &self.shared.runtime,
+                )
                 .await
                 .unwrap_or_else(|e| {
                     Err(Lost {
@@ -576,7 +589,7 @@ async fn passes(shared: Arc<Shared>, mut inbox: UnboundedReceiver<Note>) {
     }
 }
 
-/// Fetch each folder asked for, each on a thread of its own, and say how it went. The fetches are
+/// Fetch each folder asked for, each in a task of its own, and say how it went. The fetches are
 /// tasks of this one: ending it ends them.
 async fn folders(shared: Arc<Shared>, mut asked: UnboundedReceiver<FolderAsk>) {
     let mut running = tokio::task::JoinSet::new();
@@ -596,7 +609,10 @@ async fn folders(shared: Arc<Shared>, mut asked: UnboundedReceiver<FolderAsk>) {
             let (one, at) = (account.clone(), path.clone());
             let done = shared
                 .tracker
-                .spawn_blocking(move || fetch(store, one, &at, now))
+                .spawn_on(
+                    async move { fetch(store, one, at, now).await },
+                    &shared.runtime,
+                )
                 .await
                 .unwrap_or_else(|e| Err(format!("fetching stopped: {e}")));
             let (event, at) = (ended(done), shared.now());

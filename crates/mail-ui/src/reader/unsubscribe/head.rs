@@ -113,7 +113,7 @@ pub fn Confirm(offer: Offer, asked: Ask, phase: Signal<Phase>) -> Element {
     }
 }
 
-/// Take the way out on a blocking thread, then say what happened.
+/// Take the way out, then say what happened.
 fn take(offer: Offer, mut phase: Signal<Phase>) {
     if *phase.peek() == Phase::Working {
         return;
@@ -125,19 +125,16 @@ fn take(offer: Offer, mut phase: Signal<Phase>) {
     // component body is the one thing that may never run.
     spawn(async move {
         let found = offer.found.clone();
-        let blocking = client.clone();
-        let done = tokio::task::spawn_blocking(move || {
-            leave(&blocking, &found, jiff::Timestamp::now(), http)
-        })
-        .await;
-        match done {
-            Ok(Ok(outcome)) => {
+        let leaving = leave(&client, &found, jiff::Timestamp::now(), http);
+        match mail_core::client::survive("unsubscribing", leaving).await {
+            Some(Ok(outcome)) => {
                 phase.set(Phase::Closed);
                 landed(&offer, &outcome, queued);
             }
-            Ok(Err(why)) => phase.set(Phase::Failed(why)),
-            Err(error) => phase.set(Phase::Failed(format!(
-                "Couldn\u{2019}t unsubscribe: {error}"
+            Some(Err(why)) => phase.set(Phase::Failed(why)),
+            None => phase.set(Phase::Failed(format!(
+                "Couldn\u{2019}t unsubscribe: {}",
+                mail_ui_model::copy::errors::BROKE_OFF
             ))),
         }
     });

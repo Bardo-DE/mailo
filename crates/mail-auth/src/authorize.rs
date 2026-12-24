@@ -24,7 +24,7 @@ pub async fn sign_in(
     client: &OAuthClient,
     scopes: &[String],
     hint: Option<&str>,
-    on_url: &dyn Fn(&str),
+    on_url: &(dyn Fn(&str) + Sync),
     now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     sign_in_within(client, scopes, hint, on_url, now, WAIT).await
@@ -36,7 +36,7 @@ pub async fn sign_in_within(
     client: &OAuthClient,
     scopes: &[String],
     hint: Option<&str>,
-    on_url: &dyn Fn(&str),
+    on_url: &(dyn Fn(&str) + Sync),
     now: Timestamp,
     wait: Duration,
 ) -> Result<Credential, CredentialError> {
@@ -82,7 +82,7 @@ pub async fn sign_in_told(
     client: &OAuthClient,
     scopes: &[String],
     hint: Option<&str>,
-    on_url: &dyn Fn(&str),
+    on_url: &(dyn Fn(&str) + Sync),
     now: Timestamp,
     wait: Duration,
 ) -> Result<Credential, SignInFault> {

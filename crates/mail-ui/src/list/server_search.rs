@@ -2,7 +2,7 @@
 //!
 //! A search lists what the client holds. Wherever a search narrows the list, the header offers
 //! each account in view that has a server to search it (`mail_core::client::server_search`); pressed,
-//! the account's server is asked off the drawing thread, what it finds is kept as headers, and
+//! the account's server is asked without the window waiting, what it finds is kept as headers, and
 //! the conversations it named follow the list under "From the server", each with the chip that
 //! says so. The header says that it is asking and then how it went. What the server could not be
 //! asked is said instead of searched for.
@@ -14,7 +14,9 @@
 
 use crate::list::css;
 use dioxus::prelude::*;
+use futures_util::future::BoxFuture;
 use mail_core::client::Client;
+use mail_core::client::survive;
 use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_proto::search::Searched;
@@ -29,8 +31,16 @@ use ui_components::root::common::Common;
 use ui_components::style::tokens::control_size::ControlSize;
 
 /// Search one account's server for a typed line: the signature of [`mail_core::client::server_search::search`].
-pub type Search =
-    Arc<dyn Fn(Client, AccountId, &str, jiff::Timestamp) -> Result<Searched, String> + Send + Sync>;
+pub type Search = Arc<
+    dyn Fn(
+            Client,
+            AccountId,
+            String,
+            jiff::Timestamp,
+        ) -> BoxFuture<'static, Result<Searched, String>>
+        + Send
+        + Sync,
+>;
 
 /// What searches an account's server. The server itself unless a test provided its own.
 #[derive(Clone)]
@@ -46,11 +56,14 @@ impl ServerSearcher {
     /// The server, through [`mail_core::client::server_search::search`].
     #[cfg(not(any(test, feature = "testing")))]
     fn server() -> Self {
-        Self(Arc::new(|client, account, input, _now| {
-            client
-                .net()
-                .search_server(account, input)
-                .map_err(mail_ui_kit::remedy::told)
+        Self(Arc::new(|client, account, input: String, _now| {
+            Box::pin(async move {
+                client
+                    .net()
+                    .search_server(account, &input)
+                    .await
+                    .map_err(mail_ui_kit::remedy::told)
+            })
         }))
     }
 
@@ -58,10 +71,12 @@ impl ServerSearcher {
     /// forgot to provide its own must fail in words rather than reach either.
     #[cfg(any(test, feature = "testing"))]
     fn server() -> Self {
-        Self(Arc::new(|_, _, input, _| {
-            Err(format!(
-                "a test searched the server for {input:?} without providing a ServerSearcher"
-            ))
+        Self(Arc::new(|_, _, input: String, _| {
+            Box::pin(async move {
+                Err(format!(
+                    "a test searched the server for {input:?} without providing a ServerSearcher"
+                ))
+            })
         }))
     }
 }
@@ -129,7 +144,7 @@ pub fn said(address: &str, answer: &Answer) -> Option<String> {
     })
 }
 
-/// Ask `account`'s server for `input`, off the drawing thread, and put its answer in `asked`.
+/// Ask `account`'s server for `input`, in a task of the window's, and put its answer in `asked`.
 ///
 /// From a press, or from [`use_server_search`]'s effect: never from a render.
 pub fn start(mut asked: Signal<Vec<Asked>>, input: String, account: AccountId) {
@@ -152,17 +167,16 @@ pub fn start(mut asked: Signal<Vec<Asked>>, input: String, account: AccountId) {
     let client = mail_ui_kit::live::client();
     let searched_for = account.clone();
     spawn(async move {
-        let line = input.clone();
-        // `spawn_blocking`: the search waits on the application's runtime (`Client::net`), which
-        // an async task must not.
-        let waiting = client.clone();
-        let done = tokio::task::spawn_blocking(move || {
-            (search.0)(waiting, searched_for, &line, jiff::Timestamp::now())
-        })
-        .await;
+        let searching = (search.0)(
+            client.clone(),
+            searched_for,
+            input.clone(),
+            jiff::Timestamp::now(),
+        );
+        let done = survive("searching the server", searching).await;
         let answer = match done {
-            Ok(Ok(Searched::Unsaid(unsaid))) => Answer::Unsaid(unsaid.to_string()),
-            Ok(Ok(Searched::Found(hits))) => {
+            Some(Ok(Searched::Unsaid(unsaid))) => Answer::Unsaid(unsaid.to_string()),
+            Some(Ok(Searched::Found(hits))) => {
                 let mut threads: Vec<ThreadId> = Vec::new();
                 for message in &hits.messages {
                     // A message the client cannot read names no conversation to list.
@@ -178,8 +192,11 @@ pub fn start(mut asked: Signal<Vec<Asked>>, input: String, account: AccountId) {
                     more: hits.more,
                 }
             }
-            Ok(Err(why)) => Answer::Failed(why),
-            Err(e) => Answer::Failed(format!("Server search stopped: {e}")),
+            Some(Err(why)) => Answer::Failed(why),
+            None => Answer::Failed(format!(
+                "Server search stopped: {}",
+                copy::errors::BROKE_OFF
+            )),
         };
         if let Some(entry) = asked
             .write()

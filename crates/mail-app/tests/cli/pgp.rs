@@ -217,7 +217,7 @@ mod keys {
             vec![key.clone()]
         );
         let held = secrets
-            .signing_key(&SigningKeyRef {
+            .blocking_signing_key(&SigningKeyRef {
                 account: acct_account(),
                 key: SigningKeyId::OpenPgp(key.fingerprint),
             })
@@ -364,7 +364,9 @@ mod keys {
                 .is_none()
         );
         assert!(
-            mail_core::fixtures::secret_key(&secrets, acct_account(), key.fingerprint).is_err()
+            mail_core::fixtures::secret_key(&secrets, acct_account(), key.fingerprint)
+                .await
+                .is_err()
         );
 
         // A correspondent's key needs no confirmation: nothing is lost that cannot be fetched again.
@@ -485,6 +487,7 @@ mod keys {
         assert!(!contains(b"PRIVATE KEY"), "no armored secret key");
         let secret =
             mail_core::fixtures::secret_key(&secrets, acct_account(), generated.fingerprint)
+                .await
                 .unwrap()
                 .to_armored_string()
                 .unwrap();
@@ -1028,7 +1031,9 @@ mod reading {
     async fn show_says_a_message_is_signed_and_by_whom() {
         let (store, _dir, secrets, key) = with_key().await;
         let signer = Unlocking::new(
-            mail_core::fixtures::secret_key(&secrets, acct_account(), key.fingerprint).unwrap(),
+            mail_core::fixtures::secret_key(&secrets, acct_account(), key.fingerprint)
+                .await
+                .unwrap(),
             "",
         );
         let raw = "From: me@example.test\r\nTo: bea@example.test\r\nSubject: note\r\n\

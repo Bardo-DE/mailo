@@ -52,7 +52,7 @@ fn markup(dom: &VirtualDom) -> String {
 
 fn holds(secrets: &mail_core::client::Vault, cert: &SmimeCert) -> bool {
     secrets
-        .signing_key(&SigningKeyRef {
+        .blocking_signing_key(&SigningKeyRef {
             account: acct_account(),
             key: SigningKeyId::Smime(cert.fingerprint),
         })

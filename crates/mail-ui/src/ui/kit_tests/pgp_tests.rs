@@ -41,7 +41,7 @@ fn crypto_now() -> std::time::SystemTime {
 pub(in crate::ui) fn seams_with(secrets: mail_core::client::Vault) -> Seams {
     Seams {
         secrets,
-        lookup: Arc::new(|_, _| Err("no lookups in tests".to_owned())),
+        lookup: Arc::new(|_, _| Box::pin(async { Err("no lookups in tests".to_owned()) })),
         pick: Arc::new(|| None),
         save: Arc::new(|_| None),
     }
@@ -139,8 +139,9 @@ pub(super) async fn arrive(store: &Arc<Store>, raw: Vec<u8>) -> Message {
 }
 
 /// My own secret key, as the keyring holds it.
-pub(super) fn mine(secrets: &mail_core::client::Vault, key: &PgpKey) -> SecretKey {
+pub(super) async fn mine(secrets: &mail_core::client::Vault, key: &PgpKey) -> SecretKey {
     mail_core::client::testing::runtime::pgp::secret_key(secrets, acct_account(), key.fingerprint)
+        .await
         .unwrap()
 }
 
@@ -626,7 +627,13 @@ async fn a_signed_message_says_who_signed_it_over_its_body() {
     let raw = letter("owl", "the owl note is signed");
     let message = arrive(
         &store,
-        sealed(&raw, Operation::Sign, Some(&mine(&secrets, &key)), &[], 21),
+        sealed(
+            &raw,
+            Operation::Sign,
+            Some(&mine(&secrets, &key).await),
+            &[],
+            21,
+        ),
     )
     .await;
     let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread).await;
@@ -655,7 +662,13 @@ async fn a_bad_signature_is_said_on_the_danger_ground() {
     let secrets = mail_core::client::Vault::in_memory();
     let key = own_key(&store, &secrets).await;
     let raw = letter("heron", "pay the heron invoice");
-    let signed = sealed(&raw, Operation::Sign, Some(&mine(&secrets, &key)), &[], 22);
+    let signed = sealed(
+        &raw,
+        Operation::Sign,
+        Some(&mine(&secrets, &key).await),
+        &[],
+        22,
+    );
     // Changed after it was signed.
     let text = String::from_utf8(signed).unwrap();
     assert!(text.contains("pay the heron invoice"));
@@ -867,7 +880,7 @@ async fn a_signature_on_only_part_of_a_message_says_so() {
     let signed = sealed(
         &letter("crane", "the crane part is signed"),
         Operation::Sign,
-        Some(&mine(&secrets, &key)),
+        Some(&mine(&secrets, &key).await),
         &[],
         51,
     );
@@ -925,7 +938,7 @@ async fn a_plain_message_says_nothing_and_a_seal_says_how_it_went() {
     let bad = String::from_utf8(sealed(
         &raw,
         Operation::Sign,
-        Some(&mine(&secrets, &key)),
+        Some(&mine(&secrets, &key).await),
         &[],
         62,
     ))

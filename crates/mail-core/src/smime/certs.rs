@@ -119,7 +119,8 @@ pub async fn import_identity(
             addresses: emails.clone(),
         })?;
     let fingerprint = identity.cert().fingerprint();
-    crate::runtime::smime::keep_private_key(secrets, owner.account, fingerprint, identity.key())?;
+    crate::runtime::smime::keep_private_key(secrets, owner.account, fingerprint, identity.key())
+        .await?;
     let mut record =
         to_domain::smime_cert(identity.cert(), identity.chain(), CertSource::Identity, now);
     record.secret = SecretHeld::Held;
@@ -188,7 +189,7 @@ pub async fn delete(
             return Err(SmimeError::SecretWouldBeLost(cert.fingerprint));
         }
         let account = account_of(&mut write, cert).await;
-        crate::runtime::smime::forget_private_key(secrets, account, cert.fingerprint)?;
+        crate::runtime::smime::forget_private_key(secrets, account, cert.fingerprint).await?;
     }
     certs::remove(&mut write, cert.fingerprint).await?;
     write.commit().await?;
@@ -229,7 +230,7 @@ pub(crate) async fn identity_of(
     record: &SmimeCert,
 ) -> Result<Identity, SmimeError> {
     let account = account_of(reads, record).await;
-    let key = crate::runtime::smime::private_key(secrets, account, record.fingerprint)?;
+    let key = crate::runtime::smime::private_key(secrets, account, record.fingerprint).await?;
     let cert = Certificate::from_der(&record.der, &reading::crypto())?;
     let chain = record
         .chain

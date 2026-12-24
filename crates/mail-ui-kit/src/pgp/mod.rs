@@ -39,12 +39,14 @@ pub use unlock::{Passphrase, Unlock, WRONG};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use futures_util::future::BoxFuture;
 use mail_core::client::Client;
 use mail_core::client::Vault;
 use mail_domain::*;
 
-/// Look a key up by its address's domain. Blocks on the network: run it off the thread that draws.
-pub type Lookup = dyn Fn(&Client, &str) -> Result<Option<PgpKey>, String> + Send + Sync;
+/// Look a key up by its address's domain.
+pub type Lookup =
+    dyn Fn(Client, String) -> BoxFuture<'static, Result<Option<PgpKey>, String>> + Send + Sync;
 /// Ask for a file to read. Blocks until the dialog is answered.
 pub(crate) type PickFile = dyn Fn() -> Option<PathBuf> + Send + Sync;
 /// Ask where to write a file, suggesting a name. Blocks until the dialog is answered.
@@ -73,10 +75,13 @@ impl Seams {
         Seams {
             secrets: client.net().vault(),
             lookup: Arc::new(|client, address| {
-                client
-                    .net()
-                    .lookup_key(address, jiff::Timestamp::now())
-                    .map_err(|e| e.to_string())
+                Box::pin(async move {
+                    client
+                        .net()
+                        .lookup_key(&address, jiff::Timestamp::now())
+                        .await
+                        .map_err(|e| e.to_string())
+                })
             }),
             pick: Arc::new(|| rfd::FileDialog::new().pick_file()),
             save: Arc::new(|name| rfd::FileDialog::new().set_file_name(name).save_file()),
@@ -89,7 +94,7 @@ impl Seams {
     fn none() -> Seams {
         Seams {
             secrets: Vault::unavailable(),
-            lookup: Arc::new(|_, _| Err("no lookups in tests".to_owned())),
+            lookup: Arc::new(|_, _| Box::pin(async { Err("no lookups in tests".to_owned()) })),
             pick: Arc::new(|| None),
             save: Arc::new(|_| None),
         }

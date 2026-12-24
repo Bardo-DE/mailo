@@ -26,6 +26,7 @@ use mail_ui_kit::press::{SheetClose, on_primary};
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 use mail_ui_model::copy;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use ui_components::components::content::label::{Label, LabelStyle};
 use ui_components::components::lists::row::row::Outline;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
@@ -228,9 +229,7 @@ impl Reauth {
     /// it in for that in the browser (`mail_core::client::account::switch_to_graph`), then fetch with the
     /// new sign-in. It is not offered again while that runs, nor after.
     ///
-    /// The sign-in waits on a browser, so it runs on a thread of its own, as the Add account
-    /// sheet's does; what it came to is said, and a sign-in that worked is told to the account's
-    /// link.
+    /// What it came to is said, and a sign-in that worked is told to the account's link.
     pub(in crate::ui) fn use_graph(self, account: AccountId, name: String) {
         let (Some(client), Some(fetching)) = (
             mail_ui_kit::live::try_client(),
@@ -242,29 +241,26 @@ impl Reauth {
         answered.write().insert(account.clone());
         dioxus::core::spawn_forever(async move {
             let switching = account.clone();
-            // The sign-in waits on a browser: a blocking thread's to wait for.
-            let answer = tokio::task::spawn_blocking(move || {
-                let browse = |url: &str| {
-                    if let Err(why) = webbrowser::open(url) {
-                        log::warn!("the browser would not open the Microsoft sign-in: {why}");
-                    }
-                };
-                client
-                    .net()
-                    .switch_to_graph(
-                        switching,
-                        jiff::Timestamp::now(),
-                        mail_core::client::Proof {
-                            password: None,
-                            on_url: &browse,
-                            signed: None,
-                        },
-                    )
-                    .map(|added| added.outcome)
-                    .map_err(String::from)
-            });
-            // A thread that panicked is an answer that never came.
-            let said = match answer.await.ok() {
+            let browse = |url: &str| {
+                if let Err(why) = webbrowser::open(url) {
+                    log::warn!("the browser would not open the Microsoft sign-in: {why}");
+                }
+            };
+            let net = client.net();
+            let switching = net.switch_to_graph(
+                switching,
+                jiff::Timestamp::now(),
+                mail_core::client::Proof {
+                    password: None,
+                    on_url: Arc::new(browse),
+                    signed: None,
+                },
+            );
+            // A switch that panicked is an answer that never came.
+            let answer = mail_core::client::survive("moving an account to Graph", switching)
+                .await
+                .map(|switched| switched.map(|added| added.outcome).map_err(String::from));
+            let said = match answer {
                 Some(Ok(mail_core::client::account::Outcome::SignedIn { .. })) => {
                     fetching.signed_in(account);
                     copy::toasts::graph_signed_in(&name)

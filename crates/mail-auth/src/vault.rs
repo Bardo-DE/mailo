@@ -365,38 +365,72 @@ impl Vault {
     }
 
     /// The signing key `key` names.
-    ///
-    /// The keys are read when a message is signed or opened, from the thread that does it, so
-    /// they have no `async` form: this one joins a thread of its own.
-    pub fn signing_key(&self, key: &SigningKeyRef) -> Result<SigningSecret, Error> {
-        off_runtime(|| {
-            let text = self.read(&signing::user(key))?.ok_or(Error::NotFound)?;
-            serde_json::from_str::<Stored>(&text)
-                .map(SigningSecret::from)
-                .map_err(unreadable)
-        })
+    pub async fn signing_key(&self, key: &SigningKeyRef) -> Result<SigningSecret, Error> {
+        let (vault, key) = (self.clone(), key.clone());
+        on_thread(move || vault.signing_key_now(&key)).await
+    }
+
+    /// [`Vault::signing_key`], waiting on a thread of its own: for tests, whose vaults are in memory.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn blocking_signing_key(&self, key: &SigningKeyRef) -> Result<SigningSecret, Error> {
+        off_runtime(|| self.signing_key_now(key))
     }
 
     /// Keeps `secret` as the signing key `key` names, replacing what was there.
-    pub fn set_signing_key(
+    pub async fn set_signing_key(
         &self,
         key: &SigningKeyRef,
         secret: &SigningSecret,
     ) -> Result<(), Error> {
-        off_runtime(|| {
-            let text =
-                Zeroizing::new(serde_json::to_string(&Stored::from(secret)).map_err(unreadable)?);
-            let _held = self.hold();
-            self.write(&signing::user(key), &text)
-        })
+        let (vault, key, secret) = (self.clone(), key.clone(), secret.clone());
+        on_thread(move || vault.set_signing_key_now(&key, &secret)).await
+    }
+
+    /// [`Vault::set_signing_key`], waiting on a thread of its own: for tests, whose vaults are in
+    /// memory.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn blocking_set_signing_key(
+        &self,
+        key: &SigningKeyRef,
+        secret: &SigningSecret,
+    ) -> Result<(), Error> {
+        off_runtime(|| self.set_signing_key_now(key, secret))
     }
 
     /// Removes the signing key `key` names; removing one that is not there succeeds.
-    pub fn delete_signing_key(&self, key: &SigningKeyRef) -> Result<(), Error> {
-        off_runtime(|| {
-            let _held = self.hold();
-            self.remove(&signing::user(key))
-        })
+    pub async fn delete_signing_key(&self, key: &SigningKeyRef) -> Result<(), Error> {
+        let (vault, key) = (self.clone(), key.clone());
+        on_thread(move || vault.delete_signing_key_now(&key)).await
+    }
+
+    /// [`Vault::delete_signing_key`], waiting on a thread of its own: for tests, whose vaults are
+    /// in memory.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn blocking_delete_signing_key(&self, key: &SigningKeyRef) -> Result<(), Error> {
+        off_runtime(|| self.delete_signing_key_now(key))
+    }
+
+    fn signing_key_now(&self, key: &SigningKeyRef) -> Result<SigningSecret, Error> {
+        let text = self.read(&signing::user(key))?.ok_or(Error::NotFound)?;
+        serde_json::from_str::<Stored>(&text)
+            .map(SigningSecret::from)
+            .map_err(unreadable)
+    }
+
+    fn set_signing_key_now(
+        &self,
+        key: &SigningKeyRef,
+        secret: &SigningSecret,
+    ) -> Result<(), Error> {
+        let text =
+            Zeroizing::new(serde_json::to_string(&Stored::from(secret)).map_err(unreadable)?);
+        let _held = self.hold();
+        self.write(&signing::user(key), &text)
+    }
+
+    fn delete_signing_key_now(&self, key: &SigningKeyRef) -> Result<(), Error> {
+        let _held = self.hold();
+        self.remove(&signing::user(key))
     }
 
     fn hold(&self) -> MutexGuard<'_, ()> {

@@ -88,7 +88,7 @@ impl crate::mail::AccountOps<'_> {
     pub async fn add(
         &self,
         account: Requested<'_>,
-        on_url: &dyn Fn(&str),
+        on_url: &(dyn Fn(&str) + Sync),
     ) -> Result<Added, CoreError> {
         let mail = self.0;
         let added = add(
@@ -182,7 +182,7 @@ pub async fn add(
     env: &Environment,
     secrets: &mail_auth::Vault,
     saved: &ClientRegistry,
-    on_url: &dyn Fn(&str),
+    on_url: &(dyn Fn(&str) + Sync),
     now: jiff::Timestamp,
 ) -> Result<Added, CoreError> {
     // A JMAP account given `MAILO_JMAP_TOKEN` signs in with that token as a bearer; the token
@@ -230,8 +230,8 @@ pub struct Credentials<'a> {
     pub environment: &'a Environment,
     /// Handed the address to open when the account signs in in a browser, before the sign-in
     /// waits for it. The command line prints it; the window shows it and opens a browser.
-    /// Called on the thread the add runs on.
-    pub on_url: &'a dyn Fn(&str),
+    /// Called from inside the add, on whichever thread is running it.
+    pub on_url: &'a (dyn Fn(&str) + Sync),
     /// The OAuth credential a sign-in already obtained, for an account that signs in in a browser:
     /// the add window signs in first and asks for the confirmation after, so the browser is not
     /// opened a second time here. `None` signs in here, as the command line does.
@@ -610,7 +610,7 @@ pub async fn local(store: &Store, now: jiff::Timestamp) -> Result<AccountId, Cor
 pub(crate) struct Asking<'a> {
     pub saved: &'a ClientRegistry,
     pub environment: &'a Environment,
-    pub on_url: &'a dyn Fn(&str),
+    pub on_url: &'a (dyn Fn(&str) + Sync),
 }
 
 /// The browser sign-in the account at `address` needs to be set up as `preset`. `None` for one
@@ -790,12 +790,12 @@ fn remember(typed: Option<&OAuthClient>) -> Result<Option<std::path::PathBuf>, C
 ///
 /// Waits for the person, and deliberately so: this is a one-shot setup command, the user is
 /// watching, and there is nothing else for the process to do while they sign in. The window's
-/// add-account step waits on it too, on a thread of its own.
+/// add-account step waits on it too, as a task of the client's.
 pub async fn authorize(
     client: &OAuthClient,
     scopes: &[String],
     address: &str,
-    on_url: &dyn Fn(&str),
+    on_url: &(dyn Fn(&str) + Sync),
     now: jiff::Timestamp,
 ) -> Result<Credential, CoreError> {
     let scopes = direct::with_identity(scopes.to_vec(), &client.issuer);

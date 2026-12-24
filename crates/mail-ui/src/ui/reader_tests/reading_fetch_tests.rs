@@ -215,8 +215,10 @@ fn Open(thread: ThreadId) -> Element {
 
 fn failing() -> Fetchers {
     Fetchers {
-        body: Arc::new(|_, _| Err((Retry::Now, "the server hung up".to_owned()))),
-        part: Arc::new(|_, _, _| Err("the part is gone".to_owned())),
+        body: Arc::new(|_, _| {
+            Box::pin(async { Err((Retry::Now, "the server hung up".to_owned())) })
+        }),
+        part: Arc::new(|_, _, _| Box::pin(async { Err("the part is gone".to_owned()) })),
     }
 }
 

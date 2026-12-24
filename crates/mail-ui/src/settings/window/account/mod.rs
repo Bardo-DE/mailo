@@ -7,15 +7,14 @@
 //! What the account is called, whether it syncs and its folders' roles are changed here
 //! ([`edit`]). Under the servers, how much of the account's storage its server says is used,
 //! where the server keeps a quota (IMAP's `QUOTA`, JMAP's quotas: `mail_core::client::testing::core::SyncOps::quota`). It
-//! is asked once as the page opens, off the thread that draws, and the row is left out until the
+//! is asked once as the page opens, without the page waiting, and the row is left out until the
 //! server answers, and for good when it cannot or keeps none: the page is about the account, and
 //! a server that is slow or away must not hold it up or fill it with an error.
 //!
 //! The servers are read, not edited. Remove asks first in the UI kit's alert, naming
 //! how much mail goes and whether the server still has it. Only the
-//! confirming button removes; Escape and Cancel leave the page as it was. A removal runs off the
-//! thread that draws (the keyring blocks), on the window's own task, so turning to another page
-//! does not cut it short. When it is done the offline setting forgets the account, the store
+//! confirming button removes; Escape and Cancel leave the page as it was. A removal is waited for by
+//! a task of the window's, so turning to another page does not cut it short. When it is done the offline setting forgets the account, the store
 //! has moved and the pane goes back to the list: the links, the lists, the Spaces and the pressed
 //! tile follow it, as they do for an account removed with `mailo account remove`. What the page
 //! says is [`words`]'s.
@@ -26,7 +25,9 @@ pub mod words;
 
 use crate::settings::css;
 use dioxus::prelude::*;
+use futures_util::future::BoxFuture;
 use mail_core::client::Storage;
+use mail_core::client::survive;
 use mail_domain::AccountId;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::{AccountRow, use_account_rows};
@@ -48,9 +49,14 @@ use ui_components::style::tokens::control_size::ControlSize;
 const ASK: &str = "Remove Account\u{2026}";
 
 /// Ask an account's server how much of its storage is used: [`mail_core::client::testing::core::SyncOps::quota`], or
-/// why it could not say. Blocks, so it is run off the thread that draws.
+/// why it could not say.
 pub type ReadStorage = Arc<
-    dyn Fn(mail_core::client::Client, AccountId) -> Result<Option<Storage>, String> + Send + Sync,
+    dyn Fn(
+            mail_core::client::Client,
+            AccountId,
+        ) -> BoxFuture<'static, Result<Option<Storage>, String>>
+        + Send
+        + Sync,
 >;
 
 /// What asks a server how full the account is, handed in as a context so tests reach their own and never the user's.
@@ -72,10 +78,13 @@ impl Seams {
         Seams {
             storage: remembered(
                 Arc::new(|client, account| {
-                    client
-                        .net()
-                        .quota(account)
-                        .map_err(mail_ui_kit::remedy::told)
+                    Box::pin(async move {
+                        client
+                            .net()
+                            .quota(account)
+                            .await
+                            .map_err(mail_ui_kit::remedy::told)
+                    })
                 }),
                 STORAGE_KEPT,
             ),
@@ -86,7 +95,7 @@ impl Seams {
     /// the page says nothing of storage and opens no socket.
     fn none() -> Seams {
         Seams {
-            storage: Arc::new(|_, _| Ok(None)),
+            storage: Arc::new(|_, _| Box::pin(async { Ok(None) })),
         }
     }
 }
@@ -96,7 +105,7 @@ impl Seams {
 const STORAGE_KEPT: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// How long the page waits for a server to say how full the account is before it says nothing of
-/// storage: a server that does not answer is not a reason to hold a thread, or the row, for good.
+/// storage: a server that does not answer is not a reason to hold the row for good.
 const STORAGE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// `ask`, but an answer is kept for `kept` and handed back to the next ask for the same account.
@@ -105,38 +114,44 @@ pub fn remembered(ask: ReadStorage, kept: std::time::Duration) -> ReadStorage {
     type Told = std::collections::HashMap<AccountId, (std::time::Instant, Option<Storage>)>;
     let told: Arc<std::sync::Mutex<Told>> = Arc::default();
     Arc::new(move |client, account| {
-        let now = std::time::Instant::now();
-        let held = told
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&account)
-            .filter(|(at, _)| now.saturating_duration_since(*at) < kept)
-            .map(|(_, storage)| *storage);
-        if let Some(storage) = held {
-            return Ok(storage);
-        }
-        let storage = ask(client, account.clone())?;
-        told.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(account, (now, storage));
-        Ok(storage)
+        let (ask, told) = (Arc::clone(&ask), Arc::clone(&told));
+        Box::pin(async move {
+            let now = std::time::Instant::now();
+            let held = told
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&account)
+                .filter(|(at, _)| now.saturating_duration_since(*at) < kept)
+                .map(|(_, storage)| *storage);
+            if let Some(storage) = held {
+                return Ok::<_, String>(storage);
+            }
+            let storage = ask(client, account.clone()).await?;
+            told.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(account, (now, storage));
+            Ok(storage)
+        })
     })
 }
 
-/// What `ask` says of `account`'s storage, or nothing once `wait` has passed. The server's own
-/// thread is not stopped, only left behind.
+/// What `ask` says of `account`'s storage, or nothing once `wait` has passed. The ask is not
+/// stopped, only left behind: it is a task of the client's, and an answer that comes late is kept
+/// for the next ask.
 pub async fn asked_within(
     wait: std::time::Duration,
     ask: ReadStorage,
     client: mail_core::client::Client,
     account: AccountId,
 ) -> Option<Storage> {
-    let asked = tokio::task::spawn_blocking(move || ask(client, account));
-    let Ok(done) = tokio::time::timeout(wait, asked).await else {
+    let asked = client.on_runtime(move |client| ask(client, account));
+    let Ok(done) =
+        tokio::time::timeout(wait, survive("asking how full an account is", asked)).await
+    else {
         log::debug!("no storage for the account page: the server did not answer in time");
         return None;
     };
-    done.ok()?
+    done?
         // Said nowhere: the row is left out, and the page is no place for a server's trouble,
         // which the account's own status says when it matters.
         .unwrap_or_else(|why| {
@@ -196,14 +211,14 @@ fn confirm(mut shell: Signal<Shell>, account: AccountId) {
     };
     to(shell, AccountStep::Removing);
     let removing = account.clone();
-    // The client forgets the secrets and then the account's mail, waiting on its runtime, so a
-    // blocking thread waits for it. The task is the window's, not the page's: a page left
-    // mid-removal would otherwise drop it between the keyring and the database.
+    // The client forgets the secrets and then the account's mail in a task of its own, which a
+    // caller that stops waiting does not cut short. The task that waits is the window's, not the
+    // page's, so the pane still turns when the page was left mid-removal.
     dioxus::core::spawn_forever(async move {
-        let removed =
-            tokio::task::spawn_blocking(move || client.net().remove_account(removing)).await;
-        // A thread that panicked removed nothing it can say.
-        let Ok(removed) = removed else {
+        let net = client.net();
+        let removed = survive("removing an account", net.remove_account(removing)).await;
+        // A removal that panicked removed nothing it can say.
+        let Some(removed) = removed else {
             return;
         };
         match removed {

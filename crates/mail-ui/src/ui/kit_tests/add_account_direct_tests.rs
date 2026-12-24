@@ -522,11 +522,11 @@ async fn a_root_without_the_programs_sign_in_offers_no_redirect_and_reaches_noth
         let offered = dom.in_scope(ScopeId::APP, offered_redirects);
         assert!(offered.is_empty(), "{name}: offered {offered:?}");
         // The keys' seams too: no lookup and no keyring of the user's.
-        let looked = dom.in_scope(ScopeId::APP, || {
+        let looking = dom.in_scope(ScopeId::APP, || {
             let seams = mail_ui_kit::pgp::seams();
-            (seams.lookup)(&mail_ui_kit::live::client(), "ada@example.test")
+            (seams.lookup)(mail_ui_kit::live::client(), "ada@example.test".to_owned())
         });
-        assert!(looked.is_err(), "{name}: a lookup was made");
+        assert!(looking.await.is_err(), "{name}: a lookup was made");
         if !*recorded {
             continue;
         }

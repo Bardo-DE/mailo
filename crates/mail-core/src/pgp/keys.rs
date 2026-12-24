@@ -108,7 +108,7 @@ pub async fn generate(
     };
     let user_id = identity.from.user_id();
     let secret = openpgp::generate(&user_id, instant(now), &mut rand::rngs::OsRng)?;
-    crate::runtime::pgp::keep_secret_key(secrets, identity.account, &secret)?;
+    crate::runtime::pgp::keep_secret_key(secrets, identity.account, &secret).await?;
     let mut record = to_domain::pgp_key(
         &secret.public(),
         KeySource::Generated,
@@ -192,7 +192,7 @@ async fn import_secret(
             fingerprint: secret.fingerprint(),
             addresses: emails,
         })?;
-    crate::runtime::pgp::keep_secret_key(secrets, identity.account, secret)?;
+    crate::runtime::pgp::keep_secret_key(secrets, identity.account, secret).await?;
     let mut record = to_domain::pgp_key(&public, KeySource::Imported, now, &[])?;
     record.secret = SecretHeld::Held;
     Ok(Imported {
@@ -251,7 +251,7 @@ pub async fn export_secret(
         return Err(PgpError::NoSecret(key.fingerprint));
     }
     let account = account_of(&mut store.read().await?, key).await;
-    let secret = crate::runtime::pgp::secret_key(secrets, account, key.fingerprint)?;
+    let secret = crate::runtime::pgp::secret_key(secrets, account, key.fingerprint).await?;
     Ok(secret.to_armored_string()?.as_str().to_owned())
 }
 
@@ -268,7 +268,7 @@ pub async fn delete(
             return Err(PgpError::SecretWouldBeLost(key.fingerprint));
         }
         let account = account_of(&mut write, key).await;
-        crate::runtime::pgp::forget_secret_key(secrets, account, key.fingerprint)?;
+        crate::runtime::pgp::forget_secret_key(secrets, account, key.fingerprint).await?;
     }
     pgp::remove(&mut write, key.fingerprint).await?;
     write.commit().await?;
@@ -322,7 +322,8 @@ pub(crate) async fn unlocking(
     ask: Ask<'_>,
 ) -> Result<openpgp::Unlocking, PgpError> {
     let secret =
-        crate::runtime::pgp::secret_key(secrets, account_of(reads, key).await, key.fingerprint)?;
+        crate::runtime::pgp::secret_key(secrets, account_of(reads, key).await, key.fingerprint)
+            .await?;
     let passphrase = if secret.is_locked() {
         // a passphrase that was not given is the empty one, which the key then refuses
         ask(key.fingerprint).unwrap_or_default()

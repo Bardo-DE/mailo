@@ -72,19 +72,21 @@ fn imap_found(address: &str) -> Found {
 /// Seams that reach nothing, answering as `script` says and counting in `log`.
 fn seams(script: &Script, log: &Arc<Log>) -> Seams {
     let (s, l) = (script.clone(), log.clone());
-    let lookup = move |address: &str| {
-        l.lookups.lock().unwrap().push(address.to_owned());
-        s.lookup.clone().map(|()| imap_found(address))
+    let lookup = move |address: String| -> Waiting<Result<Found, Failed>> {
+        l.lookups.lock().unwrap().push(address.clone());
+        let found = s.lookup.clone().map(|()| imap_found(&address));
+        Box::pin(async move { found })
     };
     let (s, l) = (script.clone(), log.clone());
-    let jmap = move |url: &str| {
-        l.jmaps.lock().unwrap().push(url.to_owned());
-        s.jmap.clone()
+    let jmap = move |url: String| -> Waiting<Result<String, String>> {
+        l.jmaps.lock().unwrap().push(url);
+        let found = s.jmap.clone();
+        Box::pin(async move { found })
     };
     let client = script.client;
     let s = script.clone();
     let l = log.clone();
-    let add = move |request: Request| {
+    let add = move |request: Request| -> Waiting<Result<(), Failure>> {
         let Request {
             address,
             password,
@@ -97,7 +99,8 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
             password.map(|password| password.expose().to_owned()),
             signed.is_some(),
         ));
-        s.add.clone()
+        let added = s.add.clone();
+        Box::pin(async move { added })
     };
     let s = script.clone();
     Seams {
@@ -421,7 +424,7 @@ async fn a_new_account_whose_first_sign_in_fails_is_not_kept_and_an_old_one_is()
         }
     };
 
-    let refused = tokio::task::spawn_blocking(add.clone()).await.unwrap();
+    let refused = add().await;
     assert_eq!(refused.unwrap_err().fault, Fault::Unreachable);
     assert!(
         client.query().known_accounts().await.is_empty(),
@@ -429,29 +432,25 @@ async fn a_new_account_whose_first_sign_in_fails_is_not_kept_and_an_old_one_is()
     );
 
     // Added with no password yet, so there is nothing to try.
-    let first = client.clone();
-    tokio::task::spawn_blocking(move || {
-        first
-            .net()
-            .add_with_password(
-                address,
-                Some(&setup),
-                false,
-                false,
-                jiff::Timestamp::now(),
-                mail_core::client::Proof {
-                    password: None,
-                    on_url: &|_| {},
-                    signed: None,
-                },
-            )
-            .unwrap();
-    })
-    .await
-    .unwrap();
+    client
+        .net()
+        .add_with_password(
+            address,
+            Some(&setup),
+            false,
+            false,
+            jiff::Timestamp::now(),
+            mail_core::client::Proof {
+                password: None,
+                on_url: Arc::new(|_: &str| {}),
+                signed: None,
+            },
+        )
+        .await
+        .unwrap();
     let before = client.query().known_accounts().await;
     assert_eq!(before.len(), 1);
-    let again = tokio::task::spawn_blocking(add).await.unwrap();
+    let again = add().await;
     assert_eq!(again.unwrap_err().fault, Fault::Unreachable);
     assert_eq!(
         client.query().known_accounts().await,

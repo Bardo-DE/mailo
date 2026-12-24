@@ -7,8 +7,10 @@
 //! real ones, a test provides its own and never touches a network.
 
 use dioxus::prelude::*;
+use futures_util::future::BoxFuture;
 use mail_core::client::Client;
 use mail_core::client::fetch::{Body as BodyState, BodyEffect, BodyEvent};
+use mail_core::client::survive;
 use mail_domain::AccountId;
 use mail_domain::{MessageId, Retry};
 use std::path::{Path, PathBuf};
@@ -20,9 +22,11 @@ use mail_ui_kit::need::Need;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 
-type BodyFetch = dyn Fn(Client, MessageId) -> Result<(), (Retry, String)> + Send + Sync;
-type PartFetch =
-    dyn Fn(&Client, MessageId, &mail_domain::Section) -> Result<(), String> + Send + Sync;
+type BodyFetch =
+    dyn Fn(Client, MessageId) -> BoxFuture<'static, Result<(), (Retry, String)>> + Send + Sync;
+type PartFetch = dyn Fn(Client, MessageId, mail_domain::Section) -> BoxFuture<'static, Result<(), String>>
+    + Send
+    + Sync;
 
 /// The two network calls the reader makes. Provided as context by a test; the window uses
 /// [`Fetchers::default`].
@@ -43,12 +47,17 @@ impl std::fmt::Debug for Fetchers {
 impl Default for Fetchers {
     fn default() -> Self {
         Fetchers {
-            body: Arc::new(|client, message| client.net().fetch_body(message)),
+            body: Arc::new(|client, message| {
+                Box::pin(async move { client.net().fetch_body(message).await })
+            }),
             part: Arc::new(|client, message, section| {
-                client
-                    .net()
-                    .fetch_part(message, section)
-                    .map_err(String::from)
+                Box::pin(async move {
+                    client
+                        .net()
+                        .fetch_part(message, &section)
+                        .await
+                        .map_err(String::from)
+                })
             }),
         }
     }
@@ -207,8 +216,7 @@ pub(super) async fn fetches_on_open(client: &Client, account: AccountId) -> bool
         .is_some_and(|stored| stored.plan.incoming.caps().fetches_one)
 }
 
-/// Fetch a part still on the server, then write it into `dir`. The fetch waits on the
-/// application's runtime, so it runs on a blocking thread.
+/// Fetch a part still on the server, then write it into `dir`.
 pub(super) async fn fetch_then_save(
     client: &Client,
     fetchers: &Fetchers,
@@ -224,10 +232,10 @@ pub(super) async fn fetch_then_save(
     if let Some(attachment) = stored.attachments.get(index)
         && let mail_domain::PartContent::Remote { section } = &attachment.content
     {
-        let (client, part, section) = (client.clone(), Arc::clone(&fetchers.part), section.clone());
-        tokio::task::spawn_blocking(move || part(&client, message, &section))
+        let fetching = (fetchers.part)(client.clone(), message, section.clone());
+        survive("downloading an attachment", fetching)
             .await
-            .map_err(|e| e.to_string())??;
+            .ok_or_else(|| mail_ui_model::copy::errors::BROKE_OFF.to_owned())??;
     }
     client
         .attach()
@@ -284,19 +292,13 @@ fn BodyFetching(
         let client = mail_ui_kit::live::client();
         let fetch = fetchers().body;
         spawn(async move {
-            // `spawn_blocking`: the fetch waits on the application's runtime (`Client::net`).
-            // Claimed for as long as it runs, so a body pass that starts meanwhile leaves it to us.
-            let done = tokio::task::spawn_blocking(move || {
-                let _claim = client.wanted().claim(message);
-                fetch(client, message)
-            })
-            .await;
+            let done = survive("downloading a message", fetch(client, message)).await;
             let event = match done {
-                Ok(Ok(())) => BodyEvent::Arrived,
-                Ok(Err((retry, why))) => BodyEvent::Failed { retry, why },
-                Err(error) => BodyEvent::Failed {
+                Some(Ok(())) => BodyEvent::Arrived,
+                Some(Err((retry, why))) => BodyEvent::Failed { retry, why },
+                None => BodyEvent::Failed {
                     retry: Retry::Now,
-                    why: error.to_string(),
+                    why: mail_ui_model::copy::errors::BROKE_OFF.to_owned(),
                 },
             };
             let arrived = event == BodyEvent::Arrived;

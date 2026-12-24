@@ -225,26 +225,22 @@ async fn a_reply_that_has_already_ended_is_refused_in_words() {
 
 /// A server that installs what it is sent: one rule it runs, one it cannot, and the reply.
 pub(super) fn answering(calls: Arc<AtomicUsize>) -> Push {
-    Arc::new(move |client: &mail_core::client::Client, account, _now| {
+    Arc::new(move |client: mail_core::client::Client, account, _now| {
         calls.fetch_add(1, Ordering::SeqCst);
-        // The push runs on a blocking thread, as the real one does: the store is read from it by
-        // waiting on the test's runtime.
-        assert!(
-            tokio::runtime::Handle::current()
-                .block_on(client.stored().vacation(account.id.clone()))
-                .is_ok()
-        );
-        Ok(Pushed {
-            compiled: Compiled {
-                script: String::new(),
-                mapped: vec!["Bills".to_owned()],
-                local_only: vec![("Tagged".to_owned(), Unmappable::Label)],
-                vacation: VacationPlaced::Dated,
-            },
-            outcome: SieveOutcome::Installed {
-                caps: SieveCaps::default(),
-                displaced: None,
-            },
+        Box::pin(async move {
+            assert!(client.stored().vacation(account.id.clone()).await.is_ok());
+            Ok(Pushed {
+                compiled: Compiled {
+                    script: String::new(),
+                    mapped: vec!["Bills".to_owned()],
+                    local_only: vec![("Tagged".to_owned(), Unmappable::Label)],
+                    vacation: VacationPlaced::Dated,
+                },
+                outcome: SieveOutcome::Installed {
+                    caps: SieveCaps::default(),
+                    displaced: None,
+                },
+            })
         })
     })
 }

@@ -77,7 +77,7 @@ pub struct Direct<'a> {
     /// What the program was started with: an OAuth client typed there wins.
     pub environment: &'a Environment,
     /// Open the sign-in page in the person's browser.
-    pub browse: &'a dyn Fn(&str) -> std::io::Result<()>,
+    pub browse: &'a (dyn Fn(&str) -> std::io::Result<()> + Sync),
     /// The providers known, the person's own among them.
     pub providers: &'a Providers,
     /// How long the browser has to come back ([`WAIT`]).
@@ -100,9 +100,7 @@ impl std::fmt::Debug for Direct<'_> {
 /// and keep it.
 ///
 /// Ends early when `cancel` resolves (a front end's Cancel, or its handle dropped), and dropping
-/// the future cancels it too; either way the loopback listener is closed with it. Not `Send`:
-/// the browser's callback is borrowed across the wait, so a front end runs it on a thread of its
-/// own, as the add-account step runs its sign-in.
+/// the future cancels it too; either way the loopback listener is closed with it.
 pub async fn sign_in_with(
     issuer: OAuthIssuer,
     mode: Mode,
@@ -256,7 +254,7 @@ async fn stored(
     store: &Store,
     address: &str,
     issuer: &OAuthIssuer,
-    fresh: &dyn Fn(&str) -> Result<Preset, SignInError>,
+    fresh: &(dyn Fn(&str) -> Result<Preset, SignInError> + Sync),
 ) -> Result<Preset, SignInError> {
     let address = address.to_lowercase();
     let failed = |why: mail_store::StoreError| SignInError::Store(why.to_string());

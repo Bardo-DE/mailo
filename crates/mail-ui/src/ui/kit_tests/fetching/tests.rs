@@ -15,8 +15,9 @@ use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::fetching::{Fetching, Passer};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::mpsc;
 use ui_components::motion::detail::operation::Operation;
 
 pub(super) fn acct_account() -> AccountId {
@@ -61,7 +62,7 @@ pub(super) type Ending = fn() -> PassEnd;
 pub(super) struct Script {
     pub(super) runs: Arc<AtomicUsize>,
     /// Lets the next waiting pass finish with this end.
-    pub(super) release: Arc<Mutex<mpsc::Sender<Ending>>>,
+    pub(super) release: Arc<Mutex<mpsc::UnboundedSender<Ending>>>,
 }
 
 pub(super) fn finished() -> PassEnd {
@@ -105,8 +106,8 @@ pub(super) fn unreachable() -> PassEnd {
 
 pub(super) fn passer() -> (Passer, Script) {
     let runs = Arc::new(AtomicUsize::new(0));
-    let (release, waiting) = mpsc::channel::<Ending>();
-    let waiting = Arc::new(Mutex::new(waiting));
+    let (release, waiting) = mpsc::unbounded_channel::<Ending>();
+    let waiting = Arc::new(tokio::sync::Mutex::new(waiting));
     let counted = runs.clone();
     let passer = Passer(Arc::new(move |_store, _now, account, hooks| {
         counted.fetch_add(1, Ordering::SeqCst);
@@ -121,12 +122,13 @@ pub(super) fn passer() -> (Passer, Script) {
                 of: Some(10),
             },
         );
-        let end = waiting
-            .lock()
-            .unwrap()
-            .recv()
-            .map_err(|_| "never let go".to_owned())?;
-        Ok(vec![end()])
+        let waiting = waiting.clone();
+        Box::pin(async move {
+            match waiting.lock().await.recv().await {
+                Some(end) => Ok(vec![end()]),
+                None => Err("never let go".to_owned()),
+            }
+        })
     }));
     let script = Script {
         runs,
@@ -473,19 +475,20 @@ async fn arrived(store: &Store) -> MessageId {
     id
 }
 
-/// A pass that says the message `id`, stored before it ran, arrived. The pass is a blocking seam
-/// that cannot await the store, so the message is written first.
+/// A pass that says the message `id`, stored before it ran, arrived.
 fn arriving(id: MessageId) -> Passer {
     Passer(Arc::new(move |_store, _started, account, _hooks| {
-        Ok(vec![PassEnd::Finished(AccountReport {
-            account,
-            address: "me@nowhere.example".to_owned(),
-            counts: Counts {
-                arrived: vec![id],
-                ..Counts::default()
-            },
-            trouble: vec![],
-        })])
+        Box::pin(async move {
+            Ok(vec![PassEnd::Finished(AccountReport {
+                account,
+                address: "me@nowhere.example".to_owned(),
+                counts: Counts {
+                    arrived: vec![id],
+                    ..Counts::default()
+                },
+                trouble: vec![],
+            })])
+        })
     }))
 }
 

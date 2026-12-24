@@ -11,7 +11,7 @@ use mail_domain::presets;
 use mail_ui::ui::native::{AddAccountOpened, AddAccountWiring, add_account_root};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_model::add_account::flow::{Failure, Fault, Request};
-use mail_ui_model::add_account::run::Seams;
+use mail_ui_model::add_account::run::{Seams, Waiting};
 use mail_ui_model::settings;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,8 +39,6 @@ struct Script {
     add: Result<(), Failure>,
     /// A browser sign-in finishes when this is notified.
     release: Arc<Notify>,
-    /// A lookup waits while a test holds this, to look at the step that is working.
-    hold: Arc<Mutex<()>>,
     /// Whether a lookup finds servers: when it does not, the person types them.
     found: bool,
     /// Whether the build has a client for a browser provider: without one, the sign-in fails.
@@ -52,7 +50,6 @@ impl Default for Script {
         Script {
             add: Ok(()),
             release: Arc::new(Notify::new()),
-            hold: Arc::default(),
             found: true,
             client: true,
         }
@@ -62,8 +59,7 @@ impl Default for Script {
 /// Seams that reach nothing, answering as `script` says and counting in `log`.
 fn seams(script: &Script, log: &Arc<Log>) -> Seams {
     let (s, l) = (script.clone(), log.clone());
-    let lookup = move |address: &str| {
-        let _held = s.hold.lock().unwrap();
+    let answer = move |address: &str| {
         l.lookups.lock().unwrap().push(address.to_owned());
         if !s.found {
             return Err(Failed::NoServers {
@@ -90,8 +86,12 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
             preset: presets::manual(address, &manual, jiff::Timestamp::now()),
         })
     };
+    let lookup = move |address: String| -> Waiting<Result<Found, Failed>> {
+        let found = answer(&address);
+        Box::pin(async move { found })
+    };
     let (s, l) = (script.clone(), log.clone());
-    let add = move |request: Request| {
+    let add = move |request: Request| -> Waiting<Result<(), Failure>> {
         l.setups
             .lock()
             .unwrap()
@@ -103,13 +103,14 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
                 .map(|password| password.expose().to_owned()),
             request.signed.is_some(),
         ));
-        s.add.clone()
+        let added = s.add.clone();
+        Box::pin(async move { added })
     };
     let s = script.clone();
     Seams {
         providers: Arc::default(),
         lookup: Arc::new(lookup),
-        jmap: Arc::new(|_| Err("no jmap".to_owned())),
+        jmap: Arc::new(|_| Box::pin(async { Err("no jmap".to_owned()) })),
         client: Arc::new({
             let client = script.client;
             move |_| client

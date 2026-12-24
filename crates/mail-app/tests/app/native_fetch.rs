@@ -15,8 +15,9 @@ use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use settle::settle_until;
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 use crate::store::acct_account;
 
@@ -63,19 +64,20 @@ async fn with_account(store: &Store, id: AccountId, address: &str) {
 /// test that fails before dropping it leaves no thread behind for good). The placeholder rows
 /// show for as long as an account's first fetch runs; the idle pass the window is otherwise
 /// lent ends at once, and the rows are gone between two looks when the machine is busy.
-fn held_pass() -> (mail_core::client::fetch::Pass, mpsc::Sender<()>) {
-    let (release, waiting) = mpsc::channel::<()>();
-    let waiting = std::sync::Mutex::new(waiting);
+fn held_pass() -> (mail_core::client::fetch::Pass, mpsc::UnboundedSender<()>) {
+    let (release, waiting) = mpsc::unbounded_channel::<()>();
+    let waiting = Arc::new(tokio::sync::Mutex::new(waiting));
     let pass: mail_core::client::fetch::Pass = Arc::new(move |_store, _now, _account, _hooks| {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the pass is held until released or the minute is up, either way it then returns"
-        )]
-        let _ = waiting
-            .lock()
-            .unwrap()
-            .recv_timeout(Duration::from_secs(60));
-        Ok(Vec::new())
+        let waiting = waiting.clone();
+        Box::pin(async move {
+            let mut waiting = waiting.lock().await;
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the pass is held until released or the minute is up, either way it then returns"
+            )]
+            let _ = tokio::time::timeout(Duration::from_secs(60), waiting.recv()).await;
+            Ok(Vec::new())
+        })
     });
     (pass, release)
 }

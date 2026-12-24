@@ -17,6 +17,7 @@
 //! of time ends without a word; one that worked, or was declined in the browser, says so.
 
 use mail_core::client::Client;
+use mail_core::client::survive;
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
@@ -164,37 +165,21 @@ impl SignInDirectly for Real {
     fn sign_in(&self, issuer: OAuthIssuer, mode: Mode) -> Signing {
         let client = self.client.clone();
         Box::pin(async move {
-            // `sign_in_with` borrows the browser's callback across its wait, which is not `Send`,
-            // so it runs on a thread of its own, as the add-account sheet's sign-in does, and
-            // this future waits for it. Dropping the future drops `stop`, which ends the sign-in
-            // and frees its listener.
-            let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-            let _stop = stop;
-            tokio::task::spawn_blocking(move || {
-                let browse = |url: &str| webbrowser::open(url);
-                client
-                    .net()
-                    .sign_in(
-                        issuer,
-                        mode,
-                        mail_core::client::SignIn {
-                            browse: &browse,
-                            wait: WAIT,
-                            now: Timestamp::now(),
-                        },
-                        async {
-                            #[expect(
-                                clippy::let_underscore_must_use,
-                                reason = "the signal ends either way, the sign-in being over"
-                            )]
-                            let _ = stopped.await;
-                        },
-                    )
-                    .map(|added| added.address)
-            })
-            .await
-            // A thread that panicked is a sign-in that never came back.
-            .unwrap_or(Err(SignInError::Cancelled))
+            let net = client.net();
+            let signing = net.sign_in(
+                issuer,
+                mode,
+                mail_core::client::SignIn {
+                    browse: Arc::new(|url: &str| webbrowser::open(url)),
+                    wait: WAIT,
+                    now: Timestamp::now(),
+                },
+            );
+            survive("the browser sign-in", signing)
+                .await
+                // A sign-in that panicked is one that never came back.
+                .unwrap_or(Err(SignInError::Cancelled))
+                .map(|added| added.address)
         })
     }
 }

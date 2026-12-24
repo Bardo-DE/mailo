@@ -295,7 +295,7 @@ mod identities {
             Some(mine.fingerprint)
         );
         let held = secrets
-            .signing_key(&SigningKeyRef {
+            .blocking_signing_key(&SigningKeyRef {
                 account: acct_account(),
                 key: SigningKeyId::Smime(mine.fingerprint),
             })
@@ -391,12 +391,12 @@ mod identities {
             .await
             .unwrap_err();
         assert!(matches!(refused, smime::SmimeError::SecretWouldBeLost(_)));
-        assert!(secrets.signing_key(&entry).is_ok());
+        assert!(secrets.blocking_signing_key(&entry).is_ok());
         smime::certs::delete(&store, &secrets, &mine, WithSecret::Confirmed)
             .await
             .unwrap();
         assert!(
-            secrets.signing_key(&entry).is_err(),
+            secrets.blocking_signing_key(&entry).is_err(),
             "the key is gone from the keyring"
         );
         assert_eq!(

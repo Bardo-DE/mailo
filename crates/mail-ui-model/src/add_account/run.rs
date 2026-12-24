@@ -10,6 +10,7 @@ use mail_core::client::Credential;
 use mail_core::client::Fault as Refusal;
 use mail_core::client::account::Setup;
 use mail_core::client::discover::{Failed, Found, Looked as Resolved};
+use mail_core::client::survive;
 use mail_domain::OAuthIssuer;
 use mail_domain::presets::{self, Preset};
 use mail_domain::{AuthPlan, HttpAuth};
@@ -17,10 +18,12 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-/// Search an address's domain for servers. Blocks.
-pub type Lookup = dyn Fn(&str) -> Result<Found, Failed> + Send + Sync;
-/// Follow a domain's `/.well-known/jmap` to its session URL. Blocks.
-pub type FindJmap = dyn Fn(&str) -> Result<String, String> + Send + Sync;
+/// What a seam that waits on the world answers with.
+pub type Waiting<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+/// Search an address's domain for servers.
+pub type Lookup = dyn Fn(String) -> Waiting<Result<Found, Failed>> + Send + Sync;
+/// Follow a domain's `/.well-known/jmap` to its session URL.
+pub type FindJmap = dyn Fn(String) -> Waiting<Result<String, String>> + Send + Sync;
 /// Whether an OAuth client id is at hand for an issuer.
 pub type HasClient = dyn Fn(&OAuthIssuer) -> bool + Send + Sync;
 /// Where a browser sign-in's address goes as soon as it exists.
@@ -28,11 +31,9 @@ pub type UrlSink = Arc<dyn Fn(&str) + Send + Sync>;
 /// Sign the account at an address in with the issuer, in the browser, handing the page's address
 /// to the sink before it waits. One signed in as anyone else is a failure. Dropping the future
 /// cancels the sign-in and frees its listener.
-pub type Authorize = dyn Fn(SignIn, UrlSink) -> Waiting + Send + Sync;
-/// A sign-in in a browser, under way.
-pub type Waiting = Pin<Box<dyn Future<Output = Result<Credential, String>> + Send>>;
-/// Add the account to mailo's client, its secret to the keyring. Blocks.
-pub type Add = dyn Fn(Request) -> Result<(), Failure> + Send + Sync;
+pub type Authorize = dyn Fn(SignIn, UrlSink) -> Waiting<Result<Credential, String>> + Send + Sync;
+/// Add the account to mailo's client, its secret to the keyring.
+pub type Add = dyn Fn(Request) -> Waiting<Result<(), Failure>> + Send + Sync;
 
 /// The sheet's reach into the world, handed in so tests reach nothing.
 #[derive(Clone)]
@@ -54,11 +55,24 @@ impl Seams {
             providers: client.net().providers(),
             lookup: Arc::new({
                 let client = client.clone();
-                move |address| client.net().discover(address, jiff::Timestamp::now())
+                move |address: String| {
+                    let client = client.clone();
+                    Box::pin(async move {
+                        client
+                            .net()
+                            .discover(&address, jiff::Timestamp::now())
+                            .await
+                    })
+                }
             }),
             jmap: Arc::new({
                 let client = client.clone();
-                move |domain| client.net().find_jmap(domain).map_err(String::from)
+                move |domain: String| {
+                    let client = client.clone();
+                    Box::pin(
+                        async move { client.net().find_jmap(&domain).await.map_err(String::from) },
+                    )
+                }
             }),
             client: Arc::new({
                 let client = client.clone();
@@ -67,71 +81,66 @@ impl Seams {
             authorize: Arc::new(move |whom, urls| {
                 let client = signs_in.clone();
                 Box::pin(async move {
-                    // `sign_in` borrows a callback that is not `Sync`, so it runs on a thread of
-                    // its own and the future waits for it. Dropping the future drops `stop`, which
-                    // ends the sign-in and frees its listener.
-                    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-                    let _stop = stop;
-                    let on_thread = client.clone();
-                    on_thread.net().on_thread("mailo-sign-in", move || async move {
-                        let on_url = |url: &str| urls(url);
-                        let net = client.net();
-                        tokio::select! {
-                            signed = net.authorize(&whom.address, &whom.setup, &on_url, jiff::Timestamp::now()) => signed,
-                            _ = stopped => Err("cancelled".to_owned()),
-                        }
-                    })
-                    .await
-                    .unwrap_or_else(|| Err(crate::copy::errors::SIGN_IN_STOPPED.to_owned()))
+                    let net = client.net();
+                    let signing =
+                        net.authorize(&whom.address, &whom.setup, urls, jiff::Timestamp::now());
+                    survive("the browser sign-in", signing)
+                        .await
+                        .unwrap_or_else(|| Err(crate::copy::errors::SIGN_IN_STOPPED.to_owned()))
                 })
             }),
             add: Arc::new(move |request| {
-                let Request {
-                    address,
-                    setup,
-                    password,
-                    signed,
-                } = request;
-                client
-                    .net()
-                    .add_with_password(
-                        &address,
-                        Some(&setup),
-                        false,
-                        false,
-                        jiff::Timestamp::now(),
-                        mail_core::client::Proof {
-                            password: password.as_ref(),
-                            // The sign-in has been made and its address shown already.
-                            on_url: &|_| {},
-                            signed: signed.as_ref(),
-                        },
-                    )
-                    .map_err(|why| Failure {
-                        fault: match why.fault() {
-                            Refusal::SignInRefused => Fault::Refused,
-                            Refusal::ServerUnreachable => Fault::Unreachable,
-                            _ => Fault::Unsaved,
-                        },
-                        detail: Some(why.to_string()),
-                    })?;
-                Ok(())
+                let client = client.clone();
+                Box::pin(async move { add(client, request).await })
             }),
         }
     }
+}
+
+/// [`Seams::add`] over the client.
+async fn add(client: Client, request: Request) -> Result<(), Failure> {
+    let Request {
+        address,
+        setup,
+        password,
+        signed,
+    } = request;
+    client
+        .net()
+        .add_with_password(
+            &address,
+            Some(&setup),
+            false,
+            false,
+            jiff::Timestamp::now(),
+            mail_core::client::Proof {
+                password,
+                // The sign-in has been made and its address shown already.
+                on_url: Arc::new(|_: &str| {}),
+                signed,
+            },
+        )
+        .await
+        .map_err(|why| Failure {
+            fault: match why.fault() {
+                Refusal::SignInRefused => Fault::Refused,
+                Refusal::ServerUnreachable => Fault::Unreachable,
+                _ => Fault::Unsaved,
+            },
+            detail: Some(why.to_string()),
+        })?;
+    Ok(())
 }
 
 /// Do `job`, saying each thing that comes of it to `tell`.
 pub async fn run(job: Job, seams: Seams, tell: impl Fn(Event) + Clone + Send + Sync + 'static) {
     let event = match job {
         Job::Look { address } => {
-            let looked =
-                tokio::task::spawn_blocking(move || look(&address, &seams, jiff::Timestamp::now()))
-                    .await;
-            match looked {
-                Ok(Ok(looked)) => Event::Looked(looked),
-                Ok(Err(fault)) => Event::Failed(fault.into()),
-                Err(_) => Event::Failed(Fault::Unreadable.into()),
+            let looking = look(&address, &seams, jiff::Timestamp::now());
+            match survive("looking an address up", looking).await {
+                Some(Ok(looked)) => Event::Looked(looked),
+                Some(Err(fault)) => Event::Failed(fault.into()),
+                None => Event::Failed(Fault::Unreadable.into()),
             }
         }
         Job::Browser(whom) if !(seams.client)(&whom.issuer) => {
@@ -142,13 +151,11 @@ pub async fn run(job: Job, seams: Seams, tell: impl Fn(Event) + Clone + Send + S
             let sink: UrlSink = Arc::new(move |url| page(Event::Page(url.to_owned())));
             Event::Signed((seams.authorize)(whom, sink).await)
         }
-        Job::Add(request) => {
-            match tokio::task::spawn_blocking(move || (seams.add)(request)).await {
-                Ok(Ok(())) => Event::Added,
-                Ok(Err(failure)) => Event::Failed(failure),
-                Err(_) => Event::Failed(Fault::Unsaved.into()),
-            }
-        }
+        Job::Add(request) => match survive("adding an account", (seams.add)(request)).await {
+            Some(Ok(())) => Event::Added,
+            Some(Err(failure)) => Event::Failed(failure),
+            None => Event::Failed(Fault::Unsaved.into()),
+        },
     };
     tell(event);
 }
@@ -157,7 +164,7 @@ pub async fn run(job: Job, seams: Seams, tell: impl Fn(Event) + Clone + Send + S
 /// and the JMAP search side by side. Each is handed only what it needs: the search the address,
 /// which it reduces to the domain, and the JMAP search the domain's well-known URL. When both
 /// answer, what the autoconfig named is the offer.
-fn look(address: &str, seams: &Seams, now: jiff::Timestamp) -> Result<Looked, Fault> {
+async fn look(address: &str, seams: &Seams, now: jiff::Timestamp) -> Result<Looked, Fault> {
     let (Some(_), Some(well_known)) = (
         mail_core::client::discover::typed_domain(address),
         presets::well_known(address),
@@ -167,12 +174,12 @@ fn look(address: &str, seams: &Seams, now: jiff::Timestamp) -> Result<Looked, Fa
     if let Some(preset) = mail_core::client::discover::known(address, now) {
         return Ok(discovered(preset));
     }
-    let (found, jmap) = std::thread::scope(|scope| {
-        let jmap = scope.spawn(|| (seams.jmap)(&well_known));
-        let found = (seams.lookup)(address);
-        // A search that panicked found nothing.
-        (found, jmap.join().ok().and_then(Result::ok))
-    });
+    let (found, jmap) = tokio::join!(
+        (seams.lookup)(address.to_owned()),
+        survive("the JMAP search", (seams.jmap)(well_known)),
+    );
+    // A search that panicked found nothing.
+    let jmap = jmap.and_then(Result::ok);
     match mail_core::client::discover::settle(found, jmap) {
         Resolved::Found(found) => Ok(discovered(found.preset)),
         Resolved::Jmap(session) => Ok(Looked::Found {
