@@ -6,6 +6,7 @@ use crate::net::http::{BodyError, body_up_to};
 use crate::secrets::clients::OAuthClient;
 use crate::secrets::{Credential, CredentialError, ExchangeFault, SecretText};
 use jiff::Timestamp;
+use mail_domain::OAuthIssuer;
 use oauth2::basic::{BasicClient, BasicErrorResponse, BasicTokenResponse};
 use oauth2::{
     AuthType, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet,
@@ -173,7 +174,10 @@ pub(super) async fn redeem(
 ) -> Result<Granted, CredentialError> {
     let issuing = issuing(client).set_redirect_uri(page.redirect);
     let mut exchange = issuing.exchange_code(code).set_pkce_verifier(page.verifier);
-    if let Some(scope) = redeem_scope(scopes) {
+    // Only Microsoft issues a token for a part of what was agreed to, and has to be told which.
+    if client.issuer == OAuthIssuer::Microsoft
+        && let Some(scope) = redeem_scope(scopes)
+    {
         exchange = exchange.add_extra_param("scope", scope);
     }
     let answer = exchange.request_async(&send).await;
@@ -319,7 +323,6 @@ fn shown(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_domain::OAuthIssuer;
 
     fn scopes(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()

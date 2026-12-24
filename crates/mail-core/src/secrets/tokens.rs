@@ -17,7 +17,7 @@ use crate::secrets::oauth::{self, redeem_scope};
 use crate::secrets::{Credential, CredentialError, Entry, SecretText, SecretTrouble, Slot, Vault};
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, Retry, Retryable};
+use mail_domain::{AccountPlan, AuthPlan, Incoming, OAuthIssuer, Outgoing, Retry, Retryable};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -223,7 +223,13 @@ pub fn is_fresh(credential: &Credential, now: Timestamp) -> bool {
 /// renewal that took the first resource named would mint a Graph token for IMAP from a sign-in
 /// that happened to list Graph first, and a bare `User.Read`, which Microsoft reads as Graph's,
 /// would put a second resource in the request.
-pub fn incoming_scopes(scopes: &[String]) -> Vec<String> {
+///
+/// Only Microsoft divides a sign-in that way. Any other issuer's access token covers all the
+/// person agreed to, and naming a part of it would lose the rest.
+pub fn incoming_scopes(issuer: &OAuthIssuer, scopes: &[String]) -> Vec<String> {
+    if *issuer != OAuthIssuer::Microsoft {
+        return Vec::new();
+    }
     let resources: Vec<&str> = scopes.iter().filter_map(|s| resource_of(s)).collect();
     let Some(incoming) = resources
         .iter()
@@ -318,7 +324,7 @@ pub async fn renew(
     renew_incoming(
         account,
         client,
-        &incoming_scopes(scopes),
+        &incoming_scopes(&client.issuer, scopes),
         &refresh_token,
         secrets,
         now,
@@ -536,7 +542,7 @@ impl OAuthTokens {
         held: Held,
     ) -> Self {
         let incoming_scopes = match &plan.auth {
-            AuthPlan::OAuth { scopes, .. } => incoming_scopes(scopes),
+            AuthPlan::OAuth { issuer, scopes } => incoming_scopes(issuer, scopes),
             AuthPlan::Password { .. } => Vec::new(),
         };
         Self {
@@ -846,12 +852,15 @@ mod tests {
     #[test]
     fn a_two_resource_sign_in_renews_the_incoming_token_with_the_first_resources_scopes() {
         assert_eq!(
-            incoming_scopes(&scopes(&[
-                "https://outlook.office.com/IMAP.AccessAsUser.All",
-                "offline_access",
-                "openid",
-                "https://graph.microsoft.com/Mail.Send",
-            ])),
+            incoming_scopes(
+                &OAuthIssuer::Microsoft,
+                &scopes(&[
+                    "https://outlook.office.com/IMAP.AccessAsUser.All",
+                    "offline_access",
+                    "openid",
+                    "https://graph.microsoft.com/Mail.Send",
+                ])
+            ),
             scopes(&[
                 "https://outlook.office.com/IMAP.AccessAsUser.All",
                 "offline_access",
@@ -860,14 +869,32 @@ mod tests {
         );
         // One resource: nothing is named, and the renewal asks for what the sign-in was for.
         assert!(
-            incoming_scopes(&scopes(&[
-                "https://outlook.office.com/IMAP.AccessAsUser.All",
-                "https://outlook.office.com/SMTP.Send",
-                "offline_access",
-            ]))
+            incoming_scopes(
+                &OAuthIssuer::Microsoft,
+                &scopes(&[
+                    "https://outlook.office.com/IMAP.AccessAsUser.All",
+                    "https://outlook.office.com/SMTP.Send",
+                    "offline_access",
+                ])
+            )
             .is_empty()
         );
-        assert!(incoming_scopes(&scopes(&["https://mail.google.com/", "email"])).is_empty());
+        assert!(
+            incoming_scopes(
+                &OAuthIssuer::Google,
+                &scopes(&["https://mail.google.com/", "email"])
+            )
+            .is_empty()
+        );
+    }
+
+    /// Another server's scopes are its own words, and none is left out of a renewal by being read
+    /// as Microsoft's.
+    #[test]
+    fn an_added_providers_renewal_names_no_scope() {
+        let home = OAuthIssuer::try_from("home".to_owned()).unwrap();
+        let mixed = scopes(&["https://mail.example/imap", "smtp", "offline_access"]);
+        assert!(incoming_scopes(&home, &mixed).is_empty());
     }
 
     /// The order a sign-in listed its scopes in does not choose the incoming resource, and a
@@ -886,11 +913,14 @@ mod tests {
             "https://graph.microsoft.com/Mail.ReadWrite",
         ]);
         graph_first.extend(imap.clone());
-        assert_eq!(incoming_scopes(&graph_first), imap);
+        assert_eq!(incoming_scopes(&OAuthIssuer::Microsoft, &graph_first), imap);
 
         let mut with_profile = imap.clone();
         with_profile.push("User.Read".to_owned());
-        assert_eq!(incoming_scopes(&with_profile), imap);
+        assert_eq!(
+            incoming_scopes(&OAuthIssuer::Microsoft, &with_profile),
+            imap
+        );
 
         // The plan an IMAP-reading, Graph-sending account carries.
         let sending = scopes(&[
@@ -902,7 +932,7 @@ mod tests {
             "https://graph.microsoft.com/User.Read",
         ]);
         assert_eq!(
-            incoming_scopes(&sending),
+            incoming_scopes(&OAuthIssuer::Microsoft, &sending),
             scopes(&[
                 "https://outlook.office.com/IMAP.AccessAsUser.All",
                 "offline_access",

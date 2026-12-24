@@ -18,7 +18,7 @@ use mail_domain::presets::{self, Preset};
 
 use crate::secrets::ClientRegistry;
 use mail_domain::OAuthIssuer;
-use mail_domain::providers::Providers;
+use mail_domain::providers::{Provider, Providers};
 use mail_store::Store;
 
 use mail_logic::account::Mode;
@@ -48,6 +48,9 @@ pub enum SignInError {
     /// The person signed in again as someone other than the account that asked.
     #[error("You signed in as {signed}, not {asked}.")]
     OtherAccount { asked: String, signed: String },
+    /// A provider the person added answered with an address that is not one of its own.
+    #[error("You signed in as {signed}, which isn't an address {provider} is set up for.")]
+    NotItsAddress { signed: String, provider: String },
     /// No browser would open the page.
     #[error("Couldn't open your browser: {0}")]
     Browser(String),
@@ -180,6 +183,15 @@ pub async fn sign_in_with(
         _ if issuer == OAuthIssuer::Microsoft => {
             super::microsoft_preset_for(&signed_as, Some(&credential), now)
         }
+        // Whose account it was is that server's word alone, so it is taken only for the addresses
+        // its row is for: a home server that knows its person by their Gmail address would
+        // otherwise turn the Gmail account here into one of its own.
+        _ if matches!(issuer, OAuthIssuer::Named(_)) && !is_its_own(provider, &signed_as) => {
+            return Err(SignInError::NotItsAddress {
+                signed: signed_as,
+                provider: provider.name.clone(),
+            });
+        }
         _ => fresh(&signed_as)?,
     };
     let setup = Setup::Discovered(Box::new(preset));
@@ -205,6 +217,13 @@ pub async fn sign_in_with(
     )
     .await
     .map_err(|why| SignInError::Store(why.to_string()))
+}
+
+/// Whether `address` is at one of `provider`'s domains.
+fn is_its_own(provider: &Provider, address: &str) -> bool {
+    address
+        .rsplit_once('@')
+        .is_some_and(|(_, domain)| provider.claims(&domain.to_lowercase()).is_some())
 }
 
 /// The account at `address` as stored, as the preset it was added from: its plan, and what its

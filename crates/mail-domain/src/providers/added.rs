@@ -89,11 +89,25 @@ struct BrowserSignIn {
     client_secret: Option<String>,
 }
 
+/// What is wrong with `text` and on which line, without the line itself, which `why` quotes when
+/// shown: it may be the one that holds a client secret, and this is logged.
+fn at_line(text: &str, why: &toml::de::Error) -> String {
+    let before = why.span().and_then(|span| text.get(..span.start));
+    match before {
+        Some(before) => format!(
+            "line {}: {}",
+            before.matches('\n').count() + 1,
+            why.message()
+        ),
+        None => why.message().to_owned(),
+    }
+}
+
 impl Providers {
     /// The built-in providers and the ones `text`, a TOML file of `[[provider]]` tables, adds.
     pub fn with(text: &str) -> Result<Providers, BadProviders> {
         let file: File =
-            toml::from_str(text).map_err(|why| BadProviders::Unreadable(why.to_string()))?;
+            toml::from_str(text).map_err(|why| BadProviders::Unreadable(at_line(text, &why)))?;
         let mut seen = HashSet::new();
         let added = file
             .provider
@@ -415,6 +429,21 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// What is logged of a file that cannot be read never quotes it: a mistyped field may hold the
+    /// client secret, and so may a line whose quote was not closed.
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_quoted() {
+        for line in [
+            "client_secrte = \"hush-hush\"",
+            "client_secret = \"hush-hush",
+        ] {
+            let text = format!("[[provider]]\nid = \"home\"\n[provider.oauth]\n{line}\n");
+            let why = Providers::with(&text).unwrap_err().to_string();
+            assert!(!why.contains("hush"), "{why}");
+            assert!(why.contains("line 4"), "{why}");
+        }
     }
 
     #[test]

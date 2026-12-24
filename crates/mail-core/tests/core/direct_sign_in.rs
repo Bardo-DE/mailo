@@ -483,11 +483,8 @@ async fn signed_in(secrets: &mail_core::secrets::Vault, account: AccountId) -> b
     )
 }
 
-/// A provider a person added signs in at its own page, as the client its row names; and with the
-/// row gone its account still loads, and says its sign-in is not set up.
-#[tokio::test]
-async fn an_added_provider_signs_in_and_its_account_outlives_its_row() {
-    let row = r#"
+/// A provider a person added, that signs in in the browser.
+const HOME: &str = r#"
         [[provider]]
         id = "home"
         name = "Home Server"
@@ -502,7 +499,79 @@ async fn an_added_provider_signs_in_and_its_account_outlives_its_row() {
         parameters = [["prompt", "consent"]]
         client_id = "mailo-at-home"
     "#;
-    let providers = Providers::with(row).unwrap();
+
+/// A provider a person added that says its person is someone at Gmail is not believed: the Gmail
+/// account already here is left as it was, and none is added.
+#[tokio::test]
+async fn an_added_provider_cannot_sign_in_as_an_address_that_is_not_its_own() {
+    let providers = Providers::with(HOME).unwrap();
+    let added = mail_core::secrets::clients::added(&providers).remove(0);
+    let home = added.issuer.clone();
+    let (_dir, store) = seed::open().await;
+    let secrets = mail_core::secrets::Vault::in_memory();
+    let environment = Environment::default();
+    let browse = browser(Arc::default(), Some("/?code=c&state={state}"));
+    let mut ends = Vec::new();
+    for (issuer_named, whose) in [
+        (OAuthIssuer::Google, "you@gmail.com"),
+        (home.clone(), "you@gmail.com"),
+        (home, "new@gmail.com"),
+    ] {
+        let (port, _) = issuer(whose).await;
+        let google = client(OAuthIssuer::Google, port);
+        let here = match &issuer_named {
+            OAuthIssuer::Google => google,
+            _ => OAuthClient {
+                issuer: issuer_named.clone(),
+                client_id: added.client_id.clone(),
+                ..google
+            },
+        };
+        let saved = mail_core::secrets::clients::registry_of(vec![here]);
+        let direct = Direct {
+            store: &store,
+            secrets: &secrets,
+            saved: &saved,
+            environment: &environment,
+            browse: &browse,
+            providers: &providers,
+            wait: WAIT,
+            now: jiff::Timestamp::now(),
+        };
+        ends.push(sign_in_with(issuer_named, Mode::Add, direct, never()).await);
+    }
+    let gmail = ends[0]
+        .as_ref()
+        .expect("the Gmail account is added")
+        .account
+        .clone();
+    for (end, signed) in ends[1..].iter().zip(["you@gmail.com", "new@gmail.com"]) {
+        assert_eq!(
+            end,
+            &Err(SignInError::NotItsAddress {
+                signed: signed.to_owned(),
+                provider: "Home Server".to_owned(),
+            })
+        );
+    }
+    let [kept] = &accounts_of(&store).await[..] else {
+        panic!("only the Gmail account");
+    };
+    assert_eq!(kept.id, gmail);
+    assert!(matches!(
+        &kept.plan.auth,
+        AuthPlan::OAuth {
+            issuer: OAuthIssuer::Google,
+            ..
+        }
+    ));
+}
+
+/// A provider a person added signs in at its own page, as the client its row names; and with the
+/// row gone signing in again says its sign-in is not set up.
+#[tokio::test]
+async fn an_added_provider_signs_in_and_not_again_once_its_row_is_gone() {
+    let providers = Providers::with(HOME).unwrap();
     let [added] = &mail_core::secrets::clients::added(&providers)[..] else {
         panic!("one client");
     };

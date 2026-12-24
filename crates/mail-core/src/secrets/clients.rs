@@ -3,7 +3,8 @@
 //! A client id is deployment configuration, not a property of an account (`AuthPlan::OAuth`
 //! carries none), so it is looked up by issuer in mailo's own file, `oauth.json`. A sign-in whose
 //! client was typed in the environment writes it there ([`remember`]), because nothing else will
-//! have the id when the access token is renewed an hour later.
+//! have the id when the access token is renewed an hour later. A provider the person added names its
+//! client in its own row ([`added`]), and is never in that file.
 //!
 //! An installation whose ids were set up in the bardo desktop's `clients.toml` has them taken over
 //! once ([`import`]). Until that has happened [`load`] reads them from there, so a sign-in made

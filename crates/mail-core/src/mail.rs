@@ -364,6 +364,25 @@ mod tests {
         assert_eq!(mail.now(), noon + jiff::SignedDuration::from_hours(3));
     }
 
+    /// The client of one provider a person added.
+    fn fake_added() -> Vec<crate::secrets::clients::OAuthClient> {
+        let row = r#"
+            [[provider]]
+            id = "home"
+            name = "Home Server"
+            addresses = ["home.example"]
+            imap = { host = "imap.home.example", port = 993, tls = "implicit" }
+            smtp = { host = "smtp.home.example", port = 465, tls = "implicit" }
+            [provider.oauth]
+            authorize = "https://login.home.example/authorize"
+            token = "https://login.home.example/token"
+            userinfo = "https://login.home.example/userinfo"
+            scopes = ["mail"]
+            client_id = "mailo-at-home"
+        "#;
+        crate::secrets::clients::added(&Providers::with(row).unwrap())
+    }
+
     #[tokio::test]
     async fn a_handle_has_the_oauth_clients_it_is_handed_and_none_until_it_is() {
         let (mail, _folder) = handle().await;
@@ -382,8 +401,13 @@ mod tests {
                 recorded: Some(dir.path().join("oauth.json")),
                 ..crate::secrets::clients::Files::default()
             },
-            added: Vec::new(),
+            added: fake_added(),
         });
-        assert_eq!(files.clients().unwrap(), none);
+        // The providers a person added bring their own, whatever the files hold.
+        let home = &fake_added()[0];
+        assert_eq!(
+            files.clients().unwrap(),
+            crate::secrets::clients::registry_of(vec![home.clone()])
+        );
     }
 }

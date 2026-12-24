@@ -176,11 +176,14 @@ this computer, `http://127.0.0.1`), and the row says where:
 authorize = "https://login.example.org/authorize"
 token = "https://login.example.org/token"
 userinfo = "https://login.example.org/userinfo"   # says which address signed in
-scopes = ["mail", "email", "offline_access"]      # as the provider names them
+scopes = ["openid", "email", "offline_access"]    # as the provider names them, with its mail one
 client_id = "..."
 client_secret = "..."                             # optional: only if it gave you one
 parameters = [["prompt", "consent"]]              # optional: added to the sign-in page's address
 ```
+
+Its mail servers must take the sign-in as `XOAUTH2`, and the address it answers with must be at one of
+the row's `addresses`.
 
 If the row is taken out later, its account stays and says its sign-in is not set up.
 
