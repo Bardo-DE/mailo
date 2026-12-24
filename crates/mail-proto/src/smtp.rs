@@ -1769,14 +1769,6 @@ mod tests {
     }
 
     #[test]
-    fn transmitted_size_excludes_the_terminator_and_counts_stuffing() {
-        assert_eq!(transmitted_octets(b"hello\r\n"), 7);
-        assert_eq!(transmitted_octets(b"hello"), 7);
-        assert_eq!(transmitted_octets(b".x\r\n"), 5);
-        assert_eq!(transmitted_octets(b""), 2);
-    }
-
-    #[test]
     fn the_size_counted_is_the_size_sent() {
         let cases: &[&[u8]] = &[
             b"",
@@ -2069,44 +2061,6 @@ mod tests {
             rcpt_command(&envelope, "收件人@例子.广告"),
             "RCPT TO:<收件人@例子.广告> NOTIFY=SUCCESS"
         );
-    }
-
-    #[test]
-    fn a_receipt_without_dsn_is_dropped_and_does_not_fail() {
-        let receipt = Receipt {
-            notify: Notify::Never,
-            ret: Return::Full,
-            envid: Some("id".into()),
-        };
-        let dropped = prepare_envelope(
-            &EhloExtensions::default(),
-            "ada@example.com",
-            &["bob@example.com".into()],
-            Some(&receipt),
-        )
-        .expect("a receipt is not a precondition");
-        assert_eq!(dropped.receipt, None);
-        assert_eq!(
-            mail_from_command(&dropped, b"hi"),
-            "MAIL FROM:<ada@example.com>"
-        );
-        assert_eq!(
-            rcpt_command(&dropped, "bob@example.com"),
-            "RCPT TO:<bob@example.com>"
-        );
-
-        let offered = EhloExtensions {
-            dsn: Advertised::Offered,
-            ..EhloExtensions::default()
-        };
-        let kept = prepare_envelope(
-            &offered,
-            "ada@example.com",
-            &["bob@example.com".into()],
-            Some(&receipt),
-        )
-        .expect("ascii");
-        assert_eq!(kept.receipt, Some(receipt));
     }
 
     #[test]

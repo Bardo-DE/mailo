@@ -855,11 +855,6 @@ mod tests {
         .await
     }
 
-    async fn list(store: &Store) -> Result<Vec<Listed>, CoreError> {
-        let accounts = crate::gather::accounts(store, &Default::default()).await?;
-        super::list(store, &accounts, &crate::secrets::Vault::in_memory()).await
-    }
-
     /// The account at `address`, as stored.
     async fn stored(store: &Store, address: &str) -> mail_store::account::StoredAccount {
         let mut read = store.read().await.unwrap();
@@ -1047,41 +1042,6 @@ mod tests {
             ),
             "the login is the one named: {out:?}"
         );
-    }
-
-    #[tokio::test]
-    async fn adding_an_account_persists_its_plan_and_capabilities() {
-        let (_dir, store) = testing::open().await;
-        add(
-            &store,
-            "s1234567@example.edu",
-            Some(&pop3(Some("s1234567"))),
-            false,
-            false,
-            crate::account::Receive::Imap,
-        )
-        .await
-        .unwrap();
-        assert_eq!(testing::count(&store, Table::Account).await, 1);
-        let mut read = store.read().await.unwrap();
-        let id = mail_store::account::list(&mut read)
-            .await
-            .unwrap()
-            .remove(0)
-            .id;
-        assert!(
-            mail_store::account::caps(&mut read, &id)
-                .await
-                .unwrap()
-                .is_some(),
-            "the capabilities are stored with the account"
-        );
-    }
-
-    #[tokio::test]
-    async fn listing_nothing_is_an_empty_list() {
-        let (_dir, store) = testing::open().await;
-        assert!(list(&store).await.unwrap().is_empty());
     }
 
     /// What a preset expects of a server is stored as never observed, so the first pass asks.

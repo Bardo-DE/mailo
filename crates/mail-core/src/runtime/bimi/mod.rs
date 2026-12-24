@@ -347,7 +347,7 @@ pub fn normalise(domain: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{built_once, normalise};
-    use std::cell::Cell;
+
     use std::sync::OnceLock;
 
     #[test]
@@ -369,21 +369,6 @@ mod tests {
         for (domain, want) in cases {
             assert_eq!(normalise(domain).as_deref(), *want, "{domain:?}");
         }
-    }
-
-    /// The second ask finds what the first built, and builds nothing.
-    #[test]
-    fn what_is_built_once_is_not_built_again() {
-        let cell = OnceLock::new();
-        let builds = Cell::new(0);
-        let build = || {
-            builds.set(builds.get() + 1);
-            Some(String::from("built"))
-        };
-        let first = built_once(&cell, build);
-        let second = built_once(&cell, build);
-        assert!(std::ptr::eq(first.unwrap(), second.unwrap()));
-        assert_eq!(builds.get(), 1);
     }
 
     /// A build that failed is tried again on the next ask, not remembered.

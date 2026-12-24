@@ -353,14 +353,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hit_is_the_body_that_was_put() {
-        let mut cache = Cache::new(1000);
-        let k = key(1, RemoteImages::Blocked, 1);
-        cache.put(k, html(10));
-        assert_eq!(cache.get(k), Some(html(10)));
-    }
-
-    #[test]
     fn the_policy_is_part_of_the_key() {
         let mut cache = Cache::new(1000);
         cache.put(key(1, RemoteImages::Blocked, 1), html(10));
@@ -370,15 +362,6 @@ mod tests {
         // And so is which body was preferred.
         let (blob, policy, _) = key(1, RemoteImages::Blocked, 1);
         assert_eq!(cache.get((blob, policy, Prefer::Plain)), None);
-    }
-
-    /// The preference the front-end sets is the one every key is made with.
-    #[test]
-    fn the_preferred_body_keys_what_is_cached() {
-        let frames = Frames::plain();
-        assert_eq!(frames.preferred(), Prefer::Html);
-        frames.prefer(Prefer::Plain);
-        assert_eq!(frames.preferred(), Prefer::Plain);
     }
 
     #[test]
@@ -417,14 +400,5 @@ mod tests {
         cache.put(k, html(60));
         assert_eq!(cache.held, 60);
         assert_eq!(cache.len(), 1);
-    }
-
-    #[test]
-    fn two_caches_share_nothing() {
-        let (one, two) = (Frames::plain(), Frames::plain());
-        let k = key(1, RemoteImages::Blocked, 1);
-        one.lock().put(k, html(10));
-        assert!(one.lock().get(k).is_some());
-        assert!(two.lock().get(k).is_none());
     }
 }

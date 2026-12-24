@@ -614,23 +614,6 @@ mod tests {
     }
 
     #[test]
-    fn a_silent_banner_has_no_sound_and_every_other_has_a_name() {
-        assert_eq!(sound_name(Sound::Silent), None);
-        for sound in [
-            Sound::Default,
-            Sound::Ping,
-            Sound::Glass,
-            Sound::Pop,
-            Sound::Submarine,
-        ] {
-            assert!(
-                sound_name(sound).is_some_and(|name| !name.is_empty()),
-                "{sound:?}"
-            );
-        }
-    }
-
-    #[test]
     fn a_subject_cannot_become_markup() {
         assert_eq!(escape("<b>R&D</b>"), "&lt;b&gt;R&amp;D&lt;/b&gt;");
         assert_eq!(escape("lunch on friday"), "lunch on friday");

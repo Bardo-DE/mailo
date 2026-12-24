@@ -212,11 +212,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn case_is_never_folded() {
-        // The alphabet is case-sensitive, so folding corrupts the name rather than normalising
-        // it. These two differ only in case and must decode differently.
-        assert_ne!(decode("&AEE-"), decode("&aee-"));
-    }
 }

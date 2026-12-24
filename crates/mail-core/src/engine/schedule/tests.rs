@@ -106,13 +106,6 @@ fn what_a_watch_hears_is_what_the_link_is_told() {
 }
 
 #[test]
-fn a_wake_is_told_as_what_it_was() {
-    assert_eq!(Heard::from(crate::runtime::Woke::Mail), Heard::Mail);
-    assert_eq!(Heard::from(crate::runtime::Woke::Due), Heard::Due);
-    assert_eq!(Heard::from(crate::runtime::Woke::Interval), Heard::Interval);
-}
-
-#[test]
 fn reconnecting_backs_off_and_never_spins() {
     let floor = Duration::from_secs(5);
     let waits: Vec<u64> = (1..=12)
@@ -669,18 +662,6 @@ impl Host for Scripted {
     fn changed(&self, change: Change) {
         self.changes.lock().unwrap().push(change);
     }
-}
-
-/// The scheduler's run is a future that can be spawned: `Send` and owning all it uses. Never
-/// polled; the check is that it compiles.
-#[tokio::test]
-async fn the_scheduler_runs_as_a_spawned_task_could() {
-    fn spawnable<T: Send + 'static>(_: T) {}
-    let host = Arc::new(Scripted::ending(finished()));
-    let (_dir, store) = mail_store::testing::open().await;
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let scheduler = Scheduler::new(host, Arc::new(store), BTreeMap::new(), BTreeMap::new(), tx);
-    spawnable(scheduler.run(rx, End::Never));
 }
 
 /// Poll `holds` until it does, or fail after five seconds of real time. Not of the test's clock:

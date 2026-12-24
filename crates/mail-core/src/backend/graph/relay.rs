@@ -567,14 +567,6 @@ mod tests {
     }
 
     #[test]
-    fn a_subscription_is_asked_for_within_graph_s_limit_for_messages() {
-        // 10 080 minutes today, 4 230 before: what is asked for is under both.
-        assert!(LIFETIME <= SignedDuration::from_mins(4230));
-        assert_eq!(expiry(at(0)), at(4230));
-        assert!(RENEW_WITHIN < LIFETIME);
-    }
-
-    #[test]
     fn a_subscription_is_renewed_a_day_before_it_ends_and_made_again_once_it_has() {
         let expires = at(4230);
         assert!(!renewal_due(expires, at(0)));

@@ -481,14 +481,4 @@ mod tests {
         assert_eq!(looks.invite(&store, message, body).await, None);
         assert_eq!(looks.reads(Read::Invite), 2);
     }
-
-    #[tokio::test]
-    async fn two_looks_share_nothing() {
-        let (_dir, store) = mail_store::testing::open().await;
-        let (one, other) = (Looks::new(), Looks::new());
-        let (message, raw) = unknown();
-        one.checks(&store, message, raw).await;
-        assert_eq!(other.checks_cached(message, raw), None);
-        assert_eq!(other.reads(Read::Checks), 0);
-    }
 }

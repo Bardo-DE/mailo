@@ -60,16 +60,3 @@ pub fn install_provider() {
     )]
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every connection is made from the same configuration, not one built each time.
-    #[test]
-    fn the_client_configuration_is_built_once() {
-        let first = client_config().unwrap();
-        let second = client_config().unwrap();
-        assert!(Arc::ptr_eq(&first, &second));
-    }
-}

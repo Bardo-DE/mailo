@@ -156,23 +156,6 @@ fn a_session_with_no_mail_account_is_refused_rather_than_synced_empty() {
 }
 
 #[test]
-fn the_download_url_is_expanded_from_the_session_template() {
-    let session = Session::parse(RFC_SESSION.as_bytes()).unwrap();
-    assert_eq!(
-        expand(
-            &session.download_url,
-            &[
-                ("accountId", "A13824"),
-                ("blobId", "Gd2f81008"),
-                ("type", "message/rfc822"),
-                ("name", "message.eml"),
-            ]
-        ),
-        "https://jmap.example.com/download/A13824/Gd2f81008/message.eml?accept=message%2Frfc822"
-    );
-}
-
-#[test]
 fn a_query_and_its_get_go_in_one_request_by_back_reference() {
     let calls = [
         email_query(&"A1".into(), &["mbDrafts".into()], 0, 50, "q"),

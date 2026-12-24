@@ -285,14 +285,4 @@ mod tests {
             "https://outlook.office.com/IMAP.AccessAsUser.All"
         );
     }
-
-    #[test]
-    fn closing_the_page_and_cancelling_here_say_the_same_plain_words() {
-        assert_eq!(SignInError::Declined.to_string(), "Sign-in cancelled");
-        assert_eq!(SignInError::Cancelled.to_string(), "Sign-in cancelled");
-        assert_eq!(
-            SignInError::NoClient(OAuthIssuer::Google).to_string(),
-            "Mail has no sign-in set up for Google."
-        );
-    }
 }

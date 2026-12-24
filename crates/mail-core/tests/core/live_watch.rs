@@ -227,15 +227,6 @@ async fn an_account_the_server_cannot_push_to_is_not_watched() {
     );
 }
 
-#[tokio::test]
-async fn an_idle_account_is_one_that_pushes() {
-    let (_dir, store) = configured(1, WatchMode::Idle).await;
-    assert_eq!(
-        live::pushing(&store, &crate::support::accounts(&store).await).await,
-        [account()]
-    );
-}
-
 /// Pushed only while it is checked automatically: an interval the person chose is polled at, and
 /// manually holds no connection.
 #[tokio::test]

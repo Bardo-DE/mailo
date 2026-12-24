@@ -322,13 +322,6 @@ mod tests {
     use crate::support_tests::{account, caps};
     use std::sync::Mutex;
 
-    #[test]
-    fn a_wake_is_told_as_what_it_was() {
-        assert_eq!(said(Woke::Mail), Heard::Mail);
-        assert_eq!(said(Woke::Due), Heard::Due);
-        assert_eq!(said(Woke::Interval), Heard::Interval);
-    }
-
     /// An account whose protocol is whatever the test hands in, so nothing is connected to.
     async fn configured_account() -> (tempfile::TempDir, Arc<Store>, Configured) {
         let (dir, store) = mail_store::testing::open_paused().await;

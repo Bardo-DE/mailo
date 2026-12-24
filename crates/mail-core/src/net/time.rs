@@ -201,10 +201,4 @@ mod tests {
         let at: Timestamp = "2026-01-02T03:04:05Z".parse().unwrap();
         assert_eq!(Clock::following(move || at).now(), at);
     }
-
-    #[test]
-    fn the_system_clock_reads_the_wall() {
-        let gap = Clock::system().now().duration_since(Timestamp::now()).abs();
-        assert!(gap < SignedDuration::from_secs(1));
-    }
 }

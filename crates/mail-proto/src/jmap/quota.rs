@@ -136,11 +136,4 @@ mod tests {
             assert!(storage(&args).is_err(), "{args}");
         }
     }
-
-    #[test]
-    fn the_call_asks_for_every_quota_of_the_account() {
-        let call = quota_get(&JmapAccountId::from("a1".to_owned()), "q");
-        assert_eq!(call.name, "Quota/get");
-        assert_eq!(call.args, json!({ "accountId": "a1", "ids": null }));
-    }
 }

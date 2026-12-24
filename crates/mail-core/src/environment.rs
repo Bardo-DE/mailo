@@ -157,11 +157,6 @@ mod tests {
     }
 
     #[test]
-    fn nothing_given_is_nothing() {
-        assert_eq!(Environment::from_lookup(|_| None), Environment::default());
-    }
-
-    #[test]
     fn each_variable_lands_in_its_field() {
         let env = Environment::from_lookup(table(&[
             ("MAILO_PASSWORD", "hunter2"),

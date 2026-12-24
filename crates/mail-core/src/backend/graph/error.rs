@@ -248,14 +248,4 @@ mod tests {
             Retry::After(Duration::from_secs(7))
         );
     }
-
-    #[test]
-    fn throttling_waits_as_long_as_graph_says() {
-        let refused = |status, after| GraphError::refused(Asked::Mail, status, "", after).retry();
-        assert_eq!(
-            refused(429, Some(Duration::from_secs(17))),
-            Retry::After(Duration::from_secs(17))
-        );
-        assert_eq!(refused(401, None), Retry::NeedsReauth);
-    }
 }

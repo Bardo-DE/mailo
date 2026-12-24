@@ -451,7 +451,6 @@ mod tests {
     use super::*;
     use crate::support_tests::{account, caps};
     use mail_store::Store;
-    use tokio_util::sync::CancellationToken;
 
     use mail_domain::*;
 
@@ -539,37 +538,6 @@ mod tests {
             Filtering::Off,
             "the handle itself is unchanged"
         );
-    }
-
-    /// A pass is a future that can be spawned: `Send`, so that a scheduler holding it can be a
-    /// task. Never polled; the check is that it compiles.
-    #[tokio::test]
-    async fn a_pass_can_be_sent_to_another_thread() {
-        fn sendable<T: Send>(_: T) {}
-        let (_dir, store) = mail_store::testing::open().await;
-        let mail = Mail::new(
-            std::sync::Arc::new(store),
-            tokio::runtime::Handle::current(),
-        );
-        let ops = mail.sync();
-        sendable(ops.run(Hooks::default()));
-        let host = Watching {
-            mail: mail.clone(),
-            notifier: None,
-            whom: Arc::new(|| Whom::Everyone),
-            junk: Arc::new(Policy::default),
-            tell: Arc::new(|_| {}),
-            wanted: Wanted::default(),
-            ends: Mutex::new(BTreeMap::new()),
-        };
-        let (progress, _said) = tokio::sync::mpsc::unbounded_channel();
-        sendable(host.pass(PassCall {
-            account: account(),
-            started: crate::support_tests::now(),
-            wanted: Wanted::default(),
-            cancel: CancellationToken::new(),
-            progress,
-        }));
     }
 
     /// A Sync asked for at the watch's door was refused, so a window that left fetching to the

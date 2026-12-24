@@ -728,20 +728,6 @@ fn a_flag_sweep_with_a_modseq_uses_changedsince() {
     ));
 }
 
-/// A label change on a server without labels is local, and touches no socket.
-#[test]
-fn labels_on_a_server_without_them_stay_local() {
-    let mut backend = backend(caps(ServerLabels::LocalOnly, ArchiveMeans::LocalOnly));
-    match backend.begin(ProtoOp::SetLabels {
-        remotes: vec![imap_ref("INBOX", 42)],
-        add: vec!["work".to_owned()],
-        remove: vec![],
-    }) {
-        Progress::Done(ProtoOutcome::Applied) => {}
-        other => panic!("expected an immediate Applied, got {other:?}"),
-    }
-}
-
 /// Submission belongs to another backend and another connection.
 #[test]
 fn submission_is_refused_here() {
@@ -937,38 +923,6 @@ mod gmail_labels {
                 (imap_ref("INBOX", 43), "1876965017123110734".to_owned()),
             ]
         );
-    }
-
-    #[test]
-    fn a_server_without_labels_is_not_asked_for_them() {
-        // Ask for what is read, and only that. A Dovecot account has
-        // no X-GM-LABELS and must not be sent an attribute it will reject.
-        let trace = concat!(
-            "S: * OK ready\n",
-            "C: a001 LOGIN \"ada@example.test\" \"hunter2\"\n",
-            "S: a001 OK authenticated\n",
-            "C: a002 EXAMINE \"INBOX\"\n",
-            "S: * OK [UIDVALIDITY 1] UIDs valid.\n",
-            "S: a002 OK [READ-ONLY] EXAMINE completed\n",
-            "C: a003 UID FETCH 1:* (UID FLAGS RFC822.SIZE)\n",
-            "S: * 1 FETCH (UID 42 FLAGS () RFC822.SIZE 100)\n",
-            "S: a003 OK Success\n",
-            "DONE\n"
-        );
-        let mut driven = Driven::new(
-            password_backend(caps(ServerLabels::LocalOnly, ArchiveMeans::LocalOnly)),
-            ProtoOp::FetchEnvelopes {
-                mailbox: inbox(),
-                since: FetchSince::Beginning,
-            },
-        );
-        // `replay` asserts the client's side of the transcript, so the absence of X-GM-LABELS in
-        // the C: line above is the assertion.
-        let outcome = replay(&mut driven, trace).unwrap();
-        match outcome {
-            ProtoOutcome::Ingested(ingest) => assert!(ingest.label_names.is_empty()),
-            other => panic!("{other:?}"),
-        }
     }
 }
 

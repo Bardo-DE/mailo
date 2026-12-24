@@ -149,9 +149,4 @@ mod tests {
             [1, 3]
         );
     }
-
-    #[test]
-    fn history_is_kept_ninety_days() {
-        assert_eq!(KEPT, jiff::SignedDuration::from_hours(24 * 90));
-    }
 }

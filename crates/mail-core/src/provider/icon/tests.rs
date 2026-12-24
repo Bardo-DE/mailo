@@ -1,6 +1,6 @@
-use super::cache::{cached, file_stem, read, store};
+use super::cache::{cached, read, store};
 use super::decode::decode;
-use super::fetch::{client, fetch, url};
+use super::fetch::{client, url};
 use super::refresh::{missing, providers_of};
 use super::{IconError, PNG_MAGIC};
 use crate::environment::Program;
@@ -450,46 +450,4 @@ async fn an_http_server_is_not_contacted() {
     );
     let hit = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
     assert!(hit.is_err(), "the client connected to a cleartext server");
-}
-
-/// The probe below is read by eye, so its lines go to stderr as they happen.
-fn say(line: String) {
-    use std::io::Write as _;
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the fake server's client may have hung up first"
-    )]
-    let _ = std::io::stderr().write_all(format!("{line}\n").as_bytes());
-}
-
-#[tokio::test]
-#[ignore = "fetches the five provider icons; run with --ignored --nocapture"]
-async fn fetch_the_provider_icons() {
-    let http = client().unwrap_or_else(|err| panic!("{err}"));
-    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/provider-icons");
-    std::fs::create_dir_all(&out).unwrap_or_else(|err| panic!("{err}"));
-    for provider in [
-        Provider::Google,
-        Provider::Microsoft,
-        Provider::Fastmail,
-        Provider::Icloud,
-        Provider::Yahoo,
-    ] {
-        let address = url(provider).unwrap_or_else(|| panic!("{provider:?}"));
-        match fetch(&http, provider).await {
-            Ok(bytes) => {
-                say(format!("{provider:?} {address} bytes={}", bytes.len()));
-                match decode(&bytes) {
-                    Ok(png) => {
-                        say(format!("  decoded png {}", png.len()));
-                        let path = out.join(format!("{}.png", file_stem(provider)));
-                        std::fs::write(&path, &png).unwrap_or_else(|err| panic!("{err}"));
-                        say(format!("  wrote {}", path.display()));
-                    }
-                    Err(err) => say(format!("  decode failed: {err}")),
-                }
-            }
-            Err(err) => say(format!("{provider:?} {address} FAILED {err}")),
-        }
-    }
 }

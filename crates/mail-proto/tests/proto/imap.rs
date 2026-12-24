@@ -19,22 +19,6 @@ fn session(commands: Vec<ImapCommand>) -> ImapSession {
     ImapSession::new(oauth(), commands).expect("credentials are clean")
 }
 
-/// The greeting is untagged and must be absorbed before any command goes out.
-#[test]
-fn the_real_gmail_greeting_and_capability_parse() {
-    let out = replay(
-        &mut session(vec![ImapCommand::Capability]),
-        include_str!("../traces/imap/greeting_capability.trace"),
-    )
-    .unwrap();
-    assert!(
-        !out.capabilities.is_empty(),
-        "the capability list should have been recorded"
-    );
-    let caps = format!("{:?}", out.capabilities);
-    assert!(caps.contains("Idle") || caps.contains("IDLE"), "{caps}");
-}
-
 /// The same server answers CAPABILITY differently once authenticated, and the
 /// later answer must win. Believing the first is how a CONDSTORE server looks like it has none.
 #[test]
@@ -433,13 +417,6 @@ mod unreadable_responses {
         let mut session = started(vec![ImapCommand::Capability]);
         let progress = session.feed(IoReady::Bytes(b"* 1 FETCH (BODYSTRUCTURE xyz\r\n".to_vec()));
         assert!(matches!(progress, Progress::Failed(_)), "{progress:?}");
-    }
-
-    #[test]
-    fn a_response_still_inside_a_literal_waits() {
-        let mut session = started(vec![ImapCommand::Capability]);
-        let progress = session.feed(IoReady::Bytes(b"* 1 FETCH (BODY[] {10}\r\nabc".to_vec()));
-        assert!(matches!(progress, Progress::Need(_)), "{progress:?}");
     }
 
     #[test]

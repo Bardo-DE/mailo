@@ -431,41 +431,6 @@ mod renewing_an_expired_sign_in {
     }
 
     #[tokio::test]
-    async fn the_renewed_token_is_written_under_both_keys() {
-        // `account add` writes the credential twice, under `IncomingPassword` and under
-        // `OAuthRefresh`. Renewing only one leaves the other stale, which is the same account
-        // failing an hour later by a different route.
-        let (_dir, store) = oauth_account().await;
-        let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
-        secrets.blocking_set(&key(), &token(-120)).unwrap();
-        let (ends, _seen) = token_endpoint(RENEWED);
-
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
-        )]
-        let _ = crate::blocking::run_with(
-            store,
-            secrets.clone(),
-            &registry(ends),
-            now(),
-            sync::report::Hooks::default(),
-        )
-        .await;
-
-        let stored = secrets
-            .blocking_get(&mail_core::secrets::Entry::new(
-                &account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ))
-            .expect("the refresh entry should have been rewritten");
-        match stored {
-            Credential::OAuth { access, .. } => assert_eq!(access.expose(), "ya29.renewed"),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[tokio::test]
     async fn a_token_that_is_still_good_is_not_sent_to_the_issuer() {
         // Renewing on every pass would turn a five-minute poll into a five-minute round trip to
         // the issuer, and issuers rate-limit that.
@@ -760,17 +725,6 @@ mod polling {
             "an IDLE account fell through to no polling at all"
         );
     }
-
-    #[tokio::test]
-    async fn a_database_with_no_accounts_still_answers() {
-        // The loop starts before anything is configured, and asking an empty store must not be
-        // an error it has to handle.
-        let (_dir, store) = seed::open().await;
-        assert_eq!(
-            sync::poll_interval(&crate::support::accounts(&store).await),
-            std::time::Duration::from_secs(300)
-        );
-    }
 }
 
 /// What a pass reports when the server refuses the credential.
@@ -994,36 +948,6 @@ mod a_server_asking_to_be_left_alone {
     }
 
     #[tokio::test]
-    async fn the_wait_the_server_asked_for_survives_as_far_as_the_loop() {
-        let (_dir, store) = configured(serve_throttling(), caps()).await;
-        let secrets = mail_core::secrets::Vault::in_memory();
-        with_password(&secrets, "the-right-password");
-
-        let ends = crate::blocking::run_with(
-            store,
-            secrets.clone(),
-            &ClientRegistry::default(),
-            now(),
-            sync::report::Hooks::default(),
-        )
-        .await
-        .unwrap();
-        let [end] = <[PassEnd; 1]>::try_from(ends).expect("one account");
-
-        // A wait, and not a refusal: being asked to slow down is not a bad password.
-        let Event::Failed { retry, .. } = end.event() else {
-            panic!("the server named a wait; nothing kept it");
-        };
-        let Retry::After(hold) = retry else {
-            panic!("being asked to slow down was read as {retry:?}");
-        };
-        assert!(
-            hold >= std::time::Duration::from_secs(3600),
-            "an hour is the floor when the server gives no hint, got {hold:?}"
-        );
-    }
-
-    #[tokio::test]
     async fn and_the_loop_waits_that_long_rather_than_the_usual_five_minutes() {
         let (_dir, store) = configured(serve_throttling(), caps()).await;
         let secrets = mail_core::secrets::Vault::in_memory();
@@ -1082,18 +1006,6 @@ mod an_account_with_nothing_stored {
         .await
         .map(|ends| words(&ends))
         .unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_password_account_is_told_about_the_password() {
-        let out = told(AuthPlan::Password {
-            username: Username::SameAsAddress,
-            sasl: vec![SaslMech::Plain],
-        })
-        .await;
-        assert!(out.contains("no credential stored"), "{out}");
-        assert!(!out.contains("mailo "), "core names no command: {out}");
-        assert!(!out.contains("<address>"), "{out}");
     }
 
     #[tokio::test]

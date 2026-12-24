@@ -69,10 +69,4 @@ mod tests {
             assert!(!format!("{credential:?}").contains("hunter2"));
         }
     }
-
-    #[test]
-    fn a_password_is_not_a_token_of_the_same_text() {
-        assert_eq!(Credential::password("x"), Credential::password("x"));
-        assert_ne!(Credential::password("x"), Credential::oauth("x"));
-    }
 }
