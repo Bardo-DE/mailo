@@ -4,7 +4,7 @@
 //! fake in the tests, which must never reach a calendar. Both the reader (Add to Calendar) and
 //! Settings (which calendar) draw over it, so it sits below them.
 
-use account_calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
+use mail_domain::calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

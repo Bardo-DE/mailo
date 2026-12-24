@@ -290,3 +290,41 @@ pub const REFRESH_TAG: &str = "Refresh";
 pub const CHOSEN_CALENDAR: &str = "Chosen";
 /// The placeholder of the note beside an answer or a proposed time (its label is [`NOTE`]).
 pub const NOTE_PLACEHOLDER: &str = "Add a note (optional)";
+
+// Add Account: the list.
+pub const SEARCH_PROVIDERS: &str = "Search providers";
+pub const SEARCH: &str = "Search";
+pub const PROVIDERS: &str = "Providers";
+/// The row for any server that speaks the open protocols, and what its server is called in a
+/// sentence.
+pub const OTHER_PROVIDER: &str = "Other…";
+pub const YOUR_EMAIL_SERVER: &str = "your email server";
+
+// Add Account: the forms' labels, each with what its empty field shows.
+pub const EMAIL_ADDRESS: &str = "Email address";
+pub const EMAIL_ADDRESS_EXAMPLE: &str = "name@example.org";
+pub const PASSWORD: &str = "Password";
+pub const PASSWORD_HINT: &str = "Password or app password";
+pub const APP_PASSWORD: &str = "App password";
+pub const APP_PASSWORD_HINT: &str = "Paste your app password";
+pub const SERVER_TYPE: &str = "Server type";
+pub const INCOMING_SERVER: &str = "Server";
+pub const INCOMING_SERVER_EXAMPLE: &str = "mail.example.org";
+pub const SECURITY: &str = "Security";
+pub const PORT: &str = "Port";
+pub const OUTGOING_SERVER: &str = "Outgoing server";
+pub const OUTGOING_SERVER_EXAMPLE: &str = "smtp.example.org";
+pub const OUTGOING_SECURITY: &str = "Outgoing security";
+pub const OUTGOING_PORT: &str = "Outgoing port";
+pub const SESSION_ADDRESS: &str = "Server web address";
+pub const SESSION_ADDRESS_EXAMPLE: &str = "https://mail.example.org/session";
+pub const ACCESS_TOKEN: &str = "Access token";
+pub const ACCESS_TOKEN_HINT: &str = "Paste your token";
+pub const USER_NAME: &str = "User name";
+pub const USER_NAME_HINT: &str = "Same as your address";
+// How a server speaks and is secured, as providers write it in their own help.
+pub const IMAP: &str = "IMAP";
+pub const POP3: &str = "POP3";
+pub const JMAP: &str = "JMAP";
+pub const SECURE_FROM_THE_START: &str = "Secure from the start (SSL/TLS)";
+pub const SECURE_AFTER_CONNECTING: &str = "Secure after connecting (STARTTLS)";

@@ -19,8 +19,9 @@
     reason = "objc2 cannot expand its macros or call its framework bindings without it"
 )]
 
-use account_calendar::{CalendarError, CalendarRef, CalendarStore, Date, Event, Stored, When};
 use block2::RcBlock;
+use jiff::civil::Date;
+use mail_domain::calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored, When};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObjectProtocol};
 use objc2::sel;
@@ -78,13 +79,7 @@ const PATH_SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANU
     .remove(b'@');
 
 /// Seconds since the epoch of local midnight on `date`, or of its last second.
-pub(crate) fn day_edge(date: Date, last_second: bool) -> Option<i64> {
-    let day = jiff::civil::Date::new(
-        i16::try_from(date.year).ok()?,
-        i8::try_from(date.month).ok()?,
-        i8::try_from(date.day).ok()?,
-    )
-    .ok()?;
+pub(crate) fn day_edge(day: Date, last_second: bool) -> Option<i64> {
     let time = if last_second {
         jiff::civil::time(23, 59, 59, 0)
     } else {
@@ -92,6 +87,7 @@ pub(crate) fn day_edge(date: Date, last_second: bool) -> Option<i64> {
     };
     day.to_datetime(time)
         .to_zoned(jiff::tz::TimeZone::system())
+        // a day at the end of the range jiff holds has no local midnight to place
         .ok()
         .map(|at| at.timestamp().as_second())
 }
@@ -253,7 +249,9 @@ impl CalendarStore for EventKit {
         on_a_thread(move |store| {
             full_access(store)?;
             let (start, end, all_day) = match event.when {
-                When::Timed { start, end } => (start.0, end.0.max(start.0), false),
+                When::Timed { start, end } => {
+                    (start.as_second(), end.max(start).as_second(), false)
+                }
                 When::AllDay { first, last } => (
                     day_edge(first, false).ok_or_else(date_error)?,
                     day_edge(last, true).ok_or_else(date_error)?,
@@ -322,7 +320,7 @@ impl CalendarStore for EventKit {
 }
 
 fn date_error() -> CalendarError {
-    CalendarError::malformed("an all-day event on a day that does not exist")
+    CalendarError::malformed("an all-day event on a day the clock cannot place")
 }
 
 #[cfg(test)]
@@ -350,20 +348,10 @@ mod tests {
 
     #[test]
     fn a_day_runs_from_local_midnight_to_its_last_second() {
-        let date = Date {
-            year: 2026,
-            month: 10,
-            day: 5,
-        };
+        let date = jiff::civil::date(2026, 10, 5);
         let first = day_edge(date, false).unwrap();
         let last = day_edge(date, true).unwrap();
         // Not 86 399 on a day a clock change shortens or lengthens; within an hour of it.
         assert!((last - first - 86_399).abs() <= 3_600);
-        let nonsense = Date {
-            year: 2026,
-            month: 2,
-            day: 30,
-        };
-        assert_eq!(day_edge(nonsense, false), None);
     }
 }

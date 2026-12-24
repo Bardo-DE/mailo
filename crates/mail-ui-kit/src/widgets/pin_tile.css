@@ -1,0 +1,56 @@
+/* PinTile: a square tile on the frame. The
+   plate is the frame's own pill (`--f-pill-hover` at rest, `--f-pill` under the pointer and while
+   it is the filter, with the current-item shadow); pressed is the darker fill, never a scale, and
+   nothing turns or lifts under the pointer. An account's colour arrives already
+   muted from Rust (`Avatar { muting }`). The unread `Badge` sits in the corner, over the avatar.
+   `data-drop=target` draws the list's drop line at the tile's leading edge, in the gap between
+   tiles; `data-drag=source` dims the tile being dragged. Attribute selectors carry `*|`. */
+
+.ds-pin-tiles{ display:grid; grid-template-columns:repeat(4, round(down, calc((100% - 3 * var(--s-6)) / 4), var(--px))); gap:var(--s-6); }
+
+.ds-pin-tile{
+  position:relative; display:grid; place-items:center; box-sizing:border-box; aspect-ratio:1; padding:0; border:0; border-radius:var(--r-tile);
+  background:var(--f-pill-hover); color:var(--f-ink); font:inherit; cursor:default;
+  transition:background-color var(--t-quick) var(--e-out);
+}
+.ds-pin-tile:hover{ background:var(--f-pill); }
+.ds-pin-tile[*|data-selected=true]{ background:var(--f-pill); box-shadow:var(--shadow-current); }
+.ds-pin-tile[*|data-pressed]{ background:var(--f-pill); box-shadow:none; }
+.ds-pin-tile[*|data-drag=source]{ opacity:.35; }
+
+.ds-pin-tile .ds-avatar{ font-size:var(--fs-meta); }
+.ds-pin-tile-face{ display:grid; place-items:center; width:28px; height:28px; color:var(--f-ink); }
+
+/* The Add tile: no plate at rest, the pill under the pointer; where an avatar would be, a dashed
+   ring in `--f-ink-faint` around a plus, both going to `--f-ink` under the pointer. */
+.ds-pin-tile[*|data-face=add]{ background:transparent; }
+.ds-pin-tile[*|data-face=add]:hover{ background:var(--f-pill-hover); }
+.ds-pin-tile[*|data-face=add] .ds-pin-tile-face{
+  box-sizing:border-box; border-radius:var(--r-pill); color:var(--f-ink-faint); border:var(--hair) dashed var(--f-ink-faint);
+  transition:color var(--t-quick) var(--e-out), border-color var(--t-quick) var(--e-out);
+}
+.ds-pin-tile[*|data-face=add]:hover .ds-pin-tile-face{ color:var(--f-ink); border-color:var(--f-ink); }
+
+/* The unread count, in the corner. */
+.ds-pin-tile .ds-badge{ position:absolute; top:var(--s-2); right:var(--s-2); }
+
+/* The account's problem mark, top left: the one corner free (the count is top right, the provider
+   bottom right). A `Mini` spinner while it works, the warning glyph in `--warn` when it needs the
+   person; the glyph sits in a `.ds-hover-target` (its tooltip), which takes the corner then. */
+.ds-pin-tile > .ds-pin-tile-status,
+.ds-pin-tile > .ds-hover-target{ position:absolute; top:var(--s-2); left:var(--s-2); display:inline-flex; line-height:0; }
+.ds-pin-tile-status{ display:inline-flex; align-items:center; justify-content:center; line-height:0; }
+.ds-pin-tile-status[*|data-status=attention]{ color:var(--warn); cursor:default; }
+
+/* The provider's mark, bottom right (a `ProviderMark` on the tile's rung), on the face's corner
+   rather than the tile's: 3 px out from the 28 px face, wherever the tile's width puts the face. A
+   fixed inset from the tile's edge drifts onto the avatar's letter as a narrow sidebar shrinks the
+   tile (7 px at the 48 px tile of a 232 px sidebar, as before; on the face's centre at 35 px). The
+   offset is rounded to a whole device pixel (`--px` is one): a bare `calc(50% - 17px)` is a quarter
+   pixel where the tile's width is fractional (x 91.75 at scale 2), and Blitz paints that edge blurred;
+   the tile row's tracks are rounded down to whole device pixels for the same reason (the sliver left
+   over, under a device pixel a track, falls at the row's end). */
+.ds-pin-tile .ds-provider{ position:absolute; right:round(calc(50% - 17px), var(--px)); bottom:round(calc(50% - 17px), var(--px)); box-shadow:var(--shadow-mark-tile); }
+
+/* The drop line: the accent, in the gap before the tile a drag would take the place of. */
+.ds-pin-tile-drop{ position:absolute; top:var(--s-2); bottom:var(--s-2); left:calc(var(--s-4) * -1); width:var(--s-2); border-radius:var(--r-pill); background:var(--accent); pointer-events:none; }

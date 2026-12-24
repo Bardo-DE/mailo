@@ -19,6 +19,7 @@ use crate::motion::drag::Drag;
 use crate::motion::with_selection;
 use crate::motion::{act_all, motion};
 use crate::view::Shell;
+use crate::widgets::pick_list::PickList;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::AccountId;
@@ -261,7 +262,7 @@ pub(crate) fn MoveMenu(
         Gesture::Copy => (copy::menus::COPY_TO_LIST, copy::menus::COPY_TO),
     };
     rsx! {
-        PickList::<String> {
+        PickList {
             anchor: anchor_for(anchor, placed),
             label,
             placeholder,

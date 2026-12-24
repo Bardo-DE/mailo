@@ -2,8 +2,6 @@ crates/mail-ui/src/ui/app.rs 3
 crates/mail-ui/src/ui/no_account.rs 3
 crates/mail-ui/src/ui/reauth.rs 4
 crates/mail-ui/src/ui/space_menu.rs 1
-crates/mail-ui/src/ui/add_account/map.rs 8
-crates/mail-ui/src/ui/add_account/mod.rs 1
 crates/mail-ui/src/ui/command/items.rs 2
 crates/mail-ui/src/ui/command/spotlight.rs 1
 crates/mail-ui/src/ui/command/templates.rs 1
@@ -82,5 +80,4 @@ crates/mail-ui/src/settings/rules/editor.rs 18
 crates/mail-ui/src/settings/rules/list.rs 1
 crates/mail-ui/src/settings/rules/work.rs 18
 crates/mail-ui/src/settings/window/account/mod.rs 2
-crates/mail-ui-model/src/add_account/provider.rs 1
 crates/mail-ui-model/src/fetching/status.rs 20

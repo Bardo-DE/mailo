@@ -1,8 +1,8 @@
 //! Which calendar an invitation's event goes into, and what an answer did to the event already
-//! stored: decisions over the accounts service's calendar store (`account_calendar`). Putting an
+//! stored: decisions over a calendar store ([`mail_domain::calendar`]). Putting an
 //! event in a calendar store, and taking it out, are `mail_core::invite`'s.
 
-use account_calendar::{CalendarRef, Stored};
+use mail_domain::calendar::{CalendarRef, Stored};
 
 /// Which of `calendars` an event goes into: the one named `wanted` while it is there and takes
 /// events, else the first that does. `None` when none does.

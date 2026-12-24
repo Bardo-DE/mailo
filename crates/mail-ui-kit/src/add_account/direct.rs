@@ -207,10 +207,9 @@ fn runner() -> Option<DirectSignIns> {
 /// and then "+" opens the window as it always did.
 pub fn offered_redirects() -> Vec<(Issuer, String)> {
     match runner() {
-        Some(runner) => redirects(
-            &mail_ui_model::add_account::provider::offered_specs(),
-            &|issuer| runner.0.has_client(issuer),
-        ),
+        Some(runner) => redirects(&mail_ui_model::add_account::offered_specs(), &|issuer| {
+            runner.0.has_client(issuer)
+        }),
         None => Vec::new(),
     }
 }

@@ -8,7 +8,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-mail-domain.workspace = true
+mail-domain = { workspace = true, features = ["digest"] }
 # The decisions rows are read into (`accounts::as_chosen`).
 mail-logic.workspace = true
 # What names a key or a certificate (fingerprints, key ids, Autocrypt's preference): kept as the

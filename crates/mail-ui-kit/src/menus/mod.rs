@@ -15,6 +15,7 @@ use crate::motion::with_selection;
 use crate::motion::{act, act_all};
 use crate::picks::label_all;
 use crate::view::Shell;
+use crate::widgets::pick_list::PickList;
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_domain::*;
@@ -320,7 +321,7 @@ pub fn LabelMenu(
         copy::empty::NO_LABEL_MATCHES
     };
     rsx! {
-        PickList::<String> {
+        PickList {
             anchor: anchor_for(anchor, placed),
             label: copy::headers::LABELS,
             placeholder: copy::menus::FIND_A_LABEL,

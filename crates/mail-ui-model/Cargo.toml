@@ -22,23 +22,14 @@ mail-domain.workspace = true
 mail-logic.workspace = true
 # A `mailto:` link, read (`ask.rs`).
 email-headers.workspace = true
-base-words = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+base-words = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 settings-types.workspace = true
-settings-store = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+settings-store = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
 settings-store-fs.workspace = true
 serde.workspace = true
-# The accounts service's account service, hosted in this process for the Add account window
-# (`add_account/host.rs`): what the window's sheet talks to, drawing nothing.
 account-core.workspace = true
-base-url.workspace = true
-account-capability.workspace = true
-account-sheet.workspace = true
-account-wire.workspace = true
 account-provider.workspace = true
-account-client-inproc.workspace = true
-# `Secrets`, the seam the accounts service's service is built over; no store feature, so no keyring and no zbus.
-account-secrets.workspace = true
-# The channels the sheet's two ends speak through, and the task a browser wait runs on.
+# The threads the Add Account sheet's lookup and add block on.
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
 log.workspace = true
 serde_json.workspace = true
@@ -54,6 +45,6 @@ uuid.workspace = true
 mail-domain = { workspace = true, features = ["testing"] }
 
 # The store a test seeds (`mail_client::testing`): the program never has it.
-mail-core = { workspace = true, features = ["testing"] }
+mail-core = { workspace = true, features = ["desktop", "testing"] }
 [lints]
 workspace = true

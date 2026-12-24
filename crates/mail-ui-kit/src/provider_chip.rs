@@ -27,11 +27,10 @@ pub enum MarkAt {
     /// `ProviderMark` at `ControlSize::Regular`, the badge on an account tile: 14 px less its
     /// padding.
     Tile,
-    /// A row of Add Account's provider list: the UI kit's `mark_leading` asks for 28 px
-    /// (`ui-shell/src/accounts/adapter.rs`), and the settings-density row's leading box,
-    /// `--row-avatar`, stretches it to 32 (`ds/src/components/lists/row/row.css`).
+    /// A row of Add Account's provider list: the settings-density row's leading box,
+    /// `--row-avatar`, 32 px.
     List,
-    /// The header of an Add Account step: the UI kit's `Disc` at `Size48`.
+    /// The header of an Add Account step: a 48 px disc.
     Header,
 }
 

@@ -51,10 +51,11 @@ account-provider.workspace = true
 account-discover.workspace = true
 # The HTTP seam account-discover asks through (`discover.rs` names it); no client, no I/O.
 http-core.workspace = true
+# The clients file, read past the rows of issuers this build does not know (`secrets/clients.rs`).
+toml.workspace = true
 # `CalendarStore`, which `invite` puts events in; no I/O of its own, no `eds`.
-account-calendar.workspace = true
 mail-accounts.workspace = true
-mail-domain.workspace = true
+mail-domain = { workspace = true, features = ["digest"] }
 mail-logic.workspace = true
 mail-store.workspace = true
 # What a view of the store reads ([`crate::client::Watch`]).
@@ -146,7 +147,11 @@ hickory-resolver = "0.26"
 # S/MIME). Apache-2.0 OR ISC OR MIT; reads the platform's bundle (on Linux the files OpenSSL
 # would, found by `openssl-probe`, also permissive).
 rustls-native-certs = "0.8"
-account-oauth = { workspace = true, features = ["io"] }
+account-oauth.workspace = true
+# The loopback listener a sign-in's browser redirect comes back to (`secrets/authorize.rs`).
+account-oauth-io.workspace = true
+# The byte stream a connection is read and written as (`net/transport.rs`), and its in-memory pair.
+base-stream.workspace = true
 # The keyring's common API, with no store of its own; each platform's store is named below, under
 # its target. The vault (`vault.rs`) is over it.
 keyring-core = "1"

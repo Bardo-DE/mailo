@@ -15,7 +15,7 @@ use mail_ui_kit::add_account::direct::{
     offered_redirects, picked, redirects, told,
 };
 use mail_ui_kit::add_account::{AddAccountWindows, Ask, Join, OpenAddAccount};
-use mail_ui_model::add_account::provider::offered_specs;
+use mail_ui_model::add_account::offered_specs;
 use std::sync::{Arc, Mutex};
 use ui_components::prelude::MenuItem;
 

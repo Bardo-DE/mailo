@@ -25,7 +25,7 @@ toml.workspace = true
 # Fingerprints and digests as hex (`pgp.rs`, `smime.rs`, `message.rs`), and `=XX` in vCard values.
 hex.workspace = true
 # `BlobHash::of`: the name the store gives bytes.
-blake3.workspace = true
+blake3 = { workspace = true, optional = true }
 # Messages in and out (`mime`): the header block as bytes, raw 8-bit headers, receipt requests and
 # `Date` (everything of a message's headers that needs no mailo type).
 email-headers.workspace = true
@@ -45,7 +45,11 @@ windows-zones.workspace = true
 
 [features]
 # The values a test starts from (`mail_domain::testing`): off in the program.
-testing = []
+testing = ["digest"]
+# Naming bytes by their hash (`BlobHash::of`). A crate that only carries the names leaves it off:
+# blake3 compiles C for its target, so `mail-appkit`, which is checked for macOS from Linux, could
+# not be with it on.
+digest = ["dep:blake3"]
 
 [dev-dependencies]
 serde_json.workspace = true

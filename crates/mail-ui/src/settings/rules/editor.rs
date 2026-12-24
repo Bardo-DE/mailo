@@ -27,6 +27,7 @@ use mail_ui_kit::menu::{Floating, MenuItem, anchor_at, narrowed, palette_groups}
 use mail_ui_kit::move_to::destinations;
 use mail_ui_kit::press::{available, on_primary};
 use mail_ui_kit::view::Shell;
+use mail_ui_kit::widgets::pick_list::PickList;
 use mail_ui_model::copy;
 
 /// Which menu the "Add an action" button has open.
@@ -640,7 +641,7 @@ fn ActionPicker(
     };
     let shown = narrowed(&items, &query());
     rsx! {
-        PickList::<String> {
+        PickList {
             anchor: anchor_at(anchor),
             label,
             placeholder,

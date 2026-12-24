@@ -9,6 +9,7 @@
 use crate::ui::command::{Acts, Command, Settings, Sidebar, TidyUp, perform};
 use dioxus::prelude::*;
 use mail_ui_kit::actions::tip_standard;
+use mail_ui_kit::widgets::pull_down_button::{PullDownButton, PullDownFace};
 use mail_ui_model::copy;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;

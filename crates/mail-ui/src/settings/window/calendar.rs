@@ -5,8 +5,8 @@
 //! row says what the setting holds. The choice is `calendar.default`, an id the store gave the
 //! calendar; an empty one is the first calendar that takes events.
 
-use account_calendar::CalendarRef;
 use dioxus::prelude::*;
+use mail_domain::calendar::CalendarRef;
 use mail_ui_kit::calendar::Calendars;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::press::on_primary;

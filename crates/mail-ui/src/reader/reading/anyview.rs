@@ -204,7 +204,7 @@ fn file_name(claimed: &str) -> FileName {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyview_core::FormatKind;
+    use file_types::FormatKind;
 
     /// Bytes that differ from one position to the next.
     fn counting(len: usize) -> Vec<u8> {

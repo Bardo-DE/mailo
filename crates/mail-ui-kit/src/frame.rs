@@ -144,14 +144,9 @@ pub fn styles() -> ReadSignal<Styles> {
 /// sidebar sits on its colour, the card on paper); its motion is the root's motion level, since
 /// the UI kit's `SpaceLook` has none (reported to the UI kit); the rest of the appearance, the type
 /// included, is `appearance.toml`'s. A switch or an edit only writes the Spaces, and `Ds`
-/// cross-fades the frame's layers itself. `sheet` is the design system's stylesheet when a window
-/// needs more than `ui_components::stylesheet()`: the add-account window's parts are `ui-shell`'s.
+/// cross-fades the frame's layers itself.
 #[component]
-pub fn Frame(
-    spaces: Signal<Spaces>,
-    #[props(default)] sheet: Option<&'static str>,
-    children: Element,
-) -> Element {
+pub fn Frame(spaces: Signal<Spaces>, children: Element) -> Element {
     let environment = environment();
     let look = spaces.read().current().look.clone();
     let appearance = window_appearance(&environment);
@@ -164,7 +159,7 @@ pub fn Frame(
             styles: styles(),
             custom_styles: environment.settings.appearance.custom_styles,
             surface: Some("window"),
-            sheet,
+            sheet: Some(crate::kit::stylesheet()),
             {children}
         }
     }
@@ -173,5 +168,5 @@ pub fn Frame(
 /// `appearance.toml`'s appearance. How much the window moves is the person's motion setting and
 /// the desktop's reduced-motion preference (`Ds { system }`), never a Space's.
 pub fn window_appearance(environment: &Environment) -> ui_components::prelude::Appearance {
-    environment.settings.appearance.appearance()
+    (&environment.settings.appearance).into()
 }

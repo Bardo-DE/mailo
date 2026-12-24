@@ -20,9 +20,9 @@ pub(in crate::ui) use mail_ui_kit::space::toggled;
 use mail_ui_kit::space::{Handle, Mail, Recall, SpaceId};
 use mail_ui_kit::today::Today;
 use mail_ui_model::copy;
-use ui_components::components::app::spaces::SpaceMenu;
 use ui_components::components::menus::item::item::MenuItem;
 use ui_components::prelude::{Availability, Check, Icon, MenuImage};
+use ui_spaces::spaces::SpaceMenu;
 
 /// A pick in Accounts ▸: an account put in or taken out, or a way to add one.
 #[derive(Debug, Clone, PartialEq)]

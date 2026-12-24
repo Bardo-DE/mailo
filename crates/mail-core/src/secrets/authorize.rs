@@ -7,9 +7,10 @@ use crate::net::NetError;
 use crate::secrets::{CredentialError, ExchangeFault};
 use account_core::Credential;
 use account_oauth::{
-    ExchangeCauseError, ExchangeError, LoopbackError, LoopbackServer, Pkce, RedirectPath,
-    authorize_url, exchange_code_scoped_detailed, redeem_scope,
+    ExchangeCauseError, ExchangeError, LoopbackError, Pkce, authorize_url,
+    exchange_code_scoped_detailed, redeem_scope,
 };
+use account_oauth_io::{LoopbackServer, RedirectPath};
 use account_provider::{ClientEntry, Issuer};
 use base_time::UnixSeconds;
 use jiff::Timestamp;

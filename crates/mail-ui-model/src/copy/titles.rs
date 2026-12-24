@@ -92,3 +92,16 @@ pub const MESSAGE_SOURCE: &str = "Message Source";
 
 /// Settings' address book: its sidebar row and the root of its pane.
 pub const CONTACTS: &str = "Contacts";
+
+// Add Account: a step's title.
+pub const ADD_ACCOUNT: &str = "Add Account";
+pub const CONTINUE_IN_BROWSER: &str = "Continue in your browser";
+pub fn sign_in_to(provider: &str) -> String {
+    format!("Sign in to {provider}")
+}
+pub fn signing_in_to(provider: &str) -> String {
+    format!("Signing in to {provider}")
+}
+pub fn not_added(provider: &str) -> String {
+    format!("Couldn’t add {provider}")
+}

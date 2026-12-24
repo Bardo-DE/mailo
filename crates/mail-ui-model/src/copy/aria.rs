@@ -217,3 +217,10 @@ pub const SEARCH_ON_SERVER: &str = "Search on Server";
 pub const SEARCH_ON_SERVER_AGAIN: &str = "Search on Server Again";
 /// The menu under that button while several accounts have a server to ask.
 pub const SERVER_SEARCH_ACCOUNTS: &str = "Accounts to search on the server";
+
+// The window's own controls.
+pub const ALL_ACCOUNTS: &str = "All accounts";
+pub const WORKING: &str = "Working";
+pub const MENU: &str = "Menu";
+pub const STAR_THIS: &str = "Star this thread";
+pub const UNSTAR_THIS: &str = "Unstar this thread";

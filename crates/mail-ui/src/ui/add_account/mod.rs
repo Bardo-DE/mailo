@@ -1,27 +1,20 @@
 //! Adding an account from the window: "Add account…" from the search bar, the Space's menu ›
 //! Accounts, Settings, and the dialog's sign-in again.
 //!
-//! The add-account window is a window of its own, as Settings is: a separate top-level window,
-//! raised when it is already open, that draws the accounts service's accounts sheet with the UI kit's
-//! `ui-shell::accounts` parts. The sheet is the accounts service's: its machine
-//! (`account_sheet`) says what to draw and asks a provider's sign-in what to do next, and
-//! the accounts service's account service runs them in this process (`host`). What is mailo's is the sign-in
-//! itself, which looks an address up, signs in in a browser where the address wants one and adds
-//! the account to mailo's client (`provider`), and the one mapping between the sheet's values and
-//! the UI kit's parts (`map`). `window` is the window, [`Ask`] and [`AddAccountWindows`] the way it is
-//! opened.
+//! The Add Account window is a window of its own, as Settings is: a separate top-level window,
+//! raised when it is already open. What the sheet does is `mail_ui_model::add_account`'s: a flow
+//! from step to step, and the lookup, the sign-in and the add it asks for. Here are the window
+//! that runs it (`window`), the steps drawn (`steps`), and how big it is (`size`); [`Ask`] and
+//! [`AddAccountWindows`] are the way it is opened.
 //!
 //! **Straight to the browser** (`direct`). A provider whose accounts sign in with an OAuth redirect
 //! needs no window: the Space menu's Add Account and Settings' Add Account… are a menu that
 //! names each such provider and signs in with it in the browser, as a sign-in button on the web
 //! does, and the dialog signs such an account in again the same way. Other Account…,
 //! and every provider that needs a form, is the window.
-//!
-//! The window is the host on every platform: mailo keeps its own accounts and credentials. Signing
-//! in through the desktop's accountd (a "Continue as" offer) is planned, not here yet.
 
-mod map;
 mod size;
+mod steps;
 mod window;
 
 pub(in crate::ui) use mail_ui_kit::add_account::direct::{
@@ -38,7 +31,7 @@ use dioxus::prelude::*;
 use ui_blitz::{WindowHandle, WindowSpec};
 
 /// What the window and its command are called.
-pub(in crate::ui) const TITLE: &str = "Add Account";
+pub(in crate::ui) const TITLE: &str = mail_ui_model::copy::titles::ADD_ACCOUNT;
 
 thread_local! {
     /// The window this app has open, kept so that opening it again raises it. Windows share the
@@ -76,7 +69,5 @@ pub(super) fn open_window(ask: Ask) {
     }
 }
 
-#[cfg(test)]
-mod map_tests;
 #[cfg(test)]
 mod size_tests;

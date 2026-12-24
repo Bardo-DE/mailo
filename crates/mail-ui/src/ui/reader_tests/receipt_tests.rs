@@ -6,7 +6,7 @@ use crate::reader::receipt::{
     asks, automatic, destination, items, mark_id,
 };
 use crate::ui::fixtures::{acct_account, dispatching, rebuild_into, seeded};
-use crate::ui::fixtures::{click, settle_for};
+use crate::ui::fixtures::{click, settle_for, settle_until_read};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use email_headers::{Mailbox, ReceiptRequest, ReturnPathCheck};
@@ -384,7 +384,23 @@ async fn always_waits_for_the_conversation_to_be_marked_read() {
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(Arc::new(Looks::new()));
         let mut seen = rebuild_into(&mut dom);
-        settle_for(&mut dom, &mut seen, Duration::from_millis(400)).await;
+        if sent {
+            // The mark, the answer and the receipt are store calls one after another: waited for,
+            // however busy the machine.
+            settle_until_read(
+                &mut dom,
+                &mut seen,
+                Duration::from_millis(80),
+                Duration::from_secs(10),
+                async |_| {
+                    receipt_answer(&store, message).await == Some(ReceiptAnswer::Sent)
+                        && submissions(&store).await > before
+                },
+            )
+            .await;
+        } else {
+            settle_for(&mut dom, &mut seen, Duration::from_millis(400)).await;
+        }
         assert_eq!(
             submissions(&store).await,
             before + usize::from(sent),

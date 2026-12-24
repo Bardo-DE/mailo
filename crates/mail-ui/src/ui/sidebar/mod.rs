@@ -27,11 +27,11 @@ use mail_ui_kit::space::{Handle, Mail};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 use ui_components::components::app::edge_peek::EdgePeek;
-use ui_components::components::app::spaces::{SpaceHead, SpacesFoot};
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::root::pass_through::ExtraClass;
 use ui_components::style::scope::use_scope;
+use ui_spaces::spaces::{SpaceHead, SpacesFoot};
 
 /// Go to the place at `index`, from the first page of its list: the one way a click, a ⌘K pick
 /// or a drop of the sidebar's own rows turns the window to another place.

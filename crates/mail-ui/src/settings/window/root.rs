@@ -15,9 +15,9 @@ use mail_ui_kit::settings_at::SettingsAsked;
 use mail_ui_kit::space::{Recall, Spaces};
 use mail_ui_kit::view::{PageId, Shell};
 use std::sync::Arc;
-use ui_components::components::app::spaces::{Switched, use_spaces};
 use ui_components::spawn::Spawner;
 use ui_settings::use_environment;
+use ui_spaces::spaces::{Switched, use_spaces};
 
 /// The window as the UI kit opens it: the desktop's settings and mailo's own watched as the first
 /// window's root watches them, then [`SettingsShell`].

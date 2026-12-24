@@ -13,6 +13,7 @@ pub struct BlobHash([u8; 32]);
 
 impl BlobHash {
     /// The hash of `bytes`, the name the store gives them.
+    #[cfg(feature = "digest")]
     pub fn of(bytes: &[u8]) -> Self {
         Self(*blake3::hash(bytes).as_bytes())
     }

@@ -7,7 +7,7 @@
 //! new connection.
 
 use crate::fixture::now;
-use account_core::stream::{ByteStream, DuplexEnd};
+use base_stream::{ByteStream, DuplexEnd};
 use mail_core::engine::AccountEngine;
 use mail_core::engine::Dial;
 use mail_core::fixtures::seed;

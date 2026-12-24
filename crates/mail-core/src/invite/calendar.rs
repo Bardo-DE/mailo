@@ -1,9 +1,9 @@
 //! An invitation in a calendar: the event a message holds as a calendar store takes it, and what
 //! an answer or a cancellation does to the one already stored.
 //!
-//! The store is [`account_calendar::CalendarStore`], whatever the platform's is (EventKit,
-//! Evolution Data Server, a CalDAV or Graph account); this module is generic over it and knows
-//! none of them, so the window's tests hand it a fake. The iCalendar text is `mail_domain::pim`'s, from
+//! The store is [`CalendarStore`], whatever the platform's is (EventKit, or the system's
+//! calendar app handed a file); this module is generic over it and knows none of them, so the
+//! window's tests hand it a fake. The iCalendar text is `mail_domain::pim`'s, from
 //! the message; the store keeps it whole where it can, and takes the few fields beside it where
 //! it cannot.
 //!
@@ -16,9 +16,9 @@ use crate::compose::message_of;
 use crate::error::{CoreError, Logged};
 use crate::invite::InviteError;
 use crate::message::MessageError;
-use account_calendar::{CalendarRef, CalendarStore, Date, Event, Instant, Stored};
 use jiff::tz::TimeZone;
 use mail_accounts::calendar::Followed;
+use mail_domain::calendar::{self, CalendarRef, CalendarStore, Event, Stored};
 use mail_domain::pim::ical::{self, PartStat, Standing};
 use mail_domain::pim::{Me, When};
 use mail_domain::{Attendance, EmailAddress, MessageId};
@@ -77,36 +77,27 @@ pub fn event_in(
 }
 
 /// A store's time for `when`.
-fn placed(when: &When, zone: &TimeZone) -> Result<account_calendar::When, CoreError> {
-    let date = |day: jiff::civil::Date| Date {
-        year: i32::from(day.year()),
-        month: day.month() as u8,
-        day: day.day() as u8,
-    };
+fn placed(when: &When, zone: &TimeZone) -> Result<calendar::When, CoreError> {
     // The earlier of two readings a clock change repeats; a reading it skips has none.
     let local = |at: jiff::civil::DateTime| {
         zone.to_ambiguous_timestamp(at)
             .earlier()
             // a local time that falls in no instant is no time
             .ok()
-            .map(|at| Instant(at.as_second()))
     };
     Ok(match when {
         When::Unstated => return Err(CoreError::from(InviteError::NoTimeToKeep)),
-        When::AllDay { first, last } => account_calendar::When::AllDay {
-            first: date(*first),
-            last: date(*last),
+        When::AllDay { first, last } => calendar::When::AllDay {
+            first: *first,
+            last: *last,
         },
-        When::Timed { start, end, .. } => {
-            let start = Instant(start.as_second());
-            account_calendar::When::Timed {
-                start,
-                end: end.map_or(start, |end| Instant(end.as_second())),
-            }
-        }
+        When::Timed { start, end, .. } => calendar::When::Timed {
+            start: *start,
+            end: end.unwrap_or(*start),
+        },
         When::Floating { start, end, .. } => {
             let first = local(*start).ok_or(CoreError::from(InviteError::NoTimeToKeep))?;
-            account_calendar::When::Timed {
+            calendar::When::Timed {
                 start: first,
                 end: end.and_then(local).unwrap_or(first),
             }

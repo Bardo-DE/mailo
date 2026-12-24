@@ -258,7 +258,7 @@ pub fn use_status(shell: Signal<Shell>) -> Option<StatusLine> {
     let mut tick = use_signal(|| 0u32);
     use_future(move || async move {
         loop {
-            ui_components::base::time::clock::sleep(STATUS_EVERY).await;
+            base_machine::time::clock::sleep(STATUS_EVERY).await;
             tick += 1;
         }
     });

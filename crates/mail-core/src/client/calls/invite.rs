@@ -58,7 +58,7 @@ impl Invite<'_> {
         &self,
         message: MessageId,
         zone: &jiff::tz::TimeZone,
-    ) -> Result<account_calendar::Event, CallError> {
+    ) -> Result<mail_domain::calendar::Event, CallError> {
         let zone = zone.clone();
         self.0
             .on_runtime(async move |client| {
@@ -82,7 +82,7 @@ impl Invite<'_> {
         message: MessageId,
         attendance: Attendance,
         zone: &jiff::tz::TimeZone,
-    ) -> Result<account_calendar::Event, CallError> {
+    ) -> Result<mail_domain::calendar::Event, CallError> {
         let zone = zone.clone();
         self.0
             .on_runtime(async move |client| {

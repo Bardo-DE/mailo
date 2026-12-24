@@ -1,6 +1,5 @@
 //! The add-account window on Blitz, driven the way a person drives it, over fakes that count: a
-//! whole password add, a whole browser add and a whole add of servers typed by hand through
-//! the UI kit's parts and the accounts service's service; Escape cancelling, a failure and Try Again; the size each
+//! whole password add, a whole browser add and a whole add of servers typed by hand; Escape cancelling, a failure and Try Again; the size each
 //! step asks of the window; and the markup lint. The window is the real one
 //! (`mail_ui::ui::native::add_account_root`); the lookup, the browser sign-in, the browser and the
 //! add are fakes, the store is a `TempDir`'s, and nothing reaches the network or a keyring.
@@ -10,7 +9,8 @@ use mail_accounts::discover::{Failed, Found, Gap, Source};
 use mail_core::Store;
 use mail_domain::presets;
 use mail_ui::ui::native::{AddAccountOpened, AddAccountWiring, add_account_root};
-use mail_ui_model::add_account::provider::{Request, Seams};
+use mail_ui_model::add_account::flow::{Failure, Fault, Request};
+use mail_ui_model::add_account::run::Seams;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -34,7 +34,7 @@ struct Log {
 /// How each seam answers.
 #[derive(Clone)]
 struct Script {
-    add: Result<String, mail_ui_model::add_account::provider::AddError>,
+    add: Result<(), Failure>,
     /// A browser sign-in finishes when this is notified.
     release: Arc<Notify>,
     /// A lookup waits while a test holds this, to look at the step that is working.
@@ -48,7 +48,7 @@ struct Script {
 impl Default for Script {
     fn default() -> Self {
         Script {
-            add: Ok("added".to_owned()),
+            add: Ok(()),
             release: Arc::new(Notify::new()),
             hold: Arc::default(),
             found: true,
@@ -224,10 +224,14 @@ fn type_text(w: &mut Window, text: &str) {
 fn lint(html: &str) -> Vec<ui_lint::Offence> {
     let css = format!(
         "{}\n{}",
-        ui_shell::stylesheet(),
+        mail_ui_kit::kit::stylesheet(),
         include_str!("../../../mail-ui/src/ui/style/accounts.css")
     );
-    ui_lint::markup(html, &css, &ui_lint::LintConfig::new(&ui_shell::kits()))
+    ui_lint::markup(
+        html,
+        &css,
+        &ui_lint::LintConfig::new(&mail_ui_kit::kit::kits()),
+    )
 }
 
 /// What the window asked for, each size once in a row.
@@ -279,12 +283,11 @@ fn no_servers() -> Script {
 }
 
 /// The sheet after a password sign-in whose add fails with `fault`, the server's words `said`.
-async fn add_fails(fault: mail_ui_model::add_account::provider::AddFault, said: &str) -> Window {
-    use mail_ui_model::add_account::provider::AddError;
+async fn add_fails(fault: Fault, said: &str) -> Window {
     let script = Script {
-        add: Err(AddError {
+        add: Err(Failure {
             fault,
-            detail: said.to_owned(),
+            detail: Some(said.to_owned()),
         }),
         ..Script::default()
     };
@@ -380,9 +383,9 @@ fn a_whole_browser_add_opens_the_page_copies_the_link_and_adds_when_signed_in() 
             w.harness.html().contains(&AUTHORIZE.replace('&', "&amp;")),
             "the page is shown to copy"
         );
-        click_text(&mut w, ".ds-acc-actions > :nth-child(1)");
+        click_text(&mut w, ".add-account-actions > :nth-child(1)");
         assert_eq!(w.harness.clipboard_text().as_deref(), Some(AUTHORIZE));
-        click_text(&mut w, ".ds-acc-actions > :nth-child(3)");
+        click_text(&mut w, ".add-account-actions > :nth-child(3)");
         let opened = w.opened.clone();
         until(&mut w, "the page was not opened again", |_| {
             opened.lock().unwrap().len() == 2
@@ -410,11 +413,11 @@ fn a_whole_browser_add_opens_the_page_copies_the_link_and_adds_when_signed_in() 
         w.harness.key(Key::Enter);
         on_step(&mut w, "failed");
         assert_eq!(
-            w.harness.count(".ds-acc-actions > :nth-child(3)"),
+            w.harness.count(".add-account-actions > :nth-child(3)"),
             0,
             "a retry that cannot help is offered"
         );
-        click_text(&mut w, ".ds-acc-actions > :nth-child(1)");
+        click_text(&mut w, ".add-account-actions > :nth-child(1)");
         on_step(&mut w, "providers");
     });
 }
@@ -436,12 +439,11 @@ fn escape_cancels_and_a_failed_add_says_why_and_tries_again() {
         assert!(w.log.lookups.lock().unwrap().is_empty());
         assert!(w.log.adds.lock().unwrap().is_empty());
 
-        use mail_ui_model::add_account::provider::AddFault;
         let said = "mail.example.test did not accept the sign-in as ada@example.test: \
                 -ERR [AUTH] Authentication failed.";
-        let mut w = add_fails(AddFault::Unsaved, said).await;
-        let unsaved = w.harness.text_of(".ds-acc-caption");
-        click_text(&mut w, ".ds-acc-actions > :nth-child(3)");
+        let mut w = add_fails(Fault::Unsaved, said).await;
+        let unsaved = w.harness.text_of(".add-account-caption");
+        click_text(&mut w, ".add-account-actions > :nth-child(3)");
         on_step(&mut w, "sign-in");
         let html = w.harness.html();
         assert!(
@@ -450,8 +452,8 @@ fn escape_cancels_and_a_failed_add_says_why_and_tries_again() {
         );
         assert!(!html.contains(SECRET), "the password survived the failure");
 
-        let mut w = add_fails(AddFault::Refused, said).await;
-        let refused = w.harness.text_of(".ds-acc-caption");
+        let mut w = add_fails(Fault::Refused, said).await;
+        let refused = w.harness.text_of(".add-account-caption");
         assert!(
             refused.as_deref().is_some_and(|s| !s.is_empty()),
             "no sentence for a refusal"
@@ -665,11 +667,7 @@ fn each_step_names_its_parts_to_a_screen_reader() {
             ],
         );
 
-        let w = add_fails(
-            mail_ui_model::add_account::provider::AddFault::Refused,
-            "the server's words",
-        )
-        .await;
+        let w = add_fails(Fault::Refused, "the server's words").await;
         assert_eq!(w.harness.count("[role='alert']"), 2);
         has(&w, &[".add-account-detail[role='alert']"]);
     });

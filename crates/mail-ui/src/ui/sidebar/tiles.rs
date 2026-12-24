@@ -23,10 +23,10 @@ use mail_ui_kit::menu::Floating;
 use mail_ui_kit::provider_chip::{MarkAt, mark_of, mark_style};
 use mail_ui_kit::space::{Handle, Space};
 use mail_ui_kit::view::Shell;
+use mail_ui_kit::widgets::pin_tile::{PinFace, PinStatus};
+use mail_ui_kit::widgets::pin_tiles::{PinAdd, PinItem, PinMenu, PinTiles};
 use mail_ui_model::copy;
 use mail_ui_model::fetching::status::{StatusLine, Tone};
-use ui_components::components::app::pin_tile::{PinFace, PinStatus};
-use ui_components::components::app::pin_tiles::{PinAdd, PinItem, PinMenu, PinTiles};
 use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::Point;
@@ -173,7 +173,7 @@ pub(super) fn AccountTiles(
             initial: super::panes::initial(&row.name),
             colour: mail_ui_kit::common::hex_colour(&colour_of(&row.name)),
             provider,
-            address: Some(row.name.clone()),
+            address: row.name.clone(),
         };
         items.push(
             PinItem::new(Some(row.id.clone()), face)
@@ -296,9 +296,9 @@ fn bring_in(handle: Handle, account: AccountId) {
 #[cfg(test)]
 mod tests {
     use super::{all_status, status_of};
+    use mail_ui_kit::widgets::pin_tile::PinStatus;
     use mail_ui_model::copy;
     use mail_ui_model::fetching::status::{StatusLine, Tone};
-    use ui_components::components::app::pin_tile::PinStatus;
 
     fn line(text: &str, tone: Tone) -> StatusLine {
         StatusLine {

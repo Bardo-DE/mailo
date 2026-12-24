@@ -6,7 +6,7 @@
 //! say: it has one "calendar" (the application), it cannot find an event it handed over, and it
 //! cannot take one back. The opening is a seam ([`Opens`]) so a test never launches anything.
 
-use account_calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
+use mail_domain::calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
 use mail_ui_model::copy::errors;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -149,7 +149,7 @@ impl CalendarStore for Handoff {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use account_calendar::When;
+    use mail_domain::calendar::When;
     use std::sync::Mutex;
 
     /// Remembers what it was asked to open, and opens nothing.
@@ -177,8 +177,8 @@ mod tests {
             ics: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n".to_owned(),
             summary: "Review".to_owned(),
             when: When::Timed {
-                start: account_calendar::Instant(1_790_000_000),
-                end: account_calendar::Instant(1_790_003_600),
+                start: jiff::Timestamp::from_second(1_790_000_000).expect("a time jiff holds"),
+                end: jiff::Timestamp::from_second(1_790_003_600).expect("a time jiff holds"),
             },
             location: None,
             description: None,

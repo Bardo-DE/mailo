@@ -24,7 +24,6 @@ testing = []
 [dependencies]
 account-core.workspace = true
 # `CalendarStore`, which the window's calendar seam (`calendar.rs`) is built over.
-account-calendar.workspace = true
 account-provider.workspace = true
 mail-accounts.workspace = true
 mail-domain.workspace = true
@@ -59,6 +58,12 @@ keymap.workspace = true
 ui-components.workspace = true
 # Settings I/O: `appearance.toml` (imported once from `appearance.json`), the settings portal.
 ui-settings.workspace = true
+# The appearance file's keys (`appearance.rs`).
+appearance-settings.workspace = true
+# The Spaces: their list, switching, the head and foot of a sidebar (`space.rs`, `today.rs`).
+ui-spaces.workspace = true
+# The state machines the widgets run, and the window's clock (`time::clock::sleep`).
+base-machine.workspace = true
 settings-types.workspace = true
 settings-store-fs.workspace = true
 ui-host-hooks.workspace = true

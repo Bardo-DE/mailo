@@ -32,6 +32,7 @@ pub mod host;
 pub mod hover;
 pub mod intent;
 pub mod keymap;
+pub mod kit;
 pub mod lines;
 pub mod list_query;
 pub mod list_search;
@@ -71,6 +72,7 @@ pub mod today;
 pub mod toolbar;
 pub mod view;
 pub mod vip;
+pub mod widgets;
 pub mod window;
 
 /// The log target of the window's few traces of what it was asked from outside (a banner's

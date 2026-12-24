@@ -5,7 +5,7 @@ use super::{Said, pitch, searched};
 /// heading is shorter still. Which a row draws is `row::listed`'s.
 #[test]
 fn a_row_is_as_tall_as_the_lines_it_draws() {
-    use ui_components::components::app::thread_height::ThreadLines;
+    use mail_ui_kit::widgets::thread_height::ThreadLines;
     let three = pitch(Some(ThreadLines::Three));
     let two = pitch(Some(ThreadLines::Two));
     let heading = pitch(None);

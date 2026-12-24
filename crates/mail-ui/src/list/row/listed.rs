@@ -12,9 +12,9 @@ use mail_ui_kit::list_search::RowHit;
 use mail_ui_kit::menus::when_words;
 use mail_ui_kit::row_menu::{self as menu, Pick};
 use mail_ui_kit::text::sender;
+use mail_ui_kit::widgets::thread_height::ThreadLines;
 use mail_ui_model::copy;
 use mail_ui_model::selection::Click;
-use ui_components::components::app::thread_height::ThreadLines;
 use ui_components::components::menus::item::item::MenuItem;
 use ui_components::prelude::*;
 

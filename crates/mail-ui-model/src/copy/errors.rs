@@ -269,3 +269,30 @@ pub fn event_file_not_opened(why: &str) -> String {
 pub fn calendar_not_updated(why: &str) -> String {
     format!("Your calendar wasn’t updated: {why}")
 }
+
+// Add Account: why no account came of a sign-in.
+pub const SIGN_IN_REFUSED: &str = "The provider didn’t accept that.";
+pub const SERVER_UNREACHABLE: &str =
+    "The server couldn’t be reached. Check the address and your connection.";
+pub const ANSWER_UNREADABLE: &str = "The server’s answer couldn’t be read.";
+pub const NO_SIGN_IN_CLIENT: &str =
+    "Signing in this way isn’t available in this version of the app.";
+pub const SIGN_IN_FORBIDDEN: &str = "Your organisation or the provider doesn’t allow this.";
+pub const ACCOUNT_NOT_SAVED: &str = "Signed in, but the account couldn’t be saved.";
+
+/// Add Account: under the field whose text cannot be right.
+pub fn field_not_valid(label: &str) -> String {
+    format!(
+        "The {} isn’t valid. Check it and try again.",
+        label.to_lowercase()
+    )
+}
+/// Add Account: the browser sign-in ended before it answered.
+pub const SIGN_IN_STOPPED: &str = "The sign-in stopped.";
+
+/// The pill over a link whose words name one place and whose address is another: "Goes to
+/// **evil.example**, not bank.example".
+pub const GOES_TO: &str = "Goes to ";
+pub fn not_the_shown(shown: &str) -> String {
+    format!(", not {shown}")
+}

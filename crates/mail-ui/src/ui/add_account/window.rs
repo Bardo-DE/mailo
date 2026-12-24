@@ -1,40 +1,32 @@
-//! The add-account window: the accounts service's sheet, drawn with the UI kit's account parts, in a window of its
-//! own.
+//! The Add Account window: a [`Flow`] on screen. What the person does and what the world answers go
+//! through [`Flow::update`]; this does the one thing it asks for (start a job, open the browser,
+//! close) and draws the step.
 //!
-//! The window hosts the service. As it mounts it makes the two ends of a conversation
-//! (`host::ends`), hands the service end to the accounts service's account service over mailo's providers
-//! (`host::run_mail`) and draws what the window end shows: each `SheetView` through
-//! [`map::step_of`] into one of the UI kit's parts, each thing the person does through [`map::acted`]
-//! into the `SheetInput` the service is told. When the service ends the window closes; when the
-//! person closes the window, the service's wait ends with it (its channel is gone) and so does a
-//! browser sign-in that was waiting.
+//! A job runs in a task of the window, so closing the window ends a browser sign-in that waits.
 //!
 //! What a finished add leaves for the rest of the app is the client's (the account) and the
 //! window's notice: the current Space takes it in when it shows some accounts and not others.
 //! Every window draws the new account as the client says the store moved.
 
 use dioxus::html::input_data::keyboard_types::NamedKey;
-use mail_ui_kit::provider_chip::{MarkAt, style_of_mark};
-use mail_ui_model::settings::ProviderMarks;
 use std::sync::Arc;
 
+use dioxus::core::Task;
 use dioxus::prelude::*;
+use futures_util::StreamExt as _;
 use mail_core::client::Client;
 use ui_components::spawn::Spawner;
 use ui_settings::use_environment;
-use ui_shell::accounts::model::StepTitle;
-use ui_shell::prelude::{
-    BrowserWait, ProviderList, ReviewServices, ShowCode, SignInFailed, SignInForm, SignInWorking,
-};
 
 use super::Join;
-use super::map::{self, Action, Out, Sheet, Step};
 use super::size;
+use super::steps;
 use crate::ui::style::STYLE;
 use mail_ui_kit::frame::Frame;
 use mail_ui_kit::space::{self, Spaces};
-use mail_ui_model::add_account::host::{self, Ended, Shown};
-use mail_ui_model::add_account::provider::{Added, Seams};
+use mail_ui_model::add_account::choices;
+use mail_ui_model::add_account::flow::{Do, Event, Flow, Step};
+use mail_ui_model::add_account::run::{Seams, run};
 
 /// Open an address in the system browser.
 pub type Browse = dyn Fn(&str) -> Result<(), String> + Send + Sync;
@@ -141,114 +133,77 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
                 .unwrap_or_else(|| mail_ui_kit::space::first_run(&[]))
         }
     });
-    let mut sheet = use_signal(Sheet::default);
-    let mut finished = use_signal(|| None::<Ended>);
-
-    // The conversation: the service runs on the one end, the window draws from the other.
-    let (end, added) = use_hook({
-        let wiring = wiring.clone();
-        move || {
-            let (end, sheets) = host::ends();
-            let added = Added::default();
-            let (reach, said, typed) = (Arc::clone(&wiring.0), added.clone(), prefill);
-            spawn(async move {
-                finished.set(Some(
-                    host::run_mail(&reach.seams, &said, typed, sheets).await,
-                ));
-            });
-            (end, added)
-        }
-    });
-
-    // What the service shows, as it shows it.
-    use_future({
-        let end = end.clone();
-        let browse = Arc::clone(&wiring.0.browse);
-        move || {
-            let mut views = end.views.clone();
-            let inputs = end.inputs.clone();
-            let browse = Arc::clone(&browse);
-            async move {
-                while views.changed().await.is_ok() {
-                    let now = views.borrow_and_update().clone();
-                    let Shown::View(view) = now else {
-                        continue;
-                    };
-                    let (next, out) = map::shown(sheet.peek().clone(), *view);
-                    // A review with nothing on it to choose or to read (mailo adds an account's
-                    // mail and nothing else of what a provider offers) is not drawn: what the
-                    // person typed and sent was the confirmation, and the account is added at
-                    // once. One that says what the provider lacks is still shown.
-                    if matches!(map::step_of(&next), Some(Step::Review(props)) if props.services.is_empty())
-                    {
-                        let (confirming, input) = map::acted(next, Action::Confirm);
-                        sheet.set(confirming);
-                        if let Some(input) = input {
-                            #[expect(
-                                clippy::let_underscore_must_use,
-                                reason = "the service has ended if nobody is receiving, and the window closes with it"
-                            )]
-                            let _ = inputs.send(input);
-                        }
-                        continue;
-                    }
-                    sheet.set(next);
-                    for Out::OpenPage(page) in out {
-                        #[expect(
-                            clippy::let_underscore_must_use,
-                            reason = "the address is on screen too, to copy, when no browser takes it"
-                        )]
-                        let _ = browse(page.as_str());
-                    }
-                }
+    let mut flow = use_signal(move || Flow::new(choices(), prefill));
+    let mut running = use_hook(|| CopyValue::new(None::<Task>));
+    // What a job says, handed on in the order it is said.
+    let said = use_hook(|| CopyValue::new(None::<Callback<Event>>));
+    let told = use_coroutine(move |mut events: UnboundedReceiver<Event>| async move {
+        while let Some(event) = events.next().await {
+            let heard = *said.peek();
+            if let Some(heard) = heard {
+                heard.call(event);
             }
         }
     });
-
-    // What the person does, as what the service is told.
-    let send = {
-        let inputs = end.inputs.clone();
-        Callback::new(move |action: Action| {
-            let (next, input) = map::acted(sheet.peek().clone(), action);
-            sheet.set(next);
-            if let Some(input) = input {
+    let handle = ui_blitz::use_window_handle();
+    let reach = Arc::clone(&wiring.0);
+    let send = use_callback(move |event: Event| {
+        let now = std::mem::take(&mut *flow.write());
+        let (next, todo) = now.update(event, jiff::Timestamp::now());
+        // What was started and is not waited for any more ends here.
+        if (!next.waits() || matches!(todo, Some(Do::Start(_))))
+            && let Some(task) = running.write().take()
+        {
+            task.cancel();
+        }
+        flow.set(next);
+        match todo {
+            None => {}
+            Some(Do::Start(job)) => {
+                let answers = told.tx();
+                let tell = move |event| {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "nobody listens once the window is gone, and nothing is left to do"
+                    )]
+                    let _ = answers.unbounded_send(event);
+                };
+                running.set(Some(spawn(run(job, reach.seams.clone(), tell))));
+            }
+            Some(Do::OpenPage(page)) => {
                 #[expect(
                     clippy::let_underscore_must_use,
-                    reason = "the service has ended if nobody is receiving, and the window closes with it"
+                    reason = "the address is on screen too, to copy, when no browser takes it"
                 )]
-                let _ = inputs.send(input);
+                let _ = (reach.browse)(&page);
             }
-        })
-    };
-
-    // The service ended: an account added is the app's to draw, and the window is done.
-    let handle = ui_blitz::use_window_handle();
-    let added_to = added.clone();
-    use_effect(move || {
-        let Some(ended) = finished() else { return };
-        // Nothing is left to draw (and nothing typed is kept) while the window goes.
-        sheet.set(Sheet::default());
-        let address = (ended == Ended::Added).then(|| added_to.take()).flatten();
-        let handle = handle.clone();
-        spawn(async move {
-            if let Some(address) = address
-                && let Some(account) = mail_ui_kit::add_account::account_at(&address).await
-            {
-                mail_ui_kit::add_account::into_scope(&mut spaces, account, join);
+            Some(Do::Close(added)) => {
+                let handle = handle.clone();
+                spawn(async move {
+                    if let Some(address) = added
+                        && let Some(account) = mail_ui_kit::add_account::account_at(&address).await
+                    {
+                        mail_ui_kit::add_account::into_scope(&mut spaces, account, join);
+                    }
+                    if let Some(handle) = &handle {
+                        handle.close();
+                    }
+                });
             }
-            if let Some(handle) = &handle {
-                handle.close();
-            }
-        });
+        }
+    });
+    use_hook(move || {
+        let mut said = said;
+        said.set(Some(send));
     });
 
-    let step = map::step_of(&sheet.read()).map(|step| step.said(added.said()));
+    let on_screen = flow.read();
     // The window is as tall as the step it shows, measured after each layout, at the step's
     // width (`size`).
-    let fit = ui_blitz::use_content_fit(size::width(step.as_ref()), size::least());
-    let slug = step.as_ref().map_or("none", Step::slug);
+    let fit = ui_blitz::use_content_fit(size::width(&on_screen.step), size::least());
+    let slug = steps::slug(&on_screen.step);
     rsx! {
-        Frame { spaces, sheet: Some(ui_shell::stylesheet()),
+        Frame { spaces,
             style { {*STYLE} }
             div {
                 class: "add-account-window",
@@ -256,148 +211,21 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
                 tabindex: "0",
                 onkeydown: move |event| {
                     if event.key() == Key::Named(NamedKey::Escape) {
-                        send.call(Action::Cancel);
+                        send.call(Event::Cancel);
                     }
                 },
-                if let Some(step) = step {
+                if !matches!(on_screen.step, Step::Closed) {
                     // One column per step: a new step mounts afresh and the keyboard lands on its
                     // default control again.
                     div {
                         class: "add-account-step",
                         key: "{slug}",
                         onmounted: move |event| fit.on_mounted(event),
-                        {body(step, send, marks)}
+                        {steps::draw(&on_screen.step, &on_screen.choices, marks, send)}
                     }
                 }
             }
         }
-    }
-}
-
-/// One step's column, with every event sent as an [`Action`].
-/// One step as the UI kit's part, its provider marks drawn as `marks` says.
-fn body(step: Step, send: Callback<Action>, marks: ProviderMarks) -> Element {
-    let cancel = move |()| send.call(Action::Cancel);
-    let back = move |()| send.call(Action::Back);
-    let copy = move |text: String| {
-        mail_ui_kit::hover::copy(&text);
-        send.call(Action::Copied);
-    };
-    let act = move |action: Option<Action>| {
-        if let Some(action) = action {
-            send.call(action);
-        }
-    };
-    match step {
-        Step::Providers(props) => rsx! {
-            ProviderList {
-                providers: props
-                    .providers
-                    .into_iter()
-                    .map(|entry| {
-                        let style = style_of_mark(entry.mark, marks, MarkAt::List);
-                        entry.styled(style)
-                    })
-                    .collect::<Vec<_>>(),
-                query: props.query,
-                cursor: props.cursor,
-                on_query: move |query| send.call(Action::Query(query)),
-                on_cursor: move |pick| act(map::list_key(&pick).map(Action::Cursor)),
-                on_pick: move |pick| act(map::list_key(&pick).map(Action::Pick)),
-                on_cancel: cancel,
-                title: StepTitle::Own,
-            }
-        },
-        Step::SignIn(props) => rsx! {
-            SignInForm {
-                provider: props.provider,
-                mark: props.mark,
-                style: style_of_mark(props.mark, marks, MarkAt::Header),
-                fields: props.fields,
-                problem: props.problem,
-                on_input: move |(role, text)| send.call(map::typed(role, text)),
-                on_submit: move |()| send.call(Action::Submit),
-                on_back: back,
-                on_cancel: cancel,
-                title: StepTitle::Own,
-            }
-        },
-        Step::Browser {
-            provider,
-            mark,
-            url,
-            copied,
-        } => rsx! {
-            BrowserWait {
-                provider,
-                mark: Some(mark),
-                style: style_of_mark(mark, marks, MarkAt::Header),
-                url,
-                copied,
-                on_open_again: move |()| send.call(Action::OpenAgain),
-                on_copy: copy,
-                on_cancel: cancel,
-                title: StepTitle::Own,
-            }
-        },
-        Step::Code {
-            provider,
-            code,
-            url,
-            copied,
-        } => rsx! {
-            ShowCode {
-                provider,
-                code,
-                url,
-                copied,
-                on_copy: copy,
-                on_cancel: cancel,
-                title: StepTitle::Own,
-            }
-        },
-        Step::Review(props) => rsx! {
-            ReviewServices {
-                account: props.account,
-                services: props.services,
-                allow: props.allow,
-                // No switch is drawn (see `map::step_of`), so none is heard.
-                on_toggle: move |_| {},
-                on_done: move |()| send.call(Action::Confirm),
-                on_back: back,
-                on_cancel: cancel,
-                title: StepTitle::Own,
-            }
-        },
-        Step::Working { provider, mark } => rsx! {
-            SignInWorking {
-                provider,
-                mark: Some(mark),
-                style: style_of_mark(mark, marks, MarkAt::Header),
-                on_cancel: cancel,
-                title: StepTitle::Own,
-            }
-        },
-        Step::Failed {
-            provider,
-            why,
-            detail,
-            recovery,
-        } => rsx! {
-            SignInFailed {
-                provider,
-                why,
-                recovery,
-                on_retry: move |()| send.call(Action::Retry),
-                on_back: back,
-                on_cancel: cancel,
-                title: StepTitle::Own,
-            }
-            if let Some(detail) = detail {
-                // What the sentence leaves out: the server's own words, under the buttons.
-                p { class: "add-account-detail", role: "alert", "{detail}" }
-            }
-        },
     }
 }
 

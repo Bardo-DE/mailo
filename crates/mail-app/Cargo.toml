@@ -109,8 +109,8 @@ mail-ui-model.workspace = true
 mail-os.workspace = true
 # The one logger the libraries write through (`main.rs`): warnings to stderr, as they were printed.
 log.workspace = true
-# Settings I/O: `appearance.toml` (imported once from `appearance.json`), the settings portal.
-ui-settings.workspace = true
+# Settings I/O: `appearance.toml` (imported once from `appearance.json`).
+appearance-settings.workspace = true
 settings-types.workspace = true
 settings-store-fs.workspace = true
 jiff.workspace = true
@@ -134,16 +134,17 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# The desktop's settings as a test fixes them, and the portal they are read from.
+ui-settings.workspace = true
 # Discovery's answers, which the add-account tests hand the window (`tests/app/native_add_account.rs`).
 mail-accounts.workspace = true
 # The words the tests drive the harness with (`mail_ui::testing::drive`).
 mail-ui = { workspace = true, features = ["testing"] }
 # The window's integration tests drive it as the launched program does (`tests/app`).
 dioxus.workspace = true
+# The clock the harness turns (`time::clock`), which a test's own animation clock reads.
+base-machine.workspace = true
 ui-components.workspace = true
-# The account sheets' views: `ui_shell::accounts`, the parts the shell draws the same sheet with.
-# Only the accounts module is used; the shell's own surfaces (bar, dock, lock) are not drawn here.
-ui-shell.workspace = true
 # The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output), and
 # `print`: the system's print dialog for a PDF (the desktop portal on Linux, else the PDF opened
 # in the viewer); `spell`: the composer's spelling, against the system's Hunspell dictionaries

@@ -25,11 +25,9 @@ use mail_ui_kit::picks::PickBar;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 use mail_ui_kit::view::{Nothing, Shell};
+use mail_ui_kit::widgets::thread_height::{ThreadLines, thread_card_gap, thread_card_height};
 use mail_ui_model::copy;
 use std::collections::BTreeMap;
-use ui_components::components::app::thread_height::{
-    ThreadLines, thread_card_gap, thread_card_height,
-};
 use ui_components::components::chrome::toolbar::view::Toolbar;
 use ui_components::components::content::label::{Label, LabelStyle};
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};

@@ -526,3 +526,9 @@ pub fn server_not_searched(address: &str, what: &str) -> String {
 pub fn update_ready(version: &str) -> String {
     format!("mailo {version} is ready")
 }
+
+// Add Account: what a step that waits is waiting on.
+pub const THIS_TAKES_A_MOMENT: &str = "This takes a moment.";
+pub fn finish_in_browser(provider: &str) -> String {
+    format!("Finish signing in to {provider} in the window that opened.")
+}

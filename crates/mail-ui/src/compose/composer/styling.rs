@@ -5,9 +5,9 @@
 
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
+use mail_ui_kit::widgets::pull_down_button::PullDownButton;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::components::controls::radio_group::Arrangement;
-use ui_components::components::menus::pull_down_button::PullDownButton;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 

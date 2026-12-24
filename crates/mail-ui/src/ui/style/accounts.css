@@ -1,10 +1,21 @@
-/* The add-account window: the UI kit's `ds-shell::accounts` parts in a window of their own. What is
-   left here is the window's column, centred in the window. An account's own page in Settings
+/* The Add Account window: each step is one column, centred in the window: a bold title, the body
+   in the soft ink, and a row of buttons at the end with the default last. An account's own page in Settings
    (`settings_window::account`) lines its Remove Account… up under its servers, at the end. */
 .add-account-window { display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; min-height: 100vh; color: var(--ink); }
 .add-account-window:focus { outline: none; }
 .add-account-step { display: flex; flex-direction: column; width: 100%; min-width: 0; }
-.add-account-detail { margin: var(--s-12) var(--s-22) 0; font-size: var(--fs-control); line-height: var(--lh-head); color: var(--ink-soft); overflow-wrap: anywhere; user-select: text; }
+.add-account-column { display: flex; flex-direction: column; gap: var(--s-12); box-sizing: border-box; width: 100%; padding: var(--s-22); color: var(--ink); }
+.add-account-header { display: flex; align-items: center; gap: var(--s-12); }
+.add-account-disc { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: var(--r-pill); overflow: hidden; }
+.add-account-title { font-family: var(--font-display); font-size: var(--fs-title); font-weight: 700; line-height: var(--lh-head); color: var(--ink); }
+.add-account-body { display: flex; flex-direction: column; gap: var(--s-12); font-size: var(--fs-control); color: var(--ink-soft); }
+.add-account-actions { display: flex; justify-content: flex-end; gap: var(--s-8); margin-top: var(--s-6); }
+/* The Advanced disclosure holds sections of its own, as far apart as the form's. */
+.add-account-advanced { display: flex; flex-direction: column; gap: var(--s-20); padding-top: var(--s-12); }
+.add-account-caption { font-size: var(--fs-control); color: var(--ink-soft); }
+.add-account-waiting { display: flex; align-items: center; gap: var(--s-8); }
+.add-account-url { font-family: var(--font-data); font-size: var(--fs-help); color: var(--ink-soft); word-break: break-all; user-select: text; }
+.add-account-detail { margin: 0; font-size: var(--fs-help); color: var(--ink-soft); overflow-wrap: anywhere; user-select: text; }
 .acct-actions { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-8); }
 /* An alias's Save, Remove Alias and Cancel, in a row under its fields at the end. */
 .alias-actions { display: flex; justify-content: flex-end; gap: var(--s-8); }

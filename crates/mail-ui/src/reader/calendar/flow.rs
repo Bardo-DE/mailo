@@ -6,9 +6,9 @@
 //! calendar, which may ask them for access the first time it is reached.
 
 use super::{Calendars, handoff};
-use account_calendar::{CalendarRef, CalendarStore};
 use mail_core::client::Client;
 use mail_core::client::invite::{self, Followed};
+use mail_domain::calendar::{CalendarRef, CalendarStore};
 use mail_domain::{Attendance, MessageId};
 
 /// Where Add to Calendar put the event.

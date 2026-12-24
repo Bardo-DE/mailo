@@ -24,7 +24,6 @@ use mail_ui_kit::space::toggled;
 use mail_ui_kit::space::{Handle, Mail, Space, SpaceId};
 use mail_ui_kit::view::{Shell, SpacesPage};
 use mail_ui_model::copy;
-use ui_components::components::app::space_editor::swatches::PresetSwatches;
 use ui_components::components::controls::choice::Choice;
 use ui_components::components::controls::segmented::{SegmentedControl, Tracking};
 use ui_components::components::fields::field_row::FieldRow;
@@ -40,6 +39,7 @@ use ui_components::style::scope::use_scope;
 use ui_components::style::space::dot_paint::DotPaint;
 use ui_components::style::space::look::SpaceLook;
 use ui_components::style::space::palette::derive;
+use ui_spaces::space_editor::swatches::PresetSwatches;
 
 /// The key of the New Space row, which no Space's id can be.
 const NEW: &str = " new";

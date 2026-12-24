@@ -15,8 +15,8 @@ use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::Appearance;
 use std::sync::Arc;
 use ui_components::spawn::Spawner;
-use ui_components::style::kit::{StyleHomes, Styles, UserStyle};
-use ui_settings::use_environment;
+use ui_components::style::kit::{StyleHomes, Styles};
+use ui_settings::{StyleFile, use_environment};
 
 pub(super) mod gate;
 pub(super) mod native;
@@ -166,7 +166,7 @@ pub(super) fn ShellRoot() -> Element {
     let mut styles = use_signal({
         let store = store.clone();
         move || Styles {
-            desktop: store.load::<UserStyle>().value,
+            desktop: store.load::<StyleFile>().value.0,
             homes: StyleHomes {
                 desktop: store.dir(),
                 ..StyleHomes::default()
@@ -178,9 +178,9 @@ pub(super) fn ShellRoot() -> Element {
         let store = store.clone();
         let spawner = Arc::clone(&spawner);
         async move {
-            let mut watch = store.watch::<UserStyle>(&*spawner);
+            let mut watch = store.watch::<StyleFile>(&*spawner);
             while let Some(loaded) = watch.changed().await {
-                styles.write().desktop = loaded.value;
+                styles.write().desktop = loaded.value.0;
             }
         }
     });

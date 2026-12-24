@@ -1,6 +1,6 @@
 //! Spaces: a tint, and whose mail they show.
 //!
-//! The Spaces are the UI kit's kit (`ui_components::components::app::spaces`): the list, its ids, switching,
+//! The Spaces are the UI kit's kit (`ui_spaces::spaces`): the list, its ids, switching,
 //! the look, the menu and Today are the same in every app. What a Space holds that is mail's is
 //! its [`Mail`] payload: whose mail it shows and what stays pinned. Where
 //! a Space was left is mailo's [`Recall`].
@@ -19,9 +19,9 @@ use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
-use ui_components::components::app::spaces;
 use ui_components::prelude::SpaceLook;
 use ui_settings::{Fixup, SpacesStorage};
+use ui_spaces::spaces;
 
 mod forget;
 mod member;
@@ -32,7 +32,7 @@ pub use forget::{Forgot, forget_account, forget_unknown};
 pub use mail_logic::scope::Scope;
 pub use member::{Member, with_member};
 pub use recall::Recall;
-pub use ui_components::components::app::spaces::SpaceId;
+pub use ui_spaces::spaces::SpaceId;
 
 /// One context: the UI kit's Space over mail's payload.
 pub type Space = spaces::Space<Mail>;

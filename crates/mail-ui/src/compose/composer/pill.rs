@@ -3,8 +3,8 @@
 //! What it says is [`face`], a function of the send, the stored `SendState` and the time, so the
 //! three `Retry` faces are a table in the tests rather than something to catch on screen.
 
-use ui_components::components::app::send_mood::SendMood;
-use ui_components::components::app::send_pill::{PillAction, SendPill as Pill};
+use mail_ui_kit::widgets::send_mood::SendMood;
+use mail_ui_kit::widgets::send_pill::{PillAction, SendPill as Pill};
 use ui_components::motion::detail::operation::{Operation, PendingToken};
 use ui_components::prelude::*;
 

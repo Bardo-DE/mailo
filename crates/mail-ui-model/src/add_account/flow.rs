@@ -1,0 +1,675 @@
+//! The Add Account sheet as a value: what is on screen, and what each thing the person does or
+//! the world answers makes of it.
+//!
+//! [`Flow::update`] is the whole of it: an event in, the next step out, and at most one thing to
+//! [`Do`]. Nothing here draws, waits or reaches a server; [`super::run`] does what is asked and
+//! answers with the next event.
+//!
+//! - Nothing is looked up before the form is sent, and a step that waits takes no second send.
+//! - A typed password moves from the form into the one [`Do`] that needs it, and is held nowhere
+//!   else; a form shown again is empty of it.
+//! - An answer that does not belong to the step on screen changes nothing.
+
+use super::form::{Edit, ServerForm};
+use account_core::{Credential, ProviderId};
+use account_provider::Issuer;
+use mail_logic::account::Setup;
+use mail_logic::password::Password;
+
+/// The password a provider takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    /// The account's own.
+    Password,
+    /// One the provider issues for other apps.
+    AppPassword,
+    /// None: its accounts sign in in a browser.
+    Browser,
+}
+
+/// A row of the provider list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub id: ProviderId,
+    pub label: String,
+    pub takes: Takes,
+    /// The domains its own addresses are at. The row that takes any address has none.
+    pub domains: Vec<String>,
+}
+
+impl Choice {
+    /// Whether this is "Other…": any address, at any server.
+    pub fn is_other(&self) -> bool {
+        self.domains.is_empty()
+    }
+}
+
+/// How an account that was found signs in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Auth {
+    Password,
+    Browser { issuer: Issuer, scopes: Vec<String> },
+}
+
+/// What looking an address up came to.
+#[derive(Debug)]
+pub enum Looked {
+    Found {
+        setup: Box<Setup>,
+        auth: Auth,
+    },
+    /// Nothing usable is published: the servers are typed.
+    Ask,
+}
+
+/// Why no account came of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Fault {
+    /// The sign-in, or the address, was not taken.
+    Refused,
+    /// The server was not reached.
+    Unreachable,
+    /// Something answered in a way that cannot be read.
+    Unreadable,
+    /// This build has no client for the provider's browser sign-in.
+    NoClient,
+    /// The provider does not let an account like this in.
+    Forbidden,
+    /// The sign-in was good and the account could not be kept.
+    Unsaved,
+}
+
+impl Fault {
+    /// Whether asking again can change it.
+    pub fn retries(self) -> bool {
+        !matches!(self, Fault::Forbidden | Fault::NoClient)
+    }
+}
+
+/// A fault, with the words that name its cause when there are any: the server's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub fault: Fault,
+    pub detail: Option<String>,
+}
+
+impl From<Fault> for Failure {
+    fn from(fault: Fault) -> Self {
+        Failure {
+            fault,
+            detail: None,
+        }
+    }
+}
+
+/// The step on screen.
+#[derive(Debug, Default)]
+pub enum Step {
+    Providers {
+        query: String,
+        cursor: Option<ProviderId>,
+    },
+    SignIn {
+        choice: Choice,
+        address: String,
+        /// `None` when no password is asked for.
+        password: Option<Password>,
+    },
+    Servers {
+        choice: Choice,
+        address: String,
+        password: Password,
+        form: ServerForm,
+    },
+    /// The address is being looked up.
+    Looking {
+        choice: Choice,
+        address: String,
+        password: Option<Password>,
+    },
+    /// The browser sign-in: its page, once it has one.
+    Browser {
+        choice: Choice,
+        address: String,
+        setup: Box<Setup>,
+        page: Option<Page>,
+    },
+    Adding {
+        choice: Choice,
+        address: String,
+    },
+    Failed {
+        choice: Choice,
+        address: String,
+        failure: Failure,
+    },
+    /// The window closes.
+    #[default]
+    Closed,
+}
+
+/// The page a browser sign-in waits on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    pub url: String,
+    pub copied: bool,
+}
+
+/// Which way an arrow key moves the list's cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toward {
+    Next,
+    Previous,
+}
+
+/// What the person did, or what the world answered.
+#[derive(Debug)]
+pub enum Event {
+    Query(String),
+    Cursor(ProviderId),
+    /// An arrow key in the search field.
+    Move(Toward),
+    Pick(ProviderId),
+    Address(String),
+    Password(Password),
+    Server(Edit),
+    Submit,
+    OpenAgain,
+    Copied,
+    Back,
+    Retry,
+    Cancel,
+    Looked(Looked),
+    /// The browser sign-in has its page.
+    Page(String),
+    /// The browser sign-in ended: its credential, or why there is none.
+    Signed(Result<Credential, String>),
+    Added,
+    Failed(Failure),
+}
+
+/// What to do next.
+#[derive(Debug)]
+pub enum Do {
+    /// Start this, in place of anything still running.
+    Start(Job),
+    /// Open this in the person's browser.
+    OpenPage(String),
+    /// Close the window; the address of the account that was added, if one was.
+    Close(Option<String>),
+}
+
+/// Something to wait for.
+#[derive(Debug)]
+pub enum Job {
+    Look { address: String },
+    Browser { issuer: Issuer, scopes: Vec<String> },
+    Add(Request),
+}
+
+/// What the add is handed. The secret is moved in and dropped with it.
+#[derive(Debug)]
+pub struct Request {
+    pub address: String,
+    pub setup: Setup,
+    pub password: Option<Password>,
+    pub signed: Option<Credential>,
+}
+
+/// The sheet. By default it is a closed one.
+#[derive(Debug, Default)]
+pub struct Flow {
+    pub choices: Vec<Choice>,
+    /// The address of an account being signed in again.
+    prefill: Option<String>,
+    pub step: Step,
+}
+
+impl Flow {
+    pub fn new(choices: Vec<Choice>, prefill: Option<String>) -> Flow {
+        Flow {
+            choices,
+            prefill,
+            step: listing(),
+        }
+    }
+
+    /// Whether what was started is still wanted. Once it is not, it is dropped, which ends it.
+    pub fn waits(&self) -> bool {
+        matches!(
+            self.step,
+            Step::Looking { .. } | Step::Browser { .. } | Step::Adding { .. }
+        )
+    }
+
+    /// The sheet after `event`, and what to do about it.
+    pub fn update(self, event: Event, now: jiff::Timestamp) -> (Flow, Option<Do>) {
+        let Flow {
+            choices,
+            prefill,
+            step,
+        } = self;
+        let (step, todo) = match (step, event) {
+            (Step::Closed, _) => (Step::Closed, None),
+            (_, Event::Cancel) => (Step::Closed, Some(Do::Close(None))),
+            (Step::Providers { cursor, .. }, Event::Query(query)) => {
+                (Step::Providers { query, cursor }, None)
+            }
+            (Step::Providers { query, .. }, Event::Cursor(id)) => (
+                Step::Providers {
+                    query,
+                    cursor: Some(id),
+                },
+                None,
+            ),
+            (Step::Providers { query, cursor }, Event::Move(toward)) => {
+                let cursor = moved(&listed(&choices, &query), cursor, toward);
+                (Step::Providers { query, cursor }, None)
+            }
+            (step @ Step::Providers { .. }, Event::Pick(id)) => {
+                match choices.iter().find(|choice| choice.id == id) {
+                    Some(choice) => (picked(choice, prefill.as_deref()), None),
+                    None => (step, None),
+                }
+            }
+            // Return in the list: the row under the cursor while it is listed, else the first.
+            (Step::Providers { query, cursor }, Event::Submit) => {
+                let rows = listed(&choices, &query);
+                let row = rows
+                    .iter()
+                    .find(|row| Some(&row.id) == cursor.as_ref())
+                    .or(rows.first());
+                match row {
+                    Some(choice) => (picked(choice, prefill.as_deref()), None),
+                    None => (Step::Providers { query, cursor }, None),
+                }
+            }
+            (
+                Step::SignIn {
+                    choice, password, ..
+                },
+                Event::Address(address),
+            ) => (
+                Step::SignIn {
+                    choice,
+                    address,
+                    password,
+                },
+                None,
+            ),
+            (
+                Step::SignIn {
+                    choice,
+                    address,
+                    password: Some(_),
+                },
+                Event::Password(typed),
+            ) => (
+                Step::SignIn {
+                    choice,
+                    address,
+                    password: Some(typed),
+                },
+                None,
+            ),
+            (
+                Step::SignIn {
+                    choice,
+                    address,
+                    password,
+                },
+                Event::Submit,
+            ) => sent(choice, address, password),
+            (
+                Step::Servers {
+                    choice,
+                    address,
+                    password,
+                    form,
+                },
+                Event::Server(edit),
+            ) => (
+                Step::Servers {
+                    choice,
+                    address,
+                    password,
+                    form: form.edited(edit),
+                },
+                None,
+            ),
+            (
+                Step::Servers {
+                    choice,
+                    address,
+                    password,
+                    form,
+                },
+                Event::Submit,
+            ) => match form.setup(&address, password, now) {
+                Ok((setup, password)) => add(choice, address, setup, Some(password), None),
+                Err(back) => {
+                    let (form, password) = *back;
+                    (
+                        Step::Servers {
+                            choice,
+                            address,
+                            password,
+                            form,
+                        },
+                        None,
+                    )
+                }
+            },
+            (
+                Step::Looking {
+                    choice,
+                    address,
+                    password,
+                },
+                Event::Looked(looked),
+            ) => found(choice, address, password, looked),
+            (
+                Step::Browser {
+                    choice,
+                    address,
+                    setup,
+                    page: None,
+                },
+                Event::Page(url),
+            ) => (
+                Step::Browser {
+                    choice,
+                    address,
+                    setup,
+                    page: Some(Page {
+                        url: url.clone(),
+                        copied: false,
+                    }),
+                },
+                Some(Do::OpenPage(url)),
+            ),
+            (
+                Step::Browser {
+                    choice,
+                    address,
+                    setup,
+                    page: Some(page),
+                },
+                Event::Copied,
+            ) => (
+                Step::Browser {
+                    choice,
+                    address,
+                    setup,
+                    page: Some(Page {
+                        copied: true,
+                        ..page
+                    }),
+                },
+                None,
+            ),
+            (step @ Step::Browser { .. }, Event::OpenAgain) => {
+                let open = match &step {
+                    Step::Browser {
+                        page: Some(page), ..
+                    } => Some(Do::OpenPage(page.url.clone())),
+                    _ => None,
+                };
+                (step, open)
+            }
+            (
+                Step::Browser {
+                    choice,
+                    address,
+                    setup,
+                    ..
+                },
+                Event::Signed(Ok(credential)),
+            ) => add(choice, address, *setup, None, Some(credential)),
+            (
+                Step::Browser {
+                    choice,
+                    address,
+                    page,
+                    ..
+                },
+                Event::Signed(Err(why)),
+            ) => (
+                Step::Failed {
+                    choice,
+                    address,
+                    failure: Failure {
+                        // One that ended before it had a page never reached the provider.
+                        fault: match page {
+                            Some(_) => Fault::Refused,
+                            None => Fault::Unreachable,
+                        },
+                        detail: Some(why),
+                    },
+                },
+                None,
+            ),
+            (Step::Adding { address, .. }, Event::Added) => {
+                (Step::Closed, Some(Do::Close(Some(address))))
+            }
+            (
+                Step::Looking {
+                    choice, address, ..
+                }
+                | Step::Browser {
+                    choice, address, ..
+                }
+                | Step::Adding { choice, address },
+                Event::Failed(failure),
+            ) => (
+                Step::Failed {
+                    choice,
+                    address,
+                    failure,
+                },
+                None,
+            ),
+            (
+                Step::Failed {
+                    choice,
+                    address,
+                    failure,
+                },
+                Event::Retry,
+            ) if failure.fault.retries() => (asked(choice, address), None),
+            (Step::SignIn { .. } | Step::Servers { .. } | Step::Failed { .. }, Event::Back) => {
+                (listing(), None)
+            }
+            (step, _) => (step, None),
+        };
+        (
+            Flow {
+                choices,
+                prefill,
+                step,
+            },
+            todo,
+        )
+    }
+}
+
+/// The rows a search for `query` keeps, in their order: the providers whose name holds it, and
+/// "Other…", which any search keeps.
+pub fn listed<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
+    let wanted = query.trim().to_lowercase();
+    choices
+        .iter()
+        .filter(|choice| choice.is_other() || choice.label.to_lowercase().contains(&wanted))
+        .collect()
+}
+
+/// The row an arrow key moves to: from none, Next is the first and Previous the last; at either
+/// end it stays.
+fn moved(rows: &[&Choice], cursor: Option<ProviderId>, toward: Toward) -> Option<ProviderId> {
+    let last = rows.len().checked_sub(1)?;
+    let at = cursor.and_then(|id| rows.iter().position(|row| row.id == id));
+    let to = match (at, toward) {
+        (None, Toward::Next) => 0,
+        (None, Toward::Previous) => last,
+        (Some(at), Toward::Next) => (at + 1).min(last),
+        (Some(at), Toward::Previous) => at.saturating_sub(1),
+    };
+    rows.get(to).map(|row| row.id.clone())
+}
+
+/// The first form of the row picked. An account that is new has no address to start from.
+fn picked(choice: &Choice, prefill: Option<&str>) -> Step {
+    asked(choice.clone(), prefill.unwrap_or_default().to_owned())
+}
+
+/// The provider list, from the top.
+fn listing() -> Step {
+    Step::Providers {
+        query: String::new(),
+        cursor: None,
+    }
+}
+
+/// The first form of `choice`, with a password asked for unless it signs in in a browser.
+fn asked(choice: Choice, address: String) -> Step {
+    Step::SignIn {
+        password: (choice.takes != Takes::Browser).then(Password::default),
+        choice,
+        address,
+    }
+}
+
+/// The first form, sent: looked up when it is full and the address may be the provider's.
+fn sent(choice: Choice, address: String, password: Option<Password>) -> (Step, Option<Do>) {
+    let empty = |password: &Password| password.is_empty();
+    if address.trim().is_empty() || password.as_ref().is_some_and(empty) {
+        return (
+            Step::SignIn {
+                choice,
+                address,
+                password,
+            },
+            None,
+        );
+    }
+    let address = address.trim().to_lowercase();
+    // iCloud picked with a Gmail address (an Apple ID often is one) is a mistake to say, not an
+    // address to follow to Google's sign-in.
+    match elsewhere(&choice, &address) {
+        Some(said) => (
+            Step::Failed {
+                choice,
+                address,
+                failure: Failure {
+                    fault: Fault::Refused,
+                    detail: Some(said),
+                },
+            },
+            None,
+        ),
+        None => {
+            let look = Job::Look {
+                address: address.clone(),
+            };
+            (
+                Step::Looking {
+                    choice,
+                    address,
+                    password,
+                },
+                Some(Do::Start(look)),
+            )
+        }
+    }
+}
+
+/// What to say when `address` is at another provider's own domain than `picked`'s; `None` when
+/// it may be `picked`'s: one of its domains, someone's own domain, or any address for "Other…".
+fn elsewhere(picked: &Choice, address: &str) -> Option<String> {
+    if picked.is_other() {
+        return None;
+    }
+    let other = mail_core::client::discover::claimed_by(address)?;
+    (other.id != picked.id).then(|| {
+        crate::copy::errors::address_at_other_provider(
+            address,
+            &other.label,
+            &picked.label,
+            &picked.domains,
+        )
+    })
+}
+
+/// What the lookup's answer leads to.
+fn found(
+    choice: Choice,
+    address: String,
+    password: Option<Password>,
+    looked: Looked,
+) -> (Step, Option<Do>) {
+    match (looked, password) {
+        (
+            Looked::Found {
+                setup,
+                auth: Auth::Browser { issuer, scopes },
+            },
+            _,
+        ) => (
+            Step::Browser {
+                choice,
+                address,
+                setup,
+                page: None,
+            },
+            Some(Do::Start(Job::Browser { issuer, scopes })),
+        ),
+        (
+            Looked::Found {
+                setup,
+                auth: Auth::Password,
+            },
+            Some(password),
+        ) => add(choice, address, *setup, Some(password), None),
+        // The form asked for no password, and the account turns out to want one.
+        (_, None) => (
+            Step::SignIn {
+                choice,
+                address,
+                password: Some(Password::default()),
+            },
+            None,
+        ),
+        (Looked::Ask, Some(password)) => (
+            Step::Servers {
+                form: ServerForm::guessed(mail_core::client::discover::typed_domain(&address)),
+                choice,
+                address,
+                password,
+            },
+            None,
+        ),
+    }
+}
+
+fn add(
+    choice: Choice,
+    address: String,
+    setup: Setup,
+    password: Option<Password>,
+    signed: Option<Credential>,
+) -> (Step, Option<Do>) {
+    let request = Request {
+        address: address.clone(),
+        setup,
+        password,
+        signed,
+    };
+    (
+        Step::Adding { choice, address },
+        Some(Do::Start(Job::Add(request))),
+    )
+}
+
+#[cfg(test)]
+#[path = "flow_tests.rs"]
+mod tests;

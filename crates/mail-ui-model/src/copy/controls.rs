@@ -210,3 +210,10 @@ pub const PROPOSE_NEW_TIME: &str = "Propose New Time";
 pub const SEND_PROPOSAL: &str = "Send Proposal";
 /// Settings › General: lists the calendars to pick from (the system may ask for access first).
 pub const CHOOSE_CALENDAR: &str = "Choose\u{2026}";
+
+// Add Account: its buttons, and the disclosure over a server's security and port.
+pub const BACK: &str = "Back";
+pub const CONTINUE: &str = "Continue";
+pub const OPEN_AGAIN: &str = "Open Again";
+pub const COPIED: &str = "Copied";
+pub const ADVANCED: &str = "Advanced";

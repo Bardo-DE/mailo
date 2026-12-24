@@ -13,7 +13,7 @@ Effects live at the edges, and the layering encodes that:
   `IoNeed` rather than satisfying it.
 - `mail-accounts` is pure too, and is the one place mailo's mail types (`AccountId`, `OAuthIssuer`,
   `mail_proto::Credential`) are converted to and from the accounts service's, and where the
-  decisions over what the service says live: discovery, the add-account sheet's draft, which
+  decisions over what the service says live: discovery, which
   provider an address is on, the sign-in's errors and the invitation's calendar. The pure crates
   above, `mail-logic` included, name nothing of the service (`scripts/boundary.toml` holds them to it).
 - `mail-store` may touch the disk, and is the only crate that speaks SQL.

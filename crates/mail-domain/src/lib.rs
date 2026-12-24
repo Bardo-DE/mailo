@@ -1,9 +1,10 @@
 //! Product vocabulary for the mail client. Pure data and pure functions.
 //!
-//! This crate has no I/O, no async, no clock, and no knowledge of SQL or of any wire
+//! This crate has no I/O, no async runtime, no clock, and no knowledge of SQL or of any wire
 //! protocol's syntax. It does own [`RemoteRef`] and [`ProtoOp`] — "this message, over there"
 //! and "do this remotely" are product vocabulary that `mail-store` must persist, and
-//! `mail-store` cannot see `mail-proto`.
+//! `mail-store` cannot see `mail-proto`. The one seam it names is the calendar store
+//! ([`calendar::CalendarStore`]), which each platform implements over its own.
 //!
 //! The formats a mail client reads and writes as bytes in, values out are here too: messages
 //! ([`mime`]), vCard and iCalendar ([`pim`]), and mail at rest in files ([`archive`]).
@@ -14,6 +15,7 @@ pub mod app;
 pub mod archive;
 pub mod autocrypt;
 pub mod blob_hash;
+pub mod calendar;
 pub mod commit;
 pub mod content;
 pub mod content_id;

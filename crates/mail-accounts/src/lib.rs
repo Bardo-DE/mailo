@@ -6,7 +6,6 @@
 //! service's, `*_from_service` takes the service's to a mail value. A conversion that can fail
 //! says why in its own error.
 
-pub mod add_account;
 pub mod calendar;
 pub mod discover;
 pub mod provider;
@@ -40,12 +39,7 @@ pub fn issuer_from_service(issuer: Issuer) -> Result<OAuthIssuer, NoMailUse> {
     match issuer {
         Issuer::Google => Ok(OAuthIssuer::Google),
         Issuer::Microsoft => Ok(OAuthIssuer::Microsoft),
-        Issuer::Dropbox
-        | Issuer::Box
-        | Issuer::Fastmail
-        | Issuer::OpenRouter
-        | Issuer::OpenAi
-        | Issuer::Yahoo => Err(NoMailUse(issuer)),
+        Issuer::Dropbox | Issuer::Box | Issuer::Fastmail | Issuer::Yahoo => Err(NoMailUse(issuer)),
     }
 }
 

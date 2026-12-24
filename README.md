@@ -2,7 +2,7 @@
 
 mailo is a desktop mail client written in Rust. It keeps your mail in a local SQLite database,
 talks to servers over IMAP, POP3, JMAP and Microsoft Graph, sends over SMTP, JMAP or Graph, and
-draws its window with [the UI kit](https://github.com/Bardo-DE/bardo) (Blitz and wgpu; there is no
+draws its window with [the UI kit](https://github.com/Bardo-DE/ui) (Blitz and wgpu; there is no
 webview). One binary, `mailo`, is both the window (no arguments) and a command line (anything
 else), over the same store.
 

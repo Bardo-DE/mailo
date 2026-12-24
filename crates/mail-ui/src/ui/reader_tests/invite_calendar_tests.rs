@@ -10,10 +10,10 @@ use crate::reader::calendar::Calendars;
 use crate::reader::calendar::flow::{self, Added, Kept};
 use crate::ui::fixtures::client as client_over;
 use crate::ui::fixtures::{Seen, click, dispatching, rebuild_into, seeded, settle_for};
-use account_calendar::When;
 use dioxus::dioxus_core::VirtualDom;
 use mail_core::client::message::Looks;
 use mail_core::client::testing::Store;
+use mail_domain::calendar::When;
 use mail_domain::*;
 use mail_ui_model::copy::controls;
 use std::sync::Arc;
@@ -54,7 +54,9 @@ async fn add_puts_the_event_in_the_chosen_calendar_as_the_organiser_sent_it() {
     assert_eq!(event.summary, "Design review");
     assert_eq!(event.location.as_deref(), Some("Room 2"));
     // 14:00 in Berlin on 5 October 2026 is 12:00 UTC: 1 790 000 000 s is 2026-09-21.
-    assert!(matches!(event.when, When::Timed { start, end } if end.0 - start.0 == 3600));
+    assert!(
+        matches!(event.when, When::Timed { start, end } if end.duration_since(start) == jiff::SignedDuration::from_hours(1))
+    );
     // The object a calendar keeps is the event, not the message that carried it.
     assert!(!event.ics.contains("METHOD:"), "{}", event.ics);
     assert!(

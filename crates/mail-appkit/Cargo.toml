@@ -23,9 +23,8 @@ allow_attributes_without_reason = "warn"
 
 # Every dependency is macOS-only: the crate is `#![cfg(target_os = "macos")]` and is empty elsewhere.
 [target.'cfg(target_os = "macos")'.dependencies]
-# The calendar store's trait and values, which EventKit implements here: the accounts service forbids `unsafe`,
-# so the macOS backend lives in this crate. No `eds`: nothing here reaches a bus.
-account-calendar.workspace = true
+# The calendar store's trait and values, which EventKit implements here (`mail_domain::calendar`).
+mail-domain.workspace = true
 # A oneshot to carry an EventKit answer back to the future that asked: `sync` only, no runtime.
 tokio = { workspace = true, features = ["sync"] }
 objc2.workspace = true

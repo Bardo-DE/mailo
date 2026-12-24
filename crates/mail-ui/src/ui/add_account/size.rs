@@ -8,14 +8,14 @@
 
 use ui_blitz::{Extent, WindowSize};
 
-use super::map::Step;
+use mail_ui_model::add_account::flow::Step;
 
 /// The width of a window that draws a list, a short form or a status.
 const NARROW: u32 = 480;
 /// The width of the server form: a label and an entry side by side, in titled parts.
 const WIDE: u32 = 560;
 
-/// The list as `ui-shell::accounts` draws it: the title, the search field and the room under
+/// The list as `steps` draws it: the title, the search field and the room under
 /// them, then the rows and the button. What the window opens at.
 const LIST: u32 = 157;
 /// One provider of the list.
@@ -27,9 +27,9 @@ const SENTENCE: u32 = 135;
 
 /// How wide the window is while it shows `step`: the server form, read in titled parts, is
 /// wider than every other step.
-pub(super) fn width(step: Option<&Step>) -> u32 {
+pub(super) fn width(step: &Step) -> u32 {
     match step {
-        Some(Step::SignIn(props)) if props.fields.iter().any(|field| field.part.is_some()) => WIDE,
+        Step::Servers { .. } => WIDE,
         _ => NARROW,
     }
 }

@@ -1,0 +1,16 @@
+/* SendPill: a dark pill at the bottom centre that slides up on `data-shown=visible`, a `ProgressIndicator` ring that drains as the countdown runs
+   (inked for the dark pill), and Undo while counting.
+   The outbox's states: `data-mood=fatal` turns the pill `--danger` with its ink. The refusal is a second, lighter line under the text, and may wrap. */
+
+.ds-send-pill{ position:absolute; left:50%; bottom:14px; z-index:var(--z-send-pill); transform:translateX(-50%) translateY(160%); display:flex; align-items:center; gap:var(--s-10);
+  background:var(--ink); color:var(--paper); border-radius:var(--r-pill); padding:var(--s-6) var(--s-6) var(--s-6) var(--s-12); font-size:var(--fs-meta); font-weight:600; box-shadow:var(--shadow-2);
+  transition:transform var(--t-move) var(--e-out); white-space:nowrap; }
+.ds-send-pill[*|data-shown=visible]{ transform:translateX(-50%) translateY(0); }
+.ds-send-pill .ds-progress[*|data-style=ring] .ds-progress-track{ color:var(--paper); opacity:.25; }
+.ds-send-pill .ds-progress[*|data-style=ring] .ds-progress-fill{ color:var(--paper); }
+.ds-send-pill .ds-send-pill-undo{ border:0; cursor:default; background:var(--paper); color:var(--ink); border-radius:var(--r-pill); padding:var(--s-4) var(--s-12); font-size:var(--fs-small); font-weight:700; }
+
+.ds-send-pill[*|data-mood=fatal]{ background:var(--danger); color:var(--danger-ink); }
+.ds-send-pill-text{ display:flex; flex-direction:column; gap:var(--s-2); }
+.ds-send-pill-why{ font-weight:500; opacity:.8; white-space:normal; max-width:280px; }
+.ds-send-pill[*|data-mood=fatal] .ds-send-pill-undo{ background:var(--danger-ink); color:var(--danger); }

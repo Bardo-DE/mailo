@@ -1,0 +1,143 @@
+//! `SendPill`: undo send, a countdown ring and an Undo, then "Sent".
+//!
+//! The consumer owns the countdown ([`SEND_COUNTDOWN`] in [`SEND_TICK`] steps) and passes the
+//! elapsed share as `progress`; the ring is a `ProgressIndicator { style: Ring }` showing what is
+//! left of it, so the arc drains as the share grows. The send is an [`Operation`]: `Running`
+//! while it counts (Undo is offered), `Idle` once it is done (Undo goes, and after `ToastHold`
+//! the pill slides away). The pill slides up on the frame after it mounts, by a CSS transition.
+//!
+//! The outbox's states ride on the same pill: a failed [`SendMood`] turns it `--danger`, the button
+//! can say Cancel or be absent ([`PillAction`]), and a refusal reads as a second line under the
+//! text.
+
+use crate::widgets::hold_for::{Begin, HoldFor, HoldForIn, use_hold_for};
+use crate::widgets::send_mood::SendMood;
+use base_machine::time::FRAME_SLACK;
+use dioxus::prelude::*;
+use mail_ui_model::copy::controls;
+use std::time::Duration;
+use ui_components::base::vocab::shown_word;
+use ui_components::components::controls::progress::model::{Progress, ProgressStyle};
+use ui_components::components::controls::progress::view::ProgressIndicator;
+use ui_components::ids::Fraction;
+use ui_components::motion::detail::operation::Operation;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
+use ui_components::style::tokens::delay::DelayToken;
+
+/// How long an undo-send countdown runs (proposed), the consumer's to count.
+pub const SEND_COUNTDOWN: Duration = Duration::from_secs(5);
+
+/// One step of that countdown (proposed).
+pub const SEND_TICK: Duration = Duration::from_secs(1);
+
+/// What is left of the countdown, for the ring: the whole ring at the start, none at the end.
+fn remaining(progress: Fraction) -> Fraction {
+    Fraction(1000 - progress.clamped().0)
+}
+
+/// What the pill's button offers while counting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PillAction {
+    /// "Undo": take back a send in its grace period, or one waiting in the outbox.
+    #[default]
+    Undo,
+    /// "Cancel": the same act, named for a send held for later.
+    Cancel,
+    /// No button: a send that is under way or has failed has nothing to take back.
+    Nothing,
+}
+
+impl PillAction {
+    /// The button's word, or `None` for no button.
+    fn word(self) -> Option<&'static str> {
+        match self {
+            PillAction::Undo => Some(controls::UNDO),
+            PillAction::Cancel => Some(controls::CANCEL),
+            PillAction::Nothing => None,
+        }
+    }
+}
+
+/// The undo-send pill.
+///
+/// `operation` is the send: `Running` while it counts down, `Idle` once it is sent. `Fatal` turns
+/// the pill `--danger`. `action` is the button's word while counting (`onundo` hears it either
+/// way). `refusal` is a second line under the text: why an Undo or Cancel was refused ("Too late
+/// to take it back"), or "No recipients".
+#[component]
+pub fn SendPill(
+    text: String,
+    progress: Fraction,
+    operation: Operation,
+    onundo: EventHandler<()>,
+    #[props(default)] mood: SendMood,
+    #[props(default)] action: PillAction,
+    #[props(default)] refusal: Option<String>,
+    #[props(default)] common: Common,
+) -> Element {
+    let sent = matches!(operation, Operation::Idle);
+    let word = if sent { None } else { action.word() };
+    // The pill slides up on the frame after it mounts. Sent: "Sent" stays up for ToastHold, then
+    // the pill slides away.
+    let entering = use_hold_for(FRAME_SLACK, Begin::AtMount);
+    let leaving = use_hold_for(DelayToken::ToastHold.delay(), Begin::OnStart);
+    if sent && *leaving.state().peek() == HoldFor::Rest {
+        leaving.send_from_render(HoldForIn::Start);
+    }
+    let shown = match (*entering.state().read(), *leaving.state().read()) {
+        (HoldFor::Held(_), _) | (_, HoldFor::Done) => false,
+        (HoldFor::Rest | HoldFor::Done, HoldFor::Rest | HoldFor::Held(_)) => true,
+    };
+    let class = common.class("ds-send-pill");
+    let data = common.data_attributes();
+    let busy = (!sent).then_some("true");
+    rsx! {
+        div {
+            id: common.id.clone(),
+            class,
+            "data-shown": shown_word(shown),
+            "data-mood": mood.attr(),
+            role: "status",
+            "aria-busy": busy,
+            "aria-label": common.aria_label.clone(),
+            onmounted: move |event| common.mounted(event),
+            ..data,
+            ProgressIndicator {
+                style: ProgressStyle::Ring,
+                progress: Progress::Known(remaining(progress)),
+                size: ControlSize::Small,
+            }
+            if let Some(why) = refusal {
+                span { class: "ds-send-pill-text",
+                    span { "{text}" }
+                    span { class: "ds-send-pill-why", "{why}" }
+                }
+            } else {
+                span { "{text}" }
+            }
+            if let Some(word) = word {
+                button {
+                    r#type: "button",
+                    class: "ds-send-pill-undo",
+                    onclick: move |_| onundo.call(()),
+                    "{word}"
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remaining;
+    use ui_components::ids::Fraction;
+
+    #[test]
+    fn the_ring_holds_what_is_left_of_the_countdown() {
+        const CASES: &[(u16, u16)] = &[(0, 1000), (400, 600), (1000, 0), (1400, 0)];
+        for &(elapsed, want) in CASES {
+            assert_eq!(remaining(Fraction(elapsed)), Fraction(want), "{elapsed}");
+        }
+    }
+}

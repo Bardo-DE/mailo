@@ -40,7 +40,7 @@ reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom",
 # `mail-app`, draw nothing either is scripts/check-source.sh's.
 [[forbid]]
 crates = ["mail-ui-model"]
-reach_none = ["dioxus", "ui-components", "ui-shell", "ui-motion", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
+reach_none = ["dioxus", "ui-components", "ui-motion", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
 
 # Below the core, and drawing nothing: anyview is `mail-ui`'s reader's alone.
 [[forbid]]

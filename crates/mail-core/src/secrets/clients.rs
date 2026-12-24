@@ -20,6 +20,7 @@ use account_oauth::ClientRegistry;
 use account_provider::{
     ClientChannel, ClientEntry, ClientId, ClientsFile, Issuer, IssuerEndpoints, parse_clients,
 };
+use serde::Deserialize as _;
 use std::path::{Path, PathBuf};
 
 /// The channel mailo's ids are registered for. mailo has no build channels of its own.
@@ -257,11 +258,28 @@ fn read(path: Option<&Path>) -> Result<ClientsFile, CredentialError> {
     };
     match text(path)? {
         None => Ok(ClientsFile::default()),
-        Some(text) => parse_clients(&text).map_err(|e| CredentialError::Unreadable {
-            path: path.to_owned(),
-            source: e.into(),
-        }),
+        Some(text) => for_known_issuers(&text)
+            .and_then(|text| Ok(parse_clients(&text)?))
+            .map_err(|source| CredentialError::Unreadable {
+                path: path.to_owned(),
+                source,
+            }),
     }
+}
+
+/// A clients file's text without its rows for issuers this build knows nothing of. The file is
+/// every program's of the desktop: another's client is no reason to lose mail's own.
+fn for_known_issuers(text: &str) -> Result<String, crate::net::Source> {
+    let mut file: toml::Table = text.parse()?;
+    if let Some(toml::Value::Array(rows)) = file.get_mut("client") {
+        // Only a named issuer that is unknown drops a row: one with none is damaged, and
+        // `parse_clients` says so.
+        rows.retain(|row| {
+            row.get("issuer")
+                .is_none_or(|issuer| Issuer::deserialize(issuer.clone()).is_ok())
+        });
+    }
+    Ok(toml::to_string(&file)?)
 }
 
 #[cfg(test)]

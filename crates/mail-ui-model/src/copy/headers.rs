@@ -81,3 +81,8 @@ pub const MEMBERS: &str = "Members";
 pub const CALENDAR: &str = "Calendar";
 /// Settings › General's fourth group: how mailo updates itself.
 pub const UPDATES: &str = "Updates";
+
+// Add Account: the parts of the form of typed servers.
+pub const INCOMING: &str = "Incoming";
+pub const OUTGOING: &str = "Outgoing";
+pub const SIGN_IN: &str = "Sign in";

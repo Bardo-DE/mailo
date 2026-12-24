@@ -43,7 +43,7 @@ pub(in crate::ui) mod tests {
 
     /// Everything the window's markup is styled by: the UI kit's stylesheet, then mailo's.
     pub(in crate::ui) fn full_css() -> String {
-        format!("{}\n{}", ui_components::stylesheet(), *STYLE)
+        format!("{}\n{}", mail_ui_kit::kit::stylesheet(), *STYLE)
     }
 
     /// The custom properties mailo's own rules use that the stylesheet does not declare: the
@@ -56,7 +56,7 @@ pub(in crate::ui) mod tests {
             profile: Profile::Strict,
             own_vars: PER_ELEMENT.iter().map(|name| (*name).to_owned()).collect(),
             exceptions: super::exceptions::STYLE,
-            ..LintConfig::new(&ui_components::kits())
+            ..LintConfig::new(&mail_ui_kit::kit::kits())
         }
     }
 
@@ -68,7 +68,7 @@ pub(in crate::ui) mod tests {
             &full_css(),
             &LintConfig {
                 exceptions: super::exceptions::MARKUP,
-                ..LintConfig::new(&ui_components::kits())
+                ..LintConfig::new(&mail_ui_kit::kit::kits())
             },
         )
     }

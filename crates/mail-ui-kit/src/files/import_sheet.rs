@@ -21,6 +21,7 @@ use crate::menu::{MenuItem, Right, anchor_at, narrowed, palette_groups};
 use crate::pick::{Ask, choose};
 use crate::press::{SheetClose, available, on_primary};
 use crate::view::{FileSheet, Shell};
+use crate::widgets::pick_list::PickList;
 use mail_ui_model::copy;
 
 /// The path the sheet's field holds.
@@ -191,7 +192,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                         // The folders are in memory, so the list narrows on every keystroke.
                         // Escape closes it whatever the field holds, as in Move to.
                         if menu_open() {
-                            PickList::<String> {
+                            PickList {
                                 anchor: anchor_at(into_button()),
                                 label: copy::menus::IMPORT_INTO,
                                 placeholder: copy::menus::FIND_A_FOLDER,

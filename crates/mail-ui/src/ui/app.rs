@@ -24,10 +24,10 @@ use mail_ui_kit::view::{
 };
 use mail_ui_model::ask::{Ask, Open};
 use mail_ui_model::selection::Toward;
-use ui_components::components::app::spaces::{Showing, SwitchChord, Switched, use_spaces};
 use ui_components::components::chrome::split_view::model::{PaneSize, PaneSpec, SplitPane};
 use ui_components::components::chrome::split_view::view::SplitView;
 use ui_components::prelude::*;
+use ui_spaces::spaces::{Showing, SwitchChord, Switched, use_spaces};
 
 /// Put the window in the Space [`ask::space_for`] chooses for a window started on `ask` (`mailo
 /// open`, its conversation already in the shell), written so that is where the window is. Shown

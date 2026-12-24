@@ -17,7 +17,7 @@
 pub mod offer;
 pub mod providers;
 
-pub use offer::{Looked, settle, typed, typed_domain};
+pub use offer::{Looked, settle, typed_domain};
 
 use account_core::{Family, ServiceEndpoint, Tls as Wire};
 use account_discover::{Found as Servers, Outcome, ProviderLead, SearchError, Source as Via};

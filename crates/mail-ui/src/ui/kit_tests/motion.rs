@@ -9,6 +9,7 @@ use crate::ui::fixtures::{
 use crate::ui::fixtures::{
     settle_quiet, settle_until, settle_until_read, step_clock, step_clock_until_read,
 };
+use base_machine::time::clock::VirtualClock;
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
@@ -16,7 +17,6 @@ use mail_core::client::Client;
 use mail_core::client::testing::{Store, seed};
 use mail_domain::*;
 use std::sync::Arc;
-use ui_components::base::time::clock::VirtualClock;
 use ui_components::motion::settle::settle as anim_settle;
 use ui_components::prelude::*;
 
@@ -326,8 +326,7 @@ async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_c
         space,
         thread,
         mail_ui_kit::today::at(
-            now - jiff::SignedDuration::try_from(ui_components::components::app::spaces::IDLE)
-                .unwrap()
+            now - jiff::SignedDuration::try_from(ui_spaces::spaces::IDLE).unwrap()
                 - jiff::SignedDuration::from_secs(5),
         ),
     );

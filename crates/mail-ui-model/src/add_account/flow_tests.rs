@@ -1,0 +1,259 @@
+//! What each event makes of each step, with nothing run.
+
+use super::*;
+use crate::add_account::choices;
+use crate::add_account::form::{Protocol, Side};
+
+const SECRET: &str = "s3cret-pass-4417";
+
+fn password(text: &str) -> Event {
+    Event::Password(Password::new(text.to_owned()))
+}
+
+fn address(text: &str) -> Event {
+    Event::Address(text.to_owned())
+}
+
+fn pick(id: &str) -> Event {
+    Event::Pick(ProviderId::parse(id).unwrap())
+}
+
+/// A new sheet after `events`, and what the last one asked for.
+fn after(prefill: Option<&str>, events: impl IntoIterator<Item = Event>) -> (Flow, Option<Do>) {
+    events.into_iter().fold(
+        (Flow::new(choices(), prefill.map(str::to_owned)), None),
+        |(flow, _), event| flow.update(event, jiff::Timestamp::now()),
+    )
+}
+
+/// The events that send the first form of `id`.
+fn send(id: &str, at: &str, secret: Option<&str>) -> Vec<Event> {
+    [pick(id), address(at)]
+        .into_iter()
+        .chain(secret.map(password))
+        .chain([Event::Submit])
+        .collect()
+}
+
+#[test]
+fn the_list_is_mails_own_with_other_last_and_each_form_asks_for_what_its_provider_takes() {
+    let rows: Vec<(String, Takes)> = choices()
+        .iter()
+        .map(|choice| (choice.id.as_str().to_owned(), choice.takes))
+        .collect();
+    let want = [
+        ("google", Takes::Browser),
+        ("microsoft", Takes::Browser),
+        ("fastmail", Takes::AppPassword),
+        ("icloud", Takes::AppPassword),
+        ("yahoo", Takes::AppPassword),
+        ("gmx", Takes::Password),
+        ("generic-imap", Takes::Password),
+    ];
+    assert_eq!(rows, want.map(|(id, takes)| (id.to_owned(), takes)));
+    assert_eq!(
+        choices()
+            .iter()
+            .filter(|choice| choice.is_other())
+            .map(|choice| choice.id.as_str().to_owned())
+            .collect::<Vec<_>>(),
+        ["generic-imap"]
+    );
+    for (id, takes) in want {
+        let (flow, todo) = after(Some("ada@example.test"), [pick(id)]);
+        assert!(
+            todo.is_none(),
+            "{id}: something ran before the form was sent"
+        );
+        let Step::SignIn {
+            address, password, ..
+        } = flow.step
+        else {
+            panic!("{id}: {:?}", flow.step)
+        };
+        assert_eq!(address, "ada@example.test");
+        assert_eq!(password.is_some(), takes != Takes::Browser, "{id}");
+    }
+}
+
+#[test]
+fn a_form_is_sent_once_full_and_takes_no_second_send() {
+    let (flow, todo) = after(None, send("generic-imap", " ", Some(SECRET)));
+    assert!(todo.is_none() && matches!(flow.step, Step::SignIn { .. }));
+    let (flow, todo) = after(None, send("generic-imap", "ada@example.test", None));
+    assert!(todo.is_none() && matches!(flow.step, Step::SignIn { .. }));
+
+    let (flow, todo) = after(
+        None,
+        send("generic-imap", " Ada@Example.test ", Some(SECRET)),
+    );
+    let Some(Do::Start(Job::Look { address })) = todo else {
+        panic!("{todo:?}")
+    };
+    assert_eq!(address, "ada@example.test");
+    assert!(flow.waits());
+    assert!(
+        !format!("{flow:?}").contains(SECRET),
+        "the password is printed"
+    );
+    let (flow, todo) = flow.update(Event::Submit, jiff::Timestamp::now());
+    assert!(todo.is_none() && matches!(flow.step, Step::Looking { .. }));
+}
+
+/// iCloud picked with a Gmail address, as an Apple ID often is, says which address iCloud wants
+/// and looks nothing up. An address at no provider's own domain may be iCloud's, and "Other…"
+/// takes any.
+#[test]
+fn another_providers_address_is_said_and_followed_nowhere() {
+    let (flow, todo) = after(None, send("icloud", "ada@gmail.com", Some(SECRET)));
+    assert!(todo.is_none());
+    let Step::Failed { failure, .. } = flow.step else {
+        panic!("{:?}", flow.step)
+    };
+    assert_eq!(failure.fault, Fault::Refused);
+    assert_eq!(
+        failure.detail.as_deref(),
+        Some(
+            "ada@gmail.com belongs to Google. iCloud needs your iCloud address, one ending in \
+             @icloud.com, @me.com or @mac.com."
+        )
+    );
+    for (id, at) in [
+        ("icloud", "ada@example.test"),
+        ("generic-imap", "ada@gmail.com"),
+    ] {
+        let (_, todo) = after(None, send(id, at, Some(SECRET)));
+        assert!(
+            matches!(todo, Some(Do::Start(Job::Look { .. }))),
+            "{id} refused {at}"
+        );
+    }
+}
+
+#[test]
+fn an_address_that_turns_out_to_want_a_password_is_asked_for_one() {
+    let asked = send("google", "ada@example.test", None)
+        .into_iter()
+        .chain([Event::Looked(Looked::Ask)]);
+    let (flow, todo) = after(None, asked);
+    assert!(todo.is_none());
+    assert!(
+        matches!(&flow.step, Step::SignIn { address, password: Some(password), .. }
+            if address == "ada@example.test" && password.is_empty()),
+        "{:?}",
+        flow.step
+    );
+}
+
+#[test]
+fn typed_servers_are_added_with_the_password_typed_first_once_nothing_is_wrong() {
+    let typed = |edits: Vec<Edit>| {
+        send("generic-imap", "ada@example.test", Some(SECRET))
+            .into_iter()
+            .chain([Event::Looked(Looked::Ask)])
+            .chain(edits.into_iter().map(Event::Server))
+            .chain([Event::Submit])
+            .collect::<Vec<_>>()
+    };
+    let port = |text: &str| Edit::Port(Side::Incoming, text.to_owned());
+    let (flow, todo) = after(None, typed(vec![port("pop3")]));
+    assert!(todo.is_none() && matches!(flow.step, Step::Servers { .. }));
+
+    let (flow, todo) = after(None, typed(vec![Edit::Protocol(Protocol::Pop3)]));
+    assert!(matches!(flow.step, Step::Adding { .. }), "{:?}", flow.step);
+    let Some(Do::Start(Job::Add(request))) = todo else {
+        panic!("{todo:?}")
+    };
+    assert_eq!(request.address, "ada@example.test");
+    assert_eq!(
+        request.password.as_ref().map(Password::expose),
+        Some(SECRET)
+    );
+    assert!(!format!("{request:?}").contains(SECRET));
+}
+
+#[test]
+fn a_failure_goes_back_to_the_list_and_retries_only_when_that_can_help() {
+    for (fault, retries) in [
+        (Fault::Refused, true),
+        (Fault::Unreachable, true),
+        (Fault::Unreadable, true),
+        (Fault::Unsaved, true),
+        (Fault::NoClient, false),
+        (Fault::Forbidden, false),
+    ] {
+        let failed = || {
+            send("generic-imap", "ada@example.test", Some(SECRET))
+                .into_iter()
+                .chain([Event::Failed(fault.into())])
+        };
+        let (flow, _) = after(None, failed().chain([Event::Retry]));
+        match flow.step {
+            Step::SignIn {
+                address,
+                password: Some(password),
+                ..
+            } if retries => {
+                assert_eq!(address, "ada@example.test", "the address is kept");
+                assert!(password.is_empty(), "the password is not");
+            }
+            Step::Failed { .. } if !retries => {}
+            step => panic!("{fault:?}: {step:?}"),
+        }
+        let (flow, _) = after(None, failed().chain([Event::Back]));
+        assert!(matches!(flow.step, Step::Providers { .. }));
+    }
+}
+
+#[test]
+fn cancel_closes_every_step_with_no_account_and_what_comes_late_changes_nothing() {
+    let steps = [
+        vec![],
+        vec![pick("google")],
+        send("google", "ada@gmail.com", None),
+        send("generic-imap", "ada@example.test", Some(SECRET))
+            .into_iter()
+            .chain([Event::Looked(Looked::Ask)])
+            .collect(),
+    ];
+    for events in steps {
+        let (flow, todo) = after(None, events.into_iter().chain([Event::Cancel]));
+        assert!(matches!(todo, Some(Do::Close(None))), "{todo:?}");
+        assert!(!flow.waits());
+        for late in [Event::Added, Event::Page("x".into()), Event::Cancel] {
+            let (flow, todo) = after(None, [Event::Cancel, late]);
+            assert!(todo.is_none() && matches!(flow.step, Step::Closed));
+        }
+    }
+}
+
+#[test]
+fn the_search_keeps_other_and_return_picks_the_cursor_or_the_first_row() {
+    let query = |text: &str| Event::Query(text.to_owned());
+    let (next, previous) = (Toward::Next, Toward::Previous);
+    for (typed, moves, picks) in [
+        ("fast", vec![], "fastmail"),
+        (" MAIL ", vec![], "fastmail"),
+        ("mail", vec![next, next], "yahoo"),
+        ("zz", vec![], "generic-imap"),
+        ("", vec![previous], "generic-imap"),
+        ("", vec![previous, next], "generic-imap"),
+        ("", vec![next, previous], "google"),
+    ] {
+        let moves = moves.into_iter().map(Event::Move);
+        let events = [query(typed)]
+            .into_iter()
+            .chain(moves)
+            .chain([Event::Submit]);
+        let (flow, _) = after(None, events);
+        assert!(
+            matches!(&flow.step, Step::SignIn { choice, .. } if choice.id.as_str() == picks),
+            "{typed}: {:?}",
+            flow.step
+        );
+    }
+    // A cursor on a row the search no longer keeps is no cursor.
+    let hidden = Event::Cursor(ProviderId::parse("google").unwrap());
+    let (flow, _) = after(None, [hidden, query("fast"), Event::Submit]);
+    assert!(matches!(&flow.step, Step::SignIn { choice, .. } if choice.id.as_str() == "fastmail"));
+}

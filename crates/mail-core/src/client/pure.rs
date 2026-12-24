@@ -17,12 +17,6 @@ pub mod account {
         pub use mail_accounts::sign_in::signs_in_directly;
         pub use mail_logic::account::WAIT;
     }
-    pub mod draft {
-        pub use mail_accounts::add_account::{
-            Action, CopyMark, Draft, FieldDraft, ListKey, Out, Sheet, acted, is_manual, problem_of,
-            retries, shown,
-        };
-    }
 }
 pub mod attach {
     use crate::client::CallError;
@@ -186,7 +180,7 @@ pub mod contacts {
 }
 pub mod discover {
     pub use mail_accounts::discover::{
-        Failed, Found, Gap, Looked, Source, claimed_by, known, settle, typed, typed_domain,
+        Failed, Found, Gap, Looked, Source, claimed_by, known, settle, typed_domain,
     };
     pub mod providers {
         pub use mail_accounts::discover::providers::set;
@@ -208,7 +202,7 @@ pub mod import {
 }
 pub mod invite {
     use crate::client::CallError;
-    use account_calendar::{CalendarRef, CalendarStore, Event, Stored};
+    use mail_domain::calendar::{CalendarRef, CalendarStore, Event, Stored};
 
     pub use mail_accounts::calendar::{Followed, pick};
     pub use mail_domain::invite::Answered;

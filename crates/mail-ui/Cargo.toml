@@ -20,8 +20,8 @@ anyview = ["dep:anyview-peek", "dep:anyview-core"]
 email-headers.workspace = true
 email-quote.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
-anyview-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", optional = true }
-anyview-peek = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false, features = ["pane"], optional = true }
+anyview-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4", optional = true }
+anyview-peek = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4", default-features = false, features = ["pane"], optional = true }
 mime.workspace = true
 settings-types.workspace = true
 toml.workspace = true
@@ -29,12 +29,8 @@ toml.workspace = true
 # fresh for each run, named so no one can guess it, and only its owner's.
 tempfile.workspace = true
 account-core.workspace = true
-base-url.workspace = true
-account-capability.workspace = true
-account-sheet.workspace = true
 account-provider.workspace = true
 # `CalendarStore`, which the window's calendar seam (`calendar.rs`) is built over.
-account-calendar.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # The seams with the operating system that draw nothing: the launcher's count, the login item, the
@@ -78,9 +74,12 @@ ui-components.workspace = true
 ui-settings.workspace = true
 settings-store-fs.workspace = true
 ui-host-hooks.workspace = true
-# The account sheets' views: `ui_shell::accounts`, the parts the shell draws the same sheet with.
-# Only the accounts module is used; the shell's own surfaces (bar, dock, lock) are not drawn here.
-ui-shell.workspace = true
+# The Spaces: the sidebar's head and foot, the menu, switching and the Space editor's swatches.
+ui-spaces.workspace = true
+# The window's clock (`time::clock::sleep`) and the state machines it runs.
+base-machine.workspace = true
+# What a job of the Add Account window says, read as it is said (`StreamExt::next`).
+futures-util.workspace = true
 # The test driver (`Harness`, `Driver`, `Query`, `snapshot`; `pdf` is `Harness::pdf` for the print
 # tests), named by `testing` and by the window's own tests.
 ui-harness = { workspace = true, optional = true }
@@ -123,6 +122,8 @@ ignored = ["mail-ui"]
 
 [dev-dependencies]
 tempfile.workspace = true
+# The kind anyview reads a peeked part as, which the reader's anyview tests name.
+file-types.workspace = true
 # The headers and receipts the window's tests read (`reader_tests`).
 email-headers.workspace = true
 # `RemoteImages`, which the cache tests start from.

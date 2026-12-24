@@ -44,3 +44,6 @@ pub const CHOOSE_MAIL_FILE: &str = "Choose an mbox, .eml or .emlx file";
 /// The Import sheet's Folder… button: what it can pick.
 pub const CHOOSE_MAIL_FOLDER: &str =
     "Choose a Maildir, Apple Mail mailboxes or a Thunderbird profile";
+
+/// The pill over a link: a click copies the address.
+pub const COPY_LINK: &str = "Copy link";

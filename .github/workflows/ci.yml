@@ -111,9 +111,9 @@ jobs:
       - name: The window's words are in copy/
         run: ./scripts/check-copy.sh
 
-      # The [patch] block follows bardo's (vello, anyrender, dioxus): checked against bardo's root
+      # The [patch] block follows the UI kit's (vello, anyrender, dioxus): checked against the kit's root
       # Cargo.toml at the pinned tag, never against a copy kept here.
-      - name: The fork patches follow bardo's
+      - name: The fork patches follow the UI kit's
         run: ./scripts/check-fork-patches.sh
 
       # Cargo.toml hygiene: no dependency a crate does not use (cargo-shear), and every third-party
