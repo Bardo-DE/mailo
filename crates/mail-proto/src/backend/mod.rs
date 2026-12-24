@@ -1,19 +1,15 @@
 //! Backends: `ProtoOp` in, domain values out.
 //!
 //! A backend is **one connection**. POP3 and SMTP are different connections to different hosts,
-//! so submission is not part of an incoming backend — the runtime routes `ProtoOp::Submit` to a
-//! submitting backend of its own. The plan originally described `ImapBackend` as "IMAP session
-//! plus SMTP submit", which would have put two sockets behind one `Machine` and made the drive
-//! loop's single-transport shape a lie.
+//! so submission is not part of an incoming backend: the caller drives a
+//! [`SmtpSession`](crate::SmtpSession) over a connection of its own.
 
 mod folders;
 pub mod imap;
 pub mod pop3;
-pub mod smtp;
 
 pub use imap::{Found, ImapBackend, Quota, Searching};
 pub use pop3::{Pop3Backend, ServerCopies};
-pub use smtp::SmtpBackend;
 
 /// Whether a command walk needs the account's authentication in front of it.
 ///

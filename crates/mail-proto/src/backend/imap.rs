@@ -1,7 +1,7 @@
 //! IMAP as a [`Backend`].
 //!
-//! Submission is deliberately absent: it is a separate connection to a separate host and lives
-//! in [`crate::backend::SmtpBackend`].
+//! Submission is not here: it is a connection to another host, with a session of its own
+//! ([`crate::SmtpSession`]).
 
 mod quota;
 mod search;
@@ -88,7 +88,7 @@ pub struct ImapBackend {
     session: Option<ImapSession>,
     /// Bytes for the next [`ProtoOp::Append`].
     ///
-    /// Staged separately for the same reason `SmtpBackend` stages a submission: the op names a
+    /// Staged separately because the op names a
     /// `BlobHash`, and resolving one means reading the blob store, which is above this crate.
     staged: Option<Vec<u8>>,
     /// What the last envelope walk found on the server: every UID, with its size.

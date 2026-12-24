@@ -136,7 +136,7 @@ impl AccountEngine<ImapBackend> {
     ) -> Result<Vec<Found>, RuntimeError> {
         let mut transport = self.connect().await?;
         let mut walk = self.backend.searching(plan);
-        drive(&mut walk, &mut transport, cancel).await
+        Ok(drive(&mut walk, &mut transport, cancel).await?)
     }
 }
 

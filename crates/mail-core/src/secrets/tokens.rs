@@ -128,6 +128,63 @@ impl TokenSource for Held {
     }
 }
 
+/// What an account sends with where nothing renews it, read from the vault each time it is
+/// presented.
+pub struct Stored {
+    secrets: Vault,
+    account: AccountId,
+    /// Whether what it receives with sends too, where nothing of its own is kept for sending.
+    shared: bool,
+}
+
+// By hand: the vault holds secrets.
+impl std::fmt::Debug for Stored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stored")
+            .field("account", &self.account)
+            .field("shared", &self.shared)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Stored {
+    /// Most servers take one password for both directions; a few hosts really do differ, and
+    /// Graph never takes the incoming server's.
+    pub fn new(account: AccountId, plan: &AccountPlan, secrets: Vault) -> Self {
+        Self {
+            secrets,
+            account,
+            shared: plan.outgoing != Outgoing::Graph,
+        }
+    }
+
+    async fn get(&self, slot: Slot) -> Result<Credential, CredentialError> {
+        Ok(self.secrets.get(&Entry::new(&self.account, slot)).await?)
+    }
+}
+
+impl TokenSource for Stored {
+    fn ahead<'a>(&'a self, _: Token) -> Answer<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn after_refusal<'a>(&'a self, _: Token) -> Answer<'a, AfterRefusal> {
+        Box::pin(async { Ok(AfterRefusal::NotRenewable) })
+    }
+
+    fn current<'a>(&'a self, token: Token) -> Answer<'a, Credential> {
+        Box::pin(async move {
+            match token {
+                Token::Incoming => self.get(Slot::IncomingPassword).await,
+                Token::Sending => match self.get(Slot::OutgoingPassword).await {
+                    Err(_) if self.shared => self.get(Slot::IncomingPassword).await,
+                    kept => kept,
+                },
+            }
+        })
+    }
+}
+
 /// How long before an access token expires it counts as due, in seconds: renewed, and not presented
 /// again, so none expires on its way to a server.
 const RENEW_MARGIN: i64 = 60;

@@ -13,7 +13,9 @@
 //! misrepresent ownership. Time is an argument
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
-use crate::secrets::{Credential, Held};
+use crate::backend::graph::Graph;
+use crate::backend::socket::{Line, Smtp};
+use crate::backend::{Letter, Submit};
 use tokio_util::sync::CancellationToken;
 
 use crate::net::NetError;
@@ -26,20 +28,17 @@ use crate::runtime::pass::{
 };
 use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
 use crate::runtime::wanted::{BANDS, by_band};
-use crate::runtime::{RuntimeError, SyncReport, drive, drive_within};
-use crate::secrets::UnusableCredential;
-use crate::secrets::tokens::{AfterRefusal, Token, TokenSource};
-use jiff::{SignedDuration, Timestamp};
+use crate::runtime::{RuntimeError, SyncReport, drive_within};
+use crate::secrets::tokens::{AfterRefusal, Stored, Token, TokenSource};
+use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::mime::Posting;
 use mail_domain::{
-    AccountCaps, AccountPlan, BlobHash, Condstore, Endpoint, MailboxRef, MailboxRole, MessageId,
-    Outgoing, PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor,
-    SystemFlag, Tls, UidValidity, WatchMode,
+    AccountCaps, AccountPlan, BlobHash, Condstore, MailboxRef, MailboxRole, MessageId, Outgoing,
+    PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor, SystemFlag, Tls,
+    UidValidity, WatchMode,
 };
 use mail_logic::dispatch::Dispatch;
-use mail_proto::backend::SmtpBackend;
-use mail_proto::{Backend, Moved, ProtoOutcome, SignIn, Submission};
+use mail_proto::{Backend, Moved, ProtoOutcome};
 use mail_store::outbox::{Entry as OutboxEntry, Settle};
 use mail_store::{Store, StoreError, account, draft, folder, message, outbox, remote, sync};
 use std::sync::Arc;
@@ -172,10 +171,9 @@ pub struct AccountEngine<B: Backend> {
     dial: Option<Dial>,
     /// The connection to the incoming server the last operation finished on, or the one
     /// [`AccountEngine::reachable`] opened, for the next operation to go on.
-    kept: Option<Kept>,
-    /// The connection to the submission server the last submission was accepted on, signed in
-    /// and open for the next, until the drain it is part of ends.
-    sending: Option<(Kept, mail_proto::Open)>,
+    kept: Option<Line>,
+    /// What the account sends through, from the first message of a drain until its end.
+    outgoing: Option<Arc<dyn Submit>>,
     /// The oldest a message may be dated and still have its body fetched by a body pass
     /// ([`AccountEngine::downloading_since`]). `None`, every message, unless the account was set
     /// to be downloaded only so far back.
@@ -209,74 +207,6 @@ pub enum Notify {
     Absent,
 }
 
-/// How long a kept connection waits for the next operation before a new one is opened instead.
-///
-/// Long enough for what the store does between the steps of a pass, and far short of what a
-/// server lets a quiet connection sit: thirty minutes for IMAP (RFC 9051 §5.4), five for SMTP
-/// between commands (RFC 5321 §4.5.3.2.7). A NAT that forgets a quiet mapping sooner leaves a
-/// socket that only [`NetError::Stalled`] would end, minutes later; a minute is not that.
-const KEPT_FOR: SignedDuration = SignedDuration::from_secs(60);
-
-/// How long a server has to answer the `QUIT` that ends a drain or the `LOGOUT` that ends a
-/// pass.
-const SAYING_GOODBYE: Duration = Duration::from_secs(5);
-
-/// A connection kept from one operation for the next.
-#[derive(Debug)]
-struct Kept {
-    transport: Transport,
-    /// When the last operation on it finished, or it was opened.
-    at: Timestamp,
-    /// Whether a session has read its greeting and signed in: not yet, for the one
-    /// [`AccountEngine::reachable`] opened, which the first operation takes as a new one.
-    greeted: bool,
-}
-
-impl Kept {
-    fn now(transport: Transport, greeted: bool, at: Timestamp) -> Self {
-        Self {
-            transport,
-            at,
-            greeted,
-        }
-    }
-
-    /// Whether it has waited no longer than [`KEPT_FOR`].
-    fn fresh(&self, now: Timestamp) -> bool {
-        now.duration_since(self.at) < KEPT_FOR
-    }
-}
-
-/// The RFC 3461 parameters a draft's request for delivery reports puts on the envelope: a report
-/// when the message is delivered and when it fails, never one for a delay, which says only that a
-/// server is still trying. Headers rather than the whole message come back, as a report needs
-/// only enough to say which message it is about. `mail_proto::smtp` leaves them off, and still
-/// submits, when the server does not offer `DSN`.
-fn delivery_receipt(delivery: mail_domain::DeliveryReport) -> Option<mail_proto::smtp::Receipt> {
-    match delivery {
-        mail_domain::DeliveryReport::Unrequested => None,
-        mail_domain::DeliveryReport::Requested => Some(mail_proto::smtp::Receipt {
-            notify: mail_proto::smtp::Notify::On {
-                success: true,
-                failure: true,
-                delay: false,
-            },
-            ret: mail_proto::smtp::Return::Headers,
-            envid: None,
-        }),
-    }
-}
-
-/// Whether `e` is a submission connection that went away, or that the server closed with a 421
-/// (RFC 5321 §3.8): what a kept one answers when the server has had enough of it.
-fn let_go(e: &RuntimeError) -> bool {
-    use mail_proto::ProtoError::{Throttled, UnexpectedEof};
-    matches!(
-        e,
-        RuntimeError::Net(NetError::Io(_)) | RuntimeError::Proto(UnexpectedEof | Throttled { .. })
-    )
-}
-
 /// Opens a connection to the incoming server in place of [`Transport::connect`]: what a test hands
 /// [`AccountEngine::with_dial`] to play the server in memory, on a paused clock.
 pub type Dial = Arc<
@@ -306,7 +236,7 @@ impl<B: Backend> AccountEngine<B> {
             synced: Vec::new(),
             dial: None,
             kept: None,
-            sending: None,
+            outgoing: None,
             since: None,
             wanted: crate::runtime::wanted::Wanted::default(),
             picked: None,
@@ -395,7 +325,11 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn reachable(&mut self) -> Result<(), RuntimeError> {
         self.kept = None;
         let transport = self.connect().await?;
-        self.kept = Some(Kept::now(transport, false, self.clock.now()));
+        self.kept = Some(Line {
+            transport,
+            since: self.clock.now(),
+            greeted: false,
+        });
         Ok(())
     }
 
@@ -495,11 +429,31 @@ impl<B: Backend> AccountEngine<B> {
         op: ProtoOp,
         cancel: &CancellationToken,
     ) -> Result<ProtoOutcome, RuntimeError> {
-        self.run_leaving(op, cancel, None).await
+        let Some(tokens) = &self.tokens else {
+            return self.run_once(op, cancel).await;
+        };
+        let token = Token::Incoming;
+        let before = tokens.current(token).await?;
+        tokens.ahead(token).await?;
+        // A connection kept from before a renewal is signed in with the token it replaced, so
+        // the operation goes on a new one, which presents the renewed token.
+        if tokens.current(token).await? != before {
+            self.kept = None;
+        }
+        let first = self.run_once(op.clone(), cancel).await;
+        let refused = matches!(&first, Err(e) if matches!(e.retry(), Retry::NeedsReauth));
+        let Some(tokens) = self.tokens.as_ref().filter(|_| refused) else {
+            return first;
+        };
+        match tokens.after_refusal(token).await? {
+            AfterRefusal::TryAgain => self.run_once(op, cancel).await.map_err(refused_fresh),
+            AfterRefusal::StillRefused => first.map_err(refused_fresh),
+            AfterRefusal::NotRenewable => first,
+        }
     }
 
-    /// [`Self::run_leaving`], once per IMAP mailbox the operation's messages are in
-    /// ([`split::per_mailbox`]).
+    /// [`Self::run`], once per IMAP mailbox the operation's messages are in
+    /// ([`split::per_mailbox`]). A submission's `Date` is set to `leaving` on the way out.
     ///
     /// Where a split one is interrupted, what already went out stays out and is recorded: a
     /// move's new addresses are kept as each part answers, so the retry of the whole, addressed
@@ -513,15 +467,32 @@ impl<B: Backend> AccountEngine<B> {
         leaving: Option<Timestamp>,
         progress: &mut partial::Progress,
     ) -> Result<ProtoOutcome, RuntimeError> {
+        if let ProtoOp::Submit {
+            raw,
+            mail_from,
+            rcpt_to,
+            delivery,
+            ..
+        } = op
+        {
+            let raw = self.leaving_bytes(raw, leaving).await?;
+            let letter = Letter {
+                raw,
+                mail_from,
+                rcpt_to,
+                delivery,
+            };
+            return self.submit(letter, cancel).await;
+        }
         let mut parts = split::per_mailbox(op);
         if parts.len() == 1 {
             let op = parts.pop().expect("one part");
-            return self.run_leaving(op, cancel, leaving).await;
+            return self.run(op, cancel).await;
         }
         let mut parts = parts.into_iter();
         while let Some(part) = parts.next() {
             let into = mail_proto::backend::imap::move_target(self.caps(), &part);
-            match self.run_leaving(part.clone(), cancel, leaving).await {
+            match self.run(part.clone(), cancel).await {
                 Ok(outcome) => {
                     // Answered, whatever recording where it went says next.
                     progress.answered.push(part);
@@ -541,50 +512,6 @@ impl<B: Backend> AccountEngine<B> {
         Ok(ProtoOutcome::Applied)
     }
 
-    /// [`Self::run`], with the moment a submission leaves: its `Date` is set to `leaving` on
-    /// the way out. `None` for everything that is not a submission.
-    async fn run_leaving(
-        &mut self,
-        op: ProtoOp,
-        cancel: &CancellationToken,
-        leaving: Option<Timestamp>,
-    ) -> Result<ProtoOutcome, RuntimeError> {
-        let Some(tokens) = &self.tokens else {
-            return self.run_once(op, cancel, leaving).await;
-        };
-        let token = match op {
-            ProtoOp::Submit { .. } => Token::Sending,
-            _ => Token::Incoming,
-        };
-        let before = match token {
-            Token::Incoming => Some(tokens.current(token).await?),
-            Token::Sending => None,
-        };
-        tokens.ahead(token).await?;
-        // A connection kept from before a renewal is signed in with the token it replaced, so
-        // the operation goes on a new one, which presents the renewed token. Only the incoming
-        // one: the submission connection lasts a drain, and reading the sending token is a
-        // read of the secret store.
-        if let Some(before) = before
-            && tokens.current(token).await? != before
-        {
-            self.kept = None;
-        }
-        let first = self.run_once(op.clone(), cancel, leaving).await;
-        let refused = matches!(&first, Err(e) if matches!(e.retry(), Retry::NeedsReauth));
-        let Some(tokens) = self.tokens.as_ref().filter(|_| refused) else {
-            return first;
-        };
-        match tokens.after_refusal(token).await? {
-            AfterRefusal::TryAgain => self
-                .run_once(op, cancel, leaving)
-                .await
-                .map_err(refused_fresh),
-            AfterRefusal::StillRefused => first.map_err(refused_fresh),
-            AfterRefusal::NotRenewable => first,
-        }
-    }
-
     /// Run one operation to completion, on the connection the last one finished on where it can.
     ///
     /// A pass is many operations — capabilities, a survey and a header band per mailbox, bodies,
@@ -601,14 +528,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         op: ProtoOp,
         cancel: &CancellationToken,
-        leaving: Option<Timestamp>,
     ) -> Result<ProtoOutcome, RuntimeError> {
-        // Submission is a different server on a different port speaking a different protocol.
-        // Sending it to the incoming backend is how `ProtoOp::Submit` got refused by POP3 as
-        // "unsupported" — a true statement about the wrong backend.
-        if matches!(op, ProtoOp::Submit { .. }) {
-            return self.submit(op, cancel, leaving).await;
-        }
         // An upload's bytes are a blob, and reading one is this crate's to do. Staged here, per
         // attempt, rather than by the caller: a retry after a renewed sign-in runs this again,
         // and bytes staged once would already have been spent by the first attempt.
@@ -653,115 +573,29 @@ impl<B: Backend> AccountEngine<B> {
         // Interrupted, a session may have stopped with a command still unanswered, and the
         // answer would arrive in the middle of the next.
         if !cancel.is_cancelled() {
-            self.kept = Some(Kept::now(transport, true, self.clock.now()));
+            self.kept = Some(Line {
+                transport,
+                since: self.clock.now(),
+                greeted: true,
+            });
         }
         Ok(outcome)
     }
 
-    /// A backend that can submit exactly one message for this account.
-    ///
-    /// Built per submission rather than held, because it closes over the credential and a
-    /// long-lived copy of a password is a copy waiting to be logged. The closure is the only
-    /// thing that holds it; `SmtpBackend` itself never sees it.
-    async fn submitter(&self) -> Result<SmtpBackend, RuntimeError> {
-        let server = self.plan.outgoing.server().ok_or_else(|| {
-            RuntimeError::Net(NetError::Unsupported(
-                "this account does not submit over SMTP".to_owned(),
-            ))
-        })?;
-        let (port, tls) = (server.port, server.tls);
-        let (host, ehlo) = (server.host.clone(), self.plan.ehlo_or("mailo.invalid"));
-        let (username, sasl) = (self.plan.username(), self.plan.sasl());
-        // Most providers authenticate submission with the same secret as retrieval, which is
-        // what `AuthPlan` means by covering both directions. A separate outgoing secret is
-        // preferred where one was stored, because a few hosts really do differ.
-        let credential = match &self.tokens {
-            Some(tokens) => tokens.current(Token::Sending).await?,
-            None => match self.secret(crate::secrets::Slot::OutgoingPassword).await {
-                Ok(credential) => credential,
-                Err(_) => self.secret(crate::secrets::Slot::IncomingPassword).await?,
-            },
-        };
-        let auth = SignIn {
-            username,
-            credential: credential.session().map_err(mail_proto::ProtoError::from)?,
-            sasl,
-        };
-        // The incoming backend's capabilities. They describe the *account*, not the socket:
-        // `SmtpBackend` reads none of the IMAP-shaped fields, and giving it a second, emptier
-        // set would mean two answers to one question.
-        let caps = self.caps().clone();
-        Ok(SmtpBackend::new(
-            self.account.clone(),
-            caps,
-            Box::new(move |envelope: mail_proto::Envelope| {
-                Ok(Submission {
-                    ehlo: ehlo.clone(),
-                    host: host.clone(),
-                    port,
-                    tls,
-                    auth: auth.clone(),
-                    // Straight from the Envelope. Re-deriving either of these from `message`
-                    // would lose the `Bcc` recipients, which its headers deliberately omit.
-                    mail_from: envelope.mail_from,
-                    recipients: envelope.recipients,
-                    receipt: envelope.receipt,
-                    message: envelope.message,
-                })
-            }),
-        ))
-    }
-
-    /// The credential to present for `token`: the token source's when the account has one, which
-    /// is the only place an OAuth token comes from, else what the account's secrets hold.
-    async fn presented(&self, token: Token) -> Result<Credential, RuntimeError> {
-        match &self.tokens {
-            Some(tokens) => Ok(tokens.current(token).await?),
-            None => {
-                self.secret(match token {
-                    Token::Sending => crate::secrets::Slot::OutgoingPassword,
-                    Token::Incoming => crate::secrets::Slot::IncomingPassword,
-                })
-                .await
-            }
+    /// What this account sends through. Every way of sending is named here, so one added to
+    /// `Outgoing` that is not is an error to compile, not a message posted to the wrong company.
+    fn sender(&mut self) -> Result<Arc<dyn Submit>, RuntimeError> {
+        if let Some(outgoing) = &self.outgoing {
+            return Ok(outgoing.clone());
         }
-    }
-
-    async fn secret(&self, purpose: crate::secrets::Slot) -> Result<Credential, RuntimeError> {
-        Ok(self
-            .secrets
-            .get(&crate::secrets::Entry::new(&self.account, purpose))
-            .await?)
-    }
-
-    /// Submit one composed message, over a connection to the outgoing server: the one the last
-    /// submission of this drain was accepted on, where there is one.
-    ///
-    /// `leaving` replaces the frozen `Date`, so a message held in the outbox — scheduled, or
-    /// waiting out a lid that was shut — says when it left rather than when Send was pressed.
-    /// Only that one field changes (`email_headers::date::replace`), and it is safe to change because this
-    /// client signs nothing: there is no DKIM signature over the header for it to break.
-    async fn submit(
-        &mut self,
-        op: ProtoOp,
-        cancel: &CancellationToken,
-        leaving: Option<Timestamp>,
-    ) -> Result<ProtoOutcome, RuntimeError> {
-        let ProtoOp::Submit {
-            raw,
-            ref mail_from,
-            ref rcpt_to,
-            delivery,
-            ..
-        } = op
-        else {
-            return Err(RuntimeError::Net(NetError::Unsupported(
-                "submit() called with something other than a submission".to_owned(),
-            )));
-        };
-        // Every way of sending is named here, so a way added to `Outgoing` that is not is an
-        // error to compile, not a message posted to the wrong company.
-        let outgoing = match &self.plan.outgoing {
+        let tokens = self.tokens.clone().unwrap_or_else(|| {
+            Arc::new(Stored::new(
+                self.account.clone(),
+                &self.plan,
+                self.secrets.clone(),
+            ))
+        });
+        let outgoing: Arc<dyn Submit> = match &self.plan.outgoing {
             Outgoing::Nowhere => return Err(RuntimeError::NoServer("send from")),
             // Submitted by `crate::runtime::jmap::JmapEngine`, which holds the session this needs.
             Outgoing::Jmap => {
@@ -769,79 +603,28 @@ impl<B: Backend> AccountEngine<B> {
                     "a JMAP account sends through its JMAP engine".to_owned(),
                 )));
             }
-            Outgoing::Graph => {
-                let message = self.leaving_bytes(raw, leaving).await?;
-                return self.submit_to_graph(&message, rcpt_to).await;
-            }
-            Outgoing::Smtp(Endpoint { host, port, tls }) => (host.to_owned(), *port, *tls),
+            Outgoing::Graph => Arc::new(
+                Graph::new(self.account.clone(), self.caps().clone(), tokens)?.at(&self.graph_me),
+            ),
+            Outgoing::Smtp(_) => Arc::new(Smtp::new(&self.plan, tokens, self.clock.clone())?),
         };
-        let message = self.leaving_bytes(raw, leaving).await?;
-        let resent = email_headers::date::is_resent(&message);
-        let posting = Posting {
-            mail_from: mail_from.clone(),
-            rcpt_to: rcpt_to.clone(),
-            message,
-            delivery,
-        };
-        let now = self.clock.now();
-        let kept = self.sending.take().filter(|(kept, _)| kept.fresh(now));
-        // Once more on a new connection, where the kept one was let go: by the server, or with
-        // a 421 that closes it. Every message before this one was accepted at its dot and is
-        // settled, so only this one goes again, and it had not been.
-        let again = kept.as_ref().map(|_| (posting.clone(), op.clone()));
-        let sent = match (
-            self.submit_on(&outgoing, posting, op, kept, cancel).await,
-            again,
-        ) {
-            (Err(e), Some((posting, op))) if let_go(&e) => {
-                self.submit_on(&outgoing, posting, op, None, cancel).await
-            }
-            (done, _) => done,
-        };
-        sent.map_err(|e| crate::runtime::sending::redirect_refused(e, resent))
+        Ok(self.outgoing.insert(outgoing).clone())
     }
 
-    /// Submit `posting` on `kept`, or on a new connection to `outgoing`, and keep the
-    /// connection open for the next submission once the server has accepted this one.
-    async fn submit_on(
+    /// Submit one composed message, on what the last submission of this drain went through.
+    async fn submit(
         &mut self,
-        (host, port, tls): &(String, u16, Tls),
-        posting: Posting,
-        op: ProtoOp,
-        kept: Option<(Kept, mail_proto::Open)>,
+        letter: Letter,
         cancel: &CancellationToken,
     ) -> Result<ProtoOutcome, RuntimeError> {
-        let mut backend = self.submitter().await?;
-        let (transport, on) = match kept {
-            Some((kept, on)) => (Some(kept.transport), Some(on)),
-            None => (None, None),
-        };
-        backend.stage_open(
-            mail_proto::Envelope {
-                mail_from: posting.mail_from,
-                recipients: posting.rcpt_to,
-                receipt: delivery_receipt(posting.delivery),
-                message: posting.message,
-            },
-            on,
-        )?;
-        let mut transport = match transport {
-            Some(transport) => transport,
-            None => Transport::connect(host, *port, *tls).await?,
-        };
-        let mut step = BackendMachine {
-            backend: &mut backend,
-            op: Some(op),
-        };
-        let outcome = drive(&mut step, &mut transport, cancel).await;
+        let outgoing = self.sender()?;
+        let resent = email_headers::date::is_resent(&letter.raw);
+        let sent = outgoing.submit(letter, cancel).await;
         // Before the outcome is looked at, so a message the server refused for its size still
         // leaves the size it takes written down for the next one composed.
-        self.heard_size(backend.size_limit()).await;
-        let outcome = outcome?;
-        if let Some(on) = backend.left_open().filter(|_| !cancel.is_cancelled()) {
-            self.sending = Some((Kept::now(transport, true, self.clock.now()), on));
-        }
-        Ok(outcome)
+        self.heard_size(&outgoing.takes().await).await;
+        sent.map(|remote| ProtoOutcome::Submitted { remote })
+            .map_err(|e| sending::redirect_refused(e.into(), resent))
     }
 
     /// Write down the largest message the submission server said it takes, for the composer to
@@ -864,49 +647,16 @@ impl<B: Backend> AccountEngine<B> {
         kept.or_log("the submission server's size limit could not be kept");
     }
 
-    /// Say `QUIT` on the submission connection a drain kept, and close it.
-    ///
-    /// Whatever the server answers, or nothing: every message that went on it was accepted at
-    /// its dot, and nothing said now can change that.
-    async fn quit_sending(&mut self) {
-        let Some((mut kept, _)) = self.sending.take() else {
-            return;
-        };
-        let goodbye = async {
-            kept.transport
-                .satisfy(&mail_proto::IoNeed::Write(b"QUIT\r\n".to_vec()))
-                .await?;
-            kept.transport.satisfy(&mail_proto::IoNeed::Read).await
-        };
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the answer is not needed: the connection closes when `kept` goes, said or not"
-        )]
-        let _ = crate::net::within(SAYING_GOODBYE, "saying goodbye", goodbye).await;
-    }
-
     /// Close the connection to the incoming server the last operation finished on, saying
     /// `LOGOUT` where the backend has words for it, and keep none: for the end of a pass, so a
     /// connection is not held open with nothing to do until the next pass finds it stale.
     pub async fn let_go(&mut self) {
         let farewell = self.backend.farewell();
-        let Some(mut kept) = self.kept.take() else {
-            return;
-        };
-        let Some(bytes) = farewell.filter(|_| kept.greeted) else {
-            return;
-        };
-        let goodbye = async {
-            kept.transport
-                .satisfy(&mail_proto::IoNeed::Write(bytes))
-                .await?;
-            kept.transport.satisfy(&mail_proto::IoNeed::Read).await
-        };
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the answer is not needed: the connection closes when `kept` goes, said or not"
-        )]
-        let _ = crate::net::within(SAYING_GOODBYE, "saying goodbye", goodbye).await;
+        if let (Some(kept), Some(farewell)) = (self.kept.take(), farewell)
+            && kept.greeted
+        {
+            kept.close(farewell).await;
+        }
     }
 
     /// The bytes a submission hands the server: frozen when the user pressed send, so a draft
@@ -980,28 +730,6 @@ impl<B: Backend> AccountEngine<B> {
         }
     }
 
-    /// Submit through Microsoft Graph, for an account whose plan says [`Outgoing::Graph`].
-    ///
-    /// The token is the account's *outgoing* credential: a Graph access token, which the caller
-    /// minted from the sign-in's refresh token before the pass (`tokens::graph_token`). The
-    /// incoming one is for Exchange's IMAP and Graph refuses it. Graph files the sent copy
-    /// itself, and does not say where.
-    async fn submit_to_graph(
-        &self,
-        message: &[u8],
-        rcpt_to: &[String],
-    ) -> Result<ProtoOutcome, RuntimeError> {
-        let credential = self.presented(Token::Sending).await?;
-        if !matches!(credential, Credential::OAuth { .. }) {
-            return Err(UnusableCredential::GraphNeedsToken.into());
-        }
-        // Renewing a refused token is [`Self::run_leaving`]'s, so the client is given only this.
-        let client =
-            crate::runtime::graph::Client::new(Arc::new(Held::new(credential)))?.at(&self.graph_me);
-        crate::runtime::graph::send_mime(&client, message, rcpt_to).await?;
-        Ok(ProtoOutcome::Submitted { remote: None })
-    }
-
     /// Drain the outbox, in insertion order, stopping at the first entry not yet due.
     ///
     /// Insertion order is load-bearing: two operations on one thread must reach the server in
@@ -1025,7 +753,9 @@ impl<B: Backend> AccountEngine<B> {
         now: Timestamp,
     ) -> Result<SyncReport, RuntimeError> {
         let drained = self.drain_passes(cancel, now).await;
-        self.quit_sending().await;
+        if let Some(outgoing) = self.outgoing.take() {
+            outgoing.finish().await;
+        }
         drained
     }
 

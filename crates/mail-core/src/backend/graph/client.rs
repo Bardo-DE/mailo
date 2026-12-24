@@ -29,7 +29,7 @@ impl Client {
         Ok(Self {
             me: mail_domain::providers::graph().me.as_str().to_owned(),
             http: crate::net::http::http_client()?,
-            login: Login::bearer(tokens),
+            login: Login::graph(tokens),
         })
     }
 

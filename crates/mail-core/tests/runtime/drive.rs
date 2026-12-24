@@ -202,6 +202,7 @@ async fn a_server_gone_silent_is_stalled_not_waited_on() {
     let err = drive(&mut Echo::default(), &mut transport, &cancel)
         .await
         .expect_err("a server that never answers does not complete a session");
+    let err = RuntimeError::from(err);
 
     assert!(
         matches!(err, RuntimeError::Net(NetError::Stalled { after, .. }) if after == QUIET),
@@ -264,6 +265,7 @@ async fn the_wind_down_after_an_interrupt_is_bounded() {
     let err = drive(&mut Echo::default(), &mut transport, &cancel)
         .await
         .expect_err("a wind-down that cannot be written does not complete");
+    let err = RuntimeError::from(err);
     assert!(
         matches!(err, RuntimeError::Net(NetError::Stalled { after, .. }) if after == WIND_DOWN),
         "{err:?}"

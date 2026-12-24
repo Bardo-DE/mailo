@@ -40,6 +40,6 @@ impl AccountEngine<ImapBackend> {
     ) -> Result<Option<Storage>, RuntimeError> {
         let mut transport = self.connect().await?;
         let mut walk = self.backend.quota();
-        drive(&mut walk, &mut transport, cancel).await
+        Ok(drive(&mut walk, &mut transport, cancel).await?)
     }
 }

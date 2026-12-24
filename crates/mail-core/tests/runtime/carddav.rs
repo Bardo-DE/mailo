@@ -339,7 +339,7 @@ fn password(password: &str) -> Login {
 
 fn bearer() -> Login {
     let token = Credential::Bearer(SecretText::new("tok".to_owned()));
-    Login::bearer(Arc::new(Held::new(token)))
+    Login::new(Arc::new(Held::new(token)), HttpAuth::Bearer, String::new())
 }
 
 fn card(name: &str, emails: &[&str]) -> String {

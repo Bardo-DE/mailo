@@ -11,7 +11,6 @@ pub mod bimi;
 pub mod books;
 pub(crate) mod courier;
 pub mod crypto;
-pub mod drive;
 pub mod epoch;
 pub mod error;
 pub mod graph;
@@ -28,8 +27,8 @@ pub mod smime;
 pub mod unsubscribe;
 pub mod wanted;
 
+pub use crate::backend::socket::drive::{self, drive, drive_within};
 pub use assemble::{Absorbed, Arrival, Destination, absorb, absorb_counted, absorb_into, assemble};
-pub use drive::{drive, drive_within};
 pub use error::{Logged, RuntimeError};
 pub use graph::GraphEngine;
 pub use jmap::{JmapEngine, Midway};

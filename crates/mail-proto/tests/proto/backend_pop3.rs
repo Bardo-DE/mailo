@@ -13,11 +13,8 @@ use crate::common;
 use common::{Driven, replay};
 use mail_domain::testing::account;
 use mail_domain::*;
-use mail_proto::Credential;
 use mail_proto::backend::{Authenticate, Pop3Backend, ServerCopies};
-use mail_proto::{
-    Backend, IoNeed, IoReady, Machine, Pop3Command, Progress, ProtoError, ProtoOutcome, Refusal,
-};
+use mail_proto::{Backend, IoNeed, Pop3Command, Progress, ProtoError, ProtoOutcome, Refusal};
 
 fn caps() -> AccountCaps {
     AccountCaps {
@@ -437,99 +434,4 @@ fn nothing_listed_or_nothing_removable_never_touches_the_wire() {
             other => panic!("{copies:?}: expected an immediate Applied, got {other:?}"),
         }
     }
-}
-
-// --- submission -----------------------------------------------------------------------
-
-/// Submission is its own backend on its own connection, and the incoming one refuses it.
-#[test]
-fn smtp_backend_submits_and_reports_no_remote_copy() {
-    use mail_proto::backend::SmtpBackend;
-    use mail_proto::{Envelope, SignIn, Submission};
-
-    let mut backend = SmtpBackend::new(
-        account(),
-        caps(),
-        // The envelope comes from the Envelope, not from the closure: the closure knows the
-        // host and the credential, and nothing about who this particular message is for.
-        Box::new(|envelope: Envelope| {
-            Ok(Submission {
-                ehlo: "client.example".to_owned(),
-                host: "smtp.example".to_owned(),
-                port: 465,
-                tls: Tls::Implicit,
-                auth: SignIn {
-                    username: "ada@example.com".to_owned(),
-                    credential: Credential::password("s3cr3t-password".to_owned()),
-                    sasl: vec![SaslMech::Plain],
-                },
-                mail_from: envelope.mail_from,
-                recipients: envelope.recipients,
-                receipt: envelope.receipt,
-                message: envelope.message,
-            })
-        }),
-    );
-
-    // Staging is separate because the bytes live in the blob store, which mail-proto does not
-    // know about. Submitting without staging must fail loudly rather than send nothing.
-    let unstaged = backend.begin(ProtoOp::Submit {
-        draft: DraftId::generate(),
-        raw: BlobHash::of(b"raw message"),
-        mail_from: "ada@example.com".to_owned(),
-        rcpt_to: vec!["bob@example.com".to_owned()],
-        delivery: mail_domain::DeliveryReport::Unrequested,
-    });
-    assert!(
-        matches!(unstaged, Progress::Failed(_)),
-        "an unstaged submission must not proceed: {unstaged:?}"
-    );
-
-    backend
-        .stage(Envelope {
-            mail_from: "ada@example.com".to_owned(),
-            recipients: vec!["bob@example.com".to_owned()],
-            receipt: None,
-            message: b"From: ada@example.com\r\nTo: bob@example.com\r\nSubject: hi\r\n\r\nbody\r\n"
-                .to_vec(),
-        })
-        .unwrap();
-
-    struct Sending {
-        backend: SmtpBackend,
-        op: Option<ProtoOp>,
-    }
-    impl Machine for Sending {
-        type Out = ProtoOutcome;
-        fn start(&mut self) -> Progress<ProtoOutcome> {
-            let op = self.op.take().expect("start called twice");
-            self.backend.begin(op)
-        }
-        fn feed(&mut self, ready: IoReady) -> Progress<ProtoOutcome> {
-            self.backend.feed(ready)
-        }
-    }
-
-    let mut sending = Sending {
-        backend,
-        op: Some(ProtoOp::Submit {
-            draft: DraftId::generate(),
-            raw: BlobHash::of(b"raw message"),
-            mail_from: "ada@example.com".to_owned(),
-            rcpt_to: vec!["bob@example.com".to_owned()],
-            delivery: mail_domain::DeliveryReport::Unrequested,
-        }),
-    };
-    let outcome = replay(
-        &mut sending,
-        include_str!("../traces/smtp/submit_backend.trace"),
-    )
-    .unwrap();
-
-    // `remote: None` on purpose: SMTP says the message was accepted, not where a copy was
-    // filed. Gmail files it in Sent itself, and a client APPEND would duplicate it.
-    assert!(
-        matches!(outcome, ProtoOutcome::Submitted { remote: None }),
-        "{outcome:?}"
-    );
 }

@@ -1,11 +1,5 @@
 //! Sending a message over a real socket: outbox, engine, SMTP session, transport, server.
 //!
-//! The companion to `end_to_end.rs`, which proved mail could come in. Until this file, nothing
-//! in the workspace had ever sent one: `SmtpBackend` was written, documented as the thing the
-//! runtime routes `ProtoOp::Submit` to, unit-tested against a transcript — and unreachable,
-//! because no code path put a submission in the outbox and the drain handed every operation to
-//! the incoming backend.
-//!
 //! The server here records what it was actually told, because the two things most worth
 //! checking are invisible from the client's side: that every recipient was named in the
 //! envelope, and that the blind ones were named *nowhere else*.
@@ -15,6 +9,7 @@ use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
+use mail_core::secrets::tokens::{AfterRefusal, Token, TokenSource};
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
@@ -1026,4 +1021,82 @@ async fn a_refused_sending_password_is_the_rows_and_not_the_passes() {
         it.states
     );
     assert!(it.accepted.is_empty());
+}
+
+/// Gives the account's password, and once a server refuses it, another: one the server takes
+/// where `welcome`, and refuses like the first where not.
+struct Renewing {
+    seen: Shared,
+    welcome: bool,
+}
+
+type Given<'a, T> = std::pin::Pin<
+    Box<dyn Future<Output = Result<T, mail_core::secrets::CredentialError>> + Send + 'a>,
+>;
+
+impl TokenSource for Renewing {
+    fn ahead<'a>(&'a self, _: Token) -> Given<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn after_refusal<'a>(&'a self, _: Token) -> Given<'a, AfterRefusal> {
+        Box::pin(async {
+            if self.welcome {
+                self.seen.lock().unwrap().refuse = None;
+            }
+            Ok(AfterRefusal::TryAgain)
+        })
+    }
+
+    fn current<'a>(&'a self, _: Token) -> Given<'a, Credential> {
+        Box::pin(async { Ok(Credential::Password(SecretText::new(PASSWORD.to_owned()))) })
+    }
+}
+
+/// One message through a server that refuses the first credential it is given.
+async fn renewed(welcome: bool) -> (mail_core::runtime::SyncReport, Vec<String>, usize) {
+    let seen: Shared = Arc::new(Mutex::new(Transcript {
+        refuse: Some(("AUTH", "535 5.7.8 Authentication credentials invalid")),
+        ..Transcript::default()
+    }));
+    let port = serve(seen.clone()).await;
+    let mut it = compose(port).await;
+    it.engine = it.engine.with_tokens(Arc::new(Renewing {
+        seen: seen.clone(),
+        welcome,
+    }));
+    let cancel = CancellationToken::new();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
+    let seen = seen.lock().unwrap();
+    let sign_ins = seen.commands.iter().filter(|c| c.starts_with("AUTH"));
+    (report, seen.bodies.clone(), sign_ins.count())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_sending_token_is_renewed_and_the_message_goes_once() {
+    let (report, bodies, sign_ins) = renewed(true).await;
+    assert_eq!(report.submitted, 1, "{report:?}");
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(sign_ins, 2);
+}
+
+/// Signing in again would mint the same token, so nobody is asked to, and the message is kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sending_token_refused_after_renewal_is_not_renewed_again() {
+    let (report, bodies, sign_ins) = renewed(false).await;
+    assert_eq!(
+        (report.submitted, report.still_queued),
+        (0, 1),
+        "{report:?}"
+    );
+    assert!(!report.verdict.reauth);
+    assert!(
+        report
+            .needs_attention
+            .iter()
+            .any(|n| n.contains("signing in again would not help")),
+        "{report:?}"
+    );
+    assert!(bodies.is_empty());
+    assert_eq!(sign_ins, 2);
 }

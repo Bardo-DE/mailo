@@ -8,9 +8,8 @@
 //! Every wait on the transport here has a deadline, and running out of time is
 //! [`NetError::Stalled`], never a hang: a connection a NAT forgot reads as open for ever.
 
-use crate::net::within;
-use crate::net::{NetError, Transport};
-use crate::runtime::RuntimeError;
+use crate::backend::Error;
+use crate::net::{NetError, Transport, within};
 use mail_proto::{IoNeed, IoReady, Machine, Progress};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -35,7 +34,7 @@ pub async fn drive<M: Machine>(
     machine: &mut M,
     transport: &mut Transport,
     cancel: &CancellationToken,
-) -> Result<M::Out, RuntimeError> {
+) -> Result<M::Out, Error> {
     drive_within(machine, transport, cancel, QUIET).await
 }
 
@@ -48,21 +47,21 @@ pub async fn drive_within<M: Machine>(
     transport: &mut Transport,
     cancel: &CancellationToken,
     quiet: Duration,
-) -> Result<M::Out, RuntimeError> {
+) -> Result<M::Out, Error> {
     let mut progress = machine.start();
     let mut winding_down = false;
 
     loop {
         let needs = match progress {
             Progress::Done(out) => return Ok(out),
-            Progress::Failed(e) => return Err(RuntimeError::Proto(e)),
+            Progress::Failed(e) => return Err(Error::Proto(e)),
             Progress::Need(needs) => needs,
         };
 
         if needs.is_empty() {
             // A machine that wants nothing and is not done cannot make progress, and spinning
             // here would burn a core silently. Treat it as the bug it is.
-            return Err(RuntimeError::Net(NetError::Unsupported(
+            return Err(Error::Net(NetError::Unsupported(
                 "machine returned no needs without finishing".to_owned(),
             )));
         }
@@ -110,7 +109,7 @@ pub async fn drive_within<M: Machine>(
             // asking for work after being interrupted does not get to hold the connection.
             match progress {
                 Progress::Done(out) => return Ok(out),
-                Progress::Failed(e) => return Err(RuntimeError::Proto(e)),
+                Progress::Failed(e) => return Err(Error::Proto(e)),
                 Progress::Need(ref rest) => {
                     // Bounded too: a dead peer with a full send buffer would otherwise hold
                     // the cancellation itself.
@@ -120,10 +119,10 @@ pub async fn drive_within<M: Machine>(
                                 transport.satisfy(&IoNeed::Write(bytes.clone())).await?;
                             }
                         }
-                        Ok::<(), RuntimeError>(())
+                        Ok::<(), Error>(())
                     };
                     within(WIND_DOWN, "winding down", said).await?;
-                    return Err(RuntimeError::Cancelled);
+                    return Err(Error::Cancelled);
                 }
             }
         }

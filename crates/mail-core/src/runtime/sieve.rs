@@ -46,7 +46,7 @@ pub async fn manage(
         },
         job,
     );
-    drive(&mut session, &mut transport, cancel).await
+    Ok(drive(&mut session, &mut transport, cancel).await?)
 }
 
 /// What an account is to run: its rules, its vacation reply, and where its folders are.

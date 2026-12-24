@@ -42,8 +42,17 @@ impl Auth {
 /// How requests sign in: whose tokens it presents, and in which header.
 pub struct Login {
     tokens: Arc<dyn TokenSource>,
-    how: HttpAuth,
+    token: Token,
+    how: How,
     username: String,
+}
+
+/// What a credential may be, and the header it goes in.
+#[derive(Debug, Clone, Copy)]
+enum How {
+    Header(HttpAuth),
+    /// Microsoft Graph's token, which no password stands in for.
+    Graph,
 }
 
 impl fmt::Debug for Login {
@@ -58,37 +67,42 @@ impl Login {
     pub fn new(tokens: Arc<dyn TokenSource>, how: HttpAuth, username: String) -> Self {
         Self {
             tokens,
-            how,
+            token: Token::Incoming,
+            how: How::Header(how),
             username,
         }
     }
 
-    /// A token in a bearer header, and never a name: for a server no password opens.
-    pub fn bearer(tokens: Arc<dyn TokenSource>) -> Self {
-        Self::new(tokens, HttpAuth::Bearer, String::new())
+    /// Microsoft Graph's token, whether the account reads through Graph or only sends.
+    pub fn graph(tokens: Arc<dyn TokenSource>) -> Self {
+        Self {
+            tokens,
+            token: Token::Sending,
+            how: How::Graph,
+            username: String::new(),
+        }
     }
 
     /// The credential to present now, as the header the plan says it travels in.
     async fn auth(&self) -> Result<Auth, Error> {
-        Ok(
-            match (self.tokens.current(Token::Incoming).await?, self.how) {
-                (Credential::Password(password), HttpAuth::Basic) => Auth::Basic {
-                    username: self.username.clone(),
-                    password: password.expose().to_owned(),
-                },
-                (Credential::Password(token), HttpAuth::Bearer) => {
-                    Auth::Bearer(token.expose().to_owned())
-                }
-                (Credential::OAuth { access, .. }, _) => Auth::Bearer(access.expose().to_owned()),
-                // A pasted JMAP API token is a bearer whatever the plan's header says: there is
-                // no username to pair it with for Basic.
-                (Credential::Bearer(token), _) => Auth::Bearer(token.expose().to_owned()),
-                // Not a sign-in: an API key or key pair is never kept under this purpose.
-                (Credential::ApiKey(_), _) => {
-                    return Err(UnusableCredential::NotAPasswordOrToken.into());
-                }
+        Ok(match (self.tokens.current(self.token).await?, self.how) {
+            (Credential::Password(password), How::Header(HttpAuth::Basic)) => Auth::Basic {
+                username: self.username.clone(),
+                password: password.expose().to_owned(),
             },
-        )
+            (Credential::Password(token), How::Header(HttpAuth::Bearer)) => {
+                Auth::Bearer(token.expose().to_owned())
+            }
+            (Credential::OAuth { access, .. }, _) => Auth::Bearer(access.expose().to_owned()),
+            (_, How::Graph) => return Err(UnusableCredential::GraphNeedsToken.into()),
+            // A pasted JMAP API token is a bearer whatever the plan's header says: there is
+            // no username to pair it with for Basic.
+            (Credential::Bearer(token), _) => Auth::Bearer(token.expose().to_owned()),
+            // Not a sign-in: an API key or key pair is never kept under this purpose.
+            (Credential::ApiKey(_), _) => {
+                return Err(UnusableCredential::NotAPasswordOrToken.into());
+            }
+        })
     }
 
     /// Send what `request` builds, and once more if its credential is refused and there is
@@ -104,7 +118,7 @@ impl Login {
                 .await
                 .map_err(|e| Error::Net(NetError::connect(what, e)))
         };
-        self.tokens.ahead(Token::Incoming).await?;
+        self.tokens.ahead(self.token).await?;
         let presented = self.auth().await?;
         let first = once(&presented).await?;
         if first.status() != reqwest::StatusCode::UNAUTHORIZED {
@@ -114,7 +128,7 @@ impl Login {
         let last = if self.auth().await? != presented {
             once(&self.auth().await?).await?
         } else {
-            match self.tokens.after_refusal(Token::Incoming).await? {
+            match self.tokens.after_refusal(self.token).await? {
                 AfterRefusal::TryAgain => once(&self.auth().await?).await?,
                 AfterRefusal::StillRefused => first,
                 AfterRefusal::NotRenewable => return Ok(first),

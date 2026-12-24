@@ -11,6 +11,7 @@ pub(crate) mod carddav;
 pub(crate) mod graph;
 pub(crate) mod jmap;
 mod login;
+pub(crate) mod socket;
 
 pub use login::Login;
 
@@ -23,7 +24,7 @@ use mail_domain::{
     AccountCaps, DeliveryReport, Filter, Folder, FolderWork, Hue, LabelId, MailboxRole, ReadState,
     RemoteRef, Retry, Retryable, Star, SyncCursor, SystemFlag, Vacation,
 };
-use mail_proto::{ProtoError, Refusal, Storage};
+use mail_proto::{ProtoError, Refusal, SizeLimit, Storage};
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
@@ -382,6 +383,16 @@ pub trait Submit: Send + Sync {
         letter: Letter,
         cancel: &'a CancellationToken,
     ) -> Answer<'a, Result<Option<RemoteRef>, Error>>;
+
+    /// The largest message the server has said it takes, so far.
+    fn takes(&self) -> Answer<'_, SizeLimit> {
+        Box::pin(async { SizeLimit::Absent })
+    }
+
+    /// Nothing more is to be sent for now: let go of what was kept open for the next.
+    fn finish(&self) -> Answer<'_, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// What a search of the server found.
