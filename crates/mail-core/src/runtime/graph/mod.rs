@@ -59,6 +59,7 @@ impl GraphEngine {
                 listed: None,
                 sizes: Default::default(),
                 since: None,
+                synced: Vec::new(),
                 plan: plan.clone(),
             },
         })

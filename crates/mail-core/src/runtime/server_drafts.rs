@@ -31,10 +31,11 @@ pub fn keeps_copies(caps: &AccountCaps) -> bool {
 /// local folders or Graph, whose draft has an id of its own) and not on Gmail ([`keeps_copies`]).
 ///
 /// The one rule of whether a draft is kept on the server at all, which keeping it, replacing it
-/// and dropping it once sent all ask. A JMAP account's mailbox is read from the live list rather
-/// than from `caps`, and asks only the first half.
+/// and dropping it once sent all ask. Gmail is asked of only over IMAP: a JMAP server that names
+/// no archive has the same capabilities, and keeps drafts.
 pub fn drafts_folder(incoming: &mail_domain::Incoming, caps: &AccountCaps) -> Option<String> {
-    if !incoming.caps().server_drafts || !keeps_copies(caps) {
+    let gmail = matches!(incoming, mail_domain::Incoming::Imap(_)) && !keeps_copies(caps);
+    if !incoming.caps().server_drafts || gmail {
         return None;
     }
     caps.folders

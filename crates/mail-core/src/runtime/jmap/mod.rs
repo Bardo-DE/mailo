@@ -68,6 +68,7 @@ impl JmapEngine {
                 listed: None,
                 sizes: Default::default(),
                 since: None,
+                synced: Vec::new(),
                 plan,
             },
             pushes: false,

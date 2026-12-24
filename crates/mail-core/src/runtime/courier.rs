@@ -5,6 +5,7 @@
 
 mod decide;
 mod looks;
+mod partial;
 
 pub use looks::PartBudget;
 
@@ -28,6 +29,7 @@ use mail_domain::{
     MessageId, OutboxId, ProtoOp, RemoteRef, Retry, Retryable, SendState, SyncCursor, UidValidity,
 };
 use mail_logic::dispatch::Dispatch;
+use mail_proto::backend::imap::move_target;
 use mail_proto::{ProtoError, Refusal};
 use mail_store::outbox::Settle;
 use mail_store::{Store, account, folder, message, outbox, remote};
@@ -56,6 +58,9 @@ pub(crate) struct Courier {
     pub sizes: HashMap<RemoteRef, u64>,
     /// How far back bodies are fetched by themselves. `None` for all the way.
     pub since: Option<Timestamp>,
+    /// The mailboxes synced in full since the last drain: the folders a message moved without a
+    /// word of where has been looked for in ([`remote::unplaced::pass`]).
+    pub synced: Vec<String>,
     /// How the account receives and sends, which say who files the copy of a message sent and
     /// whether the server keeps the copies of drafts a client uploads.
     pub plan: AccountPlan,
@@ -70,6 +75,14 @@ struct Changed {
     holds: Option<u64>,
     /// The server no longer knew the cursor, so what is held here may be out of date.
     expired: bool,
+}
+
+/// What settling an entry came to.
+struct Went {
+    /// The drain stops here.
+    halt: bool,
+    /// It queued something of its own.
+    queued: bool,
 }
 
 impl std::fmt::Debug for Courier {
@@ -689,8 +702,13 @@ impl Courier {
         Ok(())
     }
 
-    /// Drain the outbox into `report`, stopping at the first failure so nothing overtakes it, and
-    /// close what sending held open.
+    /// Drain the outbox into `report`, in the order it was queued, stopping at the first failure
+    /// so nothing overtakes it, and close what sending held open.
+    ///
+    /// An entry whose message has no address waits for a sync to find it, but not for ever: the
+    /// syncs since the last drain are counted against every message still to be found, and once
+    /// those that should have found one have not, an operation on it is refused, its change here
+    /// undone, and the reason said. A drain with no sync before it counts nothing.
     pub async fn drain(
         &mut self,
         pull: &dyn Pull,
@@ -701,13 +719,13 @@ impl Courier {
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
         let drained = self
-            .drain_due(pull, server, outgoing, cancel, now, report)
+            .drain_all(pull, server, outgoing, cancel, now, report)
             .await;
         outgoing.finish().await;
         drained
     }
 
-    async fn drain_due(
+    async fn drain_all(
         &mut self,
         pull: &dyn Pull,
         server: &dyn Remote,
@@ -716,6 +734,32 @@ impl Courier {
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
+        let synced = std::mem::take(&mut self.synced);
+        if !synced.is_empty() {
+            let mut write = self.store.write().await?;
+            remote::unplaced::pass(&mut write, &self.account, &synced).await?;
+            write.commit().await?;
+        }
+        // What sending a message queues goes in the same drain: its copy in Sent is not left
+        // waiting for the next pass, nor its draft in Drafts.
+        while self
+            .drain_due(pull, server, outgoing, cancel, now, report)
+            .await?
+        {}
+        Ok(())
+    }
+
+    /// One walk through what is due. Whether another is worth making at once: a message sent in
+    /// this one queued something, and nothing stopped it.
+    async fn drain_due(
+        &mut self,
+        pull: &dyn Pull,
+        server: &dyn Remote,
+        outgoing: &dyn Submit,
+        cancel: &CancellationToken,
+        now: Timestamp,
+        report: &mut SyncReport,
+    ) -> Result<bool, RuntimeError> {
         let due = {
             let mut read = self.store.read().await?;
             outbox::due(&mut read, &self.account, now).await?
@@ -723,6 +767,7 @@ impl Courier {
         if !due.is_empty() && self.caps.is_none() {
             self.folders(pull, cancel, now).await?;
         }
+        let mut again = false;
         for entry in due {
             let id = entry.id;
             // Addressed as it is reached: one before it may have moved its messages.
@@ -738,7 +783,7 @@ impl Courier {
                     continue;
                 }
                 Dispatch::Lost(reason) => {
-                    given_up(&self.store, &self.account, id, reason, now, report).await?;
+                    self.lost(&entry, reason, now, report).await?;
                     continue;
                 }
             };
@@ -747,11 +792,15 @@ impl Courier {
             }
             let folders = matches!(op, ProtoOp::Folder(_));
             let attempt = self.attempt(server, outgoing, &op, cancel, now).await;
-            let halt = self.settled(id, &op, attempt, now, report).await?;
+            let settled = self
+                .settled((id, &entry.messages), &op, attempt, now, report)
+                .await?;
+            again |= settled.queued;
             if folders {
                 self.listed = None;
             }
-            if halt {
+            if settled.halt {
+                again = false;
                 break;
             }
         }
@@ -764,7 +813,39 @@ impl Courier {
         .await
         .or_log("the entries still queued could not be counted")
         .map_or(0, |due| due.len());
-        Ok(())
+        Ok(again)
+    }
+
+    /// The folder `op` moves its messages into, where folders are folders.
+    fn into(&self, op: &ProtoOp) -> Option<String> {
+        self.caps.as_ref().and_then(|caps| move_target(caps, op))
+    }
+
+    /// Give up on `entry`, whose message was not found where it should be: undone, but for the
+    /// messages already where it was taking them.
+    async fn lost(
+        &self,
+        entry: &outbox::Entry,
+        reason: String,
+        now: Timestamp,
+        report: &mut SyncReport,
+    ) -> Result<(), RuntimeError> {
+        if let Some(folder) = self.into(&entry.op) {
+            let mut read = self.store.read().await?;
+            let done = partial::already_there(&mut read, &entry.messages, &folder).await?;
+            drop(read);
+            if !done.is_empty() {
+                report.saw(&Retry::Fatal);
+                report.needs_attention.push(format!(
+                    "{reason} Of its messages, {} already in {folder} are left there.",
+                    done.len()
+                ));
+                let row = Settle::InPart { done };
+                settle(&self.store, &self.account, entry.id, row, now).await?;
+                return Ok(());
+            }
+        }
+        given_up(&self.store, &self.account, entry.id, reason, now, report).await
     }
 
     /// Do `op`: what the server did of it, and how it ended.
@@ -812,30 +893,44 @@ impl Courier {
         }
     }
 
-    /// Settle entry `id` by what the server did. Whether the drain stops here.
+    /// Settle entry `id`, on `messages`, by what the server did.
     async fn settled(
         &self,
-        id: OutboxId,
+        (id, messages): (OutboxId, &[MessageId]),
         op: &ProtoOp,
         (did, end): (Vec<Did>, Result<(), RuntimeError>),
         now: Timestamp,
         report: &mut SyncReport,
-    ) -> Result<bool, RuntimeError> {
+    ) -> Result<Went, RuntimeError> {
+        let refused = matches!(&end, Err(error) if error.retry() == Retry::Fatal);
+        // Read while the messages are still held where they were.
+        let mut done = if refused {
+            let at: Vec<RemoteRef> = partial::acted_on(&did).cloned().collect();
+            self.held_at(&at)
+                .await?
+                .into_iter()
+                .map(|(_, id)| id)
+                .collect()
+        } else {
+            Vec::new()
+        };
         // Whatever the rest came to, and before the row settles: what follows, addressed as it is
         // reached, finds each message where the server now has it.
         self.readdress(&did).await?;
         let settled = match &end {
             Ok(()) => sending::settle(op, self.login, Outcome::Accepted, now),
             Err(error) => {
-                let done = match error.retry() {
-                    Retry::Fatal => self.done(&did).await?,
-                    _ => Vec::new(),
-                };
-                let said = format!(
-                    "Done only in part: the server did this for {} of the messages and refused \
-                     the rest ({error}). What it did is kept here, and the rest has been undone.",
-                    done.len()
-                );
+                if refused && let Some(folder) = self.into(op) {
+                    let mut read = self.store.read().await?;
+                    let there = partial::already_there(&mut read, messages, &folder).await?;
+                    done.extend(
+                        there
+                            .into_iter()
+                            .filter(|id| !done.contains(id))
+                            .collect::<Vec<_>>(),
+                    );
+                }
+                let said = partial::said(op, &did, done.len(), error);
                 let outcome = Outcome::Refused { error, done, said };
                 sending::settle(op, self.login, outcome, now)
             }
@@ -845,6 +940,7 @@ impl Courier {
         }
         report.needs_attention.extend(settled.notes.iter().cloned());
         let mut kept_as = None;
+        let mut queued = false;
         for step in settled.then {
             match step {
                 Then::SettleRow(row) => {
@@ -867,7 +963,10 @@ impl Courier {
                 // Sent whatever this says: failing the drain over the copy would report as unsent
                 // a message the server accepted.
                 Then::KeepSentCopy => match self.keep_sent(op, now).await {
-                    Ok(kept) => kept_as = kept,
+                    Ok((kept, uploads)) => {
+                        kept_as = kept;
+                        queued |= uploads;
+                    }
                     Err(e) => report
                         .needs_attention
                         .push(format!("sent, but no copy kept in Sent: {e}")),
@@ -875,28 +974,31 @@ impl Courier {
                 Then::Mark(draft, mark) => {
                     sending::mark_draft(&self.store, draft, mark.state(kept_as), now).await;
                 }
-                Then::DropDraftCopies(draft) => {
-                    if let Err(e) = self.drop_draft_copies(draft, now).await {
-                        report.needs_attention.push(format!(
-                            "sent, but its draft may still be in Drafts on the server: {e}"
-                        ));
-                    }
-                }
+                Then::DropDraftCopies(draft) => match self.drop_draft_copies(draft, now).await {
+                    Ok(removes) => queued |= removes,
+                    Err(e) => report.needs_attention.push(format!(
+                        "sent, but its draft may still be in Drafts on the server: {e}"
+                    )),
+                },
             }
         }
         report.submitted += usize::from(settled.submitted);
         report.outbox_settled += usize::from(settled.settled);
-        Ok(settled.halt)
+        Ok(Went {
+            halt: settled.halt,
+            queued,
+        })
     }
 
-    /// Keep the copy of the message `op` sent, where the server that took it does not.
+    /// Keep the copy of the message `op` sent, where the server that took it does not. The one
+    /// kept here, and whether one was queued to be uploaded.
     async fn keep_sent(
         &self,
         op: &ProtoOp,
         now: Timestamp,
-    ) -> Result<Option<MessageId>, RuntimeError> {
+    ) -> Result<(Option<MessageId>, bool), RuntimeError> {
         let ProtoOp::Submit { raw, rcpt_to, .. } = op else {
-            return Ok(None);
+            return Ok((None, false));
         };
         let folder = self
             .caps
@@ -905,10 +1007,12 @@ impl Courier {
             .map(str::to_owned);
         let how = sending::sent_copy(&self.plan, folder);
         if how == SentCopy::Server {
-            return Ok(None);
+            return Ok((None, false));
         }
         let sent = self.leaving(raw, now).await?;
-        sending::keep_sent(&self.store, &self.account, &how, &sent, rcpt_to, now).await
+        let kept =
+            sending::keep_sent(&self.store, &self.account, &how, &sent, rcpt_to, now).await?;
+        Ok((kept, matches!(how, SentCopy::Upload(_))))
     }
 
     /// The bytes a submission hands the server: frozen when the person pressed send, and dated
@@ -925,43 +1029,35 @@ impl Courier {
         ))
     }
 
-    /// Keep the address the server gave each message it moved or copied.
+    /// Keep the address the server gave each message it moved or copied, and let go of the one a
+    /// message was moved from where it gave none, so what follows it waits for a sync to find it
+    /// rather than go to the old one.
     async fn readdress(&self, did: &[Did]) -> Result<(), RuntimeError> {
-        let mut write = None;
+        if !did.iter().any(|did| {
+            matches!(
+                did,
+                Did::Moved { .. } | Did::Copied { .. } | Did::Lost { .. }
+            )
+        }) {
+            return Ok(());
+        }
+        let mut write = self.store.write().await?;
         for one in did {
-            let (Did::Moved { from, to } | Did::Copied { from, to }) = one else {
-                continue;
-            };
-            let write = match &mut write {
-                Some(write) => write,
-                none => none.insert(self.store.write().await?),
-            };
             match one {
-                Did::Copied { .. } => remote::copied(write, &self.account, from, to).await?,
-                _ => {
-                    remote::remap(write, &self.account, from, to).await?;
+                Did::Moved { from, to } => {
+                    remote::remap(&mut write, &self.account, from, to).await?;
                 }
+                Did::Lost { from, into } => {
+                    remote::unmap(&mut write, &self.account, from, into.as_deref()).await?;
+                }
+                Did::Copied { from, to } => {
+                    remote::copied(&mut write, &self.account, from, to).await?;
+                }
+                Did::Changed(_) | Did::Kept(_) => {}
             }
         }
-        if let Some(write) = write {
-            write.commit().await?;
-        }
+        write.commit().await?;
         Ok(())
-    }
-
-    /// The messages the server has the change for.
-    async fn done(&self, did: &[Did]) -> Result<Vec<MessageId>, RuntimeError> {
-        let at: Vec<RemoteRef> = did
-            .iter()
-            .filter_map(|d| match d {
-                Did::Changed(at) | Did::Moved { to: at, .. } | Did::Copied { from: at, .. } => {
-                    Some(at.clone())
-                }
-                Did::Kept(_) => None,
-            })
-            .collect();
-        let held = self.held_at(&at).await?;
-        Ok(held.into_iter().map(|(_, id)| id).collect())
     }
 
     /// `op` as a backend is asked it, or `None` when there is nothing to do.
@@ -1045,32 +1141,31 @@ impl Courier {
     }
 
     /// Queue the removal of a sent draft's copies from the server's Drafts mailbox
-    /// ([`crate::runtime::server_drafts`]), where the server has one.
+    /// ([`crate::runtime::server_drafts`]), where the server has one. Whether anything was
+    /// queued.
     async fn drop_draft_copies(
         &self,
         draft: mail_domain::DraftId,
         now: Timestamp,
-    ) -> Result<(), RuntimeError> {
-        let Some(path) = self
-            .caps
-            .as_ref()
-            .filter(|_| self.plan.incoming.caps().server_drafts)
-            .and_then(|caps| caps.folders.path(MailboxRole::Drafts))
-        else {
-            return Ok(());
+    ) -> Result<bool, RuntimeError> {
+        let Some(path) = self.caps.as_ref().and_then(|caps| {
+            crate::runtime::server_drafts::drafts_folder(&self.plan.incoming, caps)
+        }) else {
+            return Ok(false);
         };
         let mut write = self.store.write().await?;
         let Some(draft) = crate::read::draft(&mut write, draft).await? else {
             // Deleted while it was on its way: nothing here names its copies any more.
-            return Ok(());
+            return Ok(false);
         };
         let mailbox = MailboxRef {
             account: self.account.clone(),
-            path: path.to_owned(),
+            path,
         };
-        crate::runtime::server_drafts::queue_drop(&mut write, &draft, mailbox, now).await?;
+        let queued =
+            crate::runtime::server_drafts::queue_drop(&mut write, &draft, mailbox, now).await?;
         write.commit().await?;
-        Ok(())
+        Ok(queued)
     }
 
     /// Keep a message just uploaded by `op`, at the address the server gave it. With none it is

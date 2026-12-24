@@ -15,36 +15,30 @@
 
 pub use crate::backend::socket::Dial;
 use crate::backend::socket::Imap;
-use crate::backend::{Letter, Submit};
 use tokio_util::sync::CancellationToken;
 
 use crate::net::time::Clock;
 use crate::runtime::courier::{Courier, PartBudget};
-use crate::runtime::error::Logged;
-use crate::runtime::pass::{OUTBOX_LOOK, dispatched, given_up, note_state, settle};
-use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
+use crate::runtime::pass::OUTBOX_LOOK;
+use crate::runtime::sending::{self, Login};
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{RuntimeError, SyncReport};
 use crate::secrets::tokens::{Stored, TokenSource};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, AccountPlan, BlobHash, MailboxRef, MailboxRole, MessageId, ProtoOp, RemoteRef,
-    Retry, SendState, SyncCursor, SystemFlag, WatchMode,
+    AccountCaps, AccountPlan, BlobHash, MailboxRef, MessageId, ProtoOp, RemoteRef, SyncCursor,
+    WatchMode,
 };
-use mail_logic::dispatch::Dispatch;
-use mail_proto::{Backend, Moved, ProtoOutcome};
-use mail_store::outbox::{Entry as OutboxEntry, Settle};
-use mail_store::{Store, StoreError, account, draft, folder, outbox, remote};
+use mail_proto::{Backend, ProtoOutcome};
+use mail_store::{Store, StoreError, account, folder, remote};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-mod partial;
 mod quota;
 pub mod schedule;
 mod search;
-mod split;
 pub(crate) mod wait;
 
 /// How often each part of a sync runs.
@@ -99,12 +93,6 @@ pub struct AccountEngine<B: Backend> {
     /// account, and for an engine nobody gave one — which then signs in with what it was built
     /// with, as every engine did before a watch had to outlive an access token.
     tokens: Option<Arc<dyn TokenSource>>,
-    /// The mailboxes synced in full since the last drain: the folders a message the server moved
-    /// without saying where has been looked for, counted when the drain begins
-    /// ([`remote::unplaced::pass`](mail_store::remote::unplaced::pass)).
-    synced: Vec<String>,
-    /// What the account sends through, from the first message of a drain until its end.
-    outgoing: Option<Arc<dyn Submit>>,
     /// The mailboxes besides the one watched that a watch also hears of through `NOTIFY`
     /// ([`AccountEngine::with_also`]).
     also: Vec<MailboxRef>,
@@ -150,6 +138,7 @@ impl<B: Backend + Send> AccountEngine<B> {
                 listed: None,
                 sizes: HashMap::new(),
                 since: None,
+                synced: Vec::new(),
                 plan,
             },
             believed,
@@ -157,8 +146,6 @@ impl<B: Backend + Send> AccountEngine<B> {
             cadence: Cadence::default(),
             graph_me: mail_domain::providers::graph().me.as_str().to_owned(),
             tokens: None,
-            synced: Vec::new(),
-            outgoing: None,
             also: Vec::new(),
             notify: Notify::Unasked,
             clock: Clock::system(),
@@ -187,14 +174,6 @@ impl<B: Backend + Send> AccountEngine<B> {
     async fn folders_listed(&self) -> Result<Vec<mail_store::folder::StoredFolder>, StoreError> {
         let mut read = self.courier.store.read().await?;
         folder::list(&mut read, &self.courier.account).await
-    }
-
-    /// The bytes of the blob `hash`.
-    async fn blob(&self, hash: BlobHash) -> Result<Vec<u8>, StoreError> {
-        let mut read = self.courier.store.read().await?;
-        mail_store::blob::get(&mut read, &hash)
-            .await?
-            .ok_or(StoreError::NotFound { what: "blob" })
     }
 
     /// What the server is believed to support.
@@ -268,99 +247,19 @@ impl<B: Backend + Send> AccountEngine<B> {
         self
     }
 
-    /// Run one operation on the incoming server ([`Imap::run`]), with the bytes it uploads: a
-    /// blob's, or a draft's as it stands now, so what waited sends the latest. A draft with
-    /// nothing to put there any more is done with.
-    async fn run(
-        &mut self,
-        op: ProtoOp,
-        cancel: &CancellationToken,
-    ) -> Result<ProtoOutcome, RuntimeError> {
-        let upload = match &op {
-            ProtoOp::Append { raw, .. } => Some(self.blob(*raw).await?),
-            ProtoOp::KeepDraft { draft, .. } => {
-                let mut read = self.courier.store.read().await?;
-                let copy = crate::runtime::server_drafts::copy(&mut read, *draft).await?;
-                drop(read);
-                match copy {
-                    Some(bytes) => Some(bytes),
-                    None => return Ok(ProtoOutcome::Applied),
-                }
-            }
-            _ => None,
-        };
-        let outcome = self.server.run(op, upload, cancel).await?;
-        if let ProtoOutcome::Caps(caps) | ProtoOutcome::Folders { caps, .. } = &outcome {
-            self.believed = (**caps).clone();
-        }
-        Ok(outcome)
+    /// Close the connection to the incoming server the last operation finished on, saying
+    /// `LOGOUT` where the backend has words for it, and keep none: for the end of a pass, so a
+    /// connection is not held open with nothing to do until the next pass finds it stale.
+    pub async fn let_go(&mut self) {
+        self.server.let_go().await;
     }
 
-    /// [`Self::run`], once per IMAP mailbox the operation's messages are in
-    /// ([`split::per_mailbox`]). A submission's `Date` is set to `leaving` on the way out.
-    ///
-    /// Where a split one is interrupted, what already went out stays out and is recorded: a
-    /// move's new addresses are kept as each part answers, so the retry of the whole, addressed
-    /// again when it is sent, finds those messages where they now are, and a flag set twice is
-    /// the same flag. `progress` is left saying which parts the server answered and which it did
-    /// not, so a refusal undoes only the rest; it stays empty for one part.
-    async fn run_per_mailbox(
+    /// Drain the outbox ([`Courier::drain`]).
+    pub async fn drain_outbox(
         &mut self,
-        op: ProtoOp,
         cancel: &CancellationToken,
-        leaving: Option<Timestamp>,
-        progress: &mut partial::Progress,
-    ) -> Result<ProtoOutcome, RuntimeError> {
-        if let ProtoOp::Submit {
-            raw,
-            mail_from,
-            rcpt_to,
-            delivery,
-            ..
-        } = op
-        {
-            let raw = self.leaving_bytes(raw, leaving).await?;
-            let letter = Letter {
-                raw,
-                mail_from,
-                rcpt_to,
-                delivery,
-            };
-            return self.submit(letter, cancel).await;
-        }
-        let mut parts = split::per_mailbox(op);
-        if parts.len() == 1 {
-            let op = parts.pop().expect("one part");
-            return self.run(op, cancel).await;
-        }
-        let mut parts = parts.into_iter();
-        while let Some(part) = parts.next() {
-            let into = mail_proto::backend::imap::move_target(self.caps(), &part);
-            match self.run(part.clone(), cancel).await {
-                Ok(outcome) => {
-                    // Answered, whatever recording where it went says next.
-                    progress.answered.push(part);
-                    match outcome {
-                        ProtoOutcome::Moved(moved) => self.moved(&moved, into.as_deref()).await?,
-                        ProtoOutcome::Copied(copied) => self.copied(&copied).await?,
-                        _ => {}
-                    }
-                }
-                Err(e) => {
-                    progress.left.push(part);
-                    progress.left.extend(parts);
-                    return Err(e);
-                }
-            }
-        }
-        Ok(ProtoOutcome::Applied)
-    }
-
-    /// What this account sends through ([`sending::through`]).
-    fn sender(&mut self) -> Result<Arc<dyn Submit>, RuntimeError> {
-        if let Some(outgoing) = &self.outgoing {
-            return Ok(outgoing.clone());
-        }
+        now: Timestamp,
+    ) -> Result<SyncReport, RuntimeError> {
         let tokens = self.tokens.clone().unwrap_or_else(|| {
             Arc::new(Stored::new(
                 self.courier.account.clone(),
@@ -374,485 +273,18 @@ impl<B: Backend + Send> AccountEngine<B> {
             self.clock.clone(),
             &self.graph_me,
         )?;
-        Ok(self.outgoing.insert(outgoing).clone())
-    }
-
-    /// Submit one composed message, on what the last submission of this drain went through.
-    async fn submit(
-        &mut self,
-        letter: Letter,
-        cancel: &CancellationToken,
-    ) -> Result<ProtoOutcome, RuntimeError> {
-        let outgoing = self.sender()?;
-        let resent = email_headers::date::is_resent(&letter.raw);
-        let sent = outgoing.submit(letter, cancel).await;
-        // Before the outcome is looked at, so a message the server refused for its size still
-        // leaves the size it takes written down for the next one composed.
-        let limit = outgoing.takes().await;
-        sending::keep_limit(&self.courier.store, &self.courier.account, &limit).await;
-        sent.map(|remote| ProtoOutcome::Submitted { remote })
-            .map_err(|e| sending::redirect_refused(e.into(), resent))
-    }
-
-    /// Close the connection to the incoming server the last operation finished on, saying
-    /// `LOGOUT` where the backend has words for it, and keep none: for the end of a pass, so a
-    /// connection is not held open with nothing to do until the next pass finds it stale.
-    pub async fn let_go(&mut self) {
-        self.server.let_go().await;
-    }
-
-    /// The bytes a submission hands the server: frozen when the user pressed send, so a draft
-    /// edited while the outbox was backed off does not change what goes out, and dated `leaving`.
-    /// One place, so the copy [`Self::keep_sent`] keeps is the message that went.
-    async fn leaving_bytes(
-        &self,
-        raw: BlobHash,
-        leaving: Option<Timestamp>,
-    ) -> Result<Vec<u8>, RuntimeError> {
-        let frozen = self.blob(raw).await?;
-        Ok(match leaving {
-            Some(at) => email_headers::date::replace(&frozen, crate::runtime::crypto::instant(at)),
-            None => frozen,
-        })
-    }
-
-    /// Who files the copy of a message this account submits ([`sending::sent_copy`]).
-    fn sent_copy(&self) -> SentCopy {
-        sending::sent_copy(&self.courier.plan, self.folder_for(MailboxRole::Sent))
-    }
-
-    /// Keep what was just submitted as `raw`, dated `at` ([`sending::keep_sent`]).
-    async fn keep_sent(
-        &self,
-        how: &SentCopy,
-        raw: BlobHash,
-        rcpt_to: &[String],
-        at: Timestamp,
-    ) -> Result<Option<MessageId>, RuntimeError> {
-        let sent = self.leaving_bytes(raw, Some(at)).await?;
-        sending::keep_sent(
-            &self.courier.store,
-            &self.courier.account,
-            how,
-            &sent,
-            rcpt_to,
-            at,
-        )
-        .await
-    }
-
-    /// Drain the outbox, in insertion order, stopping at the first entry not yet due.
-    ///
-    /// Insertion order is load-bearing: two operations on one thread must reach the server in
-    /// the order the user performed them, or the result is whichever won the race.
-    ///
-    /// Each entry is addressed as it is reached ([`Store::outbox_dispatch`]), after every move
-    /// before it in this drain has told the store where its messages went. One whose message
-    /// has no address is left queued, untried, and goes in a later pass: a pass syncs before it
-    /// drains, and that sync is what finds a message a server moved without saying where.
-    ///
-    /// Not for ever. A drain after syncs first counts them against every message still waiting
-    /// to be found ([`Store::unplaced_pass`]); once the syncs that should have found one have
-    /// not, an operation on it is refused, its local change undone, and the reason said
-    /// A drain with no sync before it, such as `mailo`'s upload, counts nothing.
-    ///
-    /// Every submission in it goes on one connection to the submission server, signed in once,
-    /// which the drain closes as it ends.
-    pub async fn drain_outbox(
-        &mut self,
-        cancel: &CancellationToken,
-        now: Timestamp,
-    ) -> Result<SyncReport, RuntimeError> {
-        let drained = self.drain_passes(cancel, now).await;
-        if let Some(outgoing) = self.outgoing.take() {
-            outgoing.finish().await;
-        }
-        drained
-    }
-
-    /// [`Self::drain_outbox`], until no pass queues another.
-    async fn drain_passes(
-        &mut self,
-        cancel: &CancellationToken,
-        now: Timestamp,
-    ) -> Result<SyncReport, RuntimeError> {
-        let (mut report, mut again) = self.drain_pass(cancel, now).await?;
-        // A copy queued by a submission goes in the same call, unless something failed: the Sent
-        // copy of a message is not left waiting for the next pass, nor its draft in Drafts.
-        while again {
-            let (later, more) = self.drain_pass(cancel, now).await?;
-            report.absorb(later);
-            again = more;
-        }
-        Ok(report)
-    }
-
-    /// One walk through what is due. The flag says a submission in it queued an upload of its
-    /// sent copy, or the removal of its draft's copy, and nothing stopped the walk, so another is
-    /// worth making at once.
-    async fn drain_pass(
-        &mut self,
-        cancel: &CancellationToken,
-        now: Timestamp,
-    ) -> Result<(SyncReport, bool), RuntimeError> {
         let mut report = SyncReport::default();
-        let mut copy_queued = false;
-        let mut halted = false;
-        let synced = std::mem::take(&mut self.synced);
-        if !synced.is_empty() {
-            let mut write = self.courier.store.write().await?;
-            remote::unplaced::pass(&mut write, &self.courier.account, &synced).await?;
-            write.commit().await?;
-        }
-        let due = {
-            let mut read = self.courier.store.read().await?;
-            outbox::due(&mut read, &self.courier.account, now).await?
-        };
-        for entry in due {
-            let id = entry.id;
-            let Some(entry) = self.addressed(entry, now, &mut report).await? else {
-                continue;
-            };
-            // Where a move files its messages, for a server that does not say where they went.
-            let into = mail_proto::backend::imap::move_target(self.caps(), &entry.op);
-            // Noted before the op is consumed. A submission also has a draft whose visible
-            // state must follow what happened on the wire; nothing else in the outbox does.
-            let draft = match &entry.op {
-                ProtoOp::Submit { draft, .. } => Some(*draft),
-                _ => None,
-            };
-            // What the settlement reads, since the operation is consumed by the attempt.
-            let attempted = entry.op.clone();
-            // What a submission sent, and to whom, for the account that files its own copy of it.
-            let copy = self.sent_copy();
-            let mut submitted = match &entry.op {
-                ProtoOp::Submit { raw, rcpt_to, .. } if copy != SentCopy::Server => {
-                    Some((*raw, rcpt_to.clone()))
-                }
-                _ => None,
-            };
-            let mut upload = match &entry.op {
-                ProtoOp::Append {
-                    mailbox,
-                    flags,
-                    raw,
-                    ..
-                } => Some((mailbox.clone(), flags.clone(), *raw)),
-                _ => None,
-            };
-            if let Some(draft) = draft {
-                // From here it is on its way and can no longer be taken back: `unsend` refuses a
-                // draft that says so. Nothing set this before, so a send could be "cancelled"
-                // while the server was already accepting it.
-                self.mark_draft(draft, SendState::Sending, now).await;
-            }
-            // Whose each address is before anything goes, for an operation sent in parts: a
-            // refusal after a part that moved its messages must still tell whose they were.
-            let held = if split::per_mailbox(entry.op.clone()).len() > 1 {
-                let mut read = self.courier.store.read().await?;
-                partial::held(&mut read, &entry.messages).await?
-            } else {
-                Vec::new()
-            };
-            let mut progress = partial::Progress::default();
-            // Stamped with the same instant the draft records as `Sent { at }`, so the two agree.
-            let attempt = self
-                .run_per_mailbox(entry.op, cancel, draft.map(|_| now), &mut progress)
-                .await;
-            let mut accepted = None;
-            let settled = match attempt {
-                Ok(outcome) => {
-                    // Before the settle, so the next entry, addressed as it is reached, finds
-                    // the message where the move put it.
-                    match &outcome {
-                        ProtoOutcome::Moved(moved) => self.moved(moved, into.as_deref()).await?,
-                        // Before the settle too: the copy stops being listed by the queued entry
-                        // as it settles, and from then on by the address the server gave it.
-                        ProtoOutcome::Copied(copied) => self.copied(copied).await?,
-                        _ => {}
-                    }
-                    accepted = Some(outcome);
-                    sending::settle(&attempted, Login::Apart, Outcome::Accepted, now)
-                }
-                Err(RuntimeError::Cancelled) => return Ok((report, false)),
-                Err(e) => {
-                    // Refused after part of it was done: only the rest is undone.
-                    let done = partial::done(&held, &progress, into.as_deref());
-                    let said = partial::said(&progress, into.as_deref(), &e);
-                    sending::settle(
-                        &attempted,
-                        Login::Apart,
-                        Outcome::Refused {
-                            error: &e,
-                            done,
-                            said,
-                        },
-                        now,
-                    )
-                }
-            };
-            if let Some(heard) = &settled.heard {
-                report.saw(heard);
-            }
-            report.needs_attention.extend(settled.notes.iter().cloned());
-            let mut kept = None;
-            for step in &settled.then {
-                match step {
-                    Then::SettleRow(row) => {
-                        settle(
-                            &self.courier.store,
-                            &self.courier.account,
-                            id,
-                            row.clone(),
-                            now,
-                        )
-                        .await?;
-                    }
-                    Then::KeepUpload => {
-                        if let (Some(upload), Some(ProtoOutcome::Appended { remote })) =
-                            (upload.take(), accepted.take())
-                        {
-                            report.appended += 1;
-                            // The upload happened whatever this says. Failing the drain over the
-                            // local copy would report as lost a message the server now holds.
-                            if let Err(e) = self.keep_appended(upload, remote, now).await {
-                                report.needs_attention.push(format!(
-                                    "uploaded, but not kept here until the next sync: {e}"
-                                ));
-                            }
-                        }
-                    }
-                    Then::KeepSentCopy => {
-                        // SMTP reports that the message was accepted, not where a copy was
-                        // filed. Gmail files it in Sent itself and a sync finds it there, so
-                        // `message: None` until then, and so for a copy this client uploads.
-                        // A POP3 account has no Sent folder at all: the copy is kept here,
-                        // now, or nowhere.
-                        kept = match submitted.take() {
-                            Some((raw, rcpt_to)) => {
-                                match self.keep_sent(&copy, raw, &rcpt_to, now).await {
-                                    Ok(kept) => kept,
-                                    // Sent whatever this says: failing the drain over the copy
-                                    // would report as unsent a message the server accepted.
-                                    Err(e) => {
-                                        report
-                                            .needs_attention
-                                            .push(format!("sent, but no copy kept in Sent: {e}"));
-                                        None
-                                    }
-                                }
-                            }
-                            None => None,
-                        };
-                        copy_queued |= matches!(copy, SentCopy::Upload(_));
-                    }
-                    Then::Mark(draft, mark) => {
-                        self.mark_draft(*draft, mark.clone().state(kept), now).await;
-                    }
-                    Then::DropDraftCopies(draft) => {
-                        // Sent, so its copy in Drafts on the server goes, in this drain as the
-                        // Sent copy does. Sent whatever becomes of that, as above.
-                        match self.drop_draft_copies(*draft, now).await {
-                            Ok(queued) => copy_queued |= queued,
-                            Err(e) => report.needs_attention.push(format!(
-                                "sent, but its draft may still be in Drafts on the server: {e}"
-                            )),
-                        }
-                    }
-                }
-            }
-            report.submitted += usize::from(settled.submitted);
-            report.outbox_settled += usize::from(settled.settled);
-            if settled.halt {
-                // Stop at the first failure rather than racing ahead: a later operation on
-                // the same thread would otherwise overtake the one that just failed.
-                halted = true;
-                break;
-            }
-        }
-        // Whatever is left, however it got there: a failure that backed off, or an entry whose
-        // turn had not come. Counted after the loop rather than inside it, so a `break` on the
-        // first failure does not undercount the rest.
-        let queued = async {
-            let mut read = self.courier.store.read().await?;
-            outbox::due(
-                &mut read,
-                &self.courier.account,
-                now + jiff::SignedDuration::from_hours(24 * 365),
+        self.courier
+            .drain(
+                &self.server,
+                &self.server,
+                &*outgoing,
+                cancel,
+                now,
+                &mut report,
             )
-            .await
-        }
-        .await;
-        report.still_queued = queued
-            .map(|due| due.len())
-            .or_log_default("the entries still queued could not be counted");
-        Ok((report, copy_queued && !halted))
-    }
-
-    /// `entry` pointed at where its messages are now, or `None` when there is nothing to send it
-    /// yet: it is waiting for a sync to find a message, and stays queued as it is, or there was
-    /// nothing left for it to say and it has been settled, or it has waited through the syncs
-    /// that should have found its message and has been refused, and `report` says why.
-    async fn addressed(
-        &self,
-        entry: OutboxEntry,
-        now: Timestamp,
-        report: &mut SyncReport,
-    ) -> Result<Option<OutboxEntry>, RuntimeError> {
-        let dispatched = {
-            let mut read = self.courier.store.read().await?;
-            dispatched(&mut read, entry.id).await?
-        };
-        match dispatched {
-            Dispatch::Send(op) => Ok(Some(OutboxEntry { op, ..entry })),
-            Dispatch::Wait => Ok(None),
-            Dispatch::Moot => {
-                settle(
-                    &self.courier.store,
-                    &self.courier.account,
-                    entry.id,
-                    Settle::Ok,
-                    now,
-                )
-                .await?;
-                Ok(None)
-            }
-            Dispatch::Lost(reason) => {
-                // A move leaves alone what is already where it was taking it.
-                let target = mail_proto::backend::imap::move_target(self.caps(), &entry.op);
-                let done = match &target {
-                    Some(folder) => {
-                        let mut read = self.courier.store.read().await?;
-                        partial::already_there(&mut read, &entry.messages, folder).await?
-                    }
-                    None => Vec::new(),
-                };
-                match target.filter(|_| !done.is_empty()) {
-                    Some(folder) => {
-                        let retry = Retry::Fatal;
-                        report.saw(&retry);
-                        report.needs_attention.push(format!(
-                            "{reason} Of its messages, {} already in {folder} are left there.",
-                            done.len()
-                        ));
-                        settle(
-                            &self.courier.store,
-                            &self.courier.account,
-                            entry.id,
-                            Settle::InPart { done },
-                            now,
-                        )
-                        .await?;
-                    }
-                    None => {
-                        given_up(
-                            &self.courier.store,
-                            &self.courier.account,
-                            entry.id,
-                            reason,
-                            now,
-                            report,
-                        )
-                        .await?;
-                    }
-                }
-                Ok(None)
-            }
-        }
-    }
-
-    /// Record where a move put each message: its new address where the server said, and none
-    /// where it did not, so what follows it waits for the sync rather than go to the old one.
-    /// `into` is the folder it was moved into, whose syncs are the ones to find it.
-    async fn moved(&self, moved: &[Moved], into: Option<&str>) -> Result<(), RuntimeError> {
-        let mut write = self.courier.store.write().await?;
-        for one in moved {
-            match &one.to {
-                Some(to) => {
-                    remote::remap(&mut write, &self.courier.account, &one.from, to).await?;
-                }
-                None => remote::unmap(&mut write, &self.courier.account, &one.from, into).await?,
-            }
-        }
-        write.commit().await?;
-        Ok(())
-    }
-
-    /// Keep the address each copy was given, beside the message it is a copy of. A copy whose
-    /// address the server did not say is found by the next sync of its folder, by identity.
-    async fn copied(&self, copied: &[Moved]) -> Result<(), RuntimeError> {
-        let mut write = self.courier.store.write().await?;
-        for one in copied {
-            if let Some(to) = &one.to {
-                remote::copied(&mut write, &self.courier.account, &one.from, to).await?;
-            }
-        }
-        write.commit().await?;
-        Ok(())
-    }
-
-    /// Keep a message this client just uploaded, so it is here before any sync fetches it.
-    ///
-    /// At the address the server gave it where it gave one (`APPENDUID`); the next sync then
-    /// finds that UID already mapped and fetches nothing. Where it gave none the message is kept
-    /// with no address, by identity, and the sync that finds it on the server maps it rather
-    /// than storing it twice. Either way re-importing the same file finds it already held and
-    /// uploads nothing.
-    async fn keep_appended(
-        &self,
-        (mailbox, flags, raw): (MailboxRef, Vec<SystemFlag>, mail_domain::BlobHash),
-        remote: Option<RemoteRef>,
-        now: Timestamp,
-    ) -> Result<(), RuntimeError> {
-        let bytes = self.blob(raw).await?;
-        let role = self.courier.filed(&mailbox);
-        match remote {
-            Some(remote) => {
-                crate::runtime::assemble::appended(
-                    &self.courier.store,
-                    self.courier.account.clone(),
-                    crate::runtime::assemble::Destination { mailbox, role },
-                    remote,
-                    bytes,
-                    &flags,
-                    now,
-                )
-                .await?;
-            }
-            None => {
-                let placement = mail_domain::archive::Placement::new(role, flags, Vec::new());
-                let mut write = self.courier.store.write().await?;
-                crate::runtime::assemble::keep(
-                    &mut write,
-                    self.courier.account.clone(),
-                    vec![crate::runtime::assemble::Keep {
-                        raw: bytes,
-                        placement,
-                    }],
-                    now,
-                )
-                .await?;
-                write.commit().await?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Record where a draft got to, without letting that record fail the drain.
-    ///
-    /// A missing draft is not an error worth propagating: the user may have deleted it while
-    /// the outbox was backed off, and the message either was or was not accepted regardless.
-    /// Failing here would leave the outbox entry settled and the pass reporting an error about
-    /// something nobody is waiting on.
-    async fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: Timestamp) {
-        let written = async {
-            let mut write = self.courier.store.write().await?;
-            draft::set_state(&mut write, draft, &state, now).await?;
-            write.commit().await?;
-            Ok(())
-        }
-        .await;
-        note_state(written);
+            .await?;
+        Ok(report)
     }
 
     /// Ask the server what it supports, and write down the answer.
@@ -928,48 +360,6 @@ impl<B: Backend + Send> AccountEngine<B> {
                 .unwrap_or(false)
     }
 
-    /// Queue the removal of a sent draft's copies from the server's Drafts folder
-    /// ([`crate::runtime::server_drafts`]), where this account keeps them: an IMAP account whose server
-    /// names a Drafts folder. Whether anything was queued.
-    async fn drop_draft_copies(
-        &self,
-        draft: mail_domain::DraftId,
-        now: Timestamp,
-    ) -> Result<bool, RuntimeError> {
-        // Where the server keeps drafts, if it does: not a Graph account's, nor Gmail's.
-        let Some(path) =
-            crate::runtime::server_drafts::drafts_folder(&self.courier.plan.incoming, self.caps())
-        else {
-            return Ok(false);
-        };
-        let mut read = self.courier.store.read().await?;
-        let held = crate::read::draft(&mut read, draft).await?;
-        drop(read);
-        let Some(draft) = held else {
-            // Deleted while it was on its way: nothing here names its copies any more.
-            return Ok(false);
-        };
-        let mailbox = MailboxRef {
-            account: self.courier.account.clone(),
-            path,
-        };
-        let mut write = self.courier.store.write().await?;
-        let queued =
-            crate::runtime::server_drafts::queue_drop(&mut write, &draft, mailbox, now).await?;
-        write.commit().await?;
-        Ok(queued)
-    }
-
-    /// The server's path for a role, where it told us one.
-    fn folder_for(&self, role: MailboxRole) -> Option<String> {
-        self.believed
-            .folders
-            .0
-            .iter()
-            .find(|(_, known)| *known == role)
-            .map(|(path, _)| path.clone())
-    }
-
     /// Wait until the server has something new, or the caller interrupts.
     ///
     /// `IDLE` where the server offers it, which is the difference between mail appearing when it
@@ -1005,17 +395,13 @@ impl<B: Backend + Send> AccountEngine<B> {
             Notify::Unasked | Notify::Works => self.also.iter().map(|m| m.path.clone()).collect(),
         };
         let asking = !also.is_empty();
-        match self
-            .run(
-                ProtoOp::Watch {
-                    mailbox: mailbox.clone(),
-                    uidnext,
-                    also,
-                },
-                cancel,
-            )
-            .await
-        {
+        let watch = ProtoOp::Watch {
+            mailbox: mailbox.clone(),
+            uidnext,
+            also,
+        };
+        let watched = self.server.run(watch, None, cancel).await;
+        match watched.map_err(RuntimeError::from) {
             // The server took the other mailboxes, or was never asked to.
             Ok(ProtoOutcome::Woken) if asking => {
                 self.notify = Notify::Works;
@@ -1064,7 +450,7 @@ impl<B: Backend + Send> AccountEngine<B> {
             .survey(&self.server, every, cancel, now, budget, &mut report)
             .await?
         {
-            self.synced.push(mailbox.path.clone());
+            self.courier.synced.push(mailbox.path.clone());
         }
         Ok(report)
     }

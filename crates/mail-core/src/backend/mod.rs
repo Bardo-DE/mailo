@@ -414,6 +414,12 @@ pub enum Did {
     Changed(RemoteRef),
     /// The message is at another address now.
     Moved { from: RemoteRef, to: RemoteRef },
+    /// The message was moved, into the folder `into`, and the server did not say to which
+    /// address: a sync of that folder finds it.
+    Lost {
+        from: RemoteRef,
+        into: Option<String>,
+    },
     /// The message is at another address as well.
     Copied { from: RemoteRef, to: RemoteRef },
     /// An upload is on the server, here if it said where.

@@ -1800,8 +1800,7 @@ fn uid_set(remotes: &[RemoteRef]) -> Option<String> {
 /// The mailbox these references live in.
 ///
 /// One message may be in several, and a `UID STORE` addresses one selected mailbox, so the
-/// caller splits by mailbox first (the engine's `per_mailbox`) — this takes the
-/// first as the group's mailbox.
+/// caller splits by mailbox first, and this takes the first as the group's mailbox.
 fn mailbox_of(remotes: &[RemoteRef], account: AccountId) -> MailboxRef {
     let path = remotes
         .iter()

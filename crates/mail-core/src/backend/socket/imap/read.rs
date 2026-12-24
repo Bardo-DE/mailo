@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use tokio_util::sync::CancellationToken;
 
 impl<B: Backend + Send> Imap<B> {
-    fn mailbox(&self, path: &str) -> MailboxRef {
+    pub(super) fn mailbox(&self, path: &str) -> MailboxRef {
         MailboxRef {
             account: self.account.clone(),
             path: path.to_owned(),

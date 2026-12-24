@@ -61,6 +61,7 @@ impl Pop3Engine {
                 listed: None,
                 sizes: Default::default(),
                 since: None,
+                synced: Vec::new(),
                 plan,
             },
             tokens,

@@ -4,6 +4,7 @@
 //! So the one an operation finished on is kept for the next, which begins with its first command
 //! and not with a greeting.
 
+mod change;
 mod read;
 
 use super::Line;

@@ -1239,6 +1239,30 @@ async fn a_trash_refused_in_its_second_mailbox_undoes_only_that_mailbox_here() {
     );
 }
 
+/// A UID names a message only in its own mailbox: a colour given to a conversation in two of them
+/// is set in each, on the message it was given to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_flag_colour_across_two_mailboxes_is_set_in_each_on_its_own_message() {
+    let (port, server) = serve(Uidplus::Yes).await;
+    let mut it = engine(port).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
+
+    queue(
+        &it.store,
+        RemoteIntent::SetFlag {
+            messages: vec![inbox, work],
+            hue: mail_domain::Hue::Red,
+        },
+    )
+    .await;
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
+
+    assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
+    assert_eq!(flagged(&server, "INBOX"), vec![10]);
+    assert_eq!(flagged(&server, "Work"), vec![3]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_star_refused_in_its_second_mailbox_stays_on_the_message_the_server_starred() {
     let (port, server) = serve(Uidplus::Yes).await;

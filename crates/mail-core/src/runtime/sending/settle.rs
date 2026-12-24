@@ -1,17 +1,16 @@
 //! How an attempt on a queued operation settles: the row, the draft, the pass, and what is
 //! left to do, as one value.
 //!
-//! The drain of every protocol (SMTP and Graph in `crate::engine`, JMAP in [`crate::runtime::courier`]) makes
-//! the attempt, then asks here what it came to. The answer is a [`Settled`], a function of the
-//! operation, whose credential it used and what the server said, with no store, clock or
-//! network in it; each drain carries it out in the order it lists, with its own means of keeping
-//! a copy. So the cases a message can end in (sent, waiting, refused for good, refused for good
+//! The drain ([`crate::runtime::courier`]) makes the attempt, then asks here what it
+//! came to. The answer is a [`Settled`], a function of the operation, whose credential it used and
+//! what the server said, with no store, clock or network in it; the drain carries it out in the
+//! order it lists. So the cases a message can end in (sent, waiting, refused for good, refused for good
 //! after part of it was done) are decided in one place, and a table of them is a test.
 //!
 //! A sent message is never sent twice and a row is never dropped unsaid, whatever the
 //! outcomes: a row is settled [`Settle::Ok`] only for an attempt the server accepted, and only a
 //! refusal for good drops it, saying in the draft why ([`Mark::Failed`]) first. The property
-//! tests of `tests/runtime/settling.rs` hold the drains to that.
+//! tests of `tests/runtime/settling.rs` hold the drain to that.
 
 use crate::runtime::RuntimeError;
 use jiff::Timestamp;
