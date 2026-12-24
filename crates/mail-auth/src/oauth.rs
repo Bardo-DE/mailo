@@ -101,8 +101,13 @@ pub(super) struct Page {
     redirect: RedirectUrl,
 }
 
-/// The page to sign in as `client` on, coming back to `redirect`.
-pub(super) fn page(client: &OAuthClient, scopes: &[String], redirect: RedirectUrl) -> Page {
+/// The page to sign in as `client` on, starting from the address `hint`, coming back to `redirect`.
+pub(super) fn page(
+    client: &OAuthClient,
+    scopes: &[String],
+    hint: Option<&str>,
+    redirect: RedirectUrl,
+) -> Page {
     let issuing = issuing(client).set_redirect_uri(redirect.clone());
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let mut asking = issuing
@@ -111,6 +116,9 @@ pub(super) fn page(client: &OAuthClient, scopes: &[String], redirect: RedirectUr
         .set_pkce_challenge(challenge);
     for (name, value) in &client.parameters {
         asking = asking.add_extra_param(name, value);
+    }
+    if let Some(address) = hint {
+        asking = asking.add_extra_param("login_hint", address);
     }
     let (url, state) = asking.url();
     Page {
@@ -331,7 +339,7 @@ mod tests {
     fn asked(issuer: OAuthIssuer, scopes: &[String]) -> Vec<(String, String)> {
         let redirect = RedirectUrl::new("http://127.0.0.1:4000".to_owned()).unwrap();
         let client = crate::clients::entry(&issuer, "cid", None).unwrap();
-        let page = page(&client, scopes, redirect);
+        let page = page(&client, scopes, None, redirect);
         page.url.query_pairs().into_owned().collect()
     }
 

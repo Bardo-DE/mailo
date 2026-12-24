@@ -199,12 +199,13 @@ impl Net<'_> {
             .is_some()
     }
 
-    /// Sign in to `issuer` in the browser and hand back what it gave, handing `on_url` the address
-    /// to open. Waits on the person, so it runs on a thread of its own ([`Net::on_thread`]).
+    /// Sign the account at `address` in to `issuer` in the browser and hand back what it gave,
+    /// handing `on_url` the address to open. Waits on the person, so it runs on a thread of its own ([`Net::on_thread`]).
     pub async fn authorize(
         &self,
         issuer: &mail_domain::OAuthIssuer,
         scopes: &[String],
+        address: &str,
         on_url: &dyn Fn(&str),
         now: Timestamp,
     ) -> Result<mail_auth::Credential, String> {
@@ -212,7 +213,10 @@ impl Net<'_> {
         let saved = mail.oauth_clients().saved();
         let client = crate::account::oauth_client(issuer, mail.environment(), &saved)
             .ok_or_else(|| "no client id".to_owned())?;
-        crate::account::authorize(&client, scopes, on_url, now)
+        let scopes = crate::account::scopes_here(self.0.store(), address, issuer, scopes)
+            .await
+            .map_err(|why| why.to_string())?;
+        crate::account::authorize(&client, &scopes, address, on_url, now)
             .await
             .map_err(|why| why.to_string())
     }

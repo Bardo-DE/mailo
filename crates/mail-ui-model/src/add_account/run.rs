@@ -4,7 +4,7 @@
 //! [`run`] does one [`Job`] over [`Seams`] and says what came of it as [`Event`]s. Dropping it
 //! ends a browser sign-in that is waiting and frees its listener.
 
-use super::flow::{Auth, Event, Failure, Fault, Job, Looked, Request};
+use super::flow::{Auth, Event, Failure, Fault, Job, Looked, Request, SignIn};
 use mail_core::client::Client;
 use mail_core::client::Credential;
 use mail_core::client::Fault as Refusal;
@@ -25,9 +25,10 @@ pub type FindJmap = dyn Fn(&str) -> Result<String, String> + Send + Sync;
 pub type HasClient = dyn Fn(&OAuthIssuer) -> bool + Send + Sync;
 /// Where a browser sign-in's address goes as soon as it exists.
 pub type UrlSink = Arc<dyn Fn(&str) + Send + Sync>;
-/// Sign an account in with the issuer, in the browser, with these scopes, handing the page's
-/// address to the sink before it waits. Dropping the future cancels the sign-in and frees its listener.
-pub type Authorize = dyn Fn(OAuthIssuer, Vec<String>, UrlSink) -> Waiting + Send + Sync;
+/// Sign the account at an address in with the issuer, in the browser, handing the page's address
+/// to the sink before it waits. One signed in as anyone else is a failure. Dropping the future
+/// cancels the sign-in and frees its listener.
+pub type Authorize = dyn Fn(SignIn, UrlSink) -> Waiting + Send + Sync;
 /// A sign-in in a browser, under way.
 pub type Waiting = Pin<Box<dyn Future<Output = Result<Credential, String>> + Send>>;
 /// Add the account to mailo's client, its secret to the keyring. Blocks.
@@ -63,7 +64,7 @@ impl Seams {
                 let client = client.clone();
                 move |issuer| client.net().has_oauth_client(issuer)
             }),
-            authorize: Arc::new(move |issuer, scopes, urls| {
+            authorize: Arc::new(move |whom, urls| {
                 let client = signs_in.clone();
                 Box::pin(async move {
                     // `sign_in` borrows a callback that is not `Sync`, so it runs on a thread of
@@ -76,7 +77,7 @@ impl Seams {
                         let on_url = |url: &str| urls(url);
                         let net = client.net();
                         tokio::select! {
-                            signed = net.authorize(&issuer, &scopes, &on_url, jiff::Timestamp::now()) => signed,
+                            signed = net.authorize(&whom.issuer, &whom.scopes, &whom.address, &on_url, jiff::Timestamp::now()) => signed,
                             _ = stopped => Err("cancelled".to_owned()),
                         }
                     })
@@ -161,13 +162,13 @@ pub async fn run(job: Job, seams: Seams, tell: impl Fn(Event) + Clone + Send + S
                 Err(_) => Event::Failed(Fault::Unreadable.into()),
             }
         }
-        Job::Browser { issuer, .. } if !(seams.client)(&issuer) => {
+        Job::Browser(whom) if !(seams.client)(&whom.issuer) => {
             Event::Failed(Fault::NoClient.into())
         }
-        Job::Browser { issuer, scopes } => {
+        Job::Browser(whom) => {
             let page = tell.clone();
             let sink: UrlSink = Arc::new(move |url| page(Event::Page(url.to_owned())));
-            Event::Signed((seams.authorize)(issuer, scopes, sink).await)
+            Event::Signed((seams.authorize)(whom, sink).await)
         }
         Job::Add(request) => {
             match tokio::task::spawn_blocking(move || (seams.add)(request)).await {

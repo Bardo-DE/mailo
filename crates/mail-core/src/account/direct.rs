@@ -157,7 +157,11 @@ pub async fn sign_in_with(
         }
     };
     let at = now;
-    let signing = sign_in_told(&client, &scopes, &on_url, at, wait);
+    let hint = match &mode {
+        Mode::Add => None,
+        Mode::Again { address } => Some(address.clone()),
+    };
+    let signing = sign_in_told(&client, &scopes, hint.as_deref(), &on_url, at, wait);
     let credential = tokio::select! {
         biased;
         () = cancel => return Err(SignInError::Cancelled),
@@ -165,19 +169,23 @@ pub async fn sign_in_with(
         signed = signing => signed.map_err(fault)?,
     };
 
-    let signed_as = whoami(&client, &credential, now)
+    let whom = whoami(&client, &credential, now)
         .await
         .map_err(|why| SignInError::Network(why.to_string()))?;
-    let preset = match (mode, kept) {
-        (Mode::Again { address }, Some(preset)) => {
-            if !address.eq_ignore_ascii_case(&signed_as) {
-                return Err(SignInError::OtherAccount {
-                    asked: address.to_lowercase(),
-                    signed: signed_as,
-                });
-            }
-            preset
+    // The account signed in again keeps the address it is here under, which may be the login name
+    // its provider also knows it by.
+    let signed_as = match &mode {
+        Mode::Again { address } if !whom.is(address) => {
+            return Err(SignInError::OtherAccount {
+                asked: address.to_lowercase(),
+                signed: whom.address,
+            });
         }
+        Mode::Again { address } => address.to_lowercase(),
+        Mode::Add => whom.address,
+    };
+    let preset = match kept {
+        Some(preset) => preset,
         // A work or school account reads through Graph, a person's own keeps IMAP: the same
         // rule every other way of adding one goes through.
         _ if issuer == OAuthIssuer::Microsoft => {

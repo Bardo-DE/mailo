@@ -36,6 +36,9 @@ pub enum AccountError {
     /// What the keyring holds for the account is not a sign-in.
     #[error("the credential stored for {address} is not a sign-in")]
     NotASignIn { address: String },
+    /// The browser signed in as someone other than the account it was asked for.
+    #[error("You signed in as {signed}, not {asked}. If both are yours, use {signed}.")]
+    SignedInAsAnother { asked: String, signed: String },
     /// No password is stored for a login.
     #[error("no password stored for {login}")]
     NoServicePassword { login: String },

@@ -349,6 +349,20 @@ pub async fn add_receiving(
         },
     };
 
+    // Signed in before anything is written, so one that is declined, or is someone else's, leaves
+    // no account behind and one that is here as it was.
+    let signed = match signed {
+        Some(credential) => Some(credential.clone()),
+        None => {
+            let ask = Asking {
+                saved,
+                environment,
+                on_url,
+            };
+            sign_in_first(store, &address, &preset, receive, ask, now).await?
+        }
+    };
+
     // An address that is already here keeps its account id, and re-running is not an error.
     //
     // Every message this program prints about a missing credential says to re-run this command:
@@ -455,76 +469,74 @@ pub async fn add_receiving(
                 },
             }
         }
-        AuthPlan::OAuth { issuer, scopes } => match client_for(issuer, environment, saved) {
-            Some((client, typed)) => {
-                let credential = match signed {
-                    Some(credential) => credential.clone(),
-                    None => authorize(&client, scopes, on_url, now).await?,
-                };
-                // Incoming and outgoing share this one OAuth credential: the scopes cover IMAP and
-                // SMTP together, and storing it twice would mean refreshing it twice.
-                secrets
-                    .set(
-                        &mail_auth::Entry::new(&account, mail_auth::Slot::IncomingPassword),
-                        &credential,
-                    )
-                    .await?;
-                // Minted now rather than at the first send, so a permission the tenant withheld
-                // is reported while the user is still at the setup command — not hours later as
-                // a draft that will not leave.
-                let graph = if plan.outgoing == Outgoing::Graph {
-                    let reach = tokens::GraphReach::of(&plan);
-                    Some(
-                        match graph_token(account.clone(), &client, reach, secrets, now).await {
-                            Ok(()) if reach == tokens::GraphReach::ReadAndSend => {
-                                GraphSetup::ReadAndSend
-                            }
-                            Ok(()) => GraphSetup::SendOnly,
-                            Err(why) => GraphSetup::Refused(why.to_string()),
-                        },
-                    )
-                } else {
-                    None
-                };
-                // A client the registry already has is not recorded again. One typed in the
-                // environment is remembered, because renewing an access token an hour from now
-                // needs the same client id and nothing else will have it. Without this the
-                // account signs in, works, expires, and cannot be renewed — the environment
-                // variable that configured it is long gone by then.
-                let client = match remember(typed.then_some(&client)) {
-                    Ok(Some(path)) => ClientRecord::Recorded(path),
-                    Ok(None) => ClientRecord::NotRecorded,
-                    // Not fatal: the account works until the token expires, and saying so is
-                    // better than discarding a sign-in the user just completed in a browser.
-                    Err(why) => ClientRecord::Failed(why.to_string()),
-                };
-                Outcome::SignedIn { graph, client }
-            }
-            // Carrying the flags into the suggested command, because the address alone does
-            // not reproduce this account: `--microsoft` is precisely the information the
-            // preset table does not have, and a re-run without it fails to find any preset
-            // at all. Advice that does not work when followed is worse than none.
-            //
-            // No client at hand: the registry handed in has none for this issuer, and the
-            // environment names none.
-            // The honest thing is to say exactly what is missing — not to look configured and
-            // fail at first connect.
-            _ => Outcome::NeedsClientId {
-                issuer: issuer.clone(),
-                scopes: scopes.clone(),
-                route: match (microsoft, graph, receive) {
-                    (true, _, crate::account::Receive::Graph) => {
-                        MicrosoftRoute::ReceiveThroughGraph
-                    }
-                    // `--receive imap --send smtp`, where plain `--microsoft` would read
-                    // through Graph.
-                    (true, false, crate::account::Receive::Imap) => MicrosoftRoute::Imap,
-                    (true, true, _) => MicrosoftRoute::SendThroughGraph,
-                    (true, false, _) => MicrosoftRoute::Microsoft,
-                    _ => MicrosoftRoute::Other,
+        AuthPlan::OAuth { issuer, scopes } => {
+            match client_for(issuer, environment, saved).zip(signed) {
+                Some(((client, typed), credential)) => {
+                    // Incoming and outgoing share this one OAuth credential: the scopes cover IMAP and
+                    // SMTP together, and storing it twice would mean refreshing it twice.
+                    secrets
+                        .set(
+                            &mail_auth::Entry::new(&account, mail_auth::Slot::IncomingPassword),
+                            &credential,
+                        )
+                        .await?;
+                    // Minted now rather than at the first send, so a permission the tenant withheld
+                    // is reported while the user is still at the setup command — not hours later as
+                    // a draft that will not leave.
+                    let graph = if plan.outgoing == Outgoing::Graph {
+                        let reach = tokens::GraphReach::of(&plan);
+                        Some(
+                            match graph_token(account.clone(), &client, reach, secrets, now).await {
+                                Ok(()) if reach == tokens::GraphReach::ReadAndSend => {
+                                    GraphSetup::ReadAndSend
+                                }
+                                Ok(()) => GraphSetup::SendOnly,
+                                Err(why) => GraphSetup::Refused(why.to_string()),
+                            },
+                        )
+                    } else {
+                        None
+                    };
+                    // A client the registry already has is not recorded again. One typed in the
+                    // environment is remembered, because renewing an access token an hour from now
+                    // needs the same client id and nothing else will have it. Without this the
+                    // account signs in, works, expires, and cannot be renewed — the environment
+                    // variable that configured it is long gone by then.
+                    let client = match remember(typed.then_some(&client)) {
+                        Ok(Some(path)) => ClientRecord::Recorded(path),
+                        Ok(None) => ClientRecord::NotRecorded,
+                        // Not fatal: the account works until the token expires, and saying so is
+                        // better than discarding a sign-in the user just completed in a browser.
+                        Err(why) => ClientRecord::Failed(why.to_string()),
+                    };
+                    Outcome::SignedIn { graph, client }
+                }
+                // Carrying the flags into the suggested command, because the address alone does
+                // not reproduce this account: `--microsoft` is precisely the information the
+                // preset table does not have, and a re-run without it fails to find any preset
+                // at all. Advice that does not work when followed is worse than none.
+                //
+                // No client at hand: the registry handed in has none for this issuer, and the
+                // environment names none.
+                // The honest thing is to say exactly what is missing — not to look configured and
+                // fail at first connect.
+                _ => Outcome::NeedsClientId {
+                    issuer: issuer.clone(),
+                    scopes: scopes.clone(),
+                    route: match (microsoft, graph, receive) {
+                        (true, _, crate::account::Receive::Graph) => {
+                            MicrosoftRoute::ReceiveThroughGraph
+                        }
+                        // `--receive imap --send smtp`, where plain `--microsoft` would read
+                        // through Graph.
+                        (true, false, crate::account::Receive::Imap) => MicrosoftRoute::Imap,
+                        (true, true, _) => MicrosoftRoute::SendThroughGraph,
+                        (true, false, _) => MicrosoftRoute::Microsoft,
+                        _ => MicrosoftRoute::Other,
+                    },
                 },
-            },
-        },
+            }
+        }
     };
     crate::provider::icon::fetch_if_missing(
         mail_discover::provider::provider(&plan),
@@ -563,6 +575,61 @@ pub async fn local(store: &Store, now: jiff::Timestamp) -> Result<AccountId, Cor
     .await?;
     write.commit().await?;
     Ok(account)
+}
+
+/// What [`sign_in_first`] opens the browser with, out of [`Credentials`].
+struct Asking<'a> {
+    saved: &'a ClientRegistry,
+    environment: &'a Environment,
+    on_url: &'a dyn Fn(&str),
+}
+
+/// The browser sign-in the account at `address` needs to be set up as `preset`. `None` for one
+/// that signs in another way, or when there is no client to sign in with. Writes nothing.
+async fn sign_in_first(
+    store: &Store,
+    address: &str,
+    preset: &mail_domain::presets::Preset,
+    receive: Receive,
+    ask: Asking<'_>,
+    now: jiff::Timestamp,
+) -> Result<Option<Credential>, CoreError> {
+    let stored = {
+        let mut read = store.read().await?;
+        mail_store::account::by_address(&mut read, address).await?
+    };
+    let plan = match stored {
+        Some(stored) => kept_on_imap(stored.plan, preset.clone(), receive).plan,
+        None => preset.plan.clone(),
+    };
+    let AuthPlan::OAuth { issuer, scopes } = &plan.auth else {
+        return Ok(None);
+    };
+    let Some((client, _)) = client_for(issuer, ask.environment, ask.saved) else {
+        return Ok(None);
+    };
+    authorize(&client, scopes, address, ask.on_url, now)
+        .await
+        .map(Some)
+}
+
+/// What to sign in for at `address`: what the account already here asks for when it signs in with
+/// `issuer`, since adding it again keeps its plan ([`kept_on_imap`]), else `found`.
+pub async fn scopes_here(
+    store: &Store,
+    address: &str,
+    issuer: &OAuthIssuer,
+    found: &[String],
+) -> Result<Vec<String>, CoreError> {
+    let mut read = store.read().await?;
+    let stored = mail_store::account::by_address(&mut read, &address.to_lowercase()).await?;
+    Ok(match stored.map(|stored| stored.plan.auth) {
+        Some(AuthPlan::OAuth {
+            issuer: held,
+            scopes,
+        }) if held == *issuer => scopes,
+        _ => found.to_vec(),
+    })
 }
 
 /// `found`, unless the account is already here reading a Microsoft mailbox over IMAP and Graph
@@ -705,7 +772,11 @@ fn remember(typed: Option<&OAuthClient>) -> Result<Option<std::path::PathBuf>, C
     clients::remember(clients::recorded_path().as_deref(), client).map_err(CoreError::from)
 }
 
-/// Run the browser sign-in and return the resulting credential.
+/// Run the browser sign-in for the account at `address` and return the resulting credential.
+///
+/// A browser may be signed in as someone else, and answers for them without asking. So the issuer
+/// is asked whose account it was, and another's is refused: kept, it would read and send as them
+/// under this address.
 ///
 /// Waits for the person, and deliberately so: this is a one-shot setup command, the user is
 /// watching, and there is nothing else for the process to do while they sign in. The window's
@@ -713,12 +784,21 @@ fn remember(typed: Option<&OAuthClient>) -> Result<Option<std::path::PathBuf>, C
 pub async fn authorize(
     client: &OAuthClient,
     scopes: &[String],
+    address: &str,
     on_url: &dyn Fn(&str),
     now: jiff::Timestamp,
 ) -> Result<Credential, CoreError> {
-    mail_auth::authorize::sign_in(client, scopes, on_url, now)
-        .await
-        .map_err(CoreError::from)
+    let scopes = direct::with_identity(scopes.to_vec(), &client.issuer);
+    let credential =
+        mail_auth::authorize::sign_in(client, &scopes, Some(address), on_url, now).await?;
+    let whom = mail_auth::authorize::whoami(client, &credential, now).await?;
+    if !whom.is(address) {
+        return Err(CoreError::from(AccountError::SignedInAsAnother {
+            asked: address.to_owned(),
+            signed: whom.address,
+        }));
+    }
+    Ok(credential)
 }
 
 /// Accounts, with what each one still needs.

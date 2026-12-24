@@ -207,14 +207,17 @@ pub enum Do {
 /// Something to wait for.
 #[derive(Debug)]
 pub enum Job {
-    Look {
-        address: String,
-    },
-    Browser {
-        issuer: OAuthIssuer,
-        scopes: Vec<String>,
-    },
+    Look { address: String },
+    Browser(SignIn),
     Add(Request),
+}
+
+/// Whom to sign in, where, and for what.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignIn {
+    pub address: String,
+    pub issuer: OAuthIssuer,
+    pub scopes: Vec<String>,
 }
 
 /// What the add is handed. The secret is moved in and dropped with it.
@@ -636,11 +639,15 @@ fn found(
         ) => (
             Step::Browser {
                 choice,
-                address,
+                address: address.clone(),
                 setup,
                 page: None,
             },
-            Some(Do::Start(Job::Browser { issuer, scopes })),
+            Some(Do::Start(Job::Browser(SignIn {
+                address,
+                issuer,
+                scopes,
+            }))),
         ),
         (
             Looked::Found {

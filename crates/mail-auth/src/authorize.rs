@@ -17,14 +17,17 @@ const WAIT: Duration = Duration::from_secs(300);
 /// Sign in as `client` in the user's browser and return the credential.
 ///
 /// Binds first: the redirect URI has to name the port actually got. `on_url` is handed the
-/// address to open before the wait begins.
+/// address to open before the wait begins. `hint` is the address the person means to sign in as,
+/// which the issuer's page starts from: a browser signed in as someone else would otherwise
+/// answer for them without asking.
 pub async fn sign_in(
     client: &OAuthClient,
     scopes: &[String],
+    hint: Option<&str>,
     on_url: &dyn Fn(&str),
     now: Timestamp,
 ) -> Result<Credential, CredentialError> {
-    sign_in_within(client, scopes, on_url, now, WAIT).await
+    sign_in_within(client, scopes, hint, on_url, now, WAIT).await
 }
 
 /// [`sign_in`] giving up on the browser after `wait`. Cancel by dropping the future: the
@@ -32,11 +35,12 @@ pub async fn sign_in(
 pub async fn sign_in_within(
     client: &OAuthClient,
     scopes: &[String],
+    hint: Option<&str>,
     on_url: &dyn Fn(&str),
     now: Timestamp,
     wait: Duration,
 ) -> Result<Credential, CredentialError> {
-    sign_in_told(client, scopes, on_url, now, wait)
+    sign_in_told(client, scopes, hint, on_url, now, wait)
         .await
         .map_err(CredentialError::from)
 }
@@ -77,6 +81,7 @@ impl From<SignInFault> for CredentialError {
 pub async fn sign_in_told(
     client: &OAuthClient,
     scopes: &[String],
+    hint: Option<&str>,
     on_url: &dyn Fn(&str),
     now: Timestamp,
     wait: Duration,
@@ -84,7 +89,7 @@ pub async fn sign_in_told(
     let listener = Loopback::bind()
         .await
         .map_err(|e| SignInFault::Failed(CredentialError::Net(NetError::connect("loopback", e))))?;
-    let page = oauth::page(client, scopes, listener.redirect());
+    let page = oauth::page(client, scopes, hint, listener.redirect());
     on_url(page.url.as_str());
     let code = listener
         .code(&page.state, wait)
@@ -116,7 +121,40 @@ pub fn identity_scopes(issuer: &OAuthIssuer) -> Vec<&'static str> {
     }
 }
 
-/// The address of the account `credential` was just signed in as, asked of its issuer.
+/// Whose account a sign-in was for, as its issuer says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Whom {
+    /// The address mail is sent from, lowercased.
+    pub address: String,
+    /// The name the account signs in by, where the issuer keeps one that is an address too: a
+    /// work account's can differ from its mail address. Lowercased.
+    pub login: Option<String>,
+}
+
+impl Whom {
+    /// Whether `address` is this account's, by either of its names, however it is spelt.
+    pub fn is(&self, address: &str) -> bool {
+        let asked = one_spelling(address);
+        std::iter::once(&self.address)
+            .chain(&self.login)
+            .any(|own| one_spelling(own) == asked)
+    }
+}
+
+/// `address` in the one spelling its account has. Gmail reads past case, dots and anything after
+/// a `+` in the name, and `googlemail.com` is the same place; elsewhere only case is.
+fn one_spelling(address: &str) -> String {
+    let address = address.to_lowercase();
+    match address.rsplit_once('@') {
+        Some((name, "gmail.com" | "googlemail.com")) => {
+            let name = name.split('+').next().unwrap_or(name).replace('.', "");
+            format!("{name}@gmail.com")
+        }
+        _ => address,
+    }
+}
+
+/// Whose account `credential` was just signed in as, asked of its issuer.
 ///
 /// A userinfo address answers the sign-in's own access token. Microsoft's is for Exchange, so a token
 /// for Graph's profile is minted from the refresh token first (the sign-in asked for it through
@@ -126,7 +164,7 @@ pub async fn whoami(
     client: &OAuthClient,
     credential: &Credential,
     now: Timestamp,
-) -> Result<String, CredentialError> {
+) -> Result<Whom, CredentialError> {
     let Credential::OAuth {
         access, refresh, ..
     } = credential
@@ -177,11 +215,40 @@ pub async fn whoami(
     }
     let profile: serde_json::Value =
         serde_json::from_slice(&body).map_err(|e| NetError::connect("reading who signed in", e))?;
-    fields
+    let mut named = fields
         .iter()
         .filter_map(|field| profile.get(field).and_then(serde_json::Value::as_str))
         .map(str::trim)
-        .find(|address| address.contains('@'))
-        .map(str::to_lowercase)
-        .ok_or(CredentialError::NoAddress)
+        .filter(|address| address.contains('@'))
+        .map(str::to_lowercase);
+    Ok(Whom {
+        address: named.next().ok_or(CredentialError::NoAddress)?,
+        login: named.next(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Whom;
+
+    #[test]
+    fn an_address_is_the_accounts_by_either_name_and_in_any_spelling_of_it() {
+        let whom = |address: &str, login: Option<&str>| Whom {
+            address: address.to_owned(),
+            login: login.map(str::to_owned),
+        };
+        let work = whom("ada@contoso.com", Some("al@contoso.onmicrosoft.com"));
+        let gmail = whom("adalovelace@gmail.com", None);
+        for (who, address, is) in [
+            (&work, "Ada@contoso.com", true),
+            (&work, "al@contoso.onmicrosoft.com", true),
+            (&work, "a.da@contoso.com", false),
+            (&gmail, "Ada.Lovelace@googlemail.com", true),
+            (&gmail, "ada.lovelace+lists@gmail.com", true),
+            (&gmail, "ada@gmail.com", false),
+            (&gmail, "adalovelace@example.test", false),
+        ] {
+            assert_eq!(who.is(address), is, "{address}");
+        }
+    }
 }

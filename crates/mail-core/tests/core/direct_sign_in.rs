@@ -5,8 +5,8 @@
 
 use mail_auth::Credential;
 
-use mail_auth::OAuthClient;
 use mail_auth::clients::Whose;
+use mail_auth::{ClientRegistry, OAuthClient};
 use mail_core::account::{Direct, sign_in_with};
 use mail_core::client::account::SignInError;
 use mail_core::fixtures::{in_read, seed};
@@ -31,7 +31,8 @@ const GRANT: &str =
 type Asked = Arc<Mutex<Vec<(String, String)>>>;
 
 /// An issuer on a port of this machine: a token endpoint that grants every request, Google's
-/// userinfo and Graph's `/me`, each naming `address`.
+/// userinfo and Graph's `/me`, each naming `address`: for `/me`, the mail address and the login
+/// name with a space between when they differ.
 async fn issuer(address: &'static str) -> (u16, Asked) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -71,6 +72,8 @@ async fn issuer(address: &'static str) -> (u16, Asked) {
                     GRANT.to_owned()
                 } else if request.starts_with("GET /userinfo") {
                     format!(r#"{{"email":"{address}"}}"#)
+                } else if let Some((mail, login)) = address.split_once(' ') {
+                    format!(r#"{{"mail":"{mail}","userPrincipalName":"{login}"}}"#)
                 } else {
                     format!(r#"{{"mail":null,"userPrincipalName":"{address}"}}"#)
                 };
@@ -466,6 +469,62 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
     assert!(signed_in(&secrets, first.account).await);
 }
 
+/// A work account here under its login name is signed in again as itself, though its provider
+/// answers with its mail address first.
+#[tokio::test]
+async fn an_account_here_under_its_login_name_is_signed_in_again_as_itself() {
+    let login = "ada@contoso.onmicrosoft.com";
+    let (port, _) = issuer("ada.l@contoso.com ada@contoso.onmicrosoft.com").await;
+    let (_dir, store) = seed::open().await;
+    let secrets = mail_auth::Vault::in_memory();
+    let saved = mail_auth::clients::registry_of(vec![client(OAuthIssuer::Microsoft, port)]);
+    let browse = browser(Arc::default(), Some("/?code=c&state={state}"));
+    let environment = Environment::default();
+    let now = jiff::Timestamp::now();
+    let added = mail_core::account::add_receiving(
+        &store,
+        mail_core::account::Requested {
+            address: login,
+            manual: None,
+            microsoft: true,
+            graph: false,
+            receive: mail_core::account::Receive::Imap,
+        },
+        now,
+        mail_core::account::Credentials {
+            password: None,
+            saved: &saved,
+            secrets: &secrets,
+            environment: &environment,
+            on_url: &|url| browse(url).expect("the browser opens"),
+            signed: None,
+        },
+    )
+    .await
+    .expect("its login name is its own");
+    let again = sign_in_with(
+        OAuthIssuer::Microsoft,
+        Mode::Again {
+            address: login.to_owned(),
+        },
+        Direct {
+            store: &store,
+            secrets: &secrets,
+            saved: &saved,
+            environment: &environment,
+            browse: &browse,
+            providers: &Providers::default(),
+            wait: WAIT,
+            now,
+        },
+        never(),
+    )
+    .await
+    .expect("it is signed in again");
+    assert_eq!((again.account, again.updated), (added.account, true));
+    assert_eq!(accounts_of(&store).await.len(), 1);
+}
+
 /// Whether `account` has a browser sign-in kept.
 async fn signed_in(secrets: &mail_auth::Vault, account: AccountId) -> bool {
     matches!(
@@ -627,4 +686,99 @@ async fn an_added_provider_signs_in_and_not_again_once_its_row_is_gone() {
     let gone = sign_in_with(home.clone(), again, direct(&Providers::default()), never()).await;
     assert_eq!(gone.unwrap_err(), SignInError::NoClient(home));
     assert_eq!(opened.lock().unwrap().len(), 1, "no page is opened");
+}
+
+/// Adding an address that was typed, as the form and the command line do: a browser signed in as
+/// someone else gives nothing to keep under it.
+#[tokio::test]
+async fn a_typed_address_is_not_signed_in_as_someone_else() {
+    for (named, whose, ends_well) in [
+        (OAuthIssuer::Google, "Ada@example.test", true),
+        (OAuthIssuer::Google, "someone-else@example.test", false),
+        (OAuthIssuer::Microsoft, "someone-else@example.test", false),
+    ] {
+        let (port, _) = issuer(whose).await;
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let browse = browser(opened.clone(), Some("/?code=c&state={state}"));
+        let signed = mail_core::account::authorize(
+            &client(named.clone(), port),
+            &["mail".to_owned()],
+            "ada@example.test",
+            &|url| browse(url).expect("the browser opens"),
+            jiff::Timestamp::now(),
+        )
+        .await;
+        match signed {
+            Ok(Credential::OAuth { .. }) => assert!(ends_well, "{named:?} {whose}"),
+            Ok(other) => panic!("{other:?}"),
+            Err(why) => {
+                assert!(!ends_well, "{named:?} {whose}: {why}");
+                assert_eq!(
+                    why.to_string(),
+                    "You signed in as someone-else@example.test, not ada@example.test. \
+                     If both are yours, use someone-else@example.test."
+                );
+            }
+        }
+        let page = opened.lock().unwrap()[0].clone();
+        assert_ne!(param(&page, "scope"), "mail", "it asks who signed in");
+        assert_eq!(param(&page, "login_hint"), "ada@example.test");
+    }
+}
+
+/// A sign-in that is refused leaves nothing: no account at a new address, and an account on IMAP
+/// still on IMAP.
+#[tokio::test]
+async fn a_refused_sign_in_changes_no_account() {
+    let (port, _) = issuer("someone-else@example.test").await;
+    let saved = mail_auth::clients::registry_of(vec![
+        client(OAuthIssuer::Google, port),
+        client(OAuthIssuer::Microsoft, port),
+    ]);
+    let (_dir, store) = seed::open().await;
+    let secrets = mail_auth::Vault::in_memory();
+    let environment = Environment::default();
+    let browse = browser(Arc::default(), Some("/?code=c&state={state}"));
+    let on_url = |url: &str| browse(url).expect("the browser opens");
+    let credentials = |saved| mail_core::account::Credentials {
+        password: None,
+        saved,
+        secrets: &secrets,
+        environment: &environment,
+        on_url: &on_url,
+        signed: None,
+    };
+    let requested = |address, microsoft| mail_core::account::Requested {
+        address,
+        manual: None,
+        microsoft,
+        graph: false,
+        receive: match microsoft {
+            true => mail_core::account::Receive::Imap,
+            false => mail_core::account::Receive::Usual,
+        },
+    };
+    let now = jiff::Timestamp::now();
+    let add = mail_core::account::add_receiving;
+    add(
+        &store,
+        requested("ada@gmail.com", false),
+        now,
+        credentials(&saved),
+    )
+    .await
+    .expect_err("someone else signed in");
+    assert!(accounts_of(&store).await.is_empty());
+
+    // No client yet, so it is added without a sign-in.
+    let none = ClientRegistry::default();
+    let work = "ada@contoso.onmicrosoft.com";
+    let added = add(&store, requested(work, true), now, credentials(&none))
+        .await
+        .unwrap();
+    let before = accounts_of(&store).await;
+    mail_core::account::switch_to_graph(&store, added.account, now, credentials(&saved))
+        .await
+        .expect_err("someone else signed in");
+    assert_eq!(accounts_of(&store).await, before);
 }

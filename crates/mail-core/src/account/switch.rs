@@ -65,6 +65,21 @@ pub async fn switch_to_graph(
             address: plan.address,
         }));
     }
+    // Before anything is let go of: a sign-in that is declined leaves the account on IMAP.
+    let signed = match credentials.signed {
+        Some(credential) => Some(credential.clone()),
+        None => {
+            let ask = super::Asking {
+                saved: credentials.saved,
+                environment: credentials.environment,
+                on_url: credentials.on_url,
+            };
+            let graph = mail_domain::presets::receive_through_graph(
+                mail_domain::presets::microsoft_preset(&plan.address, now),
+            );
+            super::sign_in_first(store, &plan.address, &graph, Receive::Graph, ask, now).await?
+        }
+    };
     let mut write = store.write().await?;
     mail_store::remote::forget_account(&mut write, &account).await?;
     write.commit().await?;
@@ -88,7 +103,10 @@ pub async fn switch_to_graph(
             receive: Receive::Graph,
         },
         now,
-        credentials,
+        Credentials {
+            signed: signed.as_ref(),
+            ..credentials
+        },
     )
     .await
 }

@@ -266,7 +266,7 @@ pub fn calendar_not_updated(why: &str) -> String {
 }
 
 // Add Account: why no account came of a sign-in.
-pub const SIGN_IN_REFUSED: &str = "The provider didn’t accept that.";
+pub const SIGN_IN_REFUSED: &str = "That sign-in didn’t work.";
 pub const SERVER_UNREACHABLE: &str =
     "The server couldn’t be reached. Check the address and your connection.";
 pub const ANSWER_UNREADABLE: &str = "The server’s answer couldn’t be read.";

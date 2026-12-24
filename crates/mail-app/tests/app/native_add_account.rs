@@ -114,7 +114,7 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
             let client = script.client;
             move |_| client
         }),
-        authorize: Arc::new(move |_, _, urls| {
+        authorize: Arc::new(move |_, urls| {
             let s = s.clone();
             Box::pin(async move {
                 urls(AUTHORIZE);

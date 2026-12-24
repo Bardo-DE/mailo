@@ -105,7 +105,7 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
         lookup: Arc::new(lookup),
         jmap: Arc::new(jmap),
         client: Arc::new(move |_| client),
-        authorize: Arc::new(move |_, _, urls| {
+        authorize: Arc::new(move |_, urls| {
             let s = s.clone();
             Box::pin(async move {
                 urls(AUTHORIZE);
@@ -261,7 +261,7 @@ async fn dropping_a_browser_sign_in_ends_it() {
     let held = Arc::new(());
     let kept = held.clone();
     let mut seams = seams(&Script::default(), &Arc::default());
-    seams.authorize = Arc::new(move |_, _, urls| {
+    seams.authorize = Arc::new(move |_, urls| {
         let listener = kept.clone();
         Box::pin(async move {
             urls(AUTHORIZE);
@@ -270,10 +270,11 @@ async fn dropping_a_browser_sign_in_ends_it() {
         })
     });
     let (tell, mut told) = mpsc::unbounded_channel();
-    let job = Job::Browser {
+    let job = Job::Browser(SignIn {
+        address: "ada@gmail.com".to_owned(),
         issuer: OAuthIssuer::Google,
         scopes: Vec::new(),
-    };
+    });
     let task = tokio::spawn(run(job, seams, into(&tell)));
     assert!(matches!(told.recv().await, Some(Event::Page(url)) if url == AUTHORIZE));
     assert_eq!(Arc::strong_count(&held), 3);
