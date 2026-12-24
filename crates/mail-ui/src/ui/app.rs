@@ -1371,16 +1371,27 @@ mod tests {
         seen: crate::ui::fixtures::Seen,
         label: &str,
     ) -> crate::ui::fixtures::Seen {
-        use crate::ui::fixtures::{click, drain_seen, pick_named};
+        use crate::ui::fixtures::{Seen, click, menu_names, pick_named, settle_until};
+        async fn offering(dom: &mut VirtualDom, seen: &mut Seen, item: &str) {
+            let quiet = std::time::Duration::from_millis(20);
+            settle_until(dom, seen, quiet, ui_harness::harness::SETTLE_BOUND, |dom| {
+                menu_names(&dioxus_ssr::render(dom))
+                    .iter()
+                    .any(|name| name == item)
+            })
+            .await;
+        }
+        let view = mail_ui_model::copy::menus::VIEW;
         let more = *seen
             .all("aria-label", mail_ui_model::copy::aria::MORE)
             .last()
             .expect("no reader ⋯");
         click(dom, more);
         // Only the rows this menu drew: what was seen before may hold an earlier menu's.
-        let drawn = drain_seen(dom);
-        let viewing = pick_named(dom, &drawn, mail_ui_model::copy::menus::VIEW).await;
-        let viewing = viewing.merge(drain_seen(dom));
+        let mut drawn = Seen::default();
+        offering(dom, &mut drawn, view).await;
+        let mut viewing = pick_named(dom, &drawn, view).await;
+        offering(dom, &mut viewing, label).await;
         let after = pick_named(dom, &viewing, label).await;
         seen.merge(drawn).merge(viewing).merge(after)
     }

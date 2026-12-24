@@ -10,7 +10,8 @@ use ui_components::prelude::*;
 
 use crate::reader::sender::{PersonName, starting_name};
 use crate::ui::fixtures::{
-    Seen, click, dispatching, drain_seen, pick_named, rebuild_into, right_click, type_into,
+    Seen, click, dispatching, drain_seen, pick_named, rebuild_into, right_click, settle_until,
+    type_into,
 };
 use crate::ui::settings_tests::contacts::{ADDED, HEARD, the_book};
 use mail_ui_kit::person::Person;
@@ -92,7 +93,15 @@ async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
         &mut dom,
         editing.one("aria-label", &copy::aria::save_contact(HEARD)),
     );
-    settled(&mut dom, Seen::default()).await;
+    // Closed once the name is written, however long the store takes over it.
+    settle_until(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(20),
+        ui_harness::harness::SETTLE_BOUND,
+        |dom| !dioxus_ssr::render(dom).contains("contact-editor"),
+    )
+    .await;
     let kept = client
         .stored()
         .contact(HEARD)
@@ -103,10 +112,6 @@ async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
         kept.as_deref(),
         Some("Dana Whitfield"),
         "the name was not kept"
-    );
-    assert!(
-        !dioxus_ssr::render(&dom).contains("contact-editor"),
-        "the editor stayed open after Save"
     );
 }
 
