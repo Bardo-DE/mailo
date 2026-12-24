@@ -99,9 +99,41 @@ fn io(error: std::io::Error) -> StoreError {
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, StoreError> + Send + 'static,
 ) -> Result<T, StoreError> {
+    #[cfg(any(test, feature = "testing"))]
+    let _working = working::Held::new();
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|error| io(std::io::Error::other(error)))?
+}
+
+/// How much file work is waited for in this process, which [`crate::Store::quiet`] counts as the
+/// store's: no connection is in use meanwhile.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) mod working {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static HELD: AtomicUsize = AtomicUsize::new(0);
+
+    /// One piece of work, until it is dropped.
+    pub(super) struct Held;
+
+    impl Held {
+        pub(super) fn new() -> Self {
+            HELD.fetch_add(1, Ordering::SeqCst);
+            Self
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            HELD.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether any is being waited for.
+    pub(crate) fn any() -> bool {
+        HELD.load(Ordering::SeqCst) > 0
+    }
 }
 
 /// Where the file of the blob `hash` is, in `root`.

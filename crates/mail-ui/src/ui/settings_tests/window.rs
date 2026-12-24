@@ -715,10 +715,7 @@ async fn turning_to_another_page_leaves_a_pushed_page_behind() {
     asked.ask(SettingsAt::Page(PageId::VIEWING));
     for _ in 0..20 {
         let quiet = std::time::Duration::from_millis(50);
-        if tokio::time::timeout(quiet, dom.wait_for_work())
-            .await
-            .is_err()
-        {
+        if !crate::ui::fixtures::work_within(&mut dom, quiet).await {
             break;
         }
         dom.render_immediate(&mut dioxus_core::NoOpMutations);

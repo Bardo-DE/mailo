@@ -86,7 +86,8 @@ pub(in crate::ui) async fn rebuild_settled(dom: &mut VirtualDom) -> Seen {
 }
 
 /// Render for `span` of the clock, however quiet the dom is meanwhile: a test of something that
-/// happens after a delay waits for the delay, and a quiet dom is not a finished one.
+/// happens after a delay waits for the delay, and a quiet dom is not a finished one. Then
+/// [`settle_quiet`], since on a loaded machine what was asked can outlast any span.
 pub(in crate::ui) async fn settle_for(dom: &mut VirtualDom, seen: &mut Seen, span: Duration) {
     let until = tokio::time::Instant::now() + span;
     loop {
@@ -101,6 +102,8 @@ pub(in crate::ui) async fn settle_for(dom: &mut VirtualDom, seen: &mut Seen, spa
         let _ = tokio::time::timeout(left, dom.wait_for_work()).await;
         dom.render_immediate(seen);
     }
+    let rest = settle_quiet_seen(dom).await;
+    *seen = std::mem::take(seen).merge(rest);
 }
 
 /// Render until the dom has been quiet for `quiet` and `done` says it is finished, for at most

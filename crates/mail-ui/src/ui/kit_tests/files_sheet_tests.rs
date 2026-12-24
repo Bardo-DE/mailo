@@ -22,10 +22,7 @@ async fn landed(dom: &mut VirtualDom) -> Seen {
     let mut seen = rebuild_settled(dom).await;
     for _ in 0..40 {
         let quiet = std::time::Duration::from_millis(150);
-        if tokio::time::timeout(quiet, dom.wait_for_work())
-            .await
-            .is_err()
-        {
+        if !crate::ui::fixtures::work_within(dom, quiet).await {
             break;
         }
         dom.render_immediate(&mut seen);

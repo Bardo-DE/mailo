@@ -174,8 +174,8 @@ async fn opening_conversations_keeps_shortcuts_for_recent() {
     let (second, _) = follow(&mut dom, opened, "Open Notes from the sync review", second).await;
     let _ = super::fixtures::click(&mut dom, second);
     loop {
-        let more = tokio::time::timeout(std::time::Duration::from_millis(200), dom.wait_for_work());
-        if more.await.is_err() {
+        if !crate::ui::fixtures::work_within(&mut dom, std::time::Duration::from_millis(200)).await
+        {
             break;
         }
         let _ = paint(&mut dom);
@@ -212,8 +212,7 @@ async fn follow(
             was = id;
         }
         all = all.merge(latest);
-        let more = tokio::time::timeout(std::time::Duration::from_millis(200), dom.wait_for_work());
-        if more.await.is_err() {
+        if !crate::ui::fixtures::work_within(dom, std::time::Duration::from_millis(200)).await {
             return (was, all);
         }
         latest = paint(dom);
@@ -235,10 +234,7 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
         // queues: wait until it is quiet, not for a fixed number of renders.
         for _ in 0..40 {
             let quiet = std::time::Duration::from_millis(150);
-            if tokio::time::timeout(quiet, dom.wait_for_work())
-                .await
-                .is_err()
-            {
+            if !crate::ui::fixtures::work_within(&mut dom, quiet).await {
                 break;
             }
             dom.render_immediate(&mut dioxus::core::NoOpMutations);

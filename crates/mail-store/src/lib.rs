@@ -119,7 +119,7 @@ impl Store {
         &self.path
     }
 
-    /// Whether no connection of the store is in use: nothing is being read or written. SQLite
+    /// Whether no connection of the store is in use and no blob's file: nothing is being read or written. SQLite
     /// works on threads of its own, so a test that waits for what it asked to land waits for
     /// this, on the machine's time; a task waiting on a clock holds no connection meanwhile.
     #[cfg(any(test, feature = "testing"))]
@@ -127,6 +127,7 @@ impl Store {
         [&self.writer, &self.readers]
             .into_iter()
             .all(|pool| pool.num_idle() == pool.size() as usize)
+            && !blob::working::any()
     }
 
     /// Folds the write-ahead log back into the database file, as `how` says, on the writer's
