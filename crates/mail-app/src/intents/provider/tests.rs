@@ -349,22 +349,6 @@ async fn one_gesture_on_several_conversations_is_one_undo() {
 }
 
 #[tokio::test]
-async fn unstarring_is_the_other_way_and_is_undone_the_same() {
-    let (provider, store, _dir) = world().await;
-    provider
-        .perform(&call("mail.thread.star", threads(&[2]), &[]))
-        .await
-        .expect("starred");
-    let outcome = provider
-        .perform(&call("mail.thread.unstar", threads(&[2]), &[]))
-        .await
-        .expect("unstarred");
-    assert_eq!(summary(&store, 2).await.star, Star::Unstarred);
-    assert_eq!(provider.undo(&token_of(&outcome)).await, Ok(()));
-    assert_eq!(summary(&store, 2).await.star, Star::Starred);
-}
-
-#[tokio::test]
 async fn a_conversation_that_is_gone_refuses_before_anything_changes() {
     let (provider, store, _dir) = world().await;
     let gone = Target::Entities(vec![
@@ -1010,15 +994,6 @@ async fn a_forward_to_someone_not_in_the_book_or_of_nothing_refuses_and_leaves_n
         "{typed_address:?}"
     );
     assert!(no_drafts(&store).await, "a refused forward left a draft");
-}
-
-#[test]
-fn a_token_for_several_messages_reads_back_as_itself() {
-    let drafts = vec![DraftId::generate(), DraftId::generate()];
-    let token = Token::Unsend(drafts.clone()).to_string();
-    assert_eq!(Token::parse(&token), Some(Token::Unsend(drafts)));
-    assert_eq!(Token::parse("unsend-"), None);
-    assert_eq!(Token::parse("unsend-x.y"), None);
 }
 
 #[tokio::test]

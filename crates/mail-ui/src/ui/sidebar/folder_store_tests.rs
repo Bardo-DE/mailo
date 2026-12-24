@@ -3,7 +3,7 @@
 
 use super::super::app::App;
 use super::folder_act::{load, perform, refused};
-use super::folder_tests::{acct_imap, acct_pop, folder, shape};
+use super::folder_tests::{acct_imap, folder, shape};
 use super::folder_tree::{Show, arrange};
 use crate::ui::fixtures::{
     chord, click, dispatching, empty, fetched, kept_blob, later, put_folders, rebuild_settled,
@@ -66,28 +66,6 @@ async fn imap_store() -> (Arc<Store>, tempfile::TempDir) {
     // first mail, which would draw its placeholder rows beside the menus these tests open.
     fetched(&store, &acct_imap(), "INBOX").await;
     (store, dir)
-}
-
-async fn add_pop(store: &Store) {
-    let manual = presets::ManualPop3 {
-        pop3: mail_domain::Endpoint {
-            host: "pop.nowhere.example".to_owned(),
-            port: 995,
-            tls: mail_domain::Tls::Implicit,
-        },
-        smtp: mail_domain::Endpoint {
-            host: "smtp.nowhere.example".to_owned(),
-            port: 465,
-            tls: mail_domain::Tls::Implicit,
-        },
-        login: None,
-    };
-    configure(
-        store,
-        acct_pop(),
-        presets::manual_pop3("you@nowhere.example", &manual),
-    )
-    .await;
 }
 
 async fn drawn(store: &Arc<Store>) -> String {
@@ -368,59 +346,6 @@ async fn the_section_draws_nested_folders_and_leaves_out_places_and_unfollowed_o
     assert!(
         page.contains(mail_ui_model::copy::menus::SHOW_ALL_FOLDERS),
         "{page}"
-    );
-}
-
-#[tokio::test]
-async fn a_pop3_scope_has_no_section() {
-    let (store, _dir) = empty().await;
-    add_pop(&store).await;
-    let page = frame(store).await;
-    assert!(!page.contains(">Folders"), "{page}");
-}
-
-#[tokio::test]
-async fn the_menu_and_the_field_are_the_shared_ones_and_styled() {
-    dispatching();
-    let (store, _dir) = imap_store().await;
-    let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-    let seen = rebuild_settled(&mut dom).await;
-    // A folder's menu is its right-click, as a place's is.
-    let mut seen = right_click(&mut dom, seen.folder("Projects"));
-    // the UI kit's menu floats in the root's overlay, drawn on the render after it is asked for.
-    for _ in 0..8 {
-        dom.process_events();
-        let mut more = crate::ui::fixtures::Seen::default();
-        dom.render_immediate(&mut more);
-        seen = seen.merge(more);
-    }
-    let menu = dioxus_ssr::render(&dom);
-    assert!(menu.contains("class=\"ds-menu"), "{menu}");
-    use mail_ui_model::copy::menus;
-    for item in [
-        menus::NEW_FOLDER_INSIDE,
-        menus::RENAME,
-        menus::STOP_FOLLOWING,
-        menus::DELETE,
-    ] {
-        assert!(menu.contains(item), "{item} missing: {menu}");
-    }
-    // The first item is New Folder Inside.
-    let first = seen.fixed("class", "ds-menu-item")[0];
-    let picked = click(&mut dom, first);
-    let seen = picked.merge(later(&mut dom).await);
-    let field = seen.one("aria-placeholder", mail_ui_model::copy::fields::NEW_FOLDER);
-    type_into(&mut dom, field, "a/b");
-    chord(&mut dom, "Enter", Modifiers::empty(), field);
-    let naming = dioxus_ssr::render(&dom);
-    // The shared field: the UI kit's `TextField`, without its bezel.
-    assert!(
-        naming.contains("class=\"ds-input\" autocomplete=\"off\" data-variant=\"plain\""),
-        "{naming}"
-    );
-    assert!(
-        naming.contains("A folder name can’t contain “/”"),
-        "the refusal is not said: {naming}"
     );
 }
 

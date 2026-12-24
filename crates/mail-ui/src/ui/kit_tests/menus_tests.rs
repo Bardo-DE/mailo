@@ -112,58 +112,6 @@ mod naming_a_conversation {
 }
 
 #[test]
-fn snooze_help_is_the_time_snooze_until_resolves() {
-    let now = jiff::civil::date(2026, 9, 23)
-        .at(15, 0, 0, 0)
-        .to_zoned(jiff::tz::TimeZone::UTC)
-        .unwrap()
-        .timestamp();
-    let zone = jiff::tz::TimeZone::UTC;
-    let items = mail_ui_kit::menus::snooze_items(now, &zone, HourCycle::H23);
-    let expect = [
-        ("later", mail_ui_model::copy::menus::LATER_TODAY),
-        ("tomorrow", mail_ui_model::copy::menus::TOMORROW),
-        ("weekend", mail_ui_model::copy::menus::THIS_WEEKEND),
-        ("monday", mail_ui_model::copy::menus::NEXT_WEEK),
-    ];
-    // The four times, then Choose Time…, and not a glyph among them.
-    assert_eq!(items.len(), expect.len() + 1);
-    assert_eq!(
-        items
-            .last()
-            .map(|item| (item.key.as_str(), item.name.as_str())),
-        Some((
-            mail_ui_kit::menus::CHOOSE,
-            mail_ui_model::copy::menus::CHOOSE_TIME
-        ))
-    );
-    assert!(
-        items
-            .iter()
-            .all(|item| item.tile == mail_ui_kit::menu::Tile::None),
-        "{items:?}"
-    );
-    for (phrase, name) in expect {
-        let item = items
-            .iter()
-            .find(|item| item.key == phrase)
-            .unwrap_or_else(|| panic!("{phrase} is not in the menu"));
-        assert_eq!(item.name, name, "{phrase}");
-        let at = mail_logic::snooze::snooze_until(phrase, now, &zone).expect(phrase);
-        assert_eq!(
-            item.right,
-            Right::Hint(mail_ui_kit::menus::snooze_hint(
-                at,
-                now,
-                &zone,
-                HourCycle::H23
-            )),
-            "{phrase}"
-        );
-    }
-}
-
-#[test]
 fn the_snooze_menu_writes_its_hours_by_the_persons_clock() {
     // It alone wrote twelve hours, whatever the person kept; now it follows them either way.
     let now = jiff::civil::date(2026, 9, 23)

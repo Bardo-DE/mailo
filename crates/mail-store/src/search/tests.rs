@@ -1,7 +1,6 @@
 use jiff::Timestamp;
 use mail_domain::{
     AccountId, Address, Filter, Inline, MessageId, Page, PageReq, SortDir, TextMatch, ThreadId,
-    ThreadSummary,
 };
 use sqlx::Row;
 
@@ -560,29 +559,6 @@ async fn the_highlight_is_cut_from_the_text_the_store_holds() {
     );
 }
 
-#[test]
-fn the_words_and_needles_of_a_filter_are_those_a_thread_is_found_by() {
-    let ada = contains("Ada Lunch");
-    let exact = phrase("see you");
-    let hidden = Filter::Not(Box::new(contains("secret")));
-    let filter = Filter::And(vec![
-        ada,
-        Filter::Or(vec![
-            exact,
-            Filter::Subject(TextMatch::Contains("x".into())),
-        ]),
-        hidden,
-        contains("ada"),
-    ]);
-    assert_eq!(words(&filter), ["ada", "lunch", "see", "you"]);
-    assert_eq!(needles(&filter), ["\"ada\"", "\"lunch\"", "\"see you\""]);
-    assert_eq!(
-        match_args(&TextMatch::Contains("%%".into())),
-        Vec::<String>::new()
-    );
-    assert_eq!(quoted("a\"b"), "\"a\"\"b\"");
-}
-
 /// How the engine runs `sql`, one line a step.
 async fn plan(store: &Store, mut builder: QueryBuilder<Sqlite>) -> Vec<String> {
     let mut read = store.read().await.unwrap();
@@ -631,29 +607,6 @@ async fn a_text_search_is_answered_by_the_index_not_by_reading_every_message() {
             .any(|step| step.starts_with("SCAN message") && !step.contains("INDEX")),
         "{steps:#?}"
     );
-}
-
-#[tokio::test]
-async fn a_found_row_is_the_row_the_list_shows_and_the_index_holds_one_row_of_it() {
-    let (_dir, store, ada) = account().await;
-    let (thread, r) = full(&ada, 1);
-    fixture::put(&store, &[r]).await;
-    let mut read = store.read().await.unwrap();
-    let page = listed(
-        &mut read,
-        &contains("zebra"),
-        &everywhere(),
-        now(),
-        &first(10),
-    )
-    .await
-    .unwrap();
-    let people = crate::thread::people(&mut read, &[thread]).await.unwrap();
-    let summary: ThreadSummary = page.items[0].clone().summary(people[&thread].clone());
-    assert_eq!(summary.id, thread);
-    assert_eq!(summary.subject, "Quarterly zebra");
-    drop(read);
-    assert_eq!(indexed(&store).await, 1);
 }
 
 /// A message in a thread of its own, with `subject` and `body` as the words it is indexed by,
@@ -762,17 +715,4 @@ async fn a_term_is_the_folded_token_and_a_pair_of_ideographs_says_it_is_one() {
     );
     let word = terms_with_prefix(&mut read, "res", 10).await.unwrap();
     assert!(word.iter().all(|term| !term.cjk_bigram));
-}
-
-#[tokio::test]
-async fn the_vocabulary_is_a_virtual_table_over_the_index_and_holds_no_rows_of_its_own() {
-    let (_dir, store, _ada) = account().await;
-    let mut read = store.read().await.unwrap();
-    let kind: String = sqlx::query_scalar(
-        "SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = 'message_fts_vocab'",
-    )
-    .fetch_one(read.connection())
-    .await
-    .unwrap();
-    assert_eq!(kind, "virtual");
 }

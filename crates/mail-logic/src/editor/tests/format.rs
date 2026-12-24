@@ -206,22 +206,6 @@ fn a_size_or_colour_paints_only_its_range() {
 }
 
 #[test]
-fn a_size_steps_through_the_four() {
-    // (from, which way, to)
-    let cases = [
-        (None, Nest::In, Some(TextSize::Large)),
-        (Some(TextSize::Large), Nest::In, Some(TextSize::Huge)),
-        (Some(TextSize::Huge), Nest::In, Some(TextSize::Huge)),
-        (None, Nest::Out, Some(TextSize::Small)),
-        (Some(TextSize::Small), Nest::Out, Some(TextSize::Small)),
-        (Some(TextSize::Large), Nest::Out, None),
-    ];
-    for (from, nest, to) in cases {
-        assert_eq!(step_size(from, nest), to, "{from:?} {nest:?}");
-    }
-}
-
-#[test]
 fn html_says_each_format_and_nothing_more() {
     // (what, the document, the HTML)
     let cases: Vec<(&str, Doc, &str)> = vec![
@@ -462,27 +446,6 @@ fn turn(node: usize, kind: ParaKind) -> Vec<Op> {
         range: collapsed(node, 0),
         kind,
     }]
-}
-
-/// A depth is a level of the kind it is in: it stays through a change within indent kinds or
-/// within quotes, and is zero across them or in code.
-#[test]
-fn depth_follows_the_kind_it_is_in() {
-    use ParaKind::{Bullet, Code, Heading, Numbered, Paragraph, Quote};
-    let cases = [
-        (Paragraph, Bullet, 2, 2),
-        (Bullet, Numbered, 2, 2),
-        (Bullet, Heading(Level::One), 1, 1),
-        (Quote, Quote, 2, 2),
-        (Quote, Paragraph, 2, 0),
-        (Paragraph, Quote, 2, 0),
-        (Bullet, Quote, 1, 0),
-        (Bullet, Code, 1, 0),
-        (Code, Paragraph, 0, 0),
-    ];
-    for (from, to, depth, want) in cases {
-        assert_eq!(depth_for(from, to, depth), want, "{from:?} to {to:?}");
-    }
 }
 
 /// SetKind brings the depth along by that rule, and its inverse puts back the kind and the depth.

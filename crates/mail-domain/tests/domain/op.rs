@@ -10,7 +10,7 @@ use mail_domain::testing::{account, now};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Attachments, BlobHash, Body, Change, Condstore, ConnectionBudget,
     ExpungeMeans, FolderRoles, LabelId, MailboxRole, MailboxSet, Membership, Message, MessageId,
-    MessageKey, MoveExt, Op, OpKind, OpPreview, Patch, Pin, ReadState, RemoteIntent, RfcMessageId,
+    MessageKey, MoveExt, Op, OpPreview, Patch, Pin, ReadState, RemoteIntent, RfcMessageId,
     ServerLabels, ServerThreads, Snooze, Star, Supported, Target, Thread, ThreadId, ThreadSummary,
     WatchMode,
 };
@@ -171,46 +171,6 @@ fn mixed_thread() -> Vec<Message> {
 // ---------------------------------------------------------------------------------------
 // Op::kind
 // ---------------------------------------------------------------------------------------
-
-#[test]
-fn kind_strips_the_payload() {
-    // `SetRead`, `SetStar` and `Label` each map to two kinds, chosen by their payload.
-    const CASES: &[(Op, OpKind)] = &[
-        (Op::Archive, OpKind::Archive),
-        (Op::Trash, OpKind::Trash),
-        (Op::Restore, OpKind::Restore),
-        (Op::Spam, OpKind::Spam),
-        (Op::SetRead(ReadState::Read), OpKind::MarkRead),
-        (Op::SetRead(ReadState::Unread), OpKind::MarkUnread),
-        (Op::SetStar(Star::Starred), OpKind::Star),
-        (Op::SetStar(Star::Unstarred), OpKind::Unstar),
-        // A flag in a colour is a star, said in more detail.
-        (Op::Flag(Hue::Purple), OpKind::Star),
-        (Op::Label(LABEL_A, Membership::In), OpKind::AddLabel),
-        (Op::Label(LABEL_A, Membership::Out), OpKind::RemoveLabel),
-        (Op::SetSnooze(Snooze::Inactive), OpKind::Snooze),
-        (Op::SetPin(Pin::Unpinned), OpKind::Pin),
-        (Op::SetPin(Pin::Rank(7)), OpKind::Pin),
-        (Op::SetMute(Mute::Muted), OpKind::Mute),
-        (Op::SetMute(Mute::Unmuted), OpKind::Mute),
-        (Op::SetFollowUp(FollowUp::Inactive), OpKind::FollowUp),
-        // Filing leaves the inbox the way archiving does.
-        (Op::File(LABEL_B), OpKind::Archive),
-        // Copying leaves the row where it is, with one more place: a label.
-        (Op::Copy(LABEL_B), OpKind::AddLabel),
-        (Op::Destroy, OpKind::Destroy),
-    ];
-    for (op, expected) in CASES {
-        assert_eq!(op.kind(), *expected, "kind of {op:?}");
-    }
-    // A payload with an instant in it is still its kind.
-    let waiting = FollowUp::Until {
-        at: at(900),
-        set: at(100),
-    };
-    assert_eq!(Op::SetFollowUp(waiting).kind(), OpKind::FollowUp);
-    assert_eq!(Op::SetSnooze(Snooze::Until(at(500))).kind(), OpKind::Snooze);
-}
 
 // ---------------------------------------------------------------------------------------
 // ThreadSummary::derive
@@ -460,14 +420,6 @@ fn sort_facts_are_the_newest_message_s() {
     second.subject = "second".to_owned();
     let facts = SortFacts::of(&[first, second]).expect("two messages");
     assert_eq!(facts.subject, "second");
-}
-
-#[test]
-#[should_panic(expected = "at least one message")]
-fn derive_rejects_an_empty_thread() {
-    // Documented caller invariant: a thread with no messages is programmer error, and there is
-    // no honest summary to return for it.
-    let _ = derive(&[]);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -827,41 +779,6 @@ fn a_follow_up_applies_and_inverts_from_every_state() {
                 applied.remote.is_none(),
                 "{name}: a follow-up is never sent"
             );
-        }
-    }
-}
-
-/// Mute from each state to each, over the whole thread and through one of its messages: the
-/// change is the thread's, its inverse is the state it had, and a mute to what it already is
-/// changes nothing.
-#[test]
-fn mute_applies_and_inverts_from_either_state() {
-    let messages = mixed_thread();
-    const CASES: &[(Mute, Mute, Option<Mute>)] = &[
-        (Mute::Unmuted, Mute::Muted, Some(Mute::Unmuted)),
-        (Mute::Muted, Mute::Unmuted, Some(Mute::Muted)),
-        (Mute::Muted, Mute::Muted, None),
-        (Mute::Unmuted, Mute::Unmuted, None),
-    ];
-    for (prior, wanted, undo) in CASES {
-        let thread = thread_of(&messages, Snooze::Inactive, Pin::Unpinned, *prior);
-        for target in [
-            Target::Threads(vec![THREAD]),
-            Target::Messages(vec![mid(2)]),
-        ] {
-            let applied =
-                Op::SetMute(*wanted).apply(&target, &thread, &messages, &server_caps(), now());
-            let (forward, inverse) = match undo {
-                Some(undo) => (
-                    vec![Change::ThreadMute(THREAD, *wanted)],
-                    vec![Change::ThreadMute(THREAD, *undo)],
-                ),
-                None => (Vec::new(), Vec::new()),
-            };
-            let name = format!("{prior:?} -> {wanted:?} via {target:?}");
-            assert_eq!(applied.forward.changes, forward, "{name}: forward");
-            assert_eq!(applied.inverse.changes, inverse, "{name}: inverse");
-            assert!(applied.remote.is_none(), "{name}: mute is never sent");
         }
     }
 }

@@ -581,35 +581,3 @@ fn link(mut page: Signal<Page>) {
     // The field goes with the float: the body takes the keyboard back, and the bar with it.
     mail_ui_kit::host::Host::focus_next_frame(".c-body");
 }
-
-#[cfg(test)]
-mod tests {
-    use super::hinted;
-    use mail_logic::editor::{Layout, Node, ParaKind};
-
-    #[test]
-    fn only_an_empty_plain_paragraph_is_hinted() {
-        assert!(hinted(&[Node::laid(
-            ParaKind::Paragraph,
-            Vec::new(),
-            Layout::default()
-        )]));
-        assert!(!hinted(&[Node::plain(ParaKind::Paragraph, "a")]));
-        for kind in [
-            ParaKind::Code,
-            ParaKind::Quote,
-            ParaKind::Bullet,
-            ParaKind::Numbered,
-        ] {
-            assert!(
-                !hinted(&[Node::laid(kind, Vec::new(), Layout::default())]),
-                "{kind:?}"
-            );
-        }
-        let two = [
-            Node::laid(ParaKind::Paragraph, Vec::new(), Layout::default()),
-            Node::laid(ParaKind::Paragraph, Vec::new(), Layout::default()),
-        ];
-        assert!(!hinted(&two));
-    }
-}

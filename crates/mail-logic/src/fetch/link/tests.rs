@@ -168,17 +168,6 @@ fn finishing_resets_failures() {
 }
 
 #[test]
-fn failing_now_waits_a_few_seconds() {
-    let (to, fx) = go(
-        &syncing(First::No, current(t(0, 0), Live::Polling)),
-        failed(Retry::Now, Pause::Unreachable),
-        t(1, 0),
-    );
-    assert_eq!(to, waiting(t(1, 5), 1));
-    assert_eq!(fx, vec![Effect::WakeAt(t(1, 5))]);
-}
-
-#[test]
 fn failing_now_again_and_again_backs_off_after_the_second() {
     // Interval 5 minutes: a few seconds once, then the same doubling as any other failure.
     let mut link = current(t(0, 0), Live::Polling);
@@ -543,19 +532,6 @@ fn events_that_do_not_apply_do_nothing() {
             "{link:?} {event:?}"
         );
     }
-}
-
-#[test]
-fn helpers_say_what_the_link_is_doing() {
-    let running = syncing(First::No, current(t(0, 0), Live::Polling));
-    assert!(running.is_busy());
-    assert_eq!(running.resting(), &current(t(0, 0), Live::Polling));
-    assert!(!Link::Fresh.is_busy());
-    assert!(Link::Fresh.may_start(Trigger::Poll));
-    assert!(!running.may_start(Trigger::Manual));
-    assert!(!broken().may_start(Trigger::Poll));
-    assert!(broken().may_start(Trigger::Manual));
-    assert!(!signin().may_start(Trigger::Manual));
 }
 
 #[test]

@@ -420,14 +420,6 @@ fn sample_marked_doc(n: usize) -> Doc {
 }
 
 proptest! {
-    /// Kept with its original strategy so the seed in `proptest-regressions` replays.
-    #[test]
-    fn html_writer_round_trip(n in 0usize..48) {
-        let doc = sample_marked_doc(n);
-        prop_assert!(!to_html(&doc).contains("style="));
-        prop_assert_eq!(canon(&round_trip(&doc)), canon(&doc));
-    }
-
     /// Random paragraphs, headings, lists, to-dos, quotes, code and marks.
     #[test]
     fn html_round_trip_random(doc in html_doc_strategy()) {

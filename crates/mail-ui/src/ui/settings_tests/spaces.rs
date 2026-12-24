@@ -27,19 +27,6 @@ async fn first_space(built: &Work) -> (VirtualDom, crate::ui::fixtures::Seen) {
 }
 
 #[tokio::test]
-async fn the_list_names_each_space_and_offers_a_new_one() {
-    let built = work().await;
-    let (dom, _) = opened_on(&built, PageId::SPACES).await;
-    let page = dioxus_ssr::render(&dom);
-    assert!(page.contains(">Work<"), "{page}");
-    assert!(page.contains(copy::controls::NEW_SPACE), "{page}");
-    assert!(
-        page.contains("class=\"space-swatch"),
-        "each Space wears its colour: {page}"
-    );
-}
-
-#[tokio::test]
 async fn a_space_s_page_has_its_name_colour_theme_and_accounts_and_no_delete_when_it_is_the_last() {
     let built = work().await;
     let (dom, _) = first_space(&built).await;

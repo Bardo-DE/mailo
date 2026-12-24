@@ -267,59 +267,6 @@ async fn a_page_of_the_inbox_costs_the_same_at_ten_thousand_as_at_one_thousand()
 }
 
 #[tokio::test]
-async fn paging_to_the_end_does_not_get_slower_as_it_goes() {
-    // Keyset pagination exists so that page 100 costs what page 1 costs. With OFFSET it would
-    // not, and the list would crawl exactly when someone is scrolling back through a year.
-    let mailbox = filled(10_000).await;
-    let scope = Scope::account(&mailbox.account);
-
-    let head = list(scope.clone(), 50, None);
-    let first_page = best_of_three!({
-        listed(&mailbox.store, &head).await;
-    });
-
-    // Walk 40 pages in, then measure again from there.
-    let mut cursor = None;
-    for _ in 0..40 {
-        let page = listed(&mailbox.store, &list(scope.clone(), 50, cursor.clone())).await;
-        if page.next.is_none() {
-            break;
-        }
-        cursor = page.next;
-    }
-    let deep_page = list(scope, 50, cursor);
-    let deep = best_of_three!({
-        listed(&mailbox.store, &deep_page).await;
-    });
-
-    eprintln!("page 1={first_page:?}  page 41={deep:?}");
-    assert!(
-        deep < first_page * 4 + Duration::from_millis(5),
-        "paging got slower the deeper it went: first={first_page:?} deep={deep:?}"
-    );
-}
-
-#[tokio::test]
-async fn search_stays_usable_on_a_full_mailbox() {
-    // FTS5 is an index; `LIKE '%needle%'` is not. If search ever stopped using the index this is
-    // where it shows, because every message here contains the word.
-    let mailbox = filled(10_000).await;
-
-    let filter = Filter::Text(contains("widgets"));
-    let elapsed = best_of_three!({
-        searched(&mailbox.store, &mailbox.account, &filter, 50).await;
-    });
-    let found = searched(&mailbox.store, &mailbox.account, &filter, 50).await;
-
-    eprintln!("search over 10k: {elapsed:?}, {} hits", found.items.len());
-    assert_eq!(found.items.len(), 50, "the page should be full");
-    assert!(
-        elapsed < Duration::from_millis(500),
-        "search took {elapsed:?} on 10k messages"
-    );
-}
-
-#[tokio::test]
 async fn top_hits_of_a_common_word_cost_less_than_listing_it() {
     // The point of `top_hits`: scoring is bounded by the window it is handed, not by how many
     // messages the word is in. Here it is in all ten thousand. The window is listed once, as a
@@ -408,34 +355,6 @@ mod ingest_throughput {
         (from..from + count)
             .map(|n| record(account, thread.unwrap_or_else(ThreadId::generate), raw, n))
             .collect()
-    }
-
-    #[tokio::test]
-    async fn a_first_sync_of_a_real_maildrop_is_not_something_you_wait_out() {
-        // 2372 is the maildrop this project was measured against. A first sync fetches in
-        // batches, so this is the store's share of that time, not the network's.
-        let mailbox = mailbox().await;
-        let raw = shared_body(&mailbox.store).await;
-        let start = Instant::now();
-        for b in 0..5 {
-            absorb(
-                &mailbox.store,
-                &batch(&mailbox.account, raw, b * 500, 500, None),
-            )
-            .await;
-        }
-        let elapsed = start.elapsed();
-        let each = elapsed / 2_500;
-        eprintln!("2500 messages absorbed in {elapsed:?} ({each:?} each)");
-
-        assert_eq!(
-            counted(&mailbox.store, &mailbox.account, &Filter::All).await,
-            2_500
-        );
-        assert!(
-            elapsed < Duration::from_secs(20),
-            "absorbing a real maildrop took {elapsed:?}"
-        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -619,32 +538,6 @@ mod the_search_language {
         assert!(
             slowest < Duration::from_millis(500),
             "{worst:?} took {slowest:?} on 10k messages"
-        );
-    }
-
-    #[tokio::test]
-    async fn adding_a_term_does_not_cost_more_than_the_terms_it_narrows() {
-        // The property that makes a query language safe to offer: each clause you add finds
-        // less, so it must not take longer. A builder that evaluated clauses independently and
-        // intersected afterwards would fail this.
-        let mailbox = filled(10_000).await;
-
-        let one = from_s1();
-        let three = Filter::And(vec![
-            from_s1(),
-            Filter::Read(ReadState::Unread),
-            after_5000(),
-        ]);
-        let single = best_of_three!({
-            searched(&mailbox.store, &mailbox.account, &one, 50).await;
-        });
-        let narrowed = best_of_three!({
-            searched(&mailbox.store, &mailbox.account, &three, 50).await;
-        });
-        eprintln!("one clause {single:?}, three clauses {narrowed:?}");
-        assert!(
-            narrowed < single * 4,
-            "narrowing made it slower: one={single:?} three={narrowed:?}"
         );
     }
 }

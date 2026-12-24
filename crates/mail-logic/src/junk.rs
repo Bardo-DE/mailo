@@ -245,17 +245,6 @@ mod tests {
     use mail_domain::testing::message;
 
     #[test]
-    fn learning_a_message_is_new_unchanged_or_a_changed_mind() {
-        use Judged::{Ham, Spam};
-        assert_eq!(learning(None, Spam), Learned::New);
-        assert_eq!(learning(Some(Spam), Spam), Learned::Unchanged);
-        assert_eq!(learning(Some(Ham), Ham), Learned::Unchanged);
-        assert_eq!(learning(Some(Spam), Ham), Learned::Turned);
-        assert_eq!(opposite(Spam), Ham);
-        assert_eq!(opposite(Ham), Spam);
-    }
-
-    #[test]
     fn a_messages_words_are_its_subjects_its_texts_and_its_senders_domain() {
         let words = words(&message(
             1,

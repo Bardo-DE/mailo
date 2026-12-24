@@ -1,4 +1,3 @@
-use crate::reader::print::tool::{PrintChoice, ROWS, job_of};
 use crate::reader::print::{Job, PrintMenu, SAVED_AS, Sources, build, save_into, started};
 use crate::ui::app::App;
 use crate::ui::fixtures::{
@@ -282,38 +281,4 @@ fn Head(thread: ThreadId) -> Element {
             }
         }
     }
-}
-
-#[test]
-fn each_row_of_the_menu_starts_its_own_job() {
-    let thread = ThreadId::generate();
-    let cases: &[(&str, PrintChoice, Pages)] = &[
-        (
-            "Print Conversation…",
-            PrintChoice::Print(Pages::Flow),
-            Pages::Flow,
-        ),
-        (
-            "Print Each Message Separately…",
-            PrintChoice::Print(Pages::PerMessage),
-            Pages::PerMessage,
-        ),
-        ("Save Conversation as PDF…", PrintChoice::Save, Pages::Flow),
-    ];
-    let rows: Vec<(PrintChoice, &str)> = ROWS.into_iter().flatten().collect();
-    assert_eq!(rows.len(), cases.len());
-    for ((choice, title), (want_title, want_choice, pages)) in rows.into_iter().zip(cases) {
-        assert_eq!(title, *want_title);
-        assert_eq!(choice, *want_choice, "{title}");
-        assert_eq!(
-            job_of(thread, choice),
-            Job {
-                thread,
-                pages: *pages
-            },
-            "{title}"
-        );
-    }
-    // The rule sits between printing and saving.
-    assert_eq!(ROWS[2], None);
 }

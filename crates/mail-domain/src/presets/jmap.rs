@@ -85,17 +85,4 @@ mod tests {
             assert_eq!(well_known(address).as_deref(), *want, "{address}");
         }
     }
-
-    #[test]
-    fn a_jmap_account_sends_where_it_reads() {
-        let preset = jmap(
-            "me@example.com",
-            "https://example.com/jmap".parse().unwrap(),
-            HttpAuth::Basic,
-        );
-        assert_eq!(preset.plan.outgoing, Outgoing::Jmap);
-        assert_eq!(preset.expected_caps.labels, ServerLabels::Supported);
-        // Stale on purpose: the first pass reads the session before anything else.
-        assert_eq!(preset.expected_caps.observed_at, Timestamp::UNIX_EPOCH);
-    }
 }

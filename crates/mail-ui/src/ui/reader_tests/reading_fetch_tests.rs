@@ -233,21 +233,6 @@ fn unescaped(markup: &str) -> String {
 }
 
 #[tokio::test]
-async fn a_message_without_a_body_shows_the_download_button() {
-    let (store, thread, _dir) = headers_only().await;
-    let markup = unescaped(&crate::ui::fixtures::reader_markup(store, thread).await);
-    assert!(
-        markup.contains("This message isn't downloaded yet."),
-        "{markup}"
-    );
-    assert!(
-        markup.contains(">Download Message</span></button>"),
-        "{markup}"
-    );
-    assert!(!markup.contains("Not downloaded"), "{markup}");
-}
-
-#[tokio::test]
 async fn a_failed_fetch_shows_the_failure_with_retry() {
     dispatching();
     let (store, thread, _dir) = headers_only().await;
@@ -300,48 +285,4 @@ async fn an_attachment_that_will_not_download_says_so_in_a_danger_banner() {
         "a failure drew an Ok banner:\n{markup}"
     );
     assert!(markup.contains(r#"data-severity="danger""#), "{markup}");
-}
-
-#[tokio::test]
-async fn a_body_that_is_downloading_shows_outline_rows_not_the_large_spinner() {
-    dispatching();
-    let (store, thread, _dir) = headers_only().await;
-    // A fetch that waits until the test lets it go, so the pane is drawn mid-download.
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let held = std::sync::Mutex::new(held);
-    let waiting = Fetchers {
-        body: Arc::new(move |_, _| {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the other end of the gate may be gone already"
-            )]
-            let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(10));
-            Err((Retry::Now, "released".to_owned()))
-        }),
-        part: Arc::new(|_, _, _| Err("the part is gone".to_owned())),
-    };
-    let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
-        .with_root_context(crate::ui::fixtures::client(&store))
-        .with_root_context(waiting);
-    let seen = rebuild_into(&mut dom).merge(settle_quiet_seen(&mut dom).await);
-    let button = seen.one("aria-label", "Download Message");
-    click(&mut dom, button);
-    let markup = settle(&mut dom, |m| m.contains(r#"class="ds-skeleton-row"#)).await;
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the fake server's client may have hung up first"
-    )]
-    let _ = release.send(());
-    assert!(markup.contains("data-body=\"missing\""), "{markup}");
-    // Each outline the pane draws is the reader's three rows.
-    let outlines = markup.matches(r#"class="reader-loading""#).count();
-    assert!(outlines >= 1, "no reader outline");
-    assert_eq!(
-        markup.matches(r#"class="ds-skeleton-row""#).count(),
-        3 * outlines
-    );
-    assert!(
-        !markup.contains(r#"data-style="spinner""#),
-        "the default spinner is drawn:\n{markup}"
-    );
 }

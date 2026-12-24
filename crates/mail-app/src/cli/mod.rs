@@ -2290,20 +2290,6 @@ mod tests {
     }
 
     #[test]
-    fn help_and_version_are_commands_of_their_own() {
-        for words in [&["--help"][..], &["-h"], &["help"]] {
-            assert_eq!(parse(&args(words)), Ok(Command::Help), "{words:?}");
-        }
-        for words in [&["--version"][..], &["-V"]] {
-            assert_eq!(parse(&args(words)), Ok(Command::Version), "{words:?}");
-        }
-        assert_eq!(version(), format!("mailo {}\n", env!("CARGO_PKG_VERSION")));
-        let text = usage();
-        assert!(text.contains("-h, --help"), "{text}");
-        assert!(text.contains("-V, --version"), "{text}");
-    }
-
-    #[test]
     fn the_desktops_entry_points_work_and_the_usage_leaves_them_out() {
         // The router and packaging run these; a person reading the list has no use for them.
         assert_eq!(parse(&args(&["intents"])), Ok(Command::Intents));

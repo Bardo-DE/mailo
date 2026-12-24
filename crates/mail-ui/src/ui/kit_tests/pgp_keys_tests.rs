@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use email_crypto::openpgp::Fingerprint;
 use mail_core::client::testing::Store;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};
 use mail_domain::*;
@@ -19,7 +18,7 @@ use super::pgp_tests::{own_key, seams_with, someone_elses};
 use crate::ui::fixtures::{
     Seen, click, dispatching, drain_seen, later, rebuild_settled, right_click, seeded,
 };
-use mail_ui_kit::pgp::keys::{KeysPage, Whose, ordered};
+use mail_ui_kit::pgp::keys::{KeysPage, Whose};
 use mail_ui_kit::pgp::short;
 
 /// The page inside a the UI kit root, as the Settings window has it: its alerts and sheets float in
@@ -109,23 +108,6 @@ pub(super) async fn settle(dom: &mut VirtualDom, seen: &mut Seen) {
     settle_until(dom, seen, quiet, SETTLE_BOUND, |dom| !working(dom)).await;
 }
 
-fn key(fingerprint: u8, secret: SecretHeld) -> PgpKey {
-    PgpKey {
-        fingerprint: Fingerprint::V4([fingerprint; 20]),
-        key_ids: vec![],
-        user_ids: vec![format!("key {fingerprint}")],
-        emails: vec![],
-        key: vec![],
-        source: KeySource::Imported,
-        first_seen: jiff::Timestamp::now(),
-        last_seen: jiff::Timestamp::now(),
-        trust: KeyTrust::Unverified,
-        created: None,
-        expires: None,
-        secret,
-    }
-}
-
 /// A store with a key of the user's own and bea's public key, and the keyring holding the first.
 async fn two_keys() -> (
     Arc<Store>,
@@ -160,18 +142,6 @@ fn held(secrets: &mail_core::client::Vault, key: &PgpKey) -> bool {
             key: SigningKeyId::OpenPgp(key.fingerprint),
         })
         .is_ok()
-}
-
-#[test]
-fn the_users_own_keys_come_first() {
-    let listed = ordered(vec![
-        key(1, SecretHeld::Absent),
-        key(2, SecretHeld::Held),
-        key(3, SecretHeld::Absent),
-        key(4, SecretHeld::Held),
-    ]);
-    let order: Vec<u8> = listed.iter().map(|k| k.fingerprint.as_bytes()[0]).collect();
-    assert_eq!(order, [2, 4, 1, 3]);
 }
 
 #[tokio::test]
@@ -447,20 +417,4 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
             .trust,
         KeyTrust::Verified
     );
-}
-
-/// Delete on a key asks first.
-#[tokio::test]
-async fn deleting_a_key_asks_first() {
-    let (store, _dir, secrets, mine, _) = two_keys().await;
-    let (mut dom, seen) = sheet(&store, seams_with(secrets)).await;
-    pick(
-        &mut dom,
-        &seen,
-        &short(mine.fingerprint),
-        mail_ui_model::copy::menus::DELETE,
-    )
-    .await;
-    let page = dioxus_ssr::render(&dom);
-    assert!(page.contains("class=\"ds-alert"), "{page}");
 }

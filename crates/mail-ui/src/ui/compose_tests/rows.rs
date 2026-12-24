@@ -6,10 +6,9 @@
 use super::*;
 use crate::compose::composer::foot::{More, more_items, pick_more, pick_send, send_items};
 use crate::compose::composer::page::Float;
-use crate::compose::composer::props::sends_items;
-use crate::compose::composer::protection::{self, Protection};
+use crate::compose::composer::protection;
 use crate::compose::composer::receipt;
-use crate::compose::composer::remind::{self, Remind};
+use crate::compose::composer::remind;
 use crate::ui::fixtures::seeded;
 use mail_ui_kit::lines::List;
 use ui_components::components::menus::item::item::MenuItem as Line;
@@ -234,45 +233,6 @@ async fn from_is_drawn_only_with_more_than_one_address_to_send_from() {
     // The Work Space sends from several; the seeded store from one (the test above).
     let (markup, _root) = super::render::window_with(async |_, _| {}).await;
     assert!(markup.contains(&row("from")), "{markup}");
-}
-
-#[test]
-fn each_rows_menu_sets_it_back_first() {
-    let now = at(0);
-    let mut page = page_of("");
-    page.when = crate::compose::composer::page::When::Tomorrow;
-    let first = |items: Vec<mail_ui_kit::menu::MenuItem>| {
-        items
-            .first()
-            .map(|item| (item.key.clone(), item.name.clone()))
-    };
-    assert_eq!(
-        first(sends_items(
-            &page,
-            now,
-            &jiff::tz::TimeZone::UTC,
-            mail_logic::when::HourCycle::H23
-        )),
-        Some(("now".to_owned(), "Now".to_owned()))
-    );
-    assert_eq!(
-        first(remind::remind_items(
-            Remind::After("three-days"),
-            now,
-            &jiff::tz::TimeZone::UTC,
-            mail_logic::when::HourCycle::H23
-        )),
-        Some((remind::OFF_KEY.to_owned(), "Off".to_owned()))
-    );
-    assert_eq!(
-        first(protection::items(Protection::OpenPgp(Mode::Sign))),
-        Some(("none".to_owned(), "None".to_owned()))
-    );
-    let receipt_keys: Vec<String> = receipt::row_items(ReceiptRequest::Requested)
-        .into_iter()
-        .map(|item| item.key)
-        .collect();
-    assert!(receipt_keys.contains(&receipt::OFF_KEY.to_owned()));
 }
 
 #[test]

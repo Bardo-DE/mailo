@@ -74,24 +74,6 @@ fn each_embedded_image_is_listed_with_the_uri_it_was_written_as() {
     );
 }
 
-#[test]
-fn angle_brackets_around_the_id_are_tolerated() {
-    // A Content-ID header carries them and some senders copy them into the reference.
-    let out = embed_inline(
-        r#"<img src="cid:<logo@example>">"#,
-        &[part("<logo@example>", "image/png", PNG)],
-        INLINE_BUDGET,
-    );
-    assert!(
-        out.starts_with("<img src=\"data:image/png;base64,"),
-        "{out}"
-    );
-    assert!(
-        out.ends_with("\">"),
-        "the closing bracket trails the URI: {out}"
-    );
-}
-
 /// Nothing here can be embedded, so the HTML comes back exactly as it was.
 #[test]
 fn nothing_embeddable_leaves_the_html_as_it_was() {

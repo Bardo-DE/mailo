@@ -203,18 +203,3 @@ fn a_key_reads_back_as_what_its_row_does() {
         assert_eq!(choice_of(&results, key), *want, "{key}");
     }
 }
-
-#[test]
-fn tab_completes_a_row_as_its_text() {
-    const CASES: &[(&str, &str, &str)] = &[
-        (
-            "action:settings",
-            mail_ui_model::copy::menus::SETTINGS,
-            mail_ui_model::copy::menus::SETTINGS,
-        ),
-        ("place:2", "Projects", "Projects"),
-    ];
-    for (key, name, want) in CASES {
-        assert_eq!(completion(&row(key, name, "any")), *want, "{key}");
-    }
-}

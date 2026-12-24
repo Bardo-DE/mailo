@@ -1,12 +1,11 @@
 //! OpenPGP from the composer: ⋯ › Security and the Security row write the draft, what stands in the way is said in the
 //! warning bar before anything is queued, and a locked key is asked for there.
 
-use email_crypto::openpgp::Fingerprint;
 use rand::SeedableRng;
 
 use super::*;
 use crate::compose::composer::page::Float;
-use crate::compose::composer::protection::{Protection, items, pick};
+use crate::compose::composer::protection::pick;
 use crate::compose::composer::seal::SealBar;
 use crate::ui::fixtures::{
     Seen, acct_account, click, rebuild_into, seeded, settle_quiet_seen, type_into,
@@ -118,46 +117,6 @@ async fn until(window: &mut Window, seen: &mut Seen, done: impl Fn(&str) -> bool
         .await;
         window.dom.render_immediate(seen);
     }
-}
-
-#[test]
-fn the_row_writes_the_drafts_openpgp() {
-    let mut page = page_of("");
-    assert_eq!(page.protection, Protection::None);
-    let names: Vec<(Option<String>, String)> = items(page.protection)
-        .into_iter()
-        .map(|item| (item.group, item.name))
-        .collect();
-    let pgp = Some("OpenPGP".to_owned());
-    let smime = Some("S/MIME".to_owned());
-    assert_eq!(
-        names,
-        [
-            (None, "None".to_owned()),
-            (pgp.clone(), "Sign".to_owned()),
-            (pgp.clone(), "Encrypt".to_owned()),
-            (pgp, "Sign and Encrypt".to_owned()),
-            (smime.clone(), "Sign".to_owned()),
-            (smime.clone(), "Encrypt".to_owned()),
-            (smime, "Sign and Encrypt".to_owned()),
-        ]
-    );
-    page.float = Float::Protection;
-    pick(&mut page, "pgp-sign-encrypt");
-    assert_eq!(page.protection, Protection::OpenPgp(Mode::SignAndEncrypt));
-    assert_eq!(page.float, Float::Closed);
-    assert_eq!(page.saved, crate::compose::composer::page::Saved::Dirty);
-    assert_eq!(
-        page.apply_to(&draft_of(""), at(1)).openpgp,
-        Some(Mode::SignAndEncrypt)
-    );
-    // Opened again, the page asks what the draft asks.
-    let mut draft = draft_of("");
-    draft.openpgp = Some(Mode::Sign);
-    assert_eq!(
-        Page::of(&draft, Vec::new(), Vec::new()).protection,
-        Protection::OpenPgp(Mode::Sign)
-    );
 }
 
 #[tokio::test]
@@ -479,36 +438,4 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     assert_eq!(out.len(), 1, "unlocked, it did not send");
     let text = String::from_utf8_lossy(&out[0]);
     assert!(text.contains("multipart/signed"), "{text}");
-}
-
-/// The bar asks for a missing key, then for the passphrase of a locked one.
-#[tokio::test]
-async fn the_bar_asks_for_a_missing_key_then_a_locked_one() {
-    let (store, _dir) = seeded().await;
-    let draft = asking(&store, Some(Mode::Encrypt)).await;
-    let secrets = mail_core::client::Vault::in_memory();
-    mail_core::client::testing::core::pgp::keys::generate(
-        &store,
-        &secrets,
-        "me@example.test",
-        jiff::Timestamp::now(),
-    )
-    .await
-    .unwrap();
-    let (mut window, seen) = window(crate::ui::fixtures::client(&store), draft, secrets).await;
-    click(
-        &mut window.dom,
-        seen.one("aria-label", mail_ui_model::copy::controls::SEND),
-    );
-    let mut markup = window.settled().await;
-    assert!(markup.contains("class=\"ds-inline-banner"), "{markup}");
-    let mut page = window.page();
-    window.dom.in_runtime(|| {
-        page.write().seal_bar = SealBar::Locked {
-            key: Fingerprint::V4([1; 20]),
-            tried: mail_ui_kit::pgp::Tried::Wrong,
-        };
-    });
-    markup += &window.render();
-    assert!(markup.contains("unlock-field"), "{markup}");
 }

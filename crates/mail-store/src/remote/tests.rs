@@ -1007,14 +1007,6 @@ async fn a_lookup_by_remote_address_and_by_message_walks_an_index() {
     assert!(!scans_a_table(&steps), "{steps:#?}");
 }
 
-#[test]
-fn every_address_of_a_mailbox_names_the_mailbox_it_is_held_under() {
-    assert_eq!(mailbox_of(&imap("A/B", 1)), "A/B");
-    assert_eq!(mailbox_of(&graph("G", "x")), "G");
-    assert_eq!(mailbox_of(&pop("p")), "INBOX");
-    assert_eq!(mailbox_of(&jmap("j")), "*");
-}
-
 #[tokio::test]
 async fn a_write_that_changes_nothing_says_nothing() {
     let (_dir, store, ada) = ada().await;

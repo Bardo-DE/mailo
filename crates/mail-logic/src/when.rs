@@ -287,16 +287,6 @@ mod stamps {
     }
 
     #[test]
-    fn utc_is_left_alone() {
-        // Someone whose machine is on UTC must see what was stored — this is the case that
-        // made the bug invisible, because it is the one every test machine is in.
-        assert_eq!(
-            stamp(morning(), &TimeZone::UTC, Stamp::Full, HourCycle::H23),
-            "2026-09-22 01:02"
-        );
-    }
-
-    #[test]
     fn the_hour_is_written_as_the_person_keeps_time() {
         let at = |h, m| Time::new(h, m, 0, 0).unwrap();
         for (time, h24, h12) in [

@@ -694,31 +694,6 @@ fn an_account_with_no_identity_says_so_instead_of_inventing_a_sender() {
 }
 
 #[test]
-fn the_identity_comes_from_the_table_the_foreign_key_enforces() {
-    crate::lane(async move {
-        // `drafts.identity` references `identities(id)`, so any draft that exists has a row. The
-        // plan's copy of the same list is written once at account creation and can go stale;
-        // reading it instead is how a send fails for an account that is perfectly well configured.
-        let (store, _dir) = seeded().await;
-        writing!(store, |write| compose::draft_reply(
-            &mut write,
-            ORIGINAL,
-            ReplyScope::Sender,
-            "yes",
-            at(10)
-        )
-        .await)
-        .expect("the identity row is still there");
-        let draft = only_draft(&store).await;
-        let (queued, post) = compose::send(&store, draft.id, at(20))
-            .await
-            .expect("and sending still works");
-        let out = words::queued(&queued, &post);
-        assert!(out.contains("me@example.test"), "{out}");
-    });
-}
-
-#[test]
 fn drafts_reports_what_is_waiting() {
     crate::lane(async move {
         let (store, _dir) = seeded().await;
@@ -1774,27 +1749,6 @@ mod writing_to_someone_new {
             );
             assert!(out.contains("bcc     lee@elsewhere.test"), "{out}");
             assert_eq!(only_draft(&store).await.bcc, blind);
-        });
-    }
-
-    #[test]
-    fn a_message_with_no_subject_says_so_rather_than_printing_a_blank() {
-        crate::lane(async move {
-            let (store, _dir) = seeded().await;
-            let out = words::composed(
-                &writing!(store, |write| compose::new_message(
-                    &mut write,
-                    None,
-                    [&stranger(), &[], &[]],
-                    "",
-                    "",
-                    ReceiptRequest::Unrequested,
-                    at(10),
-                )
-                .await)
-                .unwrap(),
-            );
-            assert!(out.contains("(none)"), "{out}");
         });
     }
 

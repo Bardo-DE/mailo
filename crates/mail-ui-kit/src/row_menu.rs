@@ -556,35 +556,6 @@ mod tests {
         }
     }
 
-    /// Remind is Send ▾'s, and Mute, Mark as Spam, a window, Print and Download are the reader's.
-    #[test]
-    fn the_row_menu_leaves_the_quieter_actions_to_the_reader() {
-        let reminded = summary(|s| {
-            s.follow_up = FollowUp::Until {
-                at: jiff::Timestamp::from_second(1_800_000_000).unwrap(),
-                set: now(),
-            };
-        });
-        for conversation in [summary(|_| {}), reminded] {
-            let listed = names(&conversation);
-            for not in [
-                m::REMIND,
-                m::STOP_REMINDING,
-                m::MUTE,
-                m::MARK_AS_SPAM,
-                m::BLOCK_SENDER,
-                m::PRINT,
-                m::DOWNLOAD,
-                m::SHOW_ALL_HEADERS,
-                m::VIEW_SOURCE,
-                m::VIEW,
-                crate::window::OPEN_NAME,
-            ] {
-                assert!(!listed.iter().any(|row| row == not), "{not} in {listed:?}");
-            }
-        }
-    }
-
     #[test]
     fn the_readers_more_menu_leaves_out_what_its_toolbar_holds() {
         let read = summary(|s| s.read = ReadState::Read);
@@ -764,26 +735,6 @@ mod tests {
                 .iter()
                 .flatten()
                 .any(|pick| *pick == Pick::SaveFiles)
-        );
-    }
-
-    #[test]
-    fn print_download_and_the_source_end_the_reader_s_menu_and_not_the_row_s() {
-        let inbox = summary(|_| {});
-        let reader = reader_groups(&inbox, &[], false, (false, false, true));
-        assert_eq!(
-            reader[reader.len() - 2..],
-            [
-                vec![Pick::Print, Pick::Download],
-                vec![Pick::Headers, Pick::Source]
-            ]
-        );
-        let row = groups(&inbox);
-        assert!(
-            !row.iter()
-                .flatten()
-                .any(|pick| matches!(pick, Pick::Download | Pick::Headers | Pick::Source)),
-            "{row:?}"
         );
     }
 

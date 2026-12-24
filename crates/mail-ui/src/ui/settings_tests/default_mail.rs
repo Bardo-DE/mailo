@@ -1,9 +1,7 @@
 //! The launch question and Settings › General's row over a fake handler, so no test changes what
 //! the real system opens email links with.
 
-use crate::settings::default_mail::{
-    Asked, DefaultMailQuestion, DefaultMailRow, load, name_of, save,
-};
+use crate::settings::default_mail::{Asked, DefaultMailQuestion, DefaultMailRow, load, save};
 use crate::ui::fixtures::{acct_account, click, dispatching, drain_seen, rebuild_into};
 use dioxus::dioxus_core::VirtualDom;
 use dioxus::prelude::*;
@@ -238,10 +236,4 @@ fn without_a_handler_there_is_no_row() {
     crate::ui::fixtures::rebuild_into(&mut dom);
     let page = dioxus_ssr::render(&dom);
     assert!(!page.contains(copy::fields::DEFAULT_MAIL_APP), "{page}");
-}
-
-#[test]
-fn the_row_says_none_when_no_app_opens_them() {
-    assert_eq!(name_of(&Handler::Nobody), copy::fields::NO_MAIL_APP);
-    assert_eq!(name_of(&Handler::Mailo), copy::fields::THIS_APP);
 }

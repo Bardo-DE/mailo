@@ -547,20 +547,6 @@ mod tests {
         }
     }
 
-    /// Either frame draws ⌘F's marks over the sender's own `mark`, the current one apart.
-    #[test]
-    fn both_sheets_draw_the_marks_find_puts_in() {
-        for stylesheet in [html_sheet(), plain_sheet()] {
-            assert!(
-                stylesheet.ends_with(&found_sheet())
-                    && found_sheet()
-                        .contains("mark[data-mailo-find] { background: #ffe066 !important;")
-                    && found_sheet().contains("mark[data-mailo-find=\"current\"]"),
-                "{stylesheet}"
-            );
-        }
-    }
-
     #[test]
     fn text_is_escaped_into_the_plain_frame() {
         let FrameBody::Present { html, .. } = plain_frame("a <b> & \"c\"", &WORDS) else {

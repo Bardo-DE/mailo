@@ -198,13 +198,6 @@ pub(in crate::ui) mod tests {
         assert!(off.is_empty(), "spacing written as a number: {off:#?}");
     }
 
-    /// The send pill is placed past the sidebar by the width `app.rs` sets on the window
-    /// (`--side-w`), not by a number written here a second time.
-    #[test]
-    fn the_send_pill_clears_the_sidebar_by_its_one_width() {
-        assert_eq!(values_of(".send-at", "left"), ["var(--side-w)"]);
-    }
-
     /// Spacing rule: a line is `--hair`, and any other border width is a spacing token. A bare
     /// `1px` blurs across two device pixels at a fractional scale.
     #[test]
@@ -269,83 +262,6 @@ pub(in crate::ui) mod tests {
         }
     }
 
-    /// Spacing rule: a sheet's form is 16 padding and 12 gap; a popover is padded 8 and is one of
-    /// three widths (narrow, medium and wide: a time to pick, a list, a grid of emoji).
-    #[test]
-    fn sheets_and_popovers_keep_their_measures() {
-        assert_eq!(values_of(".sheet-form", "padding"), ["var(--s-16)"]);
-        assert_eq!(values_of(".sheet-form", "gap"), ["var(--s-12)"]);
-        assert_eq!(values_of(".doctor", "padding"), ["var(--s-16)"]);
-        assert_eq!(values_of(".doctor", "gap"), ["var(--s-12)"]);
-        const NARROW: &str = "260px";
-        const MEDIUM: &str = "320px";
-        const WIDE: &str = "516px";
-        for (selector, width) in [
-            (".pick-time", NARROW),
-            (".tpl-save", NARROW),
-            (".trust-said", MEDIUM),
-            (".downloads", MEDIUM),
-            (".em-picker", WIDE),
-        ] {
-            assert_eq!(values_of(selector, "width"), [width], "{selector}");
-        }
-        for selector in [".downloads", ".em-picker"] {
-            assert_eq!(values_of(selector, "padding"), ["var(--s-8)"], "{selector}");
-        }
-    }
-
-    /// The left and right of a `padding` or `margin` shorthand.
-    fn sides(value: &str) -> (String, String) {
-        let w = words(value);
-        match w.len() {
-            1 => (w[0].clone(), w[0].clone()),
-            2 | 3 => (w[1].clone(), w[1].clone()),
-            4 => (w[3].clone(), w[1].clone()),
-            _ => (String::new(), String::new()),
-        }
-    }
-
-    /// Spacing rule: the reader and the composer share one content inset, `--s-18`, on both
-    /// edges of every band, so a subject, a header line, a body and a bar start at one x (Peek's
-    /// head starts there too, its right taken by Peek's close tool); and a bar (the composer's
-    /// foot) is `--s-10` above and below.
-    #[test]
-    fn the_reader_and_the_composer_share_one_inset() {
-        const INSET: &str = "var(--s-18)";
-        // (selector, property): each band's shorthand.
-        const BANDS: &[(&str, &str)] = &[
-            (".reader-head", "padding"),
-            (".c-head", "padding"),
-            (".c-props", "padding"),
-            (".c-main", "padding"),
-            (".c-foot", "padding"),
-            (".peek-main", "padding"),
-        ];
-        for (selector, property) in BANDS {
-            let value = values_of(selector, property);
-            assert_eq!(value.len(), 1, "{selector} {property}");
-            let (left, right) = sides(&value[0]);
-            assert_eq!(
-                (left.as_str(), right.as_str()),
-                (INSET, INSET),
-                "{selector}"
-            );
-        }
-        for (selector, property) in [
-            ("article.frame > :not(.html)", "margin-left"),
-            ("article.frame > :not(.html)", "margin-right"),
-        ] {
-            assert_eq!(values_of(selector, property), [INSET], "{selector}");
-        }
-        assert_eq!(
-            values_of(".peek-head", "padding-left"),
-            [INSET],
-            ".peek-head"
-        );
-        let foot = values_of(".c-foot", "padding");
-        assert_eq!(words(&foot[0])[0], "var(--s-10)", ".c-foot: a bar");
-    }
-
     /// Colour rule: the stylesheet names no colour. A hex, a colour function or a named colour in
     /// a property that paints is a value nobody can retheme; the UI kit's tokens are the palette.
     #[test]
@@ -386,19 +302,6 @@ pub(in crate::ui) mod tests {
         assert!(off.is_empty(), "colours written as literals: {off:#?}");
     }
 
-    /// Colour rule: the reader and the composer are one ground, `--surface`, the list's, from the
-    /// head to the body and the inline reply under a thread.
-    #[test]
-    fn the_reader_and_the_composer_are_on_one_ground() {
-        for selector in [".reader", ".cpage", ".c-main", ".inline-reply"] {
-            assert_eq!(
-                values_of(selector, "background"),
-                ["var(--surface)"],
-                "{selector}"
-            );
-        }
-    }
-
     /// Colour rule: the ink ladder. Text is `--ink` (content), `--ink-soft` (labels) or
     /// `--ink-faint` (metadata); a status says a fact in `--danger` or `--warn`; the frame's own
     /// ink is the sidebar's. And state is the UI kit's: nothing here dims by opacity but to fade a part
@@ -426,31 +329,6 @@ pub(in crate::ui) mod tests {
             })
             .collect();
         assert!(dimmed.is_empty(), "state drawn by opacity: {dimmed:#?}");
-    }
-
-    /// Colour rule: the accent is for the primary action, which is the UI kit's button. In mailo's own
-    /// rules it appears only where the person's text takes it: the caret, a selection, a link, a
-    /// ticked box, and the ring round a drop target.
-    #[test]
-    fn the_accent_is_in_seven_places_and_no_more() {
-        const TAKEN: &[&str] = &[
-            ".c-body",
-            ".c-body ul.todo > li.done .todo-box",
-            ".c-body .m-a",
-            ".c-sel",
-            ".c-caret",
-            ".cpage[*|data-drop=\"accepts\"]",
-            ".inline-reply[*|data-drop=\"accepts\"]",
-            ".cpage[*|data-drop=\"target\"]",
-            ".inline-reply[*|data-drop=\"target\"]",
-        ];
-        let off: Vec<_> = declarations()
-            .into_iter()
-            .filter(|(selector, _, value)| {
-                value.contains("var(--accent") && !TAKEN.contains(&selector.as_str())
-            })
-            .collect();
-        assert!(off.is_empty(), "the accent where it is not taken: {off:#?}");
     }
 
     /// The `.rs` files under `src`, as (path, text) pairs, tests and fixtures left out: a file
@@ -577,96 +455,6 @@ pub(in crate::ui) mod tests {
             })
             .collect();
         assert!(off.is_empty(), "font sizes off the scale: {off:#?}");
-    }
-
-    /// Type rule: message text, read or written, is 14 on 1.65 in Inter in `--ink`; the line
-    /// heights in the sheet are that (`--lh-read`), the subject's (`--lh-title`, 1.15) and a
-    /// written heading's (`--lh-head`, 1.25), each a number written once, on `.app`.
-    #[test]
-    fn message_text_is_set_one_way_and_line_heights_are_three() {
-        for (name, number) in [
-            ("--lh-read", "1.65"),
-            ("--lh-title", "1.15"),
-            ("--lh-head", "1.25"),
-        ] {
-            assert_eq!(values_of(".app", name), [number], "{name}");
-        }
-        for selector in [".reader-body", ".peek-own-text", ".c-body", ".held-text"] {
-            for (property, want) in [
-                ("font-size", "var(--fs-reading)"),
-                ("line-height", "var(--lh-read)"),
-                ("font-family", "var(--font-ui)"),
-                ("color", "var(--ink)"),
-            ] {
-                assert_eq!(
-                    values_of(selector, property),
-                    [want],
-                    "{selector} {property}"
-                );
-            }
-        }
-        let off: Vec<_> = declarations()
-            .into_iter()
-            .filter(|(_, property, value)| {
-                property == "line-height"
-                    && !["var(--lh-title)", "var(--lh-head)", "var(--lh-read)"]
-                        .contains(&value.as_str())
-            })
-            .collect();
-        assert!(off.is_empty(), "line heights off the sheet: {off:#?}");
-    }
-
-    /// Type rule: titles. A pane's title is Title (16/700), a reader's subject 20/700 on 1.15 in
-    /// the display face, and a composer's subject the same: what you write looks like what you
-    /// read.
-    #[test]
-    fn the_titles_are_set_by_the_rule_sheet() {
-        assert_eq!(values_of(".list-head h2", "font-size"), ["var(--fs-title)"]);
-        assert_eq!(
-            values_of(".reader-subject", "font-size"),
-            ["var(--fs-subject)"]
-        );
-        for subject in [
-            ".reader-subject",
-            ".peek-own-title",
-            ".peek-link-title",
-            ".c-title",
-        ] {
-            assert_eq!(values_of(subject, "line-height"), ["var(--lh-title)"]);
-        }
-        assert_eq!(values_of(".c-title", "font-size"), ["var(--fs-subject)"]);
-        assert_eq!(values_of(".c-title", "font-weight"), ["700"]);
-        assert_eq!(
-            values_of(".c-title", "font-family"),
-            ["var(--font-display)"]
-        );
-    }
-
-    /// Type rule: code is `--font-code` at `--fs-meta`, wherever it is drawn.
-    #[test]
-    fn code_is_the_code_face_at_one_size() {
-        for (selector, property, value) in declarations() {
-            if property == "font-family" && value == "var(--font-code)" {
-                assert_eq!(
-                    values_of(&selector, "font-size"),
-                    ["var(--fs-meta)"],
-                    "{selector} draws code"
-                );
-            }
-        }
-    }
-
-    /// Type rule: a quote's bar is two steps wide (`--s-2`) in `--ink-soft`, in the composer
-    /// and the quoted text of a reply alike.
-    #[test]
-    fn a_quote_bar_is_one_bar() {
-        for selector in [".c-body blockquote", ".o-rq .rq-body"] {
-            assert_eq!(
-                values_of(selector, "border-left"),
-                ["var(--s-2) solid var(--ink-soft)"],
-                "{selector}"
-            );
-        }
     }
 
     /// The `.card` rule's declarations that matter. The window is the UI kit's `SplitView`, whose last

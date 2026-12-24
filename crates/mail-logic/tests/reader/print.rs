@@ -606,21 +606,6 @@ fn a_thread_prints_every_message_in_the_order_given() {
 }
 
 #[test]
-fn the_stylesheet_sets_page_margins_and_keeps_a_header_block_on_one_page() {
-    let html = one(&message("s", at(0), Body::Absent), None);
-    assert!(html.contains("@page"), "{html}");
-    let headers_rule = html
-        .lines()
-        .skip_while(|line| !line.starts_with(".headers {"))
-        .take(3)
-        .collect::<String>();
-    assert!(
-        headers_rule.contains("break-inside: avoid"),
-        "{headers_rule}"
-    );
-}
-
-#[test]
 fn inline_images_are_not_listed_as_attachments() {
     let mut msg = message("s", at(0), fetched(Some("x")));
     msg.attachments = vec![

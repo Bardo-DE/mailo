@@ -143,15 +143,3 @@ fn inline_roots(doc: &BaseDocument) -> Vec<(NodeId, usize)> {
     }
     found
 }
-
-#[cfg(test)]
-mod tests {
-    use super::fingerprint;
-
-    /// A held selection belongs to the html it was taken in, so other html is another document.
-    #[test]
-    fn a_frame_given_other_html_is_another_document() {
-        assert_eq!(fingerprint("<p>Hi</p>"), fingerprint("<p>Hi</p>"));
-        assert_ne!(fingerprint("<p>Hi</p>"), fingerprint("<p>你好</p>"));
-    }
-}

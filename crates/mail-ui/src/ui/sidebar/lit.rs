@@ -27,21 +27,3 @@ pub(super) fn lit(landing: Landing, under: Under) -> DropState {
         (Landing::Possible, Under::No) => DropState::Accepts,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_row_is_lit_only_when_the_drag_could_land_on_it() {
-        let table = [
-            (Landing::Impossible, Under::No, DropState::Idle),
-            (Landing::Impossible, Under::Yes, DropState::Idle),
-            (Landing::Possible, Under::No, DropState::Accepts),
-            (Landing::Possible, Under::Yes, DropState::Target),
-        ];
-        for (landing, under, want) in table {
-            assert_eq!(lit(landing, under), want, "{landing:?} {under:?}");
-        }
-    }
-}

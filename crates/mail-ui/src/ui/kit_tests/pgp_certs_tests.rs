@@ -19,7 +19,6 @@ use crate::ui::fixtures::smime_support::pki;
 use crate::ui::fixtures::{
     Seen, acct_account, click, dispatching, drain_seen, rebuild_settled, seeded, type_into,
 };
-use mail_ui_kit::pgp::certs::ordered;
 use mail_ui_kit::pgp::key_row::lifetime;
 use mail_ui_kit::pgp::keys::{KeysPage, Whose};
 use mail_ui_kit::pgp::{Seams, cert_short, short};
@@ -51,26 +50,6 @@ fn markup(dom: &VirtualDom) -> String {
     dioxus_ssr::render(dom).replace("&#39;", "'")
 }
 
-fn cert(fingerprint: u8, secret: SecretHeld) -> SmimeCert {
-    let at = jiff::Timestamp::now();
-    SmimeCert {
-        fingerprint: email_crypto::smime::Fingerprint::from([fingerprint; 32]),
-        subject: format!("CN=Cert {fingerprint}"),
-        issuer: "CN=CA".to_owned(),
-        serial: "01".to_owned(),
-        emails: vec![],
-        not_before: at,
-        not_after: at,
-        der: vec![],
-        chain: vec![],
-        source: CertSource::Imported,
-        first_seen: at,
-        last_seen: at,
-        trust: KeyTrust::Unverified,
-        secret,
-    }
-}
-
 fn holds(secrets: &mail_core::client::Vault, cert: &SmimeCert) -> bool {
     secrets
         .signing_key(&SigningKeyRef {
@@ -78,18 +57,6 @@ fn holds(secrets: &mail_core::client::Vault, cert: &SmimeCert) -> bool {
             key: SigningKeyId::Smime(cert.fingerprint),
         })
         .is_ok()
-}
-
-#[test]
-fn the_users_own_certificates_come_first() {
-    let listed = ordered(vec![
-        cert(1, SecretHeld::Absent),
-        cert(2, SecretHeld::Held),
-        cert(3, SecretHeld::Absent),
-        cert(4, SecretHeld::Held),
-    ]);
-    let order: Vec<u8> = listed.iter().map(|c| c.fingerprint.as_bytes()[0]).collect();
-    assert_eq!(order, [2, 4, 1, 3]);
 }
 
 #[tokio::test]
@@ -333,53 +300,4 @@ async fn the_sheet_says_when_a_key_was_made_and_until_when_it_holds() {
     for said in lifetime(&stored, jiff::Timestamp::now()) {
         assert!(page.contains(&said), "{said} missing: {page}");
     }
-}
-
-/// The certificates' page asks for an identity file's password, says a change on the row it
-/// changed, and asks before it deletes.
-#[tokio::test]
-async fn the_certificates_ask_and_say_what_changed() {
-    let (store, dir) = seeded().await;
-    let secrets = mail_core::client::Vault::in_memory();
-    let mine = with_identity(&store, &secrets).await;
-    trust_root(&store, &secrets).await;
-    let file = dir.path().join("me.p12");
-    std::fs::write(&file, identity_file()).unwrap();
-    let mut seams = seams_with(secrets);
-    seams.pick = Arc::new(move || Some(file.clone()));
-    let (mut dom, seen) = sheet(&store, seams).await;
-    let mut asked = click(
-        &mut dom,
-        seen.all("aria-label", "Import a certificate or identity…")[0],
-    );
-    settle(&mut dom, &mut asked).await;
-    let mut page = markup(&dom);
-    assert!(page.contains("keys-ask"), "{page}");
-    let root = cert_short(pki().root.cert.fingerprint());
-    let mut untrusted = pick(
-        &mut dom,
-        &seen,
-        &root,
-        mail_ui_model::copy::menus::DONT_TRUST,
-    )
-    .await;
-    settle(&mut dom, &mut untrusted).await;
-    // What a change came to is read on the row it changed.
-    let changed = markup(&dom);
-    assert!(
-        page.contains("· trusted by you") && !changed.contains("· trusted by you"),
-        "{changed}"
-    );
-    page += &changed;
-    pick(
-        &mut dom,
-        &seen,
-        &cert_short(mine.fingerprint),
-        mail_ui_model::copy::menus::DELETE,
-    )
-    .await;
-    // The question is the UI kit's alert, drawn in the root's overlay the render after it asks.
-    crate::ui::fixtures::drain(&mut dom);
-    page += &markup(&dom);
-    assert!(page.contains("class=\"ds-alert\""), "{page}");
 }

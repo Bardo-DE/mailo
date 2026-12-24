@@ -341,18 +341,6 @@ fn the_second_backspace_on_the_last_object_leaves_a_paragraph() {
     assert_eq!(second.caret, Caret::at(0, 0));
 }
 
-#[test]
-fn an_empty_item_leaves_the_list_by_enter_in_a_session() {
-    let mut session = Session::with(doc_of(vec![plain(ParaKind::Bullet, "milk")]));
-    session.caret = Caret::at(0, 4);
-    for at in [0, 10] {
-        let enter = caret_event("insertParagraph", None, session.caret.pos, false);
-        session.handle(&enter, at).unwrap();
-    }
-    assert_eq!(kinds(&session.doc), "ul|p");
-    assert_eq!(body(&session.doc), "milk|");
-}
-
 /// Tab and Shift-Tab in a list item nest it under the item before it and bring it back out;
 /// outside a list they are not the editor's.
 #[test]

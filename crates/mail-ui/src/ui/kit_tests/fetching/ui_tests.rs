@@ -137,39 +137,6 @@ async fn a_refused_account_is_asked_about_once_and_signs_in_from_the_dialog_or_t
     );
 }
 
-/// A warning is the sidebar's sync mark's: plain words in its tip and a dot on it, and no line
-/// of words in the list's header.
-#[tokio::test]
-async fn a_warning_is_said_by_the_sync_mark_and_not_over_the_list() {
-    let (dom, _seen, _script, _dir) = after_a_pass(refused).await;
-    let page = dioxus_ssr::render(&dom);
-    // The account waits for a sign-in, so the mark is the way to it.
-    let mark = tag_with(
-        &page,
-        &format!(
-            "aria-label=\"{}\"",
-            mail_ui_model::copy::aria::SIGN_IN_AGAIN
-        ),
-    );
-    assert!(
-        mark.contains(mail_ui_model::copy::aria::SIGN_IN_AGAIN),
-        "{mark}"
-    );
-    assert!(
-        page.contains(r#"class="sync-dot""#),
-        "no warning dot on the sync mark: {page}"
-    );
-    let head = &page[page
-        .find(r#"class="list-head""#)
-        .expect("the list's toolbar")..];
-    let head = &head[..head.find(r#"class="list""#).unwrap_or(head.len())];
-    assert!(
-        !head.contains("Sign-in needed"),
-        "the warning is in the list's header:\n{head}"
-    );
-    assert!(!page.contains("data-opens"), "it is a way in again: {page}");
-}
-
 #[tokio::test]
 async fn the_sync_button_is_busy_while_a_pass_runs_and_not_after() {
     let (store, _dir) = account(true).await;

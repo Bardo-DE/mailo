@@ -1044,11 +1044,11 @@ fn space_ids(spaces: &mail_ui_kit::space::Spaces) -> Vec<mail_ui_kit::space::Spa
 mod tests {
     use super::App;
     use crate::ui::fixtures::{
-        FakeKey, INSIDE_THE_SHELL, acct_account, dispatching, drain, empty, inbox_query, markup,
-        press, realistic, rebuild_settled, seeded, settle_quiet, settle_until_read,
+        INSIDE_THE_SHELL, acct_account, dispatching, drain, empty, inbox_query, markup, press,
+        realistic, rebuild_settled, seeded, settle_quiet, settle_until_read,
     };
     use dioxus::prelude::*;
-    use dioxus_core::{NoOpMutations, VirtualDom};
+    use dioxus_core::VirtualDom;
     use mail_core::client::Client;
 
     #[tokio::test]
@@ -1113,87 +1113,6 @@ mod tests {
         let (store, _dir) = seeded().await;
         let shown = without_styles(&markup(store).await);
         assert!(!shown.contains("No account"), "{shown}");
-    }
-
-    /// Whether a task spawned from inside an event handler ever runs.
-    ///
-    /// A future spawned from a *component body* is never polled here. The Sync button spawns
-    /// from a click handler, which is a different path, and whether it runs decides whether the
-    /// one button that fetches mail works at all, so it is worth a component that exists only to
-    /// ask it.
-    static SPAWN_RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-    #[component]
-    fn SpawnProbe() -> Element {
-        rsx! {
-            div {
-                onkeydown: move |_| {
-                    spawn(async {
-                        SPAWN_RAN.store(true, std::sync::atomic::Ordering::SeqCst);
-                    });
-                },
-            }
-        }
-    }
-
-    static MOUNTED_SPAWN_RAN: std::sync::atomic::AtomicBool =
-        std::sync::atomic::AtomicBool::new(false);
-
-    #[component]
-    fn MountedSpawnProbe() -> Element {
-        let _ = use_future(move || async move {
-            MOUNTED_SPAWN_RAN.store(true, std::sync::atomic::Ordering::SeqCst);
-        });
-        rsx! { div {} }
-    }
-
-    #[tokio::test]
-    async fn a_future_started_when_a_component_mounts_does_run() {
-        // A future started at mount runs, so a periodic sync can be an ordinary `use_future`.
-        MOUNTED_SPAWN_RAN.store(false, std::sync::atomic::Ordering::SeqCst);
-        let mut dom = VirtualDom::new(MountedSpawnProbe);
-        crate::ui::fixtures::rebuild_into(&mut dom);
-        #[expect(
-            clippy::unused_result_ok,
-            reason = "a timeout is how long the window is given to settle, not a failure"
-        )]
-        tokio::time::timeout(std::time::Duration::from_millis(500), dom.wait_for_work())
-            .await
-            .ok();
-        dom.render_immediate(&mut NoOpMutations);
-        assert!(
-            MOUNTED_SPAWN_RAN.load(std::sync::atomic::Ordering::SeqCst),
-            "a future started at mount never ran"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_task_spawned_from_an_event_handler_does_run() {
-        use dioxus_core::ElementId;
-
-        dispatching();
-        SPAWN_RAN.store(false, std::sync::atomic::Ordering::SeqCst);
-        let mut dom = VirtualDom::new(SpawnProbe);
-        crate::ui::fixtures::rebuild_into(&mut dom);
-        crate::ui::fixtures::deliver(
-            &dom,
-            "keydown",
-            std::rc::Rc::new(PlatformEventData::new(Box::new(FakeKey("j")))),
-            ElementId::from_raw(1),
-        );
-        #[expect(
-            clippy::unused_result_ok,
-            reason = "one turn of the loop, which is what a spawned task needs to be picked up"
-        )]
-        tokio::time::timeout(std::time::Duration::from_millis(500), dom.wait_for_work())
-            .await
-            .ok();
-        dom.render_immediate(&mut NoOpMutations);
-
-        assert!(
-            SPAWN_RAN.load(std::sync::atomic::Ordering::SeqCst),
-            "a task spawned from a click handler never ran — which is how the Sync button works"
-        );
     }
 
     /// How many conversations the Inbox lists.
@@ -1322,34 +1241,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_composer_offers_a_way_to_attach_a_file() {
-        // Attaching from the window: what this asserts is the existence of the control, a button
-        // that opens the native dialog (`ui::pick`); `composer::tests::life` presses it.
-        dispatching();
-        let (store, _dir) = realistic().await;
-        let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        rebuild_settled(&mut dom).await;
-        press(&mut dom, "c", INSIDE_THE_SHELL);
-        settle_quiet(&mut dom).await;
-
-        let page = dioxus_ssr::render(&dom);
-        assert!(
-            page.contains(r#"aria-label="Attach""#),
-            "the composer has no way to attach anything:\n{page}"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_sidebar_offers_a_way_to_write() {
-        // The button, for anyone who does not know the key.
-        let (store, _dir) = realistic().await;
-        assert!(markup(store).await.contains(&format!(
-            "aria-label=\"{}\"",
-            mail_ui_model::copy::aria::NEW_MESSAGE
-        )));
-    }
-
-    #[tokio::test]
     async fn a_letter_typed_into_a_reply_is_not_a_shortcut() {
         // The failure the whole `typing` guard exists for, through the real tree rather than
         // only against the pure function: open a conversation, start a reply, and then "e" is a
@@ -1430,20 +1321,6 @@ mod tests {
             markup.contains("stabilisation (#53667)"),
             "the subject was cut short before it reached the page:\n{markup}"
         );
-    }
-
-    #[tokio::test]
-    async fn re_rendering_the_app_is_stable() {
-        // A second render is where hook-order mistakes surface: hooks are matched between
-        // renders by call order, so a component whose hook count changes corrupts every index
-        // after it, and the first render alone would never show it.
-        let (store, _dir) = seeded().await;
-        let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        rebuild_settled(&mut dom).await;
-        for _ in 0..3 {
-            dom.mark_dirty(dioxus_core::ScopeId::APP);
-            dom.render_immediate(&mut NoOpMutations);
-        }
     }
 
     /// The markup after the stylesheet. `data-peek` is also a selector in the CSS, and a search

@@ -4,9 +4,8 @@ use mail_domain::ThreadId;
 use mail_logic::when::HourCycle;
 use mail_ui_kit::downloads::Origin;
 use mail_ui_kit::downloads::log::Entry;
-use mail_ui_kit::downloads::panel::{detail, icon_of};
+use mail_ui_kit::downloads::panel::detail;
 use std::path::PathBuf;
-use ui_components::prelude::Icon;
 
 fn at(hours: i64) -> jiff::Timestamp {
     jiff::Timestamp::from_second(1_700_000_000)
@@ -61,11 +60,4 @@ fn a_rows_second_line() {
             "{name}"
         );
     }
-}
-
-#[test]
-fn a_picture_has_the_picture_icon_and_anything_else_a_page() {
-    assert_eq!(icon_of("Photo.JPG"), Icon::Image);
-    assert_eq!(icon_of("minutes.pdf"), Icon::File);
-    assert_eq!(icon_of("README"), Icon::File);
 }

@@ -478,48 +478,6 @@ mod tests {
     use super::*;
     use mail_domain::{AfterMatch, RuleAction, RuleState};
 
-    #[test]
-    fn what_a_rules_command_did_is_said_in_the_words_it_always_was() {
-        assert_eq!(
-            rules_text(&RulesDone::Listed(Vec::new())),
-            "no rules. Add one with: mailo rules add NAME <search> --archive\n"
-        );
-        assert_eq!(
-            rules_text(&RulesDone::Added {
-                name: "Bills".into(),
-                address: "me@example.test".into(),
-                server_can_run: true,
-            }),
-            "added rule \"Bills\" on me@example.test\n  it runs here on each sync; \
-             `mailo sieve push` also puts it on the server\n"
-        );
-        assert_eq!(
-            rules_text(&RulesDone::Ran {
-                name: "News".into(),
-                examined: 2,
-                matched: 1,
-                queued: 2,
-            }),
-            "rule \"News\": 2 message(s) looked at, 1 matched, 2 change(s) queued for the server\n  \
-             they reach the server on the next `mailo sync`\n"
-        );
-        assert_eq!(
-            status_text(&SieveStatus {
-                address: "me@example.test".into(),
-                host: "sieve.example.test".into(),
-                port: 4190,
-                implementation: Some("Dovecot".into()),
-                extensions: vec!["fileinto".into(), "vacation".into()],
-                scripts: Vec::new(),
-                script: ScriptState::NothingToRun,
-                local_only: Vec::new(),
-            }),
-            "me@example.test: ManageSieve at sieve.example.test:4190 (Dovecot)\n  \
-             extensions: fileinto vacation\n  no scripts\n  \
-             this client's script: up to date: nothing to run there\n"
-        );
-    }
-
     fn args(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
     }

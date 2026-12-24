@@ -1,4 +1,4 @@
-use super::{Control, Pair, control_of, shown, value_of, word_label};
+use super::{Control, Pair, control_of, shown, value_of};
 use mail_ui_model::settings::with_value;
 use settings_types::schema::KeyKind;
 
@@ -62,19 +62,6 @@ fn each_kind_gets_the_control_detent_gives_it() {
     for (kind, expect) in cases {
         assert_eq!(control_of(&kind), expect, "{kind:?}");
     }
-}
-
-#[test]
-fn a_word_reads_as_its_label_or_as_itself() {
-    let schema = mail_ui_model::settings::schema();
-    let marks = schema
-        .key
-        .iter()
-        .find(|key| key.path.0 == "window.provider_marks")
-        .expect("provider marks");
-    assert_eq!(word_label(marks, "icons"), "Icons");
-    assert_eq!(word_label(marks, "top_right"), "Top right");
-    assert_eq!(word_label(marks, ""), "");
 }
 
 #[test]

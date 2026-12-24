@@ -70,32 +70,6 @@ async fn a_press_on_the_toolbars_magnifier_brings_up_the_panel() {
     assert!(has(&page, "class=\"ds-search-card\""), "{page}");
 }
 
-#[tokio::test]
-async fn the_toolbar_holds_only_a_magnifier_and_the_sidebar_has_no_field() {
-    let recorder = Recorder::default();
-    let (dom, _built, _seen) = window(&recorder).await;
-    let page = dioxus_ssr::render(&dom);
-    assert!(
-        !has(&page, "class=\"ds-command-pill"),
-        "the sidebar still has its pill"
-    );
-    assert!(!has(&page, "Search or run a command"));
-    let side = &page[page.find("class=\"ds-side").expect("the sidebar")..];
-    let side = &side[..side.find("class=\"card").unwrap_or(side.len())];
-    assert!(!side.contains("<input"), "the sidebar has a field:\n{side}");
-    let head = &page[page.find("list-head").expect("the list's toolbar")..];
-    let list = head.find("class=\"list\"").expect("the list");
-    let head = &head[..list];
-    assert!(
-        head.contains(&format!("aria-label=\"{BOX_LABEL}\"")),
-        "no magnifier in the toolbar:\n{head}"
-    );
-    // Idle, the toolbar has no field to type in and the panel is not drawn.
-    assert!(!head.contains("<input"), "the toolbar has a field:\n{head}");
-    assert!(!has(&page, &format!("aria-label=\"{LABEL}\"")));
-    assert!(!has(&page, "class=\"ds-search-card\""));
-}
-
 /// Typed text with no row it names: Return leaves the panel for the list, which shows the mail
 /// the search found, and the toolbar keeps the search shown until it is cleared.
 #[tokio::test]

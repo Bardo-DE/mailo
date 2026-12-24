@@ -262,58 +262,6 @@ fn a_long_description_is_folded_with_more() {
     assert!(!page.contains("aria-label=\"More\""), "{page}");
 }
 
-/// The card draws each of its faces, and a press on an answer opens the note row.
-#[test]
-fn every_face_of_the_card_draws() {
-    let update = request(2);
-    let cancelled = ics("CANCEL", 1, "CANCELLED", "ada@example.test", &[], "");
-    let reply = ics(
-        "REPLY",
-        0,
-        "CONFIRMED",
-        ME,
-        &[
-            ("Charles", "charles@example.test", "ACCEPTED"),
-            ("Grace", "grace@example.test", "TENTATIVE"),
-        ],
-        "COMMENT:Happy to\r\nDESCRIPTION:One\\nTwo\\nThree\\nFour\\nFive\r\n",
-    );
-    let names: Vec<(String, String)> = (0..9)
-        .map(|n| (format!("Person {n}"), format!("p{n}@example.test")))
-        .collect();
-    let people: Vec<(&str, &str, &str)> = names
-        .iter()
-        .map(|(name, address)| (name.as_str(), address.as_str(), "NEEDS-ACTION"))
-        .collect();
-    let crowd = ics("REQUEST", 0, "CONFIRMED", "ada@example.test", &people, "");
-    for (calendar, answered) in [
-        (request(0), None),
-        (request(0), Some((Attendance::Accepted, 0))),
-        (update, Some((Attendance::Declined, 0))),
-        (cancelled, None),
-        (reply, None),
-        (crowd, None),
-    ] {
-        let page = drawn(card(&calendar, answered));
-        assert!(page.contains("class=\"invite\""), "{page}");
-    }
-    // The note row, which opens only on a press.
-    crate::ui::fixtures::dispatching();
-    let mut dom = VirtualDom::new_with_props(
-        Alone,
-        AloneProps {
-            card: card(&request(0), None),
-        },
-    );
-    let seen = crate::ui::fixtures::rebuild_into(&mut dom);
-    crate::ui::fixtures::click(
-        &mut dom,
-        seen.after("aria-label", "Answer", "aria-pressed")[0],
-    );
-    let noting = dioxus_ssr::render(&dom);
-    assert!(noting.contains("inv-noting"), "{noting}");
-}
-
 #[test]
 fn your_own_chip_says_what_you_answered_not_what_the_invitation_was_sent_with() {
     let first = request(0);

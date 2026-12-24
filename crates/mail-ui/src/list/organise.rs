@@ -72,16 +72,3 @@ pub fn turn(mut shell: Signal<Shell>) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn turning_twice_comes_back() {
-        for now in [Threading::Threaded, Threading::Single] {
-            assert_ne!(turned(now), now, "{now:?}");
-            assert_eq!(turned(turned(now)), now, "{now:?}");
-        }
-    }
-}

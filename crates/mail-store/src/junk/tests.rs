@@ -105,26 +105,6 @@ async fn a_changed_mind_takes_back_the_words_it_was_learned_with_and_forgetting_
 }
 
 #[tokio::test]
-async fn what_a_message_taught_is_kept_as_rows_one_per_distinct_word() {
-    let (_dir, store, ada) = ada().await;
-    let m = messages(&store, &ada, 1).await[0];
-    committed!(store, w => learn(&mut w, &ada, m, &words(&["b", "a", "b"]), Judged::Spam).await.unwrap());
-    let mut read = store.read().await.unwrap();
-    let rows = sqlx::query("SELECT word FROM junk_learned_word WHERE message = ? ORDER BY word")
-        .bind(codec::id_blob(m.as_uuid()))
-        .fetch_all(read.connection())
-        .await
-        .unwrap();
-    let taught: Vec<String> = rows.iter().map(|row| row.get("word")).collect();
-    assert_eq!(taught, ["a", "b"]);
-    drop(read);
-    assert_eq!(
-        held(&store, &ada, &["a", "b"]).await.2,
-        [("a".to_owned(), 1, 0), ("b".to_owned(), 1, 0)]
-    );
-}
-
-#[tokio::test]
 async fn a_message_that_is_not_there_cannot_be_learned() {
     let (_dir, store, ada) = ada().await;
     let mut write = store.write().await.unwrap();

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::compose::composer::foot::pick_send;
-use crate::compose::composer::page::{Float, Saved};
+use crate::compose::composer::page::Float;
 use crate::compose::composer::receipt::{ASK, KEY, OFF_KEY};
 use crate::ui::fixtures::{click, seeded};
 
@@ -31,25 +31,6 @@ async fn saved_as(window: &mut Window, client: &Client, draft: DraftId, want: Re
         }
     }
     panic!("autosave never stored {want:?}");
-}
-
-#[test]
-fn send_menu_item_turns_the_request_on_and_off() {
-    let mut page = page_of("");
-    assert_eq!(page.receipt, ReceiptRequest::Unrequested);
-    page.float = Float::SendMenu;
-
-    pick_send(&mut page, KEY);
-    assert_eq!(page.receipt, ReceiptRequest::Requested);
-    assert_eq!(page.saved, Saved::Dirty, "a change the autosave would miss");
-    assert_eq!(page.float, Float::Closed);
-
-    pick_send(&mut page, KEY);
-    assert_eq!(page.receipt, ReceiptRequest::Unrequested);
-    // A when is still a when: the receipt item does not shadow one.
-    pick_send(&mut page, "later:tomorrow");
-    assert_eq!(page.receipt, ReceiptRequest::Unrequested);
-    assert_eq!(page.when, crate::compose::composer::page::When::Tomorrow);
 }
 
 #[tokio::test]

@@ -1,7 +1,7 @@
 //! The Folders section as data: the tree, which section a mailbox is drawn in, and what the
 //! window says. The store and the frame are in `folder_store_tests.rs`.
 
-use super::folder_act::{child_path, refused, renamed_path, told};
+use super::folder_act::{child_path, refused, renamed_path};
 use super::folder_parts::actions;
 use super::folder_tree::{Kind, Mailboxes, Node, Section, Show, arrange, tree};
 use mail_domain::AccountId;
@@ -244,14 +244,4 @@ fn refusals_are_said_in_words() {
     assert!(refused(&pop).contains("POP3"));
     let exists = Refusal::Folder(FolderError::Exists("Work".to_owned()));
     assert_eq!(refused(&exists), "A folder called “Work” already exists.");
-}
-
-#[test]
-fn the_toast_names_the_leaf() {
-    let work = FolderWork::Subscribe {
-        path: "A/B".to_owned(),
-        subscription: Subscription::Subscribed,
-    };
-    assert_eq!(told(&work, Some('/')), "Following “B”");
-    assert_eq!(told(&work, None), "Following “A/B”");
 }

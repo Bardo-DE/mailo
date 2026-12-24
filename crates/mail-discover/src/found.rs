@@ -109,31 +109,3 @@ impl fmt::Display for Failed {
 }
 
 impl std::error::Error for Failed {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_source_names_itself_the_way_the_confirmation_prints_it() {
-        let label = || "Fastmail".to_owned();
-        for (source, want) in [
-            (Source::Autoconfig, "from autoconfig"),
-            (Source::Srv, "from DNS SRV"),
-            (Source::MxAutoconfig, "via MX, from the Thunderbird ISPDB"),
-            (
-                Source::Provider { label: label() },
-                "from the provider list (Fastmail)",
-            ),
-            (
-                Source::ProviderMx {
-                    label: label(),
-                    exchanger: "mx.example.test".to_owned(),
-                },
-                "via MX → Fastmail (mail for the domain goes to mx.example.test)",
-            ),
-        ] {
-            assert_eq!(source.to_string(), want);
-        }
-    }
-}

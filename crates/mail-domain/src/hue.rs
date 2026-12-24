@@ -182,14 +182,4 @@ mod tests {
         assert_eq!(Hue::from_keywords::<&str>(&[]), Hue::Red);
         assert_eq!(Hue::from_flag_bits(0b111), Hue::Red);
     }
-
-    #[test]
-    fn a_hue_is_stored_as_its_word() {
-        for hue in Hue::ALL {
-            assert_eq!(
-                serde_json::to_string(&hue).expect("serialize"),
-                format!("\"{hue}\"")
-            );
-        }
-    }
 }

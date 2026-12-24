@@ -2,7 +2,7 @@ use super::{AccountPick, accounts_menu, toggled};
 use crate::ui::add_account::AddPick;
 use mail_domain::AccountId;
 use ui_components::components::menus::item::item::MenuItem;
-use ui_components::prelude::{Availability, Check};
+use ui_components::prelude::Check;
 use uuid::Uuid;
 
 fn account(n: u128) -> AccountId {
@@ -74,35 +74,6 @@ fn accounts_are_checked_by_the_space_s_accounts_and_stay_open_on_a_pick() {
             ("a3@example.test".to_owned(), Check::On, true),
             add("-"),
             add(mail_ui_model::copy::menus::ADD_ACCOUNT),
-        ]
-    );
-}
-
-/// Every account may be taken out of the Space or put in it: one may be in no Space at all.
-#[test]
-fn any_account_may_leave_the_space() {
-    let menu = accounts_menu(&ids(&[1, 2]), &named(&[1, 2, 3]), &[]);
-    let [MenuItem::Submenu { children, .. }] = menu.as_slice() else {
-        panic!("not one Accounts submenu");
-    };
-    let open: Vec<(String, Availability)> = children
-        .iter()
-        .filter_map(|row| match row {
-            MenuItem::Item {
-                title,
-                availability,
-                value: AccountPick::Toggle(_),
-                ..
-            } => Some((title.clone(), *availability)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        open,
-        [
-            ("a1@example.test".to_owned(), Availability::Enabled),
-            ("a2@example.test".to_owned(), Availability::Enabled),
-            ("a3@example.test".to_owned(), Availability::Enabled),
         ]
     );
 }

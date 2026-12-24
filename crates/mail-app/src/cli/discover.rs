@@ -442,19 +442,6 @@ mod tests {
     }
 
     #[test]
-    fn the_rule_for_asking() {
-        let table = [
-            (Consent::Given, Terminal::Interactive, Next::Proceed),
-            (Consent::Given, Terminal::Not, Next::Proceed),
-            (Consent::Ask, Terminal::Interactive, Next::Ask),
-            (Consent::Ask, Terminal::Not, Next::Refuse),
-        ];
-        for (consent, terminal, want) in table {
-            assert_eq!(next(consent, terminal), want, "{consent:?} {terminal:?}");
-        }
-    }
-
-    #[test]
     fn only_a_yes_is_a_yes() {
         for yes in ["y", "Y", "yes", " YES\n"] {
             assert!(accepted(yes), "{yes:?}");

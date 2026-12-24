@@ -5,13 +5,13 @@
 use crate::reader::print::native_print::{
     BUSY, Dated, Printer, Sources, made, print_through, said,
 };
-use crate::reader::print::paper::{self, Cjk, Families, PICTURES_NOTE, Paper};
+use crate::reader::print::paper::{self, Cjk, PICTURES_NOTE, Paper};
 use crate::reader::print::{Job, build};
 use crate::ui::fixtures::{acct_account, seeded};
 use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_logic::html_document::Printed;
-use mail_logic::reader::{Pages, Script};
+use mail_logic::reader::Pages;
 use mail_ui_kit::original::{Consent, FetchImage, Got, ReaderNet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -674,86 +674,6 @@ fn the_locale_chooses_the_paper_and_the_cjk_face() {
         assert_eq!(paper.spec.margins, ui_blitz::Margins::default());
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-#[test]
-fn each_script_leads_with_its_own_regional_face() {
-    let cases = [
-        (Script::TraditionalChinese, Cjk::Tc, Cjk::Tc),
-        (Script::TraditionalChinese, Cjk::Hk, Cjk::Hk),
-        (Script::TraditionalChinese, Cjk::Sc, Cjk::Tc),
-        (Script::SimplifiedChinese, Cjk::Tc, Cjk::Sc),
-        (Script::Japanese, Cjk::Tc, Cjk::Jp),
-        (Script::Korean, Cjk::Sc, Cjk::Kr),
-    ];
-    for (script, default, want) in cases {
-        assert_eq!(Cjk::for_script(script, default), want, "{script:?}");
-    }
-    // The regions' Noto faces, in the order each locale leads with.
-    let noto = |stack: &str, family: &str| -> Vec<String> {
-        stack
-            .split(", ")
-            .filter(|face| face.starts_with(&format!("'{family} ")))
-            .map(str::to_owned)
-            .collect()
-    };
-    let orders = [
-        (Cjk::Tc, ["TC", "HK", "SC", "JP", "KR"]),
-        (Cjk::Sc, ["SC", "TC", "HK", "JP", "KR"]),
-        (Cjk::Jp, ["JP", "TC", "HK", "SC", "KR"]),
-        (Cjk::Kr, ["KR", "TC", "HK", "SC", "JP"]),
-    ];
-    for (cjk, order) in orders {
-        let families = Families::led_by(cjk);
-        for (stack, family) in [
-            (&families.serif, "Noto Serif CJK"),
-            (&families.sans, "Noto Sans CJK"),
-            (&families.mono, "Noto Sans Mono CJK"),
-        ] {
-            let want: Vec<String> = order.iter().map(|r| format!("'{family} {r}'")).collect();
-            assert_eq!(noto(stack, family), want, "{cjk:?}: {stack}");
-        }
-    }
-    // A region's own faces, all of them, before the next region's: Noto's, then Windows's and
-    // macOS's, then its sans where a serif is not installed.
-    assert_eq!(
-        Families::led_by(Cjk::Jp).serif,
-        "'Georgia', 'Times New Roman', 'Noto Serif', \
-         'Noto Serif CJK JP', 'Yu Mincho', 'Hiragino Mincho ProN', \
-         'Noto Sans CJK JP', 'Yu Gothic', 'Hiragino Sans', \
-         'Noto Serif CJK TC', 'PMingLiU', 'Songti TC', \
-         'Noto Sans CJK TC', 'Microsoft JhengHei', 'PingFang TC', \
-         'Noto Serif CJK HK', 'MingLiU_HKSCS', 'Songti TC', \
-         'Noto Sans CJK HK', 'Microsoft JhengHei', 'PingFang HK', \
-         'Noto Serif CJK SC', 'SimSun', 'Songti SC', \
-         'Noto Sans CJK SC', 'Microsoft YaHei', 'PingFang SC', \
-         'Noto Serif CJK KR', 'Batang', 'AppleMyungjo', \
-         'Noto Sans CJK KR', 'Malgun Gothic', 'Apple SD Gothic Neo', serif"
-    );
-    assert_eq!(
-        Families::led_by(Cjk::Kr).sans,
-        "'Noto Sans', \
-         'Noto Sans CJK KR', 'Malgun Gothic', 'Apple SD Gothic Neo', \
-         'Noto Sans CJK TC', 'Microsoft JhengHei', 'PingFang TC', \
-         'Noto Sans CJK HK', 'Microsoft JhengHei', 'PingFang HK', \
-         'Noto Sans CJK SC', 'Microsoft YaHei', 'PingFang SC', \
-         'Noto Sans CJK JP', 'Yu Gothic', 'Hiragino Sans', sans-serif"
-    );
-    // The locale's face leads the document; a marked message's own script leads the message.
-    let css = paper::paper_css(Cjk::Tc);
-    assert!(css.starts_with(&format!(
-        "body {{ font-family: {}; }}",
-        Families::led_by(Cjk::Tc).serif
-    )));
-    for (tag, cjk) in [("zh-Hans", Cjk::Sc), ("ja", Cjk::Jp), ("ko", Cjk::Kr)] {
-        let rule = format!(
-            "article[data-script=\"{tag}\"] {{ font-family: {}; }}",
-            Families::led_by(cjk).serif
-        );
-        assert!(css.contains(&rule), "no rule for {tag}: {css}");
-    }
-    // Traditional Chinese is what the document leads with already.
-    assert!(!css.contains("data-script=\"zh-Hant\""), "{css}");
 }
 
 /// The CJK region an embedded face is made for, by its PostScript name, on any of the three

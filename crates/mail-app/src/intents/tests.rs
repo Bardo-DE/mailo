@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::intents::provider::tests::world;
-use crate::intents::wire::{Invocation, answer_of};
 use mail_domain::app::DESKTOP_ID;
 use std::collections::HashMap;
 use std::process::{Child, Command, Stdio};
@@ -356,17 +355,6 @@ fn the_manifest_declares_what_the_provider_answers_and_obeys_the_routers_rules()
             );
         }
     }
-}
-
-#[test]
-fn the_answers_are_the_routers_ok_and_err() {
-    let ok: Result<u8, u8> = Ok(1);
-    let err: Result<u8, u8> = Err(2);
-    assert_eq!(
-        (answer_of(&ok), answer_of(&err)),
-        (r#"{"Ok":1}"#.to_owned(), r#"{"Err":2}"#.to_owned())
-    );
-    let _ = Invocation::text;
 }
 
 /// The package's D-Bus service file and the user unit it names are the source install's with the

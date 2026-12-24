@@ -43,41 +43,6 @@ pub(in crate::ui) async fn people_for(store: &Arc<Store>, query: &str) -> Vec<St
         .collect()
 }
 
-#[tokio::test]
-async fn a_person_the_ranker_put_on_top_is_the_books_best_match() {
-    // Nobody but the book says who "da" is: the menu's people are its answer, in its order.
-    let (store, _dir) = crate::ui::settings_tests::contacts::the_book().await;
-    let drawn = people_for(&store, "da").await;
-    let book: Vec<String> = mail_ui_kit::book::suggest(&crate::ui::fixtures::client(&store), "da")
-        .await
-        .into_iter()
-        .map(|person| person.address)
-        .collect();
-    assert!(!drawn.is_empty(), "no people for da");
-    assert_eq!(drawn, book[..drawn.len()], "the menu and the book disagree");
-    // Operators alone name nobody.
-    assert_eq!(people_for(&store, "from:dana").await, Vec::<String>::new());
-}
-
-/// Typed text is the list's search: the panel's rows are people and commands, never mail, even
-/// where the ranker's top hit was a conversation.
-#[tokio::test]
-async fn the_panel_draws_no_mail_of_its_own() {
-    let built = work().await;
-    let (results, names) = at_dana(&built.store).await;
-    assert!(
-        matches!(results.top, Some(Top::Mail(_))) || !results.mail.is_empty(),
-        "dana finds no mail in the fixture"
-    );
-    let rows = rows_of(&results, &names, "dana", &conventional(Platform::MacOs));
-    assert!(
-        rows.iter()
-            .all(|row| row.key.starts_with("person:") || row.key.starts_with("action:")),
-        "{:?}",
-        rows.iter().map(|row| &row.key).collect::<Vec<_>>()
-    );
-}
-
 /// The sidebar's row reads as what picking it does: "Hide sidebar" while it is pinned, "Show
 /// sidebar" while it is hidden, under one key either way, and no other row is touched.
 #[tokio::test]

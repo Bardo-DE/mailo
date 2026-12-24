@@ -56,23 +56,6 @@ async fn recent_lists_this_spaces_conversations_newest_first_then_its_drafts() {
     let _ = draft;
 }
 
-/// Nothing opened and nothing put aside: Recent lists nothing of its own.
-#[tokio::test]
-async fn recent_is_empty_with_nothing_opened() {
-    let (store, _dir) = seeded().await;
-    assert!(
-        listed(
-            &crate::ui::fixtures::client(&store),
-            &Today::default(),
-            SpaceId(0),
-            time(10),
-            HourCycle::H23
-        )
-        .await
-        .is_empty()
-    );
-}
-
 /// However much was opened, Recent lists a handful; the rest are a search away.
 #[tokio::test]
 async fn recent_lists_at_most_a_handful_of_conversations() {

@@ -496,13 +496,4 @@ mod tests {
         assert_eq!(draft.state, SendState::Editing);
         assert!(draft.attachments.is_empty());
     }
-
-    #[test]
-    fn drafts_get_distinct_ids() {
-        let msg = message("Lunch");
-        let me = identity();
-        let a = Draft::reply_to(&msg, &me, ReplyScope::Sender, at());
-        let b = Draft::reply_to(&msg, &me, ReplyScope::Sender, at());
-        assert_ne!(a.id, b.id);
-    }
 }

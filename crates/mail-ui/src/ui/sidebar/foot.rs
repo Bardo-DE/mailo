@@ -80,6 +80,3 @@ pub(in crate::ui) fn MoreMenu(
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

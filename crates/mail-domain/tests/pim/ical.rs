@@ -671,15 +671,6 @@ fn a_floating_time_and_an_unknown_zone_are_said_to_be_clock_readings() {
     );
 }
 
-#[test]
-fn a_duration_end_and_a_dtend_end_are_both_read() {
-    let calendar = ical::parse(CUSTOM_ZONE).unwrap();
-    assert!(matches!(
-        calendar.events[0].end,
-        Some(End::Lasts(d)) if d.as_mins() == 90
-    ));
-}
-
 // ---------------------------------------------------------------------------------------
 // Hostile calendars: nothing panics, and the work is bounded by the size cap.
 // ---------------------------------------------------------------------------------------

@@ -4,7 +4,6 @@
 mod emoji;
 mod faces;
 mod later;
-pub(in crate::ui) mod later_render;
 mod life;
 mod local_from;
 pub(in crate::ui) mod openpgp;

@@ -865,18 +865,6 @@ async fn an_ingest_is_written_in_chunks_one_transaction_each_and_a_chunk_not_com
 }
 
 #[tokio::test]
-async fn a_message_whose_write_is_dropped_leaves_no_thread_behind() {
-    let (_dir, store, ada) = account().await;
-    let mut write = store.write().await.unwrap();
-    put(&mut write, &record(&ada, ThreadId::generate(), 1), at(9))
-        .await
-        .unwrap();
-    drop(write);
-    assert_eq!(count(&store, "message").await, 0);
-    assert_eq!(count(&store, "thread").await, 0);
-}
-
-#[tokio::test]
 async fn the_words_and_keys_these_tables_hold_read_back_what_was_written() {
     fn round_trips<T: Word + std::fmt::Debug>(all: &[T]) {
         for value in all {

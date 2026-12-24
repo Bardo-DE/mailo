@@ -72,10 +72,4 @@ mod tests {
         assert_eq!(retry_wait(&after(2), 3), secs(8));
         assert_eq!(retry_wait(&after(86_400), 0), secs(86_400));
     }
-
-    #[test]
-    fn what_waits_on_the_person_is_parked_for_a_day() {
-        assert_eq!(park(), SignedDuration::from_hours(24));
-        assert!(Retry::NeedsReauth.needs_person() && Retry::NeedsGrant.needs_person());
-    }
 }

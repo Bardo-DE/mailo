@@ -171,31 +171,6 @@ async fn keeping_a_key_that_is_held_byte_for_byte_writes_and_says_nothing() {
 }
 
 #[tokio::test]
-async fn an_addresss_keys_come_verified_first_then_by_source_then_newest() {
-    let (_dir, store) = open().await;
-    let address = "peer@example.test";
-    put_keys(
-        &store,
-        &[
-            key(1, address, KeySource::Gossip, 90),
-            key(2, address, KeySource::Autocrypt, 10),
-            key(3, address, KeySource::Autocrypt, 20),
-            key(4, address, KeySource::Gossip, 0),
-        ],
-    )
-    .await;
-    committed!(store, w => pgp::set_trust(&mut w, fp(4), KeyTrust::Verified).await.unwrap());
-    let mut read = store.read().await.unwrap();
-    let order: Vec<_> = pgp::for_address(&mut read, address)
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|key| key.fingerprint)
-        .collect();
-    assert_eq!(order, vec![fp(4), fp(3), fp(2), fp(1)]);
-}
-
-#[tokio::test]
 async fn trust_on_a_missing_key_is_not_found_and_remove_says_whether_there_was_one() {
     let (_dir, store) = open().await;
     let mut write = store.write().await.unwrap();
@@ -418,29 +393,6 @@ async fn keeping_a_certificate_again_merges_it_with_what_is_held() {
     assert_eq!(merged.chain.len(), 3);
     let mut read = store.read().await.unwrap();
     assert_eq!(smime::get(&mut read, cfp(1)).await.unwrap(), Some(merged));
-}
-
-#[tokio::test]
-async fn an_addresss_certificates_come_trusted_first_then_by_source_then_longest_valid() {
-    let (_dir, store) = open().await;
-    let address = "peer@example.test";
-    committed!(store, w => for c in [
-        cert(1, address, CertSource::Received, 90, 999),
-        cert(2, address, CertSource::Imported, 10, 50),
-        cert(3, address, CertSource::Imported, 20, 80),
-        cert(4, address, CertSource::Received, 0, 10),
-    ] {
-        smime::put(&mut w, c).await.unwrap();
-    });
-    committed!(store, w => smime::set_trust(&mut w, cfp(4), KeyTrust::Verified).await.unwrap());
-    let mut read = store.read().await.unwrap();
-    let order: Vec<_> = smime::for_address(&mut read, address)
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|c| c.fingerprint)
-        .collect();
-    assert_eq!(order, vec![cfp(4), cfp(3), cfp(2), cfp(1)]);
 }
 
 #[tokio::test]

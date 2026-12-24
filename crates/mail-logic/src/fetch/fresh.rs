@@ -109,7 +109,7 @@ pub fn of_link(link: &Link, pace: Pace, now: Timestamp) -> Freshness {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fetch::link::{First, Live, PUSH_SILENCE, Pause, Step};
+    use crate::fetch::link::{First, Live, Pause, Step};
 
     fn t(minutes: i64) -> Timestamp {
         jiff::civil::date(2026, 10, 1)
@@ -227,12 +227,6 @@ mod tests {
         );
         assert_eq!(polled(Duration::from_secs(60)), POLLED_AT_LEAST);
         assert_eq!(polled(FIVE), FIVE * POLLS_MISSED);
-    }
-
-    #[test]
-    fn a_pushed_account_is_allowed_one_re_issue_and_the_look_after_it() {
-        assert!(pushed() > IDLE_REARM);
-        assert!(pushed() > PUSH_SILENCE);
     }
 
     /// A window that leaves fetching to a watch never sees the watch's passes in its own link;

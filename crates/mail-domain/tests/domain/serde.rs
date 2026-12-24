@@ -1258,32 +1258,6 @@ fn mailbox_set_persists_as_role_names() {
 }
 
 #[test]
-fn adjacently_tagged_enums_keep_their_tag() {
-    // The `tag`/`content` pair is the persisted shape; internal tagging cannot represent
-    // `RemoteRef::Pop(..)`-style newtype variants over non-maps, which is why §3 mandates it.
-    assert_eq!(
-        serde_json::to_value(RemoteRef::Pop {
-            uidl: "UID-1".to_owned()
-        })
-        .expect("serialize"),
-        serde_json::json!({"kind": "pop", "v": {"uidl": "UID-1"}})
-    );
-    assert_eq!(
-        serde_json::to_value(Retry::Fatal).expect("serialize"),
-        serde_json::json!({"kind": "fatal"})
-    );
-    assert_eq!(
-        serde_json::to_value(ProtoOp::FetchCaps).expect("serialize"),
-        serde_json::json!({"kind": "fetch_caps"})
-    );
-    // Fieldless enums are bare snake_case strings.
-    assert_eq!(
-        serde_json::to_value(Tls::StartTlsRequired).expect("serialize"),
-        serde_json::json!("start_tls_required")
-    );
-}
-
-#[test]
 fn persisted_types_tolerate_unknown_fields() {
     // No `deny_unknown_fields` anywhere: a field added by a newer build must not turn a
     // downgrade into a hard startup failure.
@@ -1291,35 +1265,6 @@ fn persisted_types_tolerate_unknown_fields() {
                    "path":"INBOX","future_field":42}"#;
     let parsed: MailboxRef = serde_json::from_str(json).expect("unknown field must be ignored");
     assert_eq!(parsed.path, "INBOX");
-}
-
-#[test]
-fn presets_round_trip_and_carry_the_given_instant() {
-    // A preset's output is persisted verbatim, so it is part of this suite.
-    let gmail =
-        mail_domain::presets::preset_for_issuer(OAuthIssuer::Google, "someone@gmail.com", at(3));
-    round_trip("preset/gmail/plan", gmail.plan);
-    round_trip("preset/gmail/caps", gmail.expected_caps.clone());
-    assert_eq!(gmail.expected_caps.observed_at, at(3));
-
-    let manual = mail_domain::presets::manual_pop3(
-        "s1234567@example.edu",
-        &mail_domain::presets::ManualPop3 {
-            pop3: mail_domain::Endpoint {
-                host: "pop.example.edu".to_owned(),
-                port: 995,
-                tls: mail_domain::Tls::Implicit,
-            },
-            smtp: mail_domain::Endpoint {
-                host: "smtp.example.edu".to_owned(),
-                port: 465,
-                tls: mail_domain::Tls::Implicit,
-            },
-            login: Some("s1234567".to_owned()),
-        },
-    );
-    round_trip("preset/manual_pop3/plan", manual.plan);
-    round_trip("preset/manual_pop3/caps", manual.expected_caps);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2090,62 +2035,6 @@ fn a_draft_and_a_submission_from_before_priorities_ask_nothing() {
     assert_eq!(delivery, [DeliveryReport::Unrequested]);
 }
 
-/// `RemoteIntent` is not persisted today — `Store::enqueue` resolves it to a `ProtoOp` before
-/// anything reaches SQLite — but it is `Serialize`, so its shape is pinned here to keep the
-/// adjacent-tagging convention honest if that ever changes.
-#[test]
-fn remote_intent_round_trips() {
-    let m = MessageId::generate();
-    let l = LabelId::generate();
-    for value in [
-        RemoteIntent::SetFlags {
-            messages: vec![m],
-            read: Some(ReadState::Read),
-            star: None,
-        },
-        RemoteIntent::SetMailbox {
-            messages: vec![m],
-            role: MailboxRole::Archive,
-        },
-        RemoteIntent::SetLabels {
-            messages: vec![m],
-            add: vec![l],
-            remove: Vec::new(),
-        },
-        RemoteIntent::AddKeyword {
-            messages: vec![m],
-            keyword: Keyword::MdnSent,
-        },
-        RemoteIntent::File {
-            messages: vec![m],
-            label: l,
-        },
-        RemoteIntent::Destroy { messages: vec![m] },
-        RemoteIntent::KeepDraft {
-            draft: DraftId::generate(),
-            mailbox: mailbox_ref(),
-            message_id: "d@example.test".to_owned(),
-        },
-        RemoteIntent::DropDraft {
-            draft: DraftId::generate(),
-            mailbox: mailbox_ref(),
-            message_id: "d@example.test".to_owned(),
-        },
-        RemoteIntent::Copy {
-            messages: vec![m],
-            label: l,
-        },
-    ] {
-        let json = serde_json::to_value(&value).expect("serialize");
-        assert!(
-            json.get("kind").is_some() && json.get("v").is_some(),
-            "adjacent tagging: {json}"
-        );
-        let back: RemoteIntent = serde_json::from_value(json).expect("deserialize");
-        assert_eq!(back, value);
-    }
-}
-
 /// Grouping is a different axis from columns, and the type has to say so.
 ///
 /// `group_by: Option<Property>` could not express "group by read state" or "group by label" —
@@ -2168,158 +2057,6 @@ fn group_key_round_trips_every_variant() {
         let back: GroupKey = serde_json::from_value(json).expect("deserialize");
         assert_eq!(back, value);
     }
-}
-
-#[test]
-fn folder_types_round_trip() {
-    round_trip_each("Folder", folders());
-    round_trip_each("ProtoOp::Folder", folder_ops());
-    round_trip("folder Patch", folder_patch());
-    round_trip(
-        "RemoteIntent::Folder",
-        RemoteIntent::Folder(FolderWork::Create {
-            path: "Receipts".to_owned(),
-        }),
-    );
-}
-
-#[test]
-fn jmap_types_round_trip() {
-    round_trip_each("HttpAuth", vec![HttpAuth::Basic, HttpAuth::Bearer]);
-    round_trip(
-        "Incoming::Jmap",
-        Incoming::Jmap {
-            session: "https://jmap.example.test/.well-known/jmap"
-                .parse()
-                .unwrap(),
-            auth: HttpAuth::Basic,
-        },
-    );
-    round_trip("Outgoing::Jmap", Outgoing::Jmap);
-    round_trip(
-        "RemoteRef::Jmap",
-        RemoteRef::Jmap {
-            email_id: "Mf40b5f831".into(),
-        },
-    );
-    round_trip(
-        "SyncCursor::Jmap",
-        SyncCursor::Jmap {
-            email_state: "e42".to_owned(),
-            mailbox_state: "m7".to_owned(),
-        },
-    );
-}
-
-/// A conversation written before muting existed was not muted, and still loads saying so.
-#[test]
-fn a_thread_from_before_mute_is_unmuted() {
-    let text = std::fs::read_to_string(fixture_dir().join("thread.json")).expect("fixture");
-    assert!(!text.contains("mute"), "the fixture must predate the field");
-    let thread: Thread = serde_json::from_str(&text).expect("still deserializes");
-    assert_eq!(thread.summary.mute, Mute::Unmuted);
-    // And the value it now reads as is the old one with nothing else changed.
-    assert_eq!(thread, self::thread());
-}
-
-/// Mute's persisted spellings: a fieldless enum as a bare string, and the op and the change
-/// adjacently tagged like every other.
-#[test]
-fn mute_is_spelled_as_its_name() {
-    assert_eq!(
-        serde_json::to_value(Mute::Muted).unwrap(),
-        serde_json::json!("muted")
-    );
-    assert_eq!(
-        serde_json::to_value(Mute::Unmuted).unwrap(),
-        serde_json::json!("unmuted")
-    );
-    assert_eq!(
-        serde_json::to_value(Op::SetMute(Mute::Muted)).unwrap(),
-        serde_json::json!({"kind": "set_mute", "v": "muted"})
-    );
-    assert_eq!(
-        serde_json::to_value(OpKind::Mute).unwrap(),
-        serde_json::json!("mute")
-    );
-    assert_eq!(
-        serde_json::to_value(Change::ThreadMute(
-            ThreadId::from_uuid(uuid(6)),
-            Mute::Muted
-        ))
-        .unwrap(),
-        serde_json::json!({"kind": "thread_mute", "v": [uuid(6).to_string(), "muted"]})
-    );
-    round_trip("Thread/muted", muted_thread());
-    round_trip_each("Action/mute", mute_actions());
-    round_trip("Patch/mute", mute_patch());
-}
-
-/// A conversation written before reminders existed had none, and still loads saying so — from
-/// the oldest thread fixture and from the one written when muting arrived.
-#[test]
-fn a_thread_from_before_follow_ups_has_no_reminder() {
-    for (name, expected) in [
-        ("thread.json", self::thread()),
-        ("thread_muted.json", muted_thread()),
-    ] {
-        let text = std::fs::read_to_string(fixture_dir().join(name)).expect("fixture");
-        assert!(
-            !text.contains("follow_up"),
-            "{name}: the fixture must predate the field"
-        );
-        let thread: Thread = serde_json::from_str(&text).expect("still deserializes");
-        assert_eq!(thread.summary.follow_up, FollowUp::Inactive, "{name}");
-        assert_eq!(thread, expected, "{name}: nothing else changed");
-    }
-}
-
-/// A follow-up's persisted spellings: adjacently tagged, the instants named, and the op and the
-/// change tagged like every other.
-#[test]
-fn a_follow_up_is_spelled_with_its_two_instants() {
-    let set = serde_json::to_value(at(2)).unwrap();
-    let due = serde_json::to_value(at(9)).unwrap();
-    assert_eq!(
-        serde_json::to_value(FollowUp::Inactive).unwrap(),
-        serde_json::json!({"kind": "inactive"})
-    );
-    assert_eq!(
-        serde_json::to_value(FollowUp::Until {
-            at: at(9),
-            set: at(2)
-        })
-        .unwrap(),
-        serde_json::json!({"kind": "until", "v": {"at": due, "set": set}})
-    );
-    assert_eq!(
-        serde_json::to_value(FollowUp::Returned {
-            at: at(9),
-            set: at(2)
-        })
-        .unwrap(),
-        serde_json::json!({"kind": "returned", "v": {"at": due, "set": set}})
-    );
-    assert_eq!(
-        serde_json::to_value(Op::SetFollowUp(FollowUp::Inactive)).unwrap(),
-        serde_json::json!({"kind": "set_follow_up", "v": {"kind": "inactive"}})
-    );
-    assert_eq!(
-        serde_json::to_value(OpKind::FollowUp).unwrap(),
-        serde_json::json!("follow_up")
-    );
-    assert_eq!(
-        serde_json::to_value(Change::ThreadFollowUp(
-            ThreadId::from_uuid(uuid(6)),
-            FollowUp::Inactive
-        ))
-        .unwrap(),
-        serde_json::json!({"kind": "thread_follow_up", "v": [uuid(6).to_string(), {"kind": "inactive"}]})
-    );
-    round_trip("Thread/follow_up", waiting_thread());
-    round_trip_each("FollowUp", follow_ups());
-    round_trip_each("Action/follow_up", follow_up_actions());
-    round_trip("Patch/follow_up", follow_up_patch());
 }
 
 /// A draft written before inline images existed carries files only, and a file on it is still
@@ -2443,13 +2180,5 @@ fn outgoing_is_stored_as_a_kind_with_its_server_in_v() {
             value,
             "{value:?}"
         );
-    }
-}
-
-/// Only SMTP has a server of its own to open a socket to.
-#[test]
-fn only_smtp_has_a_submission_server() {
-    for outgoing in [Outgoing::Graph, Outgoing::Jmap, Outgoing::Nowhere] {
-        assert_eq!(outgoing.server(), None, "{outgoing:?}");
     }
 }

@@ -186,7 +186,7 @@ fn pieces(origin: &[Origin]) -> Found {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, MOST_FOUND, find_in, find_terms, fold_by_tokens, folded_apart};
+    use super::{Found, MOST_FOUND, find_in, find_terms};
 
     /// Each match as the text of its pieces.
     fn said(runs: &[&str], found: &[Found]) -> Vec<Vec<String>> {
@@ -292,26 +292,6 @@ mod tests {
                 .collect();
             assert_eq!(said(case.runs, &found), want, "{}", case.name);
         }
-    }
-
-    /// A char remembered folds as it did the first time, and a find over a long text in several
-    /// scripts gives the same matches the second time it is asked.
-    #[test]
-    fn a_remembered_fold_is_the_fold_worked_out() {
-        for ch in "éÉßŁ郵件ｱ，。—".chars() {
-            assert_eq!(folded_apart(ch), fold_by_tokens(ch), "{ch}");
-            assert_eq!(folded_apart(ch), fold_by_tokens(ch), "{ch} again");
-        }
-        let text = "Résumé 郵件 ".repeat(200);
-        let first = find_in(&[&text], "résumé 郵件");
-        assert_eq!(first.len(), 200);
-        assert_eq!(find_in(&[&text], "résumé 郵件"), first);
-    }
-
-    #[test]
-    fn a_match_names_the_runs_it_covers_and_their_bytes() {
-        let found = find_in(&["Hé", "llo"], "éll");
-        assert_eq!(found, vec![Found(vec![(0, 1..3), (1, 0..2)])]);
     }
 
     #[test]

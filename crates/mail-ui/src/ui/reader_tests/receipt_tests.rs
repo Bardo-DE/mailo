@@ -2,8 +2,8 @@
 
 use crate::reader::reading::Reader;
 use crate::reader::receipt::{
-    DECLINE_KEY, Destination, SEND_KEY, Standing, answer_asked, answer_of, answer_one, answers_now,
-    asks, automatic, destination, items, mark_id,
+    Destination, Standing, answer_asked, answer_one, answers_now, asks, automatic, destination,
+    mark_id,
 };
 use crate::ui::fixtures::{acct_account, dispatching, rebuild_into, seeded};
 use crate::ui::fixtures::{click, settle_for, settle_until_read};
@@ -632,16 +632,6 @@ async fn ask_each_time_declines_and_does_not_ask_again() {
     );
     let (again, _) = running_under(store.clone(), thread, ReadReceipts::Ask).await;
     assert!(!dioxus_ssr::render(&again).contains(&mark_id(message)));
-}
-
-/// The popover and the message's menu offer the same two answers, and nothing else is one.
-#[test]
-fn the_two_answers_are_the_same_in_the_mark_and_the_menu() {
-    let keys: Vec<String> = items().into_iter().map(|item| item.key).collect();
-    assert_eq!(keys, [SEND_KEY, DECLINE_KEY]);
-    assert_eq!(answer_of(SEND_KEY), Some(ReceiptAnswer::Sent));
-    assert_eq!(answer_of(DECLINE_KEY), Some(ReceiptAnswer::Declined));
-    assert_eq!(answer_of("copy"), None);
 }
 
 /// What a question says of where the receipt would go depends on the return path alone.

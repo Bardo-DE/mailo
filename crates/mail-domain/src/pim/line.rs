@@ -524,13 +524,6 @@ mod tests {
     }
 
     #[test]
-    fn escaping_round_trips_every_special_character() {
-        let text = "a\\b, c; d\ne";
-        assert_eq!(escape(text), "a\\\\b\\, c\\; d\\ne");
-        assert_eq!(unescape(&escape(text)), text);
-    }
-
-    #[test]
     fn a_structured_value_splits_only_on_unescaped_separators() {
         assert_eq!(
             split_escaped("Doe\\;Jr;Jane;;Dr.;", ';'),

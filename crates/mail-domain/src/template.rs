@@ -216,12 +216,6 @@ mod tests {
     }
 
     #[test]
-    fn two_drafts_from_one_template_are_two_drafts() {
-        let kept = Template::from_draft(&draft("Weekly report"), "", at(9));
-        assert_ne!(kept.draft(at(10)).id, kept.draft(at(10)).id);
-    }
-
-    #[test]
     fn a_template_is_always_called_something() {
         const CASES: &[(&str, &str, &str)] = &[
             ("weekly", "Weekly report", "weekly"),

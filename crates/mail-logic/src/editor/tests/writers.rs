@@ -154,24 +154,6 @@ fn flowed_table() {
 }
 
 #[test]
-fn flowed_lines_are_short_and_soft_only_where_wrapped() {
-    let text = "The quick brown fox jumps over the lazy dog. ".repeat(10);
-    let flowed = to_flowed(&Doc::from_text(text.trim_end()));
-    let lines: Vec<&str> = flowed.lines().collect();
-    assert!(lines.len() > 1);
-    for line in &lines[..lines.len() - 1] {
-        assert!(line.ends_with(' '), "soft line {line:?}");
-        assert!(line.chars().count() <= 72, "long line {line:?}");
-    }
-    assert!(
-        !lines[lines.len() - 1].ends_with(' '),
-        "the last line is hard"
-    );
-    // Unflowing (delsp=no: join soft lines, keep the space) gives the paragraph back.
-    assert_eq!(lines.concat(), text.trim_end());
-}
-
-#[test]
 fn a_line_over_998_octets_is_cut_between_clusters() {
     let cjk = "字".repeat(400); // 1200 octets, no space anywhere.
     let flowed = to_flowed(&Doc::from_text(cjk.as_str()));

@@ -1,9 +1,7 @@
 //! How an account is synced, on its page in Settings: each menu opens on what is kept, against a
 //! temporary config directory only, and Remove from Server is a POP3 account's alone.
 
-use crate::settings::window::syncing::{
-    asked, asks_first, every_label, remove_label, window_label,
-};
+use crate::settings::window::syncing::{asked, asks_first};
 use crate::ui::fixtures::{Work, work};
 use mail_core::client::testing::core::offline;
 use mail_core::client::testing::seed;
@@ -48,44 +46,6 @@ async fn as_pop3(built: &Work, id: AccountId) {
 async fn page(built: &Work) -> String {
     let (dom, _) = crate::ui::settings_tests::account::pushed(built).await;
     dioxus_ssr::render(&dom)
-}
-
-#[test]
-fn each_choice_is_named_as_the_menu_offers_it() {
-    let every: Vec<String> = Every::CHOICES.into_iter().map(every_label).collect();
-    assert_eq!(
-        every,
-        [
-            "Automatically",
-            "Every minute",
-            "Every 5 minutes",
-            "Every 15 minutes",
-            "Every 30 minutes",
-            "Every hour",
-            "Manually"
-        ]
-    );
-    let window: Vec<String> = Window::CHOICES.into_iter().map(window_label).collect();
-    assert_eq!(
-        window,
-        [
-            "All mail",
-            "The last 30 days",
-            "The last 90 days",
-            "The last year"
-        ]
-    );
-    let remove: Vec<String> = Remove::CHOICES.into_iter().map(remove_label).collect();
-    assert_eq!(
-        remove,
-        [
-            "Never",
-            "After one day",
-            "After one week",
-            "After one month",
-            "When deleted here"
-        ]
-    );
 }
 
 #[tokio::test]

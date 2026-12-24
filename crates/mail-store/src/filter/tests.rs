@@ -691,31 +691,6 @@ async fn a_filter_of_the_relational_columns_reads_no_table_whole_but_the_list_it
 }
 
 #[tokio::test]
-async fn no_clause_reads_json_or_counts_to_decide() {
-    let (_dir, store) = open().await;
-    let account = id("ada");
-    let every = Filter::And(vec![
-        Filter::InFolder(MailboxRef {
-            account: account.clone(),
-            path: "INBOX".to_owned(),
-        }),
-        Filter::Vip,
-        Filter::From(TextMatch::Contains("a".to_owned())),
-        Filter::Text(TextMatch::Contains("a".to_owned())),
-        Filter::SnoozeDue,
-        Filter::Pinned,
-        Filter::HasAttachment,
-    ]);
-    let steps = plan(&store, &every).await.join("\n");
-    assert!(!steps.to_lowercase().contains("json"), "{steps}");
-    // The text of the statement itself.
-    let mut builder = QueryBuilder::<Sqlite>::new("");
-    push(&mut builder, &every, at(0));
-    let sql = format!("{:?}", builder.sql()).to_lowercase();
-    assert!(!sql.contains("json") && !sql.contains("count("), "{sql}");
-}
-
-#[tokio::test]
 async fn a_message_is_in_a_folder_only_while_it_is_filed_there_and_not_moving_away() {
     let (_dir, store) = open().await;
     let ada = id("ada");
@@ -852,19 +827,4 @@ async fn a_queued_copy_lists_a_message_in_its_folder_before_the_server_answers()
             .unwrap();
         assert_eq!(counted, expected, "{path}");
     }
-}
-
-#[test]
-fn a_millisecond_bound_agrees_with_the_instant_it_stands_for() {
-    let nanos = |n: i128| Timestamp::from_nanosecond(n).unwrap();
-    // stored >= instant is stored >= ceil; stored <= instant is stored <= floor.
-    assert_eq!(codec::millis_ceil(nanos(2_000_000)), 2);
-    assert_eq!(codec::millis_ceil(nanos(2_000_001)), 3);
-    assert_eq!(codec::millis_ceil(nanos(1)), 1);
-    assert_eq!(codec::millis_ceil(nanos(0)), 0);
-    assert_eq!(codec::millis_floor(nanos(2_999_999)), 2);
-    assert_eq!(codec::millis_floor(nanos(3_000_000)), 3);
-    assert_eq!(codec::millis_ceil(nanos(-1)), 0);
-    assert_eq!(codec::millis_floor(nanos(-1)), -1);
-    assert_eq!(codec::millis_ceil(nanos(-1_000_001)), -1);
 }

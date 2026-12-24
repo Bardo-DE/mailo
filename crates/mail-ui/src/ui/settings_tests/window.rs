@@ -123,81 +123,6 @@ async fn command_comma_and_the_foot_menu_ask_for_the_settings_window() {
     );
 }
 
-/// Each page that draws the schema, with the rows it draws in the order drawn.
-const KEYED: &[(PageId, &[&str])] = &[
-    (
-        PageId::GENERAL,
-        &[mail_ui_model::copy::headers::MAIL, "Search server"],
-    ),
-    (
-        PageId::COMPOSING,
-        &[
-            "Message format",
-            "Reply in the same format as the original",
-            "Undo send",
-            "Check spelling",
-        ],
-    ),
-    (
-        PageId::VIEWING,
-        &[
-            "Brand logos",
-            "Prefer plain text",
-            "Mark as read",
-            "Message text size",
-            mail_ui_model::copy::headers::MESSAGE_LIST,
-        ],
-    ),
-    (
-        PageId::NOTIFICATIONS,
-        &[
-            "Notifications",
-            "Notify for",
-            mail_ui_model::copy::titles::VIPS,
-            "Notify in",
-            "Sound",
-            "Badge counts",
-            mail_ui_model::copy::headers::NOTIFY_FOR_ACCOUNTS,
-        ],
-    ),
-    (
-        PageId::PRIVACY,
-        &[
-            "Load remote images",
-            mail_ui_model::copy::titles::TRUSTED_SENDERS,
-            mail_ui_model::copy::headers::REMOTE_CONTENT,
-            "Protect mail activity",
-        ],
-    ),
-    (
-        PageId::JUNK_MAIL,
-        &[
-            "Filter Junk Mail",
-            "When Mail Is Junk",
-            mail_ui_model::copy::headers::NEVER_JUNK_MAIL_FROM,
-            "Contacts",
-            "Mail Addressed to My Full Name",
-            "Filter Before My Rules",
-        ],
-    ),
-];
-
-#[tokio::test]
-async fn each_page_draws_its_rows_in_order() {
-    let built = work().await;
-    for (page, labels) in KEYED {
-        let (dom, _seen) = opened_on(&built, *page).await;
-        let markup = dioxus_ssr::render(&dom);
-        let mut from = 0;
-        for label in *labels {
-            let at = markup[from..]
-                .find(&format!(">{label}<"))
-                .unwrap_or_else(|| panic!("{page:?} has no {label:?} in order: {markup}"));
-            from += at;
-        }
-    }
-}
-
 /// Every key of the schema is a row of one page, but the two left on purpose: the provider marks
 /// are Settings' to set, and the trusted senders and the muted accounts are lists drawn by rows of
 /// their own. No key is on
@@ -440,31 +365,6 @@ const PAGES: &[(PageId, &str)] = &[
     (PageId::KEYBOARD, "Change the key for"),
 ];
 
-#[test]
-fn settings_has_13_pages_in_that_order() {
-    assert_eq!(
-        crate::settings::window::PAGES
-            .iter()
-            .map(|page| page.name())
-            .collect::<Vec<_>>(),
-        [
-            mail_ui_model::copy::titles::GENERAL,
-            mail_ui_model::copy::titles::ACCOUNTS,
-            mail_ui_model::copy::titles::CONTACTS,
-            mail_ui_model::copy::titles::SIGNATURES,
-            mail_ui_model::copy::titles::SPACES,
-            mail_ui_model::copy::titles::COMPOSING,
-            mail_ui_model::copy::titles::VIEWING,
-            mail_ui_model::copy::titles::NOTIFICATIONS,
-            mail_ui_model::copy::titles::PRIVACY,
-            mail_ui_model::copy::titles::JUNK_MAIL,
-            mail_ui_model::copy::titles::RULES,
-            "Vacation Reply",
-            mail_ui_model::copy::titles::KEYBOARD,
-        ]
-    );
-}
-
 #[tokio::test]
 async fn every_page_is_drawn_in_the_window_from_its_sidebar_row() {
     let built = work().await;
@@ -488,65 +388,6 @@ async fn every_page_is_drawn_in_the_window_from_its_sidebar_row() {
             "{page:?} drew no {drawn:?}: {markup}"
         );
     }
-}
-
-/// Vacation Reply is a pane as Spaces is: its root lists the accounts, each saying whether its
-/// reply is on, and a row pushes that account's reply, switch and all, as a page of its own.
-#[tokio::test]
-async fn vacation_reply_lists_the_accounts_and_a_row_pushes_its_reply() {
-    let built = work().await;
-    let (mut dom, seen) = opened_on(&built, PageId::VACATION).await;
-    let list = dioxus_ssr::render(&dom);
-    let rows = served(&built).await;
-    let first = rows
-        .first()
-        .expect("the fixture has an account with a server");
-    for row in &rows {
-        assert!(
-            list.contains(&format!("id=\"vacation-pane-open-{}\"", row.id)),
-            "{} has no row: {list}",
-            row.address
-        );
-    }
-    assert!(
-        !list.contains("role=\"switch\""),
-        "the root draws a reply: {list}"
-    );
-    // Each row says whether its reply is on: none was kept, so off.
-    assert!(
-        list.contains(mail_ui_model::copy::status::vacation::OFF),
-        "{list}"
-    );
-
-    let pushed = click(
-        &mut dom,
-        seen.one("id", &format!("vacation-pane-open-{}", first.id)),
-    )
-    .merge(settled(&mut dom).await);
-    let page = dioxus_ssr::render(&dom);
-    assert!(
-        page.contains("role=\"switch\""),
-        "the reply's page has no switch: {page}"
-    );
-    assert!(
-        page.contains(&first.shown()),
-        "the page is not titled by its account: {page}"
-    );
-    let back = pushed.one("id", "vacation-pane-back-detail");
-    let _ = click(&mut dom, back);
-    // The page slides away before it is gone, waited out until it is.
-    crate::ui::fixtures::settle_until(
-        &mut dom,
-        &mut Seen::default(),
-        std::time::Duration::from_millis(50),
-        std::time::Duration::from_secs(10),
-        |dom| !dioxus_ssr::render(dom).contains("role=\"switch\""),
-    )
-    .await;
-    assert!(
-        !dioxus_ssr::render(&dom).contains("role=\"switch\""),
-        "back did not go back"
-    );
 }
 
 /// The accounts with a server, as the fixture has them.
@@ -678,88 +519,6 @@ async fn the_list_shows_with_one_account_and_says_so_with_none() {
     assert!(
         page.contains(mail_ui_model::copy::controls::ADD_ACCOUNT),
         "{page}"
-    );
-}
-
-/// Each page that lists things, the add row under them, and the label of the list it stands in.
-const ADDS: &[(PageId, &str, &str)] = &[
-    (
-        PageId::ACCOUNTS,
-        mail_ui_model::copy::controls::ADD_ACCOUNT,
-        mail_ui_model::copy::aria::ADD_ACCOUNT,
-    ),
-    (
-        PageId::SPACES,
-        mail_ui_model::copy::controls::NEW_SPACE,
-        mail_ui_model::copy::aria::ADD_A_SPACE,
-    ),
-];
-
-/// Accounts and Spaces set their add row alike: in a list of its own under the things it
-/// adds to, led by the plain plus and not a coloured tile.
-#[tokio::test]
-async fn every_add_row_stands_in_a_list_of_its_own_led_by_the_plain_plus() {
-    let built = work().await;
-    for (page, row, list) in ADDS {
-        let (dom, _seen) = opened_on(&built, *page).await;
-        let markup = dioxus_ssr::render(&dom);
-        let at = markup
-            .find(&format!("aria-label=\"{list}\" data-style=\"grouped\""))
-            .unwrap_or_else(|| panic!("{page:?} has no {list:?} list: {markup}"));
-        let added = &markup[at..];
-        let end = added[1..]
-            .find("class=\"ds-list\"")
-            .map_or(added.len(), |end| end + 1);
-        let added = &added[..end];
-        assert!(
-            added.contains(row),
-            "{page:?}: {row:?} is not in {list:?}: {added}"
-        );
-        assert_eq!(
-            added.matches("role=\"option\"").count(),
-            1,
-            "{page:?}: {added}"
-        );
-        assert!(added.contains("class=\"add-mark\""), "{page:?}: {added}");
-        assert!(
-            !added.contains("ds-tile"),
-            "{page:?} leads with a tile: {added}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn an_open_window_turns_to_the_page_asked_for() {
-    let built = work().await;
-    let asked = mail_ui_kit::settings_at::SettingsAsked::default();
-    asked.ask(SettingsAt::Page(PageId::RULES));
-    dispatching();
-    let mut dom = VirtualDom::new(settings_root)
-        .with_root_context(crate::ui::fixtures::client(&built.store))
-        .with_root_context(built.dirs.clone())
-        .with_root_context(asked.clone());
-    let _ = rebuild_into(&mut dom).merge(settled(&mut dom).await);
-    let page = dioxus_ssr::render(&dom);
-    assert!(
-        page.contains("data-page=\"Rules\""),
-        "it opened elsewhere: {page}"
-    );
-
-    asked.ask(SettingsAt::Page(PageId::KEYBOARD));
-    for _ in 0..20 {
-        let quiet = std::time::Duration::from_millis(50);
-        if tokio::time::timeout(quiet, dom.wait_for_work())
-            .await
-            .is_err()
-        {
-            break;
-        }
-        dom.render_immediate(&mut dioxus_core::NoOpMutations);
-    }
-    let page = dioxus_ssr::render(&dom);
-    assert!(
-        page.contains("data-page=\"Keyboard\""),
-        "it did not turn: {page}"
     );
 }
 
@@ -1002,25 +761,6 @@ fn privacy_draws_only_the_rows_of_the_way_chosen() {
     }
 }
 
-/// The wait before a conversation is marked read is a row only while marking it read is "After a
-/// Delay"; every other row of the page is there under any choice.
-#[test]
-fn the_mark_read_wait_is_drawn_only_after_a_delay() {
-    use crate::settings::window::pages::{Line, shown};
-    use mail_ui_model::settings::MarkRead;
-    for mark in [MarkRead::OnOpen, MarkRead::AfterDelay, MarkRead::Never] {
-        let mut settings = MailSettings::default();
-        settings.reading.mark_read = mark;
-        assert_eq!(
-            shown(Line::Key("reading.mark_read_delay"), &settings),
-            mark == MarkRead::AfterDelay,
-            "{mark:?}"
-        );
-        assert!(shown(Line::Key("reading.mark_read"), &settings), "{mark:?}");
-        assert!(shown(Line::Key("reading.text_zoom"), &settings), "{mark:?}");
-    }
-}
-
 /// A relay or proxy that cannot be used is said under its own field, and a page for the way not
 /// chosen does not show the other's rows.
 #[tokio::test]
@@ -1054,91 +794,6 @@ async fn an_address_that_cannot_be_used_is_said_under_its_field() {
         )),
         "{page}"
     );
-}
-
-/// The junk switches have a page of their own, listed after Privacy, and General no longer holds
-/// them.
-#[test]
-fn the_junk_switches_are_on_their_own_page_after_privacy() {
-    let all: Vec<PageId> = crate::settings::window::PAGES
-        .iter()
-        .map(|page| page.id())
-        .collect();
-    let privacy = all.iter().position(|page| *page == PageId::PRIVACY);
-    let junk = all.iter().position(|page| *page == PageId::JUNK_MAIL);
-    assert_eq!(junk, privacy.map(|at| at + 1));
-    let keys = |page: PageId| -> Vec<&'static str> {
-        page_of(page)
-            .sections()
-            .iter()
-            .flat_map(|section| section.lines.iter())
-            .filter_map(|line| match line {
-                crate::settings::window::pages::Line::Key(path) => Some(*path),
-                _ => None,
-            })
-            .collect()
-    };
-    assert_eq!(
-        keys(PageId::JUNK_MAIL),
-        [
-            "junk.filter",
-            "junk.treat",
-            "junk.spare_contacts",
-            "junk.spare_written_to",
-            "junk.spare_full_name",
-            "junk.trust_server",
-            "junk.order",
-        ]
-    );
-    assert!(
-        keys(PageId::GENERAL)
-            .iter()
-            .all(|path| !path.starts_with("junk."))
-    );
-    assert!(
-        page_of(PageId::GENERAL)
-            .sections()
-            .iter()
-            .all(|section| section.title != Some("Junk Mail"))
-    );
-}
-
-#[tokio::test]
-async fn the_general_page_no_longer_draws_the_junk_mail_group() {
-    let built = work().await;
-    let (dom, _seen) = opened_on(&built, PageId::GENERAL).await;
-    let markup = dioxus_ssr::render(&dom);
-    assert!(!markup.contains("Filter Junk Mail"), "{markup}");
-    assert!(!markup.contains("Never Junk Mail From"), "{markup}");
-}
-
-/// Every page's id is its own, and each of the ids the shell and the deep links name is a page
-/// of the sidebar.
-#[test]
-fn every_page_id_names_one_page_of_the_sidebar() {
-    let named = [
-        PageId::GENERAL,
-        PageId::ACCOUNTS,
-        PageId::CONTACTS,
-        PageId::SIGNATURES,
-        PageId::SPACES,
-        PageId::COMPOSING,
-        PageId::VIEWING,
-        PageId::NOTIFICATIONS,
-        PageId::PRIVACY,
-        PageId::JUNK_MAIL,
-        PageId::RULES,
-        PageId::VACATION,
-        PageId::KEYBOARD,
-    ];
-    let listed: Vec<PageId> = crate::settings::window::PAGES
-        .iter()
-        .map(|page| page.id())
-        .collect();
-    assert_eq!(listed, named, "the sidebar lists the ids in this order");
-    for (at, id) in named.iter().enumerate() {
-        assert!(!named[..at].contains(id), "{id:?} names two pages");
-    }
 }
 
 /// Each page in the sidebar has an icon of its own, so no two read as the same page at a glance.

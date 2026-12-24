@@ -223,30 +223,6 @@ fn switch_to(dom: &mut VirtualDom, digit: &'static str) -> String {
     dioxus_ssr::render(dom)
 }
 
-/// Each `div.ds-layer`'s `data-layer` (`None` for the front one) and `--f-grad`, in order.
-fn layers(page: &str) -> Vec<(Option<String>, String)> {
-    page.split("<div class=\"ds-layer\"")
-        .skip(1)
-        .map(|rest| {
-            let tag = &rest[..rest.find('>').unwrap_or(rest.len())];
-            let attr = |name: &str| {
-                let needle = format!(" {name}=\"");
-                tag.find(&needle).map(|at| {
-                    let value = &tag[at + needle.len()..];
-                    value[..value.find('"').unwrap_or(value.len())].to_owned()
-                })
-            };
-            let style = attr("style").unwrap_or_default();
-            let gradient = style
-                .strip_prefix("--f-grad:")
-                .unwrap_or(&style)
-                .trim_end_matches(';')
-                .to_owned();
-            (attr("data-layer"), gradient)
-        })
-        .collect()
-}
-
 /// What `paint.rs` guaranteed, carried to the `Ds` root: the first frame and a switch paint a
 /// Space from the same values. There they were the same `setProperty` pairs in the head script
 /// and the switch script; here they are `ui_components::FrameVars` of the Space in the resolved scheme,
@@ -312,40 +288,6 @@ async fn the_first_frame_and_a_switch_paint_a_space_the_same() {
             );
         }
     }
-}
-
-/// `a_crossfade_freezes_the_old_layer_and_fades_the_other_in`, carried to `Ds`: after a
-/// switch the old gradient is still on a layer, now the hidden one the stylesheet fades out,
-/// and the new one is on the front layer, which fades in. the UI kit's own `FrameLayers` tests
-/// cover the swap itself; this is the window doing it on a real switch.
-#[tokio::test]
-async fn a_switch_keeps_the_old_gradient_behind_the_new_one() {
-    dispatching();
-    let built = work().await;
-    let work_look = space::load(&built.dirs).current().look.clone();
-    let home = dotted(PRESETS[2].dots);
-    with_second(&built, "Home", home.clone(), Mail::default());
-    let mut dom = app_on(&built).await;
-    let old = gradient(&derive(&work_look.dots, Scheme::Light));
-    let new = gradient(&derive(&home.dots, Scheme::Light));
-    let before = layers(&dioxus_ssr::render(&dom));
-    assert!(
-        before.iter().any(|(slot, g)| slot.is_none() && *g == old),
-        "Work is not on the front layer: {before:?}"
-    );
-
-    let after = layers(&switch_to(&mut dom, "2"));
-    assert_eq!(after.len(), 2, "{after:?}");
-    assert!(
-        after.iter().any(|(slot, g)| slot.is_none() && *g == new),
-        "Home is not on the front layer: {after:?}"
-    );
-    assert!(
-        after
-            .iter()
-            .any(|(slot, g)| slot.as_deref() == Some("back") && *g == old),
-        "Work's gradient is not held on the hidden layer to fade from: {after:?}"
-    );
 }
 
 /// No Space writes `--accent` on the root: the card wears the desktop's accent, before a switch

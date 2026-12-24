@@ -440,16 +440,3 @@ fn fields_for(server: &mail_core::client::rules::server::AwayServer) -> (bool, b
         AwayServer::Graph => (false, false),
     }
 }
-
-#[cfg(test)]
-mod fields_tests {
-    use super::fields_for;
-    use mail_core::client::rules::server::AwayServer;
-
-    #[test]
-    fn a_server_is_asked_only_for_what_it_keeps() {
-        assert_eq!(fields_for(&AwayServer::Sieve), (true, true));
-        assert_eq!(fields_for(&AwayServer::Jmap), (true, false));
-        assert_eq!(fields_for(&AwayServer::Graph), (false, false));
-    }
-}

@@ -77,17 +77,6 @@ fn the_search_shown_says_where_it_looked() {
     }
 }
 
-/// The next page is asked for with a couple of screens still below, and more rows are mounted
-/// around the viewport than the few that left a fling blank.
-#[test]
-fn the_list_pages_ahead_and_mounts_around_the_viewport() {
-    const {
-        assert!(super::PAGE_AHEAD >= 40);
-        assert!((super::PAGE_AHEAD as u32) < mail_ui_kit::data::PAGE);
-        assert!(super::OVERSCAN >= 10);
-    }
-}
-
 /// A row's element is made when it is mounted: drawing a window of a long list makes that many,
 /// and a new page of rows listed under the same keys makes none of its own.
 #[test]

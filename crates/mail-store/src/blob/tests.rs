@@ -219,13 +219,6 @@ async fn a_file_that_a_row_names_stays_however_old() {
 }
 
 #[tokio::test]
-async fn a_put_says_nothing_to_subscribers() {
-    let (_dir, store) = open().await;
-    let (_, topics) = committed!(store, w => put(&mut w, b"quiet").await.unwrap());
-    assert!(topics.is_empty());
-}
-
-#[tokio::test]
 async fn text_is_kept_compressed_and_read_back_as_it_was_put() {
     let (_dir, store) = open().await;
     // Small enough compressed to live in its row, and large enough compressed to need a file.

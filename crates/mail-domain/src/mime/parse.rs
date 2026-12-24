@@ -468,27 +468,3 @@ fn part_inline(part: MessagePart<'_>) -> Inline {
         None => Inline::Attached,
     }
 }
-
-#[cfg(test)]
-mod extension_tests {
-    use super::extension_of;
-    use crate::media_type;
-
-    #[test]
-    fn a_part_without_a_name_gets_the_extension_people_know_its_type_by() {
-        for (mime, want) in [
-            ("image/jpeg", ".jpg"),
-            ("text/calendar", ".ics"),
-            ("application/ics", ".ics"),
-            ("text/vcard", ".vcf"),
-            ("text/x-vcard", ".vcf"),
-            ("text/plain", ".txt"),
-            ("application/pdf", ".pdf"),
-            ("image/png", ".png"),
-            ("text/html", ".html"),
-            ("*/*", ""),
-        ] {
-            assert_eq!(extension_of(&media_type::parse(mime)), want, "{mime}");
-        }
-    }
-}

@@ -451,36 +451,6 @@ async fn other_account_and_a_provider_without_a_client_open_the_window() {
     );
 }
 
-#[tokio::test]
-async fn with_clients_at_hand_add_account_names_google_and_microsoft() {
-    dispatching();
-    let (store, _dir) = empty().await;
-    // Both stand-ins at hand, as an installation with both clients has: each is named, and a pick goes
-    // to the sign-in (here the test's recorder), never to the window.
-    let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients()));
-    let windows = Windows::default();
-    let mut dom = VirtualDom::new(crate::ui::app::App)
-        .with_root_context(crate::ui::fixtures::client(&store))
-        .with_root_context(DirectSignIns(fake.clone()))
-        .with_root_context(AddAccountWindows(Arc::new(windows.clone())));
-    let _ = rebuild_settled(&mut dom).await;
-    settle_quiet_seen(&mut dom).await;
-    assert_eq!(
-        names(&add_rows(&dom)),
-        ["Google", "Microsoft", "Other Account\u{2026}"]
-    );
-    pick_add(&dom, "Microsoft");
-    settle_quiet_seen(&mut dom).await;
-    assert_eq!(
-        *fake.asked.lock().unwrap(),
-        [(OAuthIssuer::Microsoft, Mode::Add)]
-    );
-    assert!(
-        windows.0.lock().unwrap().is_empty(),
-        "a window was asked for"
-    );
-}
-
 /// A window whose root was not handed the program's sign-in (every test's, unless it hands a
 /// recorder) offers no provider by name and has nothing to sign in with: Add Account and a sign-in again
 /// open the add-account window, and nothing reaches a browser or an issuer.

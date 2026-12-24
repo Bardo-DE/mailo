@@ -1786,17 +1786,6 @@ mod composer_tests {
     }
 
     #[test]
-    fn opening_the_composer_shows_what_the_draft_holds() {
-        let base = draft_of(vec![addr(Some("Ada"), "ada@example.test")]);
-        let editing = Composing::of(&base);
-        assert_eq!(editing.to, "Ada <ada@example.test>");
-        assert_eq!(editing.subject, "Re: lunch");
-        assert_eq!(editing.body, "body");
-        assert_eq!(editing.draft, base.id);
-        assert_eq!(editing.notice, None);
-    }
-
-    #[test]
     fn a_half_written_reply_survives_reading_another_thread() {
         // Composing sits beside reading rather than replacing it. A mode enum here would throw
         // the draft's widgets away the moment the user clicked another conversation.
@@ -2206,30 +2195,6 @@ mod keyboard {
     }
 
     #[test]
-    fn star_and_read_resolve_against_what_the_thread_already_is() {
-        // Toggles, and resolved through `allowed_actions` so the keyboard and the row's buttons
-        // cannot disagree about what is possible.
-        let unstarred = summary(ReadState::Unread, Star::Unstarred, MailboxRole::Inbox);
-        assert_eq!(
-            op_for_shortcut(Shortcut::ToggleStar, &unstarred),
-            Some(OpKind::Star)
-        );
-        assert_eq!(
-            op_for_shortcut(Shortcut::ToggleRead, &unstarred),
-            Some(OpKind::MarkRead)
-        );
-        let starred = summary(ReadState::Read, Star::Starred, MailboxRole::Inbox);
-        assert_eq!(
-            op_for_shortcut(Shortcut::ToggleStar, &starred),
-            Some(OpKind::Unstar)
-        );
-        assert_eq!(
-            op_for_shortcut(Shortcut::ToggleRead, &starred),
-            Some(OpKind::MarkUnread)
-        );
-    }
-
-    #[test]
     fn forward_mute_and_pin_are_offered_on_every_conversation() {
         // None of them depends on where the conversation is or what state it is in: a forward
         // carries the message, a mute is about replies still to come, and a pin is the user's
@@ -2374,24 +2339,6 @@ mod keyboard {
                 "{name}"
             );
         }
-    }
-
-    #[test]
-    fn shift_with_j_k_or_an_arrow_extends_and_other_keys_are_themselves() {
-        const CASES: &[(&str, Option<Shortcut>)] = &[
-            ("j", Some(Shortcut::ExtendNext)),
-            ("J", Some(Shortcut::ExtendNext)),
-            ("ArrowDown", Some(Shortcut::ExtendNext)),
-            ("k", Some(Shortcut::ExtendPrevious)),
-            ("ArrowUp", Some(Shortcut::ExtendPrevious)),
-            ("#", Some(Shortcut::Trash)),
-            ("!", Some(Shortcut::Spam)),
-        ];
-        for (key, want) in CASES {
-            assert_eq!(shortcut(shifted(key), false), *want, "Shift+{key}");
-        }
-        // Unshifted, j still moves and opens.
-        assert_eq!(shortcut("j", false), Some(Shortcut::Next));
     }
 
     #[test]

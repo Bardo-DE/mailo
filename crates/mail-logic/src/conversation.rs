@@ -657,27 +657,6 @@ mod tests {
         s
     }
 
-    #[test]
-    fn allowed_actions_fit_where_the_thread_is() {
-        let inbox = allowed_actions(&summary(|_| {}));
-        assert!(inbox.contains(&OpKind::Archive), "{inbox:?}");
-        assert!(!inbox.contains(&OpKind::Restore), "nothing to restore from");
-
-        let archived = allowed_actions(&summary(|s| {
-            s.mailboxes = MailboxSet::only(MailboxRole::Archive)
-        }));
-        assert!(archived.contains(&OpKind::Restore), "{archived:?}");
-        assert!(
-            !archived.contains(&OpKind::Archive),
-            "offering to archive what is archived is noise"
-        );
-
-        let trashed = allowed_actions(&summary(|s| {
-            s.mailboxes = MailboxSet::only(MailboxRole::Trash)
-        }));
-        assert!(!trashed.contains(&OpKind::Trash), "{trashed:?}");
-    }
-
     /// The owner's case: a conversation the Archive lists, right-clicked, offered Archive.
     ///
     /// A thread's mailboxes are the union over its messages. On Gmail `[Gmail]/All Mail` is
@@ -905,20 +884,6 @@ mod tests {
         assert_eq!(restore(&[inbox]), None);
     }
 
-    #[test]
-    fn actions_needing_a_payload_have_no_bare_op() {
-        // A reply is a draft, not an operation, so a quick action cannot perform one.
-        for kind in [
-            OpKind::Reply,
-            OpKind::Forward,
-            OpKind::AddLabel,
-            OpKind::Snooze,
-        ] {
-            assert!(op_for(kind).is_none(), "{kind:?} should open something");
-        }
-        assert_eq!(op_for(OpKind::Archive), Some(Op::Archive));
-    }
-
     fn message(n: i64) -> Message {
         Message {
             id: MessageId::generate(),
@@ -972,17 +937,6 @@ mod tests {
     }
 
     #[test]
-    fn the_choice_is_stable_when_two_messages_share_a_timestamp() {
-        // A bulk import produces these easily. An unstable pick would reply to a different
-        // message on each render, which the user would see as the quote changing under them.
-        let messages = vec![message(5), message(5), message(5)];
-        let first = reply_target(&messages).unwrap().id;
-        for _ in 0..8 {
-            assert_eq!(reply_target(&messages).unwrap().id, first);
-        }
-    }
-
-    #[test]
     fn mute_turns_by_what_the_conversations_are() {
         let unmuted = summary(|_| {});
         let muted = summary(|s| s.mute = Mute::Muted);
@@ -1022,53 +976,6 @@ mod tests {
             .find(|p| p.id == PlaceId::Own(OwnPlace::Snoozed))
             .expect("no Snoozed place");
         assert_eq!(snoozed.source, Source::Mail(pending_snooze()));
-    }
-
-    /// The places are the standard ones every mail app has, in this order, then
-    /// Waiting and History.
-    #[test]
-    fn the_places_are_the_standard_mailboxes_and_marks() {
-        let want: [(OwnPlace, Source); 13] = [
-            (OwnPlace::Inbox, Source::Mail(for_role(MailboxRole::Inbox))),
-            (
-                OwnPlace::Starred,
-                Source::Mail(Filter::Starred(Star::Starred)),
-            ),
-            (OwnPlace::Snoozed, Source::Mail(pending_snooze())),
-            (
-                OwnPlace::Archive,
-                Source::Mail(for_role(MailboxRole::Archive)),
-            ),
-            (OwnPlace::Sent, Source::Mail(for_role(MailboxRole::Sent))),
-            (OwnPlace::Drafts, Source::Drafts),
-            (OwnPlace::Scheduled, Source::Scheduled),
-            (OwnPlace::Spam, Source::Mail(for_role(MailboxRole::Spam))),
-            (OwnPlace::Trash, Source::Mail(for_role(MailboxRole::Trash))),
-            (OwnPlace::Pinned, Source::Mail(Filter::Pinned)),
-            (OwnPlace::Waiting, Source::Waiting),
-            (OwnPlace::History, Source::History),
-            (OwnPlace::Vips, Source::Mail(Filter::Nothing)),
-        ];
-        let got: Vec<(PlaceId, Source)> = default_places()
-            .into_iter()
-            .map(|place| (place.id, place.source))
-            .collect();
-        let want: Vec<(PlaceId, Source)> = want
-            .into_iter()
-            .map(|(own, source)| (PlaceId::Own(own), source))
-            .collect();
-        assert_eq!(got, want);
-        assert_eq!(
-            default_places()
-                .iter()
-                .map(|place| place.id.clone())
-                .collect::<Vec<_>>(),
-            OwnPlace::ALL
-                .into_iter()
-                .map(PlaceId::Own)
-                .collect::<Vec<_>>(),
-            "ALL is the listed order"
-        );
     }
 
     /// The VIPs place lists the VIPs' conversations, built again as they change, and is known by

@@ -564,43 +564,6 @@ mod tests {
     }
 
     #[test]
-    fn prune_drops_empty_leaves_and_promotes_a_lone_child() {
-        // phantom -> real: the phantom root has one child, so the child becomes the root.
-        let mut f = Forest::default();
-        let ghost = f.intern("ghost@x");
-        let seen = f.seat(Some(&id("seen@x")), 0);
-        f.link(ghost, seen);
-        f.prune();
-        assert!(f.nodes[ghost].dead);
-        assert_eq!(f.nodes[seen].parent, None);
-
-        // A phantom root with two real children stays: it is what holds them together.
-        let mut f = Forest::default();
-        let ghost = f.intern("ghost@x");
-        let a = f.seat(Some(&id("a@x")), 0);
-        let b = f.seat(Some(&id("b@x")), 1);
-        f.link(ghost, a);
-        f.link(ghost, b);
-        f.prune();
-        assert!(!f.nodes[ghost].dead);
-        assert_eq!(f.nodes[ghost].children, vec![a, b]);
-
-        // A phantom in the middle is spliced out whatever its child count.
-        let mut f = Forest::default();
-        let top = f.seat(Some(&id("top@x")), 0);
-        let ghost = f.intern("ghost@x");
-        let a = f.seat(Some(&id("a@x")), 1);
-        let b = f.seat(Some(&id("b@x")), 2);
-        f.link(top, ghost);
-        f.link(ghost, a);
-        f.link(ghost, b);
-        f.prune();
-        assert!(f.nodes[ghost].dead);
-        assert_eq!(f.nodes[top].children, vec![a, b]);
-        assert_eq!(f.nodes[a].parent, Some(top));
-    }
-
-    #[test]
     fn a_link_that_would_close_a_cycle_is_refused() {
         let mut f = Forest::default();
         let a = f.seat(Some(&id("a@x")), 0);

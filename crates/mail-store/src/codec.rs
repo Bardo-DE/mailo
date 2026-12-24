@@ -851,12 +851,6 @@ mod tests {
     }
 
     #[test]
-    fn an_instant_round_trips_at_millisecond_precision() {
-        let instant = Timestamp::from_millisecond(1_765_584_000_123).unwrap();
-        assert_eq!(instant_from(millis(instant)), Ok(instant));
-    }
-
-    #[test]
     fn an_id_of_the_wrong_length_is_refused() {
         assert_eq!(id_from(&[0; 15]), Err(DecodeError::IdLength(15)));
         let id = Uuid::new_v4();

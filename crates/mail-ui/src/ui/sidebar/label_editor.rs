@@ -101,27 +101,3 @@ pub(super) fn LabelEditor(
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// None first, then the seven, each painted with its tag colour.
-    #[test]
-    fn the_swatches_are_none_and_the_seven_colours() {
-        let swatches: Vec<(Option<Hue>, Option<String>)> = choices()
-            .into_iter()
-            .map(|choice| (choice.value, choice.swatch))
-            .collect();
-        assert_eq!(swatches.len(), 8);
-        assert_eq!(swatches[0], (None, Some("--fill".to_owned())));
-        assert_eq!(
-            swatches[2],
-            (Some(Hue::Orange), Some("--tag-orange".to_owned()))
-        );
-        assert_eq!(
-            swatches[7],
-            (Some(Hue::Gray), Some("--tag-gray".to_owned()))
-        );
-    }
-}

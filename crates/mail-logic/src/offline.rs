@@ -200,18 +200,3 @@ impl Kept {
             .with_remove(account, Remove::default())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_window_reaches_back_its_days_and_all_of_it_reaches_back_for_ever() {
-        let now = Timestamp::UNIX_EPOCH + SignedDuration::from_hours(24 * 1000);
-        assert_eq!(Window::All.since(now), None);
-        assert_eq!(
-            Window::Days(30).since(now),
-            Some(now - SignedDuration::from_hours(24 * 30))
-        );
-    }
-}

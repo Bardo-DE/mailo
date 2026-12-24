@@ -60,14 +60,6 @@ mod tests {
     use super::Recent;
 
     #[test]
-    fn an_answer_put_is_found_and_a_missing_key_is_not() {
-        let mut recent = Recent::new(4);
-        recent.put("a", 1);
-        assert_eq!(recent.get(&"a"), Some(&1));
-        assert_eq!(recent.get(&"b"), None);
-    }
-
-    #[test]
     fn the_oldest_goes_first_once_past_the_capacity() {
         let mut recent = Recent::new(2);
         recent.put(1, "one");

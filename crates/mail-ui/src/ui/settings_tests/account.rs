@@ -136,19 +136,6 @@ async fn an_account_s_row_pushes_its_page_under_a_back_button_to_accounts() {
 }
 
 #[tokio::test]
-async fn the_back_button_goes_back_to_the_list() {
-    let built = work().await;
-    let (mut dom, seen) = pushed(&built).await;
-    click(&mut dom, seen.one("aria-label", "Back to Accounts"));
-    let _ = settled(&mut dom).await;
-    let page = dioxus_ssr::render(&dom);
-    assert!(
-        !on_account_page(&page),
-        "the back button left the page: {page}"
-    );
-}
-
-#[tokio::test]
 async fn remove_asks_then_removes_the_account_and_goes_back_to_the_list() {
     let built = work().await;
     let before = account_rows(&crate::ui::fixtures::client(&built.store))

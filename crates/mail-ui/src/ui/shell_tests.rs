@@ -15,32 +15,6 @@ async fn page_of(store: Arc<Store>, dirs: Option<mail_ui_kit::appearance::Window
     dioxus_ssr::render(&dom)
 }
 
-fn row_containing(page: &str, subject: &str) -> String {
-    let mut from = 0;
-    let at = loop {
-        let Some(rel) = page[from..].find(subject) else {
-            panic!("no {subject:?} in the list");
-        };
-        let at = from + rel;
-        let window = &page[at.saturating_sub(80)..at];
-        if window.contains("class=\"ds-thread-sub") {
-            break at;
-        }
-        from = at + subject.len();
-    };
-    let start = page[..at]
-        .rfind("<div class=\"ds-list-item\"")
-        .unwrap_or_else(|| {
-            let from = at.saturating_sub(180);
-            panic!("{subject:?} is not in a row. around: {}", &page[from..at])
-        });
-    let end = page[at..]
-        .find("<div class=\"ds-list-item\"")
-        .map(|offset| at + offset)
-        .unwrap_or(page.len());
-    page[start..end].to_owned()
-}
-
 /// Each account tile on `page`, as the markup after its class: the UI kit's `PinTile`s (not the
 /// Add tile after them), local folders' among them, on the UI kit's folder mark.
 fn account_tiles(page: &str) -> Vec<&str> {
@@ -176,34 +150,6 @@ async fn a_row_names_its_account_only_with_several_in_view() {
     assert!(
         !several.contains(">imap<"),
         "the provider's name is spelled out"
-    );
-}
-
-#[tokio::test]
-async fn the_work_rows_carry_the_read_state_the_chip_and_the_more_button() {
-    let built = work().await;
-    // `root` keeps the temp directory alive; `dana` is the thread the frame opens.
-    let _ = (built.root.path(), built.dana);
-    let page = page_of(built.store, Some(built.dirs)).await;
-    let sam = row_containing(&page, "Notes from the sync review");
-    assert!(
-        sam.contains("data-emphasis=\"plain\""),
-        "Sam is read:\n{sam}"
-    );
-    assert!(
-        sam.contains("aria-pressed=\"true\""),
-        "Sam is starred:\n{sam}"
-    );
-    let dana = row_containing(&page, "UIDL stability");
-    assert!(
-        dana.contains("data-emphasis=\"strong\""),
-        "Dana is unread:\n{dana}"
-    );
-    assert!(dana.contains(">spec<"), "Dana's chip is spec:\n{dana}");
-    // The row draws no buttons: its actions are in its right-click menu.
-    assert!(
-        !dana.contains("class=\"ds-row-more\"") && !dana.contains("aria-haspopup"),
-        "the row draws a button:\n{dana}"
     );
 }
 

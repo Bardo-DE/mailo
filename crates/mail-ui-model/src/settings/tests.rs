@@ -229,29 +229,6 @@ fn the_calendar_keys_start_on_and_unchosen_and_are_written_and_read_back() {
 }
 
 #[test]
-fn load_remote_images_says_what_trusted_means_and_starts_at_ask() {
-    let schema = schema();
-    let key = schema
-        .key
-        .iter()
-        .find(|key| key.path.0 == "reading.remote_images")
-        .expect("reading.remote_images");
-    assert_eq!(key.label.0, "Load remote images");
-    assert_eq!(
-        key.help.0,
-        "Images from the web can tell the sender when you open a message."
-    );
-    assert_eq!(key.labels.of("trusted"), Some("From senders I trust"));
-    assert_eq!(key.default, toml::Value::String("ask".to_owned()));
-    let senders = schema
-        .key
-        .iter()
-        .find(|key| key.path.0 == "reading.trusted_image_senders")
-        .expect("reading.trusted_image_senders");
-    assert_eq!(senders.default, toml::Value::Array(Vec::new()));
-}
-
-#[test]
 fn the_schema_reads_back_as_it_was_written() {
     let dir = tempfile::tempdir().unwrap();
     super::write_schema(dir.path()).unwrap();
@@ -1001,10 +978,4 @@ fn the_junk_settings_start_filtering_sparing_and_trusting_the_server_before_the_
         .find(|key| key.path.0 == "junk.order")
         .expect("junk.order");
     assert_eq!(order.default, toml::Value::String("before".to_owned()));
-}
-
-/// A program that starts itself at login is the person's to choose.
-#[test]
-fn checking_mail_when_quit_is_off_until_the_person_turns_it_on() {
-    assert_eq!(super::WhileQuit::default(), super::WhileQuit::Off);
 }

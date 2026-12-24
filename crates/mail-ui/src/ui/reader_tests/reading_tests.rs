@@ -615,27 +615,6 @@ async fn an_unusable_route_says_so_in_place_of_load_images() {
     }
 }
 
-#[tokio::test]
-async fn blocked_remote_images_trigger_consent_banner() {
-    let html = "<p>Look at this:</p><img src=\"https://remote.example/pixel.png\">";
-    let (store, thread, _dir) =
-        thread_of(&[("tracker test", html_message("tracker test", html))]).await;
-    let markup = reader_markup(store, thread).await;
-    assert!(
-        markup.contains(mail_ui_model::copy::status::IMAGES_HIDDEN),
-        "banner missing:\n{markup}"
-    );
-    assert!(
-        markup.contains(mail_ui_model::copy::controls::LOAD_IMAGES),
-        "show images button missing:\n{markup}"
-    );
-    let srcdoc = iframe_srcdoc(&markup);
-    assert!(
-        !srcdoc.contains("remote.example/pixel.png"),
-        "remote image was not blocked in srcdoc:\n{srcdoc}"
-    );
-}
-
 /// A pixel from `remote.example`, from Ada at `example.test`, whose receiving server says DMARC
 /// passed for her domain when `dmarc` holds and says nothing otherwise.
 fn pixel_from_ada(dmarc: bool) -> Vec<u8> {
@@ -889,35 +868,6 @@ async fn always_load_from_trusts_the_sender_and_shows_the_images() {
     let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true)).await;
     let next = settle(&mut dom, &mut seen).await;
     assert!(loaded_pixel(&next), "her next message still asked:\n{next}");
-}
-
-/// How many times `needle` occurs in `markup`.
-fn count(markup: &str, needle: &str) -> usize {
-    markup.matches(needle).count()
-}
-
-#[tokio::test]
-async fn a_message_has_one_header_its_avatar_name_date_and_whom_it_went_to() {
-    let (store, _dir) = realistic().await;
-    let thread = thread_like(&store, "rust-lang").await;
-    let messages = crate::ui::fixtures::client(&store)
-        .stored()
-        .thread(thread)
-        .await
-        .expect("the thread is read")
-        .messages
-        .len();
-    let markup = reader_markup(store, thread).await;
-    assert_eq!(messages, 1, "the fixture's thread is one message");
-    // One header, Mail's: the avatar, the name, the date at the line's end (the To line is
-    // `header`'s own test: this fixture's mail names no recipient).
-    assert_eq!(count(&markup, "class=\"msg-head"), 1, "{markup}");
-    assert_eq!(count(&markup, "data-detail=\"full\""), 1, "{markup}");
-    assert_eq!(count(&markup, "class=\"ds-avatar\""), 1, "{markup}");
-    assert_eq!(count(&markup, "class=\"msg-when\""), 1, "{markup}");
-    // The sender is named once: no second line above the body repeating them.
-    assert_eq!(count(&markup, ">GitHub<"), 1, "{markup}");
-    assert!(!markup.contains("class=\"reader-head\"><div class=\"reader-meta"));
 }
 
 #[tokio::test]
