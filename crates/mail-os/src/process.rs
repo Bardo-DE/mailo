@@ -1,7 +1,7 @@
 //! The process's state, as `mail-core` is handed it: the one runtime, and what the process was
 //! started with.
 //!
-//! The command line, the intents provider and the window all reach `mail-core` through the one
+//! The command line and the window both reach `mail-core` through the one
 //! [`Mail`] this module builds, so the runtime, the environment, the Profile and the OAuth clients
 //! `main` chose are kept here, once, below all three and naming none of them: no `mail-ui`, no dioxus, no ds-*, and the window's crates never name this
 //! module (`scripts/check-source.sh`).

@@ -222,10 +222,6 @@ Do Not Disturb is the system's.
 - **Windows:** toasts are shown under Windows PowerShell's name, since an unregistered app id
   shows nothing at all.
 
-On a desktop running the UI kit's intent router, `mailo intents` lets an agent or `bardo-do mail`
-search, read, archive, star, label and snooze conversations and write or send mail, without the
-window (`docs/desktop-member.md`).
-
 ## Crates
 
 The workspace is 15 crates under `crates/`, none of them published. `scripts/check-boundary.sh`
@@ -246,7 +242,7 @@ crate reaches tokio, sqlx, dioxus, reqwest or keyring.
 | The program | `mail-os` | The process: the one tokio runtime, the environment and the platform's hand-offs. |
 | | `mail-ui-model`, `mail-ui-kit`, `mail-ui` | The window, with no store in its dependencies. |
 | | `mail-appkit` | macOS only: the one place that needs `unsafe`, for the AppKit delegate. |
-| | `mail-app` | The `mailo` binary: the window's process, the command line (`cli`) and what the desktop's intent router asks of mailo over D-Bus (`intents`). |
+| | `mail-app` | The `mailo` binary: the window's process and the command line (`cli`). |
 
 Five libraries mailo is built on are published on crates.io and usable on their own:
 `email-headers` (a message's header block), `email-crypto` (OpenPGP and S/MIME), `email-sanitize`

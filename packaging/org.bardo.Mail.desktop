@@ -14,11 +14,6 @@ StartupWMClass=org.bardo.Mail
 # The id this entry had before it was named for the app: a shell carries pins, layout and history
 # kept under the old id over to this one.
 X-Flatpak-RenamedFrom=mailo.desktop;
-# Who this entry is on the session bus: the name the running window answers on (`handoff.rs`)
-# and the intents app (`dist/intents/org.bardo.Mail.toml`), so the shell finds the app behind a
-# bus name or an intent without a table of its own.
-X-Bardo-BusNames=io.github.PoHsuanLai.mailo;org.bardo.Mail;
-X-Bardo-IntentsApp=org.bardo.Mail
 # mailo resolves keys to actions itself (keymap, through the UI kit), so the desktop's key remapper
 # passes ⌘ through as Super rather than rewriting it as Ctrl for this window.
 X-Key-Remap-Profile=keymap-aware

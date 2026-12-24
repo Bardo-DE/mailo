@@ -1,6 +1,6 @@
 //! What only the program decides from its command line and its desktop: the profile flag, the
 //! look and the hours the person keeps, and which log records reach stderr. The runtime, the environment and
-//! the Profile `main` records are `mail_os::process`'s, below the command line and the intents provider
+//! the Profile `main` records are `mail_os::process`'s, below the command line
 //! as well as `main`.
 
 use mail_logic::when::HourCycle;
@@ -57,7 +57,7 @@ pub fn bring_look(file: &SettingsFile, var: impl Fn(&str) -> Option<OsString>) {
     }
 }
 
-/// How the person keeps the hours of the day, for what the command line and `mailo intents`
+/// How the person keeps the hours of the day, for what the command line
 /// write (`main` hands it down as `Environment::hours`): `region.hours`, Automatic
 /// settled by the session's locale.
 ///

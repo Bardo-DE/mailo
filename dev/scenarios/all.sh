@@ -58,7 +58,7 @@ if [ "$compositor" = bardo ]; then
 fi
 
 status=0
-for scenario in a-dark-mode b-new-mail c-click-opens d-daemon-survives e-intents; do
+for scenario in a-dark-mode b-new-mail c-click-opens d-daemon-survives; do
   echo "######## $scenario"
   if [ "$compositor" = bardo ]; then
     "$jail" --scratch "$out/$scenario" "${jail_env[@]}" -- "$here/$scenario.sh" </dev/null || status=1

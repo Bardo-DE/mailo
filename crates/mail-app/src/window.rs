@@ -17,9 +17,6 @@ pub fn open(
     config: Option<std::path::PathBuf>,
     start: mail_ui_model::ask::Open,
 ) -> Result<(), mail_ui::ui::LaunchError> {
-    // The desktop launcher's copy of the recent conversations and the address book, kept while
-    // the window runs, by tasks of its own.
-    mail_os::desktop_search::start(store.clone());
     let profile = mail_os::process::profile().id().clone();
     // On macOS the app goes on with no window open, checking for mail, until it is quit, and is
     // the one that does whether a window is open or not (`crate::background`): its scheduler

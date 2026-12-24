@@ -181,8 +181,6 @@ pub enum Command {
     Help,
     /// `--version`: the program's name and version.
     Version,
-    /// Answer the desktop's intent router for as long as the session lasts.
-    Intents,
     /// `--write-schema <dir>`: write `mailo.settings.toml`, the schema the desktop's Settings
     /// app draws mailo's page from (the UI kit design/22 section 9.2).
     WriteSchema { dir: std::path::PathBuf },
@@ -563,7 +561,6 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "--version" | "-V" => Ok(Command::Version),
         // The desktop's entry points: the router and packaging run them, so they work and the
         // usage leaves them out.
-        "intents" => Ok(Command::Intents),
         "--write-schema" => match &args[1..] {
             [dir] => Ok(Command::WriteSchema { dir: dir.into() }),
             _ => Err(format!("--write-schema takes one directory\n\n{}", usage())),
@@ -1655,7 +1652,6 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             Err("import and export are dispatched before this point".to_owned())
         }
         Command::Watch { .. } => Err("watch is dispatched before this point".to_owned()),
-        Command::Intents => Err("intents is dispatched before this point".to_owned()),
         Command::Help | Command::Version => {
             Err("help and version are dispatched before this point".to_owned())
         }
@@ -2290,15 +2286,13 @@ mod tests {
     }
 
     #[test]
-    fn the_desktops_entry_points_work_and_the_usage_leaves_them_out() {
-        // The router and packaging run these; a person reading the list has no use for them.
-        assert_eq!(parse(&args(&["intents"])), Ok(Command::Intents));
+    fn packagings_entry_point_works_and_the_usage_leaves_it_out() {
+        // Packaging runs this; a person reading the list has no use for it.
         assert_eq!(
             parse(&args(&["--write-schema", "out"])),
             Ok(Command::WriteSchema { dir: "out".into() })
         );
         let text = usage();
-        assert!(!text.contains("intents"), "{text}");
         assert!(!text.contains("--write-schema"), "{text}");
     }
 

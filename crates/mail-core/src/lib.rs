@@ -33,7 +33,6 @@ pub mod erase;
 pub mod error;
 pub mod export;
 pub(crate) mod file;
-pub mod findable;
 pub mod folder;
 pub mod follow_up;
 pub mod formats;

@@ -47,80 +47,8 @@ window's surface (the only way a compositor lets a window that exists take the k
 no token, or without xdg-activation it is a plain focus). A token is good once, so of several URIs in
 one `Open` only the first request carries it. Only when no window answers does `mailo open` open one.
 The name is the Flatpak's app id; the desktop entry's id (`org.bardo.Mail`, the window's `app_id`)
-is the intents app's, which `mailo intents` owns. There is no D-Bus activation file:
+is not a name on the bus. There is no D-Bus activation file:
 nothing yet needs a closed mailo to be started by a method call, because the watch starts it.
-
-## What it answers
-
-`mailo intents` is mailo as a provider for the desktop's intent router (the actions service, `bardo-actiond`), the
-way a companion, the launcher or `bardo-do mail` ask it to do something without its window. It owns
-`org.bardo.Mail` on the session bus and serves `org.bardo.IntentProvider1` at
-`/org/bardo/IntentProvider1` (`crates/mail-app/src/intents`). The router starts it by D-Bus
-activation (`dbus-1/services/org.bardo.Mail.service`, installed by `dist/install.sh` and by the
-packages) and it stays until the bus goes away; a second one finds the name taken and exits 0.
-Where systemd runs the bus, the service file's `SystemdService=` starts it as the user unit
-`org.bardo.Mail.service` (`dist/systemd`, `packaging/systemd`; installed, never enabled), so the
-router, which knows a caller by its unit or app scope and never by a bus name, knows it by that
-unit. The window is known by the scope a launcher starts it in, `app-<launcher>-org.bardo.Mail-<n>.scope`,
-because the desktop entry is `org.bardo.Mail.desktop` and the window's `app_id` is the same.
-
-The manifest, `dist/intents/org.bardo.Mail.toml`, installed under `$XDG_DATA_DIRS/bardo/intents/`,
-declares three kinds, `mail.thread`, `mail.draft` and `mail.contact`, and these actions:
-
-| Action | Effect | Takes | Undo |
-| --- | --- | --- | --- |
-| `mail.thread.search` | read | `query`, in mailo's own search language | |
-| `mail.thread.read` | read | one conversation; the answer is its text, labelled untrusted mail | |
-| `mail.thread.open` | read (hidden) | one conversation, shown in the window: the launcher's Enter | |
-| `mail.contact.search` | read | `query`, a name or an address | |
-| `mail.contact.open` | read (hidden) | one person; a new message to them in the window: the launcher's Enter | |
-| `mail.thread.archive`, `star`, `unstar` | undoable write | conversations | token |
-| `mail.thread.label`, `unlabel` | undoable write | conversations, `label` (must exist) | token |
-| `mail.thread.snooze` | undoable write | conversations, `until` | token |
-| `mail.draft.create` | undoable write | `to`, `subject`, `body`, `from`, any of them | token discards it |
-| `mail.message.send` | outbound | `to`, `body`, `subject`, `from`; `DryRun` shows the message | token takes it back to a draft |
-
-The conversation actions are `mail_core::act`, which the window acts with too: the same patch, the
-same work queued for the server, the same undo. An undo token names an entry of the provider's own
-`UndoStack`, or a draft to discard or unsend (`stack-7`, `discard-<id>`, `unsend-<id>`); the stack is
-in memory, so a token does not outlive the provider, and it is not the window's Cmd+Z stack, which is
-the window's process. A send is queued as the window queues one, so it can be taken back until the
-outbox has delivered it, which with a watch running is soon.
-
-Decisions:
-
-- **No dependency on the actions crates.** The router's crates are in a repository that is not public and mailo
-  is. The wire is small, so `intents/wire` writes out the JSON forms the router uses (adjacently
-  tagged enums, ids and units as bare strings and numbers), `intents/serve.rs` serves the interface
-  with zbus, and tests hold both to the router: the served introspection equals
-  `IntentProvider1.xml`, which is the router's file; each form is pinned to the router's text; and the
-  manifest is checked by `agent-eval --check-app` where a bardo checkout is at hand.
-- **A process of its own, not the window.** Activation has to work with no window, and a closed mailo
-  has to be able to archive mail. So `Context` answers a private window looking at nothing, and
-  `Summon` declines; a window that answers its own `Context` is a later step (the name is owned by
-  one process).
-- **Only the router calls.** Every member but `Summon` is refused for a caller that does not own
-  `org.bardo.Intents1`, so a process that knows mailo's bus name gets no way round the gate.
-- **The window hears what the provider writes**, as it hears every other process's commit (below).
-
-### What the launcher finds without asking
-
-The router answers the launcher's searches from an index the apps push to, so typing in the
-launcher starts nothing. The window keeps mail's part of it (`mail_os::desktop_search`,
-over `mail_core::findable`); `mailo intents` pushes nothing, being started for one request and gone.
-
-- **What.** The 5,000 newest conversations that are not only in Trash or Spam (`mail.thread`: the
-  subject, the other people latest sender first, their names and addresses and the labels as
-  words), and the first 2,000 people the composer offers (`mail.contact`: the name, the address, a
-  card's other addresses and organisation). Keyed as the intents key them; found in every Space.
-  Mail's own search box stays the way to search what the mail says.
-- **When.** `Reset` with a fresh epoch and everything, in batches of 500, once the window's store is
-  open and whenever `org.bardo.Intents1` comes onto the bus; then, when the store is written to
-  (`Store::subscribe`), what moved since the last push, at most once every two seconds. A push the
-  router refuses as `Malformed` (it restarted, or forgot mail) is a `Reset` and everything again.
-- **Without a router** nothing is read or pushed, and a debug line says so; the window shows nothing.
-- **Who is pushing.** The router knows the window by its scope, which carries the desktop entry's id
-  (above), so the push is mail's own only because the entry is `org.bardo.Mail.desktop`.
 
 ## What it reads
 
@@ -157,8 +85,6 @@ keyring (`mail-auth/src/vault/scenario.rs`, compiled out of release builds).
 - `b-new-mail.sh`: a message arrives; a banner and a badge.
 - `c-click-opens.sh`: the banner's click opens the message, with and without a window running.
 - `d-daemon-survives.sh`: the window closes; the daemon and the badge carry on.
-- `e-intents.sh`: the installed D-Bus service starts `mailo intents` on a bus of its own, and only the
-  router's name may call it. No window or mail server.
 - `all.sh` runs them in turn: `dev/scenarios/all.sh --build` builds everything outside the jail
   (nothing in it calls cargo or the network), then runs each scenario in its own jail on bardo's compositor;
   `--compositor kwin` runs them directly on the headless KWin instead.
@@ -179,8 +105,9 @@ a window is open) the window leaves scheduled fetching to it and keeps only what
 | an account that has never fetched anything | run | run |
 
 The last row is for an account just added: the person is looking at it, and the watch, which looks
-at the accounts again after each write and every 30 seconds, may not have noticed it yet. A watch that stops hands fetching back within one
-interval, because the deferred poll is asked again and then runs.
+at the accounts again after each write and every 30 seconds, may not have noticed it yet. A watch that
+stops hands fetching back within one interval, because the deferred poll is asked again and then
+runs.
 
 The mail the watch stores is not the window's doing. The store hears what another connection
 commits (`mail_store::Store::hear_others`: it looks at SQLite's `PRAGMA data_version`, which its

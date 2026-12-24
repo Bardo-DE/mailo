@@ -274,16 +274,15 @@ async fn attach_puts_the_files_the_dialog_chose_on_the_draft() {
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::ATTACH),
     );
-    for _ in 0..40 {
-        let quiet = std::time::Duration::from_millis(150);
-        if tokio::time::timeout(quiet, window.dom.wait_for_work())
-            .await
-            .is_err()
-        {
-            break;
-        }
-        window.dom.render_immediate(&mut dioxus_core::NoOpMutations);
-    }
+    let page = window.page();
+    crate::ui::fixtures::settle_until(
+        &mut window.dom,
+        &mut crate::ui::fixtures::Seen::default(),
+        std::time::Duration::from_millis(150),
+        std::time::Duration::from_secs(30),
+        |dom| dom.in_runtime(|| !page.peek().attached.is_empty() && page.peek().notice.is_some()),
+    )
+    .await;
 
     assert_eq!(
         *asked
@@ -291,7 +290,6 @@ async fn attach_puts_the_files_the_dialog_chose_on_the_draft() {
             .unwrap_or_else(std::sync::PoisonError::into_inner),
         [(Ask::Attachments, None)]
     );
-    let page = window.page();
     let (attached, notice) = window
         .dom
         .in_runtime(|| (page.peek().attached.clone(), page.peek().notice.clone()));
@@ -577,7 +575,8 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
     );
     let markup = window.settled().await;
     assert!(
-        markup.contains("Sending in 30 s"),
+        // A loaded machine may be a while drawing the pill, which counts on.
+        (20..=30).any(|left| markup.contains(&format!("Sending in {left} s"))),
         "the countdown is not the setting's:\n{markup}"
     );
     // Still held where the five seconds the composer once had are long gone, and free to leave

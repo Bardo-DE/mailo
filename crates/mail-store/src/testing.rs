@@ -678,16 +678,6 @@ pub async fn delete_account_row(store: &Store, account: &AccountId) {
     });
 }
 
-/// After this the database refuses to queue an entry, as a full disk would, so a write that
-/// queues one fails as a whole.
-pub async fn refuse_outbox_writes(store: &Store) {
-    refuse(
-        store,
-        include_str!("../sql/fixture/refuse_outbox_writes.sql"),
-    )
-    .await;
-}
-
 /// After this the database refuses to add a contact, as a full disk would.
 pub async fn refuse_contact_writes(store: &Store) {
     refuse(

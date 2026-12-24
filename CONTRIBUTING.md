@@ -169,7 +169,7 @@ for s in scripts/check-*.sh; do bash "$s"; done
 - `check-source.sh`: the greps over sources that are not dependencies: no part of the window named
   in the lower crates, anyview's paths, no runtime, environment read or terminal in `mail-core` and
   the libraries under it, no `Result<_, String>` in `mail-core` or `mail-backends`, no SQL above `mail-store`, the
-  command line and the intents naming no other module of `mail-app` but `reach` and `watch`, and the
+  command line naming no other module of `mail-app` but `reach` and `watch`, and the
   word lists that live in data. What `mail-logic` and `mail-discover` may call (a clock, a fresh
   id, the environment, the terminal) is clippy's: their `clippy.toml` and `[lints]`.
 - Test binaries are named in each crate's `Cargo.toml` (`autotests = false` and a `[[test]]` for

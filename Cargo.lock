@@ -4866,19 +4866,15 @@ dependencies = [
  "pdfrum",
  "rand 0.8.8",
  "rpassword",
- "serde",
- "serde_json",
  "settings-types",
  "tempfile",
  "tokio",
  "tokio-util",
- "toml",
  "ui-blitz",
  "ui-components",
  "ui-harness",
  "ui-host-hooks",
  "uuid",
- "zbus",
 ]
 
 [[package]]
@@ -5132,9 +5128,7 @@ dependencies = [
  "dispatch2",
  "ed25519-dalek",
  "fontique",
- "futures-util",
  "hex",
- "jiff",
  "log",
  "mail-appkit",
  "mail-core",
@@ -5151,7 +5145,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "uuid",
  "zbus",
 ]
 

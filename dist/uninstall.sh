@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Remove what dist/install.sh put in place: the units (the watch's disabled first), the desktop
-# entry, the icon, the intents manifest and its D-Bus service, the mail skill, and the binary. Your
+# Remove what dist/install.sh put in place: the unit (disabled first), the desktop
+# entry, the icon and the binary, and what an earlier install put there. Your
 # mail, settings and keyring are not touched. Run as yourself; sudo asks once. Safe to run again.
 #
 #   dist/uninstall.sh --dry-run    print every step, change nothing
@@ -24,20 +24,15 @@ if manager_present; then
   if [ -e "$UNIT_DEST" ]; then asroot systemctl --global disable "$UNIT_NAME" || true; fi
 fi
 gone "$UNIT_DEST"
-gone "$PROVIDER_UNIT_DEST"
 
-step "3/3 the entry, the icon, the intents, the skill and the binary"
+step "3/3 the entry, the icon and the binary"
 gone "$DESKTOP_DEST"
 gone "$OLD_DESKTOP_DEST"
 for size in $ICON_SIZES; do
   gone "$(icon_dest "$size")"
 done
 gone "$OLD_ICON_DEST"
-gone "$INTENTS_DEST"
-gone "$SKILL_DIR/SKILL.md"
-gone "$SKILL_DIR/skill.toml"
-[ ! -d "$SKILL_DIR" ] || asroot rmdir "$SKILL_DIR" || true
-gone "$SERVICE_DEST"
+for old in "${OLD_INTENTS_DESTS[@]}"; do gone "$old"; done
 gone "$BIN_DEST"
 if command -v update-desktop-database >/dev/null && [ -d "$(dirname "$DESKTOP_DEST")" ]; then
   run ${SUDO:+"$SUDO"} update-desktop-database "$(dirname "$DESKTOP_DEST")"

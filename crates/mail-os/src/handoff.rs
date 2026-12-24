@@ -7,7 +7,7 @@
 //! click rides in `platform_data["activation-token"]`. [`deliver`] calls it: it answers whether a
 //! running window took the ask. What an ask is, and how it is written as a URI, is
 //! `mail-ui-model`'s; what the window does with one is `mail-ui`'s. Here are the URIs and the
-//! token as text ([`Asked`]), so `mailo open` and the intents hand over an ask without the window.
+//! token as text ([`Asked`]), so `mailo open` hands over an ask without the window.
 //!
 //! The name is the app id mailo's Flatpak already has, because a D-Bus name needs a dot and the
 //! desktop entry's own id (`mailo`) has none. macOS has no session bus and listens on a Unix
@@ -76,7 +76,6 @@ pub fn path_of(profile: &ProfileId) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_domain::app::DESKTOP_ID;
 
     fn work() -> ProfileId {
         ProfileId::try_from("1a2b3c4d".to_owned()).expect("a profile id")
@@ -93,31 +92,5 @@ mod tests {
         assert_eq!(path_of(&work()), format!("{HANDOFF_PATH}/p1a2b3c4d"));
         let other = ProfileId::try_from("0000beef".to_owned()).expect("a profile id");
         assert_ne!(name_of(&work()), name_of(&other));
-    }
-
-    /// The shell knows an app on the bus by the names its entry lists, so each entry mailo
-    /// installs (the package's and `dist/install.sh`'s) names the ones the program owns, and the
-    /// two say the same.
-    #[test]
-    fn each_entry_names_the_bus_names_the_program_owns() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let want = (format!("{BUNDLE_ID};{DESKTOP_ID};"), DESKTOP_ID.to_owned());
-        for entry in [
-            "packaging/org.bardo.Mail.desktop",
-            "dist/org.bardo.Mail.desktop",
-        ] {
-            let text = std::fs::read_to_string(root.join(entry)).expect(entry);
-            let key = |name: &str| {
-                text.lines()
-                    .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-                    .unwrap_or_default()
-                    .to_owned()
-            };
-            assert_eq!(
-                (key("X-Bardo-BusNames"), key("X-Bardo-IntentsApp")),
-                want,
-                "{entry}"
-            );
-        }
     }
 }

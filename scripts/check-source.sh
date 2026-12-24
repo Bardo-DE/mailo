@@ -177,23 +177,19 @@ if grep -rnE 'mail_core\b' crates/mail-ui crates/mail-ui-kit crates/mail-ui-mode
   fail=1
 fi
 
-# The program's front-ends that draw nothing, each once a crate of its own: the command line
-# (`mail_app::cli`) and the intents provider (`mail_app::intents`) name no other module of
-# `mail-app` (the window, the background watch, each other) but `crate::reach`, the one way all of
-# them reach mail, and `crate::watch`, the one way a watch is set up, and nothing of the window's
-# crates or the toolkit. `main.rs` is where they meet the window, and `intents/process.rs` where the
-# intents meet the process. Tests of the crate are not under these directories.
-for part in cli intents; do
-  if reaches_only "crates/mail-app/src/$part" "$part|reach|watch"; then
-    echo "mail-app's $part names another module of mail-app: it stands alone, and main.rs is where the front-ends meet"
-    fail=1
-  fi
-  if grep -rnE '\b(dioxus[a-z_]*|mail_ui|mail_ui_kit|ui_[a-z_]+|blitz[a-z_]*|anyview[a-z_]*)::' "crates/mail-app/src/$part" --include='*.rs' \
-    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
-    echo "mail-app's $part names the window or the toolkit: the command line and the intents draw nothing"
-    fail=1
-  fi
-done
+# The command line (`mail_app::cli`) draws nothing: it names no other module of `mail-app` (the
+# window, the background watch) but `crate::reach`, the one way every front-end reaches mail, and
+# `crate::watch`, the one way a watch is set up, and nothing of the window's crates or the toolkit.
+# `main.rs` is where it meets the window. Tests of the crate are not under this directory.
+if reaches_only crates/mail-app/src/cli 'cli|reach|watch'; then
+  echo "mail-app's cli names another module of mail-app: it stands alone, and main.rs is where the front-ends meet"
+  fail=1
+fi
+if grep -rnE '\b(dioxus[a-z_]*|mail_ui|mail_ui_kit|ui_[a-z_]+|blitz[a-z_]*|anyview[a-z_]*)::' crates/mail-app/src/cli --include='*.rs' \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
+  echo "mail-app's cli names the window or the toolkit: the command line draws nothing"
+  fail=1
+fi
 
 # And no terminal: the command line is `mail_app::cli`. `mail-core` returns typed outcomes
 # that the cli words, takes a credential as a parameter or a callback instead of asking a person
@@ -242,7 +238,7 @@ for crate in mail-domain mail-logic mail-store mail-proto mail-net mail-auth mai
 done
 
 # The process's one runtime, environment, Profile and OAuth clients (`mail_os::process`) are the
-# program's: the command line, the intents provider and `main` reach them, and the window is handed
+# program's: the command line and `main` reach them, and the window is handed
 # what it needs (a `Mail` over the client) and never names them. No window crate, `mail-ui-model`
 # included, names the module, alone or inside a grouped `use mail_os::{...}`.
 if grep -rlPz 'mail_os\s*::\s*(process\b|\{(?:[^{}]|\{[^{}]*\})*\bprocess\b)' \

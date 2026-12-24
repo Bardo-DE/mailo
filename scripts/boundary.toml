@@ -43,8 +43,8 @@ reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native
 
 # `mail-ui-model` draws nothing and reaches neither the window nor what it is drawn from.
 # `settings-types` (the schema a settings page is drawn from, which knows no `dioxus`) is allowed
-# to it. That the command line and the intents, modules of
-# `mail-app`, draw nothing either is scripts/check-source.sh's.
+# to it. That the command line, a module of
+# `mail-app`, draws nothing either is scripts/check-source.sh's.
 [[forbid]]
 crates = ["mail-ui-model"]
 reach_none = ["dioxus", "ui-components", "ui-motion", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-card", "mail-ui", "mail-ui-kit"]
@@ -100,7 +100,7 @@ crates = ["mail-ui-model", "mail-ui-kit", "mail-ui"]
 names = ["mail-store", "mail-net", "mail-auth", "mail-backends"]
 
 # `mail-app` is the process over the front-ends: the window's crates do not name it. That its
-# command line and intents name neither each other nor the window is scripts/check-source.sh's.
+# command line does not name the window is scripts/check-source.sh's.
 [[forbid_direct]]
 crates = ["mail-ui-model", "mail-ui-kit", "mail-ui"]
 names = ["mail-app"]

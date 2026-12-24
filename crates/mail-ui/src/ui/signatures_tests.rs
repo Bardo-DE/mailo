@@ -73,11 +73,14 @@ async fn a_deleted_signature_is_said_with_an_undo_that_puts_it_back() {
     );
     let _ = drain_seen(&mut dom);
     let client = crate::ui::fixtures::client(&built.store);
-    settle_quiet(&mut dom).await;
-    assert!(
-        client.stored().signature(made.id).await.is_err(),
-        "not deleted"
-    );
+    crate::ui::fixtures::settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(150),
+        std::time::Duration::from_secs(30),
+        async |_| client.stored().signature(made.id).await.is_err(),
+    )
+    .await;
 
     // The toast is the UI kit's, laid out a frame after the push.
     let mut page = String::new();

@@ -1,12 +1,11 @@
 //! What mailo is called to the systems around it: the ids its packages, its bus names and its
-//! updates carry. Plain data, here so that the program, the window, the agent, the intents and
+//! updates carry. Plain data, here so that the program, the window, the agent and
 //! the operating-system pieces name the same ones, and `packaging/` (which a test reads against
 //! these) is the only other place they are written.
 
 /// The desktop entry's id (`packaging/org.bardo.Mail.desktop`): the window's app id (the Wayland
-/// `app_id` and X11 `WM_CLASS`, so the desktop matches the window to its entry), the entry a
-/// notification names, the bus name the desktop's intent router knows mailo by, and the app in
-/// its manifest.
+/// `app_id` and X11 `WM_CLASS`, so the desktop matches the window to its entry), and the
+/// entry a notification names.
 pub const DESKTOP_ID: &str = "org.bardo.Mail";
 
 /// The reverse-DNS id of the packaged application: the Flatpak's app id, the macOS bundle

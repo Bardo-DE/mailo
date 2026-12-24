@@ -22,14 +22,14 @@ icon_dest() { echo "$PREFIX/share/icons/hicolor/$1x$1/apps/mailo.png"; }
 OLD_ICON_DEST="$PREFIX/share/icons/hicolor/scalable/apps/mailo.svg"
 UNIT_NAME=mailo-watch.service
 UNIT_DEST="$UNIT_DIR/$UNIT_NAME"
-# The unit the bus starts the intents provider in (`SystemdService=`): installed, never enabled.
-PROVIDER_UNIT_DEST="$UNIT_DIR/org.bardo.Mail.service"
-# The intents manifest the desktop's router reads, and the D-Bus service that starts the provider
-# of it on demand: both under $PREFIX/share, which is on XDG_DATA_DIRS for /usr and /usr/local.
-INTENTS_DEST="$PREFIX/share/bardo/intents/org.bardo.Mail.toml"
-SERVICE_DEST="$PREFIX/share/dbus-1/services/org.bardo.Mail.service"
-# The skill that teaches the desktop's companion to use those actions: SKILL.md and skill.toml.
-SKILL_DIR="$PREFIX/share/bardo/skills/mail"
+# What an earlier install put in place for a desktop's intent router, which mailo no longer answers.
+OLD_INTENTS_DESTS=(
+  "$UNIT_DIR/org.bardo.Mail.service"
+  "$PREFIX/share/dbus-1/services/org.bardo.Mail.service"
+  "$PREFIX/share/bardo/intents/org.bardo.Mail.toml"
+  "$PREFIX/share/bardo/skills/mail/SKILL.md"
+  "$PREFIX/share/bardo/skills/mail/skill.toml"
+)
 # The binary to install: a release build unless MAILO_BIN says otherwise (the scenarios install a debug
 # build, which is what carries their test seams).
 BUILT="${MAILO_BIN:-${CARGO_TARGET_DIR:-$ROOT/target}/release/mailo}"
@@ -42,11 +42,6 @@ ASKED_SUDO="${SUDO:-}"
 SUDO=
 
 DRY=0
-
-# service_text: the D-Bus service file, naming the binary where it was installed.
-service_text() { sed "s|@BIN@|$BIN_DEST|" "$DIST/org.bardo.Mail.service.in"; }
-# provider_unit_text: the intents provider's user unit, naming the binary where it was installed.
-provider_unit_text() { sed "s|@BIN@|$BIN_DEST|" "$DIST/systemd/org.bardo.Mail.service.in"; }
 
 # parse_flags "$@": --dry-run, and the extra flags a script allows ($EXTRA_FLAGS, space-separated).
 parse_flags() {
