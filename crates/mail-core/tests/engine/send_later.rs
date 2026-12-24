@@ -6,10 +6,10 @@
 
 use crate::fixture::{IDENTITY, acct_account, seed_identity};
 use jiff::{SignedDuration, Timestamp};
-use mail_core::engine::AccountEngine;
-use mail_core::engine::Cadence;
 use mail_core::fixtures::{in_read, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::runtime::Woke;
+use mail_core::runtime::imap::Cadence;
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
@@ -181,7 +181,7 @@ fn identity() -> Identity {
 
 struct Fixture {
     store: Arc<Store>,
-    engine: AccountEngine<Parked>,
+    engine: ImapEngine<Parked>,
     interrupted: Arc<Mutex<bool>>,
     delivered: Delivered,
     _dir: tempfile::TempDir,
@@ -222,7 +222,7 @@ async fn fixture(watch: WatchMode) -> Fixture {
         identities: vec![identity()],
     };
     let interrupted = Arc::new(Mutex::new(false));
-    let engine = AccountEngine::new(
+    let engine = ImapEngine::new(
         acct_account(),
         plan,
         Parked {

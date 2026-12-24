@@ -29,7 +29,6 @@ pub mod compose;
 pub mod config;
 pub mod contacts;
 pub mod discover;
-pub mod engine;
 pub mod environment;
 pub mod erase;
 pub mod error;
@@ -60,6 +59,7 @@ pub mod read;
 pub mod receipt;
 pub mod rules;
 pub mod runtime;
+pub mod schedule;
 pub mod search;
 pub mod secrets;
 pub mod server_search;
@@ -101,7 +101,7 @@ pub use mail_store::{Areas, Generation, Store, StoreError, Topics, Touched};
 /// rows seeded into a store without writing SQL, the runtime's pieces read back, and an engine.
 #[cfg(feature = "testing")]
 pub mod fixtures {
-    pub use crate::engine::AccountEngine;
+    pub use crate::runtime::ImapEngine;
     pub use crate::runtime::assemble::absorb_rebuilt_into;
     pub use crate::runtime::bimi;
     pub use crate::runtime::pgp::secret_key;

@@ -1,6 +1,6 @@
 //! Fetching mail: every account's [`Link`], and the one scheduler that moves them.
 //!
-//! The scheduler is `crate::engine::schedule`, the loop `mailo watch` runs too. The client runs it
+//! The scheduler is `crate::schedule`, the loop `mailo watch` runs too. The client runs it
 //! once, however many callers ask ([`crate::client::Client::fetch`]): as a task on the client's
 //! runtime, so it outlives whoever started it.
 //!
@@ -15,11 +15,11 @@
 //! ([`outbox`]).
 
 use crate::client::handle::Shared;
-use crate::engine::schedule::{
-    self, Change, End, Heard, Hold, Host, ListenCall, Local, Note, PassCall, Scheduler,
-};
 use crate::fetch::{FolderEffect, FolderEvent};
 use crate::mail::Clock;
+use crate::schedule::{
+    self, Change, End, Heard, Hold, Host, ListenCall, Local, Note, PassCall, Scheduler,
+};
 use crate::sync::report::{Hooks, PassEnd, Progress, outcome};
 use jiff::Timestamp;
 use mail_domain::AccountId;

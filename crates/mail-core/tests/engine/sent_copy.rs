@@ -7,8 +7,8 @@
 //! `submission_end_to_end.rs` (SMTP) and `graph_send.rs` (Graph).
 
 use crate::fixture::now;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
@@ -234,7 +234,7 @@ fn draft() -> Draft {
 
 struct Sending {
     store: Arc<Store>,
-    engine: AccountEngine<ImapBackend>,
+    engine: ImapEngine<ImapBackend>,
     draft: Draft,
     _dir: tempfile::TempDir,
 }
@@ -360,7 +360,7 @@ async fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
         },
         identities: vec![identity()],
     };
-    let engine = AccountEngine::new(
+    let engine = ImapEngine::new(
         acct_account(),
         plan,
         backend,

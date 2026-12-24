@@ -224,7 +224,7 @@ async fn a_whole_pass_against_a_real_server_lands_mail_and_reports_what_it_fetch
     // And the server's flags reached the store.
     //
     // The fixture serves both messages as `\Seen`. They arrived as unread, because a header
-    // fetch does not carry flags — the flag sweep does, and `AccountEngine::sweep` was called
+    // fetch does not carry flags — the flag sweep does, and `ImapEngine::sweep` was called
     // from nowhere but its own tests. Every message in the application therefore stayed unread
     // for ever: mail read on a phone stayed bold here, the unread counts were the mailbox size,
     // and on Gmail the labels never appeared either, because they ride the same survey. Found

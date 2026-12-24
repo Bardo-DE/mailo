@@ -1,10 +1,8 @@
 //! Changing an account over IMAP.
 //!
-//! A UID means something only in the mailbox it came from, and a command acts on the one mailbox
-//! selected. A message is often at two addresses (Gmail's INBOX and Sent Mail; a copy in a
-//! folder), and a conversation spans folders, so what is asked here is done a mailbox at a time.
+//! What is on messages is done a mailbox at a time ([`by_mailbox`]).
 
-use super::Imap;
+use super::{Imap, by_mailbox};
 use crate::backend::{Action, Answer, Did, Got, Remote};
 use mail_domain::{BlobHash, DraftId, ProtoOp, RemoteRef};
 use mail_proto::backend::imap::move_target;
@@ -149,22 +147,6 @@ fn remotes_of(op: &ProtoOp) -> &[RemoteRef] {
         | ProtoOp::Destroy { remotes } => remotes,
         _ => &[],
     }
-}
-
-/// `remotes` by the mailbox each is in, in the order each mailbox first appears.
-fn by_mailbox(remotes: Vec<RemoteRef>) -> Vec<Vec<RemoteRef>> {
-    let mut groups: Vec<(Option<String>, Vec<RemoteRef>)> = Vec::new();
-    for remote in remotes {
-        let mailbox = match &remote {
-            RemoteRef::Imap { mailbox, .. } => Some(mailbox.clone()),
-            _ => None,
-        };
-        match groups.iter_mut().find(|(at, _)| *at == mailbox) {
-            Some((_, group)) => group.push(remote),
-            None => groups.push((mailbox, vec![remote])),
-        }
-    }
-    groups.into_iter().map(|(_, group)| group).collect()
 }
 
 /// What `outcome` says was done to `remotes`, which a move took into `into`.

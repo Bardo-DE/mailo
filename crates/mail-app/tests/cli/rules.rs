@@ -9,7 +9,7 @@ use crate::store::acct_account;
 use jiff::Timestamp;
 use mail_app::cli;
 use mail_core::Store;
-use mail_core::fixtures::AccountEngine;
+use mail_core::fixtures::ImapEngine;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, PassEnd};
 use mail_domain::AccountId;
@@ -467,7 +467,7 @@ async fn session(mut sock: tokio::net::TcpStream, drop: Maildrop, heard: Heard) 
     }
 }
 
-fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
+fn engine(port: u16, store: Arc<Store>) -> ImapEngine<ImapBackend> {
     let auth = ImapAuth {
         username: ME.to_owned(),
         credential: mail_proto::Credential::password("s3cr3t".to_owned()),
@@ -485,7 +485,7 @@ fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
             ImapSession::new(auth.clone(), all)
         }),
     );
-    AccountEngine::new(
+    ImapEngine::new(
         acct_account(),
         plan(port),
         backend,

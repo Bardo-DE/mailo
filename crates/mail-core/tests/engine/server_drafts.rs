@@ -8,8 +8,8 @@
 
 use crate::fixture::{IDENTITY, acct_account, now};
 use mail_core::Store;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_write, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::secrets::{Credential, SecretText};
 use mail_domain::mime::posting;
 use mail_domain::*;
@@ -324,7 +324,7 @@ fn draft() -> Draft {
 
 struct Writing {
     store: Arc<Store>,
-    engine: AccountEngine<ImapBackend>,
+    engine: ImapEngine<ImapBackend>,
     draft: Draft,
     _dir: tempfile::TempDir,
 }
@@ -405,7 +405,7 @@ async fn writing(imap: u16, smtp: u16) -> Writing {
         },
         identities: vec![identity()],
     };
-    let engine = AccountEngine::new(
+    let engine = ImapEngine::new(
         acct_account(),
         plan,
         backend,

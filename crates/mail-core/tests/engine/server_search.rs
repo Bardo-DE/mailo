@@ -7,8 +7,8 @@
 
 use crate::fixture::acct_account;
 use jiff::Timestamp;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::runtime::{Arrival, Searched};
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
@@ -19,7 +19,6 @@ use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio_util::sync::CancellationToken;
 
 const PASSWORD: &str = "s3cr3t";
 const ALL_MAIL: &str = "[Gmail]/All Mail";
@@ -217,7 +216,7 @@ fn caps() -> AccountCaps {
 
 struct Fixture {
     store: Arc<Store>,
-    engine: AccountEngine<ImapBackend>,
+    engine: ImapEngine<ImapBackend>,
     _dir: tempfile::TempDir,
 }
 
@@ -299,7 +298,7 @@ async fn fixture(port: u16) -> Fixture {
             ImapSession::new(auth.clone(), all)
         }),
     );
-    let engine = AccountEngine::new(
+    let engine = ImapEngine::new(
         acct_account(),
         plan(port),
         backend,
@@ -347,15 +346,9 @@ fn lunch() -> Filter {
 async fn searches_all_mail_and_keeps_only_what_is_new(esearch: bool) {
     let (port, seen) = serve(esearch).await;
     let mut f = fixture(port).await;
-    let cancel = CancellationToken::new();
     assert_eq!(subjects(&f.store).await, vec!["lunch on friday"]);
 
-    let Searched::Found(hits) = f
-        .engine
-        .search_imap(&lunch(), &[], &cancel, now())
-        .await
-        .unwrap()
-    else {
+    let Searched::Found(hits) = f.engine.search_imap(&lunch(), &[], now()).await.unwrap() else {
         panic!("the search was not asked");
     };
     assert_eq!(hits.messages.len(), 2, "both lunches: {hits:?}");
@@ -402,12 +395,7 @@ async fn searches_all_mail_and_keeps_only_what_is_new(esearch: bool) {
     );
 
     // Again: everything it finds is held now, so nothing is fetched.
-    let Searched::Found(again) = f
-        .engine
-        .search_imap(&lunch(), &[], &cancel, now())
-        .await
-        .unwrap()
-    else {
+    let Searched::Found(again) = f.engine.search_imap(&lunch(), &[], now()).await.unwrap() else {
         panic!("the search was not asked");
     };
     assert_eq!(again.messages, hits.messages);
@@ -452,13 +440,8 @@ async fn searches_all_mail_with_and_without_esearch() {
 async fn a_query_that_cannot_be_asked_sends_nothing() {
     let (port, seen) = serve(true).await;
     let mut f = fixture(port).await;
-    let cancel = CancellationToken::new();
     let pinned = Filter::And(vec![Filter::Pinned, lunch()]);
-    let said = f
-        .engine
-        .search_imap(&pinned, &[], &cancel, now())
-        .await
-        .unwrap();
+    let said = f.engine.search_imap(&pinned, &[], now()).await.unwrap();
     assert_eq!(
         said,
         Searched::Unsaid(mail_core::runtime::Unsaid(vec![

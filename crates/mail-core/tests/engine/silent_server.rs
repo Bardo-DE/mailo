@@ -1,17 +1,17 @@
 //! A server that goes quiet and never says so: the 40 hours an IDLE account sat on a socket a NAT
 //! had forgotten, with no error, no reconnect and no pass.
 //!
-//! Each connection is scripted in memory (`AccountEngine::with_dial`), so the clock can be paused and half an hour of silence costs nothing. Two promises are checked: a held
+//! Each connection is scripted in memory (`ImapEngine::with_dial`), so the clock can be paused and half an hour of silence costs nothing. Two promises are checked: a held
 //! IDLE is ended in protocol and issued again before RFC 2177's twenty-nine minutes, and an
 //! exchange that hears nothing at all ends as [`NetError::Stalled`], which is answered by a
 //! new connection.
 
 use crate::fixture::now;
-use mail_core::engine::AccountEngine;
-use mail_core::engine::Dial;
 use mail_core::fixtures::seed;
 use mail_core::net::NetError;
 use mail_core::net::testing::memory_transport;
+use mail_core::runtime::ImapEngine;
+use mail_core::runtime::imap::Dial;
 use mail_core::runtime::{IDLE_REARM, RuntimeError, Woke};
 use mail_core::secrets::Vault;
 use mail_domain::AccountId;
@@ -172,7 +172,7 @@ fn caps() -> AccountCaps {
 }
 
 struct Fixture {
-    engine: AccountEngine<ImapBackend>,
+    engine: ImapEngine<ImapBackend>,
     _dir: tempfile::TempDir,
 }
 
@@ -211,7 +211,7 @@ async fn engine(script: Arc<Script>) -> Fixture {
             ImapSession::new(auth.clone(), commands)
         }),
     );
-    let engine = AccountEngine::new(acct_account(), plan, backend, store, Vault::in_memory())
+    let engine = ImapEngine::new(acct_account(), plan, backend, store, Vault::in_memory())
         .with_dial(dial(script))
         .with_clock(mail_core::net::time::Clock::paused());
     Fixture { engine, _dir: dir }
@@ -324,8 +324,7 @@ async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
     // Not a sign-in to ask for, not a fatal stop: a reconnect, soon.
     let retry = err.retry();
     assert!(matches!(retry, Retry::After(_)), "{retry:?}");
-    let next =
-        mail_core::engine::schedule::reconnect(1, &retry, mail_core::runtime::fetch::RETRY_NOW);
+    let next = mail_core::schedule::reconnect(1, &retry, mail_core::runtime::fetch::RETRY_NOW);
     assert!(next.wait <= Duration::from_secs(60), "{next:?}");
 
     // And the next attempt is a new connection, which answers.

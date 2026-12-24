@@ -1,10 +1,10 @@
 //! IMAP: a socket per session, signed in with a password or an OAuth token.
 
 use super::{Access, Answer, Pass, Wait, verdict};
-use crate::engine::{AccountEngine, Notify};
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::net::time::Clock;
+use crate::runtime::imap::{ImapEngine, Notify};
 use crate::runtime::{RuntimeError, Searched, Woke};
 use crate::sync::live::{extra_idle, pushes, unsupported};
 use crate::sync::report::{Done, PassFailure};
@@ -27,7 +27,7 @@ pub(crate) struct Imap;
 pub(crate) async fn signed_engine(
     run: &Run<'_>,
     mode: Mode,
-) -> Result<AccountEngine<ImapBackend>, PassFailure> {
+) -> Result<ImapEngine<ImapBackend>, PassFailure> {
     let Signed { held, renewal } = signed_in(run, mode).await?;
     let engine = imap_engine(run.store, run.account, held, run.secrets.clone())
         .with_wanted(run.wanted.clone());
@@ -84,10 +84,9 @@ impl Access for Imap {
         labels: &'a [(LabelId, String)],
     ) -> Answer<'a, Searched> {
         Box::pin(async move {
-            let cancel = CancellationToken::new();
             let mut engine = signed_engine(run, Mode::Once).await?;
             engine
-                .search_imap(filter, labels, &cancel, run.now)
+                .search_imap(filter, labels, run.now)
                 .await
                 .map_err(|e| PassFailure::of("the server was not searched: ", e))
         })
@@ -95,9 +94,8 @@ impl Access for Imap {
 
     fn quota<'a>(&'a self, run: &'a Run<'a>) -> Answer<'a, Option<Storage>> {
         Box::pin(async move {
-            let cancel = CancellationToken::new();
-            let mut engine = signed_engine(run, Mode::Once).await?;
-            engine.quota_imap(&cancel).await.map_err(|e| {
+            let engine = signed_engine(run, Mode::Once).await?;
+            engine.quota_imap().await.map_err(|e| {
                 PassFailure::of("the server did not say how much storage is used: ", e)
             })
         })
@@ -162,12 +160,12 @@ impl Access for Imap {
 
 /// An IMAP connection kept open on the inbox.
 struct Idling {
-    engine: Box<AccountEngine<ImapBackend>>,
+    engine: Box<ImapEngine<ImapBackend>>,
     inbox: MailboxRef,
     floor: Duration,
     /// Engines for folders besides the inbox, used only where the server has no `NOTIFY` for the
     /// main one to hear of them through. Opened lazily: building one connects to nothing.
-    extras: Vec<(MailboxRef, AccountEngine<ImapBackend>)>,
+    extras: Vec<(MailboxRef, ImapEngine<ImapBackend>)>,
     clock: Clock,
 }
 
@@ -191,16 +189,16 @@ impl Wait for Idling {
     }
 }
 
-/// [`AccountEngine::wait`] on the inbox, with every extra folder idled on a connection of its
+/// [`ImapEngine::wait`] on the inbox, with every extra folder idled on a connection of its
 /// own meanwhile: whichever has news ends the wait as mail.
 ///
 /// An extra that fails, or whose server ends its IDLE without news, drops out of this wait and
 /// is tried again on the next: a folder another client deleted must not end the account's push.
 async fn wait_on_each(
-    engine: &mut AccountEngine<ImapBackend>,
+    engine: &mut ImapEngine<ImapBackend>,
     inbox: &MailboxRef,
     floor: Duration,
-    extras: &mut [(MailboxRef, AccountEngine<ImapBackend>)],
+    extras: &mut [(MailboxRef, ImapEngine<ImapBackend>)],
     cancel: &CancellationToken,
     clock: &Clock,
 ) -> Result<Woke, RuntimeError> {

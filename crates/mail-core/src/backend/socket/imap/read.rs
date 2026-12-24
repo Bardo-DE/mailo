@@ -1,7 +1,7 @@
 //! Reading over IMAP: what is new by listing from a UID, what changed and what went each when
 //! asked, and a large message by its parts.
 
-use super::Imap;
+use super::{Imap, by_mailbox};
 use crate::backend::{
     Answer, Bytes, Depth, Error, Gone, Got, Listing, Message, Named, Next, Page, Parts, Pull,
     Recheck, Seen, Start,
@@ -41,14 +41,10 @@ impl<B: Backend + Send> Imap<B> {
 
     async fn fetched(
         &self,
-        wanted: &[RemoteRef],
+        remotes: Vec<RemoteRef>,
         depth: Depth,
         cancel: &CancellationToken,
     ) -> Result<Vec<Message>, Error> {
-        if wanted.is_empty() {
-            return Ok(Vec::new());
-        }
-        let remotes = wanted.to_vec();
         let whole = depth == Depth::Whole;
         let op = match depth {
             Depth::Whole => ProtoOp::FetchBody { remotes },
@@ -233,10 +229,14 @@ impl<B: Backend + Send> Pull for Imap<B> {
         cancel: &'a CancellationToken,
     ) -> Answer<'a, Got<Message>> {
         Box::pin(async move {
-            match self.fetched(wanted, depth, cancel).await {
-                Ok(got) => Got { got, end: Ok(()) },
-                Err(error) => Got::none(error),
+            let mut got = Vec::new();
+            for wanted in by_mailbox(wanted.to_vec()) {
+                match self.fetched(wanted, depth, cancel).await {
+                    Ok(came) => got.extend(came),
+                    Err(e) => return Got { got, end: Err(e) },
+                }
             }
+            Got { got, end: Ok(()) }
         })
     }
 }

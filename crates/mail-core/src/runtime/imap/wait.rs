@@ -6,7 +6,7 @@
 //! happen when it was asked to. So the wait is a race between the server and the outbox, and
 //! the outbox side is local: a query against the store, never a connection.
 
-use super::{AccountEngine, Notify};
+use super::{ImapEngine, Notify};
 use crate::runtime::RuntimeError;
 use crate::runtime::pass::due_alarm;
 use crate::runtime::{IDLE_REARM, Woke};
@@ -26,7 +26,7 @@ enum Ended {
     Cancelled,
 }
 
-impl<B: Backend + Send> AccountEngine<B> {
+impl<B: Backend + Send> ImapEngine<B> {
     /// Wait for new mail, the way the server prefers, or until the outbox has something due.
     ///
     /// IDLE where the server offers it, raced against the outbox and held for at most

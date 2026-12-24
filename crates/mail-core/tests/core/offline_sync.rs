@@ -8,8 +8,8 @@
 
 use crate::support::{account, caps, now};
 use mail_core::Store;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, PassEnd};
 use mail_domain::*;
@@ -250,7 +250,7 @@ async fn one_pass(keep: Keep) -> Passed {
         identities: Vec::new(),
     };
     let parts: Asked = Arc::default();
-    let mut engine = AccountEngine::new(
+    let mut engine = ImapEngine::new(
         account(),
         plan.clone(),
         Scripted {

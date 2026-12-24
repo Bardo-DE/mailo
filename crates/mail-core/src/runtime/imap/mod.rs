@@ -1,45 +1,31 @@
-//! The engines that run an account: sync passes over IMAP and POP3, the outbox, and the
-//! [`schedule`]r that decides when each of them runs.
-//!
-//! They call the protocol drivers of `mail_core::runtime` (`fetch`, `graph`, `jmap`, `sieve`, ...) and
-//! are called by the rest of this crate; no driver calls an engine, which is why the drivers are
-//! a crate under `mail-core` and not a module in it. What a driver and an engine both speak of
-//! (the report of a pass, how a wait ends) lives in `crate::runtime::pass`.
-//!
-//! One account's worth of work: sync passes, and draining the outbox.
-//!
-//! One generic parameter, not five. `Store` and `Secrets` are process-wide singletons — one
-//! SQLite file with one writer, one keyring — so making them type parameters would
-//! misrepresent ownership. Time is an argument
-//! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
+//! An IMAP account, kept in step with its server: what is new and what changed, its outbox, a
+//! search, and the wait between passes.
+
+mod wait;
 
 pub use crate::backend::socket::Dial;
-use crate::backend::socket::Imap;
-use tokio_util::sync::CancellationToken;
 
+use crate::backend::Quota as _;
+use crate::backend::socket::{Imap, Within};
 use crate::net::time::Clock;
 use crate::runtime::courier::{Courier, PartBudget};
 use crate::runtime::pass::OUTBOX_LOOK;
 use crate::runtime::sending::{self, Login};
 use crate::runtime::wanted::Wanted;
-use crate::runtime::{RuntimeError, SyncReport};
+use crate::runtime::{RuntimeError, Searched, SyncReport};
 use crate::secrets::tokens::{Stored, TokenSource};
 use jiff::Timestamp;
-use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, AccountPlan, BlobHash, MailboxRef, MessageId, ProtoOp, RemoteRef, SyncCursor,
-    WatchMode,
+    AccountCaps, AccountId, AccountPlan, BlobHash, Filter, Folder, LabelId, MailboxRef, MessageId,
+    ProtoOp, RemoteRef, SyncCursor, WatchMode,
 };
-use mail_proto::{Backend, ProtoOutcome};
+use mail_proto::backend::ImapBackend;
+use mail_proto::{Backend, ProtoOutcome, Storage};
 use mail_store::{Store, StoreError, account, folder, remote};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-
-mod quota;
-pub mod schedule;
-mod search;
-pub(crate) mod wait;
+use tokio_util::sync::CancellationToken;
 
 /// How often each part of a sync runs.
 ///
@@ -79,7 +65,7 @@ impl Default for Cadence {
 }
 
 /// Drives one account.
-pub struct AccountEngine<B: Backend> {
+pub struct ImapEngine<B: Backend> {
     courier: Courier,
     /// The incoming server.
     server: Imap<B>,
@@ -94,7 +80,7 @@ pub struct AccountEngine<B: Backend> {
     /// with, as every engine did before a watch had to outlive an access token.
     tokens: Option<Arc<dyn TokenSource>>,
     /// The mailboxes besides the one watched that a watch also hears of through `NOTIFY`
-    /// ([`AccountEngine::with_also`]).
+    /// ([`ImapEngine::with_also`]).
     also: Vec<MailboxRef>,
     /// Whether the server answers `NOTIFY`, as far as a watch has found out.
     notify: Notify,
@@ -114,7 +100,7 @@ pub enum Notify {
     Absent,
 }
 
-impl<B: Backend + Send> AccountEngine<B> {
+impl<B: Backend + Send> ImapEngine<B> {
     pub fn new(
         account: AccountId,
         plan: AccountPlan,
@@ -199,7 +185,7 @@ impl<B: Backend + Send> AccountEngine<B> {
 
     /// Hear of these mailboxes on the watch's own connection too, where the server has `NOTIFY`.
     ///
-    /// Where it has not, the first watch finds out ([`AccountEngine::notifies`]) and these are
+    /// Where it has not, the first watch finds out ([`ImapEngine::notifies`]) and these are
     /// for the caller to watch on connections of their own.
     #[must_use]
     pub fn with_also(mut self, also: Vec<MailboxRef>) -> Self {
@@ -330,7 +316,7 @@ impl<B: Backend + Send> AccountEngine<B> {
 
     /// Ask the server for its folders, and write down the answer.
     ///
-    /// The second half of [`AccountEngine::refresh_caps`] on its own, for when the list is
+    /// The second half of [`ImapEngine::refresh_caps`] on its own, for when the list is
     /// wanted and the capabilities are not stale. The roles come with it, as they always have.
     pub async fn refresh_folders(
         &mut self,
@@ -456,7 +442,7 @@ impl<B: Backend + Send> AccountEngine<B> {
     }
 
     /// Fetch bodies for messages held as headers alone, smallest first
-    /// ([`Courier::bodies_in_parts`]): apart from [`AccountEngine::sync`], so an inbox can be used
+    /// ([`Courier::bodies_in_parts`]): apart from [`ImapEngine::sync`], so an inbox can be used
     /// while they come.
     pub async fn fetch_bodies(
         &mut self,
@@ -540,12 +526,45 @@ impl<B: Backend + Send> AccountEngine<B> {
     }
 }
 
+impl ImapEngine<ImapBackend> {
+    /// Search the server for `filter`, and keep the headers of what it finds here.
+    ///
+    /// `labels` is every label this client knows on the account, by name, for `label:` on Gmail.
+    /// [`Searched::Unsaid`], with nothing sent, when the query cannot be asked faithfully.
+    pub async fn search_imap(
+        &mut self,
+        filter: &Filter,
+        labels: &[(LabelId, String)],
+        now: Timestamp,
+    ) -> Result<Searched, RuntimeError> {
+        let folders: Vec<Folder> = self
+            .folders_listed()
+            .await?
+            .into_iter()
+            .map(|stored| stored.folder)
+            .collect();
+        let within = Within {
+            server: &self.server,
+            folders: &folders,
+            caps: self.caps(),
+        };
+        self.courier
+            .search(&self.server, &within, filter, labels, now)
+            .await
+    }
+
+    /// The account's storage as the server counts it: `None` when the server offers no quota.
+    pub async fn quota_imap(&self) -> Result<Option<Storage>, RuntimeError> {
+        Ok(self.server.quota().await?)
+    }
+}
+
 // Written by hand rather than derived: the plan holds the account's configuration and a
 // backend holds a credential factory, so a derived Debug would either not compile or print more
 // than it should. This prints what is useful for a log and nothing that is secret.
-impl<B: Backend> std::fmt::Debug for AccountEngine<B> {
+impl<B: Backend> std::fmt::Debug for ImapEngine<B> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AccountEngine")
+        f.debug_struct("ImapEngine")
             .field("account", &self.courier.account)
             .field("address", &self.courier.plan.address)
             .finish()

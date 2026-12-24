@@ -1,9 +1,8 @@
 //! What every engine of an account shares: the report of a pass, how a wait ends, and the few
 //! helpers that settle an outbox entry.
 //!
-//! The IMAP and POP3 engine (`crate::engine::AccountEngine`) and [`crate::runtime::jmap::JmapEngine`]
-//! each run a pass and wait for the next; this is the vocabulary of both, so that neither
-//! depends on the other.
+//! An engine runs a pass and waits for the next; this is the vocabulary of them all, so that none
+//! depends on another.
 
 use crate::net::time::Clock;
 use crate::runtime::RuntimeError;
@@ -117,7 +116,7 @@ pub struct SyncReport {
     pub headers_fetched: usize,
     pub bodies_fetched: usize,
     /// Attachments a sync had left on the server, fetched by this pass because the account is
-    /// kept offline in full ([`AccountEngine::fetch_remote_parts`]).
+    /// kept offline in full ([`ImapEngine::fetch_remote_parts`]).
     pub parts_fetched: usize,
     pub outbox_settled: usize,
     /// Messages handed to the submission server and accepted.

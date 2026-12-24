@@ -1,7 +1,7 @@
 //! What a pass asks of the engine it drives, so that there is one pass whatever the protocol
 //! underneath: IMAP and POP3 on a session, Graph over HTTPS.
 
-use crate::engine::AccountEngine;
+use crate::runtime::ImapEngine;
 use crate::runtime::courier::PartBudget;
 use crate::runtime::{GraphEngine, Pop3Engine, RuntimeError, SyncReport};
 use jiff::Timestamp;
@@ -90,7 +90,7 @@ pub(super) trait Driven {
     async fn let_go(&mut self) {}
 }
 
-impl<B: mail_proto::Backend + Send> Driven for AccountEngine<B> {
+impl<B: mail_proto::Backend + Send> Driven for ImapEngine<B> {
     fn store(&self) -> &Store {
         self.store()
     }

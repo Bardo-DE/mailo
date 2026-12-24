@@ -32,7 +32,7 @@
 use crate::cli::exec::AGAIN;
 use mail_core::Store;
 use mail_core::agent::ipc::watching::{Refused, Watching};
-use mail_core::engine::schedule::End;
+use mail_core::schedule::End;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;

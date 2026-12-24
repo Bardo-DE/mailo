@@ -9,9 +9,9 @@
 //! every wire format involved is tested where it is parsed.
 
 use crate::fixture::{acct_account, inbox, now};
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::Arrival;
+use mail_core::runtime::ImapEngine;
 use mail_core::{Store, read};
 use mail_domain::*;
 use mail_proto::{Backend, IoReady, Progress, ProtoError, ProtoOutcome};
@@ -145,7 +145,7 @@ fn somewhere_to_connect() -> u16 {
 }
 
 struct Fixture {
-    engine: AccountEngine<Scripted>,
+    engine: ImapEngine<Scripted>,
     store: Arc<Store>,
     asked: Asked,
     _dir: tempfile::TempDir,
@@ -216,7 +216,7 @@ async fn fixture(structure_fails: bool) -> Fixture {
         asked: asked.clone(),
         structure_fails,
     };
-    let engine = AccountEngine::new(
+    let engine = ImapEngine::new(
         acct_account(),
         plan,
         backend,

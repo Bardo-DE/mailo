@@ -5,8 +5,8 @@
 //! what a person watching the list would have seen. The store's own commits are counted too.
 
 use crate::fixture::{acct_account, inbox, now};
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::{Store, Topics};
 use mail_domain::*;
 use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
@@ -134,7 +134,7 @@ fn somewhere_to_connect() -> u16 {
 }
 
 struct Fixture {
-    engine: AccountEngine<Scripted>,
+    engine: ImapEngine<Scripted>,
     store: Arc<Store>,
     asked: Asked,
     _dir: tempfile::TempDir,
@@ -190,7 +190,7 @@ async fn fixture(count: u32, stop_after: Option<(usize, CancellationToken)>) -> 
         store: cell,
         stop_after,
     };
-    let engine = AccountEngine::new(
+    let engine = ImapEngine::new(
         acct_account(),
         plan,
         backend,

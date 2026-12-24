@@ -2,9 +2,9 @@
 //! `mail_core::secrets`' credentials, and what comes back is put in the store.
 //!
 //! Everything below returns `IoNeed` and gets fed `IoReady`. [`drive`] is the loop that satisfies
-//! those, which is what makes cancellation expressible at all. IMAP's pass (`fetch`), Graph, JMAP,
-//! CardDAV, ManageSieve, submission and the lookups (BIMI, keys) are here; the engines that run
-//! them on a schedule are `crate::engine`'s, over this crate, so nothing here names an engine.
+//! those, which is what makes cancellation expressible at all. An engine for each protocol mail is
+//! read by, CardDAV, ManageSieve, submission and the lookups (BIMI, keys) are here; what runs them on
+//! a schedule is `crate::schedule`, which nothing here names.
 
 pub mod assemble;
 pub mod bimi;
@@ -14,6 +14,7 @@ pub mod crypto;
 pub mod epoch;
 pub mod error;
 pub mod graph;
+pub mod imap;
 pub mod jmap;
 pub mod pass;
 pub mod pgp;
@@ -32,6 +33,7 @@ pub use crate::backend::socket::drive::{self, drive, drive_within};
 pub use assemble::{Absorbed, Arrival, Destination, absorb, absorb_counted, absorb_into, assemble};
 pub use error::{Logged, RuntimeError};
 pub use graph::GraphEngine;
+pub use imap::ImapEngine;
 pub use jmap::{JmapEngine, Midway};
 pub use mail_logic::fetch;
 pub use mail_logic::fetch::IDLE_REARM;

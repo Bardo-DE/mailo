@@ -7,8 +7,8 @@
 
 use crate::fixture::now;
 use jiff::Timestamp;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
@@ -309,7 +309,7 @@ fn caps() -> AccountCaps {
 
 struct Fixture {
     store: Arc<Store>,
-    engine: AccountEngine<ImapBackend>,
+    engine: ImapEngine<ImapBackend>,
     _dir: tempfile::TempDir,
 }
 
@@ -362,7 +362,7 @@ async fn engine(port: u16) -> Fixture {
         },
         identities: Vec::new(),
     };
-    let engine = AccountEngine::new(
+    let engine = ImapEngine::new(
         acct_account(),
         plan,
         backend,

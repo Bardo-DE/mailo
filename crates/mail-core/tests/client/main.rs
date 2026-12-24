@@ -558,7 +558,7 @@ fn imap_account(store: &Store, n: u128) -> AccountId {
 fn no_pushers<'a>(
     _: &'a Store,
     _: &'a mail_logic::accounts::Accounts,
-) -> mail_core::engine::schedule::Local<'a, Vec<AccountId>> {
+) -> mail_core::schedule::Local<'a, Vec<AccountId>> {
     Box::pin(async { Vec::new() })
 }
 
@@ -569,7 +569,7 @@ static ASKED_ON: Mutex<Vec<std::thread::ThreadId>> = Mutex::new(Vec::new());
 fn recording_pushers<'a>(
     store: &'a Store,
     accounts: &'a mail_logic::accounts::Accounts,
-) -> mail_core::engine::schedule::Local<'a, Vec<AccountId>> {
+) -> mail_core::schedule::Local<'a, Vec<AccountId>> {
     ASKED_ON.lock().unwrap().push(std::thread::current().id());
     no_pushers(store, accounts)
 }

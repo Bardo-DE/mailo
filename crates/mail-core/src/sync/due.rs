@@ -18,7 +18,7 @@ use mail_domain::WatchMode;
 use mail_logic::accounts::Accounts;
 use mail_logic::offline::Every;
 
-pub use crate::engine::schedule::MANUALLY;
+pub use crate::schedule::MANUALLY;
 
 use mail_logic::accounts::every;
 

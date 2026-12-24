@@ -1,14 +1,14 @@
 //! Waiting for the server to say something, as data.
 //!
-//! The scheduler (`crate::engine::schedule`) runs the passes, and wants only the waiting from
+//! The scheduler (`crate::schedule`) runs the passes, and wants only the waiting from
 //! here: one connection kept open (and, for an IMAP server with no `NOTIFY`, a few more for the
 //! folders besides the inbox), and a typed [`Heard`] each time the server, the outbox or the
 //! interval has something to say. [`SyncOps::listen`](crate::SyncOps) is that, built from the
-//! engine calls a pass makes (`AccountEngine::wait`, `JmapEngine::wait`) and the floor under
+//! engine calls a pass makes (`ImapEngine::wait`, `JmapEngine::wait`) and the floor under
 //! them ([`super::poll_floor`]), so the window and `mailo watch` cannot disagree about how a
 //! server is waited on.
 //!
-//! It runs no pass and holds no lock on the store: [`crate::engine::AccountEngine::wait`] looks
+//! It runs no pass and holds no lock on the store: [`crate::runtime::ImapEngine::wait`] looks
 //! at the outbox with one short query every few seconds and otherwise only sleeps on a socket.
 //!
 //! # What can be waited on
@@ -72,7 +72,7 @@ pub fn extra_idle(caps: &AccountCaps) -> usize {
         .min(EXTRA_IDLE)
 }
 
-pub use crate::engine::schedule::Heard;
+pub use crate::schedule::Heard;
 use mail_logic::schedule::Lost;
 
 impl From<PassFailure> for Lost {
@@ -100,7 +100,7 @@ pub(super) fn unsupported(why: &str) -> Lost {
     }
 }
 
-pub use crate::engine::schedule::Hold;
+pub use crate::schedule::Hold;
 
 /// Whether the account's stored plan and capabilities can be waited on, and the person left it to
 /// be: see the table above.

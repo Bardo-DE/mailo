@@ -10,8 +10,8 @@
 
 use crate::fixture::{acct_account, inbox, now};
 use jiff::Timestamp;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
@@ -588,7 +588,7 @@ fn caps_with(condstore: Condstore) -> AccountCaps {
 
 struct Fixture {
     store: Arc<Store>,
-    engine: AccountEngine<ImapBackend>,
+    engine: ImapEngine<ImapBackend>,
     _dir: tempfile::TempDir,
 }
 
@@ -610,7 +610,7 @@ async fn engine_with(port: u16, dir: tempfile::TempDir, caps: AccountCaps) -> Fi
 
 /// An engine wired to the server on `port` over a store that already holds the account, as the
 /// next pass's engine is: built afresh, remembering nothing but what the store does.
-fn engine_over(port: u16, store: Arc<Store>, caps: AccountCaps) -> AccountEngine<ImapBackend> {
+fn engine_over(port: u16, store: Arc<Store>, caps: AccountCaps) -> ImapEngine<ImapBackend> {
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
@@ -640,7 +640,7 @@ fn engine_over(port: u16, store: Arc<Store>, caps: AccountCaps) -> AccountEngine
             ImapSession::new(auth.clone(), all)
         }),
     );
-    AccountEngine::new(acct_account(), plan(port), backend, store, secrets.clone())
+    ImapEngine::new(acct_account(), plan(port), backend, store, secrets.clone())
 }
 
 /// How many messages the store holds.
@@ -2171,7 +2171,7 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
 mod pushing {
     use super::*;
     use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress};
-    use mail_core::engine::Notify;
+    use mail_core::runtime::imap::Notify;
     use tokio::net::TcpStream;
 
     /// What the scripted server has and does.

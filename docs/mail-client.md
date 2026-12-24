@@ -85,7 +85,7 @@ impl Client {
     the writer.
   - `mailo-changes`: hears commits, marks entries dirty, queues recomputes.
   - `mailo-clock`: marks stale what reads the clock when a snooze ends.
-  - No thread or runtime for fetching: the scheduler (`mail_core::engine::schedule`), once a
+  - No thread or runtime for fetching: the scheduler (`mail_core::schedule`), once a
     caller asks for mail to be fetched, is a task on the program's runtime, the `Handle` the
     client is given (`ClientConfig::runtime`). Passes, watches and folder fetches run on that
     runtime's blocking threads. A stop ends the task and waits, up to its bound, for it and for

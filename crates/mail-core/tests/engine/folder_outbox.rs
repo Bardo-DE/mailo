@@ -6,8 +6,8 @@
 
 use crate::fixture::{acct_account, now};
 use mail_core::Store;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
@@ -128,7 +128,7 @@ async fn open(dir: &tempfile::TempDir) -> Arc<Store> {
     store
 }
 
-fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
+fn engine(port: u16, store: Arc<Store>) -> ImapEngine<ImapBackend> {
     let secrets = mail_core::secrets::Vault::in_memory();
     let password = Credential::Password(SecretText::new("s3cr3t".to_owned()));
     secrets
@@ -157,7 +157,7 @@ fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
             ImapSession::new(auth.clone(), all)
         }),
     );
-    AccountEngine::new(
+    ImapEngine::new(
         acct_account(),
         account_plan(port),
         backend,

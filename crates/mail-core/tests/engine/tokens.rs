@@ -14,8 +14,8 @@ use crate::fixture::{IDENTITY, acct_account, pop3_engine};
 use base64::Engine as _;
 use jiff::{SignedDuration, Timestamp};
 use mail_core::Store;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_write, seed};
+use mail_core::runtime::ImapEngine;
 use mail_core::runtime::{Pop3Engine, RuntimeError};
 use mail_core::secrets::OAuthClient;
 use mail_core::secrets::tokens::Now;
@@ -376,7 +376,7 @@ fn secrets(incoming: &Credential) -> mail_core::secrets::Vault {
 }
 
 struct Reading {
-    engine: AccountEngine<ImapBackend>,
+    engine: ImapEngine<ImapBackend>,
     secrets: mail_core::secrets::Vault,
     clock: Clock,
     _dir: tempfile::TempDir,
@@ -385,7 +385,7 @@ struct Reading {
 /// One engine for the account, built once, as `mailo watch` builds it.
 ///
 /// The session factory reads its credential from the renewal's cell on every connection, which
-/// is the other half of the contract [`AccountEngine::with_tokens`] states.
+/// is the other half of the contract [`ImapEngine::with_tokens`] states.
 async fn reading(imap_port: u16, registration: OAuthClient, incoming: Credential) -> Reading {
     let (store, dir) = store().await;
     let secrets = secrets(&incoming);
@@ -418,7 +418,7 @@ async fn reading(imap_port: u16, registration: OAuthClient, incoming: Credential
             )
         }),
     );
-    let engine = AccountEngine::new(
+    let engine = ImapEngine::new(
         acct_account(),
         plan(imap_port),
         backend,

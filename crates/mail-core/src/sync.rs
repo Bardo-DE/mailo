@@ -28,8 +28,8 @@ mod quota;
 mod run;
 mod search;
 
-use crate::engine::AccountEngine;
 use crate::error::{CoreError, Logged};
+use crate::runtime::ImapEngine;
 use crate::runtime::SyncReport;
 use crate::runtime::courier::PartBudget;
 use crate::secrets::Credential;
@@ -716,7 +716,7 @@ fn imap_engine(
     account: &Configured,
     held: Held,
     secrets: crate::secrets::Vault,
-) -> AccountEngine<ImapBackend> {
+) -> ImapEngine<ImapBackend> {
     // Password *and* bearer token. Only Gmail needs OAuth; every other IMAP server this client
     // will meet authenticates with `LOGIN`, and refusing one meant the IMAP path could not be
     // used at all without registering an OAuth client.
@@ -756,7 +756,7 @@ fn imap_engine(
             })
         }),
     );
-    AccountEngine::new(
+    ImapEngine::new(
         account.id.clone(),
         account.plan.clone(),
         backend,
@@ -852,10 +852,10 @@ pub enum Mode {
 /// Drive one account through a single pass.
 ///
 /// How the pass ended is the return. Passes over time are the scheduler's
-/// (`crate::engine::schedule`), which `mailo watch` and the window share; what a watch says
+/// (`crate::schedule`), which `mailo watch` and the window share; what a watch says
 /// between them is [`watcher::told`].
 pub async fn drive<B: mail_proto::Backend + Send>(
-    engine: &mut AccountEngine<B>,
+    engine: &mut ImapEngine<B>,
     account: &Configured,
     mailboxes: &[MailboxRef],
     cancel: &CancellationToken,
@@ -1382,7 +1382,7 @@ fn followed(folder: &Folder, roles: &FolderRoles) -> bool {
         && roles.role(&folder.path) != Some(MailboxRole::Drafts)
 }
 
-// Both live on `AccountPlan` now, because `AccountEngine` needs the same answers to
+// Both live on `AccountPlan` now, because `ImapEngine` needs the same answers to
 // authenticate a submission and two derivations of "what do I log in as" is how one of them
 // keeps working while the other quietly cannot. The wrappers stay so the tests below keep
 // naming what they are testing.

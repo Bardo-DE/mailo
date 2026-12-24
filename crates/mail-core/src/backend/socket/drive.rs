@@ -41,7 +41,7 @@ pub async fn drive<M: Machine>(
 /// [`drive`], with `quiet` as the longest the connection may say nothing.
 ///
 /// For an exchange that is quiet by design: a held IDLE says nothing until there is news, and
-/// is ended from outside before this runs out (`AccountEngine::wait`).
+/// is ended from outside before this runs out (`ImapEngine::wait`).
 pub async fn drive_within<M: Machine>(
     machine: &mut M,
     transport: &mut Transport,

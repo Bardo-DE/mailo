@@ -4,8 +4,11 @@
 //! So the one an operation finished on is kept for the next, which begins with its first command
 //! and not with a greeting.
 
+mod ask;
 mod change;
 mod read;
+
+pub(crate) use ask::Within;
 
 use super::Line;
 use super::drive::{QUIET, drive_within};
@@ -234,6 +237,27 @@ impl<B: Backend> Imap<B> {
             kept.close(farewell).await;
         }
     }
+}
+
+/// `remotes` by the mailbox each is in, in the order each mailbox first appears.
+///
+/// A UID means something only in the mailbox it came from, and a command acts on the one mailbox
+/// selected. A message is often at two addresses (Gmail's INBOX and Sent Mail; a copy in a
+/// folder), and a conversation spans folders, so what is asked about messages is asked of a
+/// mailbox at a time.
+fn by_mailbox(remotes: Vec<RemoteRef>) -> Vec<Vec<RemoteRef>> {
+    let mut groups: Vec<(Option<String>, Vec<RemoteRef>)> = Vec::new();
+    for remote in remotes {
+        let mailbox = match &remote {
+            RemoteRef::Imap { mailbox, .. } => Some(mailbox.clone()),
+            _ => None,
+        };
+        match groups.iter_mut().find(|(at, _)| *at == mailbox) {
+            Some((_, group)) => group.push(remote),
+            None => groups.push((mailbox, vec![remote])),
+        }
+    }
+    groups.into_iter().map(|(_, group)| group).collect()
 }
 
 /// What became of a refused token.

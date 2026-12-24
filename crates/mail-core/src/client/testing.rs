@@ -19,9 +19,9 @@ pub use runtimes::{PausedRuntime, paused_runtime, shared_runtime};
 pub mod core {
     pub use crate::{
         Arrival, ClientRegistry, Environment, Pushed, RuleOps, SyncOps, account, act, assemble,
-        attach, compose, contacts, discover, engine, erase, export, fetch, folder, formats,
-        history, html_document, identity, import, invite, mail, message, notify, offline, pgp,
-        profile, query, read, receipt, rules, search, signature, single, smime, snooze, sync,
+        attach, compose, contacts, discover, erase, export, fetch, folder, formats, history,
+        html_document, identity, import, invite, mail, message, notify, offline, pgp, profile,
+        query, read, receipt, rules, schedule, search, signature, single, smime, snooze, sync,
         template, unsubscribe, vip, write,
     };
 }

@@ -8,9 +8,9 @@
 use crate::support::{account, now};
 use jiff::Timestamp;
 use mail_core::Store;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::notify;
+use mail_core::runtime::ImapEngine;
 use mail_core::sync;
 use mail_domain::*;
 use mail_logic::notify::{Notification, Notifier, Opens};
@@ -643,7 +643,7 @@ fn fetch(held: &[(u32, String, Vec<String>)], upper: &str, tag: &str) -> String 
     out
 }
 
-fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
+fn engine(port: u16, store: Arc<Store>) -> ImapEngine<ImapBackend> {
     let auth = ImapAuth {
         username: ME.to_owned(),
         credential: mail_proto::Credential::password("s3cr3t".to_owned()),
@@ -661,7 +661,7 @@ fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
             ImapSession::new(auth.clone(), all)
         }),
     );
-    AccountEngine::new(
+    ImapEngine::new(
         account(),
         plan(port),
         backend,
@@ -672,7 +672,7 @@ fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
 
 /// Run a watch's passes for one account until `until` says stop, or give up after a while.
 ///
-/// The scheduler (`mail_core::engine::schedule`) decides when a watch passes; what is checked here is
+/// The scheduler (`mail_core::schedule`) decides when a watch passes; what is checked here is
 /// what the watch does with each pass that ends, so the passes are run on a short timer and each
 /// is handed to [`sync::watcher::told`], as the watch does. It never returns of its own accord,
 /// so it is raced against `until`, which the test uses to add mail to the server and decide when
