@@ -8,6 +8,7 @@
 //! - [`add_account`]: the account service the Add account window hosts, and the add itself.
 //! - [`fetching`]: what is said of the fetch links.
 //! - [`selection`]: several conversations picked at once.
+//! - [`watched`]: a file followed as it changes.
 
 pub mod add_account;
 pub mod ask;
@@ -16,3 +17,4 @@ pub mod damage;
 pub mod fetching;
 pub mod selection;
 pub mod settings;
+pub mod watched;

@@ -31,6 +31,8 @@ pub const FROM_SERVER: &str = "Server";
 
 // Settings › General's group, and Privacy's.
 pub const NOTIFY_FOR_ACCOUNTS: &str = "Notify for accounts";
+/// Settings › General: how the window looks.
+pub const APPEARANCE: &str = "Appearance";
 pub const MAIL: &str = "Mail";
 /// Settings › Privacy: what a message's remote content may learn about the reader.
 pub const REMOTE_CONTENT: &str = "Remote Content";

@@ -691,3 +691,52 @@ pub enum KeepCalendar {
     On,
     Off,
 }
+
+/// `appearance.theme`: the light palette, the dark one, or the desktop's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
+#[serde(rename_all = "snake_case")]
+#[word(case = snake)]
+pub enum Theme {
+    #[default]
+    #[word(label = "Auto")]
+    System,
+    Light,
+    Dark,
+}
+
+/// `appearance.accent`: the colour of buttons, selection and switches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
+#[serde(rename_all = "snake_case")]
+#[word(case = snake)]
+pub enum Accent {
+    #[default]
+    Blue,
+    Purple,
+    Pink,
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Graphite,
+}
+
+/// `appearance.reduce_motion` and `appearance.reduce_transparency`: less of it than the desktop
+/// asks for, or as much.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
+#[serde(rename_all = "snake_case")]
+#[word(case = snake)]
+pub enum Reduce {
+    On,
+    #[default]
+    Off,
+}
+
+/// `appearance.custom_styles`: whether the person's own `style.css` is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
+#[serde(rename_all = "snake_case")]
+#[word(case = snake)]
+pub enum CustomStyles {
+    #[default]
+    On,
+    Off,
+}

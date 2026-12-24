@@ -4,7 +4,7 @@
 //! it back on lists the conversation once again.
 
 use mail_ui_model::copy;
-use mail_ui_model::settings::{load, root_for};
+use mail_ui_model::settings::{SettingsFile, load};
 
 use super::drive::Key;
 use super::window::{Window, account, deliver, hours_ago};
@@ -66,7 +66,7 @@ fn organise_by_conversation_turns_off_for_the_inbox_and_back() {
                 "Notes from the review",
             ],
         );
-        let kept = load(&root_for(&window.dirs().config));
+        let kept = load(&SettingsFile::in_dir(&window.dirs().config));
         assert_eq!(
             kept.window.single_messages,
             [mail_logic::place_id::PlaceId::INBOX],
@@ -82,7 +82,7 @@ fn organise_by_conversation_turns_off_for_the_inbox_and_back() {
         window.click(&options);
         window.menu_item(copy::menus::ORGANISE_BY_CONVERSATION);
         rows_read(&mut window, "conversations again", &threaded);
-        let kept = load(&root_for(&window.dirs().config));
+        let kept = load(&SettingsFile::in_dir(&window.dirs().config));
         assert!(kept.window.single_messages.is_empty(), "nothing kept");
         window.until("the open conversation is shown whole", |h| {
             h.count(".reader-body article.frame") == 2

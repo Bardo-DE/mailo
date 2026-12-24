@@ -68,10 +68,6 @@ dioxus.workspace = true
 # `Chord` as well. The rev the UI kit pins (`docs/workspace-deps.toml`), so one keymap is built.
 keymap.workspace = true
 ui-components.workspace = true
-# Settings I/O: `appearance.toml` (imported once from `appearance.json`), the settings portal.
-ui-settings.workspace = true
-settings-store-fs.workspace = true
-ui-host-hooks.workspace = true
 # The Spaces: the sidebar's head and foot, the menu, switching and the Space editor's swatches.
 ui-spaces.workspace = true
 # The window's clock (`time::clock::sleep`) and the state machines it runs.
@@ -121,7 +117,6 @@ ignored = ["mail-ui"]
 [dev-dependencies]
 tempfile.workspace = true
 # The kind anyview reads a peeked part as, which the reader's anyview tests name.
-file-types.workspace = true
 # The headers and receipts the window's tests read (`reader_tests`).
 email-headers.workspace = true
 # `RemoteImages`, which the cache tests start from.

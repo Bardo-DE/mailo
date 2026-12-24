@@ -5,9 +5,8 @@
 //! again where they are used, and a switch in Settings is followed by the next pass, not by the
 //! next start.
 
-use super::{MailSettings, NewMail, load};
+use super::{MailSettings, NewMail, SettingsFile, load};
 use mail_core::client::notify::{Interest, Notification, Notifier, Sound, Whom};
-use settings_store_fs::ConfigRoot;
 
 /// How a notification reaches the desktop, with the sound the settings choose.
 pub type Shows = Box<dyn Fn(&Notification, Sound) + Send + Sync>;
@@ -15,18 +14,18 @@ pub type Shows = Box<dyn Fn(&Notification, Sound) + Send + Sync>;
 /// A [`Notifier`] that reads the person's settings each time it is asked.
 pub struct Notices {
     shows: Shows,
-    root: Option<ConfigRoot>,
+    file: Option<SettingsFile>,
 }
 
 impl Notices {
-    /// Notifications that `shows` puts on the desktop while the settings under `root` have them
-    /// on; with no `root` (no config directory) the settings are the defaults.
-    pub fn new(shows: Shows, root: Option<ConfigRoot>) -> Self {
-        Notices { shows, root }
+    /// Notifications that `shows` puts on the desktop while the settings in `file` have them
+    /// on; with no `file` (no config directory) the settings are the defaults.
+    pub fn new(shows: Shows, file: Option<SettingsFile>) -> Self {
+        Notices { shows, file }
     }
 
     fn settings(&self) -> MailSettings {
-        self.root.as_ref().map(load).unwrap_or_default()
+        self.file.as_ref().map(load).unwrap_or_default()
     }
 
     /// Whose new mail is said, as the settings say now.
@@ -76,7 +75,7 @@ mod tests {
     #[test]
     fn what_is_said_follows_the_settings_changed_between_two_passes() {
         let dir = tempfile::tempdir().unwrap();
-        let root = ConfigRoot::Scratch(dir.path().to_path_buf());
+        let root = SettingsFile::in_dir(dir.path());
         let said: Arc<Mutex<Vec<Sound>>> = Arc::default();
         let seen = said.clone();
         let notices = Notices::new(

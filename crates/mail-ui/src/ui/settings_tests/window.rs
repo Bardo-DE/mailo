@@ -58,9 +58,9 @@ async fn trusted_senders(built: &Work) -> (VirtualDom, Seen) {
 
 /// What `settings.toml` in the fixture's config directory holds now.
 fn stored(built: &Work) -> MailSettings {
-    mail_ui_model::settings::store(mail_ui_model::settings::root_for(&built.dirs.config))
-        .load::<MailSettings>()
-        .value
+    mail_ui_model::settings::load(&mail_ui_model::settings::SettingsFile::in_dir(
+        &built.dirs.config,
+    ))
 }
 
 /// The windows the main window asked for, each with where it asked it to be.
@@ -774,7 +774,7 @@ async fn each_trusted_sender_is_a_row_whose_remove_stops_its_images() {
         "news@example.test".to_owned(),
         "bob@example.test".to_owned(),
     ];
-    mail_ui_model::settings::store(mail_ui_model::settings::root_for(&built.dirs.config))
+    mail_ui_model::settings::SettingsFile::in_dir(&built.dirs.config)
         .save(&settings)
         .unwrap_or_else(|why| panic!("{why:?}"));
     let (mut dom, seen) = trusted_senders(&built).await;
@@ -802,7 +802,7 @@ async fn trusting_senders_with_none_yet_says_there_are_none() {
     let built = work().await;
     let mut settings = MailSettings::default();
     settings.reading.remote_images = LoadRemoteImages::Trusted;
-    mail_ui_model::settings::store(mail_ui_model::settings::root_for(&built.dirs.config))
+    mail_ui_model::settings::SettingsFile::in_dir(&built.dirs.config)
         .save(&settings)
         .unwrap_or_else(|why| panic!("{why:?}"));
     let (dom, _) = trusted_senders(&built).await;
@@ -1032,7 +1032,7 @@ async fn an_address_that_cannot_be_used_is_said_under_its_field() {
     let mut settings = MailSettings::default();
     settings.privacy.protect = Protect::Relay;
     settings.privacy.relay = "http://relay.example.test".to_owned();
-    mail_ui_model::settings::store(mail_ui_model::settings::root_for(&built.dirs.config))
+    mail_ui_model::settings::SettingsFile::in_dir(&built.dirs.config)
         .save(&settings)
         .unwrap_or_else(|why| panic!("{why:?}"));
     let (dom, _) = opened_on(&built, PageId::PRIVACY).await;

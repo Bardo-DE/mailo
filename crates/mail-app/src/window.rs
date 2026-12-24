@@ -45,7 +45,9 @@ pub fn open(
     client.reach(mail_core::client::Reach::new(move |store| {
         mail_os::process::mail(&store, kept.as_deref()).with_junk(
             mail_ui_model::settings::junk_policy(
-                mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
+                kept.as_deref()
+                    .map(mail_ui_model::settings::SettingsFile::in_dir)
+                    .as_ref(),
             ),
         )
     }));

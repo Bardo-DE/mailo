@@ -17,9 +17,6 @@
 //! something anybody asked for. macOS and Windows have no separate place for state, and put it
 //! with local data, as their own applications do. No two places hold a file of the same name, so
 //! sharing a folder is safe.
-//!
-//! the UI kit resolves its own `appearance.toml` by the XDG rule on every platform
-//! (`ui_settings::config_dir`); `mail-app`'s `appearance` module says what follows from that.
 
 use std::ffi::OsString;
 use std::path::PathBuf;

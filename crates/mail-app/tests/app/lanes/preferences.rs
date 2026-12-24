@@ -226,13 +226,13 @@ fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_s
 #[test]
 fn the_list_opens_the_way_it_was_left() {
     crate::lane(async move {
-        use mail_ui_model::settings::{GroupByDate, LabelChips, Snippets, load, root_for, store};
+        use mail_ui_model::settings::{GroupByDate, LabelChips, SettingsFile, Snippets, load};
         let options = format!("[aria-label=\"{}\"]", copy::aria::MORE);
         let mut window = Window::open(async |_| {}).await;
         window.click(&options);
         super::hands::menu_item(&mut window.harness, copy::menus::HIDE_SNIPPETS);
         super::hands::menu_item(&mut window.harness, copy::menus::GROUP_BY_DATE);
-        let kept = load(&root_for(&window.dirs().config));
+        let kept = load(&SettingsFile::in_dir(&window.dirs().config));
         assert_eq!(kept.window.snippets, Snippets::Off);
         assert_eq!(kept.window.label_chips, LabelChips::On);
         assert_eq!(kept.window.group_by_date, GroupByDate::On);
@@ -241,7 +241,7 @@ fn the_list_opens_the_way_it_was_left() {
             jiff::Timestamp::now(),
             async |_| {},
             |dir, contexts| {
-                store(root_for(&dir.join("config")))
+                SettingsFile::in_dir(&dir.join("config"))
                     .save(&kept)
                     .expect("settings written");
                 contexts
@@ -263,7 +263,7 @@ fn check_for_mail_when_quit_starts_and_stops_the_login_item() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;
         let dirs = window.dirs();
-        let root = mail_ui_model::settings::root_for(&dirs.config);
+        let root = mail_ui_model::settings::SettingsFile::in_dir(&dirs.config);
         let while_quit = move || mail_ui_model::settings::load(&root).sync.while_quit;
         assert_eq!(while_quit(), mail_ui_model::settings::WhileQuit::Off);
         let switch = "[*|aria-label=\"Check for mail when quit\"][*|aria-checked]";

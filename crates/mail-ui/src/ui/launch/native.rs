@@ -47,8 +47,8 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // Where the settings are, for what the quit removes.
     let quit_root = dirs
         .as_ref()
-        .and_then(mail_ui_kit::prefs::root_of)
-        .or_else(mail_ui_model::settings::person_root);
+        .map(mail_ui_kit::prefs::file_in)
+        .or_else(mail_ui_model::settings::SettingsFile::person);
     // Whether they are on is asked as each is said (`follow_up::speaking`), so Settings' switch
     // takes effect without a restart.
     // Which mailboxes, which sound and which accounts are muted are read as well, for the same
@@ -57,13 +57,13 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         let desktop = mail_os::desktop::connect_in_window();
         mail_ui_kit::notices::Notices(std::sync::Arc::new(mail_ui_model::settings::Notices::new(
             Box::new(move |notification, sound| desktop.show_with(notification, sound)),
-            mail_ui_kit::prefs::root_of(dirs),
+            Some(mail_ui_kit::prefs::file_in(dirs)),
         )))
     });
     // And the login item's switch, read as the window opens.
     let while_quit = dirs
         .as_ref()
-        .and_then(mail_ui_kit::prefs::root_of)
+        .map(mail_ui_kit::prefs::file_in)
         .map(|root| mail_ui_model::settings::load(&root).sync.while_quit);
     // The one client every window reads mail through, reaching the servers as the program does.
     let super::Program {
@@ -225,7 +225,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
 
 /// What the quit removes: the copies Open wrote, unedited, when the setting under `root` says so.
 /// No settings to ask, nothing removed.
-fn clean_up_at_quit(root: Option<&settings_store_fs::ConfigRoot>) {
+fn clean_up_at_quit(root: Option<&mail_ui_model::settings::SettingsFile>) {
     if let Some(root) = root {
         mail_ui_kit::downloads::unedited::remove_on_quit(
             mail_ui_model::settings::load(root)
@@ -253,7 +253,7 @@ mod quit_tests {
         std::fs::create_dir_all(&root).expect("Open's folder");
         let config = scratch.path().join("config");
         std::fs::create_dir_all(&config).expect("the config folder");
-        let settings = mail_ui_model::settings::root_for(&config);
+        let settings = mail_ui_model::settings::SettingsFile::in_dir(&config);
         let copy = root.join("plans.txt");
         std::fs::write(&copy, b"plans").expect("a copy");
         unedited::record(&root, &copy, mail_domain::MessageId::generate());
@@ -369,9 +369,9 @@ struct Primed {
     _views: mail_core::client::Live<Vec<mail_domain::View>>,
 }
 
-/// The launched window's root, with its watch on the desktop's settings, for a test that changes
-/// them: hand it a [`super::DesktopSettings`] naming a scratch directory and fixed preferences
-/// beside [`contexts`], so it never reads or watches the real `~/.config` or the session bus.
+/// The launched window's root, with its watch on the settings, for a test that changes
+/// them: hand it scratch directories in [`contexts`] and a fixed [`mail_ui_kit::look::System`]
+/// beside them, so it never reads or watches the real `~/.config` or the session bus.
 pub fn live_root() -> Element {
     rsx! { super::ShellRoot {} }
 }

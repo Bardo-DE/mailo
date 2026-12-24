@@ -3,17 +3,16 @@
 use super::{
     AttachmentSettings, BrandLogos, KeepCalendar, ListOrder, LoadRemoteImages, MailSettings,
     MarkRead, MarkReadDelay, NewMail, NotifyFor, PreferPlainText, Protect, ProviderMarks,
-    ReadReceipts, ReadingSettings, RelayKind, RemoveUnedited, RouteProblem, ServerSearch, Spelling,
-    TextZoom, ZoomStep, change, load, schema, store,
+    ReadReceipts, ReadingSettings, RelayKind, RemoveUnedited, RouteProblem, ServerSearch,
+    SettingsFile, Spelling, TextZoom, ZoomStep, change, load, schema,
 };
 use mail_logic::place_id::{OwnPlace, PlaceId};
-use settings_store_fs::ConfigRoot;
 use settings_types::schema::{KeyKind, Page, Schema};
 use std::path::Path;
 
-fn scratch() -> (tempfile::TempDir, ConfigRoot) {
+fn scratch() -> (tempfile::TempDir, SettingsFile) {
     let dir = tempfile::tempdir().unwrap();
-    let root = ConfigRoot::Scratch(dir.path().to_path_buf());
+    let root = SettingsFile::in_dir(&dir.path().join("mailo"));
     (dir, root)
 }
 
@@ -165,6 +164,31 @@ fn the_schema_names_every_key_on_mailo_s_page_in_mailo_s_file() {
         ("calendar.keep_in_step", pair("on", "off")),
         ("calendar.default", KeyKind::Text),
         ("updates.channel", pair("daily", "stable")),
+        (
+            "appearance.theme",
+            KeyKind::Segmented {
+                variants: ["system", "light", "dark"].map(str::to_owned).to_vec(),
+            },
+        ),
+        (
+            "appearance.accent",
+            KeyKind::Menu {
+                variants: [
+                    "blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite",
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+            },
+        ),
+        ("appearance.reduce_motion", pair("on", "off")),
+        ("appearance.reduce_transparency", pair("on", "off")),
+        ("appearance.custom_styles", pair("on", "off")),
+        (
+            "region.hours",
+            KeyKind::Segmented {
+                variants: ["auto", "12", "24"].map(str::to_owned).to_vec(),
+            },
+        ),
     ]
     .into_iter()
     .map(|(path, kind)| (path.to_owned(), kind))
@@ -230,8 +254,8 @@ fn load_remote_images_says_what_trusted_means_and_starts_at_ask() {
 #[test]
 fn the_schema_reads_back_as_it_was_written() {
     let dir = tempfile::tempdir().unwrap();
-    let path = settings_store_fs::write_schema(&schema(), dir.path()).unwrap();
-    assert_eq!(path.file_name().unwrap(), "mailo.settings.toml");
+    super::write_schema(dir.path()).unwrap();
+    let path = dir.path().join("mailo.settings.toml");
     let back = Schema::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(back, schema());
 }
@@ -318,28 +342,6 @@ fn a_bad_value_costs_only_its_own_key() {
         "the default for a bad word"
     );
     assert_eq!(loaded.reading.brand_logos, BrandLogos::On);
-}
-
-#[test]
-fn a_config_directory_named_mailo_is_in_its_root_and_any_other_is_a_root() {
-    let base = Path::new("/home/someone/.config");
-    // (config directory, where settings.toml goes)
-    let cases = [
-        (base.join("mailo"), base.join("mailo").join("settings.toml")),
-        (
-            Path::new("/tmp/scratch-1").to_path_buf(),
-            Path::new("/tmp/scratch-1/mailo/settings.toml").to_path_buf(),
-        ),
-    ];
-    for (dir, file) in cases {
-        let store = store(super::root_for(&dir));
-        assert_eq!(
-            store.path::<MailSettings>(),
-            Some(file),
-            "{}",
-            dir.display()
-        );
-    }
 }
 
 #[test]
@@ -948,20 +950,20 @@ fn the_badge_places_are_read_again_only_when_settings_toml_has_changed() {
     use mail_core::client::notify::Places;
     let (_dir, root) = scratch();
     let memo = std::sync::Mutex::new(None);
-    assert_eq!(super::badge_places_under(&root, &memo), Places::Inbox);
+    assert_eq!(super::badge_places_in(&root, &memo), Places::Inbox);
     change(&root, |set| {
         set.notifications.badge = super::BadgeCounts::Followed;
     })
     .unwrap();
     assert_eq!(
-        super::badge_places_under(&root, &memo),
+        super::badge_places_in(&root, &memo),
         Places::Followed,
         "a changed file is read again"
     );
     let (looked, _) = memo.lock().unwrap().unwrap();
     *memo.lock().unwrap() = Some((looked, Places::Inbox));
     assert_eq!(
-        super::badge_places_under(&root, &memo),
+        super::badge_places_in(&root, &memo),
         Places::Inbox,
         "an unchanged file is not read again"
     );

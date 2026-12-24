@@ -3,54 +3,56 @@
 //!
 //! Each table is a struct deriving `SettingsSchema`, so the desktop's Settings app draws
 //! a Mail page from the schema `mailo --write-schema <dir>` writes, and writes the same
-//! file mailo reads; mailo's own Settings sheet draws the same keys. `settings_store_fs::Store` reads
-//! the file leniently (a bad value costs only its key), writes it atomically and watches it, so a
-//! change made in Settings reaches an open window.
+//! file mailo reads; mailo's own Settings window draws the same keys. The file is read leniently
+//! (a bad value costs only its key, [`text`]), written atomically and watched ([`SettingsFile`]), so a
+//! change made in one place reaches every open window.
 //!
 //! What is not a key here stays where it was: the Spaces (`spaces.json`), the keyboard
 //! (`keyboard.json`), which accounts are kept offline (`offline.json`, per account), and the
-//! look, which is the desktop's (`bardo/appearance.toml`).
+//! person's own stylesheet (`style.css`).
 //!
 //! Before this file existed each switch had a file of its own. The first load with no
 //! `settings.toml` reads them ([`legacy`]) and writes this file once; they are left where they
-//! are and never written again.
+//! are and never written again. The look was the desktop's, and is brought over once the same way
+//! ([`bring_look`]).
 
+mod file;
 mod legacy;
+mod look;
 mod notices;
+mod text;
 mod words;
 
+pub use file::SettingsFile;
+pub use look::bring_look;
 pub use notices::{Notices, Shows};
+pub use text::{Found, Invalid};
 pub use words::{
-    BadgeCounts, BrandLogos, CopyMyself, DeleteMeans, EraseAfter, GroupByDate, JunkOrder,
-    JunkSwitch, JunkTreat, KeepCalendar, LabelChips, LoadRemoteImages, MarkRead, MarkReadDelay,
-    MessageFormat, NewMail, NotifyFor, NotifyPlaces, NotifySound, PreferPlainText, Protect,
-    ProviderMarks, ReadReceipts, RelayKind, RemoveUnedited, ReplySameFormat, ServerSearch,
-    SignatureAboveQuote, Snippets, Spelling, TextZoom, UndoSend, UpdateChannel, WhileQuit,
-    ZoomStep,
+    Accent, BadgeCounts, BrandLogos, CopyMyself, CustomStyles, DeleteMeans, EraseAfter,
+    GroupByDate, JunkOrder, JunkSwitch, JunkTreat, KeepCalendar, LabelChips, LoadRemoteImages,
+    MarkRead, MarkReadDelay, MessageFormat, NewMail, NotifyFor, NotifyPlaces, NotifySound,
+    PreferPlainText, Protect, ProviderMarks, ReadReceipts, Reduce, RelayKind, RemoveUnedited,
+    ReplySameFormat, ServerSearch, SignatureAboveQuote, Snippets, Spelling, TextZoom, Theme,
+    UndoSend, UpdateChannel, WhileQuit, ZoomStep,
 };
 
 use base_words::Word;
 use mail_logic::place_id::PlaceId;
 use serde::{Deserialize, Serialize};
-use settings_store::{FileName, Format, SettingsDoc};
-use settings_store_fs::Store;
-use settings_types::AppName;
+use settings_types::HourCycle;
 use settings_types::schema::{AppId, FilePath, KeySpec, Page, Schema, SettingsSchema, WordLabels};
-// The root every settings call takes, named here for the callers (`mail_app::cli`) that hold one and
-// should not need `settings-store-fs` to say so.
-pub use settings_store_fs::ConfigRoot;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-/// The directory under the config root, and the schema's app id.
-pub const APP: AppName = AppName::MAILO;
+/// The schema's app id, and mailo's directory in the config root.
+pub const APP: &str = "mailo";
 
 /// The settings file, relative to the config root, as the schema names it.
 const FILE: &str = "mailo/settings.toml";
 
 /// The page mailo's keys are on in the Settings app: mailo's own.
 fn page() -> Page {
-    Page::App(APP.name().to_owned())
+    Page::App(APP.to_owned())
 }
 
 /// `window.*`: how the window draws mail.
@@ -668,6 +670,60 @@ pub struct UpdateSettings {
     pub channel: UpdateChannel,
 }
 
+/// `appearance.*`: how the window looks. A Space has a colour and a theme of its own over it.
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
+#[serde(default)]
+#[settings(file = "mailo/settings.toml", domain = "appearance", page = page())]
+pub struct AppearanceSettings {
+    #[settings(
+        label = "Theme",
+        help = "Follow the desktop, or stay light or dark.",
+        section = "Appearance"
+    )]
+    pub theme: Theme,
+    #[settings(
+        label = "Accent",
+        help = "Colours buttons, selection, switches and focus rings.",
+        section = "Appearance"
+    )]
+    pub accent: Accent,
+    #[settings(
+        label = "Reduce motion",
+        help = "Fade instead of slide. The desktop's own setting always applies too.",
+        section = "Appearance"
+    )]
+    pub reduce_motion: Reduce,
+    #[settings(
+        label = "Reduce transparency",
+        help = "Make blurred and see-through areas solid.",
+        section = "Appearance"
+    )]
+    pub reduce_transparency: Reduce,
+    #[settings(
+        label = "Use my styles",
+        help = "Draw your own style.css. Turn this off if a style makes something hard to use.",
+        section = "Appearance"
+    )]
+    pub custom_styles: CustomStyles,
+}
+
+/// `region.*`: how what differs by country is written.
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
+#[serde(default)]
+#[settings(file = "mailo/settings.toml", domain = "region", page = page())]
+pub struct RegionSettings {
+    #[settings(
+        label = "Clock",
+        help = "Write times by the 12-hour or the 24-hour clock, or as your region does.",
+        section = "Appearance"
+    )]
+    pub hours: HourCycle,
+}
+
 /// `mailo/settings.toml`, whole.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -684,11 +740,8 @@ pub struct MailSettings {
     pub junk: JunkSettings,
     pub calendar: CalendarSettings,
     pub updates: UpdateSettings,
-}
-
-impl SettingsDoc for MailSettings {
-    const FILE: FileName = FileName("settings.toml");
-    const FORMAT: Format = Format::Toml;
+    pub appearance: AppearanceSettings,
+    pub region: RegionSettings,
 }
 
 /// The one `mailo.settings.toml` the package installs: every table's keys under app `mailo`.
@@ -706,13 +759,15 @@ pub fn schema() -> Schema {
         JunkSettings::schema(),
         CalendarSettings::schema(),
         UpdateSettings::schema(),
+        AppearanceSettings::schema(),
+        RegionSettings::schema(),
     ]
     .into_iter()
     .flat_map(|schema| schema.key)
     .map(with_word_labels)
     .collect();
     Schema {
-        app: AppId(APP.name().to_owned()),
+        app: AppId(APP.to_owned()),
         file: FilePath(FILE.to_owned()),
         version: 1,
         key,
@@ -747,6 +802,8 @@ fn with_word_labels(mut key: KeySpec) -> KeySpec {
         "notifications.places" => key.labels = labels::<NotifyPlaces>(),
         "notifications.badge" => key.labels = labels::<BadgeCounts>(),
         "notifications.sound" => key.labels = labels::<NotifySound>(),
+        "appearance.theme" => key.labels = labels::<Theme>(),
+        "region.hours" => key.labels = labels::<HourCycle>(),
         _ => {}
     }
     key
@@ -757,8 +814,8 @@ fn with_word_labels(mut key: KeySpec) -> KeySpec {
 /// when the file has changed.
 pub fn badge_places() -> mail_core::client::notify::Places {
     static MEMO: Mutex<Option<Counted>> = Mutex::new(None);
-    person_root()
-        .map(|root| badge_places_under(&root, &MEMO))
+    SettingsFile::person()
+        .map(|file| badge_places_in(&file, &MEMO))
         // No config directory to read counts the Inbox.
         .unwrap_or_default()
 }
@@ -770,90 +827,48 @@ type Counted = (
     mail_core::client::notify::Places,
 );
 
-/// The places the badge counts under `root`, read from `memo` while the file is as it was.
-fn badge_places_under(
-    root: &ConfigRoot,
+/// The places the badge counts as `file` says, read from `memo` while the file is as it was.
+fn badge_places_in(
+    file: &SettingsFile,
     memo: &Mutex<Option<Counted>>,
 ) -> mail_core::client::notify::Places {
-    let looked = store(root.clone())
-        .path::<MailSettings>()
-        .and_then(|path| std::fs::metadata(path).ok())
-        .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
+    let look = || crate::watched::stamp(&file.path());
+    let looked = look();
     let mut memo = memo.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((seen, places)) = *memo
         && seen == looked
     {
         return places;
     }
-    let places: mail_core::client::notify::Places = load(root).notifications.badge.into();
+    let places: mail_core::client::notify::Places = load(file).notifications.badge.into();
     // A first read may have written the file (from the old per-switch ones): look again.
-    let after = store(root.clone())
-        .path::<MailSettings>()
-        .and_then(|path| std::fs::metadata(path).ok())
-        .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
-    *memo = Some((after, places));
+    *memo = Some((look(), places));
     places
 }
 
-/// The config root a mailo config directory stands for: `~/.config/mailo` is `~/.config`, the
-/// root it is mailo's directory in. Any other directory (a test's scratch, a dev script's) is a
-/// root of its own, so `settings.toml` lands in its `mailo/` and never beside it.
-pub fn root_for(config_dir: &Path) -> ConfigRoot {
-    match (config_dir.file_name(), config_dir.parent()) {
-        (Some(name), Some(parent)) if name == APP.name() => {
-            ConfigRoot::Scratch(parent.to_path_buf())
-        }
-        _ => ConfigRoot::Scratch(config_dir.to_path_buf()),
-    }
+/// How the junk filter behaves for a sync this process starts: as `file` says, or the defaults
+/// with none.
+pub fn junk_policy(file: Option<&SettingsFile>) -> mail_core::client::junk::Policy {
+    file.map(load).unwrap_or_default().junk.policy()
 }
 
-/// The person's own config root: the one `mail_core::client::config::config_dir()` is mailo's
-/// directory in, as the window's is (`~/.config` on Linux, Application Support on macOS, the
-/// roaming folder on Windows), so the command line, `watch` and every window read and write
-/// one `settings.toml`. `None` where the machine has no config directory.
-pub fn person_root() -> Option<ConfigRoot> {
-    mail_core::client::config::config_dir().map(|dir| root_for(&dir))
-}
-
-/// The person's own config root under the config directory the program was started with
-/// (`main` resolves it once), for the edge to hand down: `None` where it has none.
-pub fn person_root_in(config_dir: Option<&Path>) -> Option<ConfigRoot> {
-    config_dir.map(root_for)
-}
-
-/// How the junk filter behaves for a sync this process starts: the person's settings under
-/// `root`, or the defaults with none.
-pub fn junk_policy(root: Option<&ConfigRoot>) -> mail_core::client::junk::Policy {
-    root.map(load).unwrap_or_default().junk.policy()
-}
-
-/// The store `settings.toml` lives in, under `root`.
-pub fn store(root: ConfigRoot) -> Store {
-    Store::new(root, APP)
-}
-
-/// The settings in force under `root`. With no `settings.toml` yet, what the old per-switch files
-/// said, written once as `settings.toml`; with neither, the defaults. A file that cannot be read
+/// The settings in force. With no `settings.toml` yet, what the old per-switch files said,
+/// written once as `settings.toml`; with neither, the defaults. A file that cannot be read
 /// or written is the defaults: these are preferences, and a window opens without them.
-pub fn load(root: &ConfigRoot) -> MailSettings {
-    let store = store(root.clone());
-    if store
-        .path::<MailSettings>()
-        .is_some_and(|path| path.exists())
-    {
-        fold_block_remote(&store);
-        return store.load::<MailSettings>().value;
+pub fn load(file: &SettingsFile) -> MailSettings {
+    if file.path().exists() {
+        fold_block_remote(file);
+        return file.read().unwrap_or_default().value;
     }
-    let Some(dir) = store.dir() else {
-        return MailSettings::default();
-    };
-    let carried = legacy::read(&dir);
-    if carried != MailSettings::default() {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "carrying the old settings over is tried again at the next start"
-        )]
-        let _ = store.save(&carried);
+    let carried = legacy::read(file.dir());
+    if carried != MailSettings::default()
+        && let Err(why) = file.save(&carried)
+    {
+        // Tried again at the next start.
+        log::warn!(
+            "{}: the old settings were not carried over: {why}",
+            file.path().display()
+        );
     }
     carried
 }
@@ -861,11 +876,8 @@ pub fn load(root: &ConfigRoot) -> MailSettings {
 /// Carry `privacy.block_remote_content`, the switch `reading.remote_images = "never"` replaced,
 /// into the file: `"on"` becomes `Never`, and the old key goes either way, so it is not read
 /// again over a later choice. A file that does not read is left alone.
-fn fold_block_remote(store: &Store) {
-    let Some(path) = store.path::<MailSettings>() else {
-        return;
-    };
-    let path = path.to_path_buf();
+fn fold_block_remote(file: &SettingsFile) {
+    let path = file.path();
     let Ok(text) = std::fs::read_to_string(&path) else {
         return;
     };
@@ -900,49 +912,38 @@ fn fold_block_remote(store: &Store) {
     }
 }
 
-/// Whether what `settings.toml` under `root` says about `privacy.*` cannot be trusted: the whole
+/// Whether what `file` says about `privacy.*` cannot be trusted: the whole
 /// file does not read, or a `privacy` key holds a value the setting does not take. Then the
 /// settings in force are the defaults, which would fetch images straight from their hosts
 /// whatever the person chose, so images wait until the file is mended.
-pub fn privacy_in_doubt(root: &ConfigRoot) -> bool {
-    store(root.clone())
-        .load::<MailSettings>()
-        .invalid
-        .iter()
-        .any(|key| key.path.is_empty() || key.path.starts_with("privacy"))
+pub fn privacy_in_doubt(file: &SettingsFile) -> bool {
+    file.read().map_or(true, |found| {
+        found
+            .invalid
+            .iter()
+            .any(|invalid| invalid.key.starts_with("privacy"))
+    })
 }
 
-/// Why `settings.toml` under `root` cannot be used as it is: the whole file, or each key whose
+/// Why `file` cannot be used as it is: the whole file, or each key whose
 /// value is not one the setting takes, as "key: reason". `None` when it is missing or reads. A key
 /// this build does not know is not damage: it is kept as it is.
-pub fn damage(root: &ConfigRoot) -> Option<String> {
-    let invalid = store(root.clone()).load::<MailSettings>().invalid;
-    let said: Vec<String> = invalid
-        .iter()
-        .map(|key| match key.path.as_str() {
-            "" => key.reason.clone(),
-            path => format!("{path}: {}", key.reason),
-        })
-        .collect();
-    (!said.is_empty()).then(|| said.join("; "))
+pub fn damage(file: &SettingsFile) -> Option<String> {
+    file::usable(file.read()).err()
 }
 
-/// Change the settings under `root` with `edit` and write them, returning what was written. A
+/// Change the settings with `edit` and write them, returning what was written. A
 /// `settings.toml` that cannot be used is left as it is, and nothing changes: writing would put
 /// the defaults in place of what it held.
 pub fn change(
-    root: &ConfigRoot,
+    file: &SettingsFile,
     edit: impl FnOnce(&mut MailSettings),
 ) -> Result<MailSettings, String> {
-    if let Some(why) = damage(root) {
-        return Err(why);
+    if !file.path().exists() {
+        // The first change starts from what the old files said, which loading writes.
+        load(file);
     }
-    let mut settings = load(root);
-    edit(&mut settings);
-    store(root.clone())
-        .save(&settings)
-        .map_err(|e| e.to_string())?;
-    Ok(settings)
+    file.change(edit)
 }
 
 /// `values` with `path` set to `value`, the tables on the way made where missing.
@@ -966,8 +967,11 @@ pub fn with_value(mut values: toml::Value, path: &str, value: toml::Value) -> to
 
 /// `mailo --write-schema <dir>`: write `mailo.settings.toml` into `dir`.
 pub fn write_schema(dir: &Path) -> Result<String, String> {
-    let path = settings_store_fs::write_schema(&schema(), dir).map_err(|e| e.to_string())?;
-    Ok(format!("wrote {}\n", path.display()))
+    let name = format!("{APP}.settings.toml");
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(dir.join(&name), schema().to_toml()))
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(format!("wrote {}\n", dir.join(name).display()))
 }
 
 #[cfg(test)]

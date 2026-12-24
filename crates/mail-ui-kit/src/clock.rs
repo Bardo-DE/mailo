@@ -5,12 +5,12 @@
 //! launched window has none and reads the system's.
 //!
 //! And the clock the person reads, twelve hours or twenty-four, which every time of day the
-//! window writes follows: the desktop's `[region] hours`, from the settings every window's root
-//! already watches, so a change in the desktop's Settings reaches an open window.
+//! window writes follows: `region.hours`, from the settings every window's root already follows.
 
 use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_logic::when::HourCycle;
+use mail_ui_model::settings::MailSettings;
 use std::sync::{Arc, OnceLock};
 
 /// Now, as the window's reminders read it.
@@ -39,18 +39,20 @@ pub fn now() -> Timestamp {
     try_consume_context::<WallClock>().map_or_else(Timestamp::now, |clock| clock.now())
 }
 
-/// How the person keeps the hours of the day: the live desktop settings' `region.hours`
-/// (`ui_settings::use_environment`, which every launched window's root provides), Automatic
+/// The locale a launched window settles an Automatic clock by. A window without one, a test's,
+/// never asks the machine's, and an Automatic clock there is twenty-four hours.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TimeLocale(pub &'static str);
+
+/// How the person keeps the hours of the day: `region.hours`, Automatic
 /// settled by the session's locale. Read in a component it subscribes it, so the window redraws
 /// its times when the setting changes.
-///
-/// Twenty-four hours in a window without them, which is a test's: a test never reads the real
-/// config directory, nor the machine's locale.
 pub fn hours() -> HourCycle {
-    match try_consume_context::<ReadSignal<ui_settings::Environment>>() {
-        Some(live) => hour_cycle_from(live.read().hours(time_locale())),
-        None => HourCycle::default(),
-    }
+    let set = try_consume_context::<Signal<MailSettings>>()
+        .map(|settings| settings.read().region.hours)
+        .unwrap_or_default();
+    let locale = try_consume_context::<TimeLocale>().map_or("C", |TimeLocale(name)| name);
+    hour_cycle_from(set.resolve(locale))
 }
 
 /// The locale name the session writes times in: `LC_ALL`, then `LC_TIME`, then `LANG`, the first
@@ -65,7 +67,7 @@ pub fn time_locale() -> &'static str {
     })
 }
 
-/// The desktop's settled clock as `mail-core`'s, which knows nothing of the desktop.
+/// The settled clock as `mail-logic`'s.
 pub fn hour_cycle_from(hours: settings_types::ResolvedHours) -> HourCycle {
     match hours {
         settings_types::ResolvedHours::H12 => HourCycle::H12,

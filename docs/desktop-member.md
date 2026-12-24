@@ -124,12 +124,14 @@ launcher starts nothing. The window keeps mail's part of it (`intents/index.rs`,
 
 ## What it reads
 
-The look is the desktop's: `$XDG_CONFIG_HOME/bardo/appearance.toml` and `style.css`, read and
-watched through `ui_settings::use_environment` with `AppName::BARDO`, the store the shell and Settings
-use. A theme, accent or motion change restyles a running window. mailo writes none of it. Files
-mailo kept for itself are brought over once, when the desktop has none (`ui::appearance::adopt`):
-`mailo/appearance.toml` and `mailo/style.css` are copied, else the theme in `appearance.json`
-seeds the desktop's file; nothing in mailo's directory is written or deleted.
+Nothing of the desktop's settings. The look is mailo's own, `[appearance]` and `[region]` in
+`mailo/settings.toml`, with the person's `mailo/style.css` over it, both followed while a window
+runs. Light or dark, reduced motion and higher contrast come from the settings portal, as for any
+app. Until the first start with a look of its own mailo followed `bardo/appearance.toml` and
+`bardo/style.css`: that start copies them once (`settings::bring_look`), and writes neither.
+
+`mailo --write-schema <dir>` writes the schema of `settings.toml`, which the package installs so the
+desktop's Settings app can draw a Mail page. It writes the same file mailo's own Settings does.
 
 ## Building against a bardo checkout
 
@@ -139,7 +141,6 @@ uncommitted `.cargo/config.toml`:
 ```toml
 [patch."https://github.com/Bardo-DE/bardo"]
 ui-components = { path = "../bardo/crates/ui/ui-components" }
-ui-settings = { path = "../bardo/crates/ui/ui-settings" }
 ui-blitz = { path = "../bardo/crates/ui/ui-blitz" }
 ui-lint = { path = "../bardo/crates/ui/ui-lint" }
 ui-harness = { path = "../bardo/crates/ui/ui-harness" }
@@ -156,7 +157,7 @@ message dropped into `$MAILO_EXTRA_MAIL` to whoever is idling). Credentials in a
 plain files in the scratch tree: a debug build reads `MAILO_TEST_SECRETS_DIR` instead of the
 keyring (`mail-core/src/secrets/vault/scenario.rs`, compiled out of release builds).
 
-- `a-dark-mode.sh`: the desktop's appearance file changes, a running window turns dark.
+- `a-dark-mode.sh`: mailo's settings file changes, a running window turns dark.
 - `b-new-mail.sh`: a message arrives; a banner and a badge.
 - `c-click-opens.sh`: the banner's click opens the message, with and without a window running.
 - `d-daemon-survives.sh`: the window closes; the daemon and the badge carry on.

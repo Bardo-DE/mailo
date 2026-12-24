@@ -165,7 +165,7 @@ fn watch(
     let desktop = mail_os::desktop::connect_in_window();
     let notifier = Arc::new(mail_ui_model::settings::Notices::new(
         Box::new(move |notification, sound| desktop.show_with(notification, sound)),
-        mail_ui_model::settings::person_root_in(config),
+        config.map(mail_ui_model::settings::SettingsFile::in_dir),
     ));
     let kept = config.map(std::path::Path::to_path_buf);
     let mut down = Duration::ZERO;
@@ -186,7 +186,9 @@ fn watch(
                         let kept = kept.clone();
                         Arc::new(move || {
                             mail_ui_model::settings::junk_policy(
-                                mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
+                                kept.as_deref()
+                                    .map(mail_ui_model::settings::SettingsFile::in_dir)
+                                    .as_ref(),
                             )
                         })
                     },

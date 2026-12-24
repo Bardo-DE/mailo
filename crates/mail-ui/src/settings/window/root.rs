@@ -14,12 +14,9 @@ use mail_ui_kit::frame::Frame;
 use mail_ui_kit::settings_at::SettingsAsked;
 use mail_ui_kit::space::{Recall, Spaces};
 use mail_ui_kit::view::{PageId, Shell};
-use std::sync::Arc;
-use ui_components::spawn::Spawner;
-use ui_settings::use_environment;
 use ui_spaces::spaces::{Switched, use_spaces};
 
-/// The window as the UI kit opens it: the desktop's settings and mailo's own watched as the first
+/// The window as the UI kit opens it: the settings watched as the first
 /// window's root watches them, then [`SettingsShell`].
 pub fn settings_window_with(slots: Slots) -> Element {
     rsx! { Watched { slots } }
@@ -27,10 +24,6 @@ pub fn settings_window_with(slots: Slots) -> Element {
 
 #[component]
 fn Watched(slots: Slots) -> Element {
-    let desktop = mail_ui_kit::program::DesktopSettings::current();
-    let spawner: Arc<dyn Spawner> = Arc::new(ui_host_hooks::TokioSpawner::current());
-    let environment = use_environment(desktop.store(), desktop.prefs.clone(), spawner);
-    use_context_provider(|| environment);
     mail_ui_kit::prefs::use_window_settings();
     rsx! { SettingsShell { slots } }
 }

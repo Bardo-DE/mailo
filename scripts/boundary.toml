@@ -16,11 +16,11 @@
 crates = ["mail-domain", "mail-proto", "mail-logic", "mail-discover"]
 reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
 
-# Accounts are mailo's own: the program reaches none of the desktop's accounts packages, and the
-# pure crates none of its `base-*` ones either.
+# Accounts and settings are mailo's own: the program reaches none of the desktop's packages for
+# either, and the pure crates none of its `base-*` ones.
 [[forbid]]
 crates = ["mail-app"]
-reach_none = ["account-*", "http-core"]
+reach_none = ["account-*", "http-core", "settings-store", "settings-store-fs", "settings-portal", "ui-settings", "appearance-settings"]
 
 [[forbid]]
 crates = ["mail-domain", "mail-proto", "mail-logic", "mail-discover"]
@@ -35,16 +35,16 @@ reach_none = ["mail-discover"]
 # renderer under it, anyview, or `mail-appkit`; the two front-ends sit over one core that knows neither.
 [[forbid]]
 crates = ["mail-core"]
-reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-appkit"]
+reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-appkit"]
 
 # `mail-os` does no drawing: no toolkit, no renderer, no `mail-ui` (which would pull both in).
 [[forbid]]
 crates = ["mail-os"]
-reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
+reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
 
 # `mail-ui-model` draws nothing and reaches neither the window nor what it is drawn from.
-# `settings-types`, `settings-store` and `settings-store-fs` (the settings-file libraries, which
-# know no `dioxus`) are allowed to it. That the command line and the intents, modules of
+# `settings-types` (the schema a settings page is drawn from, which knows no `dioxus`) is allowed
+# to it. That the command line and the intents, modules of
 # `mail-app`, draw nothing either is scripts/check-source.sh's.
 [[forbid]]
 crates = ["mail-ui-model"]

@@ -25,7 +25,7 @@ declared = {
 
 # Reachability, as `cargo tree` follows it: every kind of edge, and the features that crate alone
 # turns on (a workspace-wide `cargo metadata` unifies them, which would charge `mail-ui-model` with
-# the dioxus that `mail-ui` asks `ui-settings` for).
+# what `mail-ui` turns on in a crate they share).
 def tree(*args):
     return subprocess.run(["cargo", "tree", "-e", "normal,build,dev", *args],
                           capture_output=True, text=True)

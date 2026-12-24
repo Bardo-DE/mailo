@@ -554,7 +554,7 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
         state: dir.path().join("state"),
     };
     mail_ui_model::settings::change(
-        &mail_ui_model::settings::root_for(&dirs.config),
+        &mail_ui_model::settings::SettingsFile::in_dir(&dirs.config),
         |settings| {
             settings.compose.undo_send = mail_ui_model::settings::UndoSend::Seconds30;
         },

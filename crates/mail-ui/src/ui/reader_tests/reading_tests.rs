@@ -662,14 +662,17 @@ fn configured(
         config: dir.path().join("config"),
         state: dir.path().join("state"),
     };
-    mail_ui_model::settings::change(&mail_ui_model::settings::root_for(&dirs.config), edit)
-        .unwrap();
+    mail_ui_model::settings::change(
+        &mail_ui_model::settings::SettingsFile::in_dir(&dirs.config),
+        edit,
+    )
+    .unwrap();
     (dir, dirs)
 }
 
 /// What `settings.toml` under `dirs` says now.
 fn stored(dirs: &mail_ui_kit::appearance::WindowDirs) -> mail_ui_model::settings::MailSettings {
-    mail_ui_model::settings::load(&mail_ui_model::settings::root_for(&dirs.config))
+    mail_ui_model::settings::load(&mail_ui_model::settings::SettingsFile::in_dir(&dirs.config))
 }
 
 /// The reader over `thread`, under the settings in the `WindowDirs` it is handed, as a window

@@ -167,7 +167,7 @@ async fn open_gated(
     let runtime = tokio::runtime::Handle::current();
     Window::open_with(jiff::Timestamp::now(), on_imap, move |dir, contexts| {
         mail_ui_model::settings::change(
-            &mail_ui_model::settings::root_for(&dir.join("config")),
+            &mail_ui_model::settings::SettingsFile::in_dir(&dir.join("config")),
             settings,
         )
         .expect("the settings are written");

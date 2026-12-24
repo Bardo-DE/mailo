@@ -62,7 +62,6 @@ pub mod native {
         add_account_root,
     };
     pub use super::follow_up::Notices;
-    pub use super::launch::DesktopSettings;
     pub use super::launch::gate::{Found, found as damaged_files};
     pub use super::launch::native::{contexts, contexts_passing, live_root, root};
     pub use super::original_frame::OriginalFrame;

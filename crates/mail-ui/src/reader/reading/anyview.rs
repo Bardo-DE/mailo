@@ -204,7 +204,6 @@ fn file_name(claimed: &str) -> FileName {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use file_types::FormatKind;
 
     /// Bytes that differ from one position to the next.
     fn counting(len: usize) -> Vec<u8> {
@@ -293,7 +292,7 @@ mod tests {
             Arc::new(part),
         );
         let peeked = look(input).expect("the worker answered");
-        assert_eq!(peeked.kind, FormatKind::Raster);
+        assert_eq!(format!("{:?}", peeked.kind), "Raster");
         assert_eq!(peeked.name, "beach.png");
         assert!(peeked.still().is_some(), "{:?}", peeked.body);
     }

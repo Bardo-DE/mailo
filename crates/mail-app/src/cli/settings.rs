@@ -1,27 +1,26 @@
 //! The command line's half of `mail_ui_model::settings`: `mailo notify [on|off]`, and
 //! `mailo --write-schema <dir>`, which writes the schema the desktop's Settings app reads.
 
-use mail_ui_model::settings::ConfigRoot;
-use mail_ui_model::settings::{self, NewMail};
+use mail_ui_model::settings::{self, NewMail, SettingsFile};
 
 /// `mailo notify [on|off]`: set new-mail notifications, then say which they are. With no config
 /// directory there is nowhere they are kept, and it says so rather than guess.
 pub fn notify(
-    root: Option<&ConfigRoot>,
+    file: Option<&SettingsFile>,
     set: Option<mail_logic::notify::Setting>,
 ) -> Result<String, String> {
-    let Some(root) = root else {
+    let Some(file) = file else {
         return Err("no config directory to keep the setting in: set HOME".to_owned());
     };
     let now = match set {
         Some(setting) => {
-            settings::change(root, |settings| {
+            settings::change(file, |settings| {
                 settings.notifications.new_mail = NewMail::from(setting);
             })?
             .notifications
             .new_mail
         }
-        None => settings::load(root).notifications.new_mail,
+        None => settings::load(file).notifications.new_mail,
     };
     Ok(match now {
         NewMail::On => "notifications are on\n".to_owned(),
@@ -35,12 +34,12 @@ pub fn notify(
 mod tests {
     use super::notify;
     use mail_logic::notify::Setting;
-    use mail_ui_model::settings::ConfigRoot;
+    use mail_ui_model::settings::SettingsFile;
 
     #[test]
     fn notify_writes_settings_toml_and_says_what_it_is() {
         let dir = tempfile::tempdir().unwrap();
-        let root = ConfigRoot::Scratch(dir.path().to_path_buf());
+        let root = SettingsFile::in_dir(dir.path());
         // (what is set, what it says)
         let cases = [
             (None, "notifications are on"),
@@ -52,7 +51,7 @@ mod tests {
             let said = notify(Some(&root), set).unwrap();
             assert!(said.starts_with(says), "{set:?}: {said}");
         }
-        assert!(dir.path().join("mailo").join("settings.toml").exists());
+        assert!(dir.path().join("settings.toml").exists());
     }
 
     #[test]

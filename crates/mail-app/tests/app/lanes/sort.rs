@@ -59,7 +59,7 @@ fn the_list_sorts_from_its_more_menu_and_keeps_the_order() {
         window.until("the inbox is Z to A", |h| subjects(h) == want);
 
         // The order is written a moment after the choice, off the drawing thread.
-        let root = mail_ui_model::settings::root_for(&window.dirs().config);
+        let root = mail_ui_model::settings::SettingsFile::in_dir(&window.dirs().config);
         let want = Some(ListOrder(Sort {
             property: Property::Subject,
             dir: SortDir::Desc,
@@ -89,7 +89,7 @@ fn a_kept_order_is_the_list_s_when_the_window_opens() {
             jiff::Timestamp::now(),
             async |_| {},
             |dir, contexts| {
-                let root = mail_ui_model::settings::root_for(&dir.join("config"));
+                let root = mail_ui_model::settings::SettingsFile::in_dir(&dir.join("config"));
                 mail_ui_model::settings::change(&root, |settings| {
                     settings.window.sorts.insert(INBOX_ID, ListOrder(kept));
                 })

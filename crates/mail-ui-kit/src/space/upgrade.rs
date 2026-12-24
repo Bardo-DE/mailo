@@ -9,15 +9,22 @@
 use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use serde_json::{Map, Value};
-use ui_settings::Fixup;
+
+/// Whether a file's Spaces named their accounts already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Named {
+    Already,
+    /// They do now: the file is worth writing.
+    Now,
+}
 
 /// Give each Space in `file` that has no `accounts` the ones its old `scope` stood for, `known`
 /// standing for every account in the default Profile. Whether any Space changed.
-pub(super) fn name_accounts(file: &mut Value, known: &[AccountId]) -> Fixup {
+pub(super) fn name_accounts(file: &mut Value, known: &[AccountId]) -> Named {
     let Some(list) = file.get_mut("spaces").and_then(Value::as_array_mut) else {
-        return Fixup::Kept;
+        return Named::Already;
     };
-    let mut fixup = Fixup::Kept;
+    let mut named = Named::Already;
     for space in list.iter_mut().filter_map(Value::as_object_mut) {
         if space.contains_key("accounts") {
             continue;
@@ -25,9 +32,9 @@ pub(super) fn name_accounts(file: &mut Value, known: &[AccountId]) -> Fixup {
         let accounts = accounts_of(space, known);
         space.remove("scope");
         space.insert("accounts".to_owned(), Value::Array(accounts));
-        fixup = Fixup::Changed;
+        named = Named::Now;
     }
-    fixup
+    named
 }
 
 /// The accounts a Space's old `scope` stood for. A scope this build cannot read was read as
@@ -56,10 +63,10 @@ fn accounts_of(space: &Map<String, Value>, known: &[AccountId]) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+    use super::Named;
     use super::name_accounts;
     use mail_domain::AccountId;
     use serde_json::{Value, json};
-    use ui_settings::Fixup;
     use uuid::Uuid;
 
     fn account(n: u128) -> AccountId {
@@ -92,7 +99,7 @@ mod tests {
         ];
         for (space, want) in cases {
             let mut file = json!({ "spaces": [space.clone()] });
-            assert_eq!(name_accounts(&mut file, &known), Fixup::Changed, "{space}");
+            assert_eq!(name_accounts(&mut file, &known), Named::Now, "{space}");
             let after = &file["spaces"][0];
             assert_eq!(after["accounts"], want, "{space}");
             assert!(after.get("scope").is_none(), "{space}: the scope stayed");
@@ -103,7 +110,7 @@ mod tests {
     fn a_space_that_names_its_accounts_is_left_as_it_is() {
         let mut file = json!({ "spaces": [{"accounts": [id(3)], "scope": {"kind": "all"}}] });
         let before = file.clone();
-        assert_eq!(name_accounts(&mut file, &[account(1)]), Fixup::Kept);
+        assert_eq!(name_accounts(&mut file, &[account(1)]), Named::Already);
         assert_eq!(file, before);
     }
 }

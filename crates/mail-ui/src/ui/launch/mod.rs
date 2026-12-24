@@ -14,9 +14,6 @@ use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::Appearance;
 use std::sync::Arc;
-use ui_components::spawn::Spawner;
-use ui_components::style::kit::{StyleHomes, Styles};
-use ui_settings::{StyleFile, use_environment};
 
 pub(super) mod gate;
 pub(super) mod native;
@@ -139,55 +136,20 @@ pub fn run(
     native::run(opening)
 }
 
-pub use mail_ui_kit::program::DesktopSettings;
-
 /// The launched window's root: the window's settings, then [`Shell`].
 ///
-/// The settings are the desktop's, the UI kit's (`bardo/appearance.toml`, the same store the shell
-/// and Settings use) and the desktop's preferences, both watched, as one signal `App`'s root
-/// reads (`ui_settings::use_environment`), so a theme, accent or motion change restyles this
-/// window while it runs; the person's own `style.css`, watched the same way and drawn after
-/// the UI kit's and mailo's sheets unless "Use my styles" is off (CONSUMING.md section 12); and mailo's own settings
-/// (`mail_ui_model::settings`), watched so a change made in the desktop's Settings app reaches the window. `main` migrated mailo's old appearance
-/// file into the desktop's before the window opened (`appearance::adopt`). Only the launched
+/// The settings are mailo's own (`mail_ui_model::settings`), over what the system prefers of the
+/// look, both watched, so a theme, accent or motion change restyles this
+/// window while it runs, wherever it was made; and the person's own `style.css`, watched the same
+/// way and drawn after the UI kit's and mailo's sheets unless "Use my styles" is off. `main`
+/// brought the look the window had before it kept its own into the settings before the window
+/// opened (`settings::bring_look`). Only the launched
 /// window watches; a test renders `App` (or [`Shell`]) without this and never touches the real
 /// config directory.
 #[component]
 pub(super) fn ShellRoot() -> Element {
-    let settings = DesktopSettings::current();
-    let store = settings.store();
-    let spawner: Arc<dyn Spawner> = Arc::new(ui_host_hooks::TokioSpawner::current());
-    let environment = use_environment(store.clone(), settings.prefs.clone(), Arc::clone(&spawner));
-    use_context_provider(|| environment);
-    // The person's stylesheet, the desktop's `bardo/style.css`, allowed to name files in its own
-    // folder. mailo reads no `style.css` of its own: `appearance::adopt` brought the one it had
-    // into the desktop's folder, where it is now, and drawing the old copy too would apply it
-    // twice.
-    let mut styles = use_signal({
-        let store = store.clone();
-        move || Styles {
-            desktop: store.load::<StyleFile>().value.0,
-            homes: StyleHomes {
-                desktop: store.dir(),
-                ..StyleHomes::default()
-            },
-            ..Styles::default()
-        }
-    });
-    use_future(move || {
-        let store = store.clone();
-        let spawner = Arc::clone(&spawner);
-        async move {
-            let mut watch = store.watch::<StyleFile>(&*spawner);
-            while let Some(loaded) = watch.changed().await {
-                styles.write().desktop = loaded.value.0;
-            }
-        }
-    });
-    use_context_provider(|| ReadSignal::new(styles));
-    // mailo's own settings (`mailo/settings.toml`), watched the same way: Settings writes the same
-    // file, and the window follows it.
     mail_ui_kit::prefs::use_window_settings();
+    mail_ui_kit::look::use_styles();
     rsx! { gate::Gate {} }
 }
 

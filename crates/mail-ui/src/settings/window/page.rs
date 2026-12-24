@@ -67,6 +67,17 @@ impl Page for General {
     fn sections(&self) -> &'static [Section] {
         &[
             Section {
+                title: Some(copy::headers::APPEARANCE),
+                lines: &[
+                    Line::Key("appearance.theme"),
+                    Line::Key("appearance.accent"),
+                    Line::Key("appearance.reduce_motion"),
+                    Line::Key("appearance.reduce_transparency"),
+                    Line::Key("appearance.custom_styles"),
+                    Line::Key("region.hours"),
+                ],
+            },
+            Section {
                 title: Some(copy::headers::MAIL),
                 lines: &[
                     Line::DefaultMail,

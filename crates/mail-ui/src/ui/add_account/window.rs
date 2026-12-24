@@ -15,8 +15,6 @@ use dioxus::core::Task;
 use dioxus::prelude::*;
 use futures_util::StreamExt as _;
 use mail_core::client::Client;
-use ui_components::spawn::Spawner;
-use ui_settings::use_environment;
 
 use super::Join;
 use super::size;
@@ -61,14 +59,10 @@ impl Wiring {
     }
 }
 
-/// The window as the UI kit opens it: the desktop's settings watched as the first window's root
+/// The window as the UI kit opens it: the settings watched as the first window's root
 /// watches them, then [`AddAccountShell`].
 #[component]
 pub(super) fn AddAccountWindow(wiring: Wiring, prefill: Option<String>, join: Join) -> Element {
-    let desktop = crate::ui::launch::DesktopSettings::current();
-    let spawner: Arc<dyn Spawner> = Arc::new(ui_host_hooks::TokioSpawner::current());
-    let environment = use_environment(desktop.store(), desktop.prefs.clone(), spawner);
-    use_context_provider(|| environment);
     mail_ui_kit::prefs::use_window_settings();
     rsx! { AddAccountShell { wiring, prefill, join } }
 }

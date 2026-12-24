@@ -18,11 +18,8 @@ use mail_ui_kit::frame::Frame;
 use mail_ui_kit::intent::{Intent, Scope, intent, on_thread};
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::{Shell, Shortcut};
-use std::sync::Arc;
 use ui_components::components::overlays::inline_banner::InlineBanner;
 use ui_components::prelude::*;
-use ui_components::spawn::Spawner;
-use ui_settings::use_environment;
 
 /// The conversation a window shows, as a root context: how a test's harness, which renders a
 /// root without props, names it ([`message_root`]).
@@ -33,10 +30,6 @@ pub struct MessageOpen(pub ThreadId);
 /// then [`MessageShell`].
 #[component]
 pub(super) fn MessageWindow(thread: ThreadId) -> Element {
-    let desktop = crate::ui::launch::DesktopSettings::current();
-    let spawner: Arc<dyn Spawner> = Arc::new(ui_host_hooks::TokioSpawner::current());
-    let environment = use_environment(desktop.store(), desktop.prefs.clone(), spawner);
-    use_context_provider(|| environment);
     mail_ui_kit::prefs::use_window_settings();
     rsx! { MessageShell { thread } }
 }

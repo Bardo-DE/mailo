@@ -14,7 +14,7 @@ autotests = false
 
 # The I/O-capable core between the pure crates (mail-domain, email-crypto, mail-proto) and
 # the two front-ends in `mail-app` (the window and the command line). It may use tokio
-# and the network; it must never depend on dioxus, ds, ui-settings or ui-blitz, or on anything
+# and the network; it must never depend on dioxus, ds or ui-blitz, or on anything
 # else that draws. `scripts/check-boundary.sh` enforces that.
 
 [package.metadata.cargo-shear]

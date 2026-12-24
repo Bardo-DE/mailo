@@ -54,7 +54,7 @@ async fn letters(store: &mail_core::Store) {
 /// The window over the seeded inbox and [`letters`], its settings first changed by `edit`.
 async fn open(edit: impl FnOnce(&mut MailSettings) + 'static) -> Window {
     Window::open_with(jiff::Timestamp::now(), letters, move |dir, contexts| {
-        let root = mail_ui_model::settings::root_for(&dir.join("config"));
+        let root = mail_ui_model::settings::SettingsFile::in_dir(&dir.join("config"));
         mail_ui_model::settings::change(&root, edit).expect("the settings are written");
         contexts
     })
@@ -64,7 +64,7 @@ async fn open(edit: impl FnOnce(&mut MailSettings) + 'static) -> Window {
 /// Wait for the text size to be in the settings file: it is written a moment after the last
 /// press, off the drawing thread.
 fn kept(window: &mut Window, zoom: u16) {
-    let root = mail_ui_model::settings::root_for(&window.dirs().config);
+    let root = mail_ui_model::settings::SettingsFile::in_dir(&window.dirs().config);
     window.until(&format!("text size {zoom} is written"), move |_| {
         mail_ui_model::settings::load(&root).reading.text_zoom == TextZoom(zoom)
     });

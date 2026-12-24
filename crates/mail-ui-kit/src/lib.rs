@@ -37,6 +37,7 @@ pub mod lines;
 pub mod list_query;
 pub mod list_search;
 pub mod live;
+pub mod look;
 pub mod menu;
 pub mod menus;
 pub mod motion;

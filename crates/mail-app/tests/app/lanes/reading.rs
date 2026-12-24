@@ -114,7 +114,7 @@ async fn letters(store: &mail_core::Store) {
 async fn open(counts: &Arc<Counts>) -> Window {
     let counts = Arc::clone(counts);
     Window::open_with(jiff::Timestamp::now(), letters, move |dir, contexts| {
-        let settings = mail_ui_model::settings::root_for(&dir.join("config"));
+        let settings = mail_ui_model::settings::SettingsFile::in_dir(&dir.join("config"));
         mail_ui_model::settings::change(&settings, |settings| {
             settings.reading.brand_logos = mail_logic::bimi::Setting::On.into();
         })

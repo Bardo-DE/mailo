@@ -1,21 +1,18 @@
-//! mailo follows the one desktop appearance, live: the launched window's root over a scratch
-//! `bardo/appearance.toml`, changed while the window runs, as Settings or the control centre changes
-//! it. The window is the real one (`mail_ui::ui::native::live_root`, with its watch on the
-//! settings directory); the store it watches is a `TempDir` standing in for `$XDG_CONFIG_HOME`
-//! and the desktop's preferences are fixed, so nothing here reads or watches the real
-//! `~/.config`, and nothing reaches the session bus.
+//! The window follows its look, live: the launched window's root over a scratch `settings.toml`,
+//! changed while the window runs, as another window or a text editor changes it. The window is the
+//! real one (`mail_ui::ui::native::live_root`, with its watch on the settings directory); its
+//! directories are a `TempDir` and what the system prefers is fixed, so nothing here reads or
+//! watches the real `~/.config`, and nothing reaches the session bus.
 
 use crate::settle::settle_until;
-use appearance_settings::AppearanceFile;
 use mail_core::Store as MailStore;
-use mail_ui::ui::native::DesktopSettings;
-use settings_store_fs::{ConfigRoot, Store};
-use settings_types::AppName;
+use mail_ui_kit::appearance::WindowDirs;
+use mail_ui_kit::look::System;
+use mail_ui_model::settings::{Accent, Reduce, SettingsFile, Theme, change};
 use std::sync::Arc;
 use ui_blitz::NetPolicy;
-use ui_components::prelude::*;
+use ui_components::prelude::{SystemSettings, Word};
 use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
-use ui_settings::SystemSettingsSource;
 
 const VIEW: Viewport = Viewport {
     width: 1200,
@@ -23,16 +20,13 @@ const VIEW: Viewport = Viewport {
     scale_percent: 100,
 };
 
-fn desktop(root: &std::path::Path) -> Store {
-    Store::new(ConfigRoot::Scratch(root.to_path_buf()), AppName::BARDO)
-}
-
-fn saved(store: &Store, theme: Theme, accent: Accent, motion: Motion) {
-    let mut file = AppearanceFile::default();
-    file.appearance.theme = theme;
-    file.appearance.accent = accent;
-    file.appearance.motion_level = motion;
-    store.save(&file).unwrap_or_else(|e| panic!("{e}"));
+fn saved(file: &SettingsFile, theme: Theme, accent: Accent, motion: Reduce) {
+    change(file, |settings| {
+        settings.appearance.theme = theme;
+        settings.appearance.accent = accent;
+        settings.appearance.reduce_motion = motion;
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
 }
 
 /// The window's `div.ds` root tag, which stamps the resolved theme, accent and motion.
@@ -50,18 +44,21 @@ fn stamps(harness: &Harness) -> (String, String, String) {
 }
 
 #[test]
-fn a_change_to_the_desktops_appearance_restyles_the_running_window() {
+fn a_change_to_the_look_restyles_the_running_window() {
     crate::lane(async move {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let config = dir.path().join("config");
+        let dirs = WindowDirs {
+            config: dir.path().join("config"),
+            state: dir.path().join("state"),
+        };
         let data = dir.path().join("data");
         std::fs::create_dir_all(&data).unwrap_or_else(|e| panic!("{e}"));
         let mail = MailStore::open(&data.join("mail.db"))
             .await
             .unwrap_or_else(|e| panic!("{e}"));
 
-        let store = desktop(&config);
-        saved(&store, Theme::Light, Accent::Blue, Motion::Standard);
+        let store = SettingsFile::in_dir(&dirs.config);
+        saved(&store, Theme::Light, Accent::Blue, Reduce::Off);
 
         let contexts = mail_ui::ui::native::contexts(
             mail_core::client::Client::open(
@@ -70,17 +67,16 @@ fn a_change_to_the_desktops_appearance_restyles_the_running_window() {
             ),
             mail_ui_kit::view::Appearance::default(),
             None,
-            None,
+            Some(dirs),
             mail_ui_model::ask::Open::raise(),
         )
-        .with(DesktopSettings {
-            root: ConfigRoot::Scratch(config.clone()),
-            prefs: SystemSettingsSource::Fixed(SystemSettings::default()),
-        });
+        .with(System::Fixed(SystemSettings::default()));
         let config = HarnessConfig::new(VIEW)
             .with_net(NetPolicy::Local)
             .with_clock(Clock::Virtual)
             .with_contexts(contexts);
+        std::fs::write(dir.path().join("config/style.css"), ".mine { color: red }")
+            .unwrap_or_else(|e| panic!("{e}"));
         let mut harness = Harness::new(mail_ui::ui::native::live_root, config);
 
         settle_until(&mut harness, |h| stamps(h).0 == "light");
@@ -94,12 +90,18 @@ fn a_change_to_the_desktops_appearance_restyles_the_running_window() {
             "the file's look, on the first frame it can be read"
         );
 
+        // The person's own sheet is drawn, and follows its file too.
+        settle_until(&mut harness, |h| h.html().contains(".mine { color: red }"));
+        std::fs::write(dir.path().join("config/style.css"), ".mine { color: teal }")
+            .unwrap_or_else(|e| panic!("{e}"));
+        settle_until(&mut harness, |h| h.html().contains(".mine { color: teal }"));
+
         // The dark-mode switch: another program saves the one file.
-        saved(&store, Theme::Dark, Accent::Blue, Motion::Standard);
+        saved(&store, Theme::Dark, Accent::Blue, Reduce::Off);
         settle_until(&mut harness, |h| stamps(h).0 == "dark");
 
         // The accent and motion follow the same way, with the theme kept.
-        saved(&store, Theme::Dark, Accent::Green, Motion::Reduced);
+        saved(&store, Theme::Dark, Accent::Green, Reduce::On);
         settle_until(&mut harness, |h| stamps(h).1 == Accent::Green.slug());
         assert_eq!(
             stamps(&harness),

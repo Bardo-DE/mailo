@@ -40,7 +40,11 @@ fn main() {
         environment.program = mail_core::Program::of_executable(&exe);
         environment.executable = Some(exe);
     }
-    environment.hours = mail_app::edge::hour_cycle();
+    let settings = mail_ui_model::settings::SettingsFile::person();
+    if let Some(settings) = &settings {
+        mail_app::edge::bring_look(settings, |name| std::env::var_os(name));
+    }
+    environment.hours = mail_app::edge::hour_cycle(settings.as_ref());
     mail_os::process::install_environment(environment);
     // The OAuth clients it signs in as, from this installation's file. Chosen here and
     // handed down, so no library and no test reads them for itself.
@@ -179,11 +183,11 @@ fn main() {
     {
         let config = Some(roots.config.clone());
         let look = mail_ui_kit::view::Appearance {
-            marks: mail_ui_model::settings::person_root_in(Some(roots.config.as_path()))
-                .map(|root| mail_ui_model::settings::load(&root))
-                .unwrap_or_default()
-                .window
-                .provider_marks,
+            marks: mail_ui_model::settings::load(&mail_ui_model::settings::SettingsFile::in_dir(
+                &roots.config,
+            ))
+            .window
+            .provider_marks,
         };
         // What mailo wrote before the UI kit: read only, for Spaces made before theme and motion
         // were theirs.
@@ -191,13 +195,6 @@ fn main() {
             .as_deref()
             .map(mail_ui_kit::appearance::legacy)
             .unwrap_or_default();
-        // The look is the desktop's (`bardo/appearance.toml`), which the window follows live.
-        // What mailo kept for itself is brought over once, when the desktop has none, and
-        // never written again.
-        if let (Some(from), Some(to)) = (config.as_deref(), mail_ui_kit::appearance::desktop_dir())
-        {
-            mail_ui_kit::appearance::adopt(from, &to);
-        }
         let ids = mail_os::process::block_on(account_ids(&store));
         let dirs = config.and_then(|config| {
             mail_core::config::state_dir()

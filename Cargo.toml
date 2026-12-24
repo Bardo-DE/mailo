@@ -58,21 +58,15 @@ log         = { version = "0.4" }
 # The UI kit's own crates, at one tag: the window's crates name them through here so no two crates can
 # disagree on the version or on the features `ui-blitz` and `ui-harness` carry.
 keymap = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
-settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
 settings-types = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 ui-blitz = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1", features = ["pdf", "print", "spell"] }
 ui-components = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 ui-harness = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1", features = ["pdf"] }
 ui-host-hooks = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 ui-lint = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
-ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4", features = ["dioxus"] }
 ui-spaces = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 # The state machines a control runs (`Machine`) and the clock they run on (`time::clock`).
 base-machine = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
-# The appearance file's keys (`appearance.toml`), read beside the UI kit's settings.
-appearance-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-# The kinds of file anyview tells apart (`FormatKind`).
-file-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
 # dioxus is an alpha, built from the fork patched in below.
 dioxus = "0.8.0-alpha.3"
 dioxus-ssr = "0.8.0-alpha.3"

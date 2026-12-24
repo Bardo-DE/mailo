@@ -9,8 +9,10 @@ use mail_core::client::{Credential, SecretText};
 use mail_discover::{Failed, Found, Gap, Source};
 use mail_domain::presets;
 use mail_ui::ui::native::{AddAccountOpened, AddAccountWiring, add_account_root};
+use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_model::add_account::flow::{Failure, Fault, Request};
 use mail_ui_model::add_account::run::Seams;
+use mail_ui_model::settings;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -130,13 +132,6 @@ const VIEW: Viewport = Viewport {
     scale_percent: 100,
 };
 
-/// The desktop's look, fixed: `theme`, and the system's own preferences as a test has them.
-fn environment(theme: ui_components::prelude::Theme) -> ui_settings::Environment {
-    let mut environment = ui_settings::Environment::default();
-    environment.settings.appearance.theme = theme;
-    environment
-}
-
 const SECRET: &str = "s3cretpass4417";
 
 struct Window {
@@ -150,6 +145,14 @@ struct Window {
 async fn open(script: Script, prefill: Option<&str>) -> Window {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&dir.path().join("mail.db")).await.unwrap());
+    let dirs = WindowDirs {
+        config: dir.path().join("config"),
+        state: dir.path().join("state"),
+    };
+    settings::change(&settings::SettingsFile::in_dir(&dirs.config), |all| {
+        all.appearance.theme = settings::Theme::Light;
+    })
+    .unwrap();
     let log = Arc::new(Log::default());
     let opened = Arc::new(Mutex::new(Vec::new()));
     let seen = opened.clone();
@@ -164,7 +167,7 @@ async fn open(script: Script, prefill: Option<&str>) -> Window {
             store,
             mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ))
-        .with_context(environment(ui_components::prelude::Theme::Light))
+        .with_context(dirs)
         .with_context(AddAccountOpened::new(wiring, prefill.map(str::to_owned)));
     let mut harness = Harness::new(add_account_root, config);
     harness.advance(Duration::from_millis(300));

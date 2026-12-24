@@ -13,7 +13,6 @@
 use jiff::Timestamp;
 use mail_domain::{DraftId, ThreadId};
 use std::path::Path;
-use ui_settings::SpacesStorage;
 use ui_spaces::spaces::{self, Epoch};
 
 /// The threads opened and the drafts parked, in every Space.
@@ -30,15 +29,10 @@ pub fn at(time: Timestamp) -> Epoch {
     Epoch(time.as_second())
 }
 
-/// Where Today lives: the state directory alone.
-fn storage(dir: &Path) -> SpacesStorage {
-    SpacesStorage::at(None, Some(dir.to_owned()))
-}
-
 /// The stored list, or an empty one when there is no file or it cannot be read. An entry that
 /// cannot be read drops on its own.
 pub fn load(dir: &Path) -> Today {
-    storage(dir).load_today()
+    mail_core::client::config::read_json(dir, FILE_NAME)
 }
 
 /// Why `today.json` in `dir` cannot be used: `None` when it is missing or reads.
@@ -49,13 +43,10 @@ pub fn damage(dir: &Path) -> Option<String> {
 /// The file Today is kept in, in the state directory.
 pub const FILE_NAME: &str = "today.json";
 
-/// Write `today` to `dir/today.json`, creating `dir` if needed.
+/// Write `today` to `dir/today.json`, creating `dir` if needed. A file there that cannot be read is
+/// moved aside first.
 pub fn save(dir: &Path, today: &Today) -> Result<(), String> {
-    let saved = storage(dir)
-        .save_today(today)
-        .map_err(|why| why.to_string())?;
-    crate::space::kept(&saved);
-    Ok(())
+    mail_ui_model::damage::write_over(dir, FILE_NAME, today)
 }
 
 #[cfg(test)]

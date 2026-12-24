@@ -1,10 +1,13 @@
 //! What only the program decides from its command line and its desktop: the profile flag, the
-//! hours the person keeps, and which log records reach stderr. The runtime, the environment and
+//! look and the hours the person keeps, and which log records reach stderr. The runtime, the environment and
 //! the Profile `main` records are `mail_os::process`'s, below the command line and the intents provider
 //! as well as `main`.
 
 use mail_logic::when::HourCycle;
 use mail_ui_kit::TRACE;
+use mail_ui_model::settings::{self, SettingsFile, bring_look as bring};
+use std::ffi::OsString;
+use std::path::PathBuf;
 
 /// The profile named by a leading `--profile <x>` or `--profile=<x>`, and the arguments without
 /// it, so everything that reads the command line afterwards reads what it always read.
@@ -41,23 +44,27 @@ pub fn take_profile_flag(
     Ok((rest.collect(), profile))
 }
 
+/// Bring the look mailo had from the bardo desktop into `file`, once
+/// (`mail_ui_model::settings::bring_look`). `var` is the environment: the desktop keeps its files in
+/// `$XDG_CONFIG_HOME/bardo`, else `$HOME/.config/bardo`, on every system.
+pub fn bring_look(file: &SettingsFile, var: impl Fn(&str) -> Option<OsString>) {
+    let absolute = |name: &str| var(name).map(PathBuf::from).filter(|dir| dir.is_absolute());
+    let config = absolute("XDG_CONFIG_HOME").or_else(|| Some(absolute("HOME")?.join(".config")));
+    if let Some(config) = config
+        && let Err(why) = bring(file, &config.join("bardo"))
+    {
+        log::warn!("the window's look was not carried over: {why}");
+    }
+}
+
 /// How the person keeps the hours of the day, for what the command line and `mailo intents`
-/// write (`main` hands it down as `Environment::hours`): the desktop's one `[region] hours`
-/// setting in `bardo/appearance.toml`, Automatic settled by the session's locale.
+/// write (`main` hands it down as `Environment::hours`): `region.hours`, Automatic
+/// settled by the session's locale.
 ///
 /// Read once, as the process starts. The window does not ask here: it follows the same setting
-/// live, through the desktop settings it already watches (`ui::clock::hours`).
-pub fn hour_cycle() -> HourCycle {
-    // The desktop's store, as the window's `DesktopSettings` opens it.
-    let store = settings_store_fs::Store::new(
-        settings_store_fs::ConfigRoot::Xdg,
-        settings_types::AppName::BARDO,
-    );
-    let hours = store
-        .load::<appearance_settings::AppearanceFile>()
-        .value
-        .region
-        .hours;
+/// live (`mail_ui_kit::clock::hours`).
+pub fn hour_cycle(file: Option<&SettingsFile>) -> HourCycle {
+    let hours = file.map(settings::load).unwrap_or_default().region.hours;
     mail_ui_kit::clock::hour_cycle_from(hours.resolve(mail_ui_kit::clock::time_locale()))
 }
 
@@ -150,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn the_desktop_setting_and_the_locale_say_which_clock_the_person_keeps() {
+    fn the_setting_and_the_locale_say_which_clock_the_person_keeps() {
         use settings_types::{HourCycle as Setting, time_locale};
         const AUTO: Setting = Setting::Auto;
         type Case = (
@@ -189,7 +196,7 @@ mod tests {
                 Some("en_US.UTF-8"),
                 HourCycle::H12,
             ),
-            // The person's choice in the desktop's settings beats the locale.
+            // The person's choice beats the locale.
             (
                 Setting::H24,
                 None,

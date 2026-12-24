@@ -390,7 +390,7 @@ fn save_to_asks_for_a_folder_and_save_follows_the_setting() {
             jiff::Timestamp::now(),
             with_three_parts,
             move |dir, contexts| {
-                let settings = mail_ui_model::settings::root_for(&dir.join("config"));
+                let settings = mail_ui_model::settings::SettingsFile::in_dir(&dir.join("config"));
                 mail_ui_model::settings::change(&settings, |settings| {
                     settings.attachments.downloads_folder = set.display().to_string();
                 })

@@ -12,9 +12,9 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 
 # The window's view-models, state machines and words, and the settings files the command line reads
 # too. It must reach no dioxus, ds, blitz or the UI kit: it draws nothing, and a crate that lacks the
-# dependency is the boundary (`scripts/check-boundary.sh`). `ui-core` (the `Word` vocabulary a
-# settings value is stored as) and `ui-settings` (the settings-file library, built without its
-# `dioxus` feature) are the UI kit's pure parts and are all of the UI kit it names.
+# dependency is the boundary (`scripts/check-boundary.sh`). `base-words` (the `Word` vocabulary a
+# settings value is stored as) and `settings-types` (the schema a settings page is drawn from) are
+# the UI kit's pure parts and are all of the UI kit it names.
 [dependencies]
 jiff.workspace = true
 mail-domain.workspace = true
@@ -23,8 +23,11 @@ mail-logic.workspace = true
 email-headers.workspace = true
 base-words = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 settings-types.workspace = true
-settings-store = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-settings-store-fs.workspace = true
+# A save that keeps the file's comments and spacing (`settings::text`). MIT OR Apache-2.0.
+toml_edit = "0.25"
+# What the system says of a file written to, a burst of it as one (`watched`): over the `notify` the
+# store hears other processes with. MIT OR Apache-2.0.
+notify-debouncer-mini = "0.7"
 serde.workspace = true
 # The threads the Add Account sheet's lookup and add block on.
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
@@ -32,7 +35,7 @@ log.workspace = true
 serde_json.workspace = true
 # A link read into its host (`settings::url_with_host`).
 url.workspace = true
-# `mailo.toml`'s edit keeps the file's keys and comments.
+# `settings.toml` and the files before it, read.
 toml.workspace = true
 
 mail-core.workspace = true

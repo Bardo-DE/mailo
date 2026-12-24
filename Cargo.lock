@@ -460,17 +460,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "appearance-settings"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "serde",
- "settings-store",
- "settings-types",
- "ui-style",
-]
-
-[[package]]
 name = "apple-native-keyring-store"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5104,7 +5093,6 @@ dependencies = [
 name = "mail-app"
 version = "0.1.0"
 dependencies = [
- "appearance-settings",
  "base-machine",
  "base64 0.23.1",
  "blitz-dom",
@@ -5130,7 +5118,6 @@ dependencies = [
  "rpassword",
  "serde",
  "serde_json",
- "settings-store-fs",
  "settings-types",
  "tempfile",
  "tokio",
@@ -5141,7 +5128,6 @@ dependencies = [
  "ui-harness",
  "ui-host-hooks",
  "ui-lint",
- "ui-settings",
  "uuid",
  "zbus",
 ]
@@ -5319,12 +5305,15 @@ dependencies = [
 name = "mail-os"
 version = "0.1.0"
 dependencies = [
+ "ashpd",
  "base64 0.23.1",
  "block2 0.6.2",
  "dispatch2",
  "ed25519-dalek",
  "fontique",
+ "futures-util",
  "hex",
+ "log",
  "mail-appkit",
  "mail-core",
  "mail-domain",
@@ -5332,6 +5321,7 @@ dependencies = [
  "mail-proto",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "reqwest",
  "serde",
@@ -5415,7 +5405,6 @@ dependencies = [
  "email-headers",
  "email-quote",
  "email-sanitize",
- "file-types",
  "futures-util",
  "image",
  "jiff",
@@ -5437,7 +5426,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "settings-store-fs",
  "settings-types",
  "tempfile",
  "tokio",
@@ -5445,9 +5433,7 @@ dependencies = [
  "ui-blitz",
  "ui-components",
  "ui-harness",
- "ui-host-hooks",
  "ui-lint",
- "ui-settings",
  "ui-spaces",
  "unicode-segmentation",
  "uuid",
@@ -5459,7 +5445,6 @@ dependencies = [
 name = "mail-ui-kit"
 version = "0.1.0"
 dependencies = [
- "appearance-settings",
  "arboard",
  "base-machine",
  "base64 0.23.1",
@@ -5481,7 +5466,6 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
- "settings-store-fs",
  "settings-types",
  "tempfile",
  "tokio",
@@ -5489,7 +5473,6 @@ dependencies = [
  "ui-blitz",
  "ui-components",
  "ui-host-hooks",
- "ui-settings",
  "ui-spaces",
  "url",
  "uuid",
@@ -5508,14 +5491,14 @@ dependencies = [
  "mail-core",
  "mail-domain",
  "mail-logic",
+ "notify-debouncer-mini",
  "serde",
  "serde_json",
- "settings-store",
- "settings-store-fs",
  "settings-types",
  "tempfile",
  "tokio",
  "toml",
+ "toml_edit",
  "url",
  "uuid",
 ]
@@ -5895,6 +5878,18 @@ dependencies = [
  "notify-types",
  "walkdir",
  "windows-sys 0.60.2",
+]
+
+[[package]]
+name = "notify-debouncer-mini"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17849edfaabd9a5fef1c606d99cfc615a8e99f7ac4366406d86c7942a3184cf2"
+dependencies = [
+ "log",
+ "notify",
+ "notify-types",
+ "tempfile",
 ]
 
 [[package]]
@@ -8516,50 +8511,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "settings-portal"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "base-spawn",
- "base-time",
- "futures-timer",
- "objc2-core-foundation",
- "settings-store",
- "zbus",
-]
-
-[[package]]
-name = "settings-store"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "serde",
- "serde_json",
- "settings-types",
- "thiserror 2.0.21",
- "toml",
- "toml_edit",
-]
-
-[[package]]
-name = "settings-store-fs"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "base-clock",
- "base-fs",
- "base-spawn",
- "base-time",
- "base-xdg",
- "futures-timer",
- "notify",
- "settings-store",
- "settings-types",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
 name = "settings-types"
 version = "0.1.0"
 source = "git+https://github.com/Bardo-DE/ui?tag=v0.1.1#b55836a6630ad1c320771b06e4d8720d5ce9273f"
@@ -10126,26 +10077,6 @@ dependencies = [
  "base-words",
  "dioxus",
  "ui-core",
- "ui-style",
-]
-
-[[package]]
-name = "ui-settings"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "appearance-settings",
- "base-fs",
- "base-spawn",
- "base-xdg",
- "dioxus",
- "serde",
- "serde_json",
- "settings-portal",
- "settings-store",
- "settings-store-fs",
- "settings-types",
- "toml",
  "ui-style",
 ]
 

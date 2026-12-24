@@ -1,67 +1,67 @@
 //! The window's half of `mail_ui_model::settings`: `mailo/settings.toml` in one signal, which everything
 //! that follows a setting reads, and the one way the window changes it.
 //!
-//! The launched window loads it and watches the file (`launch::ShellRoot`), so a change made in
-//! the desktop's Settings app reaches the open window. A window drawn without that (a test)
+//! The launched window loads it and watches the file (`launch::ShellRoot`), so a change made by
+//! another program reaches the open window. A window drawn without that (a test)
 //! loads it from the config directory it was handed, or keeps the defaults in memory when it was
 //! handed none.
 
 use crate::appearance::WindowDirs;
 use dioxus::prelude::*;
-use mail_ui_model::settings::{self, MailSettings};
-use settings_store_fs::ConfigRoot;
+use mail_ui_model::settings::{self, MailSettings, SettingsFile};
 
 /// Where the window's settings are written: `None` keeps them in memory only.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct PrefsRoot(pub Option<ConfigRoot>);
+pub(crate) struct Kept(pub Option<SettingsFile>);
 
-/// The config root the window's config directory stands for (`settings::root_for`).
-pub fn root_of(dirs: &WindowDirs) -> Option<ConfigRoot> {
-    Some(settings::root_for(&dirs.config))
+/// The settings file in the window's config directory.
+pub fn file_in(dirs: &WindowDirs) -> SettingsFile {
+    SettingsFile::in_dir(&dirs.config)
 }
 
 /// Provide the settings to everything under the caller: the launched window's, when its root
 /// already provided them, else loaded from `dirs`.
 pub fn use_prefs(dirs: Option<&WindowDirs>) -> Signal<MailSettings> {
     let given = try_consume_context::<Signal<MailSettings>>();
-    let root =
-        try_consume_context::<PrefsRoot>().unwrap_or_else(|| PrefsRoot(dirs.and_then(root_of)));
+    let file = try_consume_context::<Kept>().unwrap_or_else(|| Kept(dirs.map(file_in)));
     let loaded = use_hook({
-        let root = root.clone();
+        let file = file.clone();
         move || {
             given.unwrap_or_else(|| {
-                Signal::new(root.0.as_ref().map(settings::load).unwrap_or_default())
+                Signal::new(file.0.as_ref().map(settings::load).unwrap_or_default())
             })
         }
     });
-    use_context_provider(|| root);
+    use_context_provider(|| file);
     use_context_provider(|| loaded)
 }
 
-/// The config root a window keeps its settings under: its config directory's
-/// (`settings::root_for`), else the person's (`settings::person_root`), so every window, the
-/// command line and `watch` read one `settings.toml`. `None` where there is neither.
-fn window_root() -> Option<ConfigRoot> {
+/// The file a window keeps its settings in: its config directory's, else the person's, so every
+/// window, the command line and `watch` read one `settings.toml`. `None` where there is neither.
+pub(crate) fn window_file() -> Option<SettingsFile> {
     try_consume_context::<WindowDirs>()
         .as_ref()
-        .and_then(root_of)
-        .or_else(settings::person_root)
+        .map(file_in)
+        .or_else(SettingsFile::person)
 }
 
 /// What every window's root does first: load the settings, provide them, and follow
-/// `settings.toml` as it changes, so a change made in another window, the desktop's Settings app
-/// or `mailo notify` reaches it. A window with nowhere to keep them holds the defaults.
+/// `settings.toml` as it changes, so a change made in another window, another program
+/// or `mailo notify` reaches it. And follow what the system prefers of the look, which is drawn
+/// over them. A window with nowhere to keep them holds the defaults.
 pub fn use_window_settings() {
-    let root = use_hook(window_root);
+    let file = use_hook(window_file);
     let mut values = use_signal({
-        let root = root.clone();
-        move || root.as_ref().map(settings::load).unwrap_or_default()
+        let file = file.clone();
+        move || file.as_ref().map(settings::load).unwrap_or_default()
     });
     use_context_provider({
-        let root = root.clone();
-        move || PrefsRoot(root)
+        let file = file.clone();
+        move || Kept(file)
     });
     use_context_provider(|| values);
+    crate::look::use_system();
+    use_context_provider(|| crate::clock::TimeLocale(crate::clock::time_locale()));
     // The window's images are fetched the way `privacy.*` says, and follow it as it changes.
     // The relay's key comes from the keyring, not the settings file, and is read again when the
     // file says it changed (`privacy.relay_key_changed`). Off the thread that draws: a keyring
@@ -98,7 +98,7 @@ pub fn use_window_settings() {
     use_context_provider(|| problem);
     // A `settings.toml` whose privacy settings cannot be read is the defaults, which would fetch
     // straight whatever was chosen: then nothing is fetched (`settings::privacy_in_doubt`).
-    let watched = root.clone();
+    let watched = file.clone();
     use_effect(move || {
         let privacy = values.read().privacy.clone();
         let answered: Option<Option<String>> = relay_key();
@@ -109,16 +109,21 @@ pub fn use_window_settings() {
         );
     });
     use_future(move || {
-        let root = root.clone();
-        let spawner: std::sync::Arc<dyn ui_components::spawn::Spawner> =
-            std::sync::Arc::new(ui_host_hooks::TokioSpawner::current());
+        let file = file.clone();
         async move {
-            let Some(root) = root else { return };
-            let mut watch = settings::store(root).watch::<MailSettings>(&*spawner);
-            while let Some(loaded) = watch.changed().await {
-                if *values.peek() != loaded.value {
-                    values.set(loaded.value);
+            let Some(file) = file else { return };
+            let mut watch = match file.watch() {
+                Ok(watch) => watch,
+                Err(why) => {
+                    return log::warn!("a change to settings.toml is not followed: {why}");
                 }
+            };
+            let mut now = Some(watch.current());
+            while let Some(held) = now {
+                if *values.peek() != held {
+                    values.set(held);
+                }
+                now = watch.changed().await;
             }
         }
     });
@@ -138,7 +143,7 @@ pub fn use_settings() -> Signal<MailSettings> {
     use_hook(|| {
         try_consume_context::<Signal<MailSettings>>().unwrap_or_else(|| {
             Signal::new(
-                window_root()
+                window_file()
                     .as_ref()
                     .map(settings::load)
                     .unwrap_or_default(),
@@ -158,13 +163,13 @@ pub fn current() -> MailSettings {
 /// (`configured::Configured`). Unchanged settings are left alone, so nothing that reads them runs
 /// again.
 pub fn reread() {
-    let (Some(mut values), Some(PrefsRoot(Some(root)))) = (
+    let (Some(mut values), Some(Kept(Some(file)))) = (
         try_consume_context::<Signal<MailSettings>>(),
-        try_consume_context::<PrefsRoot>(),
+        try_consume_context::<Kept>(),
     ) else {
         return;
     };
-    let loaded = settings::load(&root);
+    let loaded = settings::load(&file);
     if *values.peek() != loaded {
         values.set(loaded);
     }
@@ -176,9 +181,9 @@ pub fn change(edit: impl FnOnce(&mut MailSettings)) -> Result<(), String> {
     let Some(mut values) = try_consume_context::<Signal<MailSettings>>() else {
         return Err(mail_ui_model::copy::errors::NO_SETTINGS_TO_CHANGE.to_owned());
     };
-    let next = match try_consume_context::<PrefsRoot>().and_then(|root| root.0) {
-        Some(root) => {
-            let next = settings::change(&root, edit)?;
+    let next = match try_consume_context::<Kept>().and_then(|file| file.0) {
+        Some(file) => {
+            let next = settings::change(&file, edit)?;
             // The other windows read it again now, rather than when their watch next settles
             // (and where a watch cannot run at all): the configuration counter, not the store's,
             // so no window's mail queries run again for a setting.
@@ -231,15 +236,15 @@ pub fn change_later(
     edit: impl FnOnce(&mut MailSettings) + Send + 'static,
 ) -> impl std::future::Future<Output = Result<(), String>> + 'static {
     let values = try_consume_context::<Signal<MailSettings>>();
-    let root = try_consume_context::<PrefsRoot>().and_then(|root| root.0);
+    let file = try_consume_context::<Kept>().and_then(|file| file.0);
     let mine = REQUESTS.press();
     async move {
         let Some(mut values) = values else {
             return Err(mail_ui_model::copy::errors::NO_SETTINGS_TO_CHANGE.to_owned());
         };
-        let next = match root {
-            Some(root) => {
-                let next = tokio::task::spawn_blocking(move || settings::change(&root, edit))
+        let next = match file {
+            Some(file) => {
+                let next = tokio::task::spawn_blocking(move || settings::change(&file, edit))
                     .await
                     .map_err(|e| e.to_string())??;
                 crate::configured::told_configuration();
@@ -298,7 +303,7 @@ mod tests {
             config: dir.path().join("config"),
             state: dir.path().join("state"),
         };
-        settings::change(&settings::root_for(&dirs.config), |s| {
+        settings::change(&settings::SettingsFile::in_dir(&dirs.config), |s| {
             s.reading.brand_logos = BrandLogos::On;
         })
         .unwrap();
@@ -312,7 +317,7 @@ mod tests {
         rsx! { p { "{on}" } }
     }
 
-    /// A component drawn under no window root (as a conversation's own window drew brand logos
+    /// A component drawn under no window file (as a conversation's own window drew brand logos
     /// before it had one) reads the file, not the defaults.
     #[test]
     fn use_settings_reads_the_file_where_no_root_provided_them() {
@@ -328,7 +333,7 @@ mod tests {
         use_hook(|| {
             // Another program turns notifications off after this window loaded its copy.
             let dirs = consume_context::<WindowDirs>();
-            settings::change(&settings::root_for(&dirs.config), |s| {
+            settings::change(&settings::SettingsFile::in_dir(&dirs.config), |s| {
                 s.notifications.new_mail = NewMail::Off;
             })
             .unwrap();
@@ -342,10 +347,10 @@ mod tests {
     #[test]
     fn change_key_keeps_an_edit_made_elsewhere_meanwhile() {
         let (_dir, dirs) = dirs_with_logos_on();
-        let root = settings::root_for(&dirs.config);
+        let file = settings::SettingsFile::in_dir(&dirs.config);
         let mut dom = VirtualDom::new(ChangesSpelling).with_root_context(dirs);
         dom.rebuild_in_place();
-        let stored: MailSettings = settings::load(&root);
+        let stored: MailSettings = settings::load(&file);
         assert_eq!(stored.compose.spelling, Spelling::Off);
         assert_eq!(stored.notifications.new_mail, NewMail::Off);
         assert_eq!(stored.reading.brand_logos, BrandLogos::On);

@@ -90,8 +90,8 @@ pub use ui_components::prelude::Theme;
 
 /// The window's own preferences: what is mailo's rather than the design system's.
 ///
-/// Theme, accent and motion are the UI kit's [`ui_components::Appearance`], in `appearance.toml`
-/// (`crate::appearance`); a Space's theme and motion are the Space's. What is left here is
+/// Theme, accent and motion are the settings' (`appearance.*`), drawn by
+/// [`crate::look`]; a Space's theme is the Space's. What is left here is
 /// mail policy with no place in any the UI kit type: whether a provider chip shows its icon.
 ///
 /// A missing field is the first-run value, and an unknown word is that field's default, not a

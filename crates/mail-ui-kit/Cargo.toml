@@ -52,18 +52,13 @@ dioxus.workspace = true
 # `Chord` as well. The rev the UI kit pins (`docs/workspace-deps.toml`), so one keymap is built.
 keymap.workspace = true
 ui-components.workspace = true
-# Settings I/O: `appearance.toml` (imported once from `appearance.json`), the settings portal.
-ui-settings.workspace = true
-# The appearance file's keys (`appearance.rs`).
-appearance-settings.workspace = true
 # The Spaces: their list, switching, the head and foot of a sidebar (`space.rs`, `today.rs`).
 ui-spaces.workspace = true
 # The state machines the widgets run, and the window's clock (`time::clock::sleep`).
 base-machine.workspace = true
 settings-types.workspace = true
-settings-store-fs.workspace = true
 ui-host-hooks.workspace = true
-# `mailo.toml`, and the `appearance.toml` written once on the first run after the move.
+# A setting's value, as the Settings window hands it over (`prefs::change_key`).
 toml.workspace = true
 # The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output).
 ui-blitz.workspace = true

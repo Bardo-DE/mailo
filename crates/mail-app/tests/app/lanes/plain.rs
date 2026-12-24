@@ -17,7 +17,7 @@ async fn open_with(
         async |_| {},
         move |dir, contexts| {
             mail_ui_model::settings::change(
-                &mail_ui_model::settings::root_for(&dir.join("config")),
+                &mail_ui_model::settings::SettingsFile::in_dir(&dir.join("config")),
                 edit,
             )
             .expect("the setting is written");

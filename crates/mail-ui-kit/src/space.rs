@@ -11,7 +11,7 @@
 //! in Settings › Accounts.
 //!
 //! Stored in `spaces.json` under the config directory, beside appearance and not in the mail
-//! database: a cosmetic choice must not be a write against someone's mail. the UI kit reads the file
+//! database: a cosmetic choice must not be a write against someone's mail. The file is read
 //! leniently, field by field; [`Mail`] reads its own fields the same way.
 
 use crate::appearance::{Legacy, WindowDirs};
@@ -20,7 +20,6 @@ use mail_domain::AccountId;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 use ui_components::prelude::SpaceLook;
-use ui_settings::{Fixup, SpacesStorage};
 use ui_spaces::spaces;
 
 mod forget;
@@ -187,15 +186,6 @@ pub fn built(spaces: Vec<(String, SpaceLook, Mail)>, current: usize) -> Spaces {
     made
 }
 
-/// Where the window's Spaces and Today are kept: its directories, or nowhere (a window launched
-/// with none keeps them for the session).
-pub fn storage(dirs: Option<&WindowDirs>) -> SpacesStorage {
-    SpacesStorage::at(
-        dirs.map(|dirs| dirs.config.clone()),
-        dirs.map(|dirs| dirs.state.clone()),
-    )
-}
-
 /// The window's first Spaces: the stored ones, else a first run over `accounts`, the default
 /// Profile's. Written when that was a first run, or when reading them changed them.
 ///
@@ -205,21 +195,36 @@ pub fn storage(dirs: Option<&WindowDirs>) -> SpacesStorage {
 /// their accounts names them now ([`upgrade`]).
 pub fn boot(dirs: Option<&WindowDirs>, accounts: &[AccountId], legacy: &Legacy) -> Spaces {
     let theme = serde_json::to_value(legacy.theme).unwrap_or(serde_json::Value::Null);
-    let upgraded = std::cell::Cell::new(Fixup::Kept);
-    let raw_fix = |value: &mut serde_json::Value| {
-        inherit_theme(value, &theme);
-        upgraded.set(upgrade::name_accounts(value, accounts));
+    let mut upgraded = upgrade::Named::Already;
+    let stored = dirs.map_or(Stored::Missing, |dirs| {
+        read(dirs, |value| {
+            inherit_theme(value, &theme);
+            upgraded = upgrade::name_accounts(value, accounts);
+        })
+    });
+    let (spaces, write) = match stored {
+        Stored::Spaces(spaces) => (spaces, upgraded == upgrade::Named::Now),
+        Stored::Missing => (first_look(accounts, legacy), true),
+        // The person's file stays as it is until they choose what becomes of it.
+        Stored::Damaged(_) => (first_look(accounts, legacy), false),
     };
-    let made = || {
-        let mut spaces = first_run(accounts);
-        let ids: Vec<SpaceId> = spaces.list().iter().map(|space| space.id).collect();
-        for id in ids {
-            spaces.edit(id, |space| space.look.theme = legacy.theme);
-        }
-        spaces
-    };
-    let on_load = |_: &mut Spaces| upgraded.get();
-    storage(dirs).boot_spaces(raw_fix, made, on_load).0
+    if write
+        && dirs.is_some()
+        && let Err(why) = save(dirs, &spaces)
+    {
+        log::warn!("the Spaces were not saved: {why}");
+    }
+    spaces
+}
+
+/// A first run over `accounts`, wearing the theme the window had.
+fn first_look(accounts: &[AccountId], legacy: &Legacy) -> Spaces {
+    let mut spaces = first_run(accounts);
+    let ids: Vec<SpaceId> = spaces.list().iter().map(|space| space.id).collect();
+    for id in ids {
+        spaces.edit(id, |space| space.look.theme = legacy.theme);
+    }
+    spaces
 }
 
 /// Give each stored Space that has no `theme` of its own `theme`.
@@ -247,18 +252,41 @@ pub fn load(dirs: &WindowDirs) -> Spaces {
 
 /// The Spaces stored in `dirs`, if there are any that can be used. Nothing is written.
 pub fn stored(dirs: &WindowDirs) -> Option<Spaces> {
-    match read(dirs) {
-        ui_settings::SpacesLoad::Stored(spaces) => Some(spaces),
-        _ => None,
+    match read(dirs, name_none) {
+        Stored::Spaces(spaces) => Some(spaces),
+        Stored::Missing | Stored::Damaged(_) => None,
     }
 }
 
-/// The Spaces file in `dirs` as it reads, without writing.
-fn read(dirs: &WindowDirs) -> ui_settings::SpacesLoad<Mail, Recall> {
-    let raw_fix = |value: &mut serde_json::Value| {
-        upgrade::name_accounts(value, &[]);
+/// Bring a file from before Spaces named their accounts up to date, for a window that has no
+/// store to ask which there are.
+fn name_none(value: &mut serde_json::Value) {
+    upgrade::name_accounts(value, &[]);
+}
+
+/// What the Spaces file holds.
+enum Stored {
+    Spaces(Spaces),
+    Missing,
+    /// There, and why it cannot be used. It is not a first run, and is not written over.
+    Damaged(String),
+}
+
+/// The Spaces file in `dirs` as it reads, `fix` seeing what it holds first. Nothing is written.
+fn read(dirs: &WindowDirs, fix: impl FnOnce(&mut serde_json::Value)) -> Stored {
+    let text = match std::fs::read_to_string(dirs.config.join(FILE_NAME)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Stored::Missing,
+        Err(e) => return Stored::Damaged(e.to_string()),
     };
-    storage(Some(dirs)).load_spaces(raw_fix)
+    let read = serde_json::from_str(&text).and_then(|mut value| {
+        fix(&mut value);
+        serde_json::from_value(value)
+    });
+    match read {
+        Ok(spaces) => Stored::Spaces(spaces),
+        Err(e) => Stored::Damaged(e.to_string()),
+    }
 }
 
 /// The file the Spaces are kept in, in the config directory.
@@ -266,31 +294,19 @@ pub const FILE_NAME: &str = "spaces.json";
 
 /// Why `spaces.json` in `dirs` cannot be used: `None` when it is missing or reads.
 pub fn damage(dirs: &WindowDirs) -> Option<String> {
-    match read(dirs) {
-        ui_settings::SpacesLoad::Damaged(damaged) => Some(damaged.reason),
-        _ => None,
+    match read(dirs, name_none) {
+        Stored::Damaged(why) => Some(why),
+        Stored::Spaces(_) | Stored::Missing => None,
     }
 }
 
-/// Write `spaces` where the window keeps them. A write that cannot happen leaves them for the
-/// session.
+/// Write `spaces` where the window keeps them: nowhere without directories, which leaves them for
+/// the session, as does a write that cannot happen. A file there that cannot be read is moved
+/// aside first.
 pub fn save(dirs: Option<&WindowDirs>, spaces: &Spaces) -> Result<(), String> {
-    let saved = storage(dirs)
-        .save_spaces(spaces)
-        .map_err(|why| why.to_string())?;
-    kept(&saved);
-    Ok(())
-}
-
-/// Says where a file that could not be read was moved before a new one took its place (the
-/// moved file's name says which it was).
-pub fn kept(saved: &settings_store_fs::Saved) {
-    if let Some(at) = &saved.kept_at {
-        log::warn!(
-            "mailo: a file that could not be read was kept at {} and a new one written",
-            at.display()
-        );
-    }
+    dirs.map_or(Ok(()), |dirs| {
+        mail_ui_model::damage::write_over(&dirs.config, FILE_NAME, spaces)
+    })
 }
 
 #[cfg(test)]

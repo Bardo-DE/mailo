@@ -18,7 +18,7 @@ fn a_reply_goes_out_quoted_its_answer_threads_back_and_reply_all_answers_everyon
             async |_| {},
             |dir, contexts| {
                 mail_ui_model::settings::change(
-                    &mail_ui_model::settings::root_for(&dir.join("config")),
+                    &mail_ui_model::settings::SettingsFile::in_dir(&dir.join("config")),
                     |s| {
                         s.compose.reply_same_format = mail_ui_model::settings::ReplySameFormat::Off;
                     },

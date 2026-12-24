@@ -303,7 +303,9 @@ pub async fn execute(
 
     if let Command::Notify { set } = &command {
         let said = super::settings::notify(
-            mail_ui_model::settings::person_root_in(config).as_ref(),
+            config
+                .map(mail_ui_model::settings::SettingsFile::in_dir)
+                .as_ref(),
             *set,
         )?;
         print!("{said}");
@@ -386,7 +388,7 @@ pub async fn execute(
                 let desktop = mail_os::desktop::connect();
                 Some(std::sync::Arc::new(mail_ui_model::settings::Notices::new(
                     Box::new(move |notification, sound| desktop.show_with(notification, sound)),
-                    mail_ui_model::settings::person_root_in(config),
+                    config.map(mail_ui_model::settings::SettingsFile::in_dir),
                 )))
             }
         };
@@ -418,7 +420,9 @@ pub async fn execute(
                     whom: std::sync::Arc::new(whom),
                     junk: std::sync::Arc::new(move || {
                         mail_ui_model::settings::junk_policy(
-                            mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
+                            kept.as_deref()
+                                .map(mail_ui_model::settings::SettingsFile::in_dir)
+                                .as_ref(),
                         )
                     }),
                 },

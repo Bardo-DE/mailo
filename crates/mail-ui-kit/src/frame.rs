@@ -6,9 +6,9 @@ use crate::appearance::WindowDirs;
 use crate::space::{self, Spaces};
 use crate::today::{self, Today};
 use dioxus::prelude::*;
+use mail_ui_model::settings::MailSettings;
 use ui_components::prelude::*;
 use ui_components::style::kit::Styles;
-use ui_settings::Environment;
 
 /// What the first render needs, and nothing it has to ask the disk for again.
 #[derive(Clone)]
@@ -117,18 +117,6 @@ pub fn use_followed_configuration(
     });
 }
 
-/// What the window resolves its look from: the live settings and desktop preferences `launch`
-/// provides, else a fixed value a test provides, else the first run.
-///
-/// A test never reaches `ui_settings::use_environment`, so it never reads or watches the real
-/// config directory.
-pub fn environment() -> Environment {
-    if let Some(live) = try_consume_context::<ReadSignal<Environment>>() {
-        return live();
-    }
-    try_consume_context::<Environment>().unwrap_or_default()
-}
-
 /// The person's own stylesheets, live when `launch` watches the config directory, else none.
 pub fn styles() -> ReadSignal<Styles> {
     match try_consume_context::<ReadSignal<Styles>>() {
@@ -143,30 +131,25 @@ pub fn styles() -> ReadSignal<Styles> {
 /// layers, not `App`: the children are `App`'s, unchanged. The Space's look is the frame (the
 /// sidebar sits on its colour, the card on paper); its motion is the root's motion level, since
 /// the UI kit's `SpaceLook` has none (reported to the UI kit); the rest of the appearance, the type
-/// included, is `appearance.toml`'s. A switch or an edit only writes the Spaces, and `Ds`
+/// included, is the person's settings' ([`crate::look`]). A switch or an edit only writes the Spaces, and `Ds`
 /// cross-fades the frame's layers itself.
 #[component]
 pub fn Frame(spaces: Signal<Spaces>, children: Element) -> Element {
-    let environment = environment();
+    let own = try_consume_context::<Signal<MailSettings>>()
+        .map(|settings| settings.read().appearance.clone())
+        .unwrap_or_default();
     let look = spaces.read().current().look.clone();
-    let appearance = window_appearance(&environment);
     rsx! {
         Ds {
-            appearance,
-            system: environment.system,
+            appearance: crate::look::appearance(&own),
+            system: crate::look::system(),
             look,
             material: Material::Window,
             styles: styles(),
-            custom_styles: environment.settings.appearance.custom_styles,
+            custom_styles: crate::look::draws_styles(&own),
             surface: Some("window"),
             sheet: Some(crate::kit::stylesheet()),
             {children}
         }
     }
-}
-
-/// `appearance.toml`'s appearance. How much the window moves is the person's motion setting and
-/// the desktop's reduced-motion preference (`Ds { system }`), never a Space's.
-pub fn window_appearance(environment: &Environment) -> ui_components::prelude::Appearance {
-    (&environment.settings.appearance).into()
 }
