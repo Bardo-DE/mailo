@@ -340,7 +340,10 @@ async fn sync(engine: &mut GraphEngine, mailbox: &MailboxRef) -> Result<SyncRepo
 
 /// List the folders, and give them as the store then holds them.
 async fn listed(it: &mut Account) -> Vec<Folder> {
-    it.engine.refresh_folders(now()).await.unwrap();
+    it.engine
+        .refresh_folders(&CancellationToken::new(), now())
+        .await
+        .unwrap();
     in_read!(it.store, |reader| mail_store::folder::list(
         &mut reader,
         &acct_account()
@@ -587,7 +590,10 @@ async fn a_graph_listing_with_no_inbox_is_an_error_and_nothing_is_kept() {
     let (port, _seen) = serve(script).await;
     let mut it = account(port).await;
 
-    let refused = it.engine.refresh_folders(now()).await;
+    let refused = it
+        .engine
+        .refresh_folders(&CancellationToken::new(), now())
+        .await;
     assert!(
         matches!(refused, Err(mail_core::runtime::RuntimeError::NoInbox)),
         "{refused:?}"
@@ -622,7 +628,10 @@ async fn an_interval_stored_when_graph_polled_every_minute_is_asked_again_at_onc
         it.engine.caps_are_stale(now()).await,
         "a minute, for six folders"
     );
-    it.engine.refresh_folders(now()).await.unwrap();
+    it.engine
+        .refresh_folders(&CancellationToken::new(), now())
+        .await
+        .unwrap();
 
     let stored: AccountCaps = stored_caps(&it.store).await.unwrap();
     assert_eq!(
@@ -905,7 +914,10 @@ async fn a_move_takes_the_new_id_graph_gives_the_message() {
     .await;
     let mut it = account(port).await;
     let cancel = CancellationToken::new();
-    it.engine.refresh_folders(now()).await.unwrap();
+    it.engine
+        .refresh_folders(&CancellationToken::new(), now())
+        .await
+        .unwrap();
     sync(&mut it.engine, &inbox()).await.unwrap();
     let message = held(&it.store, 2).await.unwrap();
     queue(
@@ -974,7 +986,10 @@ async fn a_copy_posts_the_copy_and_keeps_the_original_and_the_copy() {
     .await;
     let mut it = account(port).await;
     let cancel = CancellationToken::new();
-    it.engine.refresh_folders(now()).await.unwrap();
+    it.engine
+        .refresh_folders(&CancellationToken::new(), now())
+        .await
+        .unwrap();
     sync(&mut it.engine, &inbox()).await.unwrap();
     let message = held(&it.store, 2).await.unwrap();
     let before = addresses(&it.store, message.id).await;
@@ -1058,7 +1073,10 @@ async fn a_second_move_queued_before_the_first_went_uses_the_id_the_first_return
     .await;
     let mut it = account(port).await;
     let cancel = CancellationToken::new();
-    it.engine.refresh_folders(now()).await.unwrap();
+    it.engine
+        .refresh_folders(&CancellationToken::new(), now())
+        .await
+        .unwrap();
     sync(&mut it.engine, &inbox()).await.unwrap();
     let message = held(&it.store, 2).await.unwrap();
     for role in [MailboxRole::Archive, MailboxRole::Trash] {
@@ -1320,7 +1338,10 @@ async fn a_move_refused_part_way_keeps_what_was_moved() {
     }))
     .await;
     let mut it = account(port).await;
-    it.engine.refresh_folders(now()).await.unwrap();
+    it.engine
+        .refresh_folders(&CancellationToken::new(), now())
+        .await
+        .unwrap();
     sync(&mut it.engine, &inbox()).await.unwrap();
     let one = held(&it.store, 1).await.unwrap().id;
     let two = held(&it.store, 2).await.unwrap().id;

@@ -1549,10 +1549,10 @@ impl Machine for ImapSession {
                 }
                 // Never send DONE if we never entered IDLE: a server that advertised IDLE and
                 // answered NO wedged Thunderbird for years on exactly this.
-                _ => {
-                    self.phase = Phase::Finished;
-                    Progress::Done(std::mem::take(&mut self.transcript))
-                }
+                //
+                // What was asked is not answered, so there is nothing to give: a listing cut
+                // short is not a short listing, and reads as a mailbox that lost its mail.
+                _ => Progress::Need(vec![IoNeed::Read]),
             },
             IoReady::Bytes(bytes) => {
                 self.buf.extend_from_slice(&bytes);

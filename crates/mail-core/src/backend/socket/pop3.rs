@@ -302,6 +302,7 @@ impl Pull for Pop3 {
     fn folders<'a>(
         &'a self,
         _: Option<&'a str>,
+        cancel: &'a CancellationToken,
         now: Timestamp,
     ) -> Answer<'a, Result<Option<Listing>, Error>> {
         Box::pin(async move {
@@ -309,7 +310,7 @@ impl Pull for Pop3 {
                 .into_iter()
                 .chain(self.signed_in([Pop3Command::Capa]))
                 .collect();
-            let replies = self.run(commands, &CancellationToken::new()).await?;
+            let replies = self.run(commands, cancel).await?;
             let mut known = self.known();
             for reply in &replies {
                 // One that has no `CAPA` leaves what was believed: it may have `TOP` all the same,

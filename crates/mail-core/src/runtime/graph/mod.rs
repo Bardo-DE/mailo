@@ -126,8 +126,12 @@ impl GraphEngine {
     }
 
     /// List the folders, and keep them with what the mailbox supports.
-    pub async fn refresh_folders(&mut self, now: Timestamp) -> Result<(), RuntimeError> {
-        self.courier.folders(&self.server, now).await
+    pub async fn refresh_folders(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        self.courier.folders(&self.server, cancel, now).await
     }
 
     /// Follow what changed in `mailbox`, at most `budget` messages of it.

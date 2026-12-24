@@ -333,6 +333,7 @@ impl Pull for Jmap {
     fn folders<'a>(
         &'a self,
         known: Option<&'a str>,
+        _: &'a CancellationToken,
         now: Timestamp,
     ) -> Answer<'a, Result<Option<Listing>, Error>> {
         Box::pin(async move { self.noted(self.listed(known, now).await).await })

@@ -80,6 +80,8 @@ enum Fault {
     NoFolders,
     /// Answer everything, and hold a third message that is not a message.
     Unreadable,
+    /// Say nothing to the first command that begins with this.
+    SilentOnce(&'static str),
 }
 
 /// The mailbox's `UIDVALIDITY`, which a test can change under the client.
@@ -226,6 +228,12 @@ async fn session(
                     rest.clone()
                 });
 
+            if matches!(fault, Fault::SilentOnce(command) if upper.starts_with(command))
+                && faulted.fetch_add(1, Ordering::SeqCst) == 0
+            {
+                continue;
+            }
+
             let reply = if upper.starts_with("CAPABILITY") {
                 format!("* CAPABILITY IMAP4rev1 UIDPLUS MOVE UNSELECT\r\n{tag} OK done\r\n")
             } else if upper.starts_with("LOGIN") {
@@ -245,7 +253,10 @@ async fn session(
                          {tag} OK LIST completed.\r\n"
                     ),
                     Fault::NoFolders => format!("{tag} OK LIST completed.\r\n"),
-                    Fault::None | Fault::DropDuringFetch | Fault::Unreadable => format!(
+                    Fault::None
+                    | Fault::DropDuringFetch
+                    | Fault::Unreadable
+                    | Fault::SilentOnce(_) => format!(
                         "* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n\
                          * LIST (\\HasNoChildren \\Sent) \"/\" \"Sent\"\r\n\
                          * LIST (\\HasNoChildren \\Drafts) \"/\" \"Drafts\"\r\n\
@@ -259,7 +270,10 @@ async fn session(
                          {tag} OK LSUB completed.\r\n"
                     ),
                     Fault::NoFolders => format!("{tag} OK LSUB completed.\r\n"),
-                    Fault::None | Fault::DropDuringFetch | Fault::Unreadable => {
+                    Fault::None
+                    | Fault::DropDuringFetch
+                    | Fault::Unreadable
+                    | Fault::SilentOnce(_) => {
                         format!("* LSUB () \"/\" \"INBOX\"\r\n{tag} OK done\r\n")
                     }
                 }
@@ -1243,6 +1257,41 @@ async fn a_sweep_removes_what_was_deleted_elsewhere_and_nothing_else() {
     }
 }
 
+/// The app is closed while the server is still working out what it holds. What has been heard by
+/// then is nothing, and nothing is what an emptied mailbox answers too: taken for an answer, it
+/// would let go of every message in the folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sweep_stopped_before_its_answer_removes_nothing_and_is_made_again() {
+    let seen: Shared = Arc::new(Mutex::new(Seen::default()));
+    let (port, _validity) = serve(seen.clone(), Fault::SilentOnce("UID SEARCH")).await;
+    let absent = caps_with(Condstore::Absent);
+    let mut it = engine_with(port, tempfile::tempdir().unwrap(), absent).await;
+    let cancel = CancellationToken::new();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
+
+    let searches = || {
+        let seen = seen.lock().unwrap();
+        let asked = seen.commands.iter().filter(|c| c.starts_with("UID SEARCH"));
+        asked.count()
+    };
+    let later = now() + jiff::SignedDuration::from_hours(2);
+    let closing = async {
+        while searches() == 0 {
+            tokio::task::yield_now().await;
+        }
+        cancel.cancel();
+    };
+    let folder = inbox();
+    let (swept, ()) = tokio::join!(it.engine.sweep(&folder, &cancel, later), closing);
+    swept.unwrap();
+    assert_eq!(remote_rows(&it.store).await, 2, "the folder was let go of");
+
+    let cancel = CancellationToken::new();
+    it.engine.sweep(&folder, &cancel, later).await.unwrap();
+    assert_eq!(searches(), 2, "a sweep that was stopped was taken for made");
+    assert_eq!(remote_rows(&it.store).await, 2);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sweep_is_not_repeated_by_the_next_pass_before_it_is_due() {
     // The engine is built afresh for every pass, so the schedule has to live in the store: the
@@ -2108,7 +2157,7 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
 
     let e = it
         .engine
-        .refresh_folders()
+        .refresh_folders(&cancel)
         .await
         .expect_err("the same listing, asked for on its own");
     assert!(

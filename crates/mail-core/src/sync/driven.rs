@@ -121,10 +121,10 @@ impl<B: mail_proto::Backend + Send> Driven for AccountEngine<B> {
 
     async fn refresh_folders(
         &mut self,
-        _: &CancellationToken,
+        cancel: &CancellationToken,
         _: Timestamp,
     ) -> Result<(), RuntimeError> {
-        self.refresh_folders().await.map(drop)
+        self.refresh_folders(cancel).await.map(drop)
     }
 
     async fn headers(
@@ -208,10 +208,10 @@ impl Driven for GraphEngine {
 
     async fn refresh_caps(
         &mut self,
-        _: &CancellationToken,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
-        self.refresh_folders(now).await
+        self.refresh_folders(cancel, now).await
     }
 
     async fn folders_unlisted(&self) -> bool {
@@ -220,10 +220,10 @@ impl Driven for GraphEngine {
 
     async fn refresh_folders(
         &mut self,
-        _: &CancellationToken,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
-        self.refresh_folders(now).await
+        self.refresh_folders(cancel, now).await
     }
 
     async fn headers(
@@ -281,10 +281,10 @@ impl Driven for Pop3Engine {
 
     async fn refresh_caps(
         &mut self,
-        _: &CancellationToken,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
-        self.refresh_caps(now).await
+        self.refresh_caps(cancel, now).await
     }
 
     async fn folders_unlisted(&self) -> bool {

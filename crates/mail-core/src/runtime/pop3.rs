@@ -112,8 +112,12 @@ impl Pop3Engine {
     }
 
     /// Sign in, and keep what the server supports.
-    pub async fn refresh_caps(&mut self, now: Timestamp) -> Result<(), RuntimeError> {
-        self.courier.folders(&self.server, now).await
+    pub async fn refresh_caps(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        self.courier.folders(&self.server, cancel, now).await
     }
 
     /// Keep the headers of what is new, at most `budget` of them, and let go of what has left the

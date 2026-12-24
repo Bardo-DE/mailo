@@ -141,7 +141,9 @@ impl JmapEngine {
         labels: &[(LabelId, String)],
         now: Timestamp,
     ) -> Result<Searched, RuntimeError> {
-        self.courier.folders(&self.server, now).await?;
+        self.courier
+            .folders(&self.server, &CancellationToken::new(), now)
+            .await?;
         self.courier
             .search(&self.server, &self.server, filter, labels, now)
             .await
@@ -230,7 +232,7 @@ impl JmapEngine {
                 break;
             }
             let done = match step {
-                Step::Mail => match self.courier.folders(&self.server, now).await {
+                Step::Mail => match self.courier.folders(&self.server, cancel, now).await {
                     Ok(()) => {
                         self.courier
                             .sync(&self.server, cancel, now, HEADERS_PER_PASS, &mut report)

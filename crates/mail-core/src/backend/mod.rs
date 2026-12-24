@@ -279,6 +279,7 @@ pub trait Pull: Send + Sync {
     fn folders<'a>(
         &'a self,
         known: Option<&'a str>,
+        cancel: &'a CancellationToken,
         now: Timestamp,
     ) -> Answer<'a, Result<Option<Listing>, Error>>;
 

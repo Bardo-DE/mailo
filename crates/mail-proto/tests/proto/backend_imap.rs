@@ -11,7 +11,7 @@ use mail_domain::*;
 use mail_proto::Credential;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{
-    Backend, ImapAuth, ImapCommand, ImapSession, Moved, Progress, ProtoError, ProtoOutcome,
+    Backend, ImapAuth, ImapCommand, ImapSession, IoReady, Moved, Progress, ProtoError, ProtoOutcome,
 };
 
 fn caps(labels: ServerLabels, archive: ArchiveMeans) -> AccountCaps {
@@ -65,6 +65,36 @@ fn imap_ref(mailbox: &str, uid: u32) -> RemoteRef {
         mailbox: mailbox.to_owned(),
         uidvalidity: 1,
         uid,
+    }
+}
+
+/// An operation stopped before the server answered has no outcome: a listing would read as an
+/// emptied mailbox, and a move as made.
+#[test]
+fn an_operation_interrupted_before_its_answer_is_not_done() {
+    let ops = [
+        ProtoOp::FetchCaps,
+        ProtoOp::ListFolders,
+        ProtoOp::FetchEnvelopes {
+            mailbox: inbox(),
+            since: FetchSince::Beginning,
+        },
+        ProtoOp::ListRemote {
+            mailbox: inbox(),
+            since: None,
+        },
+        ProtoOp::SetMailbox {
+            remotes: vec![imap_ref("INBOX", 42)],
+            role: MailboxRole::Archive,
+        },
+    ];
+    for op in ops {
+        let archive = ArchiveMeans::MoveToFolder("Archive".to_owned());
+        let mut backend = backend(caps(ServerLabels::LocalOnly, archive));
+        backend.begin(op.clone());
+        backend.feed(IoReady::Bytes(b"* OK ready\r\n".to_vec()));
+        let left = backend.feed(IoReady::Interrupt);
+        assert!(matches!(left, Progress::Need(_)), "{op:?}: {left:?}");
     }
 }
 

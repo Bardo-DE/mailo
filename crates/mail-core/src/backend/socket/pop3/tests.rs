@@ -147,7 +147,7 @@ async fn what_the_server_supports_is_asked_and_never_invented() {
         let (_, port) = serve(Server { capa, ..three() }).await;
         let pop3 = pop3(port, ServerCopies::Kept, Supported::Absent);
         let listing = pop3
-            .folders(None, Timestamp::UNIX_EPOCH)
+            .folders(None, &CancellationToken::new(), Timestamp::UNIX_EPOCH)
             .await
             .unwrap()
             .unwrap();

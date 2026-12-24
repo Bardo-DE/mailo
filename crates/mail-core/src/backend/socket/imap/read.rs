@@ -161,12 +161,12 @@ impl<B: Backend + Send> Pull for Imap<B> {
     fn folders<'a>(
         &'a self,
         _: Option<&'a str>,
+        cancel: &'a CancellationToken,
         _: Timestamp,
     ) -> Answer<'a, Result<Option<Listing>, Error>> {
         Box::pin(async move {
-            let cancel = CancellationToken::new();
             let ProtoOutcome::Folders { caps, listed } =
-                self.run(ProtoOp::ListFolders, None, &cancel).await?
+                self.run(ProtoOp::ListFolders, None, cancel).await?
             else {
                 return Err(unasked("a listing of folders"));
             };

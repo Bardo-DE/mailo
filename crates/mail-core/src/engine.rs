@@ -875,12 +875,18 @@ impl<B: Backend + Send> AccountEngine<B> {
         let mut write = self.courier.store.write().await?;
         account::put_caps(&mut write, &self.courier.account, &caps).await?;
         write.commit().await?;
-        self.list_folders().await?;
+        self.believed = caps;
+        let mut read = self.courier.store.read().await?;
+        self.courier.caps = account::caps(&mut read, &self.courier.account).await?;
+        drop(read);
+        self.list_folders(cancel).await?;
         Ok(self.caps().clone())
     }
 
-    async fn list_folders(&mut self) -> Result<(), RuntimeError> {
-        self.courier.folders(&self.server, self.clock.now()).await?;
+    async fn list_folders(&mut self, cancel: &CancellationToken) -> Result<(), RuntimeError> {
+        self.courier
+            .folders(&self.server, cancel, self.clock.now())
+            .await?;
         self.believed = self.server.believed().await;
         Ok(())
     }
@@ -894,8 +900,11 @@ impl<B: Backend + Send> AccountEngine<B> {
     ///
     /// The second half of [`AccountEngine::refresh_caps`] on its own, for when the list is
     /// wanted and the capabilities are not stale. The roles come with it, as they always have.
-    pub async fn refresh_folders(&mut self) -> Result<Vec<mail_domain::Folder>, RuntimeError> {
-        self.list_folders().await?;
+    pub async fn refresh_folders(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<mail_domain::Folder>, RuntimeError> {
+        self.list_folders(cancel).await?;
         Ok(self
             .folders_listed()
             .await?

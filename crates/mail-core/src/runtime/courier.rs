@@ -82,8 +82,13 @@ impl std::fmt::Debug for Courier {
 
 impl Courier {
     /// Store the folders if they changed.
-    pub async fn folders(&mut self, pull: &dyn Pull, now: Timestamp) -> Result<(), RuntimeError> {
-        let Some(listing) = pull.folders(self.listed.as_deref(), now).await? else {
+    pub async fn folders(
+        &mut self,
+        pull: &dyn Pull,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        let Some(listing) = pull.folders(self.listed.as_deref(), cancel, now).await? else {
             return Ok(());
         };
         let mut write = self.store.write().await?;
@@ -716,7 +721,7 @@ impl Courier {
             outbox::due(&mut read, &self.account, now).await?
         };
         if !due.is_empty() && self.caps.is_none() {
-            self.folders(pull, now).await?;
+            self.folders(pull, cancel, now).await?;
         }
         for entry in due {
             let id = entry.id;

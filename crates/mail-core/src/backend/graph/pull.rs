@@ -389,6 +389,7 @@ impl Pull for Graph {
     fn folders<'a>(
         &'a self,
         _: Option<&'a str>,
+        _: &'a CancellationToken,
         now: Timestamp,
     ) -> Answer<'a, Result<Option<Listing>, Error>> {
         Box::pin(async move { self.listing(now).await.map(Some) })
