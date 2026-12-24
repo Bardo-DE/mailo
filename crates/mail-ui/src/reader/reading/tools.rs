@@ -152,11 +152,21 @@ enum Further {
     Unsubscribe,
 }
 
+/// The ⋯'s menu. It comes up once everything that decides its rows is known, so none is put in
+/// above another as the pointer is about to press it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum More {
+    Shut,
+    /// Pressed, with an answer still to come.
+    Asked,
+    Up,
+}
+
 /// The ⋯: the conversation's quieter actions, through the row's own press, so a pick lands on
 /// the undo stack and asks first where the row's would. `peek` is the pane's mode, and `None` in
 /// a window of its own, which has no View. `leave` is the conversation's way out of its list,
 /// once the reader has found one; `list` is whether its newest message names the list's address,
-/// once the reader has found that.
+/// once the reader has found that; `looked` is whether it has looked for both.
 #[component]
 pub(super) fn ReaderMore(
     summary: ThreadSummary,
@@ -165,9 +175,10 @@ pub(super) fn ReaderMore(
     shell: Signal<Shell>,
     #[props(default)] leave: Option<Offer>,
     #[props(default)] list: bool,
+    looked: bool,
     #[props(default)] files: Option<(MessageId, usize)>,
 ) -> Element {
-    let mut open = use_signal(|| false);
+    let mut menu = use_signal(|| More::Shut);
     let mut further = use_signal(|| Further::None);
     let tool = use_signal(|| None::<MountedRef>);
     let id = summary.id;
@@ -187,6 +198,12 @@ pub(super) fn ReaderMore(
         }
     });
     let blocking = blocked.read().clone().flatten();
+    let known = looked && blocked.read().is_some();
+    use_effect(use_reactive!(|known| {
+        if known && menu() == More::Asked {
+            menu.set(More::Up);
+        }
+    }));
     let sender = blocking
         .clone()
         .map(|email| (summary.account.clone(), email.to_string()));
@@ -231,9 +248,12 @@ pub(super) fn ReaderMore(
             label: copy::aria::MORE.to_owned(),
             title: Some(copy::tooltips::MORE.to_owned()),
             common: mounted_into(tool),
-            onclick: move |_| open.toggle(),
+            onclick: move |_| {
+                let next = if menu() == More::Shut { More::Asked } else { More::Shut };
+                menu.set(next);
+            },
         }
-        if open() {
+        if menu() == More::Up {
             Menu::<Pick> {
                 placement: MenuPlacement::Popup,
                 anchor: anchor_at(tool()),
@@ -243,7 +263,7 @@ pub(super) fn ReaderMore(
                     ..Common::default()
                 },
                 onpick: move |pick: Pick| {
-                    open.set(false);
+                    menu.set(More::Shut);
                     match pick {
                         // Unsnooze acts at once; Snooze, Label and Move open their menus here.
                         Pick::Press(pressed) => press(shell, id, pressed, Opened::Reader),
@@ -277,7 +297,7 @@ pub(super) fn ReaderMore(
                         Pick::DeleteDraft | Pick::CancelSending | Pick::Vip | Pick::Flags => {}
                     }
                 },
-                onclose: move |_| open.set(false),
+                onclose: move |_| menu.set(More::Shut),
             }
         }
         FurtherMenus { summary: summary.clone(), opened: Opened::Reader, shell, anchor: tool() }

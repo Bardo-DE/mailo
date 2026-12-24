@@ -112,7 +112,9 @@ fn a_sender_is_renamed_from_their_name_in_the_reader() {
         window.until("the field shows the name the mail gave", |h| {
             h.attr(".contact-editor input", "value").as_deref() == Some("Ada Lovelace")
         });
-        window.press(&[PRIMARY], Key::Char('a'), 1);
+        // Typed with no pause after the chord: the window redraws a few more times as the editor
+        // settles, and a redraw in the pause would lose the selection too.
+        window.harness.chord(&[PRIMARY], Key::Char('a'));
         window.type_text("Ada King");
         window.until("the field holds the new name", |h| {
             h.attr(".contact-editor input", "value").as_deref() == Some("Ada King")

@@ -277,10 +277,10 @@ pub fn Reader(
     let unread = use_hook(|| Rc::new(RefCell::new(HashSet::<MessageId>::new())));
     // The conversation's way out of its list, as the lookout found it, under the key it was
     // found for (`leave_key`): the ⋯ offers it only under this conversation's key.
-    let way_out = use_signal(|| None::<(String, crate::reader::unsubscribe::Offer)>);
-    // Whether the newest message names its list's address, as the key it was found under: the ⋯
-    // offers Reply to List only under this conversation's key.
-    let list_post = use_signal(|| None::<String>);
+    let way_out = use_signal(|| None::<(String, Option<crate::reader::unsubscribe::Offer>)>);
+    // Whether the newest message names its list's address, under the key that was found for: the
+    // ⋯ offers Reply to List only under this conversation's key.
+    let list_post = use_signal(|| None::<(String, bool)>);
     // The window's consent to remote images, and this reader's claim on it; closing the reader
     // takes back what it granted.
     let consent = use_hook(|| {
@@ -517,7 +517,12 @@ pub fn Reader(
         .as_ref()
         .filter(|(found, _)| *found == leave_key)
         .map(|(_, offer)| offer.clone());
-    let list = list_post.read().as_deref() == Some(leave_key.as_str());
+    let list = list_post
+        .read()
+        .as_ref()
+        .filter(|(found, _)| *found == leave_key)
+        .map(|(_, named)| *named);
+    let sought = leave.is_some() && list.is_some();
     // An encrypted message's subject travels inside it; the outside says `...`. A message shown
     // alone is titled with its own.
     let titled = match only {
@@ -641,8 +646,9 @@ pub fn Reader(
                             toolbar: toolbar.clone(),
                             peek: (place == ReaderIn::Pane).then_some(peek),
                             shell,
-                            leave,
-                            list,
+                            leave: leave.flatten(),
+                            list: list == Some(true),
+                            looked: sought,
                             files,
                         }
                     }

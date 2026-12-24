@@ -3,7 +3,7 @@
 
 use mail_ui_model::copy;
 
-use super::drive::Key;
+use super::drive::{Drive, Key};
 use super::hands::{click, type_text, until};
 use super::seed::ME;
 use super::window::{Window, account};
@@ -19,6 +19,8 @@ async fn kept(
 
 /// The editor on a signature's page.
 const EDITOR: &str = ".sig-edit .c-body";
+/// The Back button of the page shown over the account's.
+const BACK: &str = "[*|data-presence=\"present\"] > .ds-page-header button";
 
 /// The account's drafts, as the window's own client reads them.
 async fn drafts(window: &Window) -> Vec<mail_domain::Draft> {
@@ -54,6 +56,11 @@ fn a_signature_made_in_settings_signs_a_new_message() {
             click(settings, &new);
             until(settings, "the new signature's page is pushed", |h| {
                 h.count(EDITOR) == 1
+            });
+            // The page pushed takes the keyboard to its Back button once it is drawn: clicked
+            // before that, the editor would lose it again.
+            until(settings, "the page has the keyboard", |h| {
+                h.is_focused(BACK)
             });
             click(settings, EDITOR);
             type_text(settings, "Ada Lovelace");

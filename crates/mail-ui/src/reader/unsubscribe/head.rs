@@ -36,7 +36,7 @@ pub fn Lookout(
     thread: ThreadId,
     bodies: Bodies,
     tag: String,
-    found: Signal<Option<(String, Offer)>>,
+    found: Signal<Option<(String, Option<Offer>)>>,
 ) -> Element {
     let looks = mail_ui_kit::cache::use_looks();
     let _look = use_resource(move || {
@@ -52,7 +52,7 @@ pub fn Lookout(
             };
             // Only a way out this client can say something about is offered.
             let offer = offer.filter(|offer| ask(offer).is_some());
-            found.set(offer.map(|offer| (tag, offer)));
+            found.set(Some((tag, offer)));
         }
     });
     rsx! {}

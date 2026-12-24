@@ -252,6 +252,11 @@ fn the_slash_menu_makes_a_quote_and_a_code_block_and_an_at_sign_puts_a_person_in
             window.until("the menu goes", |h| h.count(".ds-menu") == 0);
         };
         window.type_text("thanks @grac");
+        // The whole book's top is offered until the book has answered for what was typed.
+        window.until("@ offers Grace first", |h| {
+            h.text_of(".ds-menu .ds-menu-item")
+                .is_some_and(|first| first.contains("Grace Hopper"))
+        });
         pick(&mut window, "@ offers the contact");
         window.type_text("\n/quo");
         pick(&mut window, "/ opens its menu");
