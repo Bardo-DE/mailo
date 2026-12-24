@@ -202,6 +202,7 @@ fn at(provider: &Provider, client_id: &str, client_secret: Option<&str>) -> Opti
         issuer: provider.issuer.clone()?,
         client_id: client_id.to_owned(),
         client_secret: client_secret.map(SecretText::new),
+        // Checked as the row or the table was read, so there is no fault here to tell.
         endpoints: Endpoints::parse(&server.authorize, &server.token).ok()?,
         parameters: server.parameters.clone(),
         whose: match &server.userinfo {
