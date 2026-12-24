@@ -336,29 +336,28 @@ pub async fn execute(
         // One told to wait (the login item's, which launchd would not start again after a clean
         // exit) asks again every [`AGAIN`] and takes over once that one ends, as at ⌘Q
         // of mailo.app. The settings are read once it watches, not before it waited.
-        let watching = loop {
-            match mail_core::agent::ipc::watching::claim(
+        let _watching = loop {
+            match mail_core::agent::watching::claim(
                 mail_os::process::profile().id(),
                 &mail_os::process::environment(),
-            ) {
+            )
+            .await
+            {
                 Ok(held) => break held,
-                Err(mail_core::agent::ipc::watching::Refused::AlreadyWatching) if *wait => {
+                Err(mail_core::agent::watching::Refused::AlreadyWatching) if *wait => {
                     tokio::time::sleep(AGAIN).await;
                 }
-                Err(mail_core::agent::ipc::watching::Refused::AlreadyWatching) => {
+                Err(mail_core::agent::watching::Refused::AlreadyWatching) => {
                     println!("a mailo watch is already running; leaving it to it");
                     return Ok(());
                 }
-                Err(mail_core::agent::ipc::watching::Refused::Failed(why)) => {
+                Err(mail_core::agent::watching::Refused::Failed(why)) => {
                     return Err(format!(
                         "can't tell whether a mailo watch is running: {why}"
                     ));
                 }
             }
         };
-        if let Some(why) = watching.doorless() {
-            eprintln!("Sync in an open window will not reach this watch: {why}");
-        }
         // The unread count on the launcher, kept up whether or not a window is open. (Not on
         // macOS, where the Dock tile is mailo.app's, which keeps it itself.)
         crate::cli::session::keep_the_launchers_badge(store.clone());
@@ -390,29 +389,23 @@ pub async fn execute(
                 config,
             )),
         };
-        // A Sync asked for at the watch's door (`ipc::watching`) is a pass now, here.
-        let asked = watching.asked();
         // The accounts as they change: one added, or one signed in by a window, is fetched
         // from then on.
         let accounts = crate::watch::follow_accounts(&store, config);
         // Never ends for an account that cannot sync (none signed in yet, a credential the
         // server refused): that is said once, and the watch idles until the accounts change.
         // Ended by its unit, by Ctrl-C, or by an error the watch itself cannot run past.
-        let ends = crate::watch::run(
+        return crate::watch::run(
             &mail,
             config,
             notices,
             std::sync::Arc::new(say),
-            asked,
             accounts,
             // No window here to say what is about to be read.
             Default::default(),
         )
         .await
-        .map_err(super::remedy::error)?;
-        let accounts = mail.roster().await.map_err(super::remedy::error)?;
-        print!("{}", super::sync::run_text(&accounts, &ends));
-        return Err("stopped watching; nothing left to watch".to_owned());
+        .map_err(super::remedy::error);
     }
 
     print!(

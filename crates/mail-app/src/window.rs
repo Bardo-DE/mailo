@@ -43,7 +43,6 @@ pub fn open(
     }));
     let resident = mail_ui::ui::Resident {
         stays,
-        watching_here: crate::background::watching_here,
         // The Dock's count, kept by the app itself, whether a window is open or not and whoever
         // watches: no other process can badge the tile.
         keep_badge: stays.then(|| {

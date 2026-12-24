@@ -45,8 +45,6 @@ impl std::fmt::Debug for Program {
 pub struct Resident {
     /// Whether the app goes on with no window open.
     pub stays: bool,
-    /// Whether this process is the one watching, which a window leaves scheduled fetching to.
-    pub watching_here: fn() -> bool,
     /// Keeps the Dock's count with the launcher's badge, in a task of its own, for as long as
     /// the process runs. Only where the app [`stays`](Resident::stays).
     pub keep_badge: Option<KeepBadge>,
@@ -80,7 +78,6 @@ impl Resident {
     pub fn ends_with_the_window() -> Resident {
         Resident {
             stays: false,
-            watching_here: || false,
             keep_badge: None,
         }
     }

@@ -2,8 +2,8 @@
 //! new mail, what tells it that the accounts have changed, and the run itself.
 
 use mail_core::client::notify::desktop::Desktop;
-use mail_core::sync::report::{PassEnd, Watched};
-use mail_core::sync::watcher::{Asked, Live};
+use mail_core::sync::report::Watched;
+use mail_core::sync::watcher::{Accounts, Live};
 use mail_core::wanted::Wanted;
 use mail_core::{CoreError, Mail, Store, Topics};
 use mail_ui_model::settings::{Notices, SettingsFile};
@@ -66,7 +66,7 @@ async fn intervals(
 /// A receiver that moves whenever the accounts that have a server, how often each is fetched,
 /// or when each last finished a pass have changed: read again after each commit, this process's
 /// or another's, and every [`ACCOUNTS_EVERY`], by a task of its own.
-pub fn follow_accounts(store: &Arc<Store>, config: Option<&Path>) -> Asked {
+pub fn follow_accounts(store: &Arc<Store>, config: Option<&Path>) -> Accounts {
     let (moved, accounts) = tokio::sync::watch::channel(0u64);
     let mut written = store.subscribe();
     let mail = crate::reach::mail(store, config);
@@ -99,19 +99,17 @@ pub fn notices(desktop: Desktop, config: Option<&Path>) -> Arc<Notices> {
 }
 
 /// Watch over `mail` for as long as the process runs, saying new mail through `notices` (`None`
-/// says nothing) and each other thing to `tell`. `asked` is the watch's door, `accounts` moves
-/// when the accounts have ([`follow_accounts`]), and `wanted` is what a window of this process is
-/// fetching itself. How the junk filter behaves is read from `config`'s settings as each pass
-/// starts.
+/// says nothing) and each other thing to `tell`. `accounts` moves when the accounts have
+/// ([`follow_accounts`]), and `wanted` is what a window of this process is fetching itself. How
+/// the junk filter behaves is read from `config`'s settings as each pass starts.
 pub async fn run(
     mail: &Mail,
     config: Option<&Path>,
     notices: Option<Arc<Notices>>,
     tell: Arc<dyn Fn(Watched) + Send + Sync>,
-    asked: Asked,
-    accounts: Asked,
+    accounts: Accounts,
     wanted: Wanted,
-) -> Result<Vec<PassEnd>, CoreError> {
+) -> Result<(), CoreError> {
     let notifier = notices
         .clone()
         .map(|notices| notices as Arc<dyn mail_logic::notify::Notifier>);
@@ -126,15 +124,7 @@ pub async fn run(
         junk: Arc::new(move || crate::reach::junk(kept.as_deref())),
     };
     mail.sync()
-        .watch_until(
-            notifier,
-            live,
-            tell,
-            Some(asked),
-            Some(accounts),
-            mail_core::schedule::End::Never,
-            wanted,
-        )
+        .watch(notifier, live, tell, accounts, wanted)
         .await
 }
 

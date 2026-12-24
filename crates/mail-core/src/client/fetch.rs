@@ -18,7 +18,7 @@ use crate::client::handle::{Shared, survive};
 use crate::fetch::{FolderEffect, FolderEvent};
 use crate::mail::Clock;
 use crate::schedule::{
-    self, Change, End, Heard, Hold, Host, ListenCall, Local, Note, PassCall, Scheduler,
+    self, Change, Heard, Hold, Host, ListenCall, Local, Note, PassCall, Scheduler,
 };
 use crate::sync::report::{Hooks, PassEnd, Progress, outcome};
 use futures_util::future::BoxFuture;
@@ -571,7 +571,7 @@ async fn passes(shared: Arc<Shared>, mut inbox: UnboundedReceiver<Note>) {
             let every = fetcher.told.lock().await.every.iter().cloned().collect();
             let tx = fetcher.tx.clone();
             Scheduler::new(host.clone(), shared.store_arc(), links, every, tx)
-                .run(&mut inbox, End::Never)
+                .run(&mut inbox)
                 .await
         };
         if survive("fetching mail", scheduling).await.is_some() {

@@ -4,16 +4,15 @@
 //! account, a pass at each account's interval, a connection held to hear the server push where it
 //! can, a backoff after a failure, and no pass at all for an account whose credential the server
 //! refused. What this adds is what a watch is for. Each pass that ends is handed to the caller
-//! ([`Watched`]), what it fetched is announced ([`told`]), and the run ends once every account
-//! has stopped for a reason only a person can clear.
+//! ([`Watched`]), what it fetched is announced ([`told`]).
 
 use super::report::{AccountReport, Hooks, PassEnd, Progress, Watched, outcome};
 use super::{Announce, live};
 use crate::error::{CoreError, Logged};
-use crate::fetch::{Event, Trigger};
+use crate::fetch::Event;
 use crate::mail::{Clock, Mail, SyncOps};
 use crate::runtime::wanted::Wanted;
-use crate::schedule::{Change, End, Host, ListenCall, Local, Note, PassCall, Scheduler};
+use crate::schedule::{Change, Host, ListenCall, Local, Note, PassCall, Scheduler};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_logic::junk::Policy;
@@ -21,13 +20,13 @@ use mail_logic::notify::{Notifier, Whom};
 use mail_logic::schedule::{Daemon, Lost, Schedule};
 use mail_store::Store;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
-/// What a watch's scheduler listens on for a pass someone asked for at the watch's door
-/// (`crate::agent::ipc::watching::Watching::asked`): it moves once for each request.
-pub type Asked = watch::Receiver<u64>;
+/// What a watch's scheduler listens on to hear that the accounts may have changed: it moves once
+/// for each change.
+pub type Accounts = watch::Receiver<u64>;
 
 /// Announce what `report`'s pass stored for the first time, to whom `whom` says: the one way new
 /// mail is said, by a watch and by a window.
@@ -108,71 +107,29 @@ impl std::fmt::Debug for Live {
 }
 
 impl SyncOps<'_> {
-    /// Keep syncing until every account has stopped for a reason worth stopping for.
+    /// Keep syncing for as long as the caller lets it: `mailo watch`, and the watch mailo.app runs
+    /// in its own process while it is open (`mail_app::background`). It returns only for a reason
+    /// not to start; an account whose sign-in is refused is left until it is signed in again.
     ///
-    /// IDLE is a connection held open for as long as the server allows, so it needs a process
-    /// whose job is to stay open; the window is not that when it is closed, so this is.
+    /// `notifier` is where what each pass fetches is announced: the desktop's service in the
+    /// binary, `None` for a watch that says nothing aloud. Each other thing the watch would say
+    /// is handed to `tell` as it happens ([`Watched`]) and the caller words it. `live` is what is
+    /// asked again as each pass goes by.
     ///
-    /// `notifier` is where what each pass fetches is announced: the desktop's
-    /// service in the binary, `None` for a watch that says nothing aloud. `whom` is whose new
-    /// mail it says, everyone's or the VIPs' alone, asked as each pass ends so that a change of
-    /// the setting is followed from the next pass.
-    ///
-    /// A watch has no end to return a report at, so each thing it would say is handed to `tell`
-    /// as it happens ([`Watched`]) and the caller words it. It returns only once every account
-    /// has stopped, with how each last ended.
-    ///
-    /// `junk` is how the junk filter behaves, asked as each pass starts, as `whom` is asked as
-    /// each ends: a handle's own setting is the one it was built with, which a watch that runs
-    /// for days would keep for as long.
-    ///
-    /// `asked` is the watch's door (`crate::agent::ipc::watching::Watching::asked`): each time it
-    /// moves, every account is asked for a pass now, as the window's Sync asks its own.
+    /// `accounts` moves when the accounts may have changed: each time, they are read again, so an
+    /// account added in a window is fetched on the watch's schedule from then on, and one removed
+    /// stops being; one whose pass finished elsewhere since is told it was signed in ([`follow`]).
+    /// `wanted` is what a window of this process is about to read and fetching itself
+    /// (`crate::client::Client::wanted`): each pass fetches bodies around it. `mailo watch` has
+    /// no window and passes the default.
     pub async fn watch(
         &self,
         notifier: Option<Arc<dyn Notifier>>,
         live: Live,
         tell: Arc<dyn Fn(Watched) + Send + Sync>,
-        asked: Option<Asked>,
-    ) -> Result<Vec<PassEnd>, CoreError> {
-        self.watch_until(
-            notifier,
-            live,
-            tell,
-            asked,
-            None,
-            End::WhenStuck,
-            Wanted::default(),
-        )
-        .await
-    }
-
-    /// [`watch`](Self::watch), for a watch that follows the accounts: `mailo watch`, and the one
-    /// mailo.app runs in its own process while it is open (`mail_app::background`).
-    ///
-    /// `accounts` moves when the accounts may have changed: each time, they are read again, so an
-    /// account added in a window of the same process is fetched on the watch's schedule from then
-    /// on, and one removed stops being; one whose pass finished elsewhere since is told it was
-    /// signed in ([`follow`]). `end` is when the run returns: [`End::WhenStuck`] for a run that
-    /// has nothing left to do once every account is refused; [`End::Never`] for a watch that
-    /// runs for the session (`mailo watch`, the app's), which a sign-in may bring back to life.
-    /// `wanted` is what that window is about to read and fetching itself
-    /// (`crate::client::Client::wanted`): each pass fetches bodies around it, as the window's own
-    /// passes do. `mailo watch` has no window and passes the default.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the notifier, the window's hooks, the end and the wanted fetch are each the caller's own"
-    )]
-    pub async fn watch_until(
-        &self,
-        notifier: Option<Arc<dyn Notifier>>,
-        live: Live,
-        tell: Arc<dyn Fn(Watched) + Send + Sync>,
-        asked: Option<Asked>,
-        accounts: Option<Asked>,
-        end: End,
+        accounts: Accounts,
         wanted: Wanted,
-    ) -> Result<Vec<PassEnd>, CoreError> {
+    ) -> Result<(), CoreError> {
         let Live { whom, junk } = live;
         let mail = self.0;
         // Read once up front: an unreadable registry is a reason not to start, where it would
@@ -185,7 +142,6 @@ impl SyncOps<'_> {
             junk,
             tell,
             wanted,
-            ends: Mutex::new(BTreeMap::new()),
         });
         let (tx, mut inbox) = tokio::sync::mpsc::unbounded_channel();
         let scheduler = Scheduler::new(
@@ -203,18 +159,10 @@ impl SyncOps<'_> {
         )]
         let _ = tx.send(Note::Accounts(intervals(mail).await));
         tokio::select! {
-            _ = scheduler.run(&mut inbox, end) => {}
-            () = answer(asked, mail, tx.clone()) => {}
+            () = scheduler.run(&mut inbox) => {}
             () = follow(accounts, mail, tx) => {}
         }
-        let mut ends = std::mem::take(&mut *host.ends());
-        // In the order the accounts are configured.
-        Ok(mail
-            .roster()
-            .await?
-            .iter()
-            .filter_map(|account| ends.remove(&account.id))
-            .collect())
+        Ok(())
     }
 }
 
@@ -226,25 +174,6 @@ async fn intervals(mail: &Mail) -> Vec<(AccountId, std::time::Duration)> {
         .await
         .or_log_default("the accounts could not be read");
     super::due::intervals(&accounts)
-}
-
-/// Ask every account for a pass each time `asked` moves, as a person's Sync does: a pass starts
-/// at once on a link at rest (a parked IDLE holds a connection of its own and is not in the
-/// way), and a link already in a pass is in the middle of what was asked for. Never returns: the
-/// scheduler's end is the watch's.
-pub async fn answer(asked: Option<Asked>, mail: &Mail, tx: UnboundedSender<Note>) {
-    if let Some(mut asked) = asked {
-        while asked.changed().await.is_ok() {
-            for (account, _) in intervals(mail).await {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "the send fails only once the scheduler has stopped, and then nobody is left to ask"
-                )]
-                let _ = tx.send(Note::Event(account, Event::Start(Trigger::Manual)));
-            }
-        }
-    }
-    std::future::pending::<()>().await;
 }
 
 /// When each account with a server last finished a pass, as the store has it, whichever process
@@ -266,36 +195,34 @@ pub async fn finished(mail: &Mail) -> BTreeMap<AccountId, Option<Timestamp>> {
     finished
 }
 
-/// Tell the scheduler the accounts as they are now each time `accounts` moves. Never returns, as
-/// [`answer`] does not.
+/// Tell the scheduler the accounts as they are now each time `accounts` moves. Never returns: the
+/// scheduler's end is the watch's.
 ///
 /// An account whose pass finished in another process since the last look (a window that signed
 /// it in) is told [`Event::SignedIn`]: a link here that stopped for want of a sign-in starts
 /// again, and any other link takes no notice.
-pub async fn follow(accounts: Option<Asked>, mail: &Mail, tx: UnboundedSender<Note>) {
-    if let Some(mut accounts) = accounts {
-        let mut seen = finished(mail).await;
-        while accounts.changed().await.is_ok() {
-            // Both are read before either is told, so what is told of one look is of one moment.
-            let listed = intervals(mail).await;
-            let now = finished(mail).await;
-            // The send fails only once the scheduler has stopped, and then nobody is left to tell.
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the send fails only once the scheduler has stopped, and then nobody is left to tell"
-            )]
-            let _ = tx.send(Note::Accounts(listed));
-            for (account, at) in &now {
-                if at.is_some() && seen.get(account) != Some(at) {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "a scheduler that has stopped has no link left to start"
-                    )]
-                    let _ = tx.send(Note::Event(account.clone(), Event::SignedIn));
-                }
+pub async fn follow(mut accounts: Accounts, mail: &Mail, tx: UnboundedSender<Note>) {
+    let mut seen = finished(mail).await;
+    while accounts.changed().await.is_ok() {
+        // Both are read before either is told, so what is told of one look is of one moment.
+        let listed = intervals(mail).await;
+        let now = finished(mail).await;
+        // The send fails only once the scheduler has stopped, and then nobody is left to tell.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the send fails only once the scheduler has stopped, and then nobody is left to tell"
+        )]
+        let _ = tx.send(Note::Accounts(listed));
+        for (account, at) in &now {
+            if at.is_some() && seen.get(account) != Some(at) {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a scheduler that has stopped has no link left to start"
+                )]
+                let _ = tx.send(Note::Event(account.clone(), Event::SignedIn));
             }
-            seen = now;
         }
+        seen = now;
     }
     std::future::pending::<()>().await;
 }
@@ -343,17 +270,9 @@ struct Watching {
     tell: Arc<dyn Fn(Watched) + Send + Sync>,
     /// What the window of this process is about to read, if there is one.
     wanted: Wanted,
-    /// How each account's latest pass ended.
-    ends: Mutex<BTreeMap<AccountId, PassEnd>>,
 }
 
 impl Watching {
-    /// How each account's latest pass ended. A panic elsewhere while it was held cannot leave
-    /// it half-changed, so a poisoned lock is still good.
-    fn ends(&self) -> std::sync::MutexGuard<'_, BTreeMap<AccountId, PassEnd>> {
-        self.ends.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// The handle a pass runs over: the watch's, with the junk filter as it is set now.
     fn mail_now(&self) -> Mail {
         self.mail.clone().with_junk((self.junk)())
@@ -430,7 +349,6 @@ impl Host for Watching {
                             None => Announce::Quietly,
                         };
                         told(end, announce, started, &*self.tell).await;
-                        self.ends().insert(end.account(), end.clone());
                     }
                 }
                 Err(why) => (self.tell)(Watched::RunFailed {
@@ -464,6 +382,7 @@ mod tests {
     use super::*;
     use crate::support_tests::{account, caps};
     use mail_store::Store;
+    use std::sync::Mutex;
 
     use mail_domain::*;
 
@@ -538,7 +457,6 @@ mod tests {
             junk: Arc::new(junk),
             tell: Arc::new(|_| {}),
             wanted: Wanted::default(),
-            ends: Mutex::new(BTreeMap::new()),
         };
         assert_eq!(host.mail_now().junk().filtering, Filtering::Off);
         *now.lock().unwrap() = Policy {
@@ -553,42 +471,6 @@ mod tests {
         );
     }
 
-    /// A Sync asked for at the watch's door was refused, so a window that left fetching to the
-    /// watch had a Sync that did nothing. Now each ask is a manual pass of every account, on
-    /// the watch's own scheduler.
-    #[tokio::test]
-    async fn an_ask_at_the_door_starts_a_pass_of_every_account() {
-        let (_dir, store) = store().await;
-        let mail = Mail::new(
-            std::sync::Arc::new(store),
-            tokio::runtime::Handle::current(),
-        );
-        let (asks, asked) = tokio::sync::watch::channel(0u64);
-        let (tx, mut notes) = tokio::sync::mpsc::unbounded_channel();
-        let answering = answer(Some(asked), &mail, tx);
-        tokio::pin!(answering);
-
-        // Nothing is started before anyone asks.
-        tokio::select! {
-            biased;
-            () = &mut answering => panic!("the answer ended"),
-            () = tokio::task::yield_now() => {}
-        }
-        assert!(notes.try_recv().is_err(), "a pass nobody asked for");
-
-        asks.send_modify(|n| *n += 1);
-        let note = tokio::select! {
-            () = &mut answering => panic!("the answer ended"),
-            note = notes.recv() => note,
-        };
-        match note {
-            Some(Note::Event(started, Event::Start(Trigger::Manual))) => {
-                assert_eq!(started, account());
-            }
-            other => panic!("not a manual pass: {other:?}"),
-        }
-    }
-
     /// A watch that idles on an account nobody has signed in hears of it once a window signs it
     /// in: the pass that window finished is in the store, and the watch's link is told so.
     #[tokio::test]
@@ -598,7 +480,7 @@ mod tests {
         let mail = Mail::new(store.clone(), tokio::runtime::Handle::current());
         let (moves, accounts) = tokio::sync::watch::channel(0u64);
         let (tx, mut notes) = tokio::sync::mpsc::unbounded_channel();
-        let following = follow(Some(accounts), &mail, tx);
+        let following = follow(accounts, &mail, tx);
         tokio::pin!(following);
         macro_rules! next {
             () => {
@@ -649,7 +531,6 @@ mod tests {
             junk: Arc::new(Policy::default),
             tell: Arc::new(|_| {}),
             wanted: window.clone(),
-            ends: Mutex::new(BTreeMap::new()),
         };
         let thread = ThreadId::from_uuid(uuid::Uuid::from_u128(7));
         window.ask_first(&[thread]);

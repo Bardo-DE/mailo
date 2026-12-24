@@ -701,7 +701,7 @@ async fn a_pass_is_handed_what_its_hosts_window_wants() {
         eventually("a pass ran", || host.runs() == 1).await;
     };
     tokio::select! {
-        _ = scheduler.run(&mut rx, End::Never) => panic!("the scheduler ended on its own"),
+        _ = scheduler.run(&mut rx) => panic!("the scheduler ended on its own"),
         () = driver => {}
     }
     assert_eq!(*host.told.lock().unwrap(), [vec![thread]]);
@@ -729,7 +729,7 @@ async fn a_press_runs_one_pass_that_reports_and_ends() {
         .await;
     };
     tokio::select! {
-        _ = scheduler.run(&mut rx, End::Never) => panic!("the scheduler ended on its own"),
+        _ = scheduler.run(&mut rx) => panic!("the scheduler ended on its own"),
         () = driver => {}
     }
     let seen = host.changes.lock().unwrap();
@@ -764,7 +764,7 @@ async fn a_start_while_a_pass_runs_is_not_a_second_pass() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
     tokio::select! {
-        _ = scheduler.run(&mut rx, End::Never) => panic!("the scheduler ended on its own"),
+        _ = scheduler.run(&mut rx) => panic!("the scheduler ended on its own"),
         () = driver => {}
     }
     assert_eq!(host.runs(), 1);
@@ -797,7 +797,7 @@ async fn beside_a_watch_only_a_person_starts_a_pass() {
         eventually("the person's pass", || host.runs() == 1).await;
     };
     tokio::select! {
-        _ = scheduler.run(&mut rx, End::Never) => panic!("the scheduler ended on its own"),
+        _ = scheduler.run(&mut rx) => panic!("the scheduler ended on its own"),
         () = driver => {}
     }
 }
@@ -831,7 +831,7 @@ async fn an_account_checked_manually_passes_only_when_asked() {
         assert_eq!(host.runs(), 1, "a timer after the person's pass");
     };
     tokio::select! {
-        _ = scheduler.run(&mut rx, End::Never) => panic!("the scheduler ended on its own"),
+        _ = scheduler.run(&mut rx) => panic!("the scheduler ended on its own"),
         () = driver => {}
     }
 }
@@ -861,45 +861,10 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
         .await;
     };
     tokio::select! {
-        _ = scheduler.run(&mut rx, End::Never) => panic!("the scheduler ended on its own"),
+        _ = scheduler.run(&mut rx) => panic!("the scheduler ended on its own"),
         () = driver => {}
     }
     assert_eq!(*host.passes.lock().unwrap(), [acct_new()]);
-}
-
-#[tokio::test]
-async fn a_refused_sign_in_ends_a_run_that_waits_for_that() {
-    let refused = Event::Failed {
-        retry: Retry::NeedsReauth,
-        why: "the server refused the password".to_owned(),
-        pause: Pause::ServerBusy { said: None },
-    };
-    let host = Arc::new(Scripted::ending(refused));
-    let (_dir, store) = mail_store::testing::open().await;
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    // No account yet: the run starts from what it is told, as a watch does.
-    let scheduler = Scheduler::new(
-        host.clone(),
-        Arc::new(store),
-        BTreeMap::new(),
-        BTreeMap::new(),
-        tx.clone(),
-    );
-    tx.send(Note::Accounts(vec![(acct_account(), every())]))
-        .unwrap();
-    let ends = tokio::time::timeout(
-        Duration::from_secs(5),
-        scheduler.run(&mut rx, End::WhenStuck),
-    )
-    .await
-    .expect("the run never ended");
-    assert_eq!(ends.len(), 1);
-    assert!(
-        matches!(ends[0].1, Link::NeedsSignIn { .. }),
-        "{:?}",
-        ends[0].1
-    );
-    assert_eq!(host.runs(), 1, "a refused sign-in is not tried again");
 }
 
 #[tokio::test]
@@ -923,33 +888,7 @@ async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
     );
     tx.send(Note::Accounts(vec![(acct_account(), every())]))
         .unwrap();
-    let ran = tokio::time::timeout(
-        Duration::from_millis(300),
-        scheduler.run(&mut rx, End::Never),
-    )
-    .await;
+    let ran = tokio::time::timeout(Duration::from_millis(300), scheduler.run(&mut rx)).await;
     assert!(ran.is_err(), "the run ended with nothing left to fetch");
     assert_eq!(host.runs(), 1, "a refused account is not tried again");
-}
-
-#[tokio::test]
-async fn a_run_over_no_accounts_has_nothing_to_wait_for() {
-    let host = Arc::new(Scripted::ending(finished()));
-    let (_dir, store) = mail_store::testing::open_paused().await;
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let scheduler = Scheduler::new(
-        host.clone(),
-        Arc::new(store),
-        BTreeMap::new(),
-        BTreeMap::new(),
-        tx.clone(),
-    );
-    tx.send(Note::Accounts(Vec::new())).unwrap();
-    let ends = tokio::time::timeout(
-        Duration::from_secs(5),
-        scheduler.run(&mut rx, End::WhenStuck),
-    )
-    .await
-    .expect("the run never ended");
-    assert!(ends.is_empty());
 }

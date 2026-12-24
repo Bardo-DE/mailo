@@ -7,9 +7,9 @@
 //! The mail the watch stores is not the window's doing: the client hears that another process has
 //! committed (`mail_store::Store::hear_others`) and reads again.
 
-use mail_core::client::ipc::Environment;
 use mail_core::client::profile::ProfileId;
 use mail_core::client::schedule::Schedule;
+use mail_core::client::watching::Environment;
 use std::sync::Arc;
 
 /// The watch's lock a window asks about: its Profile's, as the program that opened it says.
@@ -19,17 +19,14 @@ pub struct WatchLock {
     pub profile: ProfileId,
     /// What the program was started with, which says where the watch's lock is.
     pub environment: Environment,
-    /// Whether the program's own watch, in this process, holds the lock: mailo.app's.
-    pub watching_here: fn() -> bool,
 }
 
 impl WatchLock {
-    /// Whether a watch holds the lock now: this process's own, asked first, or another's
-    /// ([`mail_core::client::ipc::watching::running`]). Asked every time: a watch may start or
-    /// stop while the window is open.
+    /// Whether a watch holds the lock now, this process's own (mailo.app's) or another's
+    /// ([`mail_core::client::watching::running`]). Asked every time: a watch may start or stop
+    /// while the window is open.
     pub fn held(&self) -> bool {
-        (self.watching_here)()
-            || mail_core::client::ipc::watching::running(&self.profile, &self.environment)
+        mail_core::client::watching::running(&self.profile, &self.environment)
     }
 }
 

@@ -4,9 +4,9 @@
 //!
 //! # One scheduler, in the app
 //!
-//! What fetches with no window open is the scheduler `mailo watch` runs (`SyncOps::watch_until`),
+//! What fetches with no window open is the scheduler `mailo watch` runs (`SyncOps::watch`),
 //! as a task on the application's runtime, holding the watch's lock for the app's Profile
-//! (`ipc::watching`). So the app is, to every window, exactly what a `mailo watch` would be: a
+//! (`agent::watching`). So the app is, to every window, exactly what a `mailo watch` would be: a
 //! window leaves its scheduled fetching to it ([`Schedule::Watch`]) and opens no connection of its
 //! own to hear the server push ([`Daemon::Holding`]), as it does beside a watch started by hand.
 //! The watch announces what its passes fetch and a window only what its own passes fetch (a Fetch
@@ -32,9 +32,8 @@
 use crate::cli::exec::AGAIN;
 use futures_util::FutureExt as _;
 use mail_core::Store;
-use mail_core::agent::ipc::watching::{Refused, Watching};
+use mail_core::agent::watching::{Refused, Watching};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The platform an app runs on, as far as staying open is concerned.
@@ -91,16 +90,6 @@ fn revive_after(after: Duration) -> Duration {
     (after * 2).clamp(REVIVE, REVIVE_AT_MOST)
 }
 
-/// Set once the app's own watch holds the lock: a window of this process asks it before it
-/// knocks on the lock's door, so it leaves fetching to the app even where the door could not be
-/// opened (`Watching::doorless`).
-static WATCHING_HERE: AtomicBool = AtomicBool::new(false);
-
-/// Whether this process is the one watching.
-pub fn watching_here() -> bool {
-    WATCHING_HERE.load(Ordering::Acquire)
-}
-
 /// Start the app's own watch over `store`, the Profile `profile`'s, on the application's runtime: take
 /// the lock when it is free, and watch for as long as the process runs. Once, from the launched
 /// window, and only where [`stays_open`].
@@ -113,10 +102,7 @@ pub fn start(
     config: Option<std::path::PathBuf>,
     wanted: mail_core::wanted::Wanted,
 ) {
-    let first = claimed(&profile);
-    if first.is_some() {
-        WATCHING_HERE.store(true, Ordering::Release);
-    }
+    let first = mail_os::process::block_on(claimed(&profile));
     // The runtime ends with the process, so quitting ends the watch wherever it is.
     mail_os::process::runtime().spawn(async move {
         let mut next = first;
@@ -125,17 +111,15 @@ pub fn start(
                 Some(held) => watch(&store, held, config.as_deref(), &wanted).await,
                 None => tokio::time::sleep(AGAIN).await,
             }
-            next = claimed(&profile);
+            next = claimed(&profile).await;
         }
     });
 }
 
 /// The lock for `profile`'s watch, when this process may have it now.
-fn claimed(profile: &mail_logic::profile::ProfileId) -> Option<Watching> {
-    match step(mail_core::agent::ipc::watching::claim(
-        profile,
-        &mail_os::process::environment(),
-    )) {
+async fn claimed(profile: &mail_logic::profile::ProfileId) -> Option<Watching> {
+    let lock = mail_core::agent::watching::claim(profile, &mail_os::process::environment()).await;
+    match step(lock) {
         Step::Watch(held) => Some(held),
         Step::Wait => None,
     }
@@ -145,14 +129,10 @@ fn claimed(profile: &mail_logic::profile::ProfileId) -> Option<Watching> {
 /// the process once taken, so a watch that ended on an error is started again after [`AGAIN`].
 async fn watch(
     store: &Arc<Store>,
-    held: Watching,
+    _held: Watching,
     config: Option<&std::path::Path>,
     wanted: &mail_core::wanted::Wanted,
 ) {
-    WATCHING_HERE.store(true, Ordering::Release);
-    if let Some(why) = held.doorless() {
-        log::warn!("Sync in another process will not reach mailo: {why}");
-    }
     let accounts = crate::watch::follow_accounts(store, config);
     let notices = crate::watch::notices(
         mail_os::desktop::connect_in_window(mail_os::process::runtime().handle()),
@@ -170,7 +150,6 @@ async fn watch(
                 config,
                 Some(notices.clone()),
                 Arc::new(|watched: mail_core::sync::report::Watched| told(&watched)),
-                held.asked(),
                 accounts.clone(),
                 wanted.clone(),
             )
@@ -179,7 +158,7 @@ async fn watch(
         .catch_unwind()
         .await;
         match ran {
-            Ok(Ok(_)) => tokio::time::sleep(AGAIN).await,
+            Ok(Ok(())) => tokio::time::sleep(AGAIN).await,
             Ok(Err(why)) => {
                 log::warn!(
                     "checking for mail stopped: {}",
@@ -201,10 +180,7 @@ async fn watch(
                     revive_after(down)
                 };
                 log::error!("checking for mail panicked, trying again in {down:?}: {what}");
-                // While it is down the window schedules for itself, as it does with no watch.
-                WATCHING_HERE.store(false, Ordering::Release);
                 tokio::time::sleep(down).await;
-                WATCHING_HERE.store(true, Ordering::Release);
             }
         }
     }

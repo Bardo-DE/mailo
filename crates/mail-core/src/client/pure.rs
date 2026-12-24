@@ -238,11 +238,9 @@ pub mod invite {
         crate::invite::calendars(store).await
     }
 }
-pub mod ipc {
+pub mod watching {
     pub use crate::Environment;
-    pub mod watching {
-        pub use crate::agent::ipc::watching::running;
-    }
+    pub use crate::agent::watching::running;
 }
 pub mod mail {
     pub use mail_net::time::Clock;

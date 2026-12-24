@@ -11,7 +11,7 @@ emits, and where each part is tested. Nothing here needs the shell to know anyth
 a window. `dist/install.sh` installs it into `/etc/systemd/user` and enables it for every user's
 graphical session (`systemctl --global enable`); `dist/uninstall.sh` reverses it.
 
-`mailo watch` takes a per-user lock (`mail_core::agent::ipc::watching`, an advisory file lock under the
+`mailo watch` takes a per-user lock (`mail_core::agent::watching`, an advisory file lock under the
 name `mailo-watch`), and a second one exits 0 saying so: a person typing it in a terminal while the
 unit runs must not make every message announce twice, and a unit that starts while one runs by
 hand must not restart in a loop.
@@ -23,7 +23,7 @@ hand must not restart in a loop.
 | The notification server | `org.freedesktop.Notifications.Notify`: app name `mailo`, icon `mailo`, summary the sender, body the subject, action `default`, hints `category=email.arrived`, `desktop-entry=org.bardo.Mail`, `x-mailo-thread`, `x-mailo-account` | `mail-core/src/agent/notify/desktop.rs` |
 | The dock | `com.canonical.Unity.LauncherEntry.Update("application://org.bardo.Mail.desktop", {count, count-visible})`, every account's unread conversations (the inbox, or the followed folders too, as Settings says), read when the store is written to, at most every 2 s, and said again every minute | `mail-app/src/cli/session.rs`, `mail-os/src/launcher/` |
 
-With a watch running, the window leaves the launcher count to it (`mail_core::agent::ipc::watching::running`):
+With a watch running, the window leaves the launcher count to it (`mail_core::agent::watching::running`):
 a dock forgets a count when its sender leaves the bus, so a count sent by a window would vanish when
 it closed. With no watch, the window shows the count of its own Space, as before.
 
@@ -93,7 +93,7 @@ keyring (`mail-auth/src/vault/scenario.rs`, compiled out of release builds).
 
 The window and the watch would be two writers on one SQLite file, and two writers sometimes end a
 pass with `database is locked` (`busy_timeout` is five seconds). So where a watch runs
-(`mail_core::agent::ipc::watching::running`, asked each time, since a watch may start or stop while
+(`mail_core::agent::watching::running`, asked each time, since a watch may start or stop while
 a window is open) the window leaves scheduled fetching to it and keeps only what a person asks for
 (`mail-core/src/schedule/delegate.rs`):
 

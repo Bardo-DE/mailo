@@ -79,7 +79,6 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     let lock = WatchLock {
         profile: profile.clone(),
         environment: client.net().environment(),
-        watching_here: resident.watching_here,
     };
     let original = Original::window(runtime.clone());
     // How the window reaches the world for a sign-in, for keys and for a removal's keyring: the
@@ -156,9 +155,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
             }
             config
         }
-        Some(launcher)
-            if !mail_core::client::ipc::watching::running(&profile, &lock.environment) =>
-        {
+        Some(launcher) if !mail_core::client::watching::running(&profile, &lock.environment) => {
             config.with_context(launcher)
         }
         _ => config,

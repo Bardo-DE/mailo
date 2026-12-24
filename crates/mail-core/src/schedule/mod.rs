@@ -41,7 +41,7 @@ use mail_store::Store;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
-use tasks::{Generations, Task, Tasks, stuck};
+use tasks::{Generations, Task, Tasks};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
@@ -146,16 +146,6 @@ pub trait Host: Send + Sync {
     fn changed(&self, change: Change);
 }
 
-/// When [`Scheduler::run`] returns of its own accord.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum End {
-    /// Never: the owner drops it.
-    Never,
-    /// Once the accounts are known and every one has stopped for a reason only a person can
-    /// clear: a credential the server refused, which no amount of retrying fixes.
-    WhenStuck,
-}
-
 /// What the scheduler keeps for each pass, wait and live watch it has started.
 ///
 /// Dropped with the scheduler: dropping a watch stops it, and dropping `stop_all` cancels every
@@ -169,13 +159,6 @@ struct Held {
     lives: Lives,
 }
 
-/// Whether the set of accounts has been heard yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Known {
-    Not,
-    Yes,
-}
-
 /// The effect runner: the one loop that moves every account's [`Link`].
 pub struct Scheduler {
     host: Arc<dyn Host>,
@@ -185,7 +168,6 @@ pub struct Scheduler {
     tx: UnboundedSender<Note>,
     held: Held,
     fresh: Vec<Task>,
-    known: Known,
 }
 
 /// How long to sleep for a wake at `at`, from `now`.
@@ -231,17 +213,13 @@ impl Scheduler {
                 lives: Lives::default(),
             },
             fresh: Vec::new(),
-            known: Known::Not,
         }
     }
 
-    /// Serve `inbox` until it closes, or until `end` says so. The first fetch of every account
-    /// already known waits one beat. Returns each account's link as it stood.
-    pub async fn run(
-        mut self,
-        inbox: &mut UnboundedReceiver<Note>,
-        end: End,
-    ) -> Vec<(AccountId, Link)> {
+    /// Serve `inbox` until it closes or the owner drops this. The first fetch of every account
+    /// already known waits one beat. An account stopped for a reason only a person can clear is
+    /// left alone, and the run goes on: it may be signed in again.
+    pub async fn run(mut self, inbox: &mut UnboundedReceiver<Note>) {
         let known: Vec<AccountId> = self.links.keys().cloned().collect();
         if !known.is_empty() {
             let (tx, beat) = (self.tx.clone(), self.host.timing().beat);
@@ -256,9 +234,6 @@ impl Scheduler {
         let mut tasks = Tasks::default();
         loop {
             tasks.absorb(&mut self.fresh);
-            if end == End::WhenStuck && self.known == Known::Yes && self.links.values().all(stuck) {
-                break;
-            }
             let heard = tokio::select! {
                 note = inbox.recv() => Some(note),
                 () = tasks.finished() => None,
@@ -269,7 +244,6 @@ impl Scheduler {
                 None => {}
             }
         }
-        self.links.into_iter().collect()
     }
 
     async fn note(&mut self, note: Note) {
@@ -433,7 +407,6 @@ impl Scheduler {
     /// The accounts changed: give new ones a link, drop gone ones with their pass, and keep each
     /// one's interval. Then see which can be pushed to, which a pass may have just learned.
     async fn follow(&mut self, wanted: Vec<(AccountId, Duration)>) {
-        self.known = Known::Yes;
         self.every = wanted.iter().cloned().collect();
         let known = self.links.keys().cloned().collect();
         let changes = reconcile(&known, &wanted);

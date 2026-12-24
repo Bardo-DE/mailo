@@ -8,7 +8,6 @@
 //!
 //! [`Scheduler::run`]: super::Scheduler::run
 
-use crate::runtime::fetch::Link;
 use mail_domain::AccountId;
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -80,14 +79,4 @@ impl Generations {
     pub fn forget(&self, account: &AccountId) {
         self.all().remove(account);
     }
-}
-
-/// Whether `link` is at a stop that only a person can clear: a refused credential, a grant gone,
-/// or a failure no retry changes. Not while a pass is running over it.
-pub(super) fn stuck(link: &Link) -> bool {
-    !link.is_busy()
-        && matches!(
-            link,
-            Link::NeedsSignIn { .. } | Link::NeedsAllow { .. } | Link::Broken { .. }
-        )
 }
