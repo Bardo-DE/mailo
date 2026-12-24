@@ -1,62 +1,63 @@
-//! Which OAuth client this build signs in as: the accounts service's registry, with mailo's earlier file read
-//! as a fallback.
+//! Which OAuth client this installation signs in as.
 //!
 //! A client id is deployment configuration, not a property of an account (`AuthPlan::OAuth`
-//! carries none), so it is looked up by issuer. The lookup is [`account_oauth::ClientRegistry`]:
-//! the clients the accounts service ships (`/usr/share/bardo/accounts/clients.toml`) with the person's own laid over
-//! them (`$XDG_CONFIG_HOME/bardo/accounts/clients.toml`). **mailo never writes either file**: the
-//! person's own is written by the accounts service's Settings alone.
+//! carries none), so it is looked up by issuer in mailo's own file, `oauth.json`. A sign-in whose
+//! client was typed in the environment writes it there ([`remember`]), because nothing else will
+//! have the id when the access token is renewed an hour later.
 //!
-//! mailo's own earlier registry, `oauth.json` (`signin::ClientRegistry`), is still read for each
-//! issuer the accounts service files do not cover, so a client id registered through mailo keeps working.
-//! It is a fallback to be dropped once the accounts service has imported it.
-//!
-//! [`remember`] is the one write left, and it is to mailo's own `oauth.json`, as before: an
-//! account signed in with `MAILO_OAUTH_CLIENT_ID` could not be renewed an hour later otherwise.
+//! An installation whose ids were set up in the bardo desktop's `clients.toml` has them taken over
+//! once ([`import`]). Until that has happened [`load`] reads them from there, so a sign-in made
+//! with one can be renewed either way.
 
-use crate::secrets::CredentialError;
-use account_core::{EndpointUrl, SecretText};
-use account_oauth::ClientRegistry;
-use account_provider::{
-    ClientChannel, ClientEntry, ClientId, ClientsFile, Issuer, IssuerEndpoints, parse_clients,
-};
-use serde::Deserialize as _;
+use crate::secrets::oauth::Endpoints;
+use crate::secrets::{CredentialError, SecretText};
+use account_provider::Issuer;
+use serde::Deserialize;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// The channel mailo's ids are registered for. mailo has no build channels of its own.
-pub const CHANNEL: ClientChannel = ClientChannel::Stable;
+/// One registered OAuth client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OAuthClient {
+    pub issuer: Issuer,
+    pub client_id: String,
+    /// The secret an issuer gives every installed client (Google's desktop ones): the same for
+    /// everyone who has the build, and not the person's credential. Microsoft's have none.
+    pub client_secret: Option<SecretText>,
+    /// Endpoints other than the issuer's own: another tenant, a sovereign cloud.
+    pub endpoints: Option<Endpoints>,
+}
 
-/// Where the accounts service ships its clients, on a system that has it installed.
-const SHIPPED: Option<&str> = if cfg!(any(target_os = "macos", windows)) {
-    None
-} else {
-    Some("/usr/share/bardo/accounts/clients.toml")
-};
+/// The clients at hand, one for each issuer that has any.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClientRegistry(Vec<OAuthClient>);
 
 /// The files a registry is read from.
 #[derive(Debug, Clone, Default)]
 pub struct Files {
-    /// the accounts service's shipped clients.
-    pub shipped: Option<PathBuf>,
-    /// The person's own clients (the accounts service's file; read only).
-    pub own: Option<PathBuf>,
-    /// mailo's earlier `oauth.json`.
-    pub legacy: Option<PathBuf>,
+    /// mailo's own `oauth.json`.
+    pub recorded: Option<PathBuf>,
+    /// The `clients.toml` a person wrote in the bardo desktop's settings, never written here.
+    pub desktop: Option<PathBuf>,
+    /// The `clients.toml` that desktop was installed with, never written here.
+    pub desktop_shipped: Option<PathBuf>,
 }
 
 impl Files {
     /// Where this installation keeps them.
     pub fn here() -> Self {
+        let shipped = cfg!(not(any(target_os = "macos", windows)))
+            .then(|| PathBuf::from("/usr/share/bardo/accounts/clients.toml"));
         Self {
-            shipped: SHIPPED.map(PathBuf::from),
-            own: crate::secrets::places::accounts_config().map(|dir| dir.join("clients.toml")),
-            legacy: legacy_path(),
+            recorded: recorded_path(),
+            desktop: crate::secrets::places::desktop_accounts().map(|dir| dir.join("clients.toml")),
+            desktop_shipped: shipped,
         }
     }
 }
 
 /// `oauth.json` in mailo's config directory.
-pub fn legacy_path() -> Option<PathBuf> {
+pub fn recorded_path() -> Option<PathBuf> {
     Some(crate::secrets::places::dir(crate::secrets::places::Place::Config)?.join("oauth.json"))
 }
 
@@ -65,43 +66,73 @@ pub fn load_default() -> Result<ClientRegistry, CredentialError> {
     load(&Files::here())
 }
 
-/// The registry from `files`: the accounts service's, then mailo's earlier file
-/// for each issuer they do not cover. A file that does not exist is empty; one that is damaged
-/// is an error, never read as empty (that would report a configured client as missing). Nothing
-/// is written.
+/// The registry from `files`. One that does not exist is empty; one that is damaged is an error,
+/// never read as empty (that would report a configured client as missing). Nothing is written.
 pub fn load(files: &Files) -> Result<ClientRegistry, CredentialError> {
-    let mut shipped = read(files.shipped.as_deref())?;
-    let own = read(files.own.as_deref())?;
-    if let Some(path) = &files.legacy
-        && let Some(text) = text(path)?
-    {
-        let legacy =
-            account_oauth::from_mailo(&text, CHANNEL).map_err(|e| CredentialError::Unreadable {
-                path: path.clone(),
-                source: e.into(),
-            })?;
-        for entry in legacy.clients {
-            let covered = |file: &ClientsFile| {
-                file.clients
-                    .iter()
-                    .any(|c| c.issuer == entry.issuer && c.channel == entry.channel)
-            };
-            if !covered(&shipped) && !covered(&own) {
-                shipped.clients.push(entry);
-            }
-        }
+    let recorded = Recorded::read(files.recorded.as_deref())?;
+    let desktops = match recorded.imported() {
+        true => Vec::new(),
+        false => desktops(files)?,
+    };
+    let own = recorded.clients()?;
+    // Before the import the desktop's win, as they will once it has run.
+    Ok(ClientRegistry(first_of_each(
+        desktops.into_iter().chain(own),
+    )))
+}
+
+/// Take the desktop's clients over into `oauth.json`, once: from then on its files are not read.
+/// A client of mailo's own that one of them replaces is kept in the file under `replaced`.
+/// Returns whether anything was written; with no client to take over, nothing is.
+pub fn import(files: &Files) -> Result<bool, CredentialError> {
+    let Some(path) = &files.recorded else {
+        return Ok(false);
+    };
+    let mut recorded = Recorded::read(Some(path))?;
+    if recorded.imported() {
+        return Ok(false);
     }
-    Ok(ClientRegistry::layered(shipped, own))
+    let desktops = desktops(files)?;
+    if desktops.is_empty() {
+        return Ok(false);
+    }
+    let mut replaced = Vec::new();
+    for client in &desktops {
+        replaced.extend(recorded.put(client)?);
+    }
+    if !replaced.is_empty() {
+        recorded.0["replaced"] = Value::Array(replaced);
+    }
+    recorded.0["imported"] = Value::Bool(true);
+    recorded.write(path)?;
+    Ok(true)
+}
+
+/// Record the client an account signed in with in `oauth.json`, so it can be renewed later.
+/// Returns where it was written, or `None` when this machine has no config directory.
+pub fn remember(
+    recorded: Option<&Path>,
+    client: &OAuthClient,
+) -> Result<Option<PathBuf>, CredentialError> {
+    let Some(path) = recorded else {
+        return Ok(None);
+    };
+    // Read again rather than overwritten: a second account with another issuer must not erase the
+    // first one's row.
+    let mut file = Recorded::read(Some(path))?;
+    file.put(client)?;
+    file.write(path)?;
+    Ok(Some(path.to_owned()))
 }
 
 /// A registry of exactly `clients`, for a caller that has them in hand.
-pub fn registry_of(clients: Vec<ClientEntry>) -> ClientRegistry {
-    ClientRegistry::layered(ClientsFile { clients }, ClientsFile::default())
+pub fn registry_of(clients: Vec<OAuthClient>) -> ClientRegistry {
+    ClientRegistry(clients)
 }
 
 /// The client for `issuer`, if this installation has one.
-pub fn client(registry: &ClientRegistry, issuer: Issuer) -> Option<&ClientEntry> {
-    registry.lookup(issuer, CHANNEL)
+pub fn client(registry: &ClientRegistry, issuer: Issuer) -> Option<&OAuthClient> {
+    registry.0.iter().find(|client| client.issuer == issuer)
 }
 
 /// Whether this installation can sign a personal Microsoft account (Outlook.com, Hotmail) in:
@@ -120,12 +151,11 @@ pub fn personal_microsoft_ready(registry: &ClientRegistry) -> bool {
         })
 }
 
-/// A client a person typed in (`MAILO_OAUTH_CLIENT_ID`), as a registry entry.
-pub fn entry(issuer: Issuer, client_id: &str, client_secret: Option<&str>) -> ClientEntry {
-    ClientEntry {
+/// A client a person typed in (`MAILO_OAUTH_CLIENT_ID`).
+pub fn entry(issuer: Issuer, client_id: &str, client_secret: Option<&str>) -> OAuthClient {
+    OAuthClient {
         issuer,
-        channel: CHANNEL,
-        client_id: ClientId(client_id.to_owned()),
+        client_id: client_id.to_owned(),
         client_secret: client_secret.map(SecretText::new),
         endpoints: None,
     }
@@ -139,106 +169,244 @@ pub fn entry(issuer: Issuer, client_id: &str, client_secret: Option<&str>) -> Cl
 /// mailboxes are reported to refuse SMTP client authentication for, so a client signs personal
 /// accounts in only when its own endpoints say so ([`personal_microsoft_ready`]). An error for an
 /// issuer mailo has no mail sign-in for.
-pub fn endpoints(client: &ClientEntry) -> Result<IssuerEndpoints, CredentialError> {
+pub fn endpoints(client: &OAuthClient) -> Result<Endpoints, CredentialError> {
     if let Some(own) = &client.endpoints {
         return Ok(own.clone());
     }
     match client.issuer {
-        Issuer::Google => Ok(Issuer::Google.endpoints()),
-        Issuer::Microsoft => {
-            let url = |text: &str| {
-                EndpointUrl::parse(text)
-                    .unwrap_or_else(|_| unreachable!("{text} is a literal endpoint URL"))
-            };
-            Ok(IssuerEndpoints {
-                authorize: url(
-                    "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
-                ),
-                token: url("https://login.microsoftonline.com/organizations/oauth2/v2.0/token"),
-                revoke: None,
-            })
-        }
+        Issuer::Google => Ok(published(Issuer::Google)),
+        Issuer::Microsoft => Ok(Endpoints::parse(
+            "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
+            "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
+        )
+        .unwrap_or_else(|_| unreachable!("both are literal https addresses"))),
         other => Err(CredentialError::NoMailSignIn(other)),
     }
 }
 
-/// Record the client an account signed in with in mailo's own `oauth.json`, so it can be renewed
-/// later. Never the accounts service's file. Returns where it was written, or `None` when this machine has no
-/// config directory.
-pub fn remember(
-    legacy: Option<&Path>,
-    issuer: Issuer,
-    client_id: &str,
-    client_secret: Option<&str>,
-) -> Result<Option<PathBuf>, CredentialError> {
-    let Some(path) = legacy else {
-        return Ok(None);
-    };
-    // Re-read rather than overwritten: a second account with another issuer must not erase the
-    // first one's row. Rows this function does not know stay as they were.
-    let mut rows: Vec<serde_json::Value> = match text(path)? {
-        None => Vec::new(),
-        Some(text) => {
-            let file: serde_json::Value =
-                serde_json::from_str(&text).map_err(|e| CredentialError::Unreadable {
-                    path: path.to_owned(),
-                    source: e.into(),
-                })?;
-            file.get("registrations")
-                .and_then(|r| r.as_array().cloned())
-                // a file with no registrations list registers none
-                .unwrap_or_default()
+/// The endpoints `issuer` publishes.
+fn published(issuer: Issuer) -> Endpoints {
+    let at = issuer.endpoints();
+    Endpoints::parse(at.authorize.as_str(), at.token.as_str())
+        .unwrap_or_else(|_| unreachable!("an issuer's published endpoints are https"))
+}
+
+fn first_of_each(clients: impl Iterator<Item = OAuthClient>) -> Vec<OAuthClient> {
+    clients.fold(Vec::new(), |mut kept, client| {
+        if !kept.iter().any(|held| held.issuer == client.issuer) {
+            kept.push(client);
         }
-    };
-    let issuer_name = serde_json::to_value(issuer).map_err(CredentialError::Encode)?;
-    let mut row = serde_json::json!({ "issuer": issuer_name, "client_id": client_id });
-    if let Some(secret) = client_secret {
-        row["client_secret"] = secret.into();
+        kept
+    })
+}
+
+/// `oauth.json` as it stands. Kept as JSON, so what this build does not read is written back.
+struct Recorded(Value);
+
+/// One of its `registrations`.
+#[derive(Deserialize)]
+struct Registration {
+    issuer: Issuer,
+    client_id: String,
+    client_secret: Option<SecretText>,
+    endpoints: Option<RegisteredEndpoints>,
+}
+
+#[derive(Deserialize)]
+struct RegisteredEndpoints {
+    auth: String,
+    token: String,
+}
+
+impl Recorded {
+    fn read(path: Option<&Path>) -> Result<Self, CredentialError> {
+        let empty = || Self(json!({}));
+        let Some(path) = path else {
+            return Ok(empty());
+        };
+        let Some(text) = text(path)? else {
+            return Ok(empty());
+        };
+        let file = Self(serde_json::from_str(&text).map_err(unreadable(path))?);
+        if !file.0.is_object() {
+            return Err(unreadable(path)("not a registry of clients"));
+        }
+        // Read now, so a damaged row is reported with the file's name.
+        file.registered().map_err(unreadable(path))?;
+        Ok(file)
     }
-    match rows
-        .iter_mut()
-        .find(|r| r.get("issuer") == Some(&issuer_name))
-    {
-        Some(existing) => *existing = row,
-        None => rows.push(row),
+
+    fn imported(&self) -> bool {
+        self.0.get("imported") == Some(&Value::Bool(true))
     }
-    let body = serde_json::to_string_pretty(&serde_json::json!({ "registrations": rows }))
-        .map_err(CredentialError::Encode)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|source| CredentialError::Io {
-            path: parent.to_owned(),
-            source,
-        })?;
+
+    fn clients(&self) -> Result<Vec<OAuthClient>, CredentialError> {
+        self.registered()
+            .map_err(unreadable(Path::new("oauth.json")))
     }
-    // Owner-only, as it always was: the application secret in here is not the user's credential,
-    // but a config file nobody else can read costs nothing and removes the question. Written
-    // through a rename, so a crash cannot leave the registry half-written and every client in it
-    // lost.
-    {
-        use std::io::Write as _;
-        let mut file = atomic_write_file::AtomicWriteFile::open(path).map_err(|source| {
-            CredentialError::Io {
-                path: path.to_owned(),
-                source,
+
+    fn registered(&self) -> Result<Vec<OAuthClient>, crate::net::Source> {
+        #[derive(Deserialize)]
+        struct File {
+            #[serde(default)]
+            registrations: Vec<Value>,
+        }
+        let rows = File::deserialize(&self.0)?.registrations;
+        rows.into_iter()
+            .filter(|row| names_a_known_issuer(row.get("issuer")))
+            .map(|row| {
+                let row: Registration = serde_json::from_value(row)?;
+                let endpoints = row
+                    .endpoints
+                    .map(|at| Endpoints::parse(&at.auth, &at.token))
+                    .transpose()?;
+                Ok(OAuthClient {
+                    issuer: row.issuer,
+                    client_id: row.client_id,
+                    client_secret: row.client_secret,
+                    endpoints,
+                })
+            })
+            .collect()
+    }
+
+    /// Put `client` in, in the place of its issuer's row. Returns the row it replaced, when that
+    /// was another client's.
+    fn put(&mut self, client: &OAuthClient) -> Result<Option<Value>, CredentialError> {
+        let issuer = serde_json::to_value(client.issuer).map_err(CredentialError::Encode)?;
+        let mut row = json!({ "issuer": issuer, "client_id": client.client_id });
+        if let Some(secret) = &client.client_secret {
+            row["client_secret"] = secret.expose().into();
+        }
+        if let Some(at) = &client.endpoints {
+            row["endpoints"] = json!({ "auth": at.authorize.as_str(), "token": at.token.as_str() });
+        }
+        if !self.0["registrations"].is_array() {
+            self.0["registrations"] = json!([]);
+        }
+        let rows = self.0["registrations"]
+            .as_array_mut()
+            .unwrap_or_else(|| unreachable!("made an array above"));
+        Ok(match rows.iter_mut().find(|r| r["issuer"] == issuer) {
+            Some(held) => Some(std::mem::replace(held, row.clone())).filter(|held| *held != row),
+            None => {
+                rows.push(row);
+                None
             }
-        })?;
+        })
+    }
+
+    /// Written for its owner alone, and through a rename, so a crash cannot leave it half-written
+    /// with every client in it lost.
+    fn write(&self, path: &Path) -> Result<(), CredentialError> {
+        use std::io::Write as _;
+        let at = |path: &Path| {
+            let path = path.to_owned();
+            move |source| CredentialError::Io { path, source }
+        };
+        let body = serde_json::to_string_pretty(&self.0).map_err(CredentialError::Encode)?;
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(at(folder))?;
+        }
+        let mut file = atomic_write_file::AtomicWriteFile::open(path).map_err(at(path))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
             file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                .map_err(|source| CredentialError::Io {
-                    path: path.to_owned(),
-                    source,
-                })?;
+                .map_err(at(path))?;
         }
         file.write_all(body.as_bytes())
             .and_then(|()| file.commit())
-            .map_err(|source| CredentialError::Io {
-                path: path.to_owned(),
-                source,
-            })?;
+            .map_err(at(path))
     }
-    Ok(Some(path.to_owned()))
+}
+
+/// The desktop's clients: the person's own, then the ones it was installed with.
+fn desktops(files: &Files) -> Result<Vec<OAuthClient>, CredentialError> {
+    let read = |path: &Option<PathBuf>| match path {
+        Some(path) => match text(path)? {
+            Some(text) => desktop_clients(&text).map_err(unreadable(path)),
+            None => Ok(Vec::new()),
+        },
+        None => Ok(Vec::new()),
+    };
+    // Any program of the person's can write their own file. A row of it may name a client id,
+    // never send the sign-in to another server.
+    let own = read(&files.desktop)?.into_iter().map(|client| {
+        let stays = |at: &Endpoints| !at.leave(&published(client.issuer));
+        OAuthClient {
+            endpoints: client.endpoints.clone().filter(stays),
+            ..client
+        }
+    });
+    Ok(first_of_each(own.chain(read(&files.desktop_shipped)?)))
+}
+
+/// The clients a `clients.toml` registers for released programs. It is every program's of that
+/// desktop: a row for an issuer this build does not know, or for another build channel, is
+/// somebody else's and no reason to refuse the file.
+fn desktop_clients(text: &str) -> Result<Vec<OAuthClient>, crate::net::Source> {
+    #[derive(Deserialize)]
+    struct File {
+        #[serde(default)]
+        client: Vec<toml::Value>,
+    }
+    #[derive(Deserialize)]
+    struct Row {
+        issuer: Issuer,
+        channel: String,
+        client_id: String,
+        client_secret: Option<SecretText>,
+        endpoints: Option<At>,
+    }
+    #[derive(Deserialize)]
+    struct At {
+        authorize: String,
+        token: String,
+    }
+    let rows = toml::from_str::<File>(text)?.client;
+    let mut clients: Vec<OAuthClient> = Vec::new();
+    for row in rows {
+        if !names_a_known_issuer(row.get("issuer")) {
+            continue;
+        }
+        let row = Row::deserialize(row)?;
+        if row.channel != "stable" {
+            continue;
+        }
+        if clients.iter().any(|client| client.issuer == row.issuer) {
+            // Which of the two applies would be a guess.
+            return Err(format!("{:?} is listed twice", row.issuer).into());
+        }
+        let endpoints = row
+            .endpoints
+            .map(|at| Endpoints::parse(&at.authorize, &at.token))
+            .transpose()?;
+        clients.push(OAuthClient {
+            issuer: row.issuer,
+            client_id: row.client_id,
+            client_secret: row.client_secret,
+            endpoints,
+        });
+    }
+    Ok(clients)
+}
+
+/// Whether a row is one to read: false only for one that names an issuer this build does not know.
+/// A row that names none is damaged, and reading it says so.
+fn names_a_known_issuer<'de, V>(issuer: Option<&V>) -> bool
+where
+    V: Clone + serde::Deserializer<'de>,
+{
+    issuer.is_none_or(|issuer| Issuer::deserialize(issuer.clone()).is_ok())
+}
+
+fn unreadable<E: Into<crate::net::Source>>(path: &Path) -> impl FnOnce(E) -> CredentialError {
+    let path = path.to_owned();
+    move |source| CredentialError::Unreadable {
+        path,
+        source: source.into(),
+    }
 }
 
 fn text(path: &Path) -> Result<Option<String>, CredentialError> {
@@ -252,42 +420,12 @@ fn text(path: &Path) -> Result<Option<String>, CredentialError> {
     }
 }
 
-fn read(path: Option<&Path>) -> Result<ClientsFile, CredentialError> {
-    let Some(path) = path else {
-        return Ok(ClientsFile::default());
-    };
-    match text(path)? {
-        None => Ok(ClientsFile::default()),
-        Some(text) => for_known_issuers(&text)
-            .and_then(|text| Ok(parse_clients(&text)?))
-            .map_err(|source| CredentialError::Unreadable {
-                path: path.to_owned(),
-                source,
-            }),
-    }
-}
-
-/// A clients file's text without its rows for issuers this build knows nothing of. The file is
-/// every program's of the desktop: another's client is no reason to lose mail's own.
-fn for_known_issuers(text: &str) -> Result<String, crate::net::Source> {
-    let mut file: toml::Table = text.parse()?;
-    if let Some(toml::Value::Array(rows)) = file.get_mut("client") {
-        // Only a named issuer that is unknown drops a row: one with none is damaged, and
-        // `parse_clients` says so.
-        rows.retain(|row| {
-            row.get("issuer")
-                .is_none_or(|issuer| Issuer::deserialize(issuer.clone()).is_ok())
-        });
-    }
-    Ok(toml::to_string(&file)?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn id(registry: &ClientRegistry, issuer: Issuer) -> Option<String> {
-        client(registry, issuer).map(|c| c.client_id.0.clone())
+        client(registry, issuer).map(|c| c.client_id.clone())
     }
 
     fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
@@ -296,53 +434,141 @@ mod tests {
         path
     }
 
-    const SHIPPED_TOML: &str =
+    const SHIPPED: &str =
         "[[client]]\nissuer = \"microsoft\"\nchannel = \"stable\"\nclient_id = \"shipped-ms\"\n";
-    const OWN_TOML: &str =
-        "[[client]]\nissuer = \"google\"\nchannel = \"stable\"\nclient_id = \"own-g\"\n";
-    const LEGACY: &str = r#"{"registrations":[
-        {"issuer":"google","client_id":"legacy-g","client_secret":"GOCSPX-x"},
-        {"issuer":"microsoft","client_id":"legacy-ms"},
-        {"issuer":"dropbox","client_id":"legacy-db"}]}"#;
+    const DESKTOP: &str = "[[client]]\nissuer = \"google\"\nchannel = \"stable\"\n\
+                           client_id = \"desktop-g\"\nclient_secret = \"GOCSPX-d\"\n";
+    const RECORDED: &str = r#"{"registrations":[
+        {"issuer":"google","client_id":"own-g","client_secret":"GOCSPX-x"},
+        {"issuer":"microsoft","client_id":"own-ms"},
+        {"issuer":"dropbox","client_id":"own-db"},
+        {"issuer":"openrouter","client_id":"somebody-elses"}]}"#;
+
+    fn all_three(dir: &Path) -> Files {
+        Files {
+            recorded: Some(write(dir, "oauth.json", RECORDED)),
+            desktop: Some(write(dir, "desktop.toml", DESKTOP)),
+            desktop_shipped: Some(write(dir, "shipped.toml", SHIPPED)),
+        }
+    }
 
     #[test]
-    fn the_accounts_services_registry_wins_and_the_legacy_file_fills_the_gaps() {
+    fn loading_writes_nothing_and_the_desktops_clients_fill_in_first() {
         let dir = tempfile::tempdir().unwrap();
-        let files = Files {
-            shipped: Some(write(dir.path(), "shipped.toml", SHIPPED_TOML)),
-            own: Some(write(dir.path(), "own.toml", OWN_TOML)),
-            legacy: Some(write(dir.path(), "oauth.json", LEGACY)),
-        };
-        let before: Vec<_> = ["shipped.toml", "own.toml", "oauth.json"]
-            .map(|n| std::fs::read(dir.path().join(n)).unwrap())
-            .into();
+        let files = all_three(dir.path());
         let registry = load(&files).unwrap();
-        // The shipped Microsoft client and the person's own Google client beat mailo's.
         assert_eq!(
             id(&registry, Issuer::Microsoft).as_deref(),
             Some("shipped-ms")
         );
-        assert_eq!(id(&registry, Issuer::Google).as_deref(), Some("own-g"));
-        // An issuer the accounts service has no client for is mailo's.
-        assert_eq!(id(&registry, Issuer::Dropbox).as_deref(), Some("legacy-db"));
+        assert_eq!(id(&registry, Issuer::Google).as_deref(), Some("desktop-g"));
+        assert_eq!(id(&registry, Issuer::Dropbox).as_deref(), Some("own-db"));
         assert_eq!(id(&registry, Issuer::Box), None);
-        // Nothing was written: no file changed and none appeared.
-        let after: Vec<_> = ["shipped.toml", "own.toml", "oauth.json"]
-            .map(|n| std::fs::read(dir.path().join(n)).unwrap())
-            .into();
-        assert_eq!(before, after);
+        assert_eq!(
+            std::fs::read_to_string(files.recorded.unwrap()).unwrap(),
+            RECORDED
+        );
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
     }
 
+    /// The import changes which file is read and never which client an account is renewed by.
     #[test]
-    fn a_legacy_client_keeps_its_secret_and_endpoints_when_the_accounts_service_has_none() {
+    fn an_import_leaves_the_same_clients_in_mailos_own_file_and_is_made_once() {
         let dir = tempfile::tempdir().unwrap();
-        let legacy = r#"{"registrations":[
+        let files = all_three(dir.path());
+        let before = load(&files).unwrap();
+        assert!(import(&files).unwrap());
+        let alone = Files {
+            recorded: files.recorded.clone(),
+            ..Files::default()
+        };
+        let after = load(&alone).unwrap();
+        for issuer in [Issuer::Google, Issuer::Microsoft, Issuer::Dropbox] {
+            assert_eq!(
+                client(&after, issuer),
+                client(&before, issuer),
+                "{issuer:?}"
+            );
+        }
+        let text = std::fs::read_to_string(files.recorded.as_ref().unwrap()).unwrap();
+        for kept in ["own-g", "own-ms", "somebody-elses"] {
+            assert!(text.contains(kept), "{kept} was lost: {text}");
+        }
+
+        // The desktop's files are not looked at again, whatever becomes of them.
+        write(dir.path(), "desktop.toml", "[[client");
+        assert!(!import(&files).unwrap());
+        assert_eq!(load(&files).unwrap(), after);
+        // And a client typed since is the one used.
+        let typed = entry(Issuer::Google, "typed", None);
+        remember(files.recorded.as_deref(), &typed).unwrap();
+        assert_eq!(client(&load(&files).unwrap(), Issuer::Google), Some(&typed));
+        assert!(!import(&files).unwrap());
+    }
+
+    #[test]
+    fn an_import_with_nothing_to_take_over_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Files {
+            recorded: Some(dir.path().join("oauth.json")),
+            desktop: Some(dir.path().join("absent")),
+            desktop_shipped: None,
+        };
+        assert!(!import(&files).unwrap());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// The person's own file can be written by any program of theirs, so it may name a client and
+    /// not another server; what the system installed may name both.
+    #[test]
+    fn a_row_of_the_persons_file_cannot_send_a_sign_in_to_another_server() {
+        let row = |host: &str, tenant: &str| {
+            format!(
+                "[[client]]\nissuer = \"microsoft\"\nchannel = \"stable\"\nclient_id = \"ms\"\n\
+                 [client.endpoints]\nauthorize = \"https://{host}/{tenant}/a\"\n\
+                 token = \"https://{host}/{tenant}/t\"\n"
+            )
+        };
+        let token = |files: Files| {
+            let registry = load(&files).unwrap();
+            let at = endpoints(client(&registry, Issuer::Microsoft).unwrap()).unwrap();
+            at.token.as_str().to_owned()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mine = |text: &str| Files {
+            desktop: Some(write(dir.path(), "desktop.toml", text)),
+            ..Files::default()
+        };
+        assert_eq!(
+            token(mine(&row("login.microsoftonline.com", "common"))),
+            "https://login.microsoftonline.com/common/t"
+        );
+        assert_eq!(
+            token(mine(&row("evil.example", "common"))),
+            "https://login.microsoftonline.com/organizations/oauth2/v2.0/token"
+        );
+        assert_eq!(
+            token(Files {
+                desktop_shipped: Some(write(
+                    dir.path(),
+                    "shipped.toml",
+                    &row("login.microsoftonline.us", "org")
+                )),
+                ..Files::default()
+            }),
+            "https://login.microsoftonline.us/org/t"
+        );
+    }
+
+    #[test]
+    fn a_recorded_client_keeps_its_secret_and_endpoints() {
+        let dir = tempfile::tempdir().unwrap();
+        let recorded = r#"{"registrations":[
             {"issuer":"google","client_id":"g","client_secret":"GOCSPX-x"},
             {"issuer":"microsoft","client_id":"m","endpoints":
               {"auth":"https://login.microsoftonline.us/a","token":"https://login.microsoftonline.us/t"}}]}"#;
         let registry = load(&Files {
-            legacy: Some(write(dir.path(), "oauth.json", legacy)),
+            recorded: Some(write(dir.path(), "oauth.json", recorded)),
             ..Files::default()
         })
         .unwrap();
@@ -360,21 +586,33 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let absent = |n: &str| Some(dir.path().join(n));
         let registry = load(&Files {
-            shipped: absent("a"),
-            own: absent("b"),
-            legacy: absent("c"),
+            recorded: absent("a"),
+            desktop: absent("b"),
+            desktop_shipped: absent("c"),
         })
         .unwrap();
-        assert_eq!(id(&registry, Issuer::Google), None);
+        assert_eq!(registry, ClientRegistry::default());
+        let recorded = |text: &str| Files {
+            recorded: Some(write(dir.path(), "oauth.json", text)),
+            ..Files::default()
+        };
+        let desktop = |text: &str| Files {
+            desktop: Some(write(dir.path(), "desktop.toml", text)),
+            ..Files::default()
+        };
         for damaged in [
-            Files {
-                legacy: Some(write(dir.path(), "oauth.json", "{ not json")),
-                ..Files::default()
-            },
-            Files {
-                own: Some(write(dir.path(), "own.toml", "[[client")),
-                ..Files::default()
-            },
+            recorded("{ not json"),
+            recorded("[]"),
+            recorded(r#"{"registrations":[{"issuer":"google"}]}"#),
+            recorded(r#"{"registrations":[{"client_id":"x"}]}"#),
+        ] {
+            let error = load(&damaged).unwrap_err().to_string();
+            assert!(error.contains("unreadable"), "{error}");
+        }
+        for damaged in [
+            desktop("[[client"),
+            desktop("[[client]]\nchannel = \"stable\"\nclient_id = \"x\"\n"),
+            desktop(&DESKTOP.repeat(2)),
         ] {
             let error = load(&damaged).unwrap_err().to_string();
             assert!(error.contains("unreadable"), "{error}");
@@ -386,53 +624,35 @@ mod tests {
         let ms = endpoints(&entry(Issuer::Microsoft, "x", None)).unwrap();
         assert!(ms.authorize.as_str().contains("/organizations/"), "{ms:?}");
         assert!(ms.token.as_str().contains("/organizations/"), "{ms:?}");
-        assert_eq!(
-            endpoints(&entry(Issuer::Google, "x", None)).unwrap(),
-            Issuer::Google.endpoints()
-        );
+        let google = endpoints(&entry(Issuer::Google, "x", None)).unwrap();
+        assert_eq!(google.token.as_str(), "https://oauth2.googleapis.com/token");
         assert!(endpoints(&entry(Issuer::Dropbox, "x", None)).is_err());
     }
 
-    #[cfg(unix)]
     #[test]
-    fn remember_writes_an_owner_only_file_and_leaves_no_temporary() {
-        use std::os::unix::fs::PermissionsExt as _;
+    fn remember_replaces_per_issuer_and_leaves_no_temporary() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mailo").join("oauth.json");
-        remember(Some(&path), Issuer::Google, "first", Some("GOCSPX-x")).unwrap();
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-        assert_eq!(
-            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
-            1
-        );
-    }
-
-    #[test]
-    fn remember_writes_mailos_own_file_only_and_replaces_per_issuer() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("mailo").join("oauth.json");
-        remember(Some(&path), Issuer::Google, "first", Some("GOCSPX-x")).unwrap();
-        remember(Some(&path), Issuer::Microsoft, "ms", None).unwrap();
-        remember(Some(&path), Issuer::Google, "second", None).unwrap();
+        let put = |issuer, id: &str, secret| {
+            remember(Some(&path), &entry(issuer, id, secret)).unwrap();
+        };
+        put(Issuer::Google, "first", Some("GOCSPX-x"));
+        put(Issuer::Microsoft, "ms", None);
+        put(Issuer::Google, "second", None);
         let registry = load(&Files {
-            legacy: Some(path.clone()),
+            recorded: Some(path.clone()),
             ..Files::default()
         })
         .unwrap();
-        assert_eq!(id(&registry, Issuer::Google).as_deref(), Some("second"));
-        assert_eq!(id(&registry, Issuer::Microsoft).as_deref(), Some("ms"));
-        assert!(
-            client(&registry, Issuer::Google)
-                .unwrap()
-                .client_secret
-                .is_none()
+        assert_eq!(
+            client(&registry, Issuer::Google),
+            Some(&entry(Issuer::Google, "second", None))
         );
-        let text = std::fs::read_to_string(&path).unwrap();
-        for forbidden in ["access_token", "refresh_token"] {
-            assert!(!text.contains(forbidden), "{text}");
-        }
-        assert_eq!(remember(None, Issuer::Google, "x", None).unwrap(), None);
+        assert_eq!(id(&registry, Issuer::Microsoft).as_deref(), Some("ms"));
+        let folder = std::fs::read_dir(path.parent().unwrap()).unwrap();
+        assert_eq!(folder.count(), 1);
+        let x = entry(Issuer::Google, "x", None);
+        assert_eq!(remember(None, &x).unwrap(), None);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;

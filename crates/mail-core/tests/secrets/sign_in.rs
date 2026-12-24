@@ -1,15 +1,14 @@
 //! The browser sign-in against a token endpoint in this process, with the "browser" a thread
 //! that answers the authorize URL by calling the loopback listener back.
 //!
-//! These are the cases mailo's own loopback and OAuth tests held before `account-oauth` took the
-//! flow over: the redirect URI without a trailing slash, a redirect with the wrong `state`
+//! The cases a listener or an exchange alone does not show: the redirect URI without a trailing slash, a redirect with the wrong `state`
 //! not ending the wait, a token answer without `expires_in`, and the issuer's own words in a
 //! refusal.
 
-use account_core::{Credential, EndpointUrl};
-use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
-use base_time::UnixSeconds;
+use account_provider::Issuer;
+use mail_core::secrets::Credential;
 use mail_core::secrets::CredentialError;
+use mail_core::secrets::OAuthClient;
 use mail_core::secrets::authorize::sign_in_within;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -22,7 +21,7 @@ use tokio::net::TcpListener;
 type Bodies = Arc<Mutex<Vec<String>>>;
 
 /// A token endpoint that answers every request with `status` and `answer`.
-async fn token_endpoint(status: &'static str, answer: &'static str) -> (ClientEntry, Bodies) {
+async fn token_endpoint(status: &'static str, answer: &'static str) -> (OAuthClient, Bodies) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let bodies: Bodies = Arc::default();
@@ -65,15 +64,21 @@ async fn token_endpoint(status: &'static str, answer: &'static str) -> (ClientEn
             });
         }
     });
-    let client = ClientEntry {
-        endpoints: Some(IssuerEndpoints {
-            authorize: EndpointUrl::parse(&format!("http://127.0.0.1:{port}/authorize")).unwrap(),
-            token: EndpointUrl::parse(&format!("http://127.0.0.1:{port}/token")).unwrap(),
-            revoke: None,
-        }),
+    let client = OAuthClient {
+        endpoints: Some(
+            mail_core::secrets::oauth::Endpoints::parse(
+                &format!("http://127.0.0.1:{port}/authorize"),
+                &format!("http://127.0.0.1:{port}/token"),
+            )
+            .unwrap(),
+        ),
         ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
     };
     (client, bodies)
+}
+
+fn now() -> jiff::Timestamp {
+    jiff::Timestamp::from_second(1_000).unwrap()
 }
 
 const SCOPES: &[&str] = &[
@@ -102,7 +107,7 @@ struct Asked {
 /// target after the host, `{state}` standing for the real one) in order, and returns the outcome
 /// with what the authorize URL named.
 async fn sign_in_visiting(
-    client: &ClientEntry,
+    client: &OAuthClient,
     visits: &'static [&'static str],
     wait: Duration,
 ) -> (Result<Credential, CredentialError>, Asked) {
@@ -135,14 +140,7 @@ async fn sign_in_visiting(
             }
         });
     };
-    let outcome = sign_in_within(
-        &client.clone(),
-        &scopes(),
-        &on_url,
-        UnixSeconds(1_000),
-        wait,
-    )
-    .await;
+    let outcome = sign_in_within(&client.clone(), &scopes(), &on_url, now(), wait).await;
     let asked = asked.lock().unwrap().clone().expect("the URL was offered");
     (outcome, asked)
 }
@@ -215,7 +213,9 @@ async fn a_token_answer_without_expires_in_lasts_an_hour() {
     )
     .await;
     match outcome.expect("the sign-in completes") {
-        Credential::OAuth { expires_at, .. } => assert_eq!(expires_at, UnixSeconds(1_000 + 3600)),
+        Credential::OAuth { expires_at, .. } => {
+            assert_eq!(expires_at, now() + jiff::SignedDuration::from_hours(1))
+        }
         other => panic!("not an OAuth credential: {other:?}"),
     }
 }

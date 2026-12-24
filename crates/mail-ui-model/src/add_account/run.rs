@@ -5,9 +5,9 @@
 //! ends a browser sign-in that is waiting and frees its listener.
 
 use super::flow::{Auth, Event, Failure, Fault, Job, Looked, Request};
-use account_core::Credential;
 use account_provider::Issuer;
 use mail_core::client::Client;
+use mail_core::client::Credential;
 use mail_core::client::Fault as Refusal;
 use mail_core::client::account::{Outcome, Setup};
 use mail_core::client::discover::{Failed, Found, Looked as Resolved};

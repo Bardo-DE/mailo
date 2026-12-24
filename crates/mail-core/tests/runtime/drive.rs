@@ -4,8 +4,7 @@
 //! the loop behaves when bytes arrive in pieces or a peer hangs up, and a mock transport would
 //! only assert my own assumptions back at me.
 
-use account_client::AuthenticatedStream;
-use base_stream::{ByteStream, DuplexEnd, duplex};
+use mail_core::net::testing::memory_transport;
 use mail_core::net::{NetError, Transport};
 use mail_core::runtime::drive::{QUIET, WIND_DOWN};
 use mail_core::runtime::{RuntimeError, drive};
@@ -189,26 +188,14 @@ async fn cancelling_interrupts_a_parked_machine_and_lets_it_send_done() {
     );
 }
 
-/// A connection held in memory, and the server's end of it for the test to speak through.
-///
-/// On a paused clock, which a loopback socket does not mix with: nothing here waits on the
-/// kernel, so the only thing that moves time is the deadline under test.
-fn in_memory(capacity: usize) -> (Transport, DuplexEnd) {
-    let (ours, theirs) = duplex(capacity);
-    let transport = Transport::relayed(AuthenticatedStream::Memory(ours)).expect("in memory");
-    (transport, theirs)
-}
-
 /// A server that greets and then never says another word: a NAT that forgot the connection, or
 /// a provider that dropped it without a reset. Nothing tells that apart from a slow server but
 /// the clock, so after [`QUIET`] the exchange is called stalled, as an error a reconnect answers,
 /// rather than parked on for ever.
 #[tokio::test(start_paused = true)]
 async fn a_server_gone_silent_is_stalled_not_waited_on() {
-    let (mut transport, mut server) = in_memory(64 * 1024);
-    ByteStream::write_all(&mut server, b"+OK ready\r\n")
-        .await
-        .unwrap();
+    let (mut transport, mut server) = memory_transport(64 * 1024);
+    server.write_all(b"+OK ready\r\n").await.unwrap();
     let cancel = CancellationToken::new();
     let began = tokio::time::Instant::now();
 
@@ -238,17 +225,13 @@ async fn a_server_gone_silent_is_stalled_not_waited_on() {
 /// stalled. Silence just short of [`QUIET`] between each line still completes.
 #[tokio::test(start_paused = true)]
 async fn a_slow_server_is_not_a_stalled_one() {
-    let (mut transport, mut server) = in_memory(64 * 1024);
+    let (mut transport, mut server) = memory_transport(64 * 1024);
     let speaking = tokio::spawn(async move {
         let nearly = QUIET - Duration::from_secs(1);
         tokio::time::sleep(nearly).await;
-        ByteStream::write_all(&mut server, b"+OK ready\r\n")
-            .await
-            .unwrap();
+        server.write_all(b"+OK ready\r\n").await.unwrap();
         tokio::time::sleep(nearly).await;
-        ByteStream::write_all(&mut server, b"+OK done\r\n")
-            .await
-            .unwrap();
+        server.write_all(b"+OK done\r\n").await.unwrap();
         server
     });
     let cancel = CancellationToken::new();
@@ -264,11 +247,9 @@ async fn a_slow_server_is_not_a_stalled_one() {
 #[tokio::test(start_paused = true)]
 async fn the_wind_down_after_an_interrupt_is_bounded() {
     // Room for one byte: `DONE` cannot be written unless the server reads, and it never does.
-    let (mut transport, mut server) = in_memory(1);
+    let (mut transport, mut server) = memory_transport(1);
     tokio::spawn(async move {
-        ByteStream::write_all(&mut server, b"+OK IDLE\r\n")
-            .await
-            .unwrap();
+        server.write_all(b"+OK IDLE\r\n").await.unwrap();
         // Holds its end open and reads nothing, for ever.
         std::future::pending::<()>().await;
         drop(server);

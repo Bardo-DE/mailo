@@ -9,11 +9,11 @@
 //! does.
 
 use crate::fixture::{acct_account, inbox, now};
-use account_core::Credential;
-use account_core::SecretText;
 use jiff::Timestamp;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};

@@ -1,9 +1,9 @@
 //! What more than one of these tests starts from: the account, the clock, a store, a server's
 //! capabilities and its password.
 
-use account_core::{Credential, SecretText};
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::secrets::{Credential, SecretText};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, MoveExt,
     ServerLabels, ServerThreads, Supported, WatchMode,

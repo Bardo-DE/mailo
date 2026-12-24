@@ -11,8 +11,9 @@
 //! - An answer that does not belong to the step on screen changes nothing.
 
 use super::form::{Edit, ServerForm};
-use account_core::{Credential, ProviderId};
+use account_core::ProviderId;
 use account_provider::Issuer;
+use mail_core::client::Credential;
 use mail_logic::account::Setup;
 use mail_logic::password::Password;
 

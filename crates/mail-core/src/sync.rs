@@ -31,10 +31,10 @@ use crate::engine::{AccountEngine, PartBudget};
 use crate::error::{CoreError, Logged};
 use crate::runtime::SyncReport;
 use crate::runtime::graph::read::{OverHttp, Reader};
+use crate::secrets::Credential;
 use crate::secrets::tokens::{self, Now};
 use crate::secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
 use access::{Pass, access};
-use account_core::Credential;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
@@ -850,7 +850,7 @@ fn imap_engine(
             all.extend(commands);
             let auth = ImapAuth {
                 username: username.clone(),
-                credential: mail_accounts::credential_from_service(&held.current())?,
+                credential: held.current().session()?,
                 sasl: sasl.clone(),
             };
             // A session resumed on a connection already open drops this

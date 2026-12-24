@@ -43,10 +43,9 @@ pub fn dir(place: Place) -> Option<PathBuf> {
     base(place).map(|base| base.join(APP))
 }
 
-/// Where the accounts service keeps the person's own files (`clients.toml`): `bardo/accounts` in
-/// the config place. mailo only reads there; the file's one writer is the Settings app
-/// (`clients`).
-pub fn accounts_config() -> Option<PathBuf> {
+/// Where the bardo desktop keeps the OAuth clients a person set up in its settings: `bardo/accounts`
+/// in the config place. Read for one import ([`crate::secrets::clients::import`]), never written.
+pub fn desktop_accounts() -> Option<PathBuf> {
     base(Place::Config).map(|base| base.join("bardo").join("accounts"))
 }
 

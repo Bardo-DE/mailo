@@ -58,8 +58,9 @@ pub async fn lookup(address: &str, now: Timestamp) -> Result<Found, CoreError> {
 
 /// [`lookup`], with the reason a miss was left typed.
 pub async fn search(address: &str, now: Timestamp) -> Result<Found, Failed> {
-    let http = crate::net::lookup::http();
-    let dns = crate::net::lookup::SystemDns::new().map_err(|e| Failed::Broken(e.to_string()))?;
+    let broken = |why: crate::net::NetError| Failed::Broken(why.to_string());
+    let http = crate::net::lookup::Documents::new().map_err(broken)?;
+    let dns = crate::net::lookup::SystemDns::new().map_err(broken)?;
     // Real time: a lookup's deadline is the network's, whatever the mail's clock says.
     match tokio::time::timeout(crate::net::lookup::TOTAL, run(&http, &dns, address, now)).await {
         Ok(found) => found,
@@ -539,12 +540,13 @@ mod tests {
     async fn a_personal_microsoft_mailbox_is_set_up_once_a_client_takes_it() {
         let _judge = PERSONAL_JUDGE.lock().await;
         let mut client = crate::secrets::clients::entry(Issuer::Microsoft, "client-id", None);
-        client.endpoints = Some(account_provider::IssuerEndpoints {
-            authorize: account_core::EndpointUrl::parse("https://login.example/common/authorize")
-                .unwrap(),
-            token: account_core::EndpointUrl::parse("https://login.example/common/token").unwrap(),
-            revoke: None,
-        });
+        client.endpoints = Some(
+            crate::secrets::oauth::Endpoints::parse(
+                "https://login.example/common/authorize",
+                "https://login.example/common/token",
+            )
+            .unwrap(),
+        );
         judge_personal_microsoft_by(Some(crate::OAuthClients::Given(
             crate::secrets::clients::registry_of(vec![client]),
         )));

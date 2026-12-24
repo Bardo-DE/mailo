@@ -11,10 +11,10 @@
 //! envelope, and that the blind ones were named *nowhere else*.
 
 use crate::fixture::{IDENTITY, acct_account, now};
-use account_core::Credential;
-use account_core::SecretText;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;

@@ -8,14 +8,19 @@
 
 pub mod authorize;
 pub mod clients;
+mod credential;
 mod error;
+mod loopback;
+pub mod oauth;
 pub mod places;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod tokens;
 mod vault;
 
-pub use account_oauth::ClientRegistry;
+pub use clients::{ClientRegistry, OAuthClient};
+pub use credential::{Credential, NotASignIn, SecretText};
 pub use error::{CredentialError, ExchangeFault, SecretTrouble};
+pub use loopback::LoopbackError;
 pub use tokens::{AfterRefusal, Held, OAuthTokens, Token, TokenSource};
 pub use vault::{Entry, Error as VaultError, SERVICE, Slot, Vault, off_runtime};

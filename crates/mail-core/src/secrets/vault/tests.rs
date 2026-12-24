@@ -1,7 +1,6 @@
 use super::hooked::hooked;
 use super::*;
-use account_core::{GrantedScopes, SecretText};
-use base_time::UnixSeconds;
+use crate::secrets::SecretText;
 use keyring_core::api::CredentialStoreApi;
 use keyring_core::mock::Store as Mock;
 use mail_domain::id::account_id_from_uuid;
@@ -24,8 +23,8 @@ fn oauth(refresh: &str) -> Credential {
     Credential::OAuth {
         access: SecretText::new("ya29.access"),
         refresh: SecretText::new(refresh),
-        expires_at: UnixSeconds(1_800_000_000),
-        granted: GrantedScopes::unknown(),
+        expires_at: jiff::Timestamp::from_second(1_800_000_000).unwrap(),
+        granted: None,
     }
 }
 

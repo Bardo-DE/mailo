@@ -7,8 +7,6 @@
 use crate::net::NetError;
 use crate::net::deflate::Deflate;
 use crate::net::error::{TlsError, within};
-use account_client::AuthenticatedStream;
-use base_stream::{ByteStream, DuplexEnd};
 use mail_domain::Tls;
 use mail_proto::{IoNeed, IoReady};
 use std::time::Duration;
@@ -37,7 +35,7 @@ pub const OPENING: Duration = Duration::from_secs(30);
 /// speaks again. A probe a minute keeps the mapping warm and finds a dead end within a few.
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
 
-/// An open connection, plaintext or TLS, or a the accounts service relay's stream.
+/// An open connection, plaintext or TLS.
 ///
 /// Not a trait. There are a few cases and no more planned; an enum keeps the match exhaustive and
 /// costs nothing.
@@ -45,12 +43,9 @@ const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
 enum Stream {
     Plain(TcpStream),
     Tls(Box<TlsStream<TcpStream>>),
-    /// A the accounts service relay, as a Unix socket it handed over: the relay dialled the server, secured
-    /// the connection and signed in before this end saw a byte ([`Transport::relayed`]).
-    #[cfg(unix)]
-    Relay(tokio::net::UnixStream),
-    /// A relay hosted in this process, as an in-memory duplex.
-    Memory(DuplexEnd),
+    /// A test's, whose far end is in this process ([`Transport::in_memory`]).
+    #[cfg(any(test, feature = "testing"))]
+    Memory(tokio::io::DuplexStream),
     /// Held only while [`Transport::upgrade`] moves the socket into the TLS wrapper. Any use
     /// of a transport in this state is a bug, and every method says so rather than panicking.
     Upgrading,
@@ -138,22 +133,11 @@ impl Transport {
         Ok(Self::of(stream))
     }
 
-    /// A connection that is already open and already authenticated: the end of a the accounts service relay
-    /// (`Accounts::open_authenticated`). The relay owns TLS and the sign-in, so [`Transport::upgrade`]
-    /// has nothing to do on it, and the machine driven over it must not authenticate (the IMAP
-    /// session without a `LOGIN`, the SMTP and ManageSieve ones `relayed`).
-    pub fn relayed(stream: AuthenticatedStream) -> Result<Self, NetError> {
-        let stream = match stream {
-            #[cfg(unix)]
-            AuthenticatedStream::Fd(fd) => {
-                let socket = std::os::unix::net::UnixStream::from(fd);
-                socket.set_nonblocking(true).map_err(NetError::Io)?;
-                let socket = tokio::net::UnixStream::from_std(socket).map_err(NetError::Io)?;
-                Stream::Relay(socket)
-            }
-            AuthenticatedStream::Memory(end) => Stream::Memory(end),
-        };
-        Ok(Self::of(stream))
+    /// A connection over `stream`, taken as already secure and already signed in, so the machine
+    /// driven over it must not authenticate.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn in_memory(stream: tokio::io::DuplexStream) -> Self {
+        Self::of(Stream::Memory(stream))
     }
 
     /// Upgrade a plaintext connection after the protocol's `STARTTLS`/`STLS` was accepted.
@@ -162,17 +146,6 @@ impl Transport {
             Stream::Plain(tcp) => {
                 self.stream = Stream::Tls(Box::new(Self::wrap(tcp, host).await?));
                 Ok(())
-            }
-            // A relay's stream is as secure as the relay made it, and a machine over it does not
-            // ask: if one does, say so rather than pretend.
-            #[cfg(unix)]
-            other @ Stream::Relay(_) => {
-                self.stream = other;
-                Err(NetError::Tls(TlsError::Relayed))
-            }
-            other @ Stream::Memory(_) => {
-                self.stream = other;
-                Err(NetError::Tls(TlsError::Relayed))
             }
             // Upgrading twice is a bug in the caller, not a condition to tolerate silently.
             // Put the stream back so the error does not also destroy the connection.
@@ -257,9 +230,8 @@ impl Transport {
         match &mut self.stream {
             Stream::Plain(s) => s.write_all(bytes).await,
             Stream::Tls(s) => s.write_all(bytes).await,
-            #[cfg(unix)]
-            Stream::Relay(s) => s.write_all(bytes).await,
-            Stream::Memory(s) => ByteStream::write_all(s, bytes).await,
+            #[cfg(any(test, feature = "testing"))]
+            Stream::Memory(s) => s.write_all(bytes).await,
             Stream::Upgrading => {
                 return Err(NetError::Tls(TlsError::MidUpgrade));
             }
@@ -292,9 +264,8 @@ impl Transport {
         match &mut self.stream {
             Stream::Plain(s) => s.read(buf).await,
             Stream::Tls(s) => s.read(buf).await,
-            #[cfg(unix)]
-            Stream::Relay(s) => s.read(buf).await,
-            Stream::Memory(s) => ByteStream::read(s, buf).await,
+            #[cfg(any(test, feature = "testing"))]
+            Stream::Memory(s) => s.read(buf).await,
             Stream::Upgrading => {
                 return Err(NetError::Tls(TlsError::MidUpgrade));
             }

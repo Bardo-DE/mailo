@@ -51,7 +51,8 @@ impl Redirects {
                 let url = attempt.url();
                 let allowed = url.scheme() == "https"
                     && (!public_only || crate::net::public::url_is_public(url));
-                if attempt.previous().len() >= most || !allowed {
+                // `previous` begins with the address first asked for, which is no redirect.
+                if attempt.previous().len() > most || !allowed {
                     attempt.stop()
                 } else {
                     attempt.follow()

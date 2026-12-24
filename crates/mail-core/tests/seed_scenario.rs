@@ -10,9 +10,9 @@
 //! would sign; the capabilities are the ones a pass records for a server that offers IDLE, so the
 //! watch holds a connection open and hears new mail pushed rather than polling every five minutes.
 
-use account_core::Credential;
-use account_core::SecretText;
 use mail_core::fixtures::{in_write, seed};
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;

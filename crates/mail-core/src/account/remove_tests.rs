@@ -4,8 +4,8 @@
 use super::{RemoveError, remove};
 use crate::account::{Credentials, add_with_password};
 use crate::secrets::ClientRegistry;
+use crate::secrets::Credential;
 use crate::support_tests::{now, pop3};
-use account_core::Credential;
 use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_logic::password::Password;
@@ -148,7 +148,7 @@ async fn a_keyring_that_will_not_forget_stops_the_removal_with_nothing_deleted()
 
 #[tokio::test]
 async fn removing_an_account_forgets_every_slot_of_it_through_delete_account() {
-    use account_core::SecretText;
+    use crate::secrets::SecretText;
     let secrets = crate::secrets::Vault::in_memory();
     let (_dir, store) = two_accounts(&secrets).await;
     let gone = account_of(&store, GONE).await;

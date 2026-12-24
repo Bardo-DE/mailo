@@ -89,9 +89,6 @@ pub enum TlsError {
     /// The host is not a name a certificate can be checked against.
     #[error("{host} is not a valid server name")]
     BadServerName { host: String },
-    /// A relay's connection is already secured by the relay, so there is nothing to upgrade.
-    #[error("a relay's connection is already secured by the relay")]
-    Relayed,
     /// Upgrading twice is a bug in the caller.
     #[error("already upgraded")]
     AlreadyUpgraded,

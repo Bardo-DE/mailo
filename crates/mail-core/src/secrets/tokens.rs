@@ -4,7 +4,7 @@
 //! An access token lasts about an hour. [`TokenSource`] is what an engine asks before every
 //! operation, and again when a server refuses a token that looked valid: "give me the credential
 //! to present", "renew it once, because it was refused". The engine takes tokens from nowhere
-//! else. [`OAuthTokens`] is the source that renews in process, through account-oauth, over the
+//! else. [`OAuthTokens`] is the source that renews in process, over the
 //! account's secrets (the [`Vault`]).
 //!
 //! It holds each of the account's access tokens to the issuer's schedule, not the pass's: the
@@ -12,22 +12,15 @@
 //! connects, and, for an account that sends through Graph, the separate Graph token, which lives
 //! in the account's secrets where [`TokenSource::current`] reads it.
 
-use crate::secrets::CredentialError;
-use crate::secrets::SecretTrouble;
-use crate::secrets::authorize::exchange_failure;
-use crate::secrets::clients;
-use crate::secrets::{Entry, Slot, Vault};
-use account_core::{Credential, GrantedScopes, SecretText};
-use account_oauth::{is_due, redeem_scope, refresh_scoped_detailed};
-use account_provider::ClientEntry;
-use base_time::UnixSeconds;
+use crate::secrets::clients::OAuthClient;
+use crate::secrets::oauth::{self, redeem_scope};
+use crate::secrets::{Credential, CredentialError, Entry, SecretText, SecretTrouble, Slot, Vault};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, Retry, Retryable};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use zeroize::Zeroizing;
 
 type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, CredentialError>> + Send + 'a>>;
 
@@ -119,19 +112,23 @@ impl Held {
     }
 }
 
-fn unix(now: Timestamp) -> UnixSeconds {
-    UnixSeconds(now.as_second())
+/// How long before an access token expires it counts as due, in seconds: renewed, and not presented
+/// again, so none expires on its way to a server.
+const RENEW_MARGIN: i64 = 60;
+
+fn is_due(expires_at: Timestamp, now: Timestamp) -> bool {
+    expires_at.as_second() - now.as_second() <= RENEW_MARGIN
 }
 
 /// The refresh token to spend, when `credential` is an OAuth one that is due; none for a password,
 /// which does not expire on a schedule, and for a token with time left.
-fn due_refresh(credential: &Credential, now: Timestamp) -> Option<Zeroizing<String>> {
+fn due_refresh(credential: &Credential, now: Timestamp) -> Option<SecretText> {
     match credential {
         Credential::OAuth {
             refresh,
             expires_at,
             ..
-        } if is_due(*expires_at, unix(now)) => Some(Zeroizing::new(refresh.expose().to_owned())),
+        } if is_due(*expires_at, now) => Some(refresh.clone()),
         _ => None,
     }
 }
@@ -218,40 +215,15 @@ fn resource_of(scope: &str) -> Option<&str> {
 /// token is carried through when the issuer does not rotate it: dropping it would log the user
 /// out at the next expiry.
 pub(crate) async fn refresh(
-    client: &ClientEntry,
-    refresh_token: &str,
+    client: &OAuthClient,
+    refresh_token: &SecretText,
     scopes: &[String],
     now: Timestamp,
 ) -> Result<Credential, CredentialError> {
-    let endpoints = clients::endpoints(client)?;
-    let http = crate::net::http::oauth_http();
-    let presented = SecretText::new(refresh_token);
-    let scope = (!scopes.is_empty()).then(|| scopes.join(" "));
-    let tokens = refresh_scoped_detailed(&http, &endpoints, client, &presented, scope.as_deref())
-        .await
-        .map_err(|fault| {
-            // Only the issuer's refusal (`invalid_grant`, a 401) is a revoked grant that no
-            // amount of retrying brings back. An endpoint that could not be reached, or that
-            // answered with something that is not OAuth, has refused nothing.
-            exchange_failure("the issuer could not renew the sign-in", fault)
-        })?;
-    let granted = granted(&tokens);
-    Ok(Credential::OAuth {
-        expires_at: tokens.expires_at(unix(now)),
-        refresh: tokens.refresh_token.unwrap_or(presented),
-        access: tokens.access_token,
-        granted,
-    })
-}
-
-/// The scopes the issuer says `tokens` were granted, or unknown where its answer does not say.
-pub(crate) fn granted(tokens: &account_oauth::TokenResponse) -> GrantedScopes {
-    let scopes = tokens.granted_scopes();
-    if scopes.is_empty() {
-        GrantedScopes::unknown()
-    } else {
-        GrantedScopes::of(scopes)
-    }
+    oauth::renew(client, refresh_token, scopes, now)
+        .await?
+        .credential(Some(refresh_token.clone()))
+        .ok_or(CredentialError::NoTokenIssued)
 }
 
 /// Bring a credential up to date before it is used, storing whatever comes back.
@@ -261,7 +233,7 @@ pub(crate) fn granted(tokens: &account_oauth::TokenResponse) -> GrantedScopes {
 /// that knowledge in every caller. `scopes` are the account plan's.
 pub async fn renew(
     account: AccountId,
-    client: &ClientEntry,
+    client: &OAuthClient,
     scopes: &[String],
     credential: Credential,
     secrets: &Vault,
@@ -285,9 +257,9 @@ pub async fn renew(
 /// keep it.
 async fn renew_incoming(
     account: AccountId,
-    client: &ClientEntry,
+    client: &OAuthClient,
     scopes: &[String],
-    refresh_token: &str,
+    refresh_token: &SecretText,
     secrets: &Vault,
     now: Timestamp,
 ) -> Result<Credential, CredentialError> {
@@ -351,7 +323,7 @@ impl GraphReach {
 /// own after that; a still-valid one is returned without touching the network.
 pub async fn graph_token(
     account: AccountId,
-    client: &ClientEntry,
+    client: &OAuthClient,
     reach: GraphReach,
     secrets: &Vault,
     now: Timestamp,
@@ -370,12 +342,9 @@ pub async fn graph_token(
 }
 
 /// The refresh token a new Graph token is minted from: the Graph token's own, or the sign-in's.
-async fn graph_refresh(
-    secrets: &Vault,
-    account: AccountId,
-) -> Result<Zeroizing<String>, CredentialError> {
+async fn graph_refresh(secrets: &Vault, account: AccountId) -> Result<SecretText, CredentialError> {
     match kept_graph(secrets, account.clone()).await? {
-        Some(Credential::OAuth { refresh, .. }) => Ok(Zeroizing::new(refresh.expose().to_owned())),
+        Some(Credential::OAuth { refresh, .. }) => Ok(refresh),
         _ => sign_in_refresh(secrets, account).await,
     }
 }
@@ -411,9 +380,9 @@ async fn kept_graph(
 /// with it every send. An account that reads through Graph has always asked for both.
 async fn mint_graph(
     account: AccountId,
-    client: &ClientEntry,
+    client: &OAuthClient,
     reach: GraphReach,
-    refresh_token: &str,
+    refresh_token: &SecretText,
     secrets: &Vault,
     now: Timestamp,
 ) -> Result<Credential, CredentialError> {
@@ -428,12 +397,12 @@ async fn mint_graph(
 async fn sign_in_refresh(
     secrets: &Vault,
     account: AccountId,
-) -> Result<Zeroizing<String>, CredentialError> {
+) -> Result<SecretText, CredentialError> {
     match secrets
         .get(&Entry::new(&account, Slot::IncomingPassword))
         .await?
     {
-        Credential::OAuth { refresh, .. } => Ok(Zeroizing::new(refresh.expose().to_owned())),
+        Credential::OAuth { refresh, .. } => Ok(refresh),
         _ => Err(CredentialError::NotAMicrosoftSignIn),
     }
 }
@@ -442,8 +411,8 @@ async fn sign_in_refresh(
 #[derive(Debug, Default)]
 struct Spent {
     /// The access token a refusal last minted, per token. Refused again, it is not renewed again.
-    incoming: Option<Zeroizing<String>>,
-    sending: Option<Zeroizing<String>>,
+    incoming: Option<SecretText>,
+    sending: Option<SecretText>,
     /// The issuer's own refusal to renew, per token. It does not change within a process: the
     /// grant is revoked or expired, and only the user signing in again brings it back. Per token,
     /// because an administrator can withdraw consent to Graph's `Mail.Send` and leave IMAP be.
@@ -451,11 +420,11 @@ struct Spent {
     refused_sending: Option<String>,
 }
 
-/// One OAuth account's tokens, kept fresh in process through account-oauth.
+/// One OAuth account's tokens, kept fresh in process.
 pub struct OAuthTokens {
     account: AccountId,
     address: String,
-    client: ClientEntry,
+    client: OAuthClient,
     incoming_scopes: Vec<String>,
     outgoing: Outgoing,
     incoming: Incoming,
@@ -486,7 +455,7 @@ impl OAuthTokens {
     pub fn new(
         account: AccountId,
         plan: &AccountPlan,
-        client: ClientEntry,
+        client: OAuthClient,
         secrets: Vault,
         held: Held,
     ) -> Self {
@@ -561,16 +530,17 @@ impl OAuthTokens {
                     // A password is not renewed; its refusal is the user's to answer.
                     return Ok(AfterRefusal::NotRenewable);
                 };
-                if self.spent().incoming.as_deref().map(String::as_str) == Some(access.expose()) {
+                if self.spent().incoming.as_ref().map(SecretText::expose) == Some(access.expose()) {
                     return Ok(AfterRefusal::StillRefused);
                 }
-                let renewed = self.incoming(refresh.expose(), now).await?;
+                let renewed = self.incoming(&refresh, now).await?;
                 self.spent().incoming = access_of(&renewed);
             }
             Token::Sending => {
                 let held = kept_graph(&self.secrets, self.account.clone()).await?;
                 if let Some(Credential::OAuth { access, .. }) = &held
-                    && self.spent().sending.as_deref().map(String::as_str) == Some(access.expose())
+                    && self.spent().sending.as_ref().map(SecretText::expose)
+                        == Some(access.expose())
                 {
                     return Ok(AfterRefusal::StillRefused);
                 }
@@ -594,7 +564,7 @@ impl OAuthTokens {
     /// Renew the incoming token from `refresh_token`, and hand the result to the sessions.
     async fn incoming(
         &self,
-        refresh_token: &str,
+        refresh_token: &SecretText,
         now: Timestamp,
     ) -> Result<Credential, CredentialError> {
         let renewed = renew_incoming(
@@ -709,9 +679,9 @@ impl TokenSource for OAuthTokens {
     }
 }
 
-fn access_of(credential: &Credential) -> Option<Zeroizing<String>> {
+fn access_of(credential: &Credential) -> Option<SecretText> {
     match credential {
-        Credential::OAuth { access, .. } => Some(Zeroizing::new(access.expose().to_owned())),
+        Credential::OAuth { access, .. } => Some(access.clone()),
         // Not an OAuth sign-in: nothing to renew. A pasted bearer has no refresh by definition,
         // and neither has a kind this build does not know.
         _ => None,
@@ -825,8 +795,8 @@ mod tests {
                     part(claims)
                 )),
                 refresh: SecretText::new("r".to_owned()),
-                expires_at: UnixSeconds(0),
-                granted: Default::default(),
+                expires_at: Timestamp::UNIX_EPOCH,
+                granted: None,
             }
         };
         let tid = "0b5f3c2e-1d4a-4f6b-9c8d-7e6f5a4b3c2d";
@@ -841,8 +811,8 @@ mod tests {
         let opaque = Credential::OAuth {
             access: SecretText::new("EwBwA8l6BAAU-opaque".to_owned()),
             refresh: SecretText::new("r".to_owned()),
-            expires_at: UnixSeconds(0),
-            granted: Default::default(),
+            expires_at: Timestamp::UNIX_EPOCH,
+            granted: None,
         };
         assert_eq!(tenant_of(&opaque), None);
         assert_eq!(
@@ -852,18 +822,20 @@ mod tests {
     }
 
     #[test]
-    fn a_token_is_due_inside_porters_margin_and_a_password_never_is() {
+    fn a_token_is_due_inside_the_margin_and_a_password_never_is() {
         let now = Timestamp::from_second(1_700_000_000).unwrap();
         let oauth = |seconds: i64| Credential::OAuth {
             access: SecretText::new("a"),
             refresh: SecretText::new("the-refresh-token"),
-            expires_at: UnixSeconds(now.as_second() + seconds),
-            granted: Default::default(),
+            expires_at: now + jiff::SignedDuration::from_secs(seconds),
+            granted: None,
         };
         assert!(is_fresh(&oauth(30 * 60), now));
         assert!(is_fresh(&oauth(61), now));
         assert_eq!(
-            due_refresh(&oauth(60), now).as_deref().map(String::as_str),
+            due_refresh(&oauth(60), now)
+                .as_ref()
+                .map(SecretText::expose),
             Some("the-refresh-token")
         );
         // The state every OAuth account reached an hour after setup.
@@ -876,8 +848,8 @@ mod tests {
         let held = Held::new(Credential::OAuth {
             access: SecretText::new("ya29.secret-access"),
             refresh: SecretText::new("1//secret-refresh"),
-            expires_at: UnixSeconds(0),
-            granted: Default::default(),
+            expires_at: Timestamp::UNIX_EPOCH,
+            granted: None,
         });
         let rendered = format!("{held:?}");
         assert!(!rendered.contains("secret-access"), "{rendered}");

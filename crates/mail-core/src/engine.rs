@@ -13,7 +13,7 @@
 //! misrepresent ownership. Time is an argument
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
-use account_core::Credential;
+use crate::secrets::Credential;
 use tokio_util::sync::CancellationToken;
 
 use crate::net::NetError;
@@ -773,8 +773,7 @@ impl<B: Backend> AccountEngine<B> {
         };
         let auth = Authentication::SignIn(SignIn {
             username,
-            credential: mail_accounts::credential_from_service(&credential)
-                .map_err(mail_proto::ProtoError::from)?,
+            credential: credential.session().map_err(mail_proto::ProtoError::from)?,
             sasl,
         });
         // The incoming backend's capabilities. They describe the *account*, not the socket:
@@ -1082,7 +1081,7 @@ impl<B: Backend> AccountEngine<B> {
         rcpt_to: &[String],
     ) -> Result<ProtoOutcome, RuntimeError> {
         let credential = self.presented(Token::Sending).await?;
-        let account_core::Credential::OAuth { access, .. } = credential else {
+        let crate::secrets::Credential::OAuth { access, .. } = credential else {
             return Err(UnusableCredential::GraphNeedsToken.into());
         };
         let http = crate::net::http::http_client()?;

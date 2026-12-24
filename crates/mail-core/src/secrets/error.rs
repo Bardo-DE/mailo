@@ -1,8 +1,7 @@
 //! What goes wrong keeping or minting a credential.
 
 use crate::net::NetError;
-use crate::secrets::VaultError;
-use account_oauth::LoopbackError;
+use crate::secrets::{LoopbackError, VaultError};
 use account_provider::Issuer;
 use mail_domain::{Retry, Retryable};
 use std::path::PathBuf;

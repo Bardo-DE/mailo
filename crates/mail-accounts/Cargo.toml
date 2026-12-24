@@ -19,7 +19,6 @@ account-discover.workspace = true
 base-url.workspace = true
 jiff.workspace = true
 mail-domain.workspace = true
-mail-proto.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

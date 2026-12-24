@@ -112,7 +112,7 @@ pub async fn sign_in_with(
             let _ = unopened.send(why.to_string());
         }
     };
-    let at = base_time::UnixSeconds(now.as_second());
+    let at = now;
     let signing = sign_in_told(&client, &scopes, &on_url, at, wait);
     let credential = tokio::select! {
         biased;

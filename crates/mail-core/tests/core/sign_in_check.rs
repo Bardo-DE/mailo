@@ -6,10 +6,10 @@
 //! login. Nothing here reaches a real server or a keyring.
 
 use crate::support::{account, now};
-use account_core::{Credential, SecretText};
 use mail_core::CoreError;
 use mail_core::Store;
 use mail_core::fixtures::{in_write, seed};
+use mail_core::secrets::{Credential, SecretText};
 use mail_core::sync::check_sign_in;
 use mail_domain::*;
 use mail_store::account::{self, NewAccount};

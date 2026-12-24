@@ -1,64 +1,28 @@
 //! The browser sign-in: PKCE, a loopback redirect, and the exchange of the code.
 //!
-//! The rules (the authorize URL, what a redirect may be, the exchange) are account-oauth's; this
-//! is the part that needs a socket and randomness, which account-oauth takes as arguments.
+//! The page and the exchange are [`crate::secrets::oauth`]'s, and the listener is
+//! [`crate::secrets::loopback`]'s; this is the order they go in, and who it was that signed in.
 
 use crate::net::NetError;
-use crate::secrets::{CredentialError, ExchangeFault};
-use account_core::Credential;
-use account_oauth::{
-    ExchangeCauseError, ExchangeError, LoopbackError, Pkce, authorize_url,
-    exchange_code_scoped_detailed, redeem_scope,
-};
-use account_oauth_io::{LoopbackServer, RedirectPath};
-use account_provider::{ClientEntry, Issuer};
-use base_time::UnixSeconds;
+use crate::secrets::clients::OAuthClient;
+use crate::secrets::loopback::Loopback;
+use crate::secrets::{Credential, CredentialError, LoopbackError, oauth};
+use account_provider::Issuer;
 use jiff::Timestamp;
 use std::time::Duration;
 
 /// Give up if no browser arrives. The user may have closed the tab or never signed in.
 const WAIT: Duration = Duration::from_secs(300);
 
-/// What a failed exchange with an issuer means. Only the issuer's own refusal is a sign-in to ask
-/// for ([`ExchangeFault::Refused`]): an issuer that cannot be reached this minute has refused
-/// nothing, and calling it a rejected sign-in would stop a watch that only had to wait.
-pub(crate) fn exchange_fault(what: &'static str, fault: ExchangeCauseError) -> CredentialError {
-    CredentialError::Exchange {
-        what,
-        fault: match fault {
-            ExchangeCauseError::Refused => ExchangeFault::Refused,
-            ExchangeCauseError::Unreachable => ExchangeFault::Unreachable,
-            // Unreadable, and a fault this build does not know, which is read as the same.
-            _ => ExchangeFault::Unreadable,
-        },
-        said: None,
-    }
-}
-
-/// [`exchange_fault`] for a `*_detailed` call: the same meaning, and the issuer's own
-/// `error_description` (its `error` code when it gave none) after the fault, as mailo always showed it.
-pub(crate) fn exchange_failure(what: &'static str, failure: ExchangeError) -> CredentialError {
-    let said = failure
-        .says
-        .and_then(|says| says.description.or(says.error))
-        .filter(|text| !text.is_empty());
-    match exchange_fault(what, failure.fault) {
-        CredentialError::Exchange { what, fault, .. } => {
-            CredentialError::Exchange { what, fault, said }
-        }
-        other => other,
-    }
-}
-
 /// Sign in as `client` in the user's browser and return the credential.
 ///
 /// Binds first: the redirect URI has to name the port actually got. `on_url` is handed the
 /// address to open before the wait begins.
 pub async fn sign_in(
-    client: &ClientEntry,
+    client: &OAuthClient,
     scopes: &[String],
     on_url: &dyn Fn(&str),
-    now: UnixSeconds,
+    now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     sign_in_within(client, scopes, on_url, now, WAIT).await
 }
@@ -66,10 +30,10 @@ pub async fn sign_in(
 /// [`sign_in`] giving up on the browser after `wait`. Cancel by dropping the future: the
 /// listener goes with it.
 pub async fn sign_in_within(
-    client: &ClientEntry,
+    client: &OAuthClient,
     scopes: &[String],
     on_url: &dyn Fn(&str),
-    now: UnixSeconds,
+    now: Timestamp,
     wait: Duration,
 ) -> Result<Credential, CredentialError> {
     sign_in_told(client, scopes, on_url, now, wait)
@@ -111,51 +75,33 @@ impl From<SignInFault> for CredentialError {
 
 /// [`sign_in_within`], with how it ended told apart ([`SignInFault`]).
 pub async fn sign_in_told(
-    client: &ClientEntry,
+    client: &OAuthClient,
     scopes: &[String],
     on_url: &dyn Fn(&str),
-    now: UnixSeconds,
+    now: Timestamp,
     wait: Duration,
 ) -> Result<Credential, SignInFault> {
-    let endpoints = crate::secrets::clients::endpoints(client).map_err(SignInFault::Failed)?;
-    let listener = LoopbackServer::bind_with(RedirectPath::Bare)
+    let listener = Loopback::bind()
         .await
         .map_err(|e| SignInFault::Failed(CredentialError::Net(NetError::connect("loopback", e))))?;
-    let redirect = listener.redirect_uri();
-    let pkce = Pkce::from_random(rand::random(), rand::random());
-    on_url(&authorize_url(&endpoints, client, &pkce, &redirect, scopes));
+    let page = oauth::page(client, scopes, listener.redirect()).map_err(SignInFault::Failed)?;
+    on_url(page.url.as_str());
     let code = listener
-        .wait_until(&pkce.state, wait)
+        .code(&page.state, wait)
         .await
         .map_err(|fault| match fault {
             LoopbackError::Refused(why) => SignInFault::Declined(why),
             LoopbackError::TimedOut => SignInFault::TimedOut,
             other => SignInFault::Unfinished(other),
         })?;
-    let http = crate::net::http::oauth_http();
-    let tokens = exchange_code_scoped_detailed(
-        &http,
-        &endpoints,
-        client,
-        &pkce,
-        &code,
-        &redirect,
-        redeem_scope(scopes).as_deref(),
-    )
-    .await
-    .map_err(|fault| SignInFault::Failed(exchange_failure("token exchange failed", fault)))?;
+    let granted = oauth::redeem(client, page, code, scopes, now)
+        .await
+        .map_err(SignInFault::Failed)?;
     // No refresh token means the account works until the access token expires and then stops,
     // with no way to recover but a new browser round trip. Fail loudly now.
-    let Some(refresh) = tokens.refresh_token.clone() else {
-        return Err(SignInFault::Failed(CredentialError::NoRefreshToken));
-    };
-    let granted = crate::secrets::tokens::granted(&tokens);
-    Ok(Credential::OAuth {
-        expires_at: tokens.expires_at(now),
-        access: tokens.access_token,
-        refresh,
-        granted,
-    })
+    granted
+        .credential(None)
+        .ok_or(SignInFault::Failed(CredentialError::NoRefreshToken))
 }
 
 /// What a sign-in asks for beyond an account's own scopes, so that [`whoami`] can read whose
@@ -193,7 +139,7 @@ impl Default for Profiles {
 /// [`identity_scopes`]); Graph names the address as `mail`, or, for an account with no mailbox
 /// address of its own, as its user principal name.
 pub async fn whoami(
-    client: &ClientEntry,
+    client: &OAuthClient,
     credential: &Credential,
     at: &Profiles,
     now: Timestamp,
@@ -213,7 +159,7 @@ pub async fn whoami(
         Issuer::Microsoft => {
             let minted = crate::secrets::tokens::refresh(
                 client,
-                refresh.expose(),
+                refresh,
                 &[mail_domain::providers::graph()
                     .profile_scope
                     .as_str()

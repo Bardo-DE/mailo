@@ -49,38 +49,18 @@ mail-store  = { path = "crates/mail-store" }
 # desktop's accounts daemon and mailo agree on what an account is.
 # account-core and account-provider are pure (serde, serde_json, thiserror, toml): no zbus and no
 # tokio, so the macOS and Windows builds are unaffected.
-#
-# account-secrets is the layer that wrote mailo's secrets before the vault:
-# mail-core's secrets tests write with it to prove the move from its names (`tests/secrets/legacy_formats.rs`).
-# No store feature, so no zbus and no oo7.
 account-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
 account-provider = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-account-secrets = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4", default-features = false }
 # Discovery. account-discover is pure parsers and two seams (no tokio, no hickory); mail-core's runtime implements `account_discover::Dns` and `http_core::Http` over
 # the resolver and the HTTP client mailo already has, so neither dependency is added for them.
 account-discover = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-# OAuth. account-oauth is the rules, the registry and the exchanges over `http_core::Http` (no
-# tokio); account-oauth-io is the loopback listener over tokio, which only mail-core, the I/O
-# crate, names.
-account-oauth = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-account-oauth-io = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-# The in-memory byte stream a transport is tested over (`duplex`), and the trait it and a socket share.
-base-stream = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
 http-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-# The values that name nothing of accounts (units, `WebUrl`, the clock seam) and the capability
-# vocabulary (`CapabilityKind`, `Toggle`, the offers), each split out of account-core.
-base-time = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
 base-url = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-account-capability = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-# `ReqwestHttp`, the one direct-connection client behind `http_core::Http`.
-http-reqwest = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
 # WebDAV, CalDAV and CardDAV as text with no I/O (request bodies, multistatus replies).
 dav-proto = "0.1"
 # The Windows time zone names to IANA ones (CLDR's table), used by the pure `mail_domain::pim`.
 windows-zones = "0.2"
-# account-client is the app-facing API: the relay's byte stream `mail_core::runtime`'s transport can wrap.
-# It brings in no zbus: mailo keeps its own accounts and credentials.
-account-client = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
+secrecy     = { version = "0.10" }
 serde       = { version = "1", features = ["derive"] }
 jiff        = { version = "0.2", features = ["serde", "tzdb-bundle-always"] }
 uuid        = { version = "1", features = ["v4", "serde"] }

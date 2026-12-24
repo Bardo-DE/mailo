@@ -161,7 +161,7 @@ impl<B: Backend> AccountEngine<B> {
             tokens.ahead(Token::Incoming).await?;
         }
         let token = match self.presented(Token::Sending).await {
-            Ok(account_core::Credential::OAuth { access, .. }) => access,
+            Ok(crate::secrets::Credential::OAuth { access, .. }) => access,
             _ => {
                 return Err(UnusableCredential::NoGraphSignIn {
                     address: self.plan.address.clone(),

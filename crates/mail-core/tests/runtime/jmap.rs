@@ -8,13 +8,13 @@
 use crate::jmap_fake;
 use tokio_util::sync::CancellationToken;
 
-use account_core::Credential;
-use account_core::SecretText;
 use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::{JmapEngine, Searched, SyncReport, Woke};
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;

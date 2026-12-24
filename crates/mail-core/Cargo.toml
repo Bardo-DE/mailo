@@ -45,13 +45,11 @@ testing = ["mail-store/testing", "tokio/test-util", "tokio/rt-multi-thread"]
 desktop = ["dep:notify-rust", "dep:zbus"]
 
 [dependencies]
-account-core.workspace = true
-base-time.workspace = true
 account-provider.workspace = true
 account-discover.workspace = true
 # The HTTP seam account-discover asks through (`discover.rs` names it); no client, no I/O.
 http-core.workspace = true
-# The clients file, read past the rows of issuers this build does not know (`secrets/clients.rs`).
+# The bardo desktop's clients file, imported once (`secrets/clients.rs`).
 toml.workspace = true
 # `CalendarStore`, which `invite` puts events in; no I/O of its own, no `eds`.
 mail-accounts.workspace = true
@@ -122,11 +120,6 @@ percent-encoding.workspace = true
 # A logo read as XML before it is drawn, to refuse what SVG Tiny PS leaves out. The parser usvg
 # already uses, at its version; it expands no entities and reads no DTD.
 roxmltree = "0.21"
-# The direct-connection client behind that seam (discovery and the token exchanges).
-http-reqwest.workspace = true
-# A the accounts service relay's byte stream (`AuthenticatedStream`), which `Transport::relayed` wraps and the
-# in-memory transport of `testing` is built on. Its `dbus` feature stays off: no zbus.
-account-client.workspace = true
 tokio-rustls = "0.26"
 # TCP keepalive on the sockets this crate opens (`transport.rs`): tokio has no setter for it.
 # MIT OR Apache-2.0, already in the tree through tokio, at its version.
@@ -147,11 +140,11 @@ hickory-resolver = "0.26"
 # S/MIME). Apache-2.0 OR ISC OR MIT; reads the platform's bundle (on Linux the files OpenSSL
 # would, found by `openssl-probe`, also permissive).
 rustls-native-certs = "0.8"
-account-oauth.workspace = true
-# The loopback listener a sign-in's browser redirect comes back to (`secrets/authorize.rs`).
-account-oauth-io.workspace = true
-# The byte stream a connection is read and written as (`net/transport.rs`), and its in-memory pair.
-base-stream.workspace = true
+# OAuth 2.0 and PKCE (`secrets/oauth.rs`). Its own HTTP clients stay off: requests go over `net`. The
+# feature compares a sign-in's `state` in constant time.
+oauth2 = { version = "5", default-features = false, features = ["timing-resistant-secret-traits"] }
+# Secret text, wiped when dropped (`secrets/credential.rs`).
+secrecy = { workspace = true, features = ["serde"] }
 # The keyring's common API, with no store of its own; each platform's store is named below, under
 # its target. The vault (`vault.rs`) is over it.
 keyring-core = "1"
@@ -183,15 +176,9 @@ proptest.workspace = true
 tokio-tungstenite.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
 
-# The relay stream the drive tests build their far ends with.
-account-client.workspace = true
 # The throwaway mark verifying authority `tests/runtime/bimi.rs` builds its certificates with.
 email-crypto = { workspace = true, features = ["testing"] }
 rand.workspace = true
-account-capability.workspace = true
-# What wrote the old names (`tests/secrets/legacy_formats.rs`): the move from them is proven
-# against the layer that wrote them. Removed with the move, in the release that drops it.
-account-secrets = { workspace = true, features = ["testing", "keyring"] }
 url.workspace = true
 tokio-util.workspace = true
 

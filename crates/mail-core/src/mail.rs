@@ -41,8 +41,8 @@ use tokio::runtime::Handle;
 pub enum OAuthClients {
     /// Exactly these.
     Given(ClientRegistry),
-    /// Read from these files at each use, so a client a sign-in records, or one set up in the accounts service's
-    /// Settings while the program runs, is the next sign-in's and the next renewal's.
+    /// Read from these files at each use, so a client a sign-in records is the next sign-in's and
+    /// the next renewal's.
     Files(crate::secrets::clients::Files),
 }
 
@@ -54,11 +54,17 @@ impl Default for OAuthClients {
 }
 
 impl OAuthClients {
-    /// This installation's: the accounts service's shipped clients, the person's own, and mailo's earlier
-    /// `oauth.json`. For the program's edge alone: a test that called it
-    /// would sign in as mailo with whatever the machine it runs on has set up.
+    /// This installation's (`crate::secrets::clients`), the bardo desktop's taken over the first
+    /// time. For the program's edge alone: a test that called it would sign in as mailo with
+    /// whatever the machine it runs on has set up.
     pub fn here() -> Self {
-        OAuthClients::Files(crate::secrets::clients::Files::here())
+        let files = crate::secrets::clients::Files::here();
+        // Nothing is lost by a failure: the clients are read from where they are until an import
+        // has been made, and it is tried again at the next start.
+        if let Err(why) = crate::secrets::clients::import(&files) {
+            log::warn!("the desktop's OAuth clients could not be taken over: {why}");
+        }
+        OAuthClients::Files(files)
     }
 
     /// The registry now. One that cannot be read is an error, never read as empty (that would
@@ -358,7 +364,7 @@ mod tests {
         // Files are read at each use, and a file that is not there is empty.
         let dir = tempfile::tempdir().unwrap();
         let files = mail.with_oauth_clients(OAuthClients::Files(crate::secrets::clients::Files {
-            own: Some(dir.path().join("clients.toml")),
+            recorded: Some(dir.path().join("oauth.json")),
             ..crate::secrets::clients::Files::default()
         }));
         assert_eq!(files.clients().unwrap(), none);

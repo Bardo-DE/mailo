@@ -6,11 +6,11 @@
 //! mailbox is selected when, and what a message held in two of them becomes.
 
 use crate::support::{account, now};
-use account_core::Credential;
-use account_core::SecretText;
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::secrets::ClientRegistry;
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, Hooks, PassEnd};
 use mail_domain::*;
@@ -768,10 +768,10 @@ async fn which_mailboxes_a_pass_fetches() {
 /// why, and the account is not asked to sign in to receive.
 mod sending_apart {
     use super::*;
-    use account_core::EndpointUrl;
-    use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
-    use base_time::UnixSeconds;
+    use account_provider::Issuer;
+    use mail_core::secrets::OAuthClient;
     use mail_core::secrets::clients;
+    use mail_core::secrets::oauth::Endpoints;
     use std::io::Read as _;
 
     /// An issuer's token endpoint that refuses every renewal, as Microsoft does once consent to
@@ -803,13 +803,10 @@ mod sending_apart {
     }
 
     fn registry(issuer_port: u16) -> ClientRegistry {
-        let at = |path: &str| EndpointUrl::parse(&format!("http://127.0.0.1:{issuer_port}/{path}"));
-        let client = ClientEntry {
-            endpoints: Some(IssuerEndpoints {
-                authorize: at("authorize").unwrap(),
-                token: at("token").unwrap(),
-                revoke: None,
-            }),
+        let at = |path: &str| format!("http://127.0.0.1:{issuer_port}/{path}");
+        let endpoints = Endpoints::parse(&at("authorize"), &at("token")).unwrap();
+        let client = OAuthClient {
+            endpoints: Some(endpoints),
             ..clients::entry(Issuer::Microsoft, "client-id", None)
         };
         clients::registry_of(vec![client])
@@ -849,8 +846,8 @@ mod sending_apart {
         let signed_in = Credential::OAuth {
             access: SecretText::new("imap-token".to_owned()),
             refresh: SecretText::new("refresh-token".to_owned()),
-            expires_at: UnixSeconds(now().as_second() + 3600),
-            granted: Default::default(),
+            expires_at: now() + jiff::SignedDuration::from_hours(1),
+            granted: None,
         };
         for purpose in [
             mail_core::secrets::Slot::IncomingPassword,

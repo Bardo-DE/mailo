@@ -41,7 +41,7 @@ mod parts;
 mod scenario;
 mod signing;
 
-use account_core::Credential;
+use crate::secrets::Credential;
 use keyring_core::CredentialStore;
 use mail_domain::AccountId;
 use mail_domain::signing::{SigningKeyRef, SigningSecret};

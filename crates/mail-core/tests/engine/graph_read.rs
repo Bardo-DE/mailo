@@ -6,16 +6,15 @@
 //! was asked, with which token, and what the store holds afterwards.
 
 use crate::fixture::{acct_account, inbox, now};
-use account_core::Credential;
-use account_core::EndpointUrl;
-use account_core::SecretText;
-use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
-use base_time::UnixSeconds;
+use account_provider::Issuer;
 use jiff::SignedDuration;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::Searched;
 use mail_core::runtime::graph::read::{OverHttp, Reader};
+use mail_core::secrets::Credential;
+use mail_core::secrets::OAuthClient;
+use mail_core::secrets::SecretText;
 use mail_core::secrets::{Held, OAuthTokens};
 use mail_core::{Store, read};
 use mail_domain::*;
@@ -296,8 +295,8 @@ fn token(access: &str) -> Credential {
     Credential::OAuth {
         access: SecretText::new(access.to_owned()),
         refresh: SecretText::new("r1".to_owned()),
-        expires_at: UnixSeconds((now() + SignedDuration::from_hours(1)).as_second()),
-        granted: Default::default(),
+        expires_at: now() + SignedDuration::from_hours(1),
+        granted: None,
     }
 }
 
@@ -1132,12 +1131,14 @@ async fn a_refused_token_is_renewed_once_with_both_graph_permissions() {
         ok(json!({ "access_token": "renewed", "token_type": "Bearer", "expires_in": 3600 }))
     }))
     .await;
-    let registration = ClientEntry {
-        endpoints: Some(IssuerEndpoints {
-            authorize: EndpointUrl::parse(&format!("http://127.0.0.1:{issuer}/authorize")).unwrap(),
-            token: EndpointUrl::parse(&format!("http://127.0.0.1:{issuer}/token")).unwrap(),
-            revoke: None,
-        }),
+    let registration = OAuthClient {
+        endpoints: Some(
+            mail_core::secrets::oauth::Endpoints::parse(
+                &format!("http://127.0.0.1:{issuer}/authorize"),
+                &format!("http://127.0.0.1:{issuer}/token"),
+            )
+            .unwrap(),
+        ),
         ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
     };
     let it = account(port).await;

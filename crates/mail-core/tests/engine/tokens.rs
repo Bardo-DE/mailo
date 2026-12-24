@@ -11,17 +11,16 @@
 //! for a new token on every operation of every pass.
 
 use crate::fixture::{IDENTITY, acct_account};
-use account_core::EndpointUrl;
-use account_core::{Credential, SecretText};
-use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
-use base_time::UnixSeconds;
+use account_provider::Issuer;
 use base64::Engine as _;
 use jiff::{SignedDuration, Timestamp};
 use mail_core::Store;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_write, seed};
 use mail_core::runtime::RuntimeError;
+use mail_core::secrets::OAuthClient;
 use mail_core::secrets::tokens::Now;
+use mail_core::secrets::{Credential, SecretText};
 use mail_core::secrets::{Held, OAuthTokens, Token, TokenSource};
 use mail_domain::mime::posting;
 use mail_domain::*;
@@ -184,14 +183,16 @@ fn revoked() -> (&'static str, String) {
     )
 }
 
-async fn token_endpoint(script: Vec<(&'static str, String)>) -> (ClientEntry, Seen) {
+async fn token_endpoint(script: Vec<(&'static str, String)>) -> (OAuthClient, Seen) {
     let (port, seen) = http(script).await;
-    let registration = ClientEntry {
-        endpoints: Some(IssuerEndpoints {
-            authorize: EndpointUrl::parse(&format!("http://127.0.0.1:{port}/authorize")).unwrap(),
-            token: EndpointUrl::parse(&format!("http://127.0.0.1:{port}/token")).unwrap(),
-            revoke: None,
-        }),
+    let registration = OAuthClient {
+        endpoints: Some(
+            mail_core::secrets::oauth::Endpoints::parse(
+                &format!("http://127.0.0.1:{port}/authorize"),
+                &format!("http://127.0.0.1:{port}/token"),
+            )
+            .unwrap(),
+        ),
         ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
     };
     (registration, seen)
@@ -333,8 +334,8 @@ fn token(access: &str, refresh: &str, expires_at: Timestamp) -> Credential {
     Credential::OAuth {
         access: SecretText::new(access),
         refresh: SecretText::new(refresh),
-        expires_at: UnixSeconds(expires_at.as_second()),
-        granted: Default::default(),
+        expires_at,
+        granted: None,
     }
 }
 
@@ -385,7 +386,7 @@ struct Reading {
 ///
 /// The session factory reads its credential from the renewal's cell on every connection, which
 /// is the other half of the contract [`AccountEngine::with_tokens`] states.
-async fn reading(imap_port: u16, registration: ClientEntry, incoming: Credential) -> Reading {
+async fn reading(imap_port: u16, registration: OAuthClient, incoming: Credential) -> Reading {
     let (store, dir) = store().await;
     let secrets = secrets(&incoming);
     let clock = Clock::at(t0());
@@ -410,7 +411,7 @@ async fn reading(imap_port: u16, registration: ClientEntry, incoming: Credential
             ImapSession::new(
                 ImapAuth {
                     username: ADDRESS.to_owned(),
-                    credential: mail_accounts::credential_from_service(&held.current())?,
+                    credential: held.current().session()?,
                     sasl: vec![SaslMech::XOauth2],
                 },
                 all,
@@ -618,12 +619,14 @@ async fn an_unreachable_issuer_is_waited_out_rather_than_called_a_refusal() {
         .local_addr()
         .unwrap()
         .port();
-    let registration = ClientEntry {
-        endpoints: Some(IssuerEndpoints {
-            authorize: EndpointUrl::parse(&format!("http://127.0.0.1:{closed}/authorize")).unwrap(),
-            token: EndpointUrl::parse(&format!("http://127.0.0.1:{closed}/token")).unwrap(),
-            revoke: None,
-        }),
+    let registration = OAuthClient {
+        endpoints: Some(
+            mail_core::secrets::oauth::Endpoints::parse(
+                &format!("http://127.0.0.1:{closed}/authorize"),
+                &format!("http://127.0.0.1:{closed}/token"),
+            )
+            .unwrap(),
+        ),
         ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
     };
     let mut it = reading(
@@ -750,7 +753,7 @@ struct Sending {
 
 /// A message queued for an account that sends through Graph at `graph_port`, holding `graph`
 /// as its Graph token.
-async fn queued(graph_port: u16, registration: ClientEntry, graph: Credential) -> Sending {
+async fn queued(graph_port: u16, registration: OAuthClient, graph: Credential) -> Sending {
     let (store, dir) = store().await;
     let secrets = secrets(&token("imap-token", "r1", t0() + minutes(60)));
     secrets

@@ -3,9 +3,9 @@
 use crate::Environment;
 use crate::account::{Credentials, add_with_password};
 use crate::secrets::ClientRegistry;
+use crate::secrets::Credential;
+use crate::secrets::SecretText;
 use crate::support_tests::{now, pop3};
-use account_core::Credential;
-use account_core::SecretText;
 use mail_domain::AccountId;
 use mail_logic::account::Outcome;
 use mail_logic::password::Password;

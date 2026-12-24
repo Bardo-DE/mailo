@@ -7,7 +7,6 @@
 //! new connection.
 
 use crate::fixture::now;
-use base_stream::{ByteStream, DuplexEnd};
 use mail_core::engine::AccountEngine;
 use mail_core::engine::Dial;
 use mail_core::fixtures::seed;
@@ -23,6 +22,7 @@ use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -101,15 +101,16 @@ fn dial(script: Arc<Script>) -> Dial {
             .unwrap()
             .pop_front()
             .unwrap_or(Server::QuietAfterIdle);
-        let (transport, end) = memory_transport();
+        let (transport, end) = memory_transport(64 * 1024);
         tokio::spawn(serve(end, server, script.heard.clone()));
         Box::pin(async move { Ok(transport) })
     })
 }
 
 /// Play `server` on one connection, keeping every line the client sends.
-async fn serve(mut end: DuplexEnd, server: Server, heard: Heard) {
-    if ByteStream::write_all(&mut end, b"* OK [CAPABILITY IMAP4rev1 IDLE] ready\r\n")
+async fn serve(mut end: DuplexStream, server: Server, heard: Heard) {
+    if end
+        .write_all(b"* OK [CAPABILITY IMAP4rev1 IDLE] ready\r\n")
         .await
         .is_err()
     {
@@ -117,7 +118,7 @@ async fn serve(mut end: DuplexEnd, server: Server, heard: Heard) {
     }
     let (mut pending, mut buf) = (Vec::new(), vec![0u8; 4096]);
     loop {
-        let n = match ByteStream::read(&mut end, &mut buf).await {
+        let n = match end.read(&mut buf).await {
             Ok(0) | Err(_) => return,
             Ok(n) => n,
         };
@@ -130,11 +131,7 @@ async fn serve(mut end: DuplexEnd, server: Server, heard: Heard) {
                 Server::Silent => continue,
                 Server::QuietAfterIdle => answer(&line),
             };
-            if !reply.is_empty()
-                && ByteStream::write_all(&mut end, reply.as_bytes())
-                    .await
-                    .is_err()
-            {
+            if !reply.is_empty() && end.write_all(reply.as_bytes()).await.is_err() {
                 return;
             }
         }

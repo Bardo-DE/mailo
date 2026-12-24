@@ -12,12 +12,11 @@
 //! `mail_core::secrets::Vault`.
 
 use crate::support::{account, now};
-use account_core::{Credential, SecretText};
-use base_time::UnixSeconds;
 use mail_core::Store;
 use mail_core::fetch::{Event, Trigger};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::graph::push::{client_state, digest, secret_key};
+use mail_core::secrets::{Credential, SecretText};
 use mail_core::sync::live::{Heard, Watch};
 use mail_core::sync::{graph_push, live};
 use mail_domain::*;
@@ -376,10 +375,8 @@ fn secrets() -> mail_core::secrets::Vault {
     let token = Credential::OAuth {
         access: SecretText::new("graph-token".to_owned()),
         refresh: SecretText::new("refresh".to_owned()),
-        expires_at: UnixSeconds(
-            (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(2)).as_second(),
-        ),
-        granted: Default::default(),
+        expires_at: jiff::Timestamp::now() + jiff::SignedDuration::from_hours(2),
+        granted: None,
     };
     secrets
         .blocking_set(

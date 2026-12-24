@@ -145,15 +145,15 @@ client_id = "or"
     let own = dir.path().join("clients.toml");
     std::fs::write(&own, CLIENTS).unwrap();
     let registry = clients::load(&clients::Files {
-        own: Some(own),
+        desktop: Some(own),
         ..clients::Files::default()
     })
     .unwrap();
     let google = clients::client(&registry, Issuer::Google).unwrap();
-    assert_eq!(google.client_id.0, "g.apps.googleusercontent.com");
+    assert_eq!(google.client_id, "g.apps.googleusercontent.com");
     assert_eq!(google.client_secret.as_ref().unwrap().expose(), "GOCSPX-x");
     let microsoft = clients::client(&registry, Issuer::Microsoft).unwrap();
-    assert_eq!(microsoft.client_id.0, "ms");
+    assert_eq!(microsoft.client_id, "ms");
     assert_eq!(
         clients::endpoints(microsoft).unwrap().token.as_str(),
         "https://login.microsoftonline.com/common/oauth2/v2.0/token"

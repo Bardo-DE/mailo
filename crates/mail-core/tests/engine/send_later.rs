@@ -5,13 +5,13 @@
 //! IDLE with no new mail looks like from here: the only way out of the wait is the outbox.
 
 use crate::fixture::{IDENTITY, acct_account, seed_identity};
-use account_core::Credential;
-use account_core::SecretText;
 use jiff::{SignedDuration, Timestamp};
 use mail_core::engine::AccountEngine;
 use mail_core::engine::Cadence;
 use mail_core::fixtures::{in_read, seed};
 use mail_core::runtime::Woke;
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;

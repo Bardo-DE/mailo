@@ -23,7 +23,7 @@ use crate::error::CoreError;
 use crate::runtime::RuntimeError;
 use crate::runtime::sieve::{Pushed, SieveAuth};
 use crate::secrets::ClientRegistry;
-use account_core::Credential;
+use crate::secrets::Credential;
 use jiff::Timestamp;
 use mail_domain::{AccountPlan, DateRange, Incoming, Vacation};
 use mail_logic::accounts::Accounts;
@@ -489,7 +489,7 @@ async fn auth(
             )
         })?;
     let credential = crate::sync::renewed(account, stored, secrets, saved, now).await?;
-    let credential = mail_accounts::credential_from_service(&credential).map_err(|_| {
+    let credential = credential.session().map_err(|_| {
         CoreError::from(AccountError::NotASignIn {
             address: account.address.clone(),
         })

@@ -8,7 +8,7 @@ use crate::environment::Environment;
 use crate::error::CoreError;
 use crate::runtime::carddav::{self, Dav, DavAuth};
 use crate::secrets::ClientRegistry;
-use account_core::{Credential, SecretText};
+use crate::secrets::{Credential, SecretText};
 use jiff::Timestamp;
 use mail_domain::pim::vcard::{self, Email};
 use mail_store::contact;

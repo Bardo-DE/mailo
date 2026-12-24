@@ -10,13 +10,12 @@
 //! plays Graph's side of that, mostly with small [`Limits`] so crossing them takes kilobytes.
 
 use crate::fixture::{IDENTITY, acct_account, now};
-use account_core::Credential;
-use account_core::SecretText;
-use base_time::UnixSeconds;
 use base64::Engine as _;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::graph::{Limits, send_mime_within};
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
@@ -212,8 +211,8 @@ fn token(access: &str) -> Credential {
     Credential::OAuth {
         access: SecretText::new(access.to_owned()),
         refresh: SecretText::new("refresh".to_owned()),
-        expires_at: UnixSeconds((now() + jiff::SignedDuration::from_hours(1)).as_second()),
-        granted: Default::default(),
+        expires_at: now() + jiff::SignedDuration::from_hours(1),
+        granted: None,
     }
 }
 

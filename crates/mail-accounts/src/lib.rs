@@ -11,10 +11,9 @@ pub mod discover;
 pub mod provider;
 pub mod sign_in;
 
-use account_core::{AccountId as ServiceAccountId, Credential as ServiceCredential};
+use account_core::AccountId as ServiceAccountId;
 use account_provider::Issuer;
 use mail_domain::{AccountId, OAuthIssuer};
-use mail_proto::{Credential, ProtoError};
 
 /// The accounts service's id for this account: the same text.
 pub fn account_id_to_service(id: &AccountId) -> ServiceAccountId {
@@ -48,43 +47,9 @@ pub fn issuer_from_service(issuer: Issuer) -> Result<OAuthIssuer, NoMailUse> {
 #[error("{0:?} hosts no mail that mailo reads")]
 pub struct NoMailUse(pub Issuer);
 
-/// What a mail session presents for the accounts service's credential: a password, or an OAuth
-/// access token. The refresh token, the expiry and the granted scopes stay with the service's.
-pub fn credential_from_service(credential: &ServiceCredential) -> Result<Credential, NotASignIn> {
-    match credential {
-        ServiceCredential::Password(password) => Ok(Credential::password(password.expose())),
-        ServiceCredential::OAuth { access, .. } => Ok(Credential::oauth(access.expose())),
-        ServiceCredential::Bearer(_) => Err(NotASignIn::Bearer),
-        ServiceCredential::ApiKey(_) => Err(NotASignIn::ApiKey),
-        ServiceCredential::KeyPair { .. } => Err(NotASignIn::KeyPair),
-    }
-}
-
-/// A credential no mail protocol signs in with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum NotASignIn {
-    /// A bearer token, which signs in to JMAP only.
-    #[error("a bearer token signs in to JMAP only")]
-    Bearer,
-    /// An API key.
-    #[error("an API key is not a sign-in credential")]
-    ApiKey,
-    /// An access key pair.
-    #[error("an access key pair is not a sign-in credential")]
-    KeyPair,
-}
-
-/// A session that is handed no usable credential does not support the sign-in.
-impl From<NotASignIn> for ProtoError {
-    fn from(why: NotASignIn) -> Self {
-        ProtoError::Unsupported(why.to_string())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use account_core::SecretText;
 
     #[test]
     fn the_two_account_id_grammars_accept_and_refuse_the_same_text() {
@@ -125,18 +90,5 @@ mod tests {
             issuer_from_service(Issuer::Dropbox),
             Err(NoMailUse(Issuer::Dropbox))
         );
-    }
-
-    #[test]
-    fn only_a_password_or_an_access_token_signs_in() {
-        let password = ServiceCredential::Password(SecretText::new("pw"));
-        assert_eq!(
-            credential_from_service(&password),
-            Ok(Credential::password("pw"))
-        );
-        let token = ServiceCredential::ApiKey(SecretText::new("k"));
-        assert_eq!(credential_from_service(&token), Err(NotASignIn::ApiKey));
-        let bearer = ServiceCredential::Bearer(SecretText::new("b"));
-        assert_eq!(credential_from_service(&bearer), Err(NotASignIn::Bearer));
     }
 }

@@ -6,12 +6,12 @@
 //! fetch of a body, so a search that fetched one would fail here.
 
 use crate::fixture::acct_account;
-use account_core::Credential;
-use account_core::SecretText;
 use jiff::Timestamp;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::{Arrival, Searched};
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};

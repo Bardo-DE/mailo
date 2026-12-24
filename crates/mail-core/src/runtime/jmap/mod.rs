@@ -42,7 +42,7 @@ use crate::net::NetError;
 use crate::net::time::Clock;
 use crate::runtime::error::UnusableCredential;
 use crate::runtime::{RuntimeError, SyncReport};
-use account_core::Credential;
+use crate::secrets::Credential;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
@@ -176,7 +176,7 @@ impl JmapEngine {
             // username to pair it with for Basic.
             (Credential::Bearer(token), _) => Auth::Bearer(token.expose().to_owned()),
             // Not a sign-in: an API key or key pair is never kept under this purpose.
-            (Credential::ApiKey(_) | Credential::KeyPair { .. }, _) => {
+            (Credential::ApiKey(_), _) => {
                 return Err(UnusableCredential::NotAPasswordOrToken.into());
             }
         })

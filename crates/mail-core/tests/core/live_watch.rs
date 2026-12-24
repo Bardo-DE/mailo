@@ -6,11 +6,11 @@
 //! ends is `sync::live`'s own tests, against a protocol with no server.
 
 use crate::support::{account, now};
-use account_core::Credential;
-use account_core::SecretText;
 use mail_core::Store;
 use mail_core::fixtures::{in_write, seed};
 use mail_core::secrets::ClientRegistry;
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_core::sync::live::{self, Heard};
 use mail_domain::AccountId;
 use mail_domain::*;

@@ -174,7 +174,6 @@ uuid = { workspace = true }
 ui-lint.workspace = true
 ui-harness.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
-account-core.workspace = true
 
 # Keys and certificates the tests make for the commands to read.
 email-crypto = { workspace = true, features = ["testing", "openpgp"] }

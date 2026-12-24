@@ -7,10 +7,10 @@
 //! should not have been, shows in what the folder holds afterwards, whatever the client said.
 
 use crate::fixture::{IDENTITY, acct_account, now};
-use account_core::{Credential, SecretText};
 use mail_core::Store;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_write, seed};
+use mail_core::secrets::{Credential, SecretText};
 use mail_domain::mime::posting;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};

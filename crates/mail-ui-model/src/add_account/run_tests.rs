@@ -4,7 +4,8 @@
 use super::*;
 use crate::add_account::choices;
 use crate::add_account::flow::{Do, Flow, Step};
-use account_core::{ProviderId, SecretText};
+use account_core::ProviderId;
+use mail_core::client::SecretText;
 use mail_core::client::discover::{Gap, Source};
 use mail_domain::presets::Manual;
 use mail_domain::{Endpoint, Tls};

@@ -5,11 +5,11 @@
 //! folder names it is told to. Its replies are written from RFC 3501 §6.3, not recorded.
 
 use crate::fixture::{acct_account, now};
-use account_core::Credential;
-use account_core::SecretText;
 use mail_core::Store;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, seed};
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
@@ -142,7 +142,7 @@ fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
         .unwrap();
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
-        credential: mail_accounts::credential_from_service(&password).unwrap(),
+        credential: password.session().unwrap(),
         sasl: vec![SaslMech::Plain],
     };
     let backend = ImapBackend::new(

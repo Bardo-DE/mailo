@@ -3,13 +3,14 @@
 //! that answers the sign-in page by calling the loopback listener back, as a browser sent back by
 //! the issuer does.
 
-use account_core::{Credential, EndpointUrl};
+use mail_core::secrets::Credential;
 
-use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
+use account_provider::Issuer;
 use mail_accounts::sign_in::SignInError;
 use mail_core::account::direct::Profiles;
 use mail_core::account::{Direct, sign_in_with};
 use mail_core::fixtures::{in_read, seed};
+use mail_core::secrets::OAuthClient;
 use mail_core::{Environment, Store};
 use mail_domain::AccountId;
 use mail_domain::AuthPlan;
@@ -89,13 +90,15 @@ async fn issuer(address: &'static str) -> (u16, Asked) {
 }
 
 /// The OAuth client for `issuer`, its endpoints the ones on `port`.
-fn client(issuer: Issuer, port: u16) -> ClientEntry {
-    ClientEntry {
-        endpoints: Some(IssuerEndpoints {
-            authorize: EndpointUrl::parse(&format!("http://127.0.0.1:{port}/authorize")).unwrap(),
-            token: EndpointUrl::parse(&format!("http://127.0.0.1:{port}/token")).unwrap(),
-            revoke: None,
-        }),
+fn client(issuer: Issuer, port: u16) -> OAuthClient {
+    OAuthClient {
+        endpoints: Some(
+            mail_core::secrets::oauth::Endpoints::parse(
+                &format!("http://127.0.0.1:{port}/authorize"),
+                &format!("http://127.0.0.1:{port}/token"),
+            )
+            .unwrap(),
+        ),
         ..mail_core::secrets::clients::entry(issuer, "client-id", None)
     }
 }

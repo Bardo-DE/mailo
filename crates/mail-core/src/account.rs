@@ -8,10 +8,10 @@
 
 use crate::environment::Environment;
 use crate::error::{CoreError, Logged};
+use crate::secrets::Credential;
+use crate::secrets::OAuthClient;
+use crate::secrets::SecretText;
 use crate::secrets::{ClientRegistry, SecretTrouble, clients, tokens};
-use account_core::Credential;
-use account_core::SecretText;
-use account_provider::ClientEntry;
 use account_provider::Issuer;
 use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
@@ -665,7 +665,7 @@ fn client_for(
     issuer: Issuer,
     env: &Environment,
     saved: &ClientRegistry,
-) -> Option<(ClientEntry, bool)> {
+) -> Option<(OAuthClient, bool)> {
     if let Some(client_id) = env.oauth_client_id.as_deref() {
         // Google issues one with every "Desktop app" client and refuses the exchange without
         // it; Microsoft's public clients want none. Read here rather than demanded, so the
@@ -683,14 +683,14 @@ pub fn oauth_client(
     issuer: Issuer,
     env: &Environment,
     saved: &ClientRegistry,
-) -> Option<ClientEntry> {
+) -> Option<OAuthClient> {
     client_for(issuer, env, saved).map(|(client, _)| client)
 }
 
 /// Exchange the sign-in's refresh token for a Graph token and keep it as the outgoing credential.
 async fn graph_token(
     account: AccountId,
-    client: &ClientEntry,
+    client: &OAuthClient,
     reach: tokens::GraphReach,
     secrets: &crate::secrets::Vault,
     now: jiff::Timestamp,
@@ -701,22 +701,15 @@ async fn graph_token(
         .map_err(CoreError::from)
 }
 
-/// Record a client typed in the environment in mailo's own `oauth.json` (never the accounts service's
-/// `clients.toml`: [`crate::secrets::clients`]), so the account can be renewed later. `None` in,
-/// nothing recorded. Returns where it was written, or `None` when this machine has no config
-/// directory to write to, which is not a failure, just an installation that will need the
-/// variable again.
-fn remember(typed: Option<&ClientEntry>) -> Result<Option<std::path::PathBuf>, CoreError> {
+/// Record a client typed in the environment in mailo's `oauth.json` ([`crate::secrets::clients`]),
+/// so the account can be renewed later. `None` in, nothing recorded. Returns where it was written,
+/// or `None` when this machine has no config directory to write to, which is not a failure, just
+/// an installation that will need the variable again.
+fn remember(typed: Option<&OAuthClient>) -> Result<Option<std::path::PathBuf>, CoreError> {
     let Some(client) = typed else {
         return Ok(None);
     };
-    clients::remember(
-        clients::legacy_path().as_deref(),
-        client.issuer,
-        &client.client_id.0,
-        client.client_secret.as_ref().map(|s| s.expose()),
-    )
-    .map_err(CoreError::from)
+    clients::remember(clients::recorded_path().as_deref(), client).map_err(CoreError::from)
 }
 
 /// Run the browser sign-in and return the resulting credential.
@@ -725,19 +718,14 @@ fn remember(typed: Option<&ClientEntry>) -> Result<Option<std::path::PathBuf>, C
 /// watching, and there is nothing else for the process to do while they sign in. The window's
 /// add-account step waits on it too, on a thread of its own.
 pub async fn authorize(
-    client: &ClientEntry,
+    client: &OAuthClient,
     scopes: &[String],
     on_url: &dyn Fn(&str),
     now: jiff::Timestamp,
 ) -> Result<Credential, CoreError> {
-    crate::secrets::authorize::sign_in(
-        client,
-        scopes,
-        on_url,
-        base_time::UnixSeconds(now.as_second()),
-    )
-    .await
-    .map_err(CoreError::from)
+    crate::secrets::authorize::sign_in(client, scopes, on_url, now)
+        .await
+        .map_err(CoreError::from)
 }
 
 /// Accounts, with what each one still needs.
@@ -977,7 +965,7 @@ mod tests {
         )]);
         let none = Environment::default();
         let (client, typed) = client_for(Issuer::Microsoft, &none, &saved).unwrap();
-        assert_eq!(client.client_id.0, "recorded-client");
+        assert_eq!(client.client_id, "recorded-client");
         assert!(!typed, "a recorded client is not recorded again");
         assert!(
             client_for(Issuer::Google, &none, &ClientRegistry::default()).is_none(),
@@ -997,7 +985,7 @@ mod tests {
             ..Environment::default()
         };
         let (client, remember) = client_for(Issuer::Microsoft, &typed, &saved).unwrap();
-        assert_eq!(client.client_id.0, "typed-client");
+        assert_eq!(client.client_id, "typed-client");
         assert!(remember, "a typed client is recorded for renewing later");
         assert!(oauth_client(Issuer::Google, &typed, &ClientRegistry::default()).is_some());
     }
@@ -1216,8 +1204,8 @@ mod tests {
                     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims)
                 )),
                 refresh: SecretText::new("r".to_owned()),
-                expires_at: base_time::UnixSeconds(0),
-                granted: Default::default(),
+                expires_at: jiff::Timestamp::UNIX_EPOCH,
+                granted: None,
             }
         };
         let consumer = jwt(

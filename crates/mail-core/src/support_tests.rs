@@ -50,7 +50,9 @@ pub fn with_password(secrets: &crate::secrets::Vault, password: &str) {
     secrets
         .blocking_set(
             &crate::secrets::Entry::new(&account(), crate::secrets::Slot::IncomingPassword),
-            &account_core::Credential::Password(account_core::SecretText::new(password.to_owned())),
+            &crate::secrets::Credential::Password(crate::secrets::SecretText::new(
+                password.to_owned(),
+            )),
         )
         .unwrap();
 }

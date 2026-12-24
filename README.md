@@ -18,8 +18,8 @@ the least exercised.
 - Sending over SMTP, JMAP `EmailSubmission` or Graph `sendMail`.
 - OAuth sign-in for Google and Microsoft accounts, with an OAuth client id of your own: no
   registered client id ships with mailo yet. Give one in `MAILO_OAUTH_CLIENT_ID` (and `MAILO_OAUTH_CLIENT_SECRET`
-  where the client has a secret), in the accounts service's `clients.toml`
-  (`$XDG_CONFIG_HOME/bardo/accounts/clients.toml`), or in mailo's `oauth.json` in its config folder.
+  where the client has a secret), or in mailo's `oauth.json` in its
+  config folder. Clients set up in the bardo desktop's `clients.toml` are copied there once.
   Passwords and PLAIN/LOGIN-style SASL for the rest. Server settings are discovered from the
   address where possible.
 - Offline use: actions are queued in an outbox and replayed when the server is reachable.

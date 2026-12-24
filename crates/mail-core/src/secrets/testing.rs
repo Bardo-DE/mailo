@@ -4,9 +4,9 @@
 //! Behind the `testing` feature, which a crate enables for its tests and the program never does.
 //! None of it reaches a socket or the platform's keyring.
 
-use account_core::EndpointUrl;
-use account_oauth::ClientRegistry;
-use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
+use crate::secrets::oauth::Endpoints;
+use crate::secrets::{ClientRegistry, OAuthClient};
+use account_provider::Issuer;
 
 /// Stand-in Google and Microsoft clients, for a
 /// test that wants a client at hand: ids that name no registration (`test-google-client`,
@@ -22,16 +22,12 @@ pub fn fake_clients() -> ClientRegistry {
 /// [`fake_clients`] for `issuers` alone: a test about one provider at hand and another not.
 pub fn fake_clients_for(issuers: &[Issuer]) -> ClientRegistry {
     let at = |issuer: Issuer, name: &str| {
-        let url = |path: &str| {
-            EndpointUrl::parse(&format!("https://{name}.example.test/{path}"))
-                .unwrap_or_else(|_| unreachable!("an example.test URL is a URL"))
-        };
-        ClientEntry {
-            endpoints: Some(IssuerEndpoints {
-                authorize: url("authorize"),
-                token: url("token"),
-                revoke: None,
-            }),
+        let at = Endpoints::parse(
+            &format!("https://{name}.example.test/authorize"),
+            &format!("https://{name}.example.test/token"),
+        );
+        OAuthClient {
+            endpoints: Some(at.unwrap_or_else(|_| unreachable!("an example.test URL is a URL"))),
             ..crate::secrets::clients::entry(issuer, &format!("test-{name}-client"), None)
         }
     };

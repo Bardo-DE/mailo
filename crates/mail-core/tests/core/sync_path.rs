@@ -10,14 +10,13 @@
 //! not need a server runs normally.
 
 use crate::support::{account, caps, now, with_password};
-use account_core::Credential;
-use account_core::SecretText;
 use account_provider::Issuer;
-use base_time::UnixSeconds;
 use mail_core::Store;
 use mail_core::fetch::{self, Effect, Event, First, Link, Step};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::secrets::ClientRegistry;
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_core::sync::report::PassEnd;
 use mail_core::{account, sync};
 use mail_domain::AccountId;
@@ -258,8 +257,7 @@ async fn a_whole_pass_against_a_real_server_lands_mail_and_reports_what_it_fetch
 /// a client's own endpoints are for.
 mod renewing_an_expired_sign_in {
     use super::*;
-    use account_core::EndpointUrl;
-    use account_provider::{ClientEntry, IssuerEndpoints};
+    use mail_core::secrets::OAuthClient;
     use mail_core::secrets::clients;
     use std::io::{Read as _, Write as _};
     use std::sync::Mutex;
@@ -359,19 +357,17 @@ mod renewing_an_expired_sign_in {
         Credential::OAuth {
             access: SecretText::new("ya29.stale".to_owned()),
             refresh: SecretText::new("the-refresh-token".to_owned()),
-            expires_at: UnixSeconds((now() + jiff::SignedDuration::from_mins(minutes)).as_second()),
-            granted: Default::default(),
+            expires_at: now() + jiff::SignedDuration::from_mins(minutes),
+            granted: None,
         }
     }
 
     /// A registry whose one client signs in at the endpoints a test's own listener serves.
     fn registry_at(issuer: Issuer, ends: Endpoints) -> ClientRegistry {
-        let client = ClientEntry {
-            endpoints: Some(IssuerEndpoints {
-                authorize: EndpointUrl::parse(&ends.auth).unwrap(),
-                token: EndpointUrl::parse(&ends.token).unwrap(),
-                revoke: None,
-            }),
+        let client = OAuthClient {
+            endpoints: Some(
+                mail_core::secrets::oauth::Endpoints::parse(&ends.auth, &ends.token).unwrap(),
+            ),
             ..clients::entry(issuer, "client-id", None)
         };
         clients::registry_of(vec![client])
@@ -428,11 +424,7 @@ mod renewing_an_expired_sign_in {
                 // This issuer returned no new refresh token, which is the usual case. Dropping
                 // the old one logs the user out at the next expiry with nothing to recover from.
                 assert_eq!(refresh.expose(), "the-refresh-token");
-                assert!(
-                    expires_at.0 > now().as_second(),
-                    "{} is not in the future",
-                    expires_at.0
-                );
+                assert!(expires_at > now(), "{} is not in the future", expires_at);
             }
             other => panic!("the stored credential became {other:?}"),
         }

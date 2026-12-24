@@ -42,7 +42,7 @@ fn main() {
     }
     environment.hours = mail_app::edge::hour_cycle();
     mail_os::process::install_environment(environment);
-    // The OAuth clients it signs in as: the accounts service's files and mailo's earlier one. Chosen here and
+    // The OAuth clients it signs in as, from this installation's file. Chosen here and
     // handed down, so no library and no test reads them for itself.
     mail_os::process::install_clients(mail_core::OAuthClients::here());
 

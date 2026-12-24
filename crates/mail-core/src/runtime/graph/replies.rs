@@ -12,7 +12,7 @@ use crate::runtime::RuntimeError;
 use crate::runtime::error::UnusableCredential;
 use crate::runtime::refusal::retry_after;
 use crate::secrets::ClientRegistry;
-use account_core::Credential;
+use crate::secrets::Credential;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, AuthPlan, Vacation};

@@ -32,9 +32,9 @@ use crate::runtime::graph::{Asked, GraphError, refusal_text, segment};
 use crate::runtime::pass::due_alarm;
 use crate::runtime::refusal::retry_after;
 use crate::runtime::{IDLE_REARM, RuntimeError, Woke};
+use crate::secrets::OAuthClient;
 use crate::secrets::tokens::{self, GraphReach};
-use account_core::{Credential, SecretText};
-use account_provider::ClientEntry;
+use crate::secrets::{Credential, SecretText};
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
@@ -659,7 +659,7 @@ pub struct Listener {
     account: AccountId,
     store: Arc<Store>,
     secrets: crate::secrets::Vault,
-    client: ClientEntry,
+    client: OAuthClient,
     reach: GraphReach,
     http: reqwest::Client,
     /// Graph's subscriptions: [`subscriptions`], except under test.
@@ -715,7 +715,7 @@ impl Listener {
         plan: &AccountPlan,
         store: Arc<Store>,
         secrets: crate::secrets::Vault,
-        client: ClientEntry,
+        client: OAuthClient,
         subscriptions: &str,
         clock: Clock,
     ) -> Result<Self, RuntimeError> {

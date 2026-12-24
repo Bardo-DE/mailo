@@ -29,7 +29,7 @@ mod stored;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-pub use crate::secrets::Vault;
+pub use crate::secrets::{Credential, SecretText, Vault};
 pub use act::{Act, Acted, Destroy, Perform, TakeBack, Ticket};
 pub use caches::{Framing, Looking};
 pub use changed::{Changed, Watch};

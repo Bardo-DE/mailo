@@ -7,10 +7,10 @@
 //! `submission_end_to_end.rs` (SMTP) and `graph_send.rs` (Graph).
 
 use crate::fixture::now;
-use account_core::Credential;
-use account_core::SecretText;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;

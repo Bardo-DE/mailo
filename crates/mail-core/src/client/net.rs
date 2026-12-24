@@ -207,7 +207,7 @@ impl Net<'_> {
         scopes: &[String],
         on_url: &dyn Fn(&str),
         now: Timestamp,
-    ) -> Result<account_core::Credential, String> {
+    ) -> Result<crate::secrets::Credential, String> {
         let mail = self.mail();
         let saved = mail.oauth_clients().saved();
         let client = crate::account::oauth_client(issuer, mail.environment(), &saved)
@@ -469,7 +469,7 @@ pub struct Proof<'a> {
     pub on_url: &'a dyn Fn(&str),
     /// The credential a sign-in already obtained, for an account that signs in in a browser.
     /// `None` signs in here.
-    pub signed: Option<&'a account_core::Credential>,
+    pub signed: Option<&'a crate::secrets::Credential>,
 }
 
 impl<'a> Proof<'a> {

@@ -98,9 +98,8 @@ mod tests {
     use super::*;
     use crate::environment::Environment;
     use crate::secrets::ClientRegistry;
+    use crate::secrets::{Credential, SecretText};
     use crate::support_tests::now;
-    use account_core::{Credential, SecretText};
-    use base_time::UnixSeconds;
     use mail_domain::{
         Body, Fetched, Incoming, Ingest, MailboxRef, Message, RemoteRef, SyncCursor, UidValidity,
     };
@@ -113,8 +112,8 @@ mod tests {
         Credential::OAuth {
             access: SecretText::new(access.to_owned()),
             refresh: SecretText::new("refresh".to_owned()),
-            expires_at: UnixSeconds(now().as_second() + 3600),
-            granted: Default::default(),
+            expires_at: now() + jiff::SignedDuration::from_hours(1),
+            granted: None,
         }
     }
 

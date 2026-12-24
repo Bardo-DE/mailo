@@ -5,7 +5,6 @@
 
 use crate::net::NetError;
 use crate::net::clients::Redirects;
-use http_reqwest::ReqwestHttp;
 use std::time::Duration;
 
 /// A token endpoint that never answers must not hang a setup command or a sync pass forever.
@@ -15,20 +14,27 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 /// asks for it every few seconds. A clone shares its connections.
 pub fn http_client() -> Result<reqwest::Client, NetError> {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    if let Some(client) = CLIENT.get() {
+    shared(&CLIENT, Redirects::Standard)
+}
+
+/// The client an issuer's token endpoint is asked with: [`http_client`], but a redirect is the
+/// answer, so a code or a refresh token goes to the address it was meant for and no other.
+pub(crate) fn token_client() -> Result<reqwest::Client, NetError> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    shared(&CLIENT, Redirects::None)
+}
+
+fn shared(
+    kept: &std::sync::OnceLock<reqwest::Client>,
+    redirects: Redirects,
+) -> Result<reqwest::Client, NetError> {
+    if let Some(client) = kept.get() {
         return Ok(client.clone());
     }
     let client = crate::net::clients::build(
-        crate::net::clients::account_builder(Redirects::Standard).timeout(HTTP_TIMEOUT),
+        crate::net::clients::account_builder(redirects).timeout(HTTP_TIMEOUT),
     )?;
-    Ok(CLIENT.get_or_init(|| client).clone())
-}
-
-/// `http_core`'s seam over the accounts service's own client, which is what account-oauth sends its exchanges
-/// over. Built once, like [`http_client`], and a clone shares its connections.
-pub fn oauth_http() -> ReqwestHttp {
-    static HTTP: std::sync::OnceLock<ReqwestHttp> = std::sync::OnceLock::new();
-    HTTP.get_or_init(ReqwestHttp::new).clone()
+    Ok(kept.get_or_init(|| client).clone())
 }
 
 /// The most a JSON answer (Graph, JMAP, CardDAV) is read to. The largest real ones are a page of

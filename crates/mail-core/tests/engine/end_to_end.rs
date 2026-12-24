@@ -11,13 +11,13 @@
 //! nothing exercised together.
 
 use crate::fixture::{acct_account, inbox, now};
-use account_core::Credential;
-use account_core::SecretText;
 use mail_core::Store;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, seed};
 use mail_core::read;
 use mail_core::runtime::wanted::Wanted;
+use mail_core::secrets::Credential;
+use mail_core::secrets::SecretText;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
