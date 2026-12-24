@@ -106,9 +106,14 @@ async fn smtp_greeting(host: &str, port: u16, tls: Tls) -> Option<String> {
 async fn the_four_providers_servers_are_what_their_files_say() {
     for (address, label) in PROVIDERS {
         // The provider table answers before any fetch, so this asks nothing of the network.
-        let found = discover::search(address, &mail_core::OAuthClients::default(), now())
-            .await
-            .unwrap_or_else(|e| panic!("{address}: {e:?}"));
+        let found = discover::search(
+            address,
+            &mail_domain::providers::Providers::default(),
+            &mail_core::OAuthClients::default(),
+            now(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{address}: {e:?}"));
         assert!(
             matches!(&found.source, Source::Provider { label: got } if got == label),
             "{address}: {}",

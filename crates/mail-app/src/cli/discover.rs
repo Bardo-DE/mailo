@@ -122,6 +122,7 @@ pub fn lookup(address: &str) -> Result<Found, String> {
     use mail_discover::Looked;
     match mail_os::process::block_on(mail_core::discover::resolve(
         address,
+        &mail_os::process::providers(),
         &mail_os::process::clients(),
         jiff::Timestamp::now(),
     )) {

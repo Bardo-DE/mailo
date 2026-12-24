@@ -24,7 +24,6 @@ use super::steps;
 use crate::ui::style::STYLE;
 use mail_ui_kit::frame::Frame;
 use mail_ui_kit::space::{self, Spaces};
-use mail_ui_model::add_account::choices;
 use mail_ui_model::add_account::flow::{Do, Event, Flow, Step};
 use mail_ui_model::add_account::run::{Seams, run};
 
@@ -133,7 +132,10 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
                 .unwrap_or_else(|| mail_ui_kit::space::first_run(&[]))
         }
     });
-    let mut flow = use_signal(move || Flow::new(choices(), prefill));
+    let mut flow = use_signal({
+        let providers = Arc::clone(&wiring.0.seams.providers);
+        move || Flow::new(providers, prefill)
+    });
     let mut running = use_hook(|| CopyValue::new(None::<Task>));
     // What a job says, handed on in the order it is said.
     let said = use_hook(|| CopyValue::new(None::<Callback<Event>>));

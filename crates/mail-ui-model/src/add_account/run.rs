@@ -36,6 +36,8 @@ pub type Add = dyn Fn(Request) -> Result<(), Failure> + Send + Sync;
 /// The sheet's reach into the world, handed in so tests reach nothing.
 #[derive(Clone)]
 pub struct Seams {
+    /// Whom an account can be at.
+    pub providers: Arc<mail_domain::providers::Providers>,
     pub lookup: Arc<Lookup>,
     pub jmap: Arc<FindJmap>,
     pub client: Arc<HasClient>,
@@ -48,6 +50,7 @@ impl Seams {
     pub fn real(client: Client) -> Seams {
         let signs_in = client.clone();
         Seams {
+            providers: client.net().providers(),
             lookup: Arc::new({
                 let client = client.clone();
                 move |address| client.net().discover(address, jiff::Timestamp::now())

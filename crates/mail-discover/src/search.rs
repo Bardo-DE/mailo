@@ -1,6 +1,6 @@
 //! The search for an address's servers: every source in order, stopping at the first usable answer.
 //!
-//! 1. The provider table, when it lists the address's domain: nothing is asked at all.
+//! 1. The providers, built in or the person's own, when one lists the address's domain: nothing is asked at all.
 //! 2. The domain's own autoconfig document, its `.well-known` path, then the ISPDB's.
 //! 3. RFC 6186 SRV records.
 //! 4. The MX records: a provider whose exchanger it is, or the ISPDB's document for the operator of
@@ -18,7 +18,7 @@ use crate::servers::{Accept, Servers};
 use crate::table::{PersonalMicrosoft, preset_at};
 use jiff::Timestamp;
 use mail_domain::Retry;
-use mail_domain::providers;
+use mail_domain::providers::Providers;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -97,7 +97,7 @@ pub enum Step {
 /// The questions a search cannot go on without.
 struct Needs(Vec<Question>);
 
-/// What the search for `address`'s servers comes to, given `answers`.
+/// What the search for `address`'s servers comes to, given `answers`, with `providers` known.
 ///
 /// - A server that needs STARTTLS is a miss and the next source is asked; a domain whose every
 ///   source ends so is told ([`Gap::StartTlsOnly`]) and can be set up by hand.
@@ -106,6 +106,7 @@ struct Needs(Vec<Question>);
 /// - A POP3 server serves when a source names no IMAP one.
 pub fn search(
     address: &str,
+    providers: &Providers,
     microsoft: PersonalMicrosoft,
     now: Timestamp,
     answers: &Answers,
@@ -118,6 +119,7 @@ pub fn search(
     let search = Search {
         address,
         domain,
+        providers,
         microsoft,
         now,
         answers,
@@ -131,6 +133,7 @@ pub fn search(
 struct Search<'a> {
     address: &'a str,
     domain: String,
+    providers: &'a Providers,
     microsoft: PersonalMicrosoft,
     now: Timestamp,
     answers: &'a Answers,
@@ -138,7 +141,7 @@ struct Search<'a> {
 
 impl Search<'_> {
     fn run(&self) -> Result<Result<Found, Failed>, Needs> {
-        if let Some((provider, claim)) = providers::claiming(&self.domain) {
+        if let Some((provider, claim)) = self.providers.claiming(&self.domain) {
             let source = Source::Provider {
                 label: provider.label().to_owned(),
             };
@@ -272,7 +275,7 @@ impl Search<'_> {
                 return Ok(None);
             }
         };
-        let provider = providers::all().iter().find_map(|provider| {
+        let provider = self.providers.iter().find_map(|provider| {
             let host = hosts.iter().find(|host| provider.receives_at(host))?;
             Some((provider, host))
         });

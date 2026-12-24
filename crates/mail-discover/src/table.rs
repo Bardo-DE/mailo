@@ -4,7 +4,7 @@ use crate::found::{Failed, Gap};
 use crate::host::domain_of;
 use jiff::Timestamp;
 use mail_domain::presets::{self, Manual, MicrosoftAccount, Preset};
-use mail_domain::providers::{self, Claim, Provider};
+use mail_domain::providers::{self, Claim, Provider, Providers};
 use mail_domain::{OAuthIssuer, Outgoing};
 
 /// Whether this installation can sign a personal Microsoft account (`outlook.com`, `hotmail.com`)
@@ -24,8 +24,10 @@ const PERSONAL_MICROSOFT: &str = "this is a personal Microsoft mailbox. Those no
 
 /// The provider whose own domain `address` is at (`gmail.com` is Google's). A domain no provider
 /// lists, someone's own, is nobody's here: only a lookup finds whose it is.
-pub fn claimed_by(address: &str) -> Option<&'static Provider> {
-    providers::claiming(&domain_of(address)?).map(|(provider, _)| provider)
+pub fn claimed_by<'a>(providers: &'a Providers, address: &str) -> Option<&'a Provider> {
+    providers
+        .claiming(&domain_of(address)?)
+        .map(|(provider, _)| provider)
 }
 
 /// What `address`'s domain says of a Microsoft account: personal when it is one of Microsoft's own

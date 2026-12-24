@@ -13,6 +13,7 @@
 use futures_util::StreamExt as _;
 use mail_core::{OAuthClients, discover};
 use mail_discover::testing::{outcomes, written};
+use mail_domain::providers::Providers;
 
 #[tokio::test]
 #[ignore = "live: looks up every domain in the table"]
@@ -24,7 +25,9 @@ async fn every_domain_still_comes_to_its_servers_over_the_network() {
             .map(|(address, _, want)| {
                 let clients = &clients;
                 async move {
-                    let got = written(&discover::search(address, clients, now).await);
+                    let got = written(
+                        &discover::search(address, &Providers::default(), clients, now).await,
+                    );
                     (got != want).then(|| format!("{address} => {got}\n    not {want}"))
                 }
             })

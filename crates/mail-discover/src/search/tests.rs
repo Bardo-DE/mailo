@@ -3,6 +3,7 @@
 use super::*;
 use crate::testing::{document, outcomes, server, written};
 use mail_domain::presets::{self, MicrosoftAccount};
+use mail_domain::providers;
 use mail_domain::{AuthPlan, Endpoint, Incoming, OAuthIssuer, Username};
 use serde_json::{Value, json};
 
@@ -20,7 +21,7 @@ fn now() -> Timestamp {
 /// `{"fault"}` for a URL, and a list of records, each its numbers and then its host, for `srv
 /// <name>` and `mx <domain>`. One that is not here has nothing there.
 #[derive(Default)]
-struct Net(BTreeMap<String, Value>);
+struct Net(BTreeMap<String, Value>, Providers);
 
 impl Net {
     fn page(self, url: &str, status: u16, body: &str) -> Self {
@@ -101,7 +102,7 @@ impl Net {
     ) -> (Result<Found, Failed>, Vec<Question>) {
         let (mut answers, mut asked) = (Answers::default(), Vec::new());
         loop {
-            match search(address, microsoft, now(), &answers) {
+            match search(address, &self.1, microsoft, now(), &answers) {
                 Step::Done(result) => return (result.map(|found| *found), asked),
                 Step::Ask(questions) => {
                     assert!(!questions.is_empty());
@@ -173,7 +174,10 @@ fn every_domain_comes_to_the_servers_it_is_written_down_with() {
         let net = match exchanger {
             Some(host) => Net::default().put(&format!("mx {domain}"), json!([[10, host]])),
             // A domain the table lists asks nothing, so none is recorded for it.
-            None => Net(recorded.remove(domain).unwrap_or_default()),
+            None => Net(
+                recorded.remove(domain).unwrap_or_default(),
+                Providers::default(),
+            ),
         };
         let got = written(&net.found(address));
         if got != want {
@@ -472,4 +476,30 @@ fn a_miss_lists_every_source_and_what_came_of_it() {
              MX example.test: no answer"
         )
     );
+}
+
+/// A provider of the person's own is found by its domain with nothing asked, and by its
+/// exchanger, at the servers its row names; what a document of a built-in one's says is unchanged.
+#[test]
+fn a_provider_the_person_added_answers_for_its_domain_and_its_exchanger() {
+    let added = r#"
+        [[provider]]
+        id = "home"
+        name = "Home Server"
+        addresses = ["home.example"]
+        exchangers = ["mx.home.example"]
+        imap = { host = "imap.home.example", port = 993, tls = "implicit" }
+        smtp = { host = "smtp.home.example", port = 465, tls = "implicit" }
+    "#;
+    let mut net = Net::default().put("mx firm.example", json!([[10, "mx.home.example"]]));
+    net.1 = Providers::with(added).expect("a good file");
+    let servers = "imap imap.home.example:993 tls | smtp smtp.home.example:465 tls";
+
+    let (own, asked) = net.run("me@home.example", PersonalMicrosoft::Refused);
+    assert!(written(&own).contains(servers), "{own:?}");
+    assert_eq!(asked, []);
+    let hosted = net.found("me@firm.example");
+    assert!(written(&hosted).contains(servers), "{hosted:?}");
+    let google = net.found("me@gmail.com");
+    assert!(written(&google).contains("imap.gmail.com"), "{google:?}");
 }

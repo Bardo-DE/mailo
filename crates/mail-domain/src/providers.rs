@@ -14,6 +14,9 @@ use crate::state::MailboxRole;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+mod added;
+pub use added::{BadProviders, Providers, Refused};
+
 const TEXT: &str = include_str!("../providers.toml");
 
 /// What a provider goes by in the table and its icon cache: `google`, `microsoft`.

@@ -22,9 +22,12 @@
 //!   [`OAuthClients::here`], this installation's clients files); until
 //!   it does there are none, which is what a test wants: a sign-in it starts stops at "needs a
 //!   client id" instead of opening a real issuer's page.
+//! - [`install_providers`] records the providers it knows, the person's own included; until it
+//!   does they are the built-in ones.
 //! - [`mail`] builds the handle over a store from those.
 
 use mail_core::{Environment, Mail, OAuthClients, Store};
+use mail_domain::providers::Providers;
 use mail_logic::profile::Profile;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
@@ -34,6 +37,7 @@ static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static ENVIRONMENT: OnceLock<Environment> = OnceLock::new();
 static PROFILE: OnceLock<Profile> = OnceLock::new();
 static CLIENTS: OnceLock<OAuthClients> = OnceLock::new();
+static PROVIDERS: OnceLock<Arc<Providers>> = OnceLock::new();
 
 /// The application's one runtime, started the first time anything asks. It lives as long as the
 /// process, which is what the secret store's connection to the keyring needs of it.
@@ -74,6 +78,16 @@ pub fn clients() -> OAuthClients {
     CLIENTS.get().cloned().unwrap_or_default()
 }
 
+/// Records the providers the program knows. Only the first call counts.
+pub fn install_providers(providers: Providers) {
+    PROVIDERS.get_or_init(|| Arc::new(providers));
+}
+
+/// The providers `main` recorded: the built-in ones until it does.
+pub fn providers() -> Arc<Providers> {
+    PROVIDERS.get().cloned().unwrap_or_default()
+}
+
 /// Records whose mail the process is over. Only the first call counts.
 pub fn install_profile(profile: Profile) {
     #[expect(clippy::let_underscore_must_use, reason = "only the first call counts")]
@@ -100,6 +114,7 @@ pub fn mail(store: &Arc<Store>, config: Option<&std::path::Path>) -> Mail {
         .with_config(config.map(std::path::Path::to_path_buf))
         .with_environment(environment())
         .with_oauth_clients(clients())
+        .with_providers(providers())
         .with_vault(vault())
 }
 

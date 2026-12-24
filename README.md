@@ -151,6 +151,26 @@ mailo                                 # open the window
 
 Run `mailo` with an unknown command to print the full command list.
 
+### Adding a mail provider
+
+mailo knows the large providers and looks the rest up. To have another in the Add Account list, and
+found without a lookup, name it in `providers.toml` in mailo's config folder (`~/.config/mailo/` on
+Linux):
+
+```toml
+[[provider]]
+id = "example"
+name = "Example Mail"
+addresses = ["example.org"]           # the domains its addresses are at
+exchangers = ["mx.example.org"]       # optional: domains whose mail it receives
+passwords = "app_only"                # optional: it wants an app password
+imap = { host = "imap.example.org", port = 993, tls = "implicit" }
+smtp = { host = "smtp.example.org", port = 465, tls = "implicit" }   # or "start_tls_required"
+```
+
+The file only adds: a row that names a provider mailo already knows, one of its domains or servers,
+or a server without TLS is refused, and then none of the file is used. It is read when mailo starts.
+
 ### Default mail app (`mailto:`)
 
 `mailo mailto:someone@example.org?subject=Hello` opens a composer holding what the link asks for

@@ -9,6 +9,7 @@
 
 use crate::error::CoreError;
 use crate::secrets::places::{self, Place};
+use mail_domain::providers::Providers;
 use std::path::{Path, PathBuf};
 
 /// Read `file_name` from `dir`.
@@ -47,6 +48,23 @@ pub fn json_damage<T: serde::de::DeserializeOwned>(dir: &Path, file_name: &str) 
     serde_json::from_slice::<T>(&bytes)
         .err()
         .map(|e| e.to_string())
+}
+
+/// The providers mailo knows, with the ones the person's `providers.toml` in `dir` adds.
+///
+/// A missing file adds none. One that cannot be read, or has a row that is refused, adds none
+/// either, and says which and why: half a file in force would be harder to notice.
+pub fn providers(dir: &Path) -> Providers {
+    let path = dir.join("providers.toml");
+    let added = match std::fs::read_to_string(&path) {
+        Ok(text) => Providers::with(&text).map_err(|why| why.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Providers::default(),
+        Err(e) => Err(e.to_string()),
+    };
+    added.unwrap_or_else(|why| {
+        log::warn!("{}: {why}; none of its providers is used", path.display());
+        Providers::default()
+    })
 }
 
 /// Write `value` as JSON to `dir/file_name`, creating `dir` if needed.
@@ -127,6 +145,24 @@ pub enum ConfigError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_persons_providers_are_read_and_a_file_with_a_bad_row_adds_none() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(providers(dir.path()), Providers::default());
+        let row = |id: &str, domain: &str| {
+            format!(
+                "[[provider]]\nid = \"{id}\"\nname = \"{id} mail\"\naddresses = [\"{domain}\"]\n\
+                 imap = {{ host = \"imap.{domain}\", port = 993, tls = \"implicit\" }}\n\
+                 smtp = {{ host = \"smtp.{domain}\", port = 465, tls = \"implicit\" }}\n"
+            )
+        };
+        let keep = |text: &str| std::fs::write(dir.path().join("providers.toml"), text).unwrap();
+        keep(&row("home", "home.example"));
+        assert!(providers(dir.path()).claiming("home.example").is_some());
+        keep(&(row("home", "home.example") + &row("mine", "gmail.com")));
+        assert_eq!(providers(dir.path()), Providers::default());
+    }
 
     #[test]
     fn the_directories_are_mailos() {

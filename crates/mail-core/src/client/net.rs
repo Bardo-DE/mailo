@@ -371,6 +371,11 @@ impl Net<'_> {
         .map_err(CallError::from)
     }
 
+    /// Every provider an address can be at, the person's own included.
+    pub fn providers(&self) -> std::sync::Arc<mail_domain::providers::Providers> {
+        self.mail().providers().clone()
+    }
+
     /// Find how `address`'s provider is reached.
     pub fn discover(
         &self,
@@ -380,7 +385,7 @@ impl Net<'_> {
         let mail = self.mail();
         Self::wait(
             &mail,
-            crate::discover::search(address, mail.oauth_clients(), now),
+            crate::discover::search(address, mail.providers(), mail.oauth_clients(), now),
         )
     }
 

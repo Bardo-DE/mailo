@@ -26,6 +26,7 @@ pub use crate::net::time::Clock;
 
 use crate::secrets::{ClientRegistry, Vault};
 use jiff::Timestamp;
+use mail_domain::providers::Providers;
 use mail_store::Store;
 use std::sync::Arc;
 use tokio::runtime::Handle;
@@ -98,6 +99,7 @@ pub struct Mail {
     vault: Vault,
     environment: Environment,
     clients: OAuthClients,
+    providers: Arc<Providers>,
     clock: Clock,
     runtime: Handle,
     junk: mail_logic::junk::Policy,
@@ -123,6 +125,7 @@ impl Mail {
             vault: Vault::default(),
             environment: Environment::default(),
             clients: OAuthClients::default(),
+            providers: Arc::default(),
             clock: Clock::system(),
             runtime,
             junk: mail_logic::junk::Policy::default(),
@@ -183,6 +186,13 @@ impl Mail {
     #[must_use]
     pub fn with_oauth_clients(mut self, clients: OAuthClients) -> Self {
         self.clients = clients;
+        self
+    }
+
+    /// With the providers a person's own file adds, beside the built-in ones.
+    #[must_use]
+    pub fn with_providers(mut self, providers: Arc<Providers>) -> Self {
+        self.providers = providers;
         self
     }
 
@@ -247,6 +257,11 @@ impl Mail {
     /// The OAuth clients this handle was given, as they were given: read again each time asked.
     pub fn oauth_clients(&self) -> &OAuthClients {
         &self.clients
+    }
+
+    /// Every provider an address can be at, the person's own included.
+    pub fn providers(&self) -> &Arc<Providers> {
+        &self.providers
     }
 
     /// Adding, listing and removing accounts.

@@ -13,9 +13,10 @@
 use super::form::{Edit, ServerForm};
 use mail_core::client::Credential;
 use mail_domain::OAuthIssuer;
-use mail_domain::providers::ProviderId;
+use mail_domain::providers::{ProviderId, Providers};
 use mail_logic::account::Setup;
 use mail_logic::password::Password;
+use std::sync::Arc;
 
 /// The password a provider takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,15 +230,17 @@ pub struct Request {
 #[derive(Debug, Default)]
 pub struct Flow {
     pub choices: Vec<Choice>,
+    providers: Arc<Providers>,
     /// The address of an account being signed in again.
     prefill: Option<String>,
     pub step: Step,
 }
 
 impl Flow {
-    pub fn new(choices: Vec<Choice>, prefill: Option<String>) -> Flow {
+    pub fn new(providers: Arc<Providers>, prefill: Option<String>) -> Flow {
         Flow {
-            choices,
+            choices: super::choices(&providers),
+            providers,
             prefill,
             step: listing(),
         }
@@ -255,6 +258,7 @@ impl Flow {
     pub fn update(self, event: Event, now: jiff::Timestamp) -> (Flow, Option<Do>) {
         let Flow {
             choices,
+            providers,
             prefill,
             step,
         } = self;
@@ -328,7 +332,7 @@ impl Flow {
                     password,
                 },
                 Event::Submit,
-            ) => sent(choice, address, password),
+            ) => sent(&providers, choice, address, password),
             (
                 Step::Servers {
                     choice,
@@ -494,6 +498,7 @@ impl Flow {
         (
             Flow {
                 choices,
+                providers,
                 prefill,
                 step,
             },
@@ -549,7 +554,12 @@ fn asked(choice: Choice, address: String) -> Step {
 }
 
 /// The first form, sent: looked up when it is full and the address may be the provider's.
-fn sent(choice: Choice, address: String, password: Option<Password>) -> (Step, Option<Do>) {
+fn sent(
+    providers: &Providers,
+    choice: Choice,
+    address: String,
+    password: Option<Password>,
+) -> (Step, Option<Do>) {
     let empty = |password: &Password| password.is_empty();
     if address.trim().is_empty() || password.as_ref().is_some_and(empty) {
         return (
@@ -564,7 +574,7 @@ fn sent(choice: Choice, address: String, password: Option<Password>) -> (Step, O
     let address = address.trim().to_lowercase();
     // iCloud picked with a Gmail address (an Apple ID often is one) is a mistake to say, not an
     // address to follow to Google's sign-in.
-    match elsewhere(&choice, &address) {
+    match elsewhere(providers, &choice, &address) {
         Some(said) => (
             Step::Failed {
                 choice,
@@ -594,11 +604,11 @@ fn sent(choice: Choice, address: String, password: Option<Password>) -> (Step, O
 
 /// What to say when `address` is at another provider's own domain than `picked`'s; `None` when
 /// it may be `picked`'s: one of its domains, someone's own domain, or any address for "Other…".
-fn elsewhere(picked: &Choice, address: &str) -> Option<String> {
+fn elsewhere(providers: &Providers, picked: &Choice, address: &str) -> Option<String> {
     if picked.is_other() {
         return None;
     }
-    let other = mail_core::client::discover::claimed_by(address)?;
+    let other = mail_core::client::discover::claimed_by(providers, address)?;
     (other.id != picked.id).then(|| {
         crate::copy::errors::address_at_other_provider(
             address,

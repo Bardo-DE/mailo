@@ -105,6 +105,7 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
     };
     let s = script.clone();
     Seams {
+        providers: Arc::default(),
         lookup: Arc::new(lookup),
         jmap: Arc::new(|_| Err("no jmap".to_owned())),
         client: Arc::new({

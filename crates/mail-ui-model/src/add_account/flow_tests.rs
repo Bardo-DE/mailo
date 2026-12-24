@@ -21,7 +21,7 @@ fn pick(id: &str) -> Event {
 /// A new sheet after `events`, and what the last one asked for.
 fn after(prefill: Option<&str>, events: impl IntoIterator<Item = Event>) -> (Flow, Option<Do>) {
     events.into_iter().fold(
-        (Flow::new(choices(), prefill.map(str::to_owned)), None),
+        (Flow::new(Arc::default(), prefill.map(str::to_owned)), None),
         |(flow, _), event| flow.update(event, jiff::Timestamp::now()),
     )
 }
@@ -37,7 +37,7 @@ fn send(id: &str, at: &str, secret: Option<&str>) -> Vec<Event> {
 
 #[test]
 fn the_list_is_mails_own_with_other_last_and_each_form_asks_for_what_its_provider_takes() {
-    let rows: Vec<(String, Takes)> = choices()
+    let rows: Vec<(String, Takes)> = choices(&Providers::default())
         .iter()
         .map(|choice| (choice.id.as_str().to_owned(), choice.takes))
         .collect();
@@ -52,7 +52,7 @@ fn the_list_is_mails_own_with_other_last_and_each_form_asks_for_what_its_provide
     ];
     assert_eq!(rows, want.map(|(id, takes)| (id.to_owned(), takes)));
     assert_eq!(
-        choices()
+        choices(&Providers::default())
             .iter()
             .filter(|choice| choice.is_other())
             .map(|choice| choice.id.as_str().to_owned())

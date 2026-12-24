@@ -2,7 +2,6 @@
 //! add and nowhere else, a browser sign-in ended by dropping it. The last test is the real add.
 
 use super::*;
-use crate::add_account::choices;
 use crate::add_account::flow::{Do, Flow, Step};
 use mail_core::client::SecretText;
 use mail_core::client::discover::{Gap, Source};
@@ -102,6 +101,7 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
     };
     let s = script.clone();
     Seams {
+        providers: Arc::default(),
         lookup: Arc::new(lookup),
         jmap: Arc::new(jmap),
         client: Arc::new(move |_| client),
@@ -138,7 +138,7 @@ impl Sheet {
     fn new(script: &Script) -> Sheet {
         let log = Arc::new(Log::default());
         Sheet {
-            flow: Flow::new(choices(), None),
+            flow: Flow::new(Arc::default(), None),
             seams: seams(script, &log),
             log,
             opened: Vec::new(),
