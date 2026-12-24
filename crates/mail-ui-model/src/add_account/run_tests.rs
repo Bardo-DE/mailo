@@ -273,7 +273,10 @@ async fn dropping_a_browser_sign_in_ends_it() {
     let job = Job::Browser(SignIn {
         address: "ada@gmail.com".to_owned(),
         issuer: OAuthIssuer::Google,
-        scopes: Vec::new(),
+        setup: Box::new(Setup::Discovered(Box::new(mail_domain::presets::gmail(
+            "ada@gmail.com",
+            jiff::Timestamp::now(),
+        )))),
     });
     let task = tokio::spawn(run(job, seams, into(&tell)));
     assert!(matches!(told.recv().await, Some(Event::Page(url)) if url == AUTHORIZE));

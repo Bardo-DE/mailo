@@ -607,15 +607,15 @@ pub async fn local(store: &Store, now: jiff::Timestamp) -> Result<AccountId, Cor
 }
 
 /// What [`sign_in_first`] opens the browser with, out of [`Credentials`].
-struct Asking<'a> {
-    saved: &'a ClientRegistry,
-    environment: &'a Environment,
-    on_url: &'a dyn Fn(&str),
+pub(crate) struct Asking<'a> {
+    pub saved: &'a ClientRegistry,
+    pub environment: &'a Environment,
+    pub on_url: &'a dyn Fn(&str),
 }
 
 /// The browser sign-in the account at `address` needs to be set up as `preset`. `None` for one
 /// that signs in another way, or when there is no client to sign in with. Writes nothing.
-async fn sign_in_first(
+pub(crate) async fn sign_in_first(
     store: &Store,
     address: &str,
     preset: &mail_domain::presets::Preset,
@@ -640,25 +640,6 @@ async fn sign_in_first(
     authorize(&client, scopes, address, ask.on_url, now)
         .await
         .map(Some)
-}
-
-/// What to sign in for at `address`: what the account already here asks for when it signs in with
-/// `issuer`, since adding it again keeps its plan ([`kept_on_imap`]), else `found`.
-pub async fn scopes_here(
-    store: &Store,
-    address: &str,
-    issuer: &OAuthIssuer,
-    found: &[String],
-) -> Result<Vec<String>, CoreError> {
-    let mut read = store.read().await?;
-    let stored = mail_store::account::by_address(&mut read, &address.to_lowercase()).await?;
-    Ok(match stored.map(|stored| stored.plan.auth) {
-        Some(AuthPlan::OAuth {
-            issuer: held,
-            scopes,
-        }) if held == *issuer => scopes,
-        _ => found.to_vec(),
-    })
 }
 
 /// `found`, unless the account is already here reading a Microsoft mailbox over IMAP and Graph

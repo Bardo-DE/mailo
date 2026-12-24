@@ -50,10 +50,7 @@ impl Choice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Auth {
     Password,
-    Browser {
-        issuer: OAuthIssuer,
-        scopes: Vec<String>,
-    },
+    Browser(OAuthIssuer),
 }
 
 /// What looking an address up came to.
@@ -212,12 +209,12 @@ pub enum Job {
     Add(Request),
 }
 
-/// Whom to sign in, where, and for what.
+/// Whom to sign in, where, and for being added as what.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignIn {
     pub address: String,
     pub issuer: OAuthIssuer,
-    pub scopes: Vec<String>,
+    pub setup: Box<Setup>,
 }
 
 /// What the add is handed. The secret is moved in and dropped with it.
@@ -633,20 +630,20 @@ fn found(
         (
             Looked::Found {
                 setup,
-                auth: Auth::Browser { issuer, scopes },
+                auth: Auth::Browser(issuer),
             },
             _,
         ) => (
             Step::Browser {
                 choice,
                 address: address.clone(),
-                setup,
+                setup: setup.clone(),
                 page: None,
             },
             Some(Do::Start(Job::Browser(SignIn {
                 address,
                 issuer,
-                scopes,
+                setup,
             }))),
         ),
         (

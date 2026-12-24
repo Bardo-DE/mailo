@@ -199,26 +199,32 @@ impl Net<'_> {
             .is_some()
     }
 
-    /// Sign the account at `address` in to `issuer` in the browser and hand back what it gave,
-    /// handing `on_url` the address to open. Waits on the person, so it runs on a thread of its own ([`Net::on_thread`]).
+    /// Sign the account at `address` in, in the browser, for being added as `setup`, and hand back
+    /// what it gave, handing `on_url` the address to open. Waits on the person, so it runs on a
+    /// thread of its own ([`Net::on_thread`]).
     pub async fn authorize(
         &self,
-        issuer: &mail_domain::OAuthIssuer,
-        scopes: &[String],
         address: &str,
+        setup: &Setup,
         on_url: &dyn Fn(&str),
         now: Timestamp,
     ) -> Result<mail_auth::Credential, String> {
+        let Setup::Discovered(preset) = setup else {
+            return Err("servers named by hand have no sign-in in the browser".to_owned());
+        };
         let mail = self.mail();
         let saved = mail.oauth_clients().saved();
-        let client = crate::account::oauth_client(issuer, mail.environment(), &saved)
-            .ok_or_else(|| "no client id".to_owned())?;
-        let scopes = crate::account::scopes_here(self.0.store(), address, issuer, scopes)
+        let ask = crate::account::Asking {
+            saved: &saved,
+            environment: mail.environment(),
+            on_url,
+        };
+        // As it is added: an account already here keeps its plan, and is signed in for that.
+        let receive = crate::account::Receive::Usual;
+        crate::account::sign_in_first(self.0.store(), address, preset, receive, ask, now)
             .await
-            .map_err(|why| why.to_string())?;
-        crate::account::authorize(&client, &scopes, address, on_url, now)
-            .await
-            .map_err(|why| why.to_string())
+            .map_err(|why| why.to_string())?
+            .ok_or_else(|| "no client id".to_owned())
     }
 
     /// The runtime servers are reached on: the program's, which the client was handed.

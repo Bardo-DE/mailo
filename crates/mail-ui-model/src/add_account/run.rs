@@ -77,7 +77,7 @@ impl Seams {
                         let on_url = |url: &str| urls(url);
                         let net = client.net();
                         tokio::select! {
-                            signed = net.authorize(&whom.issuer, &whom.scopes, &whom.address, &on_url, jiff::Timestamp::now()) => signed,
+                            signed = net.authorize(&whom.address, &whom.setup, &on_url, jiff::Timestamp::now()) => signed,
                             _ = stopped => Err("cancelled".to_owned()),
                         }
                     })
@@ -193,10 +193,7 @@ fn look(address: &str, seams: &Seams, now: jiff::Timestamp) -> Result<Looked, Fa
 fn discovered(preset: Preset) -> Looked {
     let auth = match &preset.plan.auth {
         AuthPlan::Password { .. } => Auth::Password,
-        AuthPlan::OAuth { issuer, scopes } => Auth::Browser {
-            issuer: issuer.clone(),
-            scopes: scopes.clone(),
-        },
+        AuthPlan::OAuth { issuer, .. } => Auth::Browser(issuer.clone()),
     };
     Looked::Found {
         setup: Box::new(Setup::Discovered(Box::new(preset))),

@@ -502,27 +502,31 @@ async fn an_account_here_under_its_login_name_is_signed_in_again_as_itself() {
     )
     .await
     .expect("its login name is its own");
-    let again = sign_in_with(
-        OAuthIssuer::Microsoft,
-        Mode::Again {
-            address: login.to_owned(),
-        },
-        Direct {
-            store: &store,
-            secrets: &secrets,
-            saved: &saved,
-            environment: &environment,
-            browse: &browse,
-            providers: &Providers::default(),
-            wait: WAIT,
-            now,
-        },
-        never(),
-    )
-    .await
-    .expect("it is signed in again");
-    assert_eq!((again.account, again.updated), (added.account, true));
-    assert_eq!(accounts_of(&store).await.len(), 1);
+    // Asked for by its address, or added once more from the menu, which names none.
+    let named = Mode::Again {
+        address: login.to_owned(),
+    };
+    for mode in [named, Mode::Add] {
+        let again = sign_in_with(
+            OAuthIssuer::Microsoft,
+            mode,
+            Direct {
+                store: &store,
+                secrets: &secrets,
+                saved: &saved,
+                environment: &environment,
+                browse: &browse,
+                providers: &Providers::default(),
+                wait: WAIT,
+                now,
+            },
+            never(),
+        )
+        .await
+        .expect("it is signed in again");
+        assert_eq!((&again.account, again.updated), (&added.account, true));
+        assert_eq!(accounts_of(&store).await.len(), 1);
+    }
 }
 
 /// Whether `account` has a browser sign-in kept.

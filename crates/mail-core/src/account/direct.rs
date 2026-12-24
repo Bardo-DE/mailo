@@ -12,7 +12,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use mail_auth::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
+use mail_auth::authorize::{SignInFault, Whom, identity_scopes, sign_in_told, whoami};
 use mail_domain::AuthPlan;
 use mail_domain::presets::{self, Preset};
 
@@ -182,7 +182,8 @@ pub async fn sign_in_with(
             });
         }
         Mode::Again { address } => address.to_lowercase(),
-        Mode::Add => whom.address,
+        // One mailbox can be here under another of its names, and is not added twice.
+        Mode::Add => here(store, &whom).await?.unwrap_or(whom.address),
     };
     let preset = match kept {
         Some(preset) => preset,
@@ -225,6 +226,21 @@ pub async fn sign_in_with(
     )
     .await
     .map_err(|why| SignInError::Store(why.to_string()))
+}
+
+/// The address `whom`'s account is here under already, whichever of its names that is.
+async fn here(store: &Store, whom: &Whom) -> Result<Option<String>, SignInError> {
+    let accounts = async {
+        let mut read = store.read().await?;
+        mail_store::account::list(&mut read).await
+    };
+    let accounts = accounts
+        .await
+        .map_err(|why| SignInError::Store(why.to_string()))?;
+    Ok(accounts
+        .into_iter()
+        .map(|account| account.plan.address)
+        .find(|address| whom.is(address)))
 }
 
 /// Whether `address` is at one of `provider`'s domains.
