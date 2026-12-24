@@ -1,5 +1,5 @@
 //! The protocol drivers: what an account's server is asked, over `mail_net`'s connections and
-//! `mail_auth`' credentials, and what comes back is put in the store.
+//! `mail_auth`'s credentials, and what comes back is put in the store.
 //!
 //! Everything below returns `IoNeed` and gets fed `IoReady`. [`mail_backends::socket::drive`] is the loop that satisfies
 //! those, which is what makes cancellation expressible at all. An engine for each protocol mail is

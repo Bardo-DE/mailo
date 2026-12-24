@@ -52,7 +52,7 @@ reach_none = ["dioxus", "ui-components", "ui-motion", "ui-blitz", "blitz-dom", "
 # Below the core, and drawing nothing.
 [[forbid]]
 crates = ["mail-store"]
-reach_none = ["anyview*"]
+reach_none = ["anyview*", "mail-net", "mail-auth", "mail-backends"]
 
 # The I/O crates under `mail-core`, in order: the wire (`mail-net`), the credentials over it
 # (`mail-auth`), what a server is asked over both (`mail-backends`). Each draws nothing, names
