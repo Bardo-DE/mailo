@@ -77,6 +77,25 @@ struct Changed {
     expired: bool,
 }
 
+/// How far an attempt on an entry got.
+struct Attempt {
+    did: Vec<Did>,
+    /// The messages of `did`.
+    done: Vec<MessageId>,
+    end: Result<(), RuntimeError>,
+}
+
+impl Attempt {
+    /// Ended so, with nothing done to any message.
+    fn ended(end: Result<(), RuntimeError>) -> Self {
+        Self {
+            did: Vec::new(),
+            done: Vec::new(),
+            end,
+        }
+    }
+}
+
 /// What settling an entry came to.
 struct Went {
     /// The drain stops here.
@@ -791,7 +810,7 @@ impl Courier {
                 sending::mark_draft(&self.store, *draft, SendState::Sending, now).await;
             }
             let folders = matches!(op, ProtoOp::Folder(_));
-            let attempt = self.attempt(server, outgoing, &op, cancel, now).await;
+            let attempt = self.attempt(server, outgoing, &op, cancel, now).await?;
             let settled = self
                 .settled((id, &entry.messages), &op, attempt, now, report)
                 .await?;
@@ -848,7 +867,8 @@ impl Courier {
         given_up(&self.store, &self.account, entry.id, reason, now, report).await
     }
 
-    /// Do `op`: what the server did of it, and how it ended.
+    /// Do `op`, a piece at a time ([`Remote::pieces`]). What the server did of each is recorded
+    /// before the next is asked for, so an app killed between them repeats none.
     async fn attempt(
         &self,
         server: &dyn Remote,
@@ -856,7 +876,7 @@ impl Courier {
         op: &ProtoOp,
         cancel: &CancellationToken,
         now: Timestamp,
-    ) -> (Vec<Did>, Result<(), RuntimeError>) {
+    ) -> Result<Attempt, RuntimeError> {
         if let ProtoOp::Submit {
             raw,
             mail_from,
@@ -880,17 +900,34 @@ impl Courier {
                 sending::keep_limit(&self.store, &self.account, &limit).await;
                 sent.map_err(|e| sending::redirect_refused(e.into(), resent))
             };
-            return (Vec::new(), sent.await.map(drop));
+            return Ok(Attempt::ended(sent.await.map(drop)));
         }
-        match self.action(op).await {
-            Ok(Some(action)) => {
-                let Got { got, end } = server.carry_out(action, cancel).await;
-                (got, end.map_err(RuntimeError::from))
-            }
+        let mut attempt = Attempt::ended(Ok(()));
+        let action = match self.action(op).await {
+            Ok(Some(action)) => action,
             // Nothing to put there, nothing done.
-            Ok(None) => (Vec::new(), Ok(())),
-            Err(e) => (Vec::new(), Err(e)),
+            Ok(None) => return Ok(attempt),
+            Err(e) => return Ok(Attempt::ended(Err(e))),
+        };
+        for piece in server.pieces(action) {
+            let Got { got, end } = server.carry_out(piece, cancel).await;
+            attempt.done.extend(self.record(&got).await?);
+            attempt.did.extend(got);
+            if let Err(e) = end {
+                attempt.end = Err(e.into());
+                break;
+            }
         }
+        Ok(attempt)
+    }
+
+    /// Write down what the server did: the messages it did it to.
+    async fn record(&self, did: &[Did]) -> Result<Vec<MessageId>, RuntimeError> {
+        let at: Vec<RemoteRef> = partial::acted_on(did).cloned().collect();
+        // Read while the messages are still held where they were.
+        let held = self.held_at(&at).await?;
+        self.readdress(did).await?;
+        Ok(held.into_iter().map(|(_, id)| id).collect())
     }
 
     /// Settle entry `id`, on `messages`, by what the server did.
@@ -898,29 +935,16 @@ impl Courier {
         &self,
         (id, messages): (OutboxId, &[MessageId]),
         op: &ProtoOp,
-        (did, end): (Vec<Did>, Result<(), RuntimeError>),
+        Attempt { did, mut done, end }: Attempt,
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<Went, RuntimeError> {
-        let refused = matches!(&end, Err(error) if error.retry() == Retry::Fatal);
-        // Read while the messages are still held where they were.
-        let mut done = if refused {
-            let at: Vec<RemoteRef> = partial::acted_on(&did).cloned().collect();
-            self.held_at(&at)
-                .await?
-                .into_iter()
-                .map(|(_, id)| id)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // Whatever the rest came to, and before the row settles: what follows, addressed as it is
-        // reached, finds each message where the server now has it.
-        self.readdress(&did).await?;
         let settled = match &end {
             Ok(()) => sending::settle(op, self.login, Outcome::Accepted, now),
             Err(error) => {
-                if refused && let Some(folder) = self.into(op) {
+                if error.retry() == Retry::Fatal
+                    && let Some(folder) = self.into(op)
+                {
                     let mut read = self.store.read().await?;
                     let there = partial::already_there(&mut read, messages, &folder).await?;
                     done.extend(

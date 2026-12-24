@@ -66,6 +66,8 @@ struct Server {
     /// Hang up, once, on the first command starting with the second while the first is
     /// selected, without doing it: a connection lost partway through an operation.
     hang_up: Option<(String, String)>,
+    /// Never answer this command in this mailbox.
+    silent: Option<(String, String)>,
     /// Refuse for good, with a `NO`, every command starting with the second while the first is
     /// selected, without doing it: a permanent refusal in that mailbox.
     refuse: Vec<(String, String)>,
@@ -93,6 +95,7 @@ async fn serve(uidplus: Uidplus) -> (u16, Shared) {
         ]),
         commands: Vec::new(),
         hang_up: None,
+        silent: None,
         refuse: Vec::new(),
     };
     let shared: Shared = Arc::new(Mutex::new(server));
@@ -161,6 +164,12 @@ async fn session(mut sock: tokio::net::TcpStream, shared: Shared, uidplus: Uidpl
                 }) {
                     server.hang_up = None;
                     return;
+                }
+                let silent = server.silent.as_ref().is_some_and(|(mailbox, command)| {
+                    *mailbox == selected && upper.starts_with(command)
+                });
+                if silent {
+                    continue;
                 }
                 let refused = server.refuse.iter().any(|(mailbox, command)| {
                     *mailbox == selected && upper.starts_with(command.as_str())
@@ -1236,6 +1245,42 @@ async fn a_trash_refused_in_its_second_mailbox_undoes_only_that_mailbox_here() {
     assert!(
         said.contains("not permitted"),
         "the server's reason: {said}"
+    );
+}
+
+/// What each mailbox's part came to is written down before the next is asked for: an app killed
+/// between them has the first one's messages where the server put them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_trash_killed_before_its_second_mailbox_has_kept_where_the_first_part_went() {
+    let (port, server) = serve(Uidplus::Yes).await;
+    let mut it = engine(port).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
+    server.lock().unwrap().silent = Some(("Work".to_owned(), "UID MOVE".to_owned()));
+
+    trash_both(&it.store, inbox, work).await;
+    let asked = async {
+        let moves = || {
+            let server = server.lock().unwrap();
+            let moves = server.commands.iter().filter(|c| c.starts_with("UID MOVE"));
+            moves.count()
+        };
+        while moves() < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        drained = it.engine.drain_outbox(&cancel, now()) => panic!("answered: {drained:?}"),
+        () = asked => {}
+    }
+
+    assert_eq!(
+        addresses(&it.store, inbox).await,
+        [RemoteRef::Imap {
+            mailbox: "Trash".to_owned(),
+            uidvalidity: server.lock().unwrap().mailboxes["Trash"].validity,
+            uid: 1,
+        }]
     );
 }
 

@@ -407,6 +407,24 @@ pub enum Action {
     Folder(FolderWork),
 }
 
+impl Action {
+    /// The messages it is on. `None` for one on no message the server holds yet.
+    pub fn remotes_mut(&mut self) -> Option<&mut Vec<RemoteRef>> {
+        match self {
+            Self::Flags { remotes, .. }
+            | Self::Hue { remotes, .. }
+            | Self::Keyword { remotes, .. }
+            | Self::Role { remotes, .. }
+            | Self::Labels { remotes, .. }
+            | Self::File { remotes, .. }
+            | Self::Copy { remotes, .. }
+            | Self::Expunge { remotes }
+            | Self::Destroy { remotes } => Some(remotes),
+            Self::Append { .. } | Self::Draft { .. } | Self::Folder(_) => None,
+        }
+    }
+}
+
 /// One thing the server did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Did {
@@ -428,6 +446,12 @@ pub enum Did {
 
 /// Changing an account.
 pub trait Remote: Send + Sync {
+    /// `action` as the pieces the server is asked for one after another, so that a caller can
+    /// write down what came of each before the next. Whole where it is asked for at once.
+    fn pieces(&self, action: Action) -> Vec<Action> {
+        vec![action]
+    }
+
     /// Do `action`. [`Got::got`] is what the server did, whole or not.
     ///
     /// Never dropped part way by the caller: `cancel` is how it is stopped, so that what it had
