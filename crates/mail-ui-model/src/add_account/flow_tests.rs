@@ -15,7 +15,7 @@ fn address(text: &str) -> Event {
 }
 
 fn pick(id: &str) -> Event {
-    Event::Pick(ProviderId::parse(id).unwrap())
+    Event::Pick(mail_domain::providers::by_id(id).unwrap().id.clone())
 }
 
 /// A new sheet after `events`, and what the last one asked for.
@@ -253,7 +253,7 @@ fn the_search_keeps_other_and_return_picks_the_cursor_or_the_first_row() {
         );
     }
     // A cursor on a row the search no longer keeps is no cursor.
-    let hidden = Event::Cursor(ProviderId::parse("google").unwrap());
+    let hidden = Event::Cursor(mail_domain::providers::by_id("google").unwrap().id.clone());
     let (flow, _) = after(None, [hidden, query("fast"), Event::Submit]);
     assert!(matches!(&flow.step, Step::SignIn { choice, .. } if choice.id.as_str() == "fastmail"));
 }

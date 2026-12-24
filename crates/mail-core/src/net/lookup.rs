@@ -1,9 +1,8 @@
 //! The network half of looking things up: DNS and plain HTTPS fetches.
 //!
-//! Account discovery itself is `account-discover`'s (what each answer means, and the order the
-//! sources are asked in); it asks through two seams, `account_discover::Dns` and
-//! `http_core::Http`. This module implements the first over the system resolver (hickory,
-//! [`SystemDns`]) and the second over [`crate::net::clients`] ([`Documents`]).
+//! What an address's lookup asks, in which order, and what each answer means is
+//! `mail_discover::search`'s. This module asks: DNS over the system resolver (hickory,
+//! [`SystemDns`]), and documents over [`crate::net::clients`] ([`Documents`]).
 //!
 //! [`SystemDns`] also answers BIMI's TXT lookups (`crate::runtime::bimi::Txt`), which is why it is a
 //! type of its own and not part of a discovery module.
@@ -13,10 +12,7 @@
 //! only. A caller that wants a bound on a whole search wraps it in [`TOTAL`].
 
 use crate::net::http::{BodyError, body_up_to};
-use account_discover::{Dns, DnsError, MxRecord, SrvRecord};
-use account_provider::DomainName;
-use http_core::http::{Request, Response};
-use http_core::{Http, HttpError};
+use mail_discover::{Mx, Page, Silence, Srv};
 use std::fmt;
 use std::time::Duration;
 
@@ -26,7 +22,7 @@ pub const PER_REQUEST: Duration = Duration::from_secs(4);
 /// How long a whole discovery search may take.
 pub const TOTAL: Duration = Duration::from_secs(25);
 
-/// The most a fetched document may weigh: a longer one is [`http_core::HttpError::TooLarge`]. Real
+/// The most a fetched document may weigh: a longer one is [`Silence::Unreadable`]. Real
 /// configuration documents are a few kilobytes.
 pub const DOCUMENT_LIMIT: usize = 256 * 1024;
 
@@ -84,40 +80,37 @@ impl SystemDns {
     }
 }
 
-/// `account-discover`'s DNS seam over the system resolver.
-impl Dns for SystemDns {
-    async fn srv(&self, name: &str) -> Result<Vec<SrvRecord>, DnsError> {
+impl SystemDns {
+    /// The SRV records of `name` (`_imaps._tcp.example.org`).
+    pub async fn srv(&self, name: &str) -> Result<Vec<Srv>, Silence> {
         use hickory_resolver::proto::rr::RData;
-        let lookup = self.0.srv_lookup(name).await.map_err(fault)?;
+        let lookup = self.0.srv_lookup(name).await.map_err(silence)?;
         Ok(lookup
             .answers()
             .iter()
             .filter_map(|record| match &record.data {
-                // A target that is not a name (`.`, the service decidedly not offered) is no host.
-                RData::SRV(srv) => Some(SrvRecord {
+                RData::SRV(srv) => Some(Srv {
                     priority: srv.priority,
                     weight: srv.weight,
                     port: srv.port,
-                    // a target that is no host name is left out
-                    target: DomainName::parse(&srv.target.to_utf8()).ok()?,
+                    target: srv.target.to_utf8(),
                 }),
                 _ => None,
             })
             .collect())
     }
 
-    async fn mx(&self, domain: &DomainName) -> Result<Vec<MxRecord>, DnsError> {
+    /// The MX records of `domain`.
+    pub async fn mx(&self, domain: &str) -> Result<Vec<Mx>, Silence> {
         use hickory_resolver::proto::rr::RData;
-        let lookup = self.0.mx_lookup(domain.as_str()).await.map_err(fault)?;
+        let lookup = self.0.mx_lookup(domain).await.map_err(silence)?;
         Ok(lookup
             .answers()
             .iter()
             .filter_map(|record| match &record.data {
-                // The null MX (RFC 7505) names `.`, which is no host and is left out.
-                RData::MX(mx) => Some(MxRecord {
+                RData::MX(mx) => Some(Mx {
                     preference: mx.preference,
-                    // an exchange that is no host name is left out
-                    host: DomainName::parse(&mx.exchange.to_utf8()).ok()?,
+                    host: mx.exchange.to_utf8(),
                 }),
                 _ => None,
             })
@@ -133,11 +126,10 @@ fn dns_miss(e: hickory_resolver::net::NetError) -> Miss {
     }
 }
 
-fn fault(e: hickory_resolver::net::NetError) -> DnsError {
-    if e.is_no_records_found() {
-        DnsError::NoRecords
-    } else {
-        DnsError::resolver(e)
+fn silence(e: hickory_resolver::net::NetError) -> Silence {
+    match dns_miss(e) {
+        Miss::Absent => Silence::Nothing,
+        Miss::Unreachable(_) => Silence::Unreachable,
     }
 }
 
@@ -159,8 +151,8 @@ pub fn client_builder() -> reqwest::ClientBuilder {
         .https_only(true)
 }
 
-/// `account-discover`'s HTTP seam over a client of [`client_builder`]'s, reading at most
-/// [`DOCUMENT_LIMIT`] bytes of each answer.
+/// Fetches documents over a client of [`client_builder`]'s, reading at most [`DOCUMENT_LIMIT`]
+/// bytes of each.
 #[derive(Debug, Clone)]
 pub struct Documents(reqwest::Client);
 
@@ -176,32 +168,27 @@ impl Documents {
     }
 }
 
-impl Http for Documents {
-    async fn send(&self, request: Request<Vec<u8>>) -> Result<Response<Vec<u8>>, HttpError> {
-        let request = reqwest::Request::try_from(request).map_err(HttpError::malformed)?;
-        let answer = self.0.execute(request).await.map_err(unanswered)?;
-        let mut response = Response::new(Vec::new());
-        *response.status_mut() = answer.status();
-        *response.headers_mut() = answer.headers().clone();
-        *response.body_mut() =
-            body_up_to(answer, DOCUMENT_LIMIT)
-                .await
-                .map_err(|why| match why {
-                    BodyError::TooLarge(_) => HttpError::TooLarge,
-                    BodyError::Read(why) => unanswered(why),
-                })?;
-        Ok(response)
+impl Documents {
+    /// What the server at `url` says, whatever its status.
+    pub async fn get(&self, url: &str) -> Result<Page, Silence> {
+        let answer = self.0.get(url).send().await.map_err(|e| unanswered(&e))?;
+        let status = answer.status().as_u16();
+        let body = body_up_to(answer, DOCUMENT_LIMIT)
+            .await
+            .map_err(|why| match why {
+                BodyError::TooLarge(_) => Silence::Unreadable,
+                BodyError::Read(why) => unanswered(&why),
+            })?;
+        Ok(Page { status, body })
     }
 }
 
 /// A server that was not there, or did not answer in time, is told from one that answered with
 /// something that is not HTTP.
-fn unanswered(why: reqwest::Error) -> HttpError {
-    if why.is_timeout() {
-        HttpError::TimedOut
-    } else if why.is_connect() {
-        HttpError::unreachable(why)
+fn unanswered(why: &reqwest::Error) -> Silence {
+    if why.is_timeout() || why.is_connect() {
+        Silence::Unreachable
     } else {
-        HttpError::malformed(why)
+        Silence::Unreadable
     }
 }

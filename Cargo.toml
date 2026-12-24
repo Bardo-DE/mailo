@@ -3,7 +3,7 @@ resolver = "3"
 members = [
   "crates/mail-domain",
   "crates/mail-proto",
-  "crates/mail-accounts",
+  "crates/mail-discover",
   "crates/mail-logic",
   "crates/mail-store",
   "crates/mail-core",
@@ -42,20 +42,8 @@ email-sanitize = "0.1.1"
 email-quote = "0.1.1"
 mail-logic = { path = "crates/mail-logic" }
 mail-proto  = { path = "crates/mail-proto" }
-mail-accounts = { path = "crates/mail-accounts" }
+mail-discover = { path = "crates/mail-discover" }
 mail-store  = { path = "crates/mail-store" }
-# The accounts system's vocabulary, pinned by git rev like the UI kit (the accounts service is public). mailo names its
-# accounts, their secrets and their OAuth issuers with the accounts service's types instead of its own, so the
-# desktop's accounts daemon and mailo agree on what an account is.
-# account-core and account-provider are pure (serde, serde_json, thiserror, toml): no zbus and no
-# tokio, so the macOS and Windows builds are unaffected.
-account-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-account-provider = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-# Discovery. account-discover is pure parsers and two seams (no tokio, no hickory); mail-core's runtime implements `account_discover::Dns` and `http_core::Http` over
-# the resolver and the HTTP client mailo already has, so neither dependency is added for them.
-account-discover = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-http-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
-base-url = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
 # WebDAV, CalDAV and CardDAV as text with no I/O (request bodies, multistatus replies).
 dav-proto = "0.1"
 # The Windows time zone names to IANA ones (CLDR's table), used by the pure `mail_domain::pim`.
@@ -125,6 +113,7 @@ percent-encoding = "2"
 pdfrum = { version = "0.5", default-features = false, features = ["vello-cpu"] }
 proptest = "1"
 psl = "2"
+roxmltree = "0.21"
 rand = "0.8"
 regex = "1"
 reqwest = { version = "0.13", default-features = false }

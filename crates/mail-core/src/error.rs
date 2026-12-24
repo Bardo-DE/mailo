@@ -57,8 +57,6 @@ pub enum CoreError {
     #[error(transparent)]
     Address(#[from] mail_domain::ParseAddressError),
     #[error(transparent)]
-    Discovery(#[from] mail_accounts::discover::Failed),
-    #[error(transparent)]
     Pgp(#[from] crate::pgp::PgpError),
     #[error(transparent)]
     Smime(#[from] crate::smime::SmimeError),

@@ -22,10 +22,6 @@ desktop = []
 testing = []
 
 [dependencies]
-account-core.workspace = true
-# `CalendarStore`, which the window's calendar seam (`calendar.rs`) is built over.
-account-provider.workspace = true
-mail-accounts.workspace = true
 mail-domain.workspace = true
 email-crypto.workspace = true
 mail-logic.workspace = true
@@ -47,7 +43,7 @@ jiff.workspace = true
 dioxus.workspace = true
 # the UI kit, the shared design system (github.com/Bardo-DE/bardo), pinned as the desktop manifest pins
 # it: the `.git` URL and the release's full rev, the release named after it. The same spelling as
-# every other consumer (anyview, the accounts service), or cargo holds two quires that no [patch] unifies.
+# every other consumer (anyview), or cargo holds two quires that no [patch] unifies.
 # To try an unreleased the UI kit, put a `[patch]` naming a checkout in a `.cargo/config.toml` in the
 # work directory above the checkouts (cargo reads it from parent directories), never in this repo:
 # its own `.cargo/config.toml`, if any, holds build settings only.
@@ -111,8 +107,6 @@ zbus.workspace = true
 rfd = { version = "=0.17.2", default-features = false }
 
 [dev-dependencies]
-# The issuer a sign-in names, for the words said when it fails (`remedy`).
-account-provider.workspace = true
 # The folder a test keeps its files in, made fresh and taken away with it.
 tempfile.workspace = true
 # The values a test starts from (`mail_domain::testing`): the program never has them.

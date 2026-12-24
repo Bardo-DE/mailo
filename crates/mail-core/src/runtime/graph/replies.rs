@@ -34,8 +34,8 @@ pub async fn set(
     let AuthPlan::OAuth { issuer, .. } = &plan.auth else {
         return Err(UnusableCredential::GraphNeedsMicrosoft.into());
     };
-    let client = crate::secrets::clients::client(saved, mail_accounts::issuer_to_service(*issuer))
-        .ok_or(UnusableCredential::NoOAuthClient)?;
+    let client =
+        crate::secrets::clients::client(saved, *issuer).ok_or(UnusableCredential::NoOAuthClient)?;
     let reach = crate::secrets::tokens::GraphReach::of(plan);
     let token = crate::secrets::tokens::graph_token(account, client, reach, secrets, now).await?;
     let Credential::OAuth { access, .. } = token else {

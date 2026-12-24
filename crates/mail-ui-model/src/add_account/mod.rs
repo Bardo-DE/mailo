@@ -6,39 +6,22 @@ pub mod flow;
 pub mod form;
 pub mod run;
 
-use account_core::AuthKind;
-use account_provider::ProviderSpec;
 use flow::{Choice, Takes};
+use mail_domain::providers::{SignIn, offered};
 
-/// The provider files mailo offers to sign mail in with, in the order the list shows them, the
-/// one that takes any address last. Which are offered, and in what order, is `providers.toml`'s.
-pub fn offered_specs() -> Vec<ProviderSpec> {
-    let known = mail_core::client::discover::providers::set();
-    mail_domain::providers::offered()
-        .filter_map(|offered| account_core::ProviderId::parse(&offered.id).ok())
-        .filter_map(|id| known.get(&id))
-        .cloned()
-        .collect()
-}
-
-/// [`offered_specs`] as the sheet's list has them.
+/// The providers offered to sign mail in with, as the sheet's list has them: in the provider
+/// table's order, the one that takes any address last.
 pub fn choices() -> Vec<Choice> {
-    offered_specs()
-        .into_iter()
-        .map(|spec| Choice {
-            takes: match spec.auth.kind {
-                AuthKind::OAuthPkce => Takes::Browser,
-                AuthKind::AppPassword => Takes::AppPassword,
-                _ => Takes::Password,
+    offered()
+        .map(|provider| Choice {
+            id: provider.id.clone(),
+            label: provider.label().to_owned(),
+            takes: match provider.sign_in() {
+                SignIn::Browser(_) => Takes::Browser,
+                SignIn::AppPassword => Takes::AppPassword,
+                SignIn::Password => Takes::Password,
             },
-            domains: spec
-                .matching
-                .domains
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-            id: spec.id,
-            label: spec.label,
+            domains: provider.addresses.clone(),
         })
         .collect()
 }

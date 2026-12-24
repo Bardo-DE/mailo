@@ -8,7 +8,7 @@ use uuid::Uuid;
 /// The longest account id, in bytes.
 const ACCOUNT_ID_MAX_LEN: usize = 64;
 
-/// One mail account, named by the text the accounts service gives it.
+/// One mail account, named by a short text of its own.
 ///
 /// The text is a slug: a lowercase letter or digit first, then lowercase letters, digits, `.`,
 /// `_` or `-`, at most 64 bytes. That is safe in a file name, a keyring attribute and a bus

@@ -8,7 +8,7 @@
 //! off the account at once; a draft written as it goes back to the account's own address
 //! (`mail_core::client::testing::core::identity::remove_alias`), so nothing is lost and nothing asks first.
 //!
-//! The add sheet has no name field: its fields are the accounts service's sign-in form, which names none, and a
+//! The add sheet has no name field: its fields are what signs in, and a
 //! browser sign-in has no form at all. So the name is given here, for a new account and an old
 //! one alike.
 

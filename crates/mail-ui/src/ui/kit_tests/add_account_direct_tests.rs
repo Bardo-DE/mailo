@@ -3,23 +3,22 @@
 
 use crate::ui::fixtures::settle_quiet_seen;
 use crate::ui::fixtures::{dispatching, empty, rebuild_settled};
-use account_provider::Issuer;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_accounts::sign_in::SignInError;
+use mail_core::client::account::SignInError;
 use mail_core::client::testing::core::{ClientRegistry, Environment};
 use mail_domain::AuthPlan;
+use mail_domain::OAuthIssuer;
 use mail_logic::account::Mode;
 use mail_ui_kit::add_account::direct::{
     AddPick, DirectSignIns, Entry, Retry, SignInDirectly, Signing, add_menu, entry, entry_for_plan,
     offered_redirects, picked, redirects, told,
 };
 use mail_ui_kit::add_account::{AddAccountWindows, Ask, Join, OpenAddAccount};
-use mail_ui_model::add_account::offered_specs;
 use std::sync::{Arc, Mutex};
 use ui_components::prelude::MenuItem;
 
-fn with_clients(clients: &'static [Issuer]) -> impl Fn(Issuer) -> bool {
+fn with_clients(clients: &'static [OAuthIssuer]) -> impl Fn(OAuthIssuer) -> bool {
     move |issuer| clients.contains(&issuer)
 }
 
@@ -30,10 +29,14 @@ fn with_clients(clients: &'static [Issuer]) -> impl Fn(Issuer) -> bool {
 fn each_offered_provider_goes_where_its_sign_in_does() {
     // (provider id, where it goes with a client, where it goes without)
     const CASES: &[(&str, Entry, Entry)] = &[
-        ("google", Entry::Redirect(Issuer::Google), Entry::Window),
+        (
+            "google",
+            Entry::Redirect(OAuthIssuer::Google),
+            Entry::Window,
+        ),
         (
             "microsoft",
-            Entry::Redirect(Issuer::Microsoft),
+            Entry::Redirect(OAuthIssuer::Microsoft),
             Entry::Window,
         ),
         // An app password, a password or servers typed: a form, so the window.
@@ -43,14 +46,14 @@ fn each_offered_provider_goes_where_its_sign_in_does() {
         ("gmx", Entry::Window, Entry::Window),
         ("generic-imap", Entry::Window, Entry::Window),
     ];
-    let specs = offered_specs();
+    let specs: Vec<_> = mail_domain::providers::offered().collect();
     let ids: Vec<String> = specs.iter().map(|spec| spec.id.to_string()).collect();
     let listed: Vec<&str> = CASES.iter().map(|(id, _, _)| *id).collect();
     assert_eq!(
         ids, listed,
         "every offered provider has a row here, in order"
     );
-    let every = with_clients(&[Issuer::Google, Issuer::Microsoft, Issuer::Fastmail]);
+    let every = with_clients(&[OAuthIssuer::Google, OAuthIssuer::Microsoft]);
     let none = with_clients(&[]);
     for (spec, (id, with, without)) in specs.iter().zip(CASES) {
         assert_eq!(entry(spec, &every), *with, "{id} with a client");
@@ -80,17 +83,27 @@ fn an_account_signs_in_again_where_its_plan_says() {
         username: mail_domain::Username::SameAsAddress,
         sasl: Vec::new(),
     };
-    let every = with_clients(&[Issuer::Google, Issuer::Microsoft]);
-    let google_only = with_clients(&[Issuer::Google]);
+    let every = with_clients(&[OAuthIssuer::Google, OAuthIssuer::Microsoft]);
+    let google_only = with_clients(&[OAuthIssuer::Google]);
     // (plan, clients, where it goes)
-    type Case<'a> = (&'a str, &'a AuthPlan, &'a dyn Fn(Issuer) -> bool, Entry);
+    type Case<'a> = (
+        &'a str,
+        &'a AuthPlan,
+        &'a dyn Fn(OAuthIssuer) -> bool,
+        Entry,
+    );
     let cases: [Case; 4] = [
-        ("gmail", &gmail, &every, Entry::Redirect(Issuer::Google)),
+        (
+            "gmail",
+            &gmail,
+            &every,
+            Entry::Redirect(OAuthIssuer::Google),
+        ),
         (
             "outlook",
             &outlook,
             &every,
-            Entry::Redirect(Issuer::Microsoft),
+            Entry::Redirect(OAuthIssuer::Microsoft),
         ),
         ("outlook, no client", &outlook, &google_only, Entry::Window),
         ("password", &password, &every, Entry::Window),
@@ -103,19 +116,19 @@ fn an_account_signs_in_again_where_its_plan_says() {
 /// The menu: each redirect provider by name, a rule, Other Account…; with none, Other alone.
 #[test]
 fn the_add_menu_names_the_redirects_then_other() {
-    let offered = redirects(
-        &offered_specs(),
-        &with_clients(&[Issuer::Google, Issuer::Microsoft]),
-    );
+    let offered = redirects(&with_clients(&[
+        OAuthIssuer::Google,
+        OAuthIssuer::Microsoft,
+    ]));
     let rows = add_menu(&offered);
     assert_eq!(rows.len(), 4, "{rows:?}");
     assert_eq!(
         rows[0],
-        MenuItem::new(AddPick::Redirect(Issuer::Google), "Google")
+        MenuItem::new(AddPick::Redirect(OAuthIssuer::Google), "Google")
     );
     assert_eq!(
         rows[1],
-        MenuItem::new(AddPick::Redirect(Issuer::Microsoft), "Microsoft")
+        MenuItem::new(AddPick::Redirect(OAuthIssuer::Microsoft), "Microsoft")
     );
     assert_eq!(rows[2], MenuItem::Separator);
     assert_eq!(
@@ -123,7 +136,7 @@ fn the_add_menu_names_the_redirects_then_other() {
         MenuItem::new(AddPick::Other, "Other Account\u{2026}")
     );
 
-    let alone = add_menu(&redirects(&offered_specs(), &with_clients(&[])));
+    let alone = add_menu(&redirects(&with_clients(&[])));
     assert_eq!(
         alone,
         vec![MenuItem::new(AddPick::Other, "Other Account\u{2026}")]
@@ -133,7 +146,7 @@ fn the_add_menu_names_the_redirects_then_other() {
 /// What the toast says at the end, and what its button offers.
 #[test]
 fn the_toast_says_how_it_ended_in_plain_words() {
-    let google = Issuer::Google;
+    let google = OAuthIssuer::Google;
     let again = Mode::Again {
         address: "you@example.test".to_owned(),
     };
@@ -191,7 +204,7 @@ fn the_toast_says_how_it_ended_in_plain_words() {
 /// for and waits until the test ends it.
 struct Fake {
     clients: ClientRegistry,
-    asked: Mutex<Vec<(Issuer, Mode)>>,
+    asked: Mutex<Vec<(OAuthIssuer, Mode)>>,
     end: Mutex<Option<tokio::sync::oneshot::Sender<Result<String, SignInError>>>>,
 }
 
@@ -206,7 +219,7 @@ impl Fake {
 }
 
 impl SignInDirectly for Fake {
-    fn has_client(&self, issuer: Issuer) -> bool {
+    fn has_client(&self, issuer: OAuthIssuer) -> bool {
         mail_core::client::testing::core::account::oauth_client(
             issuer,
             &Environment::default(),
@@ -215,7 +228,7 @@ impl SignInDirectly for Fake {
         .is_some()
     }
 
-    fn sign_in(&self, issuer: Issuer, mode: Mode) -> Signing {
+    fn sign_in(&self, issuer: OAuthIssuer, mode: Mode) -> Signing {
         self.asked.lock().unwrap().push((issuer, mode));
         let (end, ended) = tokio::sync::oneshot::channel();
         *self.end.lock().unwrap() = Some(end);
@@ -291,7 +304,7 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
     dispatching();
     let (store, _dir) = empty().await;
     let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
-        Issuer::Google,
+        OAuthIssuer::Google,
     ])));
     let windows = Windows::default();
     let mut dom = VirtualDom::new(crate::ui::app::App)
@@ -307,7 +320,10 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
     settle_quiet_seen(&mut dom).await;
 
     // The page is asked for once and no window is; nothing is drawn while it waits.
-    assert_eq!(*fake.asked.lock().unwrap(), [(Issuer::Google, Mode::Add)]);
+    assert_eq!(
+        *fake.asked.lock().unwrap(),
+        [(OAuthIssuer::Google, Mode::Add)]
+    );
     assert!(
         windows.0.lock().unwrap().is_empty(),
         "a window was asked for"
@@ -321,12 +337,15 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
     // A second pick while it waits (the first page never came back) starts it afresh, and the
     // one it replaced ends without a word.
     dom.in_scope(ScopeId::APP, || {
-        mail_ui_kit::add_account::direct::start(Issuer::Google, Mode::Add, Join::OnScreen)
+        mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, Join::OnScreen)
     });
     settle_quiet_seen(&mut dom).await;
     assert_eq!(
         *fake.asked.lock().unwrap(),
-        [(Issuer::Google, Mode::Add), (Issuer::Google, Mode::Add)],
+        [
+            (OAuthIssuer::Google, Mode::Add),
+            (OAuthIssuer::Google, Mode::Add)
+        ],
         "the page was not opened again"
     );
     let page = dioxus_ssr::render(&dom);
@@ -359,7 +378,7 @@ async fn added_joining(join: Join) -> String {
     dispatching();
     let (store, _dir) = empty().await;
     let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
-        Issuer::Google,
+        OAuthIssuer::Google,
     ])));
     let mut dom = VirtualDom::new(crate::ui::app::App)
         .with_root_context(crate::ui::fixtures::client(&store))
@@ -368,7 +387,7 @@ async fn added_joining(join: Join) -> String {
     let _ = rebuild_settled(&mut dom).await;
     settle_quiet_seen(&mut dom).await;
     dom.in_scope(ScopeId::APP, || {
-        mail_ui_kit::add_account::direct::start(Issuer::Google, Mode::Add, join)
+        mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, join)
     });
     settle_quiet_seen(&mut dom).await;
     keep_account(&store, "you@example.test").await;
@@ -402,7 +421,7 @@ async fn other_account_and_a_provider_without_a_client_open_the_window() {
     dispatching();
     let (store, _dir) = empty().await;
     let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
-        Issuer::Google,
+        OAuthIssuer::Google,
     ])));
     let windows = Windows::default();
     let mut dom = VirtualDom::new(crate::ui::app::App)
@@ -421,7 +440,7 @@ async fn other_account_and_a_provider_without_a_client_open_the_window() {
 
     // Microsoft has no client here: no page, the window instead, which says why.
     dom.in_scope(ScopeId::APP, || {
-        mail_ui_kit::add_account::direct::start(Issuer::Microsoft, Mode::Add, Join::OnScreen);
+        mail_ui_kit::add_account::direct::start(OAuthIssuer::Microsoft, Mode::Add, Join::OnScreen);
     });
     settle_quiet_seen(&mut dom).await;
     assert!(fake.asked.lock().unwrap().is_empty(), "a page was opened");
@@ -454,7 +473,7 @@ async fn with_clients_at_hand_add_account_names_google_and_microsoft() {
     settle_quiet_seen(&mut dom).await;
     assert_eq!(
         *fake.asked.lock().unwrap(),
-        [(Issuer::Microsoft, Mode::Add)]
+        [(OAuthIssuer::Microsoft, Mode::Add)]
     );
     assert!(
         windows.0.lock().unwrap().is_empty(),
@@ -499,7 +518,7 @@ async fn a_root_without_the_programs_sign_in_offers_no_redirect_and_reaches_noth
         pick_add(&dom, "Other Account\u{2026}");
         settle_quiet_seen(&mut dom).await;
         dom.in_scope(ScopeId::APP, || {
-            mail_ui_kit::add_account::direct::start(Issuer::Google, Mode::Add, Join::OnScreen);
+            mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, Join::OnScreen);
         });
         settle_quiet_seen(&mut dom).await;
         assert_eq!(

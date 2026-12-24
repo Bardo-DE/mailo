@@ -6,7 +6,7 @@
 //! searches is `mail_core::discover`'s; what to say about the result, and what to ask, is each
 //! front-end's.
 
-use super::{Failed, Found, Gap};
+use crate::found::{Failed, Found, Gap};
 
 /// What looking an address up came to.
 #[derive(Debug, Clone, PartialEq)]

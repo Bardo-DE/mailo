@@ -143,7 +143,7 @@ impl ImapBackend {
             None => auth,
         };
         // Compressed on a connection this operation signs in on, when the server offers it. A
-        // connection gone on from keeps what it was given, and a relay's is its own.
+        // connection gone on from keeps what it was given.
         if going_on_is_new && auth != Authenticate::No {
             commands.insert(0, ImapCommand::Compress);
         }

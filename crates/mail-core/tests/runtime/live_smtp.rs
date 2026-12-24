@@ -20,7 +20,7 @@
 use mail_core::net::Transport;
 use mail_core::runtime::drive;
 use mail_domain::{SaslMech, Tls};
-use mail_proto::{Authentication, SignIn, SmtpSession, Submission};
+use mail_proto::{SignIn, SmtpSession, Submission};
 use tokio_util::sync::CancellationToken;
 
 const PORT: u16 = 12525;
@@ -55,11 +55,11 @@ async fn a_real_server_accepts_what_this_client_sends() {
         host: "127.0.0.1".to_owned(),
         port: PORT,
         tls: Tls::Plaintext,
-        auth: Authentication::SignIn(SignIn {
+        auth: SignIn {
             username: USER.to_owned(),
             credential: mail_proto::Credential::password(PASS.to_owned()),
             sasl: vec![SaslMech::Plain],
-        }),
+        },
         mail_from: USER.to_owned(),
         // Two recipients, so a client that sends one RCPT TO for a list is caught.
         recipients: vec![
@@ -139,11 +139,11 @@ async fn a_real_server_rejecting_a_password_is_an_auth_error_not_a_crash() {
         host: "127.0.0.1".to_owned(),
         port: PORT,
         tls: Tls::Plaintext,
-        auth: Authentication::SignIn(SignIn {
+        auth: SignIn {
             username: USER.to_owned(),
             credential: mail_proto::Credential::password("definitely-not-the-password".to_owned()),
             sasl: vec![SaslMech::Plain],
-        }),
+        },
         mail_from: USER.to_owned(),
         recipients: vec!["bob@example.test".to_owned()],
         receipt: None,

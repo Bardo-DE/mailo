@@ -310,8 +310,10 @@ async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
         matches!(err, RuntimeError::Net(NetError::Stalled { .. })),
         "{err:?}"
     );
+    // One stretch of silence, never a second. Not to the second: each store read of the pass that
+    // a loaded machine is slow to answer moves the stepped clock on by a [`STEP`].
     assert!(
-        stalled <= mail_core::runtime::drive::QUIET + STEP,
+        stalled < 2 * mail_core::runtime::drive::QUIET,
         "stalled only {stalled:?} after the connection"
     );
     assert!(

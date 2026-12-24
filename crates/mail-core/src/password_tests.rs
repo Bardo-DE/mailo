@@ -196,7 +196,7 @@ async fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_brows
     let (_dir, store) = mail_store::testing::open().await;
     let secrets = crate::secrets::Vault::in_memory();
     let saved = crate::secrets::clients::registry_of(vec![crate::secrets::clients::entry(
-        account_provider::Issuer::Google,
+        mail_domain::OAuthIssuer::Google,
         "client-id",
         Some("client-secret"),
     )]);

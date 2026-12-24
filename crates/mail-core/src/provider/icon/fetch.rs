@@ -2,7 +2,7 @@
 
 use super::{IconError, MAX_BYTES};
 use crate::net::http::BodyError;
-use mail_accounts::provider::Provider;
+use mail_discover::provider::Provider;
 use std::time::Duration;
 
 /// The icon address for `provider`.

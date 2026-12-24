@@ -20,20 +20,6 @@ use crate::sasl;
 use mail_domain::Tls;
 use secrecy::ExposeSecret;
 
-/// Who the session signs in as, or that a relay already did.
-///
-/// `Debug` is derived: [`Credential`]'s own `Debug` redacts the secret.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SieveAuthentication {
-    SignIn {
-        username: String,
-        credential: Credential,
-    },
-    /// The connection is a the accounts service relay's, signed in before the session began: no `STARTTLS` and
-    /// no `AUTHENTICATE` of its own, the first thing sent is `LISTSCRIPTS`.
-    Relayed,
-}
-
 /// Where to connect and who to be.
 ///
 /// `Debug` is derived: [`Credential`]'s own `Debug` redacts the secret.
@@ -43,7 +29,8 @@ pub struct SieveLogin {
     pub host: String,
     pub port: u16,
     pub tls: Tls,
-    pub auth: SieveAuthentication,
+    pub username: String,
+    pub credential: Credential,
     /// The name this client's script goes by on the server.
     ///
     /// One name, owned by this client: a script with any other name was written by someone
@@ -399,9 +386,6 @@ impl SieveSession {
 
     /// Upgrade first when the upgrade is required and has not happened; then sign in.
     fn after_capabilities(&mut self) -> Step {
-        if self.login.auth == SieveAuthentication::Relayed {
-            return self.list();
-        }
         if self.login.tls == Tls::StartTlsRequired && self.phase == Phase::Greeting {
             if self.caps.starttls != Offered::Yes {
                 return Step::Fail(ProtoError::Unsupported(
@@ -417,13 +401,11 @@ impl SieveSession {
     }
 
     fn authenticate(&mut self) -> Step {
-        let SieveAuthentication::SignIn {
+        let SieveLogin {
             username,
             credential,
-        } = &self.login.auth
-        else {
-            return self.list();
-        };
+            ..
+        } = &self.login;
         let (mechanism, raw) = match credential {
             Credential::Password(password) => {
                 ("PLAIN", sasl::plain(username, password.expose_secret()))

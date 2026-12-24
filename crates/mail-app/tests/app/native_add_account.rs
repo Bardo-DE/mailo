@@ -4,9 +4,9 @@
 //! (`mail_ui::ui::native::add_account_root`); the lookup, the browser sign-in, the browser and the
 //! add are fakes, the store is a `TempDir`'s, and nothing reaches the network or a keyring.
 
-use mail_accounts::discover::{Failed, Found, Gap, Source};
 use mail_core::Store;
 use mail_core::client::{Credential, SecretText};
+use mail_discover::{Failed, Found, Gap, Source};
 use mail_domain::presets;
 use mail_ui::ui::native::{AddAccountOpened, AddAccountWiring, add_account_root};
 use mail_ui_model::add_account::flow::{Failure, Fault, Request};

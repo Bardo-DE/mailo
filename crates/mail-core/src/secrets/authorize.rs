@@ -7,8 +7,8 @@ use crate::net::NetError;
 use crate::secrets::clients::OAuthClient;
 use crate::secrets::loopback::Loopback;
 use crate::secrets::{Credential, CredentialError, LoopbackError, oauth};
-use account_provider::Issuer;
 use jiff::Timestamp;
+use mail_domain::OAuthIssuer;
 use std::time::Duration;
 
 /// Give up if no browser arrives. The user may have closed the tab or never signed in.
@@ -84,7 +84,7 @@ pub async fn sign_in_told(
     let listener = Loopback::bind()
         .await
         .map_err(|e| SignInFault::Failed(CredentialError::Net(NetError::connect("loopback", e))))?;
-    let page = oauth::page(client, scopes, listener.redirect()).map_err(SignInFault::Failed)?;
+    let page = oauth::page(client, scopes, listener.redirect());
     on_url(page.url.as_str());
     let code = listener
         .code(&page.state, wait)
@@ -107,11 +107,10 @@ pub async fn sign_in_told(
 /// What a sign-in asks for beyond an account's own scopes, so that [`whoami`] can read whose
 /// account it is: Google's `email` (its mail scopes already carry it) and Graph's profile for
 /// Microsoft, whose mail token is for Exchange and says nothing of the person.
-pub fn identity_scopes(issuer: Issuer) -> Vec<&'static str> {
+pub fn identity_scopes(issuer: OAuthIssuer) -> Vec<&'static str> {
     match issuer {
-        Issuer::Google => vec!["email"],
-        Issuer::Microsoft => vec![mail_domain::providers::graph().profile_scope.as_str()],
-        _ => Vec::new(),
+        OAuthIssuer::Google => vec!["email"],
+        OAuthIssuer::Microsoft => vec![mail_domain::providers::graph().profile_scope.as_str()],
     }
 }
 
@@ -151,12 +150,12 @@ pub async fn whoami(
         return Err(CredentialError::NotABrowserSignIn);
     };
     let (url, token, fields): (&str, String, &[&str]) = match client.issuer {
-        Issuer::Google => (
+        OAuthIssuer::Google => (
             at.google.as_str(),
             access.expose().to_owned(),
             &["email"][..],
         ),
-        Issuer::Microsoft => {
+        OAuthIssuer::Microsoft => {
             let minted = crate::secrets::tokens::refresh(
                 client,
                 refresh,
@@ -175,9 +174,6 @@ pub async fn whoami(
                 access.expose().to_owned(),
                 &["mail", "userPrincipalName"][..],
             )
-        }
-        other => {
-            return Err(CredentialError::NoIdentityLookup(other));
         }
     };
     let http = crate::net::http::http_client()?;

@@ -1,7 +1,7 @@
-# What mailo finds for an address, as `domains_tests.rs` writes it:
+# What mailo finds for an address, as `testing.rs` writes it:
 #   address [at the mail exchanger its domain names] => source | incoming | outgoing | sign-in
-# The provider files' own domains and exchangers come first, then domains looked up on 2026-12-24.
-# disroot.org is refused because its document says `TLS` where the format says `SSL`.
+# The provider table's own domains and exchangers come first, then domains looked up on 2026-12-24.
+# disroot.org says `TLS` where the format says `SSL`; it is read as the same.
 someone@fastmail.com => from the provider list (Fastmail) | imap imap.fastmail.com:993 tls | smtp smtp.fastmail.com:465 tls | password as address [Plain]
 someone@fastmail.fm => from the provider list (Fastmail) | imap imap.fastmail.com:993 tls | smtp smtp.fastmail.com:465 tls | password as address [Plain]
 someone@firm.example at mx1.messagingengine.com => via MX → Fastmail (mail for the domain goes to mx1.messagingengine.com) | imap imap.fastmail.com:993 tls | smtp smtp.fastmail.com:465 tls | password as address [Plain]
@@ -37,7 +37,7 @@ someone@aol.com => from autoconfig | imap imap.aol.com:993 tls | smtp smtp.aol.c
 someone@btinternet.com => from autoconfig | imap mail.btinternet.com:993 tls | smtp mail.btinternet.com:465 tls | password as address [Plain]
 someone@comcast.net => from autoconfig | imap imap.comcast.net:993 tls | smtp smtp.comcast.net:465 tls | password as address [Plain]
 someone@contoso.onmicrosoft.com => from the provider list (Microsoft) | graph | graph | oauth microsoft https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/MailboxFolder.ReadWrite https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/MailboxSettings.ReadWrite https://graph.microsoft.com/User.Read offline_access
-someone@disroot.org => none, starttls only
+someone@disroot.org => from autoconfig | imap disroot.org:993 tls | smtp disroot.org:465 tls | password as local part [Plain]
 someone@example.com => none
 someone@free.fr => from autoconfig | imap imap.free.fr:993 tls | smtp smtp.free.fr:465 tls | password as local part [Plain]
 someone@github.com => via MX → Microsoft (mail for the domain goes to github-com.mail.protection.outlook.com) | graph | graph | oauth microsoft https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/MailboxFolder.ReadWrite https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/MailboxSettings.ReadWrite https://graph.microsoft.com/User.Read offline_access

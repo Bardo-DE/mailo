@@ -13,20 +13,57 @@ use std::time::Duration;
 
 use crate::secrets::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
 use jiff::Timestamp;
+use mail_domain::AuthPlan;
 use mail_domain::presets::{self, Preset};
-use mail_domain::{AuthPlan, OAuthIssuer};
 
 use crate::secrets::ClientRegistry;
 /// Where the issuer is asked whose account signed in; the real endpoints by default.
 pub use crate::secrets::authorize::Profiles;
-use account_provider::Issuer;
+use mail_domain::OAuthIssuer;
 use mail_store::Store;
 
-use mail_accounts::sign_in::SignInError;
 use mail_logic::account::Mode;
 
 use super::{Added, Credentials, Receive, Requested, Setup, add_receiving, oauth_client};
 use crate::environment::Environment;
+
+/// Why a direct sign-in ended without an account. Each says itself in plain words
+/// (`Display`); what to offer next is the front end's.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SignInError {
+    /// This installation has no OAuth client for the issuer, so its page cannot be opened.
+    #[error("Mail has no sign-in set up for {}.", named(.0))]
+    NoClient(OAuthIssuer),
+    /// The account does not sign in with this issuer.
+    #[error("Mail can't sign in to this account with {}.", named(.0))]
+    NotMail(OAuthIssuer),
+    /// The person closed or denied the sign-in on the issuer's page.
+    #[error("Sign-in cancelled")]
+    Declined,
+    /// The sign-in was cancelled here, before the browser came back.
+    #[error("Sign-in cancelled")]
+    Cancelled,
+    /// No browser came back in time.
+    #[error("The sign-in took too long. Try again when you're ready.")]
+    TimedOut,
+    /// The person signed in again as someone other than the account that asked.
+    #[error("You signed in as {signed}, not {asked}.")]
+    OtherAccount { asked: String, signed: String },
+    /// No browser would open the page.
+    #[error("Couldn't open your browser: {0}")]
+    Browser(String),
+    /// The issuer could not be reached, or answered with something that was not a sign-in.
+    #[error("Couldn't finish signing in: {0}")]
+    Network(String),
+    /// The account or its sign-in could not be kept.
+    #[error("Couldn't save the account: {0}")]
+    Store(String),
+}
+
+/// An issuer as the person knows it, for the words of an error, which hold it by reference.
+fn named(issuer: &OAuthIssuer) -> &'static str {
+    mail_domain::providers::by_issuer(*issuer).label()
+}
 
 /// What [`sign_in_with`] reaches the world with.
 pub struct Direct<'a> {
@@ -65,7 +102,7 @@ impl std::fmt::Debug for Direct<'_> {
 /// the browser's callback is borrowed across the wait, so a front end runs it on a thread of its
 /// own, as the add-account step runs its sign-in.
 pub async fn sign_in_with(
-    issuer: Issuer,
+    issuer: OAuthIssuer,
     mode: Mode,
     direct: Direct<'_>,
     cancel: impl Future<Output = ()>,
@@ -91,12 +128,8 @@ pub async fn sign_in_with(
         Some(preset) => scopes_of(&preset.plan.auth),
         // Whether a Microsoft account is a person's own or an organisation's is only known once
         // it has signed in (its token's tenant), so the sign-in asks for what either plan needs.
-        None if issuer == Issuer::Microsoft => presets::microsoft_either_scopes(),
-        None => scopes_of(
-            &presets::preset_for_issuer(mail_issuer(issuer)?, "", now)
-                .plan
-                .auth,
-        ),
+        None if issuer == OAuthIssuer::Microsoft => presets::microsoft_either_scopes(),
+        None => scopes_of(&presets::preset_for_issuer(issuer, "", now).plan.auth),
     };
     let scopes = with_identity(scopes, issuer);
 
@@ -136,10 +169,10 @@ pub async fn sign_in_with(
         }
         // A work or school account reads through Graph, a person's own keeps IMAP: the same
         // rule every other way of adding one goes through.
-        _ if issuer == Issuer::Microsoft => {
+        _ if issuer == OAuthIssuer::Microsoft => {
             super::microsoft_preset_for(&signed_as, Some(&credential), now)
         }
-        _ => presets::preset_for_issuer(mail_issuer(issuer)?, &signed_as, now),
+        _ => presets::preset_for_issuer(issuer, &signed_as, now),
     };
     let setup = Setup::Discovered(Box::new(preset));
     add_receiving(
@@ -171,7 +204,7 @@ pub async fn sign_in_with(
 async fn stored(
     store: &Store,
     address: &str,
-    issuer: Issuer,
+    issuer: OAuthIssuer,
     now: Timestamp,
 ) -> Result<Preset, SignInError> {
     let address = address.to_lowercase();
@@ -188,21 +221,15 @@ async fn stored(
         AuthPlan::OAuth { issuer: theirs, .. } => Some(*theirs),
         AuthPlan::Password { .. } => None,
     };
-    let mail = mail_issuer(issuer)?;
-    if issuer_of_plan != Some(mail) {
+    if issuer_of_plan != Some(issuer) {
         return Err(SignInError::NotMail(issuer));
     }
-    let expected = presets::preset_for_issuer(mail, &address, now).expected_caps;
+    let expected = presets::preset_for_issuer(issuer, &address, now).expected_caps;
     let expected_caps = account.caps.unwrap_or(expected);
     Ok(Preset {
         plan,
         expected_caps,
     })
-}
-
-/// `issuer` as one an account's plan can name, or why it is not mail.
-fn mail_issuer(issuer: Issuer) -> Result<OAuthIssuer, SignInError> {
-    mail_accounts::issuer_from_service(issuer).map_err(|_| SignInError::NotMail(issuer))
 }
 
 /// The scopes an OAuth plan signs in with; none for any other.
@@ -215,7 +242,7 @@ fn scopes_of(auth: &AuthPlan) -> Vec<String> {
 
 /// `scopes` and what the issuer needs to say whose account signed in, each once. The identity's
 /// go last, so a Microsoft code is still redeemed for the mail resource named first.
-pub(crate) fn with_identity(mut scopes: Vec<String>, issuer: Issuer) -> Vec<String> {
+pub(crate) fn with_identity(mut scopes: Vec<String>, issuer: OAuthIssuer) -> Vec<String> {
     for scope in identity_scopes(issuer) {
         if !scopes.iter().any(|have| have == scope) {
             scopes.push((*scope).to_owned());
@@ -236,18 +263,17 @@ fn fault(fault: SignInFault) -> SignInError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_accounts::sign_in::signs_in_directly;
 
     #[test]
     fn the_identity_scope_is_added_once_and_last() {
         let google = vec!["https://mail.google.com/".to_owned(), "email".to_owned()];
-        assert_eq!(with_identity(google.clone(), Issuer::Google), google);
+        assert_eq!(with_identity(google.clone(), OAuthIssuer::Google), google);
         let microsoft = with_identity(
             vec![
                 "https://outlook.office.com/IMAP.AccessAsUser.All".to_owned(),
                 "offline_access".to_owned(),
             ],
-            Issuer::Microsoft,
+            OAuthIssuer::Microsoft,
         );
         assert_eq!(
             microsoft.last().map(String::as_str),
@@ -261,25 +287,11 @@ mod tests {
     }
 
     #[test]
-    fn google_and_microsoft_sign_in_directly_and_no_other_issuer_does() {
-        let cases = [
-            (Issuer::Google, true),
-            (Issuer::Microsoft, true),
-            (Issuer::Fastmail, false),
-            (Issuer::Dropbox, false),
-            (Issuer::Box, false),
-        ];
-        for (issuer, direct) in cases {
-            assert_eq!(signs_in_directly(issuer), direct, "{issuer:?}");
-        }
-    }
-
-    #[test]
     fn closing_the_page_and_cancelling_here_say_the_same_plain_words() {
         assert_eq!(SignInError::Declined.to_string(), "Sign-in cancelled");
         assert_eq!(SignInError::Cancelled.to_string(), "Sign-in cancelled");
         assert_eq!(
-            SignInError::NoClient(Issuer::Google).to_string(),
+            SignInError::NoClient(OAuthIssuer::Google).to_string(),
             "Mail has no sign-in set up for Google."
         );
     }

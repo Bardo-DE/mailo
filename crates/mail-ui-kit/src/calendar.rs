@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// A future the seam hands back: boxed, so [`Desk`] can be a trait object.
 pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// [`CalendarStore`], object-safe. Every store is one: implement the accounts service trait, and this
+/// [`CalendarStore`], object-safe. Every store is one: implement that trait, and this
 /// comes with it.
 pub trait Desk: Send + Sync {
     /// Every calendar the store holds.

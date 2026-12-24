@@ -90,9 +90,7 @@ pub use crate::secrets::testing;
 pub use crate::secrets::{ClientRegistry, Entry, Slot, Vault, VaultError, off_runtime};
 pub use environment::{Environment, Program};
 pub use error::CoreError;
-pub use mail::{
-    AccountOps, Clock, ContactOps, CryptoOps, DiscoverOps, Mail, OAuthClients, RuleOps, SyncOps,
-};
+pub use mail::{AccountOps, Clock, ContactOps, CryptoOps, Mail, OAuthClients, RuleOps, SyncOps};
 /// The store a front end opens and hands to mail-core, what its commits say changed, and what
 /// its calls fail with.
 pub use mail_store::{Areas, Generation, Store, StoreError, Topics, Touched};

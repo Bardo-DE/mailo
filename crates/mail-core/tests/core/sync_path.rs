@@ -10,7 +10,6 @@
 //! not need a server runs normally.
 
 use crate::support::{account, caps, now, with_password};
-use account_provider::Issuer;
 use mail_core::Store;
 use mail_core::fetch::{self, Effect, Event, First, Link, Step};
 use mail_core::fixtures::{in_read, in_write, seed};
@@ -20,6 +19,7 @@ use mail_core::secrets::SecretText;
 use mail_core::sync::report::PassEnd;
 use mail_core::{account, sync};
 use mail_domain::AccountId;
+use mail_domain::OAuthIssuer;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
 use mail_domain::*;
 use std::sync::Arc;
@@ -363,7 +363,7 @@ mod renewing_an_expired_sign_in {
     }
 
     /// A registry whose one client signs in at the endpoints a test's own listener serves.
-    fn registry_at(issuer: Issuer, ends: Endpoints) -> ClientRegistry {
+    fn registry_at(issuer: OAuthIssuer, ends: Endpoints) -> ClientRegistry {
         let client = OAuthClient {
             endpoints: Some(
                 mail_core::secrets::oauth::Endpoints::parse(&ends.auth, &ends.token).unwrap(),
@@ -374,7 +374,7 @@ mod renewing_an_expired_sign_in {
     }
 
     fn registry(ends: Endpoints) -> ClientRegistry {
-        registry_at(Issuer::Google, ends)
+        registry_at(OAuthIssuer::Google, ends)
     }
 
     #[tokio::test]
@@ -530,7 +530,7 @@ mod renewing_an_expired_sign_in {
             )
             .unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
-        let registry = registry_at(Issuer::Microsoft, ends);
+        let registry = registry_at(OAuthIssuer::Microsoft, ends);
 
         #[expect(
             clippy::let_underscore_must_use,
@@ -598,7 +598,7 @@ mod renewing_an_expired_sign_in {
         let ended = crate::blocking::run_with(
             store,
             secrets,
-            &registry_at(Issuer::Microsoft, ends),
+            &registry_at(OAuthIssuer::Microsoft, ends),
             now(),
             sync::report::Hooks::default(),
         )

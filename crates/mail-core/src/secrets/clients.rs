@@ -11,7 +11,7 @@
 
 use crate::secrets::oauth::Endpoints;
 use crate::secrets::{CredentialError, SecretText};
-use account_provider::Issuer;
+use mail_domain::OAuthIssuer;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 /// One registered OAuth client.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OAuthClient {
-    pub issuer: Issuer,
+    pub issuer: OAuthIssuer,
     pub client_id: String,
     /// The secret an issuer gives every installed client (Google's desktop ones): the same for
     /// everyone who has the build, and not the person's credential. Microsoft's have none.
@@ -131,19 +131,17 @@ pub fn registry_of(clients: Vec<OAuthClient>) -> ClientRegistry {
 }
 
 /// The client for `issuer`, if this installation has one.
-pub fn client(registry: &ClientRegistry, issuer: Issuer) -> Option<&OAuthClient> {
+pub fn client(registry: &ClientRegistry, issuer: OAuthIssuer) -> Option<&OAuthClient> {
     registry.0.iter().find(|client| client.issuer == issuer)
 }
 
 /// Whether this installation can sign a personal Microsoft account (Outlook.com, Hotmail) in:
 /// it has a Microsoft client, and that client signs in on an endpoint that takes personal
-/// accounts (`common` or `consumers`) rather than mailo's default of `organizations`. With none,
+/// accounts (`common` or `consumers`) rather than the table's `organizations`. With none,
 /// or with placeholders only, it cannot, and a personal address is told why.
 pub fn personal_microsoft_ready(registry: &ClientRegistry) -> bool {
-    client(registry, Issuer::Microsoft)
-        // A client whose endpoints cannot be worked out signs nobody in, so it takes no personal
-        // account either.
-        .and_then(|found| endpoints(found).ok())
+    client(registry, OAuthIssuer::Microsoft)
+        .map(endpoints)
         .is_some_and(|ends| {
             ["/common/", "/consumers/"]
                 .iter()
@@ -152,7 +150,7 @@ pub fn personal_microsoft_ready(registry: &ClientRegistry) -> bool {
 }
 
 /// A client a person typed in (`MAILO_OAUTH_CLIENT_ID`).
-pub fn entry(issuer: Issuer, client_id: &str, client_secret: Option<&str>) -> OAuthClient {
+pub fn entry(issuer: OAuthIssuer, client_id: &str, client_secret: Option<&str>) -> OAuthClient {
     OAuthClient {
         issuer,
         client_id: client_id.to_owned(),
@@ -163,32 +161,18 @@ pub fn entry(issuer: Issuer, client_id: &str, client_secret: Option<&str>) -> OA
 
 /// Where to send `client`'s sign-in and renewals: its own endpoints when it names some, else the
 /// issuer's.
-///
-/// mailo's one departure from the issuer's published ones is Microsoft's: `organizations`, not
-/// `common`. `common` also accepts personal Outlook.com accounts, which recently created
-/// mailboxes are reported to refuse SMTP client authentication for, so a client signs personal
-/// accounts in only when its own endpoints say so ([`personal_microsoft_ready`]). An error for an
-/// issuer mailo has no mail sign-in for.
-pub fn endpoints(client: &OAuthClient) -> Result<Endpoints, CredentialError> {
-    if let Some(own) = &client.endpoints {
-        return Ok(own.clone());
-    }
-    match client.issuer {
-        Issuer::Google => Ok(published(Issuer::Google)),
-        Issuer::Microsoft => Ok(Endpoints::parse(
-            "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
-            "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
-        )
-        .unwrap_or_else(|_| unreachable!("both are literal https addresses"))),
-        other => Err(CredentialError::NoMailSignIn(other)),
-    }
+pub fn endpoints(client: &OAuthClient) -> Endpoints {
+    client
+        .endpoints
+        .clone()
+        .unwrap_or_else(|| published(client.issuer))
 }
 
-/// The endpoints `issuer` publishes.
-fn published(issuer: Issuer) -> Endpoints {
-    let at = issuer.endpoints();
-    Endpoints::parse(at.authorize.as_str(), at.token.as_str())
-        .unwrap_or_else(|_| unreachable!("an issuer's published endpoints are https"))
+/// The endpoints of `issuer` that the provider table has.
+fn published(issuer: OAuthIssuer) -> Endpoints {
+    let at = crate::secrets::oauth::server(issuer);
+    Endpoints::parse(&at.authorize, &at.token)
+        .unwrap_or_else(|_| unreachable!("an issuer's endpoints in the table are https"))
 }
 
 fn first_of_each(clients: impl Iterator<Item = OAuthClient>) -> Vec<OAuthClient> {
@@ -206,7 +190,7 @@ struct Recorded(Value);
 /// One of its `registrations`.
 #[derive(Deserialize)]
 struct Registration {
-    issuer: Issuer,
+    issuer: OAuthIssuer,
     client_id: String,
     client_secret: Option<SecretText>,
     endpoints: Option<RegisteredEndpoints>,
@@ -353,7 +337,7 @@ fn desktop_clients(text: &str) -> Result<Vec<OAuthClient>, crate::net::Source> {
     }
     #[derive(Deserialize)]
     struct Row {
-        issuer: Issuer,
+        issuer: OAuthIssuer,
         channel: String,
         client_id: String,
         client_secret: Option<SecretText>,
@@ -398,7 +382,7 @@ fn names_a_known_issuer<'de, V>(issuer: Option<&V>) -> bool
 where
     V: Clone + serde::Deserializer<'de>,
 {
-    issuer.is_none_or(|issuer| Issuer::deserialize(issuer.clone()).is_ok())
+    issuer.is_none_or(|issuer| OAuthIssuer::deserialize(issuer.clone()).is_ok())
 }
 
 fn unreadable<E: Into<crate::net::Source>>(path: &Path) -> impl FnOnce(E) -> CredentialError {
@@ -424,7 +408,7 @@ fn text(path: &Path) -> Result<Option<String>, CredentialError> {
 mod tests {
     use super::*;
 
-    fn id(registry: &ClientRegistry, issuer: Issuer) -> Option<String> {
+    fn id(registry: &ClientRegistry, issuer: OAuthIssuer) -> Option<String> {
         client(registry, issuer).map(|c| c.client_id.clone())
     }
 
@@ -458,12 +442,13 @@ mod tests {
         let files = all_three(dir.path());
         let registry = load(&files).unwrap();
         assert_eq!(
-            id(&registry, Issuer::Microsoft).as_deref(),
+            id(&registry, OAuthIssuer::Microsoft).as_deref(),
             Some("shipped-ms")
         );
-        assert_eq!(id(&registry, Issuer::Google).as_deref(), Some("desktop-g"));
-        assert_eq!(id(&registry, Issuer::Dropbox).as_deref(), Some("own-db"));
-        assert_eq!(id(&registry, Issuer::Box), None);
+        assert_eq!(
+            id(&registry, OAuthIssuer::Google).as_deref(),
+            Some("desktop-g")
+        );
         assert_eq!(
             std::fs::read_to_string(files.recorded.unwrap()).unwrap(),
             RECORDED
@@ -483,7 +468,7 @@ mod tests {
             ..Files::default()
         };
         let after = load(&alone).unwrap();
-        for issuer in [Issuer::Google, Issuer::Microsoft, Issuer::Dropbox] {
+        for issuer in [OAuthIssuer::Google, OAuthIssuer::Microsoft] {
             assert_eq!(
                 client(&after, issuer),
                 client(&before, issuer),
@@ -491,7 +476,7 @@ mod tests {
             );
         }
         let text = std::fs::read_to_string(files.recorded.as_ref().unwrap()).unwrap();
-        for kept in ["own-g", "own-ms", "somebody-elses"] {
+        for kept in ["own-g", "own-ms", "own-db", "somebody-elses"] {
             assert!(text.contains(kept), "{kept} was lost: {text}");
         }
 
@@ -500,9 +485,12 @@ mod tests {
         assert!(!import(&files).unwrap());
         assert_eq!(load(&files).unwrap(), after);
         // And a client typed since is the one used.
-        let typed = entry(Issuer::Google, "typed", None);
+        let typed = entry(OAuthIssuer::Google, "typed", None);
         remember(files.recorded.as_deref(), &typed).unwrap();
-        assert_eq!(client(&load(&files).unwrap(), Issuer::Google), Some(&typed));
+        assert_eq!(
+            client(&load(&files).unwrap(), OAuthIssuer::Google),
+            Some(&typed)
+        );
         assert!(!import(&files).unwrap());
     }
 
@@ -531,7 +519,7 @@ mod tests {
         };
         let token = |files: Files| {
             let registry = load(&files).unwrap();
-            let at = endpoints(client(&registry, Issuer::Microsoft).unwrap()).unwrap();
+            let at = endpoints(client(&registry, OAuthIssuer::Microsoft).unwrap());
             at.token.as_str().to_owned()
         };
         let dir = tempfile::tempdir().unwrap();
@@ -572,11 +560,11 @@ mod tests {
             ..Files::default()
         })
         .unwrap();
-        let google = client(&registry, Issuer::Google).unwrap();
+        let google = client(&registry, OAuthIssuer::Google).unwrap();
         assert_eq!(google.client_secret.as_ref().unwrap().expose(), "GOCSPX-x");
-        let microsoft = client(&registry, Issuer::Microsoft).unwrap();
+        let microsoft = client(&registry, OAuthIssuer::Microsoft).unwrap();
         assert_eq!(
-            endpoints(microsoft).unwrap().token.as_str(),
+            endpoints(microsoft).token.as_str(),
             "https://login.microsoftonline.us/t"
         );
     }
@@ -620,13 +608,12 @@ mod tests {
     }
 
     #[test]
-    fn microsofts_mail_sign_in_is_the_organizations_tenant_and_other_issuers_are_refused() {
-        let ms = endpoints(&entry(Issuer::Microsoft, "x", None)).unwrap();
+    fn microsofts_mail_sign_in_is_the_organizations_tenant() {
+        let ms = endpoints(&entry(OAuthIssuer::Microsoft, "x", None));
         assert!(ms.authorize.as_str().contains("/organizations/"), "{ms:?}");
         assert!(ms.token.as_str().contains("/organizations/"), "{ms:?}");
-        let google = endpoints(&entry(Issuer::Google, "x", None)).unwrap();
+        let google = endpoints(&entry(OAuthIssuer::Google, "x", None));
         assert_eq!(google.token.as_str(), "https://oauth2.googleapis.com/token");
-        assert!(endpoints(&entry(Issuer::Dropbox, "x", None)).is_err());
     }
 
     #[test]
@@ -636,22 +623,22 @@ mod tests {
         let put = |issuer, id: &str, secret| {
             remember(Some(&path), &entry(issuer, id, secret)).unwrap();
         };
-        put(Issuer::Google, "first", Some("GOCSPX-x"));
-        put(Issuer::Microsoft, "ms", None);
-        put(Issuer::Google, "second", None);
+        put(OAuthIssuer::Google, "first", Some("GOCSPX-x"));
+        put(OAuthIssuer::Microsoft, "ms", None);
+        put(OAuthIssuer::Google, "second", None);
         let registry = load(&Files {
             recorded: Some(path.clone()),
             ..Files::default()
         })
         .unwrap();
         assert_eq!(
-            client(&registry, Issuer::Google),
-            Some(&entry(Issuer::Google, "second", None))
+            client(&registry, OAuthIssuer::Google),
+            Some(&entry(OAuthIssuer::Google, "second", None))
         );
-        assert_eq!(id(&registry, Issuer::Microsoft).as_deref(), Some("ms"));
+        assert_eq!(id(&registry, OAuthIssuer::Microsoft).as_deref(), Some("ms"));
         let folder = std::fs::read_dir(path.parent().unwrap()).unwrap();
         assert_eq!(folder.count(), 1);
-        let x = entry(Issuer::Google, "x", None);
+        let x = entry(OAuthIssuer::Google, "x", None);
         assert_eq!(remember(None, &x).unwrap(), None);
         #[cfg(unix)]
         {

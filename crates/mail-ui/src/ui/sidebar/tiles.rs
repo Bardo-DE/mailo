@@ -138,7 +138,7 @@ pub(super) fn AccountTiles(
     // The "+" menu while it is open: the accounts it offers, hung from the row of tiles.
     let mut joining = use_signal(|| None::<Vec<(AccountId, String)>>);
     // The add menu while it is open: the providers that sign in straight in the browser.
-    let mut adding = use_signal(|| None::<Vec<(account_provider::Issuer, String)>>);
+    let mut adding = use_signal(|| None::<Vec<(mail_domain::OAuthIssuer, String)>>);
     let mut row_at = use_signal(|| None::<MountedRef>);
     // A tile's right-click menu while it is open: which tile (`None` for All), and where.
     let mut menu = use_signal(|| None::<(Option<AccountId>, Point)>);

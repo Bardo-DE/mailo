@@ -328,7 +328,7 @@ fn typed_by_hand() -> mail_domain::AccountPlan {
 
 /// Lane 14, the account's page: a description typed there names the account in the main
 /// window, the Sync switch pauses it, and its servers are shown as they are, with nothing to
-/// type into: editing them is the accounts service's server editor's.
+/// type into.
 #[test]
 fn an_account_s_page_names_pauses_and_shows_its_servers() {
     crate::lane(async move {

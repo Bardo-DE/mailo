@@ -113,7 +113,7 @@ fn add_account_ends_the_accounts_menu() {
         rows(&accounts_menu(&[], &[], &[])),
         [add(mail_ui_model::copy::menus::ADD_ACCOUNT)]
     );
-    let google = (account_provider::Issuer::Google, "Google".to_owned());
+    let google = (mail_domain::OAuthIssuer::Google, "Google".to_owned());
     assert_eq!(
         rows(&accounts_menu(&ids(&[1]), &named(&[1]), &[google])),
         [

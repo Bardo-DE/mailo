@@ -1,7 +1,7 @@
 # A decision here is a function of its arguments. The time and any fresh id arrive as values, so
 # a clock or a random id drawn inside the crate is a lint error under the gate's `-D warnings`.
 # The crate also reads no environment and writes to no terminal (`print_stdout` and `print_stderr`
-# are denied in its `[lints]`). The same file is in `mail-accounts`.
+# are denied in its `[lints]`). The same file is in `mail-discover`.
 allow-print-in-tests = true
 disallowed-methods = [
     { path = "jiff::Timestamp::now", reason = "the caller hands the time in" },

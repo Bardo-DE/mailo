@@ -12,8 +12,8 @@ use mail_domain::{
 use mail_proto::Credential;
 use mail_proto::ProtoError;
 use mail_proto::sieve::{
-    Active, Compiled, Deleted, Places, ScriptEntry, SieveAuthentication, SieveJob, SieveLogin,
-    SieveOutcome, SieveSession, Takeover, Unmappable, VacationPlaced, compile, quoted,
+    Active, Compiled, Deleted, Places, ScriptEntry, SieveJob, SieveLogin, SieveOutcome,
+    SieveSession, Takeover, Unmappable, VacationPlaced, compile, quoted,
 };
 
 fn at(day: i8) -> Timestamp {
@@ -415,10 +415,8 @@ fn login(credential: Credential) -> SieveLogin {
         host: "sieve.example.test".to_owned(),
         port: 4190,
         tls: Tls::StartTlsRequired,
-        auth: SieveAuthentication::SignIn {
-            username: "me@example.test".to_owned(),
-            credential,
-        },
+        username: "me@example.test".to_owned(),
+        credential,
         script_name: "mailo".to_owned(),
     }
 }
@@ -471,24 +469,6 @@ fn status_upgrades_first_then_lists_and_fetches_our_script() {
             },
         ]
     );
-    assert_eq!(ours.as_deref(), Some("keep;\r\n# done\r\n"));
-}
-
-/// A the accounts service relay's connection is signed in and upgraded already: the session asks for neither,
-/// even though the plan says the real server wants `STARTTLS`.
-#[test]
-fn a_relayed_session_lists_scripts_with_no_starttls_and_no_authenticate() {
-    let mut relayed = SieveSession::new(
-        SieveLogin {
-            auth: SieveAuthentication::Relayed,
-            ..login(password())
-        },
-        SieveJob::Status,
-    );
-    let out = replay(&mut relayed, include_str!("../traces/sieve/relayed.trace")).unwrap();
-    let SieveOutcome::Status { ours, .. } = out else {
-        panic!("{out:?}");
-    };
     assert_eq!(ours.as_deref(), Some("keep;\r\n# done\r\n"));
 }
 

@@ -1,7 +1,7 @@
 //! `icons refresh`: one line per provider, what landed.
 
-use mail_accounts::provider::Provider;
 use mail_core::provider::icon::{IconError, file_stem};
+use mail_discover::provider::Provider;
 
 /// What `mailo icons refresh` prints. Failures are a line here; the caller logs them.
 pub(super) fn report(results: &[(Provider, Result<usize, IconError>)]) -> String {

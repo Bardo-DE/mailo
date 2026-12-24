@@ -11,7 +11,7 @@
 //! since there is nobody to ask and silence is not consent.
 
 use super::{Command, Consent};
-use mail_accounts::discover::{Failed, Found, Gap};
+use mail_discover::{Failed, Found, Gap};
 use mail_domain::presets::Preset;
 use mail_domain::{AuthPlan, Endpoint, Incoming, OAuthIssuer, Outgoing, Tls, Username};
 use mail_logic::account::Setup;
@@ -119,9 +119,10 @@ pub fn failed(failure: &Failed) -> String {
 /// The servers of `address`, looked up over the network, or what to tell the person when there are
 /// none. The `lookup` of [`show`] and [`before_add`].
 pub fn lookup(address: &str) -> Result<Found, String> {
-    use mail_accounts::discover::offer::Looked;
+    use mail_discover::Looked;
     match mail_os::process::block_on(mail_core::discover::resolve(
         address,
+        &mail_os::process::clients(),
         jiff::Timestamp::now(),
     )) {
         Looked::Found(found) => Ok(*found),
@@ -195,7 +196,7 @@ pub fn needed(command: &Command) -> Option<String> {
     };
     // Lowercased the way `account::add` stores it, so what is shown is what is saved.
     let address = address.to_lowercase();
-    mail_accounts::discover::known(&address, jiff::Timestamp::now())
+    mail_discover::known(&address, jiff::Timestamp::now())
         .is_none()
         .then_some(address)
 }
@@ -262,7 +263,7 @@ pub fn show(
     lookup: impl FnOnce(&str) -> Result<Found, String>,
 ) -> Result<String, String> {
     let address = address.to_lowercase();
-    if let Some(preset) = mail_accounts::discover::known(&address, jiff::Timestamp::now()) {
+    if let Some(preset) = mail_discover::known(&address, jiff::Timestamp::now()) {
         return Ok(describe(&address, "from the built-in table", &preset));
     }
     let found = lookup(&address)?;
@@ -351,7 +352,7 @@ pub fn before_add_jmap(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_accounts::discover::Source;
+    use mail_discover::Source;
 
     pub(super) fn now() -> jiff::Timestamp {
         "2026-09-24T12:00:00Z".parse().unwrap()
@@ -561,7 +562,7 @@ mod tests {
 #[cfg(test)]
 mod jmap_tests {
     use super::*;
-    use mail_accounts::discover::Source;
+    use mail_discover::Source;
 
     fn add(consent: Consent) -> Command {
         Command::AccountAdd {

@@ -113,35 +113,13 @@ pub struct ReplyText {
 pub struct SmtpReply {
     /// Extensions from the `EHLO` that preceded authentication.
     pub extensions: EhloExtensions,
-    /// The mechanism the server accepted. `None` on a the accounts service relay's connection
-    /// ([`Authentication::Relayed`]), which signed in before the session began.
-    pub mechanism: Option<SaslMech>,
+    /// The mechanism the server accepted.
+    pub mechanism: SaslMech,
     /// The positive reply to the terminating dot. This is the acceptance.
     pub accepted: ReplyText,
     /// The reply to `QUIT`. `None` when the connection closed after acceptance
     /// without a goodbye — the message still stands, and must not be sent again.
     pub closing: Option<ReplyText>,
-}
-
-/// How a submission is authenticated: by this session, or by a relay before it began.
-///
-/// An enum so that a relayed submission cannot carry a credential it would never read, and a
-/// signed-in one cannot lack one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Authentication {
-    /// The session signs in itself, after `STARTTLS` when the plan requires it.
-    SignIn(SignIn),
-    /// The connection is a the accounts service relay's: already authenticated, and as secure as the relay
-    /// made it, so the session offers no `STARTTLS` and no `AUTH` of its own and goes from the
-    /// `EHLO` reply to `MAIL FROM`.
-    Relayed,
-}
-
-impl Authentication {
-    /// Whether a relay signed in before the session began.
-    pub fn is_relayed(&self) -> bool {
-        matches!(self, Authentication::Relayed)
-    }
 }
 
 /// What the session signs in with.
@@ -197,7 +175,7 @@ pub struct Submission {
     pub host: String,
     pub port: u16,
     pub tls: Tls,
-    pub auth: Authentication,
+    pub auth: SignIn,
     pub mail_from: String,
     pub recipients: Vec<String>,
     /// Delivery status to request. `None` leaves the envelope commands unchanged.
@@ -265,7 +243,7 @@ pub struct Open {
     /// Extensions from the `EHLO` that preceded authentication.
     pub extensions: EhloExtensions,
     /// The mechanism the session signed in with.
-    pub mechanism: Option<SaslMech>,
+    pub mechanism: SaslMech,
 }
 
 /// A submission client. It speaks one message, then `QUIT`, or leaves the connection open for
@@ -325,7 +303,7 @@ impl SmtpSession {
         session.stays = true;
         if let Some(on) = on {
             session.extensions = on.extensions;
-            session.mechanism = on.mechanism;
+            session.mechanism = Some(on.mechanism);
             session.phase = Phase::Resumed;
         }
         session
@@ -467,12 +445,11 @@ impl SmtpSession {
         accepted: ReplyText,
         closing: Option<ReplyText>,
     ) -> Progress<SmtpReply> {
-        let mechanism = self.mechanism;
-        if mechanism.is_none() && !self.submission.auth.is_relayed() {
+        let Some(mechanism) = self.mechanism else {
             return self.fail(ProtoError::Malformed(
                 "finished without authenticating".into(),
             ));
-        }
+        };
         let extensions = self.extensions.clone();
         self.phase = Phase::Finished;
         Progress::Done(SmtpReply {
@@ -836,7 +813,7 @@ fn decide(
         Phase::Data => on_data(reply, sub),
         Phase::Body => on_body(reply),
         Phase::Bdat => on_bdat(reply),
-        Phase::Quit(accepted) => on_quit(accepted, reply, ext, mech, &sub.auth),
+        Phase::Quit(accepted) => on_quit(accepted, reply, ext, mech),
         Phase::Resumed => Err(ProtoError::Malformed(
             "a reply before anything was sent on a resumed connection".into(),
         )),
@@ -859,7 +836,7 @@ fn on_ehlo(
 ) -> Result<Outcome, ProtoError> {
     expect_success(reply)?;
     let after_tls = matches!(phase, Phase::EhloAfterTls);
-    if sub.tls == Tls::StartTlsRequired && !after_tls && !sub.auth.is_relayed() {
+    if sub.tls == Tls::StartTlsRequired && !after_tls {
         if ext.starttls != Advertised::Offered {
             return Err(ProtoError::Unsupported("STARTTLS".into()));
         }
@@ -871,27 +848,7 @@ fn on_ehlo(
     // DSN and CHUNKING are decided here too, from this EHLO and not the one
     // that preceded STARTTLS.
     let envelope = prepare_envelope(ext, &sub.mail_from, &sub.recipients, sub.receipt.as_ref())?;
-    let sign_in = match &sub.auth {
-        Authentication::SignIn(sign_in) => sign_in,
-        // The relay signed in before the app saw its greeting: nothing to authenticate, so the
-        // envelope goes ahead and `MAIL FROM` is the next command.
-        Authentication::Relayed => {
-            return match send_mail_from(sub, Some(&envelope))? {
-                Outcome::Continue {
-                    next,
-                    mechanism,
-                    needs,
-                    ..
-                } => Ok(Outcome::Continue {
-                    next,
-                    mechanism,
-                    needs,
-                    envelope: Some(envelope),
-                }),
-                done => Ok(done),
-            };
-        }
-    };
+    let sign_in = &sub.auth;
     let mech = choose_mech(&ext.auth, &sign_in.sasl, &sign_in.credential)?;
     let (next, command) = auth_command(mech, sign_in)?;
     Ok(continue_with_envelope(
@@ -922,11 +879,7 @@ fn on_auth(
     sub: &Submission,
     envelope: Option<&PreparedEnvelope>,
 ) -> Result<Outcome, ProtoError> {
-    let Authentication::SignIn(sign_in) = &sub.auth else {
-        return Err(ProtoError::Malformed(
-            "authentication reply on a relayed session".into(),
-        ));
-    };
+    let sign_in = &sub.auth;
     match phase {
         Phase::AuthPlain => {
             if reply.code == 334 {
@@ -1031,14 +984,9 @@ fn on_quit(
     reply: &ServerReply,
     ext: &EhloExtensions,
     mech: Option<SaslMech>,
-    auth: &Authentication,
 ) -> Result<Outcome, ProtoError> {
-    if mech.is_none() && !auth.is_relayed() {
-        return Err(ProtoError::Malformed(
-            "finished without authenticating".into(),
-        ));
-    }
-    let mechanism = mech;
+    let mechanism =
+        mech.ok_or_else(|| ProtoError::Malformed("finished without authenticating".into()))?;
     // Any reply to QUIT ends the session. The message was accepted at the dot; failing
     // here would make the outbox undo a delivery the server has already taken.
     Ok(Outcome::Done(SmtpReply {
@@ -1622,9 +1570,7 @@ fn validate(sub: &Submission) -> Result<(), ProtoError> {
     if sub.recipients.iter().any(|addr| !is_mailbox(addr)) {
         return Err(invalid("a recipient is empty or contains a line break"));
     }
-    let Authentication::SignIn(sign_in) = &sub.auth else {
-        return Ok(());
-    };
+    let sign_in = &sub.auth;
     if sign_in.username.is_empty() || forbidden(&sign_in.username) {
         return Err(invalid("username is empty or contains a line break"));
     }
@@ -1704,9 +1650,7 @@ fn scrub_text(mut text: String, sub: &Submission) -> String {
 
 fn secret_strings(sub: &Submission) -> Vec<String> {
     let mut out = Vec::new();
-    let Authentication::SignIn(sign_in) = &sub.auth else {
-        return out;
-    };
+    let sign_in = &sub.auth;
     match &sign_in.credential {
         Credential::Password(pass) => {
             let pass = pass.expose_secret();
@@ -1748,11 +1692,11 @@ mod tests {
             host: "smtp.example".into(),
             port: 465,
             tls: Tls::Implicit,
-            auth: Authentication::SignIn(SignIn {
+            auth: SignIn {
                 username: "ada@example.com".into(),
                 credential: Credential::password(PASSWORD),
                 sasl: vec![SaslMech::Plain, SaslMech::Login],
-            }),
+            },
             mail_from: "ada@example.com".into(),
             recipients: vec!["bob@example.com".into()],
             receipt: None,
@@ -1780,11 +1724,11 @@ mod tests {
         let token = Credential::oauth("oauth-access-token-1");
         assert!(matches!(password(&token), Err(ProtoError::Unsupported(_))));
         let sub = Submission {
-            auth: Authentication::SignIn(SignIn {
+            auth: SignIn {
                 username: "ada@example.com".into(),
                 credential: token,
                 sasl: vec![SaslMech::XOauth2],
-            }),
+            },
             ..submission("Subject: x\r\n\r\nhi\r\n")
         };
         assert_eq!(
@@ -2292,11 +2236,11 @@ mod tests {
     #[test]
     fn xoauth2_challenge_is_answered_with_an_empty_line() {
         let mut sub = submission("hi\r\n");
-        sub.auth = Authentication::SignIn(SignIn {
+        sub.auth = SignIn {
             username: "ada@example.com".into(),
             credential: Credential::oauth("tok"),
             sasl: vec![SaslMech::XOauth2],
-        });
+        };
         let reply = ServerReply {
             code: 334,
             lines: vec!["eyJzdGF0dXMiOiI0MDAifQ==".into()],

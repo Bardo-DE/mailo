@@ -3,8 +3,12 @@
 # stand behind. Read by `mail_domain::providers` (embedded, parsed once, checked by its tests);
 # nothing else in the program spells these out.
 #
-# Domains are lower case, with no leading dot, and match a host that is the domain or lies under
-# it. Order matters where a list is shown (`offered`) or searched (`refusal`).
+# Domains are lower case, with no leading dot. `domains` match a host that is the domain or lies
+# under it. Which addresses are a provider's is said apart, because a provider may serve fewer or
+# more than its servers' own domains: `addresses` are whole domains, `tenants` give every domain at
+# or under them to an organisation of the provider's, and `exchangers` are what the mail exchanger
+# of a domain hosted there lies under. Order matters where a list is shown (`offered`) or searched
+# (`refusal`).
 
 # ---- providers ------------------------------------------------------------------------
 
@@ -16,6 +20,8 @@ offered = true
 issuer = "google"
 issuer_hosts = ["accounts.google.com"]
 domains = ["gmail.com", "googlemail.com"]
+addresses = ["gmail.com", "googlemail.com"]
+exchangers = ["google.com", "googlemail.com", "gmail.com"]
 # Google's receiving servers sign as google.com for mail read at imap.gmail.com.
 also_signs_as = ["google.com"]
 # `https://mail.google.com/` is the only scope that grants IMAP and SMTP access; `email` lets the
@@ -40,14 +46,30 @@ folders = [
   { path = "[Gmail]/Spam", role = "spam" },
 ]
 
+[provider.oauth]
+authorize = "https://accounts.google.com/o/oauth2/v2/auth"
+token = "https://oauth2.googleapis.com/token"
+# Without the first two Google gives no refresh token, and the account stops working an hour
+# later. The third keeps what an earlier sign-in was granted.
+parameters = [
+  ["access_type", "offline"],
+  ["prompt", "consent"],
+  ["include_granted_scopes", "true"],
+]
+
 [[provider]]
 id = "microsoft"
 name = "Microsoft 365"
+label = "Microsoft"
 short = "m365"
 offered = true
 issuer = "microsoft"
 issuer_hosts = ["login.microsoftonline.com"]
 domains = ["office365.com", "outlook.office.com", "outlook.com"]
+# Every one of these is a personal account's.
+addresses = ["outlook.com", "hotmail.com", "live.com", "msn.com"]
+tenants = ["onmicrosoft.com"]
+exchangers = ["mail.protection.outlook.com", "outlook.com"]
 # Delegated scopes for IMAP and SMTP, one per protocol; `offline_access` returns a refresh token.
 scopes = [
   "https://outlook.office.com/IMAP.AccessAsUser.All",
@@ -69,6 +91,13 @@ imap = { host = "outlook.office365.com", port = 993, tls = "implicit" }
 smtp = { host = "smtp.office365.com", port = 587, tls = "start_tls_required" }
 # Folder names are localised per mailbox, so only the archive folder is named.
 archive_folder = "Archive"
+
+# `organizations`, not `common`: `common` also takes personal Outlook.com accounts, and recently
+# created ones are reported to refuse SMTP client authentication. A client registered for personal
+# accounts names its own endpoints.
+[provider.oauth]
+authorize = "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize"
+token = "https://login.microsoftonline.com/organizations/oauth2/v2.0/token"
 
 [provider.graph]
 host = "graph.microsoft.com"
@@ -100,6 +129,12 @@ name = "Fastmail"
 short = "fastmail"
 offered = true
 domains = ["fastmail.com"]
+addresses = ["fastmail.com", "fastmail.fm"]
+exchangers = ["messagingengine.com"]
+# One for each program; the account password is refused once two-step sign-in is on.
+passwords = "app_only"
+imap = { host = "imap.fastmail.com", port = 993, tls = "implicit" }
+smtp = { host = "smtp.fastmail.com", port = 465, tls = "implicit" }
 icon = "https://www.fastmail.com/favicon.ico"
 
 [[provider]]
@@ -108,14 +143,26 @@ name = "iCloud"
 short = "icloud"
 offered = true
 domains = ["icloud.com", "me.com"]
+addresses = ["icloud.com", "me.com", "mac.com"]
+exchangers = ["mail.icloud.com", "mail.me.com"]
+passwords = "app_only"
+imap = { host = "imap.mail.me.com", port = 993, tls = "implicit" }
+# Apple offers submission with a mandatory STARTTLS only.
+smtp = { host = "smtp.mail.me.com", port = 587, tls = "start_tls_required" }
 icon = "https://www.icloud.com/favicon.ico"
 
 [[provider]]
 id = "yahoo"
 name = "Yahoo"
+label = "Yahoo Mail"
 short = "yahoo"
 offered = true
 domains = ["yahoo.com"]
+addresses = ["yahoo.com", "ymail.com", "rocketmail.com"]
+exchangers = ["yahoodns.net"]
+passwords = "app_only"
+imap = { host = "imap.mail.yahoo.com", port = 993, tls = "implicit" }
+smtp = { host = "smtp.mail.yahoo.com", port = 465, tls = "implicit" }
 icon = "https://mail.yahoo.com/favicon.ico"
 
 [[provider]]
@@ -123,6 +170,12 @@ id = "gmx"
 name = "GMX"
 short = "gmx"
 offered = true
+domains = ["gmx.com", "gmx.net"]
+addresses = ["gmx.com", "gmx.net", "gmx.de", "gmx.at", "gmx.ch"]
+exchangers = ["gmx.net"]
+# The account password, once IMAP is switched on in the mailbox's settings.
+imap = { host = "imap.gmx.com", port = 993, tls = "implicit" }
+smtp = { host = "mail.gmx.com", port = 465, tls = "implicit" }
 
 # The last of the list: any other address, set up by hand.
 [[provider]]

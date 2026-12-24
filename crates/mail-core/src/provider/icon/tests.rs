@@ -8,7 +8,7 @@ use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::codecs::png::{PngDecoder, PngEncoder};
 use image::{DynamicImage, ImageDecoder};
 use image::{ExtendedColorType, GenericImageView, ImageEncoder};
-use mail_accounts::provider::Provider;
+use mail_discover::provider::Provider;
 use mail_domain::{AccountPlan, AuthPlan, Endpoint, Incoming, Outgoing, SaslMech, Tls, Username};
 use std::io::Cursor;
 use std::path::Path;

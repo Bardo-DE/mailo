@@ -3,10 +3,9 @@
 //! The server is on loopback, which no public address is: that these requests arrive at all is the
 //! promise that a server on the person's own network can be found.
 
-use http_core::http::{Request, Response};
-use http_core::{Http, HttpError};
 use mail_core::net::lookup::{DOCUMENT_LIMIT, Documents, client_builder};
 use mail_core::net::testing::tls::{header, ok, read_request, reply, root, serve_tls};
+use mail_discover::{Page, Silence};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
@@ -48,19 +47,19 @@ async fn server(redirects: &'static [(&'static str, &'static str)]) -> (SocketAd
     (at, seen)
 }
 
-async fn get(at: SocketAddr, path: &str) -> Result<Response<Vec<u8>>, HttpError> {
-    let client = client_builder()
+/// The client discovery uses, trusting the server at `at` as both names.
+fn client(at: SocketAddr) -> reqwest::Client {
+    client_builder()
         .add_root_certificate(root())
         .resolve("example.test", at)
         .resolve("wkd.test", at)
         .build()
-        .unwrap();
-    let request = Request::builder()
-        .uri(format!("https://example.test:{}{path}", at.port()))
-        .header("Authorization", "Basic eDp5")
-        .body(Vec::new())
-        .unwrap();
-    Documents::over(client).send(request).await
+        .unwrap()
+}
+
+async fn get(at: SocketAddr, path: &str) -> Result<Page, Silence> {
+    let url = format!("https://example.test:{}{path}", at.port());
+    Documents::over(client(at)).get(&url).await
 }
 
 fn asked(seen: &Seen) -> Vec<String> {
@@ -78,13 +77,10 @@ async fn three_redirects_are_followed_and_a_fourth_is_the_answer() {
     ];
     let (at, seen) = server(HOPS).await;
     let three = get(at, "/1").await.unwrap();
-    assert_eq!(
-        (three.status().as_u16(), &three.body()[..]),
-        (200, &b"found"[..])
-    );
+    assert_eq!((three.status, &three.body[..]), (200, &b"found"[..]));
     seen.lock().unwrap().clear();
     let four = get(at, "/0").await.unwrap();
-    assert_eq!(four.status().as_u16(), 302);
+    assert_eq!(four.status, 302);
     assert_eq!(
         asked(&seen),
         [
@@ -101,7 +97,7 @@ async fn a_redirect_out_of_https_is_the_answer() {
     const DOWN: &[(&str, &str)] = &[("example.test/a", "http://example.test:{port}/b")];
     let (at, seen) = server(DOWN).await;
     let answer = get(at, "/a").await.unwrap();
-    assert_eq!(answer.status().as_u16(), 302);
+    assert_eq!(answer.status, 302);
     assert_eq!(asked(&seen), ["example.test/a"]);
 }
 
@@ -112,7 +108,13 @@ async fn a_credential_goes_to_the_origin_it_was_written_for_and_no_other() {
         ("example.test/b", "https://wkd.test:{port}/c"),
     ];
     let (at, seen) = server(AWAY).await;
-    assert_eq!(get(at, "/a").await.unwrap().status().as_u16(), 200);
+    let signed = client(at)
+        .get(format!("https://example.test:{}/a", at.port()))
+        .basic_auth("x", Some("y"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(signed.status().as_u16(), 200);
     assert_eq!(
         *seen.lock().unwrap(),
         [
@@ -126,13 +128,10 @@ async fn a_credential_goes_to_the_origin_it_was_written_for_and_no_other() {
 #[tokio::test]
 async fn a_document_past_the_limit_is_refused_and_no_server_is_unreachable() {
     let (at, _) = server(&[]).await;
-    assert_eq!(get(at, "/long").await.unwrap_err(), HttpError::TooLarge);
+    assert_eq!(get(at, "/long").await.unwrap_err(), Silence::Unreadable);
 
     let gone = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = gone.local_addr().unwrap();
     drop(gone);
-    assert_eq!(
-        get(at, "/").await.unwrap_err(),
-        HttpError::Unreachable(None)
-    );
+    assert_eq!(get(at, "/").await.unwrap_err(), Silence::Unreachable);
 }

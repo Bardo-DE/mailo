@@ -17,7 +17,6 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 # `dioxus` feature) are the UI kit's pure parts and are all of the UI kit it names.
 [dependencies]
 jiff.workspace = true
-mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # A `mailto:` link, read (`ask.rs`).
@@ -27,8 +26,6 @@ settings-types.workspace = true
 settings-store = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4" }
 settings-store-fs.workspace = true
 serde.workspace = true
-account-core.workspace = true
-account-provider.workspace = true
 # The threads the Add Account sheet's lookup and add block on.
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
 log.workspace = true

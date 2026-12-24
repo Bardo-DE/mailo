@@ -187,13 +187,13 @@ impl Net<'_> {
     pub fn missing_provider_icons(
         &self,
         dir: &std::path::Path,
-    ) -> Vec<mail_accounts::provider::Provider> {
+    ) -> Vec<mail_discover::provider::Provider> {
         crate::provider::icon::missing(dir, self.mail().environment().program)
     }
 
     /// Whether an OAuth client for `issuer` is at hand: one typed in the environment, or one of
     /// the program's.
-    pub fn has_oauth_client(&self, issuer: account_provider::Issuer) -> bool {
+    pub fn has_oauth_client(&self, issuer: mail_domain::OAuthIssuer) -> bool {
         let mail = self.mail();
         crate::account::oauth_client(issuer, mail.environment(), &mail.oauth_clients().saved())
             .is_some()
@@ -203,7 +203,7 @@ impl Net<'_> {
     /// to open. Waits on the person, so it runs on a thread of its own ([`Net::on_thread`]).
     pub async fn authorize(
         &self,
-        issuer: account_provider::Issuer,
+        issuer: mail_domain::OAuthIssuer,
         scopes: &[String],
         on_url: &dyn Fn(&str),
         now: Timestamp,
@@ -376,9 +376,12 @@ impl Net<'_> {
         &self,
         address: &str,
         now: Timestamp,
-    ) -> Result<mail_accounts::discover::Found, mail_accounts::discover::Failed> {
+    ) -> Result<mail_discover::Found, mail_discover::Failed> {
         let mail = self.mail();
-        Self::wait(&mail, crate::discover::search(address, now))
+        Self::wait(
+            &mail,
+            crate::discover::search(address, mail.oauth_clients(), now),
+        )
     }
 
     /// Follow a JMAP session `url`, without a credential.
@@ -516,11 +519,11 @@ impl Net<'_> {
     /// Add an account by signing in to `issuer` in the browser, until `cancel` ends it.
     pub fn sign_in(
         &self,
-        issuer: account_provider::Issuer,
+        issuer: mail_domain::OAuthIssuer,
         mode: mail_logic::account::Mode,
         given: SignIn<'_>,
         cancel: impl Future<Output = ()>,
-    ) -> Result<Added, mail_accounts::sign_in::SignInError> {
+    ) -> Result<Added, crate::account::direct::SignInError> {
         let mail = self.mail();
         let (saved, secrets) = (mail.oauth_clients().saved(), mail.vault());
         let SignIn {

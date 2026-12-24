@@ -11,9 +11,9 @@
 //! - An answer that does not belong to the step on screen changes nothing.
 
 use super::form::{Edit, ServerForm};
-use account_core::ProviderId;
-use account_provider::Issuer;
 use mail_core::client::Credential;
+use mail_domain::OAuthIssuer;
+use mail_domain::providers::ProviderId;
 use mail_logic::account::Setup;
 use mail_logic::password::Password;
 
@@ -49,7 +49,10 @@ impl Choice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Auth {
     Password,
-    Browser { issuer: Issuer, scopes: Vec<String> },
+    Browser {
+        issuer: OAuthIssuer,
+        scopes: Vec<String>,
+    },
 }
 
 /// What looking an address up came to.
@@ -203,8 +206,13 @@ pub enum Do {
 /// Something to wait for.
 #[derive(Debug)]
 pub enum Job {
-    Look { address: String },
-    Browser { issuer: Issuer, scopes: Vec<String> },
+    Look {
+        address: String,
+    },
+    Browser {
+        issuer: OAuthIssuer,
+        scopes: Vec<String>,
+    },
     Add(Request),
 }
 
@@ -594,7 +602,7 @@ fn elsewhere(picked: &Choice, address: &str) -> Option<String> {
     (other.id != picked.id).then(|| {
         crate::copy::errors::address_at_other_provider(
             address,
-            &other.label,
+            other.label(),
             &picked.label,
             &picked.domains,
         )

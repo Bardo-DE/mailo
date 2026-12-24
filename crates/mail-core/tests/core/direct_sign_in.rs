@@ -5,15 +5,15 @@
 
 use mail_core::secrets::Credential;
 
-use account_provider::Issuer;
-use mail_accounts::sign_in::SignInError;
 use mail_core::account::direct::Profiles;
 use mail_core::account::{Direct, sign_in_with};
+use mail_core::client::account::SignInError;
 use mail_core::fixtures::{in_read, seed};
 use mail_core::secrets::OAuthClient;
 use mail_core::{Environment, Store};
 use mail_domain::AccountId;
 use mail_domain::AuthPlan;
+use mail_domain::OAuthIssuer;
 use mail_logic::account::Mode;
 use mail_logic::account::WAIT;
 use std::io::{Read, Write};
@@ -90,7 +90,7 @@ async fn issuer(address: &'static str) -> (u16, Asked) {
 }
 
 /// The OAuth client for `issuer`, its endpoints the ones on `port`.
-fn client(issuer: Issuer, port: u16) -> OAuthClient {
+fn client(issuer: OAuthIssuer, port: u16) -> OAuthClient {
     OAuthClient {
         endpoints: Some(
             mail_core::secrets::oauth::Endpoints::parse(
@@ -166,11 +166,11 @@ async fn signing_in_with_google_opens_the_page_once_and_adds_the_account_it_name
     let (port, asked) = issuer("you@example.test").await;
     let (_dir, store) = seed::open().await;
     let secrets = mail_core::secrets::Vault::in_memory();
-    let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, port)]);
+    let saved = mail_core::secrets::clients::registry_of(vec![client(OAuthIssuer::Google, port)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), Some("/?code=the-code&state={state}"));
     let added = sign_in_with(
-        Issuer::Google,
+        OAuthIssuer::Google,
         Mode::Add,
         Direct {
             store: &store,
@@ -227,11 +227,12 @@ async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token()
     let (port, asked) = issuer("you@example.test").await;
     let (_dir, store) = seed::open().await;
     let secrets = mail_core::secrets::Vault::in_memory();
-    let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Microsoft, port)]);
+    let saved =
+        mail_core::secrets::clients::registry_of(vec![client(OAuthIssuer::Microsoft, port)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), Some("/?code=c&state={state}"));
     let added = sign_in_with(
-        Issuer::Microsoft,
+        OAuthIssuer::Microsoft,
         Mode::Add,
         Direct {
             store: &store,
@@ -289,10 +290,10 @@ async fn closing_the_page_in_the_browser_is_a_cancelled_sign_in_and_adds_nothing
     let (port, asked) = issuer("you@example.test").await;
     let (_dir, store) = seed::open().await;
     let secrets = mail_core::secrets::Vault::in_memory();
-    let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, port)]);
+    let saved = mail_core::secrets::clients::registry_of(vec![client(OAuthIssuer::Google, port)]);
     let browse = browser(Arc::default(), Some("/?error=access_denied&state={state}"));
     let ended = sign_in_with(
-        Issuer::Google,
+        OAuthIssuer::Google,
         Mode::Add,
         Direct {
             store: &store,
@@ -320,7 +321,7 @@ async fn no_client_for_the_issuer_opens_no_page() {
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), None);
     let ended = sign_in_with(
-        Issuer::Google,
+        OAuthIssuer::Google,
         Mode::Add,
         Direct {
             store: &store,
@@ -335,19 +336,19 @@ async fn no_client_for_the_issuer_opens_no_page() {
         never(),
     )
     .await;
-    assert_eq!(ended, Err(SignInError::NoClient(Issuer::Google)));
+    assert_eq!(ended, Err(SignInError::NoClient(OAuthIssuer::Google)));
     assert!(opened.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn nobody_coming_back_ends_at_the_deadline() {
     let (_dir, store) = seed::open_paused().await;
-    let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, 9)]);
+    let saved = mail_core::secrets::clients::registry_of(vec![client(OAuthIssuer::Google, 9)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), None);
     let started = tokio::time::Instant::now();
     let ended = sign_in_with(
-        Issuer::Google,
+        OAuthIssuer::Google,
         Mode::Add,
         Direct {
             store: &store,
@@ -370,7 +371,7 @@ async fn nobody_coming_back_ends_at_the_deadline() {
 #[tokio::test]
 async fn cancelling_ends_the_wait_and_frees_the_listener() {
     let (_dir, store) = seed::open_paused().await;
-    let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, 9)]);
+    let saved = mail_core::secrets::clients::registry_of(vec![client(OAuthIssuer::Google, 9)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), None);
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -381,7 +382,7 @@ async fn cancelling_ends_the_wait_and_frees_the_listener() {
     });
     let started = tokio::time::Instant::now();
     let ended = sign_in_with(
-        Issuer::Google,
+        OAuthIssuer::Google,
         Mode::Add,
         Direct {
             store: &store,
@@ -418,18 +419,18 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
     let (port, _) = issuer("someone-else@example.test").await;
     let (_dir, store) = seed::open().await;
     let secrets = mail_core::secrets::Vault::in_memory();
-    let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, port)]);
+    let saved = mail_core::secrets::clients::registry_of(vec![client(OAuthIssuer::Google, port)]);
     // The account being signed in again, added the ordinary way first.
     let browse = browser(Arc::default(), Some("/?code=c&state={state}"));
     let (first_port, _) = issuer("you@example.test").await;
     let first = sign_in_with(
-        Issuer::Google,
+        OAuthIssuer::Google,
         Mode::Add,
         Direct {
             store: &store,
             secrets: &secrets,
             saved: &mail_core::secrets::clients::registry_of(vec![client(
-                Issuer::Google,
+                OAuthIssuer::Google,
                 first_port,
             )]),
             environment: &Environment::default(),
@@ -444,7 +445,7 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
     .expect("the account is added");
 
     let again = sign_in_with(
-        Issuer::Google,
+        OAuthIssuer::Google,
         Mode::Again {
             address: "You@example.test".to_owned(),
         },

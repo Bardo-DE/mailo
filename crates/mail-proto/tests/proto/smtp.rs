@@ -7,8 +7,7 @@ use mail_domain::{SaslMech, Tls};
 use mail_proto::Credential;
 use mail_proto::smtp::{Notify, Receipt, Return};
 use mail_proto::{
-    Advertised, Authentication, EhloExtensions, ProtoError, Refusal, SignIn, SmtpSession,
-    Submission,
+    Advertised, EhloExtensions, ProtoError, Refusal, SignIn, SmtpSession, Submission,
 };
 
 const USER: &str = "ada@example.com";
@@ -41,11 +40,11 @@ fn build(
         host: "smtp.example".into(),
         port,
         tls,
-        auth: Authentication::SignIn(SignIn {
+        auth: SignIn {
             username: USER.into(),
             credential,
             sasl,
-        }),
+        },
         mail_from: USER.into(),
         recipients: recipients.iter().map(|addr| (*addr).to_owned()).collect(),
         receipt: None,
@@ -88,11 +87,11 @@ fn envelope(
         host: "smtp.example".into(),
         port: 465,
         tls: Tls::Implicit,
-        auth: Authentication::SignIn(SignIn {
+        auth: SignIn {
             username: USER.into(),
             credential: password(),
             sasl: vec![SaslMech::Plain],
-        }),
+        },
         mail_from: mail_from.into(),
         recipients: recipients.iter().map(|addr| (*addr).to_owned()).collect(),
         receipt,
@@ -120,7 +119,7 @@ fn submit_plain_stuffs_a_leading_dot_and_records_extensions() {
         DOTTED,
     );
     let reply = replay(&mut session, include_str!("../traces/smtp/submit.trace")).unwrap();
-    assert_eq!(reply.mechanism, Some(SaslMech::Plain));
+    assert_eq!(reply.mechanism, SaslMech::Plain);
     assert_eq!(
         reply.extensions.auth,
         vec![SaslMech::Plain, SaslMech::Login, SaslMech::XOauth2]
@@ -134,28 +133,6 @@ fn submit_plain_stuffs_a_leading_dot_and_records_extensions() {
     assert_eq!(reply.accepted.code, 250);
     assert!(reply.accepted.text.contains("queued"));
     assert_eq!(reply.closing.as_ref().map(|c| c.code), Some(221));
-    assert_secrets_absent(&format!("{session:?} {reply:?}"));
-}
-
-/// On a the accounts service relay's connection the session never authenticates, and does not ask for
-/// `STARTTLS` the plan says the real server wants: the relay owns both (`Authentication::Relayed`).
-#[test]
-fn a_relayed_session_goes_from_ehlo_to_mail_from_without_auth_or_starttls() {
-    let mut session = SmtpSession::new(Submission {
-        ehlo: "client.example".into(),
-        host: "smtp.example".into(),
-        port: 587,
-        tls: Tls::StartTlsRequired,
-        auth: Authentication::Relayed,
-        mail_from: USER.into(),
-        recipients: vec!["bob@example.com".to_owned()],
-        receipt: None,
-        message: SHORT.as_bytes().to_vec(),
-    });
-    let reply = replay(&mut session, include_str!("../traces/smtp/relayed.trace")).unwrap();
-    assert_eq!(reply.mechanism, None);
-    assert_eq!(reply.extensions.auth, vec![]);
-    assert_eq!(reply.accepted.code, 250);
     assert_secrets_absent(&format!("{session:?} {reply:?}"));
 }
 
@@ -207,7 +184,7 @@ fn auth_login_upgrades_with_starttls_and_answers_both_challenges() {
         include_str!("../traces/smtp/auth_login.trace"),
     )
     .unwrap();
-    assert_eq!(reply.mechanism, Some(SaslMech::Login));
+    assert_eq!(reply.mechanism, SaslMech::Login);
     assert_eq!(reply.extensions.auth, vec![SaslMech::Login]);
     assert_eq!(reply.extensions.starttls, Advertised::Offered);
     assert_eq!(session.mechanism(), Some(SaslMech::Login));
@@ -228,7 +205,7 @@ fn auth_xoauth2_skips_plain_when_the_credential_is_a_token() {
         include_str!("../traces/smtp/auth_xoauth2.trace"),
     )
     .unwrap();
-    assert_eq!(reply.mechanism, Some(SaslMech::XOauth2));
+    assert_eq!(reply.mechanism, SaslMech::XOauth2);
     assert_eq!(
         reply.extensions.auth,
         vec![SaslMech::Plain, SaslMech::XOauth2]
@@ -246,7 +223,7 @@ fn ehlo_split_byte_by_byte_still_submits() {
         include_str!("../traces/smtp/ehlo_split.trace"),
     )
     .unwrap();
-    assert_eq!(reply.mechanism, Some(SaslMech::Plain));
+    assert_eq!(reply.mechanism, SaslMech::Plain);
     assert_eq!(reply.extensions.eight_bit_mime, Advertised::Offered);
     assert_eq!(
         reply.extensions,
@@ -345,7 +322,7 @@ fn an_unusable_mechanism_exposes_what_the_server_offered() {
 fn eight_bit_messages_require_the_extension_and_declare_it() {
     let mut session = plain("café\r\n", &["bob@example.com"]);
     let reply = replay(&mut session, include_str!("../traces/smtp/eight_bit.trace")).unwrap();
-    assert_eq!(reply.mechanism, Some(SaslMech::Plain));
+    assert_eq!(reply.mechanism, SaslMech::Plain);
     assert_eq!(reply.extensions.eight_bit_mime, Advertised::Offered);
 
     let mut session = plain("café\r\n", &["bob@example.com"]);

@@ -2,7 +2,6 @@
 
 use crate::net::NetError;
 use crate::secrets::{LoopbackError, VaultError};
-use account_provider::Issuer;
 use mail_domain::{Retry, Retryable};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -56,12 +55,6 @@ pub enum CredentialError {
     /// A Microsoft sign-in was needed to send through Graph, and the account's is another kind.
     #[error("sending through Graph needs a Microsoft sign-in")]
     NotAMicrosoftSignIn,
-    /// This build has no mail sign-in through the issuer.
-    #[error("mailo has no mail sign-in through {0:?}")]
-    NoMailSignIn(Issuer),
-    /// This build cannot ask the issuer whose account signed in.
-    #[error("no way to ask {0:?} whose account signed in")]
-    NoIdentityLookup(Issuer),
     /// The issuer's answer to who signed in named no address.
     #[error("reading who signed in: the issuer named no address")]
     NoAddress,

@@ -3,7 +3,7 @@
 //! On the web, "Sign in with Google" goes to Google's page and comes back signed in. A provider
 //! whose accounts sign in with an OAuth redirect needs nothing more here either, so Add Account in
 //! the Space's menu and in Settings is a small menu: each such provider by name
-//! (which of them, [`entry`] decides from its provider file and whether a client is at hand),
+//! (which of them, [`entry`] decides from its provider and whether a client is at hand),
 //! then Other Account…, which opens the add-account window for every provider that needs a form.
 //!
 //! The sign-in itself is `mail_core::client::account::sign_in_with`. What is here is its one-at-a-time
@@ -22,13 +22,12 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use account_core::AuthKind;
-use account_provider::{Issuer, ProviderSpec};
 use dioxus::prelude::*;
 use jiff::Timestamp;
-use mail_core::client::account::direct::{WAIT, signs_in_directly};
+use mail_core::client::account::direct::WAIT;
 use mail_core::client::account::{Mode, SignInError};
-use mail_domain::AuthPlan;
+use mail_domain::providers::{Provider, SignIn, offered};
+use mail_domain::{AuthPlan, OAuthIssuer};
 use tokio::sync::watch;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
@@ -41,35 +40,32 @@ use crate::space::Spaces;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
     /// Straight to the issuer's page in the browser.
-    Redirect(Issuer),
+    Redirect(OAuthIssuer),
     /// The add-account window, for a provider that needs a form (a password, an app password,
     /// servers typed), or one whose sign-in cannot start here.
     Window,
 }
 
-/// Where `spec`'s accounts are added: in the browser when they sign in with an OAuth redirect,
-/// Mail can add them from the sign-in alone and `has_client` says the issuer's client is at hand;
-/// in the window otherwise, whose list explains a missing client.
-pub fn entry(spec: &ProviderSpec, has_client: &dyn Fn(Issuer) -> bool) -> Entry {
-    match (&spec.auth.kind, spec.auth.issuer) {
-        (AuthKind::OAuthPkce, Some(issuer)) => redirect_if(issuer, has_client),
-        _ => Entry::Window,
+/// Where `provider`'s accounts are added: in the browser when they sign in with an OAuth redirect
+/// and `has_client` says the issuer's client is at hand; in the window otherwise, whose list explains a missing client.
+pub fn entry(provider: &Provider, has_client: &dyn Fn(OAuthIssuer) -> bool) -> Entry {
+    match provider.sign_in() {
+        SignIn::Browser(issuer) => redirect_if(issuer, has_client),
+        SignIn::AppPassword | SignIn::Password => Entry::Window,
     }
 }
 
 /// Where an account already here goes to sign in again: by the same rule, through the plan it
 /// was added with.
-pub fn entry_for_plan(auth: &AuthPlan, has_client: &dyn Fn(Issuer) -> bool) -> Entry {
+pub fn entry_for_plan(auth: &AuthPlan, has_client: &dyn Fn(OAuthIssuer) -> bool) -> Entry {
     match auth {
-        AuthPlan::OAuth { issuer, .. } => {
-            redirect_if(mail_accounts::issuer_to_service(*issuer), has_client)
-        }
+        AuthPlan::OAuth { issuer, .. } => redirect_if(*issuer, has_client),
         AuthPlan::Password { .. } => Entry::Window,
     }
 }
 
-fn redirect_if(issuer: Issuer, has_client: &dyn Fn(Issuer) -> bool) -> Entry {
-    if signs_in_directly(issuer) && has_client(issuer) {
+fn redirect_if(issuer: OAuthIssuer, has_client: &dyn Fn(OAuthIssuer) -> bool) -> Entry {
+    if has_client(issuer) {
         Entry::Redirect(issuer)
     } else {
         Entry::Window
@@ -77,14 +73,10 @@ fn redirect_if(issuer: Issuer, has_client: &dyn Fn(Issuer) -> bool) -> Entry {
 }
 
 /// The providers mailo offers that go straight to the browser, by name, in the list's order.
-pub fn redirects(
-    specs: &[ProviderSpec],
-    has_client: &dyn Fn(Issuer) -> bool,
-) -> Vec<(Issuer, String)> {
-    specs
-        .iter()
-        .filter_map(|spec| match entry(spec, has_client) {
-            Entry::Redirect(issuer) => Some((issuer, spec.label.clone())),
+pub fn redirects(has_client: &dyn Fn(OAuthIssuer) -> bool) -> Vec<(OAuthIssuer, String)> {
+    offered()
+        .filter_map(|provider| match entry(provider, has_client) {
+            Entry::Redirect(issuer) => Some((issuer, provider.label().to_owned())),
             Entry::Window => None,
         })
         .collect()
@@ -94,13 +86,13 @@ pub fn redirects(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddPick {
     /// Sign in with this issuer in the browser.
-    Redirect(Issuer),
+    Redirect(OAuthIssuer),
     /// The add-account window.
     Other,
 }
 
 /// The add menu's rows: each provider that goes straight to the browser, then Other Account….
-pub fn add_menu(redirects: &[(Issuer, String)]) -> Vec<MenuItem<AddPick>> {
+pub fn add_menu(redirects: &[(OAuthIssuer, String)]) -> Vec<MenuItem<AddPick>> {
     let mut rows: Vec<MenuItem<AddPick>> = redirects
         .iter()
         .map(|(issuer, label)| MenuItem::new(AddPick::Redirect(*issuer), label.clone()))
@@ -135,9 +127,9 @@ pub type Signing = Pin<Box<dyn Future<Output = Result<String, SignInError>> + Se
 /// and the client in the program, a recorder in a test.
 pub trait SignInDirectly: Send + Sync + 'static {
     /// Whether an OAuth client for `issuer` is at hand.
-    fn has_client(&self, issuer: Issuer) -> bool;
+    fn has_client(&self, issuer: OAuthIssuer) -> bool;
     /// Open `issuer`'s page and wait for it: `mode`'s account added or signed in again.
-    fn sign_in(&self, issuer: Issuer, mode: Mode) -> Signing;
+    fn sign_in(&self, issuer: OAuthIssuer, mode: Mode) -> Signing;
 }
 
 impl std::fmt::Debug for DirectSignIns {
@@ -152,11 +144,11 @@ struct Real {
 }
 
 impl SignInDirectly for Real {
-    fn has_client(&self, issuer: Issuer) -> bool {
+    fn has_client(&self, issuer: OAuthIssuer) -> bool {
         self.client.net().has_oauth_client(issuer)
     }
 
-    fn sign_in(&self, issuer: Issuer, mode: Mode) -> Signing {
+    fn sign_in(&self, issuer: OAuthIssuer, mode: Mode) -> Signing {
         let client = self.client.clone();
         Box::pin(async move {
             // `sign_in_with` borrows the browser's callback across its wait, which is not `Send`,
@@ -205,11 +197,9 @@ fn runner() -> Option<DirectSignIns> {
 
 /// The providers the add menu lists by name now. Empty when no direct sign-in can start here,
 /// and then "+" opens the window as it always did.
-pub fn offered_redirects() -> Vec<(Issuer, String)> {
+pub fn offered_redirects() -> Vec<(OAuthIssuer, String)> {
     match runner() {
-        Some(runner) => redirects(&mail_ui_model::add_account::offered_specs(), &|issuer| {
-            runner.0.has_client(issuer)
-        }),
+        Some(runner) => redirects(&|issuer| runner.0.has_client(issuer)),
         None => Vec::new(),
     }
 }
@@ -222,14 +212,14 @@ pub enum Phase {
     /// The browser is open, and the main window waits for it.
     Waiting {
         run: u64,
-        issuer: Issuer,
+        issuer: OAuthIssuer,
         mode: Mode,
         join: Join,
     },
     /// It ended: the address added, or why not.
     Ended {
         run: u64,
-        issuer: Issuer,
+        issuer: OAuthIssuer,
         mode: Mode,
         join: Join,
         outcome: Result<String, SignInError>,
@@ -256,7 +246,7 @@ fn phase_now() -> Phase {
 /// One at a time: a pick while one waits replaces it, quietly (its page may never come back), and
 /// opens the page again. With no client for the issuer, or nothing here to run a direct sign-in,
 /// the window opens instead, and says why.
-pub fn start(issuer: Issuer, mode: Mode, join: Join) {
+pub fn start(issuer: OAuthIssuer, mode: Mode, join: Join) {
     let ready = runner().is_some_and(|runner| runner.0.has_client(issuer))
         && WATCHED.with(|watched| *watched.borrow() > 0);
     if !ready {
@@ -329,7 +319,7 @@ fn window_ask(mode: &Mode, join: Join) -> Ask {
 pub enum Retry {
     /// The same direct sign-in again.
     Direct {
-        issuer: Issuer,
+        issuer: OAuthIssuer,
         mode: Mode,
         join: Join,
     },
@@ -358,7 +348,7 @@ pub fn retry(retry: Retry) {
 /// What the toast says when a sign-in ends, and what its button offers; nothing for one that was
 /// replaced by another or ran out of time, which nothing on screen was waiting for.
 pub fn told(
-    issuer: Issuer,
+    issuer: OAuthIssuer,
     mode: &Mode,
     join: Join,
     outcome: &Result<String, SignInError>,
@@ -455,7 +445,7 @@ pub fn DirectSignInWatch(spaces: Signal<Spaces>) -> Element {
 }
 
 /// Run sign-in `run` until it ends, or until something else ends it (Cancel).
-async fn drive(runner: DirectSignIns, run: u64, issuer: Issuer, mode: Mode) {
+async fn drive(runner: DirectSignIns, run: u64, issuer: OAuthIssuer, mode: Mode) {
     let signing = runner.0.sign_in(issuer, mode);
     let mut heard = PHASE.with(|phase| phase.subscribe());
     let outcome = tokio::select! {
@@ -482,7 +472,7 @@ async fn left(heard: &mut watch::Receiver<Phase>, run: u64) {
 /// if any. Every window reads it as the client says the store moved.
 async fn settle(
     mut spaces: Signal<Spaces>,
-    issuer: Issuer,
+    issuer: OAuthIssuer,
     mode: &Mode,
     join: Join,
     outcome: &Result<String, SignInError>,
@@ -506,7 +496,7 @@ async fn settle(
 #[component]
 pub fn AddMenu(
     anchor: Option<MountedRef>,
-    redirects: Vec<(Issuer, String)>,
+    redirects: Vec<(OAuthIssuer, String)>,
     join: Join,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -536,7 +526,7 @@ pub fn picked(pick: AddPick, join: Join) {
 /// The add menu's way in, for a control that adds an account: the menu when some provider goes
 /// straight to the browser (`open_menu` is told them), else the window. An account added joins
 /// the Space `join` names.
-pub fn add_from(join: Join, mut open_menu: impl FnMut(Vec<(Issuer, String)>)) {
+pub fn add_from(join: Join, mut open_menu: impl FnMut(Vec<(OAuthIssuer, String)>)) {
     let offered = offered_redirects();
     if offered.is_empty() {
         super::request(window_ask(&Mode::Add, join));

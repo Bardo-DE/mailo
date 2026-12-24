@@ -5,11 +5,11 @@
 //! not ending the wait, a token answer without `expires_in`, and the issuer's own words in a
 //! refusal.
 
-use account_provider::Issuer;
 use mail_core::secrets::Credential;
 use mail_core::secrets::CredentialError;
 use mail_core::secrets::OAuthClient;
 use mail_core::secrets::authorize::sign_in_within;
+use mail_domain::OAuthIssuer;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -72,7 +72,7 @@ async fn token_endpoint(status: &'static str, answer: &'static str) -> (OAuthCli
             )
             .unwrap(),
         ),
-        ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
+        ..mail_core::secrets::clients::entry(OAuthIssuer::Microsoft, "client-id", None)
     };
     (client, bodies)
 }

@@ -11,8 +11,7 @@
 //! server answers, and for good when it cannot or keeps none: the page is about the account, and
 //! a server that is slow or away must not hold it up or fill it with an error.
 //!
-//! The servers are read, not edited: changing them is the accounts service's server editor's, which the page
-//! will offer once mailo is on a the accounts service that has it. Remove asks first in the UI kit's alert, naming
+//! The servers are read, not edited. Remove asks first in the UI kit's alert, naming
 //! how much mail goes and whether the server still has it. Only the
 //! confirming button removes; Escape and Cancel leave the page as it was. A removal runs off the
 //! thread that draws (the keyring blocks), on the window's own task, so turning to another page

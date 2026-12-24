@@ -6,7 +6,7 @@
 
 use crate::secrets::oauth::Endpoints;
 use crate::secrets::{ClientRegistry, OAuthClient};
-use account_provider::Issuer;
+use mail_domain::OAuthIssuer;
 
 /// Stand-in Google and Microsoft clients, for a
 /// test that wants a client at hand: ids that name no registration (`test-google-client`,
@@ -16,12 +16,12 @@ use account_provider::Issuer;
 /// The program's registry is [`crate::secrets::clients::load_default`], which no test reads. A test about
 /// a client that is missing hands an empty registry (`ClientRegistry::default()`) and says so.
 pub fn fake_clients() -> ClientRegistry {
-    fake_clients_for(&[Issuer::Google, Issuer::Microsoft])
+    fake_clients_for(&[OAuthIssuer::Google, OAuthIssuer::Microsoft])
 }
 
 /// [`fake_clients`] for `issuers` alone: a test about one provider at hand and another not.
-pub fn fake_clients_for(issuers: &[Issuer]) -> ClientRegistry {
-    let at = |issuer: Issuer, name: &str| {
+pub fn fake_clients_for(issuers: &[OAuthIssuer]) -> ClientRegistry {
+    let at = |issuer: OAuthIssuer, name: &str| {
         let at = Endpoints::parse(
             &format!("https://{name}.example.test/authorize"),
             &format!("https://{name}.example.test/token"),
@@ -31,14 +31,9 @@ pub fn fake_clients_for(issuers: &[Issuer]) -> ClientRegistry {
             ..crate::secrets::clients::entry(issuer, &format!("test-{name}-client"), None)
         }
     };
-    crate::secrets::clients::registry_of(
-        issuers
-            .iter()
-            .filter_map(|issuer| match issuer {
-                Issuer::Google => Some(at(Issuer::Google, "google")),
-                Issuer::Microsoft => Some(at(Issuer::Microsoft, "microsoft")),
-                _ => None,
-            })
-            .collect(),
-    )
+    let clients = issuers.iter().map(|issuer| match issuer {
+        OAuthIssuer::Google => at(OAuthIssuer::Google, "google"),
+        OAuthIssuer::Microsoft => at(OAuthIssuer::Microsoft, "microsoft"),
+    });
+    crate::secrets::clients::registry_of(clients.collect())
 }

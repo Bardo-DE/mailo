@@ -5,7 +5,7 @@
 # This script holds the rest: the paths that may name anyview, the word lists that live in data, and
 # what a library may do (start a runtime, read the environment, print, speak SQL).
 #
-# What `mail-logic` and `mail-accounts` may call (the clock, fresh ids, the environment, the
+# What `mail-logic` and `mail-discover` may call (the clock, fresh ids, the environment, the
 # terminal) is their `clippy.toml` and `[lints]`: no tokio reaches them (`boundary.toml`), so they
 # build no runtime. The same rules for the other libraries stay greps here, because they have
 # tests and test doubles that start a runtime, read a variable or print, which clippy cannot
@@ -91,12 +91,12 @@ if library_code crates/mail-logic/src/reader crates/mail-logic/src/reader.rs \
   fail=1
 fi
 # `mail-core` names its own items and no one else's. A type or function of the crates without I/O
-# (mail-logic, mail-domain, mail-proto, mail-accounts and the email-*/bimi libraries) is named from
+# (mail-logic, mail-domain, mail-proto, mail-discover and the email-*/bimi libraries) is named from
 # the crate that defines it; a second path to it through `mail_core::` is how a caller loses track
 # of which crate owns a decision. What mail-core passes on from the store, the wire, the secrets and
 # the drivers is the fence (the program may not name those crates) and stays. Tests excluded.
 if library_code "${CORE_OWN[@]}" \
-  | grep -E 'pub use (mail_logic|mail_domain|mail_proto|mail_accounts|email_[a-z]+|bimi|dav_proto)\b'; then
+  | grep -E 'pub use (mail_logic|mail_domain|mail_proto|mail_discover|email_[a-z]+|bimi|dav_proto)\b'; then
   echo "mail-core re-exports an item of a crate without I/O: callers name that crate instead"
   fail=1
 fi

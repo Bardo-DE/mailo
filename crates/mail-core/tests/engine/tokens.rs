@@ -11,7 +11,6 @@
 //! for a new token on every operation of every pass.
 
 use crate::fixture::{IDENTITY, acct_account};
-use account_provider::Issuer;
 use base64::Engine as _;
 use jiff::{SignedDuration, Timestamp};
 use mail_core::Store;
@@ -22,6 +21,7 @@ use mail_core::secrets::OAuthClient;
 use mail_core::secrets::tokens::Now;
 use mail_core::secrets::{Credential, SecretText};
 use mail_core::secrets::{Held, OAuthTokens, Token, TokenSource};
+use mail_domain::OAuthIssuer;
 use mail_domain::mime::posting;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend, Pop3Backend};
@@ -193,7 +193,7 @@ async fn token_endpoint(script: Vec<(&'static str, String)>) -> (OAuthClient, Se
             )
             .unwrap(),
         ),
-        ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
+        ..mail_core::secrets::clients::entry(OAuthIssuer::Microsoft, "client-id", None)
     };
     (registration, seen)
 }
@@ -458,7 +458,7 @@ async fn an_engine_that_outlives_its_token_renews_it_without_restarting() {
     ask(&mut it).await.expect("the first token is good");
     assert!(asked.lock().unwrap().is_empty(), "renewed a good token");
 
-    // Thirty seconds from expiry: inside the accounts service's margin, so renewed before anything presents it.
+    // Thirty seconds from expiry: inside the renewal margin, so renewed before anything presents it.
     it.clock
         .set(t0() + minutes(60) - SignedDuration::from_secs(30));
     ask(&mut it).await.expect("renewed in place");
@@ -627,7 +627,7 @@ async fn an_unreachable_issuer_is_waited_out_rather_than_called_a_refusal() {
             )
             .unwrap(),
         ),
-        ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
+        ..mail_core::secrets::clients::entry(OAuthIssuer::Microsoft, "client-id", None)
     };
     let mut it = reading(
         imap_port,

@@ -4,10 +4,10 @@
 //! or writes one of them otherwise loses a person's saved sign-in, and fails here first. Values
 //! are never changed to suit a type; a new format is a new row beside the old ones.
 
-use account_provider::Issuer;
 use keyring_core::api::CredentialStoreApi;
 use mail_core::secrets::{Entry, Slot, Vault, clients};
 use mail_domain::AccountId;
+use mail_domain::OAuthIssuer;
 use std::sync::Arc;
 
 const ACCOUNT: &str = "00000000-0000-4000-8000-00000000c0de";
@@ -149,13 +149,13 @@ client_id = "or"
         ..clients::Files::default()
     })
     .unwrap();
-    let google = clients::client(&registry, Issuer::Google).unwrap();
+    let google = clients::client(&registry, OAuthIssuer::Google).unwrap();
     assert_eq!(google.client_id, "g.apps.googleusercontent.com");
     assert_eq!(google.client_secret.as_ref().unwrap().expose(), "GOCSPX-x");
-    let microsoft = clients::client(&registry, Issuer::Microsoft).unwrap();
+    let microsoft = clients::client(&registry, OAuthIssuer::Microsoft).unwrap();
     assert_eq!(microsoft.client_id, "ms");
     assert_eq!(
-        clients::endpoints(microsoft).unwrap().token.as_str(),
+        clients::endpoints(microsoft).token.as_str(),
         "https://login.microsoftonline.com/common/oauth2/v2.0/token"
     );
     assert!(clients::personal_microsoft_ready(&registry));

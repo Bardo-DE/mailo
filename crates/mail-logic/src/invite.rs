@@ -1,5 +1,5 @@
 //! An invitation said in words: when it happens and how it repeats. Which calendar an event goes
-//! into, and what an answer did to the event already stored, is `mail_accounts::calendar`'s.
+//! into, and what an answer did to the event already stored, is `mail_logic::calendar`'s.
 
 pub mod when;
 

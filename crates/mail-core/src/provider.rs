@@ -1,12 +1,12 @@
 //! Fetching and keeping each provider's icon. Which provider an account is on, and what it is
-//! called, is `mail_accounts::provider`.
+//! called, is `mail_discover::provider`.
 
 #[path = "provider/icon/mod.rs"]
 pub mod icon;
 
 #[cfg(test)]
 mod tests {
-    use mail_accounts::provider::{Provider, provider};
+    use mail_discover::provider::{Provider, provider};
     use mail_domain::{
         AccountPlan, AuthPlan, Endpoint, HttpAuth, Incoming, Outgoing, SaslMech, Tls, Username,
     };

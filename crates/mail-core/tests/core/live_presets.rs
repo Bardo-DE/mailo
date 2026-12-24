@@ -1,10 +1,10 @@
 //! The four providers whose servers nobody has checked: Fastmail, iCloud, Yahoo and GMX.
 //!
-//! Their domains, MX suffixes, hosts and ports are in the accounts service's provider files
-//! (compiled into `account-provider`), written from each provider's public documentation. mailo's
+//! Their domains, MX suffixes, hosts and ports are in the provider table
+//! (`mail-domain`'s `providers.toml`), written from each provider's public documentation. mailo's
 //! old preset table did not have them (it branded an account by its incoming host, and found the
 //! servers through the ISPDB), so no host here was ever recorded against the real server. Nothing
-//! else tests them; the suite proves only that an address resolves to its file.
+//! else tests them; the suite proves only that an address resolves to its row.
 //!
 //! **`#[ignore]` on purpose.** It reaches four third parties. Run it deliberately:
 //!
@@ -13,15 +13,15 @@
 //! ```
 //!
 //! No credentials and no mailbox access: it resolves
-//! an address to its file, opens each server with the TLS the file says, and reads what the
+//! an address to its row, opens each server with the TLS the row says, and reads what the
 //! server says first (IMAP `CAPABILITY` is answered before any login; an SMTP server greets
 //! before anything is sent). A server that cannot be reached is skipped, not failed: a test that
 //! fails because someone is on a train is a test people learn to ignore. A server that answers
-//! and is not what the file says is a failure, and the file is what to correct.
-use mail_accounts::discover::Source;
+//! and is not what the row says is a failure, and the row is what to correct.
 use mail_core::discover;
 use mail_core::net::Transport;
 use mail_core::runtime::drive;
+use mail_discover::Source;
 use mail_domain::{AuthPlan, Endpoint, Incoming, Outgoing, SaslMech, Tls, Username};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -105,8 +105,8 @@ async fn smtp_greeting(host: &str, port: u16, tls: Tls) -> Option<String> {
 #[ignore = "live: resolves real addresses and reaches Fastmail, iCloud, Yahoo and GMX servers"]
 async fn the_four_providers_servers_are_what_their_files_say() {
     for (address, label) in PROVIDERS {
-        // A provider file answers before any fetch, so this asks nothing of the network.
-        let found = discover::search(address, now())
+        // The provider table answers before any fetch, so this asks nothing of the network.
+        let found = discover::search(address, &mail_core::OAuthClients::default(), now())
             .await
             .unwrap_or_else(|e| panic!("{address}: {e:?}"));
         assert!(

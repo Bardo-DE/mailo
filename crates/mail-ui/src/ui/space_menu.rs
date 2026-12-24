@@ -38,7 +38,7 @@ pub(in crate::ui) enum AccountPick {
 pub(in crate::ui) fn accounts_menu(
     shown: &[AccountId],
     accounts: &[(AccountId, String)],
-    redirects: &[(account_provider::Issuer, String)],
+    redirects: &[(mail_domain::OAuthIssuer, String)],
 ) -> Vec<MenuItem<AccountPick>> {
     let mut rows: Vec<MenuItem<AccountPick>> = accounts
         .iter()

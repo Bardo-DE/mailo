@@ -8,8 +8,8 @@
 //! pattern), so mailo may. Writing one takes `unsafe` (`objc2::define_class!`), which the rest of
 //! the workspace forbids, hence this crate: a callback in, a safe function out. Empty off macOS.
 //!
-//! [`EventKit`] is the same crate's other piece: the calendar store the accounts service's `CalendarStore` names,
-//! over EventKit, whose Objective-C calls are all `unsafe` to make.
+//! [`EventKit`] is the same crate's other piece: `mail_logic::calendar::CalendarStore` over EventKit,
+//! whose Objective-C calls are all `unsafe` to make.
 //!
 //! Two functions because they have different deadlines. [`hear_urls`] must run before the event
 //! loop does, or the URL a cold launch carries is gone before anyone listens; [`hear_reopen`]

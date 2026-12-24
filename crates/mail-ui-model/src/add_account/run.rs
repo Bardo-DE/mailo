@@ -5,12 +5,12 @@
 //! ends a browser sign-in that is waiting and frees its listener.
 
 use super::flow::{Auth, Event, Failure, Fault, Job, Looked, Request};
-use account_provider::Issuer;
 use mail_core::client::Client;
 use mail_core::client::Credential;
 use mail_core::client::Fault as Refusal;
 use mail_core::client::account::{Outcome, Setup};
 use mail_core::client::discover::{Failed, Found, Looked as Resolved};
+use mail_domain::OAuthIssuer;
 use mail_domain::presets::{self, Preset};
 use mail_domain::{AuthPlan, HttpAuth};
 use std::future::Future;
@@ -22,12 +22,12 @@ pub type Lookup = dyn Fn(&str) -> Result<Found, Failed> + Send + Sync;
 /// Follow a domain's `/.well-known/jmap` to its session URL. Blocks.
 pub type FindJmap = dyn Fn(&str) -> Result<String, String> + Send + Sync;
 /// Whether an OAuth client id is at hand for an issuer.
-pub type HasClient = dyn Fn(Issuer) -> bool + Send + Sync;
+pub type HasClient = dyn Fn(OAuthIssuer) -> bool + Send + Sync;
 /// Where a browser sign-in's address goes as soon as it exists.
 pub type UrlSink = Arc<dyn Fn(&str) + Send + Sync>;
-/// Sign `Issuer` in in the browser with these scopes, handing the address to the sink before it
-/// waits. Dropping the future cancels the sign-in and frees its listener.
-pub type Authorize = dyn Fn(Issuer, Vec<String>, UrlSink) -> Waiting + Send + Sync;
+/// Sign an account in with the issuer, in the browser, with these scopes, handing the page's
+/// address to the sink before it waits. Dropping the future cancels the sign-in and frees its listener.
+pub type Authorize = dyn Fn(OAuthIssuer, Vec<String>, UrlSink) -> Waiting + Send + Sync;
 /// A sign-in in a browser, under way.
 pub type Waiting = Pin<Box<dyn Future<Output = Result<Credential, String>> + Send>>;
 /// Add the account to mailo's client, its secret to the keyring. Blocks.
@@ -218,7 +218,7 @@ fn discovered(preset: Preset) -> Looked {
     let auth = match &preset.plan.auth {
         AuthPlan::Password { .. } => Auth::Password,
         AuthPlan::OAuth { issuer, scopes } => Auth::Browser {
-            issuer: mail_accounts::issuer_to_service(*issuer),
+            issuer: *issuer,
             scopes: scopes.clone(),
         },
     };

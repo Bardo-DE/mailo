@@ -445,7 +445,7 @@ fn nothing_listed_or_nothing_removable_never_touches_the_wire() {
 #[test]
 fn smtp_backend_submits_and_reports_no_remote_copy() {
     use mail_proto::backend::SmtpBackend;
-    use mail_proto::{Authentication, Envelope, SignIn, Submission};
+    use mail_proto::{Envelope, SignIn, Submission};
 
     let mut backend = SmtpBackend::new(
         account(),
@@ -458,11 +458,11 @@ fn smtp_backend_submits_and_reports_no_remote_copy() {
                 host: "smtp.example".to_owned(),
                 port: 465,
                 tls: Tls::Implicit,
-                auth: Authentication::SignIn(SignIn {
+                auth: SignIn {
                     username: "ada@example.com".to_owned(),
                     credential: Credential::password("s3cr3t-password".to_owned()),
                     sasl: vec![SaslMech::Plain],
-                }),
+                },
                 mail_from: envelope.mail_from,
                 recipients: envelope.recipients,
                 receipt: envelope.receipt,

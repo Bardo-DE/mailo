@@ -7,7 +7,7 @@ use super::decode::decode;
 use super::fetch::{client, fetch, url};
 use crate::environment::Program;
 use crate::error::CoreError;
-use mail_accounts::provider::Provider;
+use mail_discover::provider::Provider;
 use std::path::Path;
 
 /// Re-fetch every provider. One failure does not stop the others.
@@ -40,7 +40,7 @@ pub async fn providers_of(reads: &mut impl mail_store::Reads) -> Result<Vec<Prov
     let accounts = mail_store::account::list(reads).await?;
     Ok(accounts
         .iter()
-        .map(|account| mail_accounts::provider::provider(&account.plan))
+        .map(|account| mail_discover::provider::provider(&account.plan))
         .fold(Vec::new(), |mut out, which| {
             if !out.contains(&which) {
                 out.push(which);

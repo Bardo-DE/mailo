@@ -768,10 +768,10 @@ async fn which_mailboxes_a_pass_fetches() {
 /// why, and the account is not asked to sign in to receive.
 mod sending_apart {
     use super::*;
-    use account_provider::Issuer;
     use mail_core::secrets::OAuthClient;
     use mail_core::secrets::clients;
     use mail_core::secrets::oauth::Endpoints;
+    use mail_domain::OAuthIssuer;
     use std::io::Read as _;
 
     /// An issuer's token endpoint that refuses every renewal, as Microsoft does once consent to
@@ -807,7 +807,7 @@ mod sending_apart {
         let endpoints = Endpoints::parse(&at("authorize"), &at("token")).unwrap();
         let client = OAuthClient {
             endpoints: Some(endpoints),
-            ..clients::entry(Issuer::Microsoft, "client-id", None)
+            ..clients::entry(OAuthIssuer::Microsoft, "client-id", None)
         };
         clients::registry_of(vec![client])
     }

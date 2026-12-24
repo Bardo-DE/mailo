@@ -116,7 +116,7 @@ settings-store-fs.workspace = true
 jiff.workspace = true
 
 email-crypto.workspace = true
-mail-accounts.workspace = true
+mail-discover.workspace = true
 email-headers.workspace = true
 mail-proto.workspace = true
 # The folder Open writes a part into before the system opens it: made fresh for each run, named so
@@ -137,7 +137,7 @@ serde_json.workspace = true
 # The desktop's settings as a test fixes them, and the portal they are read from.
 ui-settings.workspace = true
 # Discovery's answers, which the add-account tests hand the window (`tests/app/native_add_account.rs`).
-mail-accounts.workspace = true
+mail-discover.workspace = true
 # The words the tests drive the harness with (`mail_ui::testing::drive`).
 mail-ui = { workspace = true, features = ["testing"] }
 # The window's integration tests drive it as the launched program does (`tests/app`).

@@ -1,9 +1,9 @@
 //! Each step of the Add Account sheet, drawn: a title, a body and a row of buttons, from a
 //! [`Step`] and nothing else. What the person does goes out as an [`Event`].
 
-use account_core::ProviderId;
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
+use mail_domain::providers::ProviderId;
 use mail_logic::password::Password;
 use mail_ui_kit::provider_chip::{MarkAt, style_of_mark};
 use mail_ui_model::add_account::flow::{

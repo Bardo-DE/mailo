@@ -37,7 +37,7 @@ use mail_domain::{
 };
 use mail_logic::dispatch::Dispatch;
 use mail_proto::backend::SmtpBackend;
-use mail_proto::{Authentication, Backend, Moved, ProtoOutcome, SignIn, Submission};
+use mail_proto::{Backend, Moved, ProtoOutcome, SignIn, Submission};
 use mail_store::outbox::{Entry as OutboxEntry, Settle};
 use mail_store::{Store, StoreError, account, draft, folder, message, outbox, remote, sync};
 use std::sync::Arc;
@@ -771,11 +771,11 @@ impl<B: Backend> AccountEngine<B> {
                 Err(_) => self.secret(crate::secrets::Slot::IncomingPassword).await?,
             },
         };
-        let auth = Authentication::SignIn(SignIn {
+        let auth = SignIn {
             username,
             credential: credential.session().map_err(mail_proto::ProtoError::from)?,
             sasl,
-        });
+        };
         // The incoming backend's capabilities. They describe the *account*, not the socket:
         // `SmtpBackend` reads none of the IMAP-shaped fields, and giving it a second, emptier
         // set would mean two answers to one question.

@@ -5,7 +5,7 @@
 //! when the host was typed by hand. Otherwise the incoming host's suffix, and Graph,
 //! which has no host. A lookalike (`imap.gmail.com.evil.test`) is not Google.
 
-use crate::discover::known;
+use crate::table::known;
 use jiff::Timestamp;
 use mail_domain::providers;
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing};
@@ -107,7 +107,7 @@ fn from_host(plan: &AccountPlan) -> Provider {
     let found = providers::by_host(&served).and_then(|found| {
         Provider::ALL
             .into_iter()
-            .find(|provider| provider.id() == found.id)
+            .find(|provider| provider.id() == found.id.as_str())
     });
     found.unwrap_or(Provider::Imap)
 }

@@ -2,9 +2,8 @@
 //!
 //! Nothing here is a domain concept. The runtime replaces the expected capabilities with what
 //! the server actually advertises. Which provider an address belongs to is not decided here:
-//! that is the accounts service's provider files and its discovery, and `mail_core::discover`
-//! maps what they answer onto these builders.
-//! What stays here is what a provider file has no place for: the capabilities we expect of a
+//! that is `providers.toml` and discovery (`mail-discover`), which maps what it finds onto these
+//! builders. What is here is what the table has no place for: the capabilities we expect of a
 //! server, the OAuth presets of the two issuers mailo reads mail through, the Graph policy, and
 //! the plans for servers named by hand.
 
@@ -165,7 +164,10 @@ pub fn files_sent_itself(host: &str) -> bool {
 pub fn password_warning(host: &str) -> Option<PasswordWarning> {
     let host = host.trim();
     let host = host.rsplit_once(':').map_or(host, |(h, _)| h);
-    match providers::by_host(host)?.passwords {
+    let provider = providers::by_host(host)?;
+    // A provider with no issuer asks for an App Password where it asks for a password at all.
+    provider.issuer?;
+    match provider.passwords {
         Passwords::Accepted => None,
         Passwords::Refused => Some(PasswordWarning::Microsoft365),
         Passwords::AppOnly => Some(PasswordWarning::Google),
@@ -340,7 +342,7 @@ pub enum MicrosoftAccount {
 /// The tenant first because it is the issuer's own word and the domain is only a guess from
 /// a name: a personal account may sign in with any address it was created with, and an
 /// organisation may use any domain it owns. Microsoft gives every personal account the one
-/// consumer tenant (`consumer_tenant` in the provider file); any other tenant is an
+/// consumer tenant (`consumer_tenant` in the provider table); any other tenant is an
 /// organisation's.
 pub fn microsoft_account(tenant: Option<&str>, by_domain: MicrosoftAccount) -> MicrosoftAccount {
     let consumer = providers::by_issuer(OAuthIssuer::Microsoft)

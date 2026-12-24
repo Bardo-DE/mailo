@@ -486,7 +486,7 @@ async fn renewed_typed(
     if tokens::is_fresh(&credential, now) {
         return Ok(credential);
     }
-    let Some(client) = clients::client(registry, mail_accounts::issuer_to_service(*issuer)) else {
+    let Some(client) = clients::client(registry, *issuer) else {
         // The account was added with a client id that this installation no longer has, so the
         // token cannot be renewed and saying "authentication failed" would point at the wrong
         // thing entirely.
@@ -549,7 +549,7 @@ fn renewal_for(
     let AuthPlan::OAuth { issuer, .. } = &account.plan.auth else {
         return None;
     };
-    let client = clients::client(registry, mail_accounts::issuer_to_service(*issuer))?.clone();
+    let client = clients::client(registry, *issuer)?.clone();
     let source = OAuthTokens::new(
         account.id.clone(),
         &account.plan,
@@ -707,7 +707,7 @@ async fn sending_token(
     if account.plan.outgoing != Outgoing::Graph && account.plan.incoming != Incoming::Graph {
         return Ok(());
     }
-    let client = clients::client(registry, mail_accounts::issuer_to_service(*issuer))
+    let client = clients::client(registry, *issuer)
         .ok_or_else(|| PassFailure::fatal(PassError::NoClientIdToSend))?;
     let reach = tokens::GraphReach::of(&account.plan);
     tokens::graph_token(account.id.clone(), client, reach, secrets, now)

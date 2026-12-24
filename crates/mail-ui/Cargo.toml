@@ -28,8 +28,6 @@ toml.workspace = true
 # The folder Open writes a part into before the system opens it (`reading/peek/part.rs`): made
 # fresh for each run, named so no one can guess it, and only its owner's.
 tempfile.workspace = true
-account-core.workspace = true
-account-provider.workspace = true
 # `CalendarStore`, which the window's calendar seam (`calendar.rs`) is built over.
 mail-domain.workspace = true
 mail-logic.workspace = true
@@ -61,7 +59,7 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time
 dioxus.workspace = true
 # the UI kit, the shared design system (github.com/Bardo-DE/bardo), pinned as the desktop manifest pins
 # it: the `.git` URL and the release's full rev, the release named after it. The same spelling as
-# every other consumer (anyview, the accounts service), or cargo holds two quires that no [patch] unifies.
+# every other consumer (anyview), or cargo holds two quires that no [patch] unifies.
 # To try an unreleased the UI kit, put a `[patch]` naming a checkout in a `.cargo/config.toml` in the
 # work directory above the checkouts (cargo reads it from parent directories), never in this repo:
 # its own `.cargo/config.toml`, if any, holds build settings only.
@@ -134,8 +132,6 @@ mail-ui = { path = ".", features = ["testing"] }
 mail-ui-kit = { workspace = true, features = ["testing"] }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
-# `add_account::ListKey` and `sign_in::SignInError`, which the add-account tests name.
-mail-accounts.workspace = true
 # Read back by the window's own tests (reader blocks, print, PGP/S-MIME composer); not used by the
 # window itself, which gets them from `mail-core` and the UI kit.
 # Provider icons, and the reader's attachment previews (`preview.rs`): PNG, JPEG, GIF and WebP,

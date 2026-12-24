@@ -12,8 +12,8 @@ use crate::secrets::Credential;
 use crate::secrets::OAuthClient;
 use crate::secrets::SecretText;
 use crate::secrets::{ClientRegistry, SecretTrouble, clients, tokens};
-use account_provider::Issuer;
 use mail_domain::AccountId;
+use mail_domain::OAuthIssuer;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use mail_store::account::NewAccount;
@@ -340,7 +340,7 @@ pub async fn add_receiving(
             preset.plan.address = address.clone();
             preset
         }
-        None => match mail_accounts::discover::known(&address, now) {
+        None => match mail_discover::known(&address, now) {
             Some(preset) => preset,
             None => {
                 let known = mail_domain::providers::by_issuer(mail_domain::OAuthIssuer::Google)
@@ -457,11 +457,7 @@ pub async fn add_receiving(
                 },
             }
         }
-        AuthPlan::OAuth { issuer, scopes } => match client_for(
-            mail_accounts::issuer_to_service(*issuer),
-            environment,
-            saved,
-        ) {
+        AuthPlan::OAuth { issuer, scopes } => match client_for(*issuer, environment, saved) {
             Some((client, typed)) => {
                 let credential = match signed {
                     Some(credential) => credential.clone(),
@@ -536,7 +532,7 @@ pub async fn add_receiving(
         },
     };
     crate::provider::icon::fetch_if_missing(
-        mail_accounts::provider::provider(&plan),
+        mail_discover::provider::provider(&plan),
         environment.program,
     )
     .await;
@@ -613,7 +609,7 @@ fn kept_on_imap(
 
 /// Which kind of Microsoft account `address` is: by the tenant `credential` was issued in, when
 /// it has been signed in and its token says ([`tokens::tenant_of`]), else by the address's
-/// domain ([`mail_accounts::discover::microsoft_domain`]).
+/// domain ([`mail_discover::microsoft_domain`]).
 pub fn microsoft_account_of(
     address: &str,
     credential: Option<&Credential>,
@@ -621,7 +617,7 @@ pub fn microsoft_account_of(
     let tenant = credential.and_then(tokens::tenant_of);
     mail_domain::presets::microsoft_account(
         tenant.as_deref(),
-        mail_accounts::discover::microsoft_domain(address),
+        mail_discover::microsoft_domain(address),
     )
 }
 
@@ -662,7 +658,7 @@ pub(crate) fn unobserved(expected: &AccountCaps) -> AccountCaps {
 ///
 /// The client, and whether it came from the environment (and so is to be remembered).
 fn client_for(
-    issuer: Issuer,
+    issuer: OAuthIssuer,
     env: &Environment,
     saved: &ClientRegistry,
 ) -> Option<(OAuthClient, bool)> {
@@ -680,7 +676,7 @@ fn client_for(
 /// else one the registry holds. `None` is a sign-in that cannot start, and the one thing to say is
 /// where to get a client id ([`no_client_id`]).
 pub fn oauth_client(
-    issuer: Issuer,
+    issuer: OAuthIssuer,
     env: &Environment,
     saved: &ClientRegistry,
 ) -> Option<OAuthClient> {
@@ -959,16 +955,16 @@ mod tests {
         // Re-running `account add` to change how an account sends must not need the client id
         // dug back out of a portal: the first sign-in recorded it.
         let saved = clients::registry_of(vec![clients::entry(
-            Issuer::Microsoft,
+            OAuthIssuer::Microsoft,
             "recorded-client",
             None,
         )]);
         let none = Environment::default();
-        let (client, typed) = client_for(Issuer::Microsoft, &none, &saved).unwrap();
+        let (client, typed) = client_for(OAuthIssuer::Microsoft, &none, &saved).unwrap();
         assert_eq!(client.client_id, "recorded-client");
         assert!(!typed, "a recorded client is not recorded again");
         assert!(
-            client_for(Issuer::Google, &none, &ClientRegistry::default()).is_none(),
+            client_for(OAuthIssuer::Google, &none, &ClientRegistry::default()).is_none(),
             "nothing recorded and nothing in the environment is no client"
         );
     }
@@ -976,7 +972,7 @@ mod tests {
     #[test]
     fn a_client_typed_in_the_environment_wins_and_is_remembered() {
         let saved = clients::registry_of(vec![clients::entry(
-            Issuer::Microsoft,
+            OAuthIssuer::Microsoft,
             "recorded-client",
             None,
         )]);
@@ -984,10 +980,10 @@ mod tests {
             oauth_client_id: Some("typed-client".to_owned()),
             ..Environment::default()
         };
-        let (client, remember) = client_for(Issuer::Microsoft, &typed, &saved).unwrap();
+        let (client, remember) = client_for(OAuthIssuer::Microsoft, &typed, &saved).unwrap();
         assert_eq!(client.client_id, "typed-client");
         assert!(remember, "a typed client is recorded for renewing later");
-        assert!(oauth_client(Issuer::Google, &typed, &ClientRegistry::default()).is_some());
+        assert!(oauth_client(OAuthIssuer::Google, &typed, &ClientRegistry::default()).is_some());
     }
 
     #[tokio::test]

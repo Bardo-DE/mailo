@@ -103,7 +103,7 @@ pub fn AccountList(
 /// that sign in straight in the browser while it is open, and the element it hangs from.
 #[derive(Clone, Copy)]
 pub struct Adding {
-    offered: Signal<Option<Vec<(account_provider::Issuer, String)>>>,
+    offered: Signal<Option<Vec<(mail_domain::OAuthIssuer, String)>>>,
     anchor: Signal<Option<MountedRef>>,
 }
 

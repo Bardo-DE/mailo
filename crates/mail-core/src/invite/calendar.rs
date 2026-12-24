@@ -17,11 +17,11 @@ use crate::error::{CoreError, Logged};
 use crate::invite::InviteError;
 use crate::message::MessageError;
 use jiff::tz::TimeZone;
-use mail_accounts::calendar::Followed;
 use mail_domain::calendar::{self, CalendarRef, CalendarStore, Event, Stored};
 use mail_domain::pim::ical::{self, PartStat, Standing};
 use mail_domain::pim::{Me, When};
 use mail_domain::{Attendance, EmailAddress, MessageId};
+use mail_logic::calendar::Followed;
 use mail_store::Reads;
 
 /// The event `message` holds, as a store takes it. With `attendance`, the reader's own line in

@@ -10,11 +10,10 @@
 //! or `mail-domain`, or by the client.
 
 pub mod account {
-    pub use mail_accounts::sign_in::SignInError;
+    pub use crate::account::direct::SignInError;
     pub use mail_logic::account::{Mode, Outcome, RemoveError, Setup};
     pub mod direct {
         pub use crate::secrets::authorize::Profiles;
-        pub use mail_accounts::sign_in::signs_in_directly;
         pub use mail_logic::account::WAIT;
     }
 }
@@ -179,12 +178,9 @@ pub mod contacts {
     }
 }
 pub mod discover {
-    pub use mail_accounts::discover::{
+    pub use mail_discover::{
         Failed, Found, Gap, Looked, Source, claimed_by, known, settle, typed_domain,
     };
-    pub mod providers {
-        pub use mail_accounts::discover::providers::set;
-    }
 }
 pub mod export {
     pub use crate::client::files::{Target, usual};
@@ -204,8 +200,8 @@ pub mod invite {
     use crate::client::CallError;
     use mail_domain::calendar::{CalendarRef, CalendarStore, Event, Stored};
 
-    pub use mail_accounts::calendar::{Followed, pick};
     pub use mail_domain::invite::Answered;
+    pub use mail_logic::calendar::{Followed, pick};
     pub use mail_logic::invite::{repeats_words, say_when};
 
     /// Put `event` into `calendar`: a new event, or the one with its `UID` replaced.
@@ -384,13 +380,13 @@ pub mod profile {
     pub use mail_logic::profile::{Profile, ProfileId};
 }
 pub mod provider {
-    pub use mail_accounts::provider::{Provider, provider, service_name};
+    pub use mail_discover::provider::{Provider, provider, service_name};
     pub mod icon {
         use crate::client::{CallError, Fault};
-        use mail_accounts::provider::Provider;
+        use mail_discover::provider::Provider;
         use std::path::Path;
 
-        pub use mail_accounts::provider::Loaded;
+        pub use mail_discover::provider::Loaded;
 
         /// Every cached icon under `dir`, drawn at each of `sides` (in device pixels). A file
         /// that is not a cached PNG is skipped.

@@ -1,28 +1,29 @@
 [package]
-name = "mail-accounts"
-# Where mailo's mail types meet the accounts service's: not a library for others.
+name = "mail-discover"
+# Which servers an address has and which provider an account is on: mailo's own, not published.
 publish = false
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-# The conversions between the vocabulary of mail (`mail-domain`, `mail-proto`) and the accounts
-# service's (`account-core`, `account-provider`), and the decisions mailo makes over what the
-# service says: discovery's answers, the invitation's calendar.
+# Decisions over the provider table and over what a lookup heard; the lookup is `mail-core`'s.
 # Pure: no runtime, no socket, no clock.
 [dependencies]
-account-core.workspace = true
-account-provider.workspace = true
-# Discovery's answers and its parsers (no tokio, no resolver): the lookup is `mail-core`'s.
-account-discover.workspace = true
-base-url.workspace = true
 jiff.workspace = true
 mail-domain.workspace = true
-thiserror.workspace = true
+# The address in a configuration document's URL.
+percent-encoding.workspace = true
+# Configuration documents (`document.rs`). Expands no entities and reads no DTD.
+roxmltree.workspace = true
+
+[features]
+# What each domain comes to, and documents to read (`mail_discover::testing`): off in the program.
+testing = []
 
 [dev-dependencies]
 mail-domain = { workspace = true, features = ["testing"] }
+serde_json.workspace = true
 
 # The workspace's lints, and no printing: a lints table cannot both inherit and add.
 [lints.rust]

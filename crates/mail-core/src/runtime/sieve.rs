@@ -12,8 +12,7 @@ use mail_domain::{Endpoint, Rule, Vacation};
 use mail_proto::Credential;
 pub use mail_proto::sieve::Pushed;
 use mail_proto::sieve::{
-    Places, SieveAuthentication, SieveJob, SieveLogin, SieveOutcome, SieveSession, Takeover,
-    compile,
+    Places, SieveJob, SieveLogin, SieveOutcome, SieveSession, Takeover, compile,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -41,10 +40,8 @@ pub async fn manage(
             host: endpoint.host.clone(),
             port: endpoint.port,
             tls: endpoint.tls,
-            auth: SieveAuthentication::SignIn {
-                username: auth.username.clone(),
-                credential: auth.credential.clone(),
-            },
+            username: auth.username.clone(),
+            credential: auth.credential.clone(),
             script_name: auth.script_name.clone(),
         },
         job,

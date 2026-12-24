@@ -273,11 +273,6 @@ impl Mail {
     pub fn crypto(&self) -> CryptoOps<'_> {
         CryptoOps(self)
     }
-
-    /// Finding an address's servers.
-    pub fn discover(&self) -> DiscoverOps<'_> {
-        DiscoverOps(self)
-    }
 }
 
 /// [`Mail::accounts`]. The methods are in [`crate::account`].
@@ -299,10 +294,6 @@ pub struct RuleOps<'a>(pub(crate) &'a Mail);
 /// [`Mail::crypto`]. The methods are in [`crate::pgp`].
 #[derive(Debug, Clone, Copy)]
 pub struct CryptoOps<'a>(pub(crate) &'a Mail);
-
-/// [`Mail::discover`]. The methods are in [`crate::discover`].
-#[derive(Debug, Clone, Copy)]
-pub struct DiscoverOps<'a>(pub(crate) &'a Mail);
 
 #[cfg(test)]
 mod tests {

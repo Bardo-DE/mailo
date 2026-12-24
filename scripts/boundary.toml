@@ -9,19 +9,27 @@
 
 # --- What may not be reached --------------------------------------------------------------------
 
-# The sans-I/O crates know no runtime, store, network or keyring, nor the accounts service's client, its bus
-# vocabulary or the UI kit's capability probe (the desktop's accounts daemon), nor anyview (the attachment
+# The sans-I/O crates know no runtime, store, network or keyring, nor the UI
+# kit's capability probe, nor anyview (the attachment
 # peek and its card): only `mail-ui`'s reader draws, behind its `anyview` feature.
 [[forbid]]
-crates = ["mail-domain", "mail-proto", "mail-logic", "mail-accounts"]
-reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "account-client", "account-dbus", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
+crates = ["mail-domain", "mail-proto", "mail-logic", "mail-discover"]
+reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
 
-# The pure crates that are published stand alone: they reach nothing of the desktop's accounts
-# service (the `account-*` and `base-*` packages of its repository) and not `mail-accounts`, the
-# one unpublished crate that meets it. What they need of an account is `mail-domain`'s own.
+# Accounts are mailo's own: the program reaches none of the desktop's accounts packages, and the
+# pure crates none of its `base-*` ones either.
+[[forbid]]
+crates = ["mail-app"]
+reach_none = ["account-*", "http-core"]
+
+[[forbid]]
+crates = ["mail-domain", "mail-proto", "mail-logic", "mail-discover"]
+reach_none = ["base-*"]
+
+# Below `mail-discover`: what they need of a provider is `mail-domain`'s table.
 [[forbid]]
 crates = ["mail-domain", "mail-proto", "mail-logic"]
-reach_none = ["account-*", "base-*", "mail-accounts"]
+reach_none = ["mail-discover"]
 
 # `mail-core` may use tokio and the network, but nothing that draws: the window's toolkit, the
 # renderer under it, anyview, or `mail-appkit`; the two front-ends sit over one core that knows neither.

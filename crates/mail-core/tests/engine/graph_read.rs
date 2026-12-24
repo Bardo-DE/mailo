@@ -6,7 +6,6 @@
 //! was asked, with which token, and what the store holds afterwards.
 
 use crate::fixture::{acct_account, inbox, now};
-use account_provider::Issuer;
 use jiff::SignedDuration;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
@@ -17,6 +16,7 @@ use mail_core::secrets::OAuthClient;
 use mail_core::secrets::SecretText;
 use mail_core::secrets::{Held, OAuthTokens};
 use mail_core::{Store, read};
+use mail_domain::OAuthIssuer;
 use mail_domain::*;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -1139,7 +1139,7 @@ async fn a_refused_token_is_renewed_once_with_both_graph_permissions() {
             )
             .unwrap(),
         ),
-        ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
+        ..mail_core::secrets::clients::entry(OAuthIssuer::Microsoft, "client-id", None)
     };
     let it = account(port).await;
     let renewal = OAuthTokens::new(

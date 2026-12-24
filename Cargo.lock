@@ -93,99 +93,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "account-capability"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "base-ids",
- "serde",
-]
-
-[[package]]
-name = "account-core"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "account-capability",
- "base-ids",
- "base-secret",
- "base-time",
- "base-url",
- "caller-identity-core",
- "http-core",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "account-discover"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "account-capability",
- "account-core",
- "account-provider",
- "base-url",
- "http-core",
- "roxmltree 0.21.1",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "account-match"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "account-capability",
- "base-ids",
- "serde",
-]
-
-[[package]]
-name = "account-provider"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "account-capability",
- "account-core",
- "account-match",
- "account-sheet",
- "base-ids",
- "base-url",
- "serde",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
-name = "account-sheet"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "account-capability",
- "account-core",
- "account-wire",
- "base-ids",
- "base-url",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "account-wire"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "account-core",
- "account-match",
- "caller-identity-core",
- "serde",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -902,17 +809,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "base-secret"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.1.1#b55836a6630ad1c320771b06e4d8720d5ce9273f"
-dependencies = [
- "secrecy",
- "serde",
- "subtle",
- "zeroize",
-]
-
-[[package]]
 name = "base-spawn"
 version = "0.1.0"
 source = "git+https://github.com/Bardo-DE/ui?tag=v0.1.1#b55836a6630ad1c320771b06e4d8720d5ce9273f"
@@ -926,16 +822,6 @@ dependencies = [
  "jiff",
  "serde",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "base-url"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "base-ids",
- "percent-encoding",
- "serde",
 ]
 
 [[package]]
@@ -1444,15 +1330,6 @@ dependencies = [
  "quick-xml 0.42.0",
  "serde",
  "zip",
-]
-
-[[package]]
-name = "caller-identity-core"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "serde",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4055,28 +3932,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "http-core"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.4#ab6cdd64b06bb5fd89bfd11a07f6a8964e26f451"
-dependencies = [
- "base-time",
- "base-url",
- "http",
- "httpdate",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
-
-[[package]]
-name = "httpdate"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
 name = "hybrid-array"
@@ -5242,19 +5101,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mail-accounts"
-version = "0.1.0"
-dependencies = [
- "account-core",
- "account-discover",
- "account-provider",
- "base-url",
- "jiff",
- "mail-domain",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "mail-app"
 version = "0.1.0"
 dependencies = [
@@ -5270,8 +5116,8 @@ dependencies = [
  "image",
  "jiff",
  "log",
- "mail-accounts",
  "mail-core",
+ "mail-discover",
  "mail-domain",
  "mail-logic",
  "mail-os",
@@ -5329,8 +5175,6 @@ dependencies = [
 name = "mail-core"
 version = "0.1.0"
 dependencies = [
- "account-discover",
- "account-provider",
  "apple-native-keyring-store",
  "atomic-write-file",
  "base64 0.23.1",
@@ -5347,14 +5191,13 @@ dependencies = [
  "hex",
  "hickory-resolver",
  "hmac 0.12.1",
- "http-core",
  "image",
  "interprocess",
  "jiff",
  "keyring-core",
  "log",
- "mail-accounts",
  "mail-core",
+ "mail-discover",
  "mail-domain",
  "mail-logic",
  "mail-parser",
@@ -5400,6 +5243,17 @@ dependencies = [
  "zbus",
  "zbus-secret-service-keyring-store",
  "zeroize",
+]
+
+[[package]]
+name = "mail-discover"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "mail-domain",
+ "percent-encoding",
+ "roxmltree 0.21.1",
+ "serde_json",
 ]
 
 [[package]]
@@ -5549,8 +5403,6 @@ dependencies = [
 name = "mail-ui"
 version = "0.1.0"
 dependencies = [
- "account-core",
- "account-provider",
  "anyview-core",
  "anyview-peek",
  "base-machine",
@@ -5569,7 +5421,6 @@ dependencies = [
  "jiff",
  "keymap",
  "log",
- "mail-accounts",
  "mail-appkit",
  "mail-core",
  "mail-domain",
@@ -5608,8 +5459,6 @@ dependencies = [
 name = "mail-ui-kit"
 version = "0.1.0"
 dependencies = [
- "account-core",
- "account-provider",
  "appearance-settings",
  "arboard",
  "base-machine",
@@ -5624,7 +5473,6 @@ dependencies = [
  "jiff",
  "keymap",
  "log",
- "mail-accounts",
  "mail-core",
  "mail-domain",
  "mail-logic",
@@ -5653,13 +5501,10 @@ dependencies = [
 name = "mail-ui-model"
 version = "0.1.0"
 dependencies = [
- "account-core",
- "account-provider",
  "base-words",
  "email-headers",
  "jiff",
  "log",
- "mail-accounts",
  "mail-core",
  "mail-domain",
  "mail-logic",

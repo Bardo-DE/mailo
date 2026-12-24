@@ -16,14 +16,33 @@ use std::sync::OnceLock;
 
 const TEXT: &str = include_str!("../providers.toml");
 
+/// What a provider goes by in the table and its icon cache: `google`, `microsoft`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
+#[serde(transparent)]
+pub struct ProviderId(String);
+
+impl ProviderId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for ProviderId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// A mail provider.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Provider {
-    /// The id its provider file and its icon cache go by: `google`, `microsoft`.
-    pub id: String,
-    /// What a window calls it.
+    pub id: ProviderId,
+    /// What a window calls the service an account is on.
     pub name: String,
+    /// What the add-account list calls it, when that is not `name`.
+    #[serde(default)]
+    label: Option<String>,
     /// The short name beside a row.
     pub short: String,
     /// Whether the add-account list shows it; the file's order is the list's.
@@ -35,9 +54,18 @@ pub struct Provider {
     /// The hosts its authorization server answers at (an autoconfig document names one).
     #[serde(default)]
     pub issuer_hosts: Vec<String>,
-    /// The domains its addresses and its servers lie under.
+    /// The domains its servers lie under.
     #[serde(default)]
     pub domains: Vec<String>,
+    /// The domains its own addresses are at, whole: `hotmail.com`.
+    #[serde(default)]
+    pub addresses: Vec<String>,
+    /// Domains whose every subdomain is an organisation's at this provider: `onmicrosoft.com`.
+    #[serde(default)]
+    pub tenants: Vec<String>,
+    /// What the mail exchanger of a domain hosted here lies under.
+    #[serde(default)]
+    pub exchangers: Vec<String>,
     /// Other domains the receiving servers sign `Authentication-Results` as.
     #[serde(default)]
     pub also_signs_as: Vec<String>,
@@ -77,6 +105,74 @@ pub struct Provider {
     /// Its Graph API.
     #[serde(default)]
     pub graph: Option<Graph>,
+    /// Its authorization server.
+    #[serde(default)]
+    pub oauth: Option<OAuth>,
+}
+
+/// An authorization server: its pages, and what its sign-in page is asked beyond the standard.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OAuth {
+    /// The page a person signs in on.
+    pub authorize: String,
+    /// Where a code or a refresh token is exchanged.
+    pub token: String,
+    /// Names and values added to the sign-in page's query.
+    #[serde(default)]
+    pub parameters: Vec<(String, String)>,
+}
+
+/// How a person signs an account in at a provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignIn {
+    /// On the issuer's page, in the browser.
+    Browser(OAuthIssuer),
+    /// With a password made for this program alone.
+    AppPassword,
+    /// With the account's password.
+    Password,
+}
+
+/// Whose an address at one of a provider's own domains is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Claim {
+    /// A person's, at a domain the provider gives everyone.
+    Own,
+    /// An organisation's that is the provider's customer.
+    Tenant,
+}
+
+impl Provider {
+    /// What the add-account list calls it.
+    pub fn label(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.name)
+    }
+
+    pub fn sign_in(&self) -> SignIn {
+        match (self.issuer, self.passwords) {
+            (Some(issuer), _) => SignIn::Browser(issuer),
+            (None, Passwords::AppOnly) => SignIn::AppPassword,
+            (None, Passwords::Accepted | Passwords::Refused) => SignIn::Password,
+        }
+    }
+
+    /// Whether addresses at `domain`, in lower case, are the provider's, and whose they are.
+    pub fn claims(&self, domain: &str) -> Option<Claim> {
+        if self.tenants.iter().any(|tenants| under(domain, tenants)) {
+            Some(Claim::Tenant)
+        } else {
+            self.addresses
+                .iter()
+                .any(|own| own == domain)
+                .then_some(Claim::Own)
+        }
+    }
+
+    /// Whether a mail exchanger at `host`, in lower case, is one of the provider's.
+    pub fn receives_at(&self, host: &str) -> bool {
+        self.exchangers.iter().any(|theirs| under(host, theirs))
+    }
 }
 
 /// What a password does at a provider's servers.
@@ -271,7 +367,7 @@ fn table() -> &'static Table {
                     let provider = file
                         .provider
                         .iter()
-                        .find(|p| p.id == *id)
+                        .find(|p| p.id.as_str() == id)
                         .expect("a brand names a provider that is in the file");
                     domains.extend(provider.domains.iter().cloned());
                 }
@@ -297,7 +393,7 @@ pub fn all() -> &'static [Provider] {
 
 /// The provider with this id.
 pub fn by_id(id: &str) -> Option<&'static Provider> {
-    all().iter().find(|provider| provider.id == id)
+    all().iter().find(|provider| provider.id.as_str() == id)
 }
 
 /// The provider whose domains `host` is, or lies under. Case and a trailing dot do not matter.
@@ -308,9 +404,13 @@ pub fn by_host(host: &str) -> Option<&'static Provider> {
         .find(|provider| provider.domains.iter().any(|domain| under(&host, domain)))
 }
 
-/// The provider an address's domain is, or lies under.
-pub fn by_address(address: &str) -> Option<&'static Provider> {
-    by_host(address.rsplit_once('@')?.1)
+/// The provider whose own domain an address at `domain` is at, and whose the address is. A domain
+/// no provider lists, someone's own, is nobody's here: only a lookup finds who hosts it.
+pub fn claiming(domain: &str) -> Option<(&'static Provider, Claim)> {
+    let domain = domain.to_ascii_lowercase();
+    all()
+        .iter()
+        .find_map(|provider| Some((provider, provider.claims(&domain)?)))
 }
 
 /// The provider whose authorization server answers at `host`.
@@ -396,6 +496,9 @@ mod tests {
             for domain in provider
                 .domains
                 .iter()
+                .chain(&provider.addresses)
+                .chain(&provider.tenants)
+                .chain(&provider.exchangers)
                 .chain(&provider.also_signs_as)
                 .chain(&provider.issuer_hosts)
             {
@@ -431,12 +534,15 @@ mod tests {
                     !provider.scopes.is_empty(),
                     "{id}: an issuer with no scopes"
                 );
+                let oauth = provider.oauth.as_ref().expect(id);
+                assert!(https(&oauth.authorize) && https(&oauth.token), "{id}");
             } else {
                 assert!(
-                    provider.scopes.is_empty() && provider.issuer_hosts.is_empty(),
+                    provider.scopes.is_empty()
+                        && provider.issuer_hosts.is_empty()
+                        && provider.oauth.is_none(),
                     "{id}"
                 );
-                assert_eq!(provider.passwords, Passwords::Accepted, "{id}");
             }
             if provider.passwords != Passwords::Accepted {
                 assert!(
@@ -447,7 +553,7 @@ mod tests {
             if let Some(scope) = &provider.smtp_scope {
                 assert!(provider.scopes.contains(scope), "{id}: {scope}");
             }
-            if provider.issuer.is_some() {
+            if !provider.addresses.is_empty() || !provider.exchangers.is_empty() {
                 assert!(
                     provider.imap.is_some() && provider.smtp.is_some(),
                     "{id}: no servers"
@@ -468,15 +574,19 @@ mod tests {
     fn a_domain_belongs_to_one_provider() {
         let mut claimed: Vec<(&str, &str)> = Vec::new();
         for provider in all() {
-            for domain in &provider.domains {
+            for domain in [&provider.domains, &provider.addresses, &provider.tenants]
+                .into_iter()
+                .flatten()
+            {
                 for (other, id) in &claimed {
                     assert!(
-                        !under(domain, other) && !under(other, domain),
+                        *id == provider.id.as_str()
+                            || !under(domain, other) && !under(other, domain),
                         "{} and {id} both claim {domain}",
                         provider.id
                     );
                 }
-                claimed.push((domain, &provider.id));
+                claimed.push((domain, provider.id.as_str()));
             }
         }
     }
@@ -569,11 +679,42 @@ mod tests {
         ] {
             assert_eq!(by_host(host).map(|p| p.id.as_str()), provider, "{host}");
         }
-        assert_eq!(
-            by_address("me@Gmail.com").map(|p| p.id.as_str()),
-            Some("google")
-        );
-        assert_eq!(by_address("no-domain"), None);
+    }
+
+    #[test]
+    fn an_address_is_a_providers_by_its_whole_domain_or_its_tenant() {
+        for (domain, want) in [
+            ("Gmail.com", Some(("google", Claim::Own))),
+            ("hotmail.com", Some(("microsoft", Claim::Own))),
+            ("onmicrosoft.com", Some(("microsoft", Claim::Tenant))),
+            (
+                "contoso.onmicrosoft.com",
+                Some(("microsoft", Claim::Tenant)),
+            ),
+            ("mac.com", Some(("icloud", Claim::Own))),
+            ("sub.gmail.com", None),
+            ("notonmicrosoft.com", None),
+            // A server's domain, where nobody has an address.
+            ("office365.com", None),
+        ] {
+            let got = claiming(domain).map(|(p, claim)| (p.id.as_str(), claim));
+            assert_eq!(got, want, "{domain}");
+        }
+    }
+
+    #[test]
+    fn a_provider_signs_in_the_one_way_its_entry_says() {
+        for (id, want) in [
+            ("google", SignIn::Browser(OAuthIssuer::Google)),
+            ("microsoft", SignIn::Browser(OAuthIssuer::Microsoft)),
+            ("fastmail", SignIn::AppPassword),
+            ("icloud", SignIn::AppPassword),
+            ("yahoo", SignIn::AppPassword),
+            ("gmx", SignIn::Password),
+            ("generic-imap", SignIn::Password),
+        ] {
+            assert_eq!(by_id(id).map(Provider::sign_in), Some(want), "{id}");
+        }
     }
 
     #[test]

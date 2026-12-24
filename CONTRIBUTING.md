@@ -11,11 +11,8 @@ Effects live at the edges, and the layering encodes that:
   disk, runtime or window. When one seems to need an effect, the effect belongs to the caller:
   `Op::apply` returns a `RemoteIntent` rather than performing one, and `Machine::feed` returns an
   `IoNeed` rather than satisfying it.
-- `mail-accounts` is pure too, and is the one place mailo's mail types (`AccountId`, `OAuthIssuer`,
-  `mail_proto::Credential`) are converted to and from the accounts service's, and where the
-  decisions over what the service says live: discovery, which
-  provider an address is on, the sign-in's errors and the invitation's calendar. The pure crates
-  above, `mail-logic` included, name nothing of the service (`scripts/boundary.toml` holds them to it).
+- `mail-discover` is pure too: which servers an address's mail is on. It names the questions to ask
+  (documents, SRV and MX records) and reads the answers; `mail-core` asks them.
 - `mail-store` may touch the disk, and is the only crate that speaks SQL.
 - `mail-core` may use tokio, but has no window and no terminal in it. Its layers, held by
   `scripts/check-source.sh`: `net` (the wire: connections, TLS, DNS, HTTP) and `secrets` (the
@@ -93,8 +90,8 @@ between backing off, asking for reauthentication and giving up.
 
 `now: jiff::Timestamp` is an argument. There is no `Clock` trait and no `Timestamp::now()` in the
 pure crates (`mail-domain`, `email-headers`, `bimi`, `email-crypto`, `mail-proto`,
-`email-sanitize`, `email-quote`, `mail-logic` and `mail-accounts`), and
-`mail-logic` and `mail-accounts` hold it with clippy's `disallowed-methods` (their `clippy.toml`),
+`email-sanitize`, `email-quote`, `mail-logic` and `mail-discover`), and
+`mail-logic` and `mail-discover` hold it with clippy's `disallowed-methods` (their `clippy.toml`),
 tests included: tests use fixed instants. `std::time::Duration` is for configured intervals,
 `jiff::Span` for arithmetic on a `Timestamp` or `Zoned`.
 
@@ -166,7 +163,7 @@ for s in scripts/check-*.sh; do bash "$s"; done
 - `check-source.sh`: the greps over sources that are not dependencies: no part of the window named
   in the lower crates, anyview's paths, no runtime, environment read or terminal in `mail-core` and
   the libraries under it, no `Result<_, String>` in `mail-core`, no SQL above `mail-store`, and the
-  word lists that live in data. What `mail-logic` and `mail-accounts` may call (a clock, a fresh
+  word lists that live in data. What `mail-logic` and `mail-discover` may call (a clock, a fresh
   id, the environment, the terminal) is clippy's: their `clippy.toml` and `[lints]`.
 - Test binaries are named in each crate's `Cargo.toml` (`autotests = false` and a `[[test]]` for
   each): a new test file is a module of a binary that is already there, not another binary.

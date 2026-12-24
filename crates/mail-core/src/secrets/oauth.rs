@@ -5,8 +5,8 @@
 use crate::net::http::{BodyError, body_up_to};
 use crate::secrets::clients::{self, OAuthClient};
 use crate::secrets::{Credential, CredentialError, ExchangeFault, SecretText};
-use account_provider::Issuer;
 use jiff::Timestamp;
+use mail_domain::OAuthIssuer;
 use oauth2::basic::{BasicClient, BasicErrorResponse, BasicTokenResponse};
 use oauth2::{
     AuthType, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet,
@@ -79,18 +79,26 @@ fn endpoint(text: &str) -> Result<url::Url, BadEndpoint> {
 type Issuing =
     BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
 
-fn issuing(client: &OAuthClient) -> Result<Issuing, CredentialError> {
-    let at = clients::endpoints(client)?;
+fn issuing(client: &OAuthClient) -> Issuing {
+    let at = clients::endpoints(client);
     let issuing = BasicClient::new(ClientId::new(client.client_id.clone()))
         // Google and Microsoft both take the client in the form, and a client with no secret can
         // be named nowhere else.
         .set_auth_type(AuthType::RequestBody)
         .set_auth_uri(at.authorize)
         .set_token_uri(at.token);
-    Ok(match &client.client_secret {
+    match &client.client_secret {
         Some(secret) => issuing.set_client_secret(ClientSecret::new(secret.expose().to_owned())),
         None => issuing,
-    })
+    }
+}
+
+/// `issuer`'s authorization server, from the provider table.
+pub(super) fn server(issuer: OAuthIssuer) -> &'static mail_domain::providers::OAuth {
+    mail_domain::providers::by_issuer(issuer)
+        .oauth
+        .as_ref()
+        .unwrap_or_else(|| unreachable!("a provider with an issuer names its server"))
 }
 
 /// One sign-in under way: the page to open, and what its answer is checked and redeemed with.
@@ -102,35 +110,23 @@ pub(super) struct Page {
 }
 
 /// The page to sign in as `client` on, coming back to `redirect`.
-pub(super) fn page(
-    client: &OAuthClient,
-    scopes: &[String],
-    redirect: RedirectUrl,
-) -> Result<Page, CredentialError> {
-    let issuing = issuing(client)?.set_redirect_uri(redirect.clone());
+pub(super) fn page(client: &OAuthClient, scopes: &[String], redirect: RedirectUrl) -> Page {
+    let issuing = issuing(client).set_redirect_uri(redirect.clone());
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let mut asking = issuing
         .authorize_url(CsrfToken::new_random)
         .add_scopes(scopes.iter().cloned().map(Scope::new))
         .set_pkce_challenge(challenge);
-    if client.issuer == Issuer::Google {
-        // Without the first two Google gives no refresh token, and the account stops working an
-        // hour later. The third keeps what an earlier sign-in was granted.
-        for (name, value) in [
-            ("access_type", "offline"),
-            ("prompt", "consent"),
-            ("include_granted_scopes", "true"),
-        ] {
-            asking = asking.add_extra_param(name, value);
-        }
+    for (name, value) in &server(client.issuer).parameters {
+        asking = asking.add_extra_param(name, value);
     }
     let (url, state) = asking.url();
-    Ok(Page {
+    Page {
         url,
         state,
         verifier,
         redirect,
-    })
+    }
 }
 
 /// What an issuer gave.
@@ -184,7 +180,7 @@ pub(super) async fn redeem(
     scopes: &[String],
     now: Timestamp,
 ) -> Result<Granted, CredentialError> {
-    let issuing = issuing(client)?.set_redirect_uri(page.redirect);
+    let issuing = issuing(client).set_redirect_uri(page.redirect);
     let mut exchange = issuing.exchange_code(code).set_pkce_verifier(page.verifier);
     if let Some(scope) = redeem_scope(scopes) {
         exchange = exchange.add_extra_param("scope", scope);
@@ -202,7 +198,7 @@ pub(super) async fn renew(
     scopes: &[String],
     now: Timestamp,
 ) -> Result<Granted, CredentialError> {
-    let issuing = issuing(client)?;
+    let issuing = issuing(client);
     let token = RefreshToken::new(refresh.expose().to_owned());
     let answer = issuing
         .exchange_refresh_token(&token)
@@ -337,10 +333,10 @@ mod tests {
         list.iter().map(|s| (*s).to_owned()).collect()
     }
 
-    fn asked(issuer: Issuer, scopes: &[String]) -> Vec<(String, String)> {
+    fn asked(issuer: OAuthIssuer, scopes: &[String]) -> Vec<(String, String)> {
         let redirect = RedirectUrl::new("http://127.0.0.1:4000".to_owned()).unwrap();
         let client = clients::entry(issuer, "cid", None);
-        let page = page(&client, scopes, redirect).unwrap();
+        let page = page(&client, scopes, redirect);
         page.url.query_pairs().into_owned().collect()
     }
 
@@ -352,7 +348,7 @@ mod tests {
     #[test]
     fn the_page_asks_for_a_code_with_a_challenge_and_google_for_a_refresh_token() {
         let google = asked(
-            Issuer::Google,
+            OAuthIssuer::Google,
             &scopes(&["https://mail.google.com/", "email"]),
         );
         for (name, wanted) in [
@@ -373,7 +369,7 @@ mod tests {
                 "{name}"
             );
         }
-        let microsoft = asked(Issuer::Microsoft, &scopes(&["offline_access"]));
+        let microsoft = asked(OAuthIssuer::Microsoft, &scopes(&["offline_access"]));
         assert_eq!(value(&microsoft, "access_type"), None);
         assert_eq!(value(&microsoft, "prompt"), None);
     }

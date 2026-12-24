@@ -4,7 +4,6 @@
 use super::*;
 use crate::add_account::choices;
 use crate::add_account::flow::{Do, Flow, Step};
-use account_core::ProviderId;
 use mail_core::client::SecretText;
 use mail_core::client::discover::{Gap, Source};
 use mail_domain::presets::Manual;
@@ -178,7 +177,7 @@ impl Sheet {
     async fn signs_in(&mut self, id: &str, address: &str, password: Option<&str>) {
         let typed = password.map(|text| Event::Password(Password::new(text.to_owned())));
         let events = [
-            Event::Pick(ProviderId::parse(id).unwrap()),
+            Event::Pick(mail_domain::providers::by_id(id).unwrap().id.clone()),
             Event::Address(address.to_owned()),
         ]
         .into_iter()
@@ -272,7 +271,7 @@ async fn dropping_a_browser_sign_in_ends_it() {
     });
     let (tell, mut told) = mpsc::unbounded_channel();
     let job = Job::Browser {
-        issuer: Issuer::Google,
+        issuer: OAuthIssuer::Google,
         scopes: Vec::new(),
     };
     let task = tokio::spawn(run(job, seams, into(&tell)));
