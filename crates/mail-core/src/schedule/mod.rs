@@ -239,7 +239,7 @@ impl Scheduler {
     /// already known waits one beat. Returns each account's link as it stood.
     pub async fn run(
         mut self,
-        mut inbox: UnboundedReceiver<Note>,
+        inbox: &mut UnboundedReceiver<Note>,
         end: End,
     ) -> Vec<(AccountId, Link)> {
         let known: Vec<AccountId> = self.links.keys().cloned().collect();

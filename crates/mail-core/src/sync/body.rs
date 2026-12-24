@@ -6,11 +6,10 @@
 //! dropped connection and "sign in again" for a rejected credential, which are different
 //! choices.
 //!
-//! IMAP and Graph address one message by its own reference, so those work. POP3 does not: a
+//! IMAP, Graph and JMAP address one message by its own reference, so those work. POP3 does not: a
 //! message is `RETR`ed by a number that only the session which listed it can resolve, and a
 //! single-message fetch has no listing, so the account's sync is the only way a POP3 body
-//! arrives. JMAP's engine fetches bodies only as a mailbox pass and offers no call for one
-//! email. Those, and local mail, answer [`Retry::Fatal`] ([`super::access`]) rather than running
+//! arrives. POP3 and local mail answer [`Retry::Fatal`] ([`super::access`]) rather than running
 //! a whole pass the caller did not ask for.
 
 use super::access::access;

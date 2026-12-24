@@ -6,7 +6,7 @@ use crate::sync::live::{lost, pushes, unsupported};
 use crate::sync::report::{Done, PassFailure};
 use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, poll_floor};
-use mail_domain::{Filter, Folder, JMAP_ALL, LabelId, MailboxRef};
+use mail_domain::{Filter, Folder, JMAP_ALL, LabelId, MailboxRef, MessageId};
 use mail_logic::accounts::Configured;
 use mail_logic::schedule::Lost;
 use mail_net::time::Clock;
@@ -27,7 +27,11 @@ async fn engine(run: &Run<'_>, mode: Mode) -> Result<JmapEngine, PassFailure> {
         run.store.clone(),
         renewal.unwrap_or_else(|| Arc::new(held)),
     )
-    .map(|engine| engine.with_wanted(run.wanted.clone()))
+    .map(|engine| {
+        engine
+            .with_wanted(run.wanted.clone())
+            .downloading_since(run.account.window.since(run.now))
+    })
     .map_err(|e| PassFailure::of("", e))
 }
 
@@ -37,6 +41,16 @@ impl Access for Jmap {
             let mut engine = engine(run, pass.mode).await?;
             crate::sync::jmap::drive(&mut engine, run.account, pass.cancel, run.now, pass.emit)
                 .await
+        })
+    }
+
+    fn body<'a>(&'a self, run: &'a Run<'a>, message: MessageId) -> Answer<'a, ()> {
+        Box::pin(async move {
+            engine(run, Mode::Once)
+                .await?
+                .fetch_body(message, &CancellationToken::new(), run.now)
+                .await
+                .map_err(|e| PassFailure::of("cannot download the message: ", e))
         })
     }
 

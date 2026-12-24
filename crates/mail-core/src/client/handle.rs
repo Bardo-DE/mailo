@@ -494,11 +494,8 @@ impl Client {
             return;
         }
         shared.task(|shared| async move {
-            let Some(run) = crate::client::fetch::run(shared.clone()).await else {
-                return;
-            };
             tokio::select! {
-                () = run => {}
+                () = crate::client::fetch::run(shared.clone()) => {}
                 () = shared.stop.cancelled() => {}
             }
             // Stopped: the scheduler is dropped, and with it the token of each running pass,

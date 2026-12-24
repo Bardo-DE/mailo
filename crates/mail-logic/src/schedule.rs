@@ -45,7 +45,8 @@ pub struct Timing {
     pub beat: Duration,
     /// How soon after being wanted a live watch connects.
     pub first: Duration,
-    /// The floor under the wait between one lost connection and the next attempt.
+    /// The floor under the wait between one lost connection and the next attempt, and the wait
+    /// before fetching begins again after it panicked.
     pub retry: Duration,
 }
 

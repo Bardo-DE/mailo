@@ -512,6 +512,29 @@ impl Courier {
         Ok(())
     }
 
+    /// [`Self::body`] of `message`, at the first of its addresses that is `mine` to read.
+    pub async fn body_of(
+        &self,
+        pull: &dyn Pull,
+        message: MessageId,
+        mine: impl Fn(&RemoteRef) -> bool,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        let mut read = self.store.read().await?;
+        let remote = remote::addresses_of(&mut read, message)
+            .await?
+            .into_iter()
+            .find(mine)
+            .ok_or_else(|| {
+                ProtoError::Unsupported(
+                    "fetching a message that has no address this account can read".to_owned(),
+                )
+            })?;
+        drop(read);
+        self.body(pull, remote, cancel, now).await
+    }
+
     /// Download and store the body of the one message at `remote`, for whoever is waiting on it.
     pub async fn body(
         &self,

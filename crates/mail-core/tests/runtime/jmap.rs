@@ -335,6 +335,26 @@ async fn a_first_sync_fetches_headers_then_bodies_and_files_by_mailbox() {
     );
 }
 
+/// Mail older than the account keeps by itself comes as headers alone, and opening it brings the
+/// rest.
+#[tokio::test]
+async fn mail_older_than_the_window_is_fetched_when_it_is_opened() {
+    let mut s = setup().await;
+    seed(&s.fake);
+    s.engine = s.engine.downloading_since(Some(now()));
+    let report = pass(&mut s).await;
+    assert_eq!((report.headers_fetched, report.bodies_fetched), (3, 0));
+    let hello = held(&s.store, 1).await.unwrap();
+    assert!(!matches!(hello.body, Body::Present { .. }), "{hello:?}");
+
+    s.engine
+        .fetch_body(hello.id, &CancellationToken::new(), now())
+        .await
+        .unwrap();
+    let hello = held(&s.store, 1).await.unwrap();
+    assert!(matches!(&hello.body, Body::Present { text: Some(t), .. } if t.contains("pelicans")));
+}
+
 #[tokio::test]
 async fn what_the_pass_is_told_arrived_can_be_acted_on_before_the_outbox_drains() {
     let mut s = setup().await;

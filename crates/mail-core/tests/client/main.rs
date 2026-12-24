@@ -638,6 +638,31 @@ fn a_client_fetches_on_a_thread_of_its_own_the_accounts_it_has_and_those_added_a
     client.shutdown(Duration::from_secs(1));
 }
 
+/// A panic while the scheduler answers something ends what it was doing, not fetching: it begins
+/// again, and the accounts are fetched.
+#[test]
+fn fetching_begins_again_after_it_panics() {
+    let (store, _dir) = on_disk();
+    let account = imap_account(&store, 1);
+    let client = client(&store);
+    let (mut seams, passes) = counting();
+    seams.timing.retry = Duration::ZERO;
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let asking = asked.clone();
+    // The scheduler asks it before anything else it does for an account.
+    seams.schedule = Arc::new(move || {
+        let before = asking.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert_ne!(before, 0, "a seam that panics once");
+        mail_logic::schedule::Schedule::Window
+    });
+    client.fetch(seams);
+    until("the pass after the panic", || {
+        passes.lock().unwrap().contains(&account)
+    });
+    assert!(asked.load(std::sync::atomic::Ordering::SeqCst) > 1);
+    client.shutdown(Duration::from_secs(1));
+}
+
 /// A pass is handed the client's own `wanted`: what a window asks of its client reaches the
 /// passes that client runs, and a second client's passes do not hear it.
 #[test]

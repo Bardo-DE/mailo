@@ -98,7 +98,7 @@ impl Incoming {
                 searchable: true,
                 has_quota: true,
                 pushes: true,
-                fetches_one: false,
+                fetches_one: true,
                 folder_tree: false,
                 writes_mailboxes: false,
                 server_drafts: true,

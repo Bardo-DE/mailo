@@ -1195,7 +1195,7 @@ pub async fn folder_now_with(
         account: &account,
         wanted,
     };
-    if !account.plan.incoming.caps().fetches_one {
+    if !account.plan.incoming.caps().folder_tree {
         // Not a pass that failed: a request there is nothing to fetch for.
         return Err(pass_error(access::refusal(&run, "fetch one folder")));
     }

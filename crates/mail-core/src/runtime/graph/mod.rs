@@ -18,8 +18,7 @@ use mail_domain::{
     AccountCaps, AccountId, AccountPlan, AuthPlan, Filter, MailboxRef, MessageId, RemoteRef,
     Vacation, WatchMode, presets::graph_poll_every,
 };
-use mail_proto::ProtoError;
-use mail_store::{Store, StoreError, folder, remote};
+use mail_store::{Store, StoreError, folder};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -171,18 +170,10 @@ impl GraphEngine {
         cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
-        let mut read = self.courier.store.read().await?;
-        let remote = remote::addresses_of(&mut read, message)
-            .await?
-            .into_iter()
-            .find(|remote| matches!(remote, RemoteRef::Graph { .. }))
-            .ok_or_else(|| {
-                ProtoError::Unsupported(
-                    "fetching a message that has no address this account can read".to_owned(),
-                )
-            })?;
-        drop(read);
-        self.courier.body(&self.server, remote, cancel, now).await
+        let mine = |remote: &RemoteRef| matches!(remote, RemoteRef::Graph { .. });
+        self.courier
+            .body_of(&self.server, message, mine, cancel, now)
+            .await
     }
 
     /// Send what is due in the outbox.

@@ -174,7 +174,7 @@ impl SyncOps<'_> {
             wanted,
             ends: Mutex::new(BTreeMap::new()),
         });
-        let (tx, inbox) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, mut inbox) = tokio::sync::mpsc::unbounded_channel();
         let scheduler = Scheduler::new(
             host.clone(),
             mail.store().clone(),
@@ -190,7 +190,7 @@ impl SyncOps<'_> {
         )]
         let _ = tx.send(Note::Accounts(intervals(mail).await));
         tokio::select! {
-            _ = scheduler.run(inbox, end) => {}
+            _ = scheduler.run(&mut inbox, end) => {}
             () = answer(asked, mail, tx.clone()) => {}
             () = follow(accounts, mail, tx) => {}
         }

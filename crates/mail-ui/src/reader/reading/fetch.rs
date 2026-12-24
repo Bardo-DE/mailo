@@ -194,8 +194,8 @@ pub(super) async fn account_address(client: &Client, account: AccountId) -> Stri
         .map_or_else(|| "this account".to_owned(), |stored| stored.plan.address)
 }
 
-/// Whether opening a headers-only message of this account should fetch it at once: IMAP and
-/// Graph can; POP3, JMAP and local accounts get their bodies with a sync.
+/// Whether opening a headers-only message of this account should fetch it at once: IMAP,
+/// Graph and JMAP can; POP3 and local accounts get their bodies with a sync.
 pub(super) async fn fetches_on_open(client: &Client, account: AccountId) -> bool {
     client
         .stored()

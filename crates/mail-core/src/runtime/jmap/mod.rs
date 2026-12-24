@@ -11,7 +11,8 @@ use mail_auth::TokenSource;
 use mail_backends::jmap::Jmap;
 use mail_backends::{AutoReply, Heard, Push, Quota};
 use mail_domain::{
-    AccountCaps, AccountId, AccountPlan, Filter, JMAP_ALL, LabelId, MailboxRef, Retryable, Vacation,
+    AccountCaps, AccountId, AccountPlan, Filter, JMAP_ALL, LabelId, MailboxRef, MessageId,
+    RemoteRef, Retryable, Vacation,
 };
 use mail_net::time::Clock;
 use mail_proto::Storage;
@@ -89,6 +90,26 @@ impl JmapEngine {
     pub fn with_wanted(mut self, wanted: crate::runtime::wanted::Wanted) -> Self {
         self.courier.wanted = wanted;
         self
+    }
+
+    /// Fetch by itself only the bodies of messages dated at `since` or later; `None` for all.
+    pub fn downloading_since(mut self, since: Option<Timestamp>) -> Self {
+        self.courier.since = since;
+        self
+    }
+
+    /// Fetch one message's body now, and store it: what the reader asks for when it opens a
+    /// message no pass has fetched whole.
+    pub async fn fetch_body(
+        &self,
+        message: MessageId,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        let mine = |remote: &RemoteRef| matches!(remote, RemoteRef::Jmap { .. });
+        self.courier
+            .body_of(&self.server, message, mine, cancel, now)
+            .await
     }
 
     /// The one mailbox every address of this account is held under.
