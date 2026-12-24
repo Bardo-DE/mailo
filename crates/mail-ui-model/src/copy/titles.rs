@@ -44,6 +44,8 @@ pub const VIPS: &str = "VIPs";
 pub const OTHER_KEYS: &str = "Other Keys";
 /// A rule's page before it is kept.
 pub const NEW_RULE: &str = "New Rule";
+pub const NEW_CONTACT: &str = "New Contact";
+pub const NEW_SPACE: &str = "New Space";
 /// The vacation reply's page under Rules.
 pub const VACATION_REPLY: &str = "Vacation Reply";
 /// Settings' page of every address's signatures.

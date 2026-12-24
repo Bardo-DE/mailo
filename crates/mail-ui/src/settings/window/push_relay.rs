@@ -9,6 +9,7 @@
 //! keeps what was typed until it is changed. Keeping one moves the revision, so the window's
 //! scheduler reads again which accounts are pushed to.
 
+use crate::settings::field::leave_field;
 use dioxus::prelude::*;
 use mail_core::client::RelayRefused;
 use mail_core::client::{CallError, Fault};
@@ -79,6 +80,7 @@ pub fn PushRelay(row: AccountRow) -> Element {
                 value: typed(),
                 placeholder: row::PUSH_RELAY_EXAMPLE,
                 validity: refusal(failed()),
+                onkey: leave_field,
                 oninput: move |text: String| {
                     typed.set(text);
                     failed.set(None);

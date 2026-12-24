@@ -9,6 +9,7 @@
 //! A folder picked for a role is laid over what the server says (the client's `with_picks`), so
 //! the next refresh of the server's folders keeps it; "Automatic" gives the role back.
 
+use crate::settings::field::leave_field;
 use dioxus::prelude::*;
 use mail_core::client::Syncing;
 use mail_domain::MailboxRole;
@@ -72,6 +73,7 @@ pub fn About(row: AccountRow) -> Element {
                     value: typed(),
                     placeholder: row.address.clone(),
                     common: Common { id: Some("acct-description".to_owned()), ..Common::default() },
+                    onkey: leave_field,
                     oninput: move |value: String| typed.set(value),
                     onchange: move |value: String| {
                         let account = described.clone();

@@ -35,13 +35,13 @@ pub const NOTIFY_FOR_ACCOUNTS: &str = "Notify for accounts";
 pub const APPEARANCE: &str = "Appearance";
 pub const MAIL: &str = "Mail";
 /// Settings › Privacy: what a message's remote content may learn about the reader.
-pub const REMOTE_CONTENT: &str = "Remote Content";
+pub const REMOTE_CONTENT: &str = "Remote content";
 pub const MESSAGE_LIST: &str = "Message list";
 pub const COMPOSING: &str = "Composing";
 /// Deleting, and how long Trash and Spam keep mail.
 pub const MAILBOXES: &str = "Mailboxes";
 /// Settings › Junk Mail: the switches for the senders the filter never calls junk.
-pub const NEVER_JUNK_MAIL_FROM: &str = "Never Junk Mail From";
+pub const NEVER_JUNK_MAIL_FROM: &str = "Never junk mail from";
 /// An account's keys and certificates, on its page in Settings.
 pub const ENCRYPTION: &str = "Encryption";
 /// An account's servers and sign-in, on its page in Settings: the one place a protocol is named.

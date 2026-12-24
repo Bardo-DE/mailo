@@ -4,7 +4,9 @@
 //! The Full name field is kept when it is left or Return is pressed, as a Space's name is. An
 //! alias is edited in fields of its own under the list, opened by its row or by Add Alias…, and
 //! kept by Save, which is where a typed address is read: one that is not an address, or that the
-//! account already sends as, is said under the fields and nothing is kept. Remove Alias takes it
+//! account already sends as, is said under the fields and nothing is kept. The fields open with the
+//! keyboard in Name and scrolled into view, and leaving them with something typed asks first
+//! ([`crate::settings::unsaved`]). Remove Alias takes it
 //! off the account at once; a draft written as it goes back to the account's own address
 //! (`mail_core::client::testing::core::identity::remove_alias`), so nothing is lost and nothing asks first.
 //!
@@ -13,11 +15,14 @@
 //! one alike.
 
 use crate::settings::css;
+use crate::settings::field::leave_field;
+use crate::settings::unsaved::{Edits, leave, use_unsaved};
 use dioxus::prelude::*;
 use mail_core::client::identity::Typed;
 use mail_domain::AccountId;
 use mail_domain::{Identity, IdentityId, IsDefault};
 use mail_ui_kit::common::Problem;
+use mail_ui_kit::host::Host;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
 use ui_components::components::content::label::Label;
@@ -44,6 +49,8 @@ pub const ADD_ALIAS_ROW: &str = "account-add-alias";
 struct Editing {
     id: Option<IdentityId>,
     typed: Typed,
+    /// What the fields opened holding.
+    opened: Typed,
     refused: Option<String>,
 }
 
@@ -144,8 +151,8 @@ fn remove(id: IdentityId, mut editing: Signal<Option<Editing>>) {
     });
 }
 
-/// One of an alias's fields: `label`, holding what `field` reads of what is typed, writing what
-/// is typed through `write`, and Return saving.
+/// One of an alias's fields: `label`, holding `value`, writing what is typed through `write`,
+/// and Return saving. It takes the keyboard as `focus` says.
 fn field(
     account: AccountId,
     label: &'static str,
@@ -153,6 +160,7 @@ fn field(
     value: String,
     editing: Signal<Option<Editing>>,
     write: fn(&mut Typed, String),
+    focus: FieldFocus,
 ) -> Element {
     let mut editing = editing;
     rsx! {
@@ -161,6 +169,8 @@ fn field(
                 label,
                 value,
                 placeholder,
+                focus,
+                onkey: leave_field,
                 oninput: move |typed: String| {
                     if let Some(open) = editing.write().as_mut() {
                         write(&mut open.typed, typed);
@@ -185,7 +195,11 @@ pub fn SendsAs(account: AccountId) -> Element {
             async move { identities(&account).await }
         }
     });
-    let mut editing = use_signal(|| None::<Editing>);
+    let editing = use_signal(|| None::<Editing>);
+    use_unsaved(move || match &*editing.peek() {
+        Some(open) if open.typed != open.opened => Edits::Unsaved,
+        Some(_) | None => Edits::Kept,
+    });
     let mut failed = use_signal(|| None::<(&'static str, String)>);
     // An unreadable list is said, once, and drawn as an account with no name and no aliases; the
     // page's other groups are still worth showing.
@@ -217,6 +231,7 @@ pub fn SendsAs(account: AccountId) -> Element {
             let opened = Editing {
                 id: Some(alias.id),
                 typed: Typed::of(alias),
+                opened: Typed::of(alias),
                 refused: None,
             };
             let on = open.as_ref().is_some_and(|open| open.id == Some(alias.id));
@@ -229,7 +244,7 @@ pub fn SendsAs(account: AccountId) -> Element {
                         detail,
                         size: RowSize::Settings,
                         accessory: if on { Accessory::Check(Check::On) } else { Accessory::Chevron },
-                        onclick: Some(EventHandler::new(move |_| editing.set(Some(opened.clone())))),
+                        onclick: Some(EventHandler::new(move |_| open_fields(editing, opened.clone()))),
                         common: Common {
                             id: Some(alias_row_id(alias.id)),
                             aria_label: Some(copy::aria::details_for(&shown)),
@@ -248,11 +263,12 @@ pub fn SendsAs(account: AccountId) -> Element {
                 leading: mail_ui_kit::common::add_mark(),
                 title: copy::controls::ADD_ALIAS,
                 size: RowSize::Settings,
-                onclick: Some(EventHandler::new(move |_| editing.set(Some(Editing {
+                onclick: Some(EventHandler::new(move |_| open_fields(editing, Editing {
                     id: None,
                     typed: Typed::default(),
+                    opened: Typed::default(),
                     refused: None,
-                })))),
+                }))),
                 common: Common {
                     id: Some(ADD_ALIAS_ROW.to_owned()),
                     aria_label: Some(copy::controls::ADD_ALIAS.to_owned()),
@@ -270,6 +286,7 @@ pub fn SendsAs(account: AccountId) -> Element {
                     label: copy::fields::FULL_NAME,
                     value: name(),
                     placeholder: copy::fields::FULL_NAME_EXAMPLE,
+                    onkey: leave_field,
                     oninput: move |typed: String| name.set(typed),
                     onblur: move |()| keep_name(&for_name, &name.peek(), failed),
                     onsubmit: move |_| keep_name(&for_submit, &name.peek(), failed),
@@ -283,39 +300,61 @@ pub fn SendsAs(account: AccountId) -> Element {
         if let Some((title, why)) = failed() {
             Problem { title, why, onclose: move |()| failed.set(None) }
         }
-        if let Some(open) = open {
-            FormSection { title: Some(copy::headers::ALIAS.to_owned()),
-                {field(account.clone(), copy::fields::NAME, copy::fields::FULL_NAME_EXAMPLE, open.typed.name.clone(), editing, |typed, text| typed.name = text)}
-                {field(account.clone(), copy::fields::EMAIL, copy::fields::ALIAS_EXAMPLE, open.typed.email.clone(), editing, |typed, text| typed.email = text)}
-                {field(account.clone(), copy::fields::REPLY_TO, copy::fields::REPLY_TO_EXAMPLE, open.typed.reply_to.clone(), editing, |typed, text| typed.reply_to = text)}
-                if let Some(why) = open.refused.clone() {
-                    FieldRow { label: copy::fields::STATUS,
-                        Label { text: why }
-                    }
+        // One keyed to what it edits, so another alias's fields take the keyboard afresh.
+        for open in open {
+            AliasFields { key: "{open.id:?}", account: account.clone(), open: open.clone(), editing }
+        }
+    }
+}
+
+/// Show `open`'s fields, over any already open: with something typed in those, ask first.
+fn open_fields(editing: Signal<Option<Editing>>, open: Editing) {
+    leave(move || {
+        let mut editing = editing;
+        editing.set(Some(open.clone()));
+    });
+}
+
+/// The id of the open alias's buttons, the last of its fields to scroll into view.
+const ACTIONS: &str = "account-alias-actions";
+
+/// The open alias's fields and its buttons.
+#[component]
+fn AliasFields(account: AccountId, open: Editing, editing: Signal<Option<Editing>>) -> Element {
+    let mut editing = editing;
+    use_effect(|| Host::scroll_into_view("#account-alias-actions"));
+    rsx! {
+        FormSection { title: Some(copy::headers::ALIAS.to_owned()),
+            {field(account.clone(), copy::fields::NAME, copy::fields::FULL_NAME_EXAMPLE, open.typed.name.clone(), editing, |typed, text| typed.name = text, FieldFocus::OnMount)}
+            {field(account.clone(), copy::fields::EMAIL, copy::fields::ALIAS_EXAMPLE, open.typed.email.clone(), editing, |typed, text| typed.email = text, FieldFocus::Manual)}
+            {field(account.clone(), copy::fields::REPLY_TO, copy::fields::REPLY_TO_EXAMPLE, open.typed.reply_to.clone(), editing, |typed, text| typed.reply_to = text, FieldFocus::Manual)}
+            if let Some(why) = open.refused.clone() {
+                FieldRow { label: copy::fields::STATUS,
+                    Label { text: why }
                 }
             }
-            div { class: css::alias_actions,
+        }
+        div { id: ACTIONS, class: css::alias_actions,
+            Button {
+                label: copy::controls::SAVE,
+                common: Common { aria_label: Some(copy::controls::SAVE.to_owned()), ..Common::default() },
+                onclick: on_primary({
+                    let account = account.clone();
+                    move || save(&account, editing)
+                }),
+            }
+            if let Some(id) = open.id {
                 Button {
-                    label: copy::controls::SAVE,
-                    common: Common { aria_label: Some(copy::controls::SAVE.to_owned()), ..Common::default() },
-                    onclick: on_primary({
-                        let account = account.clone();
-                        move || save(&account, editing)
-                    }),
+                    label: copy::controls::REMOVE_ALIAS,
+                    destructive: true,
+                    common: Common { aria_label: Some(copy::controls::REMOVE_ALIAS.to_owned()), ..Common::default() },
+                    onclick: on_primary(move || remove(id, editing)),
                 }
-                if let Some(id) = open.id {
-                    Button {
-                        label: copy::controls::REMOVE_ALIAS,
-                        destructive: true,
-                        common: Common { aria_label: Some(copy::controls::REMOVE_ALIAS.to_owned()), ..Common::default() },
-                        onclick: on_primary(move || remove(id, editing)),
-                    }
-                }
-                Button {
-                    label: copy::controls::CANCEL,
-                    common: Common { aria_label: Some(copy::controls::CANCEL.to_owned()), ..Common::default() },
-                    onclick: on_primary(move || editing.set(None)),
-                }
+            }
+            Button {
+                label: copy::controls::CANCEL,
+                common: Common { aria_label: Some(copy::controls::CANCEL.to_owned()), ..Common::default() },
+                onclick: on_primary(move || editing.set(None)),
             }
         }
     }

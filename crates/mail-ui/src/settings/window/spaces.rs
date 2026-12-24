@@ -17,6 +17,8 @@
 //! closes, or at once for a preset.
 
 use crate::settings::css;
+use crate::settings::field::leave_field;
+use crate::settings::unsaved::{Edits, leave, use_unsaved};
 use dioxus::prelude::*;
 use mail_domain::AccountId;
 use mail_ui_kit::data::account_names as accounts;
@@ -32,6 +34,7 @@ use ui_components::components::fields::text_field_model::{Invalid, Validity};
 use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::focus::request::use_focus_request;
 use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -82,7 +85,7 @@ pub fn Spaces(shell: Signal<Shell>, handle: Handle) -> Element {
             .get(space)
             .map(|one| one.name.clone())
             .unwrap_or_default(),
-        SpacesPage::New => copy::controls::NEW_SPACE.to_owned(),
+        SpacesPage::New => copy::titles::NEW_SPACE.to_owned(),
     });
     let page = use_callback(move |page: SpacesPage| match page {
         SpacesPage::List => rsx! { SpaceList { shell, handle } },
@@ -132,7 +135,8 @@ fn SpaceList(shell: Signal<Shell>, handle: Handle) -> Element {
                         }
                     }),
                     title: name.clone(),
-                    accessory: Accessory::Text(copy::status::accounts_shown(space.payload.accounts.len())),
+                    detail: Some(TextLine::from(copy::status::accounts_shown(space.payload.accounts.len()))),
+                    accessory: Accessory::Chevron,
                     size: RowSize::Settings,
                     onclick: move |_| push(shell, id),
                     common: Common {
@@ -146,11 +150,11 @@ fn SpaceList(shell: Signal<Shell>, handle: Handle) -> Element {
     }
     let new = vec![ListItem::row(
         NEW.to_owned(),
-        copy::controls::NEW_SPACE.to_owned(),
+        copy::controls::NEW_SPACE_ROW.to_owned(),
         rsx! {
             Row {
                 leading: mail_ui_kit::common::add_mark(),
-                title: copy::controls::NEW_SPACE,
+                title: copy::controls::NEW_SPACE_ROW,
                 size: RowSize::Settings,
                 onclick: move |_| {
                     let mut shell = shell;
@@ -158,7 +162,7 @@ fn SpaceList(shell: Signal<Shell>, handle: Handle) -> Element {
                 },
                 common: Common {
                     id: Some(NEW_ROW.to_owned()),
-                    aria_label: Some(copy::controls::NEW_SPACE.to_owned()),
+                    aria_label: Some(copy::controls::NEW_SPACE_ROW.to_owned()),
                     ..Common::default()
                 },
             }
@@ -198,7 +202,7 @@ fn SpacePage(shell: Signal<Shell>, handle: Handle, space: SpaceId) -> Element {
     let look = one.look.clone();
     let shown = one.payload.accounts.clone();
     let several = spaces.count() > 1;
-    let rows: Vec<ListItem<String>> = accounts(&accounts_now.read())
+    let rows: Vec<Element> = accounts(&accounts_now.read())
         .into_iter()
         .map(|(account, label)| {
             let on = shown.contains(&account);
@@ -224,6 +228,7 @@ fn SpacePage(shell: Signal<Shell>, handle: Handle, space: SpaceId) -> Element {
                         value: if named() == Named::Emptied { String::new() } else { name.clone() },
                         placeholder: copy::fields::SPACE_NAME,
                         validity: name_validity(named()),
+                        onkey: leave_field,
                         oninput: move |typed: String| {
                             if typed.trim().is_empty() {
                                 named.set(Named::Emptied);
@@ -262,7 +267,9 @@ fn SpacePage(shell: Signal<Shell>, handle: Handle, space: SpaceId) -> Element {
             }
             if !rows.is_empty() {
                 FormSection { title: Some(copy::titles::ACCOUNTS.to_owned()),
-                    List::<String> { label: copy::aria::ACCOUNTS_IN_SPACE, items: rows, style: ListStyle::Grouped }
+                    for row in rows {
+                        {row}
+                    }
                 }
             }
             // Deleting is the page's last part, alone and outside any group, as Remove Account…
@@ -300,11 +307,20 @@ fn SpacePage(shell: Signal<Shell>, handle: Handle, space: SpaceId) -> Element {
 }
 
 /// A new Space's page, before there is one: the name, colour, theme and accounts a Space's page
-/// has, drafted here, then Create Space, which adds it once it has a name. Back drops it.
+/// has, drafted here, then Create Space, which adds it once it has a name. Back drops it,
+/// asking first when something was changed.
 #[component]
 fn NewSpacePage(shell: Signal<Shell>, handle: Handle) -> Element {
     let accounts_now = mail_ui_kit::data::use_account_rows();
-    let mut draft = use_signal(|| drafted(&handle.spaces().peek()));
+    // The Space as the page first drafted it, then as Create Space added it: what leaving would
+    // lose is what differs from it.
+    let kept = use_signal(|| drafted(&handle.spaces().peek()));
+    let mut draft = use_signal(|| kept.peek().clone());
+    use_unsaved(move || match *draft.peek() == *kept.peek() {
+        true => Edits::Kept,
+        false => Edits::Unsaved,
+    });
+    let request = use_focus_request().with_select_all();
     let Some(made) = draft() else {
         return rsx! {};
     };
@@ -314,7 +330,7 @@ fn NewSpacePage(shell: Signal<Shell>, handle: Handle) -> Element {
         Named::Named
     };
     let shown = made.payload.accounts.clone();
-    let rows: Vec<ListItem<String>> = accounts(&accounts_now.read())
+    let rows: Vec<Element> = accounts(&accounts_now.read())
         .into_iter()
         .map(|(account, label)| {
             let on = shown.contains(&account);
@@ -339,12 +355,14 @@ fn NewSpacePage(shell: Signal<Shell>, handle: Handle) -> Element {
                         value: made.name.clone(),
                         placeholder: copy::fields::SPACE_NAME,
                         validity: name_validity(named),
+                        focus: FieldFocus::Controlled(request),
+                        onkey: leave_field,
                         oninput: move |typed: String| {
                             if let Some(made) = draft.write().as_mut() {
                                 made.name = typed;
                             }
                         },
-                        onsubmit: move |_| create(shell, handle, draft.peek().clone()),
+                        onsubmit: move |_| create(shell, handle, draft.peek().clone(), kept),
                     }
                 }
                 FieldRow { label: copy::fields::COLOUR,
@@ -374,14 +392,16 @@ fn NewSpacePage(shell: Signal<Shell>, handle: Handle) -> Element {
             }
             if !rows.is_empty() {
                 FormSection { title: Some(copy::titles::ACCOUNTS.to_owned()),
-                    List::<String> { label: copy::aria::ACCOUNTS_IN_SPACE, items: rows, style: ListStyle::Grouped }
+                    for row in rows {
+                        {row}
+                    }
                 }
             }
             div { class: css::acct_actions,
                 Button {
                     label: copy::controls::CREATE_SPACE,
                     availability: if named == Named::Named { Availability::Enabled } else { Availability::Disabled },
-                    onclick: mail_ui_kit::press::on_primary(move || create(shell, handle, draft.peek().clone())),
+                    onclick: mail_ui_kit::press::on_primary(move || create(shell, handle, draft.peek().clone(), kept)),
                     common: Common { aria_label: Some(copy::controls::CREATE_SPACE.to_owned()), ..Common::default() },
                 }
             }
@@ -399,10 +419,16 @@ fn drafted(spaces: &mail_ui_kit::space::Spaces) -> Option<Space> {
 
 /// Add `draft` as it was drafted, when it has a name, turn the windows to it and go back to the
 /// list, which shows it.
-fn create(mut shell: Signal<Shell>, handle: Handle, draft: Option<Space>) {
+fn create(
+    mut shell: Signal<Shell>,
+    handle: Handle,
+    draft: Option<Space>,
+    mut kept: Signal<Option<Space>>,
+) {
     let Some(draft) = draft.filter(|made| !made.name.trim().is_empty()) else {
         return;
     };
+    kept.set(Some(draft.clone()));
     let id = handle.add(draft.payload);
     handle.apply(id, |one| {
         one.name = draft.name;
@@ -429,23 +455,19 @@ fn account_row(
     label: String,
     on: bool,
     on_toggle: EventHandler<()>,
-) -> ListItem<String> {
+) -> Element {
     let value = if on { Check::On } else { Check::Off };
-    let key = account.to_string();
-    ListItem::row(
-        key,
-        label.clone(),
-        rsx! {
-            Row {
-                title: label.clone(),
-                size: RowSize::Settings,
-                accessory: Accessory::Toggle {
-                    value,
-                    on_toggle: EventHandler::new(move |_| on_toggle.call(())),
-                },
+    rsx! {
+        FieldRow {
+            key: "{account}",
+            label: TextLine::from(label.clone()),
+            Toggle {
+                label,
+                value,
+                onchange: move |_| on_toggle.call(()),
             }
-        },
-    )
+        }
+    }
 }
 
 /// Put the Spaces in the order `keys` (their rows' ids) were dropped in, and write it. `ids` are
@@ -469,11 +491,15 @@ pub fn push(mut shell: Signal<Shell>, space: SpaceId) {
     shell.write().spaces_pane = PanePath::new(SpacesPage::List).pushed(SpacesPage::Space(space));
 }
 
-/// Back one page, as the back button, Escape and ⌘[ ask: a name being typed is written first.
-pub fn back(mut shell: Signal<Shell>, handle: Handle) {
+/// Back one page, as the back button, Escape and ⌘[ ask: a name being typed is written first,
+/// and a new Space with changes not created asks first.
+pub fn back(shell: Signal<Shell>, handle: Handle) {
     handle.commit();
-    let popped = shell.peek().spaces_pane.popped();
-    shell.write().spaces_pane = popped;
+    leave(move || {
+        let mut shell = shell;
+        let popped = shell.peek().spaces_pane.popped();
+        shell.write().spaces_pane = popped;
+    });
 }
 
 /// Delete `space` and go back to the list. The first window forgets the Space's Today when it

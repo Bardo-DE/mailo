@@ -116,6 +116,8 @@ pub enum Step {
         address: String,
         /// `None` when no password is asked for.
         password: Option<Password>,
+        /// Why the address was not looked up when the form was sent, until it is typed in again.
+        refused: Option<String>,
     },
     Servers {
         choice: Choice,
@@ -307,6 +309,7 @@ impl Flow {
                     choice,
                     address,
                     password,
+                    refused: None,
                 },
                 None,
             ),
@@ -315,6 +318,7 @@ impl Flow {
                     choice,
                     address,
                     password: Some(_),
+                    refused,
                 },
                 Event::Password(typed),
             ) => (
@@ -322,6 +326,7 @@ impl Flow {
                     choice,
                     address,
                     password: Some(typed),
+                    refused,
                 },
                 None,
             ),
@@ -330,6 +335,7 @@ impl Flow {
                     choice,
                     address,
                     password,
+                    ..
                 },
                 Event::Submit,
             ) => sent(&providers, choice, address, password),
@@ -550,10 +556,12 @@ fn asked(choice: Choice, address: String) -> Step {
         password: (choice.takes != Takes::Browser).then(Password::default),
         choice,
         address,
+        refused: None,
     }
 }
 
-/// The first form, sent: looked up when it is full and the address may be the provider's.
+/// The first form, sent: looked up when it is full, the address has the shape of one and it may
+/// be the provider's.
 fn sent(
     providers: &Providers,
     choice: Choice,
@@ -567,6 +575,19 @@ fn sent(
                 choice,
                 address,
                 password,
+                refused: None,
+            },
+            None,
+        );
+    }
+    if address.trim().parse::<mail_domain::EmailAddress>().is_err() {
+        let refused = Some(crate::copy::errors::not_an_address(address.trim()));
+        return (
+            Step::SignIn {
+                choice,
+                address,
+                password,
+                refused,
             },
             None,
         );
@@ -659,6 +680,7 @@ fn found(
                 choice,
                 address,
                 password: Some(Password::default()),
+                refused: None,
             },
             None,
         ),

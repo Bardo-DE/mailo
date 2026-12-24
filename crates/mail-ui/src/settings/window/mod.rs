@@ -52,6 +52,7 @@ pub use page::PAGES;
 pub use root::{settings_root_with, settings_window_with};
 
 use crate::settings::css;
+use crate::settings::unsaved::leave;
 use dioxus::prelude::*;
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAsked, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::{
@@ -118,8 +119,13 @@ impl OpenSettings for Launched {
 }
 
 /// Show `page` in this Settings window, each pane at its list as System Settings shows a pane
-/// chosen in its sidebar.
-pub fn go(mut shell: Signal<Shell>, page: PageId) {
+/// chosen in its sidebar. A page holding unsaved changes asks first ([`crate::settings::unsaved`]).
+pub fn go(shell: Signal<Shell>, page: PageId) {
+    leave(move || turn(shell, page));
+}
+
+/// [`go`], once nothing is in the way.
+fn turn(mut shell: Signal<Shell>, page: PageId) {
     let mut write = shell.write();
     write.settings = Some(page);
     if write.accounts_pane.step != AccountStep::Removing {
@@ -135,21 +141,21 @@ pub fn go(mut shell: Signal<Shell>, page: PageId) {
 /// Turn this Settings window to `at`: a page, an account's page over Accounts, or a Space's
 /// over Spaces.
 pub fn go_to(shell: Signal<Shell>, at: SettingsAt) {
-    match at {
-        SettingsAt::Page(page) => go(shell, page),
+    leave(move || match at.clone() {
+        SettingsAt::Page(page) => turn(shell, page),
         SettingsAt::Account(account) => {
-            go(shell, PageId::ACCOUNTS);
+            turn(shell, PageId::ACCOUNTS);
             accounts::push(shell, account);
         }
         SettingsAt::Space(space) => {
-            go(shell, PageId::SPACES);
+            turn(shell, PageId::SPACES);
             spaces::push(shell, space);
         }
         SettingsAt::Card(card) => {
-            go(shell, PageId::CONTACTS);
+            turn(shell, PageId::CONTACTS);
             crate::settings::contacts::page::push(shell, ContactsPage::Person(card));
         }
-    }
+    });
 }
 
 /// Ask the UI kit's event loop for the window, or raise the one already open.
@@ -211,6 +217,8 @@ pub fn SettingsView(shell: Signal<Shell>) -> Element {
         div { class: css::settings,
             Sidebar::<PageId> {
                 label: TITLE,
+                // The window's flat tint, painted by `.settings`, shows through.
+                fill: ui_components::components::chrome::sidebar_model::SidebarFill::Clear,
                 sections: vec![SidebarSection::List(items)],
                 cursor: Some(current),
                 onselect: move |next: PageId| go(shell, next),

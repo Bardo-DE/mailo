@@ -85,9 +85,9 @@ pub enum NewMail {
 #[word(case = snake)]
 pub enum NotifyFor {
     #[default]
-    #[word(label = "All new mail")]
+    #[word(label = "All New Mail")]
     All,
-    #[word(label = "VIPs only")]
+    #[word(label = "VIPs Only")]
     Vips,
 }
 
@@ -97,9 +97,9 @@ pub enum NotifyFor {
 #[word(case = snake)]
 pub enum NotifyPlaces {
     #[default]
-    #[word(label = "Inbox only")]
+    #[word(label = "Inbox Only")]
     Inbox,
-    #[word(label = "Every followed mailbox")]
+    #[word(label = "Every Followed Mailbox")]
     Followed,
 }
 
@@ -125,7 +125,7 @@ pub enum BadgeCounts {
     #[default]
     #[word(label = "The Inbox")]
     Inbox,
-    #[word(label = "Every followed mailbox")]
+    #[word(label = "Every Followed Mailbox")]
     Followed,
 }
 
@@ -185,16 +185,16 @@ pub enum UndoSend {
     Off,
     #[default]
     #[serde(rename = "5s")]
-    #[word(slug = "5s", label = "5 seconds")]
+    #[word(slug = "5s", label = "5 Seconds")]
     Seconds5,
     #[serde(rename = "10s")]
-    #[word(slug = "10s", label = "10 seconds")]
+    #[word(slug = "10s", label = "10 Seconds")]
     Seconds10,
     #[serde(rename = "20s")]
-    #[word(slug = "20s", label = "20 seconds")]
+    #[word(slug = "20s", label = "20 Seconds")]
     Seconds20,
     #[serde(rename = "30s")]
-    #[word(slug = "30s", label = "30 seconds")]
+    #[word(slug = "30s", label = "30 Seconds")]
     Seconds30,
 }
 
@@ -219,9 +219,9 @@ impl UndoSend {
 #[word(case = snake)]
 pub enum MessageFormat {
     #[default]
-    #[word(label = "Rich text")]
+    #[word(label = "Rich Text")]
     Rich,
-    #[word(label = "Plain text")]
+    #[word(label = "Plain Text")]
     Plain,
 }
 
@@ -263,7 +263,7 @@ pub enum LoadRemoteImages {
     Never,
     #[default]
     Ask,
-    #[word(label = "From senders I trust")]
+    #[word(label = "From Senders I Trust")]
     Trusted,
     Always,
 }
@@ -282,7 +282,7 @@ pub enum LoadRemoteImages {
 pub enum ReadReceipts {
     #[default]
     Never,
-    #[word(label = "Ask each time")]
+    #[word(label = "Ask Each Time")]
     Ask,
     Always,
 }
@@ -620,7 +620,7 @@ pub enum DeleteMeans {
     #[default]
     #[word(label = "Moves to Trash")]
     Trash,
-    #[word(label = "Deletes now")]
+    #[word(label = "Deletes Now")]
     Now,
 }
 
@@ -632,11 +632,11 @@ pub enum DeleteMeans {
 pub enum EraseAfter {
     #[default]
     Never,
-    #[word(label = "After a day")]
+    #[word(label = "After a Day")]
     Day,
-    #[word(label = "After a week")]
+    #[word(label = "After a Week")]
     Week,
-    #[word(label = "After a month")]
+    #[word(label = "After a Month")]
     Month,
 }
 

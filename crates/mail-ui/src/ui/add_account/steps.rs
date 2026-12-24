@@ -6,6 +6,7 @@ use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use mail_domain::providers::ProviderId;
 use mail_logic::password::Password;
+use mail_ui_kit::common::refusal;
 use mail_ui_kit::provider_chip::{MarkAt, style_of_mark};
 use mail_ui_model::add_account::flow::{
     Choice, Event, Failure, Fault, Page, Step, Takes, Toward, listed,
@@ -63,7 +64,15 @@ pub(super) fn draw(
             choice,
             address,
             password,
-        } => sign_in(choice, address, password.as_ref(), marks, send),
+            refused,
+        } => sign_in(
+            choice,
+            address,
+            password.as_ref(),
+            refused.as_deref(),
+            marks,
+            send,
+        ),
         Step::Servers { choice, form, .. } => servers(choice, form, marks, send),
         Step::Browser {
             choice,
@@ -81,6 +90,8 @@ pub(super) fn draw(
                 send,
                 body: waiting(status::THIS_TAKES_A_MOMENT.to_owned()),
                 actions: rsx! {
+                    // The keyboard lands here without being asked, so Return is not taken: the
+                    // Return that sent the form, pressed twice, must not cancel it.
                     Press { label: controls::CANCEL, answers: Answers::Escape, landing: true, event: Pressed::Cancel, send }
                 },
             }
@@ -134,7 +145,6 @@ fn list(
     rsx! {
         Frame {
             title: titles::ADD_ACCOUNT,
-            onenter: Some(Pressed::Submit),
             send,
             body: rsx! {
                 TextField {
@@ -143,6 +153,7 @@ fn list(
                     placeholder: fields::SEARCH,
                     kind: FieldKind::Search,
                     focus: FieldFocus::OnMount,
+                    onsubmit: move |_| send.call(Event::Submit),
                     onkey: move |event: KeyboardEvent| {
                         let toward = match event.key() {
                             Key::Named(NamedKey::ArrowDown) => Toward::Next,
@@ -164,7 +175,7 @@ fn list(
                 }
             },
             actions: rsx! {
-                Press { label: controls::CANCEL, answers: Answers::Escape, event: Pressed::Cancel, send }
+                Press { label: controls::CANCEL, event: Pressed::Cancel, send }
             },
         }
     }
@@ -174,10 +185,12 @@ fn sign_in(
     choice: &Choice,
     address: &str,
     password: Option<&Password>,
+    refused: Option<&str>,
     marks: ProviderMarks,
     send: Callback<Event>,
 ) -> Element {
     let ready = !address.trim().is_empty() && !password.is_some_and(Password::is_empty);
+    let submit = submit_when(ready, send);
     let (label, hint) = match choice.takes {
         Takes::AppPassword => (fields::APP_PASSWORD, fields::APP_PASSWORD_HINT),
         Takes::Password | Takes::Browser => (fields::PASSWORD, fields::PASSWORD_HINT),
@@ -186,7 +199,6 @@ fn sign_in(
         Frame {
             title: titles::sign_in_to(&spoken(choice)),
             mark: Some(mark(choice, marks, MarkAt::Header)),
-            onenter: ready.then_some(Pressed::Submit),
             send,
             body: rsx! {
                 TextField {
@@ -194,10 +206,12 @@ fn sign_in(
                     value: address.to_owned(),
                     placeholder: fields::EMAIL_ADDRESS_EXAMPLE,
                     focus: FieldFocus::OnMount,
+                    validity: refusal(refused),
                     oninput: move |address| send.call(Event::Address(address)),
+                    onsubmit: move |_| submit.call(()),
                 }
                 if let Some(password) = password {
-                    {secret(label, hint, password, Callback::new(move |typed| send.call(Event::Password(typed))))}
+                    {secret(label, hint, password, Callback::new(move |typed| send.call(Event::Password(typed))), submit)}
                 }
             },
             actions: form_actions(ready, send),
@@ -212,6 +226,7 @@ fn servers(
     send: Callback<Event>,
 ) -> Element {
     let problem = form.problem();
+    let submit = submit_when(problem.is_none(), send);
     let edit = Callback::new(move |edit| send.call(Event::Server(edit)));
     let jmap = match &form.servers {
         Servers::Jmap { session, token } => Some((session, token)),
@@ -230,7 +245,6 @@ fn servers(
         Frame {
             title: titles::sign_in_to(&spoken(choice)),
             mark: Some(mark(choice, marks, MarkAt::Header)),
-            onenter: problem.is_none().then_some(Pressed::Submit),
             send,
             body: rsx! {
                 Form {
@@ -244,22 +258,22 @@ fn servers(
                             }
                         }
                         if let Some((incoming, _)) = mail {
-                            {row(Field::Host(Side::Incoming), &incoming.host, fields::INCOMING_SERVER_EXAMPLE, problem, edit)}
+                            {row(Field::Host(Side::Incoming), &incoming.host, fields::INCOMING_SERVER_EXAMPLE, problem, edit, submit)}
                         }
                         if let Some((session, token)) = jmap {
-                            {row(Field::Session, session, fields::SESSION_ADDRESS_EXAMPLE, problem, edit)}
+                            {row(Field::Session, session, fields::SESSION_ADDRESS_EXAMPLE, problem, edit, submit)}
                             FieldRow { label: fields::ACCESS_TOKEN, layout: RowLayout::Form,
-                                {secret(fields::ACCESS_TOKEN, fields::ACCESS_TOKEN_HINT, token, Callback::new(move |typed| edit.call(Edit::Token(typed))))}
+                                {secret(fields::ACCESS_TOKEN, fields::ACCESS_TOKEN_HINT, token, Callback::new(move |typed| edit.call(Edit::Token(typed))), submit)}
                             }
                         }
                     }
                     if let Some((_, outgoing)) = mail {
                         FormSection { title: headers::OUTGOING.to_owned(),
-                            {row(Field::Host(Side::Outgoing), &outgoing.host, fields::OUTGOING_SERVER_EXAMPLE, problem, edit)}
+                            {row(Field::Host(Side::Outgoing), &outgoing.host, fields::OUTGOING_SERVER_EXAMPLE, problem, edit, submit)}
                         }
                     }
                     FormSection { title: headers::SIGN_IN.to_owned(),
-                        {row(Field::Login, &form.login, fields::USER_NAME_HINT, problem, edit)}
+                        {row(Field::Login, &form.login, fields::USER_NAME_HINT, problem, edit, submit)}
                     }
                     if let Some((incoming, outgoing)) = mail {
                         // A port and a security have a usual answer, so they wait out of the way
@@ -267,11 +281,11 @@ fn servers(
                         Advanced { forced: problem.is_some_and(|problem| matches!(problem.field, Field::Port(_))),
                             FormSection { title: headers::INCOMING.to_owned(),
                                 {security(Side::Incoming, incoming.security, edit)}
-                                {port(Side::Incoming, form, problem, edit)}
+                                {port(Side::Incoming, form, problem, edit, submit)}
                             }
                             FormSection { title: headers::OUTGOING.to_owned(),
                                 {security(Side::Outgoing, outgoing.security, edit)}
-                                {port(Side::Outgoing, form, problem, edit)}
+                                {port(Side::Outgoing, form, problem, edit, submit)}
                             }
                         }
                     }
@@ -292,7 +306,6 @@ fn browser(choice: &Choice, page: &Page, marks: ProviderMarks, send: Callback<Ev
         Frame {
             title: titles::CONTINUE_IN_BROWSER,
             mark: Some(mark(choice, marks, MarkAt::Header)),
-            onenter: Some(Pressed::OpenAgain),
             send,
             body: rsx! {
                 {waiting(status::finish_in_browser(&spoken(choice)))}
@@ -306,7 +319,7 @@ fn browser(choice: &Choice, page: &Page, marks: ProviderMarks, send: Callback<Ev
                         send.call(Event::Copied);
                     },
                 }
-                Press { label: controls::CANCEL, answers: Answers::Escape, event: Pressed::Cancel, send }
+                Press { label: controls::CANCEL, event: Pressed::Cancel, send }
                 Press { label: controls::OPEN_AGAIN, answers: Answers::Return, landing: true, event: Pressed::OpenAgain, send }
             },
         }
@@ -315,14 +328,9 @@ fn browser(choice: &Choice, page: &Page, marks: ProviderMarks, send: Callback<Ev
 
 fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element {
     let retries = failure.fault.retries();
-    let default = match retries {
-        true => Pressed::Retry,
-        false => Pressed::Cancel,
-    };
     rsx! {
         Frame {
             title: titles::not_added(&spoken(choice)),
-            onenter: Some(default),
             send,
             body: rsx! {
                 div { class: css::add_account_caption, role: "alert", {sentence(failure.fault)} }
@@ -334,7 +342,7 @@ fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element 
             actions: rsx! {
                 Press { label: controls::BACK, event: Pressed::Back, send }
                 if retries {
-                    Press { label: controls::CANCEL, answers: Answers::Escape, event: Pressed::Cancel, send }
+                    Press { label: controls::CANCEL, event: Pressed::Cancel, send }
                     Press { label: controls::TRY_AGAIN, answers: Answers::Return, landing: true, event: Pressed::Retry, send }
                 } else {
                     Press { label: controls::DONE, answers: Answers::Return, landing: true, event: Pressed::Cancel, send }
@@ -344,7 +352,16 @@ fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element 
     }
 }
 
-/// An event with nothing in it, which a button or a key sends.
+/// Sends the form, when a field's Return may: not before it is full.
+fn submit_when(ready: bool, send: Callback<Event>) -> Callback<()> {
+    Callback::new(move |()| {
+        if ready {
+            send.call(Event::Submit);
+        }
+    })
+}
+
+/// An event with nothing in it, which a button sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pressed {
     Submit,
@@ -366,13 +383,12 @@ impl From<Pressed> for Event {
     }
 }
 
-/// The column a step stands in. Return sends `onenter`, absent while it cannot run, and Escape
-/// cancels; a button that has the keyboard keeps its own Return.
+/// The column a step stands in. Escape cancels. Return is what has the keyboard's: a field sends
+/// its step, a button presses itself; the step has no Return of its own.
 #[component]
 fn Frame(
     #[props(into)] title: String,
     #[props(default)] mark: Option<(MarkProvider, MarkStyle)>,
-    #[props(default)] onenter: Option<Pressed>,
     send: Callback<Event>,
     body: Element,
     actions: Element,
@@ -381,15 +397,10 @@ fn Frame(
         div {
             class: css::add_account_column,
             onkeydown: move |event| {
-                let pressed = match event.key() {
-                    Key::Named(NamedKey::Escape) => Some(Pressed::Cancel),
-                    Key::Named(NamedKey::Enter) => onenter,
-                    _ => None,
-                };
-                if let Some(pressed) = pressed {
+                if event.key() == Key::Named(NamedKey::Escape) {
                     event.stop_propagation();
                     event.prevent_default();
-                    send.call(pressed.into());
+                    send.call(Event::Cancel);
                 }
             },
             div { class: css::add_account_header,
@@ -438,7 +449,7 @@ fn form_actions(ready: bool, send: Callback<Event>) -> Element {
     };
     rsx! {
         Press { label: controls::BACK, event: Pressed::Back, send }
-        Press { label: controls::CANCEL, answers: Answers::Escape, event: Pressed::Cancel, send }
+        Press { label: controls::CANCEL, event: Pressed::Cancel, send }
         Press { label: controls::CONTINUE, answers: Answers::Return, availability, event: Pressed::Submit, send }
     }
 }
@@ -485,6 +496,7 @@ fn secret(
     placeholder: &'static str,
     held: &Password,
     typed: Callback<Password>,
+    submit: Callback<()>,
 ) -> Element {
     rsx! {
         TextField {
@@ -494,6 +506,7 @@ fn secret(
             kind: FieldKind::Secure,
             text: FieldText::Caller,
             oninput: move |text| typed.call(Password::new(text)),
+            onsubmit: move |_| submit.call(()),
         }
     }
 }
@@ -505,6 +518,7 @@ fn row(
     placeholder: impl Into<String>,
     problem: Option<Problem>,
     edit: Callback<Edit>,
+    submit: Callback<()>,
 ) -> Element {
     let label = field_word(field);
     // What is missing holds Continue back and is not marked: the person has not got to it yet.
@@ -529,16 +543,28 @@ fn row(
                     Field::Session => Edit::Session(text),
                     Field::Login => Edit::Login(text),
                 }),
+                onsubmit: move |_| submit.call(()),
             }
         }
     }
 }
 
-fn port(side: Side, form: &ServerForm, problem: Option<Problem>, edit: Callback<Edit>) -> Element {
+fn port(
+    side: Side,
+    form: &ServerForm,
+    problem: Option<Problem>,
+    edit: Callback<Edit>,
+    submit: Callback<()>,
+) -> Element {
     match (form.port(side), form.usual_port(side)) {
-        (Some(typed), Some(usual)) => {
-            row(Field::Port(side), &typed, usual.to_string(), problem, edit)
-        }
+        (Some(typed), Some(usual)) => row(
+            Field::Port(side),
+            &typed,
+            usual.to_string(),
+            problem,
+            edit,
+            submit,
+        ),
         _ => rsx! {},
     }
 }

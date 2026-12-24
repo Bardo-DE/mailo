@@ -24,6 +24,7 @@ pub mod sends_as;
 pub mod words;
 
 use crate::settings::css;
+use crate::settings::unsaved::leave;
 use dioxus::prelude::*;
 use futures_util::future::BoxFuture;
 use mail_core::client::Storage;
@@ -176,16 +177,17 @@ fn to(mut shell: Signal<Shell>, step: AccountStep) {
 
 /// Back one page, as the back button, Escape and ⌘[ ask: from an account's page to the list.
 /// Nothing while the question is up (the alert answers Escape itself) or a removal is under way.
-pub fn back(mut shell: Signal<Shell>) {
+pub fn back(shell: Signal<Shell>) {
     let step = shell.peek().accounts_pane.step.clone();
     match step {
         AccountStep::Asking | AccountStep::Removing => {}
-        AccountStep::Showing | AccountStep::Refused(_) => {
+        AccountStep::Showing | AccountStep::Refused(_) => leave(move || {
+            let mut shell = shell;
             let mut write = shell.write();
             let popped = write.accounts_pane.path.popped();
             write.accounts_pane.path = popped;
             write.accounts_pane.step = AccountStep::Showing;
-        }
+        }),
     }
 }
 

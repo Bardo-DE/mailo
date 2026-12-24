@@ -69,7 +69,7 @@ async fn the_menus_open_on_what_was_kept_and_only_pop3_removes_from_the_server()
     .unwrap_or_else(|why| panic!("{why}"));
     let shown = page(&built).await;
     assert!(shown.contains(copy::fields::REMOVE_FROM_SERVER), "{shown}");
-    for kept in ["Every 15 minutes", "The last 90 days", "After one week"] {
+    for kept in ["Every 15 Minutes", "The Last 90 Days", "After One Week"] {
         assert!(shown.contains(kept), "{kept} is not shown:\n{shown}");
     }
 }

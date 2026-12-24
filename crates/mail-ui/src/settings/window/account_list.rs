@@ -33,7 +33,8 @@ pub fn row_id(pane: &str, account: &AccountId) -> String {
 
 /// The accounts `rows` as a grouped list, a chevron each, in a form with `under` below it.
 /// `pane` names the page for its elements' ids; `onopen` hears the one pressed. `statuses` is
-/// what a row says at its end in place of the chevron, for the accounts it has one for.
+/// what a row says under its name besides the address, for the accounts it has one for. The
+/// UI kit's row has one accessory, the chevron, so what it says goes on the second line.
 #[component]
 pub fn AccountList(
     pane: &'static str,
@@ -49,14 +50,17 @@ pub fn AccountList(
             let shown = row.shown();
             // The address under a name the person gave: where the name is the address, once is
             // enough.
-            let detail = (shown != row.address && !row.is_local())
-                .then(|| TextLine::from(row.address.clone()));
-            let accessory = statuses
+            let address = (shown != row.address && !row.is_local()).then(|| row.address.clone());
+            let status = statuses
                 .iter()
                 .find(|(id, _)| *id == row.id)
-                .map_or(Accessory::Chevron, |(_, status)| {
-                    Accessory::Text(status.clone())
-                });
+                .map(|(_, status)| status.clone());
+            let detail = match (address, status) {
+                (Some(address), Some(status)) => {
+                    Some(TextLine::from(format!("{address} · {status}")))
+                }
+                (address, status) => address.or(status).map(TextLine::from),
+            };
             let id = row.id.clone();
             ListItem::row(
                 row.id.to_string(),
@@ -67,7 +71,7 @@ pub fn AccountList(
                         title: shown.clone(),
                         detail,
                         size: RowSize::Settings,
-                        accessory,
+                        accessory: Accessory::Chevron,
                         onclick: move |_| onopen.call(id.clone()),
                         common: Common {
                             id: Some(row_id(pane, &row.id)),

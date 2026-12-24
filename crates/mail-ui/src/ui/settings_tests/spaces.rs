@@ -42,7 +42,10 @@ async fn a_space_s_page_has_its_name_colour_theme_and_accounts_and_no_delete_whe
         "Custom, after the presets: {page}"
     );
     assert!(page.contains(copy::fields::APPEARANCE), "{page}");
-    assert!(page.contains(copy::aria::ACCOUNTS_IN_SPACE), "{page}");
+    assert!(
+        page.contains("role=\"switch\""),
+        "a switch for each account: {page}"
+    );
     assert!(
         !page.contains(copy::controls::DELETE_SPACE),
         "the last Space offers Delete: {page}"
@@ -85,8 +88,11 @@ async fn a_new_space_is_added_only_by_create_space() {
     let built = work().await;
     let (mut dom, seen) = opened_on(&built, PageId::SPACES).await;
     let before = rows(&dom);
-    let seen = click(&mut dom, seen.one("aria-label", copy::controls::NEW_SPACE))
-        .merge(settled(&mut dom).await);
+    let seen = click(
+        &mut dom,
+        seen.one("aria-label", copy::controls::NEW_SPACE_ROW),
+    )
+    .merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     let name = format!("Space {}", before + 1);
     assert!(
@@ -121,14 +127,18 @@ async fn a_new_space_is_added_only_by_create_space() {
     );
 }
 
-/// A new Space's page left with back, or with its name blank, adds nothing.
+/// A new Space's page left with back, or with its name blank, adds nothing; with something typed
+/// into it, back asks before it lets that go.
 #[tokio::test]
 async fn a_new_space_left_or_unnamed_is_not_added() {
     let built = work().await;
     let (mut dom, seen) = opened_on(&built, PageId::SPACES).await;
     let before = rows(&dom);
-    let seen = click(&mut dom, seen.one("aria-label", copy::controls::NEW_SPACE))
-        .merge(settled(&mut dom).await);
+    let seen = click(
+        &mut dom,
+        seen.one("aria-label", copy::controls::NEW_SPACE_ROW),
+    )
+    .merge(settled(&mut dom).await);
     let seen = type_into(
         &mut dom,
         seen.one("aria-label", copy::fields::SPACE_NAME),
@@ -147,7 +157,16 @@ async fn a_new_space_left_or_unnamed_is_not_added() {
     let count = || stored(&built.dirs).map_or(before, |spaces| spaces.count());
     assert_eq!(count(), before, "a Space with no name was added");
     let back = seen.one("id", "spaces-pane-back-detail");
-    click(&mut dom, back);
+    let asked = click(&mut dom, back).merge(settled(&mut dom).await);
+    assert!(
+        dioxus_ssr::render(&dom).contains(copy::confirm::DISCARD_CHANGES),
+        "back dropped what was typed without asking"
+    );
+    let discard = *asked
+        .all("data-role", "destructive")
+        .last()
+        .expect("the alert's Discard Changes");
+    click(&mut dom, discard);
     assert_eq!(rows(&dom), before, "back added the Space");
     assert_eq!(count(), before, "back added the Space");
 }
@@ -158,8 +177,11 @@ async fn a_new_space_can_be_deleted_after_asking() {
     let built = work().await;
     let (mut dom, seen) = opened_on(&built, PageId::SPACES).await;
     let before = rows(&dom);
-    let seen = click(&mut dom, seen.one("aria-label", copy::controls::NEW_SPACE))
-        .merge(settled(&mut dom).await);
+    let seen = click(
+        &mut dom,
+        seen.one("aria-label", copy::controls::NEW_SPACE_ROW),
+    )
+    .merge(settled(&mut dom).await);
     let seen = click(
         &mut dom,
         seen.one("aria-label", copy::controls::CREATE_SPACE),
@@ -188,7 +210,7 @@ async fn a_new_space_can_be_deleted_after_asking() {
     click(&mut dom, confirm);
     assert_eq!(on_disk(&built).count(), before, "the Space stayed");
     assert!(
-        dioxus_ssr::render(&dom).contains(copy::controls::NEW_SPACE),
+        dioxus_ssr::render(&dom).contains(copy::controls::NEW_SPACE_ROW),
         "the pane went back to the list"
     );
 }

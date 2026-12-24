@@ -550,13 +550,13 @@ impl MailboxSettings {
 #[settings(file = "mailo/settings.toml", domain = "junk", page = page())]
 pub struct JunkSettings {
     #[settings(
-        label = "Filter Junk Mail",
+        label = "Filter junk mail",
         help = "Judge new mail in the inbox by what you have marked as spam and not spam.",
         section = "Junk Mail"
     )]
     pub filter: JunkSwitch,
     #[settings(
-        label = "When Mail Is Junk",
+        label = "When mail is junk",
         help = "Move it to Spam, or leave it in the inbox with a Junk label.",
         section = "Junk Mail"
     )]
@@ -564,29 +564,29 @@ pub struct JunkSettings {
     #[settings(
         label = "Contacts",
         help = "Never call mail from someone in Contacts junk.",
-        section = "Never Junk Mail From"
+        section = "Never junk mail from"
     )]
     pub spare_contacts: JunkSwitch,
     #[settings(
-        label = "People You've Written To",
+        label = "People you've written to",
         help = "Never call mail from someone you have written to junk.",
-        section = "Never Junk Mail From"
+        section = "Never junk mail from"
     )]
     pub spare_written_to: JunkSwitch,
     #[settings(
-        label = "Mail Addressed to My Full Name",
+        label = "Mail addressed to my full name",
         help = "Never call mail addressed to your full name junk.",
-        section = "Never Junk Mail From"
+        section = "Never junk mail from"
     )]
     pub spare_full_name: JunkSwitch,
     #[settings(
-        label = "Trust the Server's Spam Headers",
+        label = "Trust the server's spam headers",
         help = "Take the server's own spam headers as its verdict.",
         section = "Junk Mail"
     )]
     pub trust_server: JunkSwitch,
     #[settings(
-        label = "Filter Before My Rules",
+        label = "Filter before my rules",
         help = "Run the junk filter before your rules. Off runs it after them.",
         section = "Junk Mail"
     )]

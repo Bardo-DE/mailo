@@ -11,8 +11,10 @@
 
 pub mod contacts;
 pub mod default_mail;
+pub mod field;
 pub mod keyboard;
 pub mod rules;
+pub(crate) mod unsaved;
 pub mod window;
 
 /// The Settings window's rules, its pages' with them. Layout only; the window lays its own sheet

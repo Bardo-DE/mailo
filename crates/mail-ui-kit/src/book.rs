@@ -8,6 +8,7 @@
 //! command line cannot disagree about what a vCard holds.
 
 use mail_core::client::Client;
+use mail_domain::{Address, ParseAddressError};
 use std::path::{Path, PathBuf};
 
 use mail_core::client::contacts::{Contact, Origin};
@@ -215,6 +216,17 @@ pub async fn rename_group(client: &Client, id: &GroupId, name: &str) -> Result<(
 
 /// Add `typed`, one address or several, to the group `id`.
 pub async fn add_members(client: &Client, id: &GroupId, typed: &str) -> Result<(), String> {
+    // Read here first, so that what is not an address is said in the window's words, as a card's
+    // is, rather than in the core's.
+    if let Err(why) = Address::parse_list(typed) {
+        let word = match why {
+            ParseAddressError::Empty(word)
+            | ParseAddressError::NotAnAddress(word)
+            | ParseAddressError::Whitespace(word) => word,
+            _ => typed.trim().to_owned(),
+        };
+        return Err(mail_ui_model::copy::errors::not_an_address(&word));
+    }
     client
         .contacts_groups()
         .add(id, typed)

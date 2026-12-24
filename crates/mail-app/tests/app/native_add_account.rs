@@ -464,6 +464,55 @@ fn escape_cancels_and_a_failed_add_says_why_and_tries_again() {
     });
 }
 
+/// Return is what has the keyboard's: with the keyboard on Cancel it cancels, though the form is
+/// full and could be sent.
+#[test]
+fn return_on_cancel_cancels_a_full_form() {
+    crate::lane(async move {
+        let mut w = open(Script::default(), None).await;
+        on_step(&mut w, "providers");
+        type_text(&mut w, "fast");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "sign-in");
+        type_text(&mut w, "ada@example.test");
+        w.harness.key(Key::Tab);
+        type_text(&mut w, SECRET);
+        // Back is first in the row, Cancel after it.
+        w.harness.key(Key::Tab);
+        w.harness.key(Key::Tab);
+        let cancel = ".add-account-actions > :nth-child(2)";
+        assert!(w.harness.is_focused(cancel), "{}", w.harness.html());
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "none");
+        assert!(w.log.lookups.lock().unwrap().is_empty());
+        assert!(w.log.adds.lock().unwrap().is_empty());
+    });
+}
+
+/// What has not the shape of an address is refused on the form, with words, and nothing is asked
+/// of any server.
+#[test]
+fn a_shapeless_address_is_refused_before_anything_is_asked() {
+    crate::lane(async move {
+        let mut w = open(Script::default(), None).await;
+        on_step(&mut w, "providers");
+        type_text(&mut w, "fast");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "sign-in");
+        type_text(&mut w, "notanaddress");
+        w.harness.key(Key::Tab);
+        type_text(&mut w, SECRET);
+        w.harness.key(Key::Enter);
+        let said = mail_ui_model::copy::errors::not_an_address("notanaddress");
+        until(&mut w, "the address was not refused in words", |h| {
+            h.html().contains(&said)
+        });
+        assert_eq!(step_of(&w.harness).as_deref(), Some("sign-in"));
+        assert!(w.log.lookups.lock().unwrap().is_empty());
+        assert!(w.log.adds.lock().unwrap().is_empty());
+    });
+}
+
 /// When the lookup finds nothing, the person types the servers: a larger form, IMAP first with
 /// the guessed hosts. JMAP drops the outgoing part, and the window shrinks for it; both forms
 /// pass the lint. POP3 changes the form at once, looking nothing up, and the add sets up what

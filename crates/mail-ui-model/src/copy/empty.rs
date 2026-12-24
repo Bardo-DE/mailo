@@ -11,6 +11,13 @@ pub const NO_RECIPIENT: &str = "(no recipient)";
 /// Settings › Privacy › Trusted Senders, before anyone is trusted.
 pub const NO_TRUSTED_SENDERS: &str = "No trusted senders yet";
 /// Settings › General › VIPs, with nobody marked.
+/// Settings › Contacts' two lists with nothing in them, and a search that found nobody.
+pub const NO_CONTACTS: &str = "No contacts yet";
+pub const NO_GROUPS: &str = "No groups yet";
+pub const NO_RESULTS: &str = "No results";
+/// A rule's label picker and forward address before there is anything to pick.
+pub const TYPE_A_LABEL: &str = "Type a name to create a label.";
+pub const TYPE_AN_ADDRESS: &str = "Type an address to forward to.";
 pub const NO_VIPS: &str = "No VIPs yet";
 /// Settings › Accounts › Other Keys, with nothing on it.
 pub const NO_OTHER_KEYS: &str = "No other keys or certificates yet";

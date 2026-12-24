@@ -12,9 +12,11 @@
 /* Settings, a window of its own: the sidebar of pages beside the page, laid out as the desktop's
    Settings app lays out a program's page. The sidebar stays put; the page scrolls under it. Each
    page is the UI kit's Form, which owns the page's margin and the gap between its sections. */
-.settings { display: grid; grid-template-columns: 13rem minmax(0, 1fr); height: 100%; min-height: 0; }
+/* The Space's flat tint is the sidebar's alone, as in the main window, and the page is flat paper
+   over it: nothing of the frame's gradient shows (design 00 §2, 30 §3.4). */
+.settings { display: grid; grid-template-columns: 13rem minmax(0, 1fr); height: 100%; min-height: 0; background: var(--f-solid); }
 .settings-scroll { height: 100%; min-height: 0; overflow-y: auto; scrollbar-width: none; }
-.settings-page { min-width: 0; }
+.settings-page { min-width: 0; background: var(--paper); color: var(--ink); }
 /* A signature's page (`settings_window::signatures`): the composer's body in a group of its own,
    inset from the group's edge as a row's title is, and a few lines tall rather than a letter's. */
 .sig-edit { padding: var(--s-12) var(--s-18); }

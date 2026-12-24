@@ -3,6 +3,7 @@
 //! hold. Either way the rule keeps the text; the rows write it as they change.
 
 use crate::settings::css;
+use crate::settings::field::leave_field;
 use dioxus::prelude::*;
 use mail_domain::LabelId;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
@@ -75,6 +76,7 @@ pub fn ConditionRows(
                     placeholder: copy::fields::CONDITION_EXAMPLE.to_owned(),
                     validity,
                     common: classed(css::rules_value),
+                    onkey: leave_field,
                     oninput: move |value: String| on_query.call(value),
                 }
             }
@@ -240,6 +242,7 @@ fn ConditionRow(
                         },
                         validity,
                         common: classed(css::rules_value),
+                        onkey: leave_field,
                         oninput: move |value: String| on_change.call(Some(Condition { value, ..typed.clone() })),
                     }
                 },

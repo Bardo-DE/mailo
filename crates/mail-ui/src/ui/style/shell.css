@@ -76,7 +76,7 @@
 /* The Add Account window: each step is one column, centred in the window: a bold title, the body
    in the soft ink, and a row of buttons at the end with the default last. An account's own page in Settings
    (`settings_window::account`) lines its Remove Account… up under its servers, at the end. */
-.add-account-window { display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; min-height: 100vh; color: var(--ink); }
+.add-account-window { display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; min-height: 100vh; background: var(--paper); color: var(--ink); }
 .add-account-window:focus { outline: none; }
 .add-account-step { display: flex; flex-direction: column; width: 100%; min-width: 0; }
 .add-account-column { display: flex; flex-direction: column; gap: var(--s-12); box-sizing: border-box; width: 100%; padding: var(--s-22); color: var(--ink); }

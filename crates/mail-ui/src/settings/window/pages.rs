@@ -11,6 +11,7 @@
 
 use super::keys::{KeyRow, value_of};
 use super::rows::link_row;
+use crate::settings::field::leave_field;
 use dioxus::prelude::*;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::press::on_primary;
@@ -357,6 +358,7 @@ fn AddressRow(
                 label: spec.label.0.clone(),
                 value: typed(),
                 validity,
+                onkey: leave_field,
                 oninput: move |text: String| typed.set(text),
                 onblur: move |()| {
                     let text = typed.peek().trim().to_owned();
@@ -512,6 +514,7 @@ fn RelayKey(mut failed: Signal<Option<String>>) -> Element {
                 kind: FieldKind::Secure,
                 value: typed(),
                 placeholder: if is_kept { copy::fields::RELAY_KEY_PLACEHOLDER_KEPT } else { copy::fields::RELAY_KEY_PLACEHOLDER },
+                onkey: leave_field,
                 oninput: move |text: String| typed.set(text),
                 onblur: move |()| {
                     let key = typed.peek().trim().to_owned();

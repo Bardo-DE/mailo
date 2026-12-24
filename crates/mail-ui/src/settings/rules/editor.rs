@@ -1,7 +1,8 @@
 //! A rule's page, pushed over the Rules list: a name, its conditions ([`super::conditions`]), the
 //! actions as rows chosen from the one [`Menu`], whether later rules still run, and whether to apply
 //! it to the mail already here. Save keeps it, puts the account's rules on its server, starts the
-//! run when asked and goes back to the list; the back button leaves it as it was.
+//! run when asked and goes back to the list; the back button leaves it as it was, asking first
+//! when that loses something ([`crate::settings::unsaved`]).
 
 use crate::settings::css;
 use dioxus::prelude::*;
@@ -19,7 +20,9 @@ use ui_components::style::icon::render::Glyph;
 use super::conditions::{self, ConditionRows};
 use super::when::Joined;
 use super::work::{self, Draft};
-use super::{Said, back};
+use super::{Said, popped};
+use crate::settings::field::leave_field;
+use crate::settings::unsaved::{Edits, use_unsaved};
 use mail_domain::RuleId;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::common::classed;
@@ -64,7 +67,7 @@ pub fn kinds(folders: bool, templates: bool) -> Vec<MenuItem> {
         Some("Put a label on it"),
     )];
     if folders {
-        out.push(item("file", Icon::FolderInput, "Move to folder…", None));
+        out.push(item("file", Icon::FolderInput, "Move to Folder…", None));
     }
     out.extend([
         item(
@@ -259,12 +262,19 @@ pub fn RulePage(
     });
     // The editor draws nothing while there is no draft, and the page's own edits follow it.
     let mut editing = use_signal(|| None::<Draft>);
+    // The draft as opened, then as saved: what leaving would lose is what differs from it.
+    let mut kept = use_signal(|| None::<Draft>);
     use_effect(move || {
         if let Some(read) = first.read().clone()
             && editing.peek().is_none()
         {
+            kept.set(Some(read.clone()));
             editing.set(Some(read));
         }
+    });
+    use_unsaved(move || match *editing.peek() == *kept.peek() {
+        true => Edits::Kept,
+        false => Edits::Unsaved,
     });
     let account = row.id.clone();
     rsx! {
@@ -275,12 +285,14 @@ pub fn RulePage(
                 RuleEditor {
                     account,
                     editing,
+                    focus: if id.is_none() { FieldFocus::OnMount } else { FieldFocus::Manual },
                     on_saved: move |(rule, apply): (Rule, Check)| {
+                        kept.set(editing.peek().clone());
                         pushed.call(row.clone());
                         if apply == Check::On {
                             applied.call(rule);
                         }
-                        back(shell);
+                        popped(shell);
                     },
                 }
             }
@@ -294,6 +306,8 @@ pub fn RulePage(
 fn RuleEditor(
     account: AccountId,
     editing: Signal<Option<Draft>>,
+    /// Whether the name takes the keyboard as the editor opens: a new rule's does.
+    focus: FieldFocus,
     on_saved: EventHandler<(Rule, Check)>,
 ) -> Element {
     let opened = use_hook(|| {
@@ -396,6 +410,8 @@ fn RuleEditor(
                     label: "Name".to_owned(),
                     value: draft.name.clone(),
                     placeholder: "Bills".to_owned(),
+                    focus,
+                    onkey: leave_field,
                     common: classed(css::rules_field),
                     oninput: move |value: String| {
                         if let Some(draft) = editing.write().as_mut() {
@@ -516,6 +532,7 @@ fn RuleEditor(
                         label: copy::fields::REPLY_AGAIN_AFTER.to_owned(),
                         value: draft.reply_days.to_string(),
                         placeholder: mail_core::client::rules::manage::DEFAULT_REPLY_DAYS.to_string(),
+                        onkey: leave_field,
                         common: classed(css::rules_field),
                         oninput: move |value: String| {
                             if let Some(draft) = editing.write().as_mut()
@@ -534,8 +551,8 @@ fn RuleEditor(
                 SegmentedControl::<AfterMatch> {
                     label: "After it matches".to_owned(),
                     choices: vec![
-                        Choice::new(AfterMatch::Continue, "Later rules run too"),
-                        Choice::new(AfterMatch::Stop, "No later rule runs"),
+                        Choice::new(AfterMatch::Continue, "Later Rules Run Too"),
+                        Choice::new(AfterMatch::Stop, "No Later Rule Runs"),
                     ],
                     tracking: Tracking::SelectOne(draft.after),
                     onchange: move |after: AfterMatch| {
@@ -641,6 +658,12 @@ fn ActionPicker(
         ),
     };
     let shown = narrowed(&items, &query());
+    // With nothing to pick from, what to type rather than that nothing matched it.
+    let empty = match adding {
+        Adding::Labels if query().trim().is_empty() => copy::empty::TYPE_A_LABEL,
+        Adding::Forward => copy::empty::TYPE_AN_ADDRESS,
+        _ => copy::empty::NOTHING_MATCHES,
+    };
     rsx! {
         PickList {
             anchor: anchor_at(anchor),
@@ -648,7 +671,7 @@ fn ActionPicker(
             placeholder,
             query: query(),
             groups: palette_groups(&shown, AvatarSize::Size22, None),
-            empty: copy::empty::NOTHING_MATCHES.to_owned(),
+            empty: empty.to_owned(),
             oninput: move |text: String| query.set(text),
             onpick: on_pick,
             onclose: on_close,

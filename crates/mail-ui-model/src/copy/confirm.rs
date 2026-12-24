@@ -108,3 +108,9 @@ pub const APPLY_RULES_SENDS: &str = "Apply Rules and Send Mail?";
 
 /// What applying rules that reply or forward does.
 pub const APPLY_RULES_SENDS_BODY: &str = "Some of your rules reply to or forward mail. Applying them to these conversations can send mail. Mail that comes from a list, a machine or yourself is never answered.";
+
+/// Asked when a page with a Save button would be left with changes.
+pub const DISCARD_CHANGES: &str = "Discard Changes?";
+
+/// What leaving that page without saving does.
+pub const CHANGES_NOT_SAVED: &str = "The changes made on this page haven’t been saved.";

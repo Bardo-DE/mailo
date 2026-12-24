@@ -8,6 +8,8 @@
 //! no form.
 
 use crate::settings::css;
+use crate::settings::field::leave_field;
+use crate::settings::unsaved::{Edits, use_unsaved};
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::{DateRange, Vacation};
@@ -266,7 +268,16 @@ pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
 #[component]
 fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Element {
     let mut refused = use_signal(|| None::<String>);
+    // The reply as last kept: what leaving would fall back to.
+    let mut kept = use_signal({
+        let first = first.clone();
+        move || first
+    });
     let mut away = use_signal(move || first);
+    use_unsaved(move || match *away.peek() == *kept.peek() {
+        true => Edits::Kept,
+        false => Edits::Unsaved,
+    });
     // An account whose server takes no vacation reply has its switch, greyed: there is nothing
     // to turn on.
     let server = reach_away(&row.plan);
@@ -326,6 +337,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                                 match save(&client, &off, &form, jiff::Timestamp::now(), &jiff::tz::TimeZone::system(), hours).await {
                                     Ok(_) => {
                                         refused.set(None);
+                                        kept.set(form.clone());
                                         if mail_core::client::rules::server::off_reaches_server(had, true) {
                                             pushed.call(off.clone());
                                         }
@@ -350,6 +362,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                             value: form.subject.clone(),
                             placeholder: copy::fields::AWAY_SUBJECT_EXAMPLE.to_owned(),
                             common: classed(css::rules_field),
+                            onkey: leave_field,
                             oninput: move |value: String| away.write().subject = value,
                         }
                     }
@@ -362,7 +375,8 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                         value: form.body.clone(),
                         placeholder: copy::fields::REPLY_TEXT.to_owned(),
                         common: classed(css::rules_field),
-                        oninput: move |value: String| away.write().body = value,
+                        onkey: leave_field,
+                            oninput: move |value: String| away.write().body = value,
                     }
                 }
                 if asks_addresses {
@@ -372,6 +386,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                             value: form.addresses.clone(),
                             placeholder: "you@example.com".to_owned(),
                             common: classed(css::rules_field),
+                            onkey: leave_field,
                             oninput: move |value: String| away.write().addresses = value,
                         }
                     }
@@ -385,7 +400,8 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                         placeholder: copy::fields::FROM_EXAMPLE.to_owned(),
                         validity: from_validity,
                         common: classed(css::rules_field),
-                        oninput: move |value: String| away.write().from = value,
+                        onkey: leave_field,
+                            oninput: move |value: String| away.write().from = value,
                     }
                 }
                 FieldRow { label: copy::fields::UNTIL,
@@ -395,7 +411,8 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                         placeholder: copy::fields::UNTIL_EXAMPLE.to_owned(),
                         validity: until_validity,
                         common: classed(css::rules_field),
-                        oninput: move |value: String| away.write().until = value,
+                        onkey: leave_field,
+                            oninput: move |value: String| away.write().until = value,
                     }
                 }
             }
@@ -413,6 +430,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                                 match save(&client, &keep, &form, jiff::Timestamp::now(), &jiff::tz::TimeZone::system(), hours).await {
                                     Ok(_) => {
                                         refused.set(None);
+                                        kept.set(form.clone());
                                         pushed.call(keep.clone());
                                     }
                                     Err(why) => refused.set(Some(why)),

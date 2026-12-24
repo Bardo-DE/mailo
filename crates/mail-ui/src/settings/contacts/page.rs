@@ -15,6 +15,8 @@
 //! write moves the pane's `edits`, which the pages read, so what they list follows.
 
 use crate::settings::css;
+use crate::settings::field::leave_field;
+use crate::settings::unsaved::{Edits, leave, use_unsaved};
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_core::client::contacts::people::Details;
@@ -28,6 +30,7 @@ use ui_components::components::fields::text_field_model::{FieldKind, FieldRows};
 use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::focus::request::use_focus_request;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
@@ -68,8 +71,14 @@ pub fn push(mut shell: Signal<Shell>, page: ContactsPage) {
     shell.write().contacts_pane = PanePath::new(ContactsPage::List).pushed(page);
 }
 
-/// Back to the list, as the back button, Escape and ⌘[ ask.
-pub fn back(mut shell: Signal<Shell>) {
+/// Back to the list, as the back button, Escape and ⌘[ ask: a card with unsaved changes asks
+/// first.
+pub fn back(shell: Signal<Shell>) {
+    leave(move || popped(shell));
+}
+
+/// Back to the list from a page that has nothing left to lose: it was saved or deleted.
+fn popped(mut shell: Signal<Shell>) {
     let popped = shell.peek().contacts_pane.popped();
     shell.write().contacts_pane = popped;
 }
@@ -106,6 +115,8 @@ fn face(card: &Card, photo: Option<String>, size: AvatarSize) -> RowLeading {
 #[component]
 pub fn Contacts(shell: Signal<Shell>) -> Element {
     let edits = use_signal(|| 0u64);
+    // The group New Group just made, whose page puts the keyboard in its name once.
+    let made = use_signal(|| None::<GroupId>);
     let path = shell.read().contacts_pane.clone();
     // The name of the card or group on top, read again with each write and each change.
     let named = use_resource(move || {
@@ -124,7 +135,7 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
     });
     let title = use_callback(move |page: ContactsPage| match page {
         ContactsPage::List => copy::titles::CONTACTS.to_owned(),
-        ContactsPage::NewPerson => copy::controls::NEW_CONTACT.to_owned(),
+        ContactsPage::NewPerson => copy::titles::NEW_CONTACT.to_owned(),
         ContactsPage::Person(_) | ContactsPage::Group(_) => named
             .read()
             .clone()
@@ -134,10 +145,10 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
             .unwrap_or_default(),
     });
     let page = use_callback(move |page: ContactsPage| match page {
-        ContactsPage::List => rsx! { ContactList { shell, edits } },
+        ContactsPage::List => rsx! { ContactList { shell, edits, made } },
         ContactsPage::Person(id) => rsx! { CardPage { key: "{id}", shell, edits, id: Some(id) } },
         ContactsPage::NewPerson => rsx! { CardPage { shell, edits, id: None } },
-        ContactsPage::Group(id) => rsx! { GroupPage { key: "{id}", shell, edits, id } },
+        ContactsPage::Group(id) => rsx! { GroupPage { key: "{id}", shell, edits, made, id } },
     });
     let opener = use_callback(|page: ContactsPage| row_id(&page));
     rsx! {
@@ -154,7 +165,7 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
 
 /// The root: the search field, every card found and New Contact, then every group and New Group.
 #[component]
-fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
+fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<GroupId>>) -> Element {
     let mut filter = use_signal(String::new);
     // The store is asked once the box has been still, not once per keystroke; a write
     // elsewhere on the pane (`edits`) lists again.
@@ -173,11 +184,24 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
                 };
                 cards.push((card, photo));
             }
-            (cards, book::every_group(&client).await)
+            (text, cards, book::every_group(&client).await)
         }
     });
-    // Nothing is listed until the first read is in.
-    let (cards, every_group) = found.read().clone().unwrap_or_default();
+    // Nothing is listed, and nothing said to be missing, until the first read is in.
+    let read = found.read().clone();
+    let no_people = read
+        .as_ref()
+        .filter(|(_, cards, _)| cards.is_empty())
+        .map(|(text, _, _)| match text.trim().is_empty() {
+            true => copy::empty::NO_CONTACTS,
+            false => copy::empty::NO_RESULTS,
+        });
+    let no_groups = read
+        .as_ref()
+        .filter(|(_, _, groups)| groups.is_empty())
+        .map(|_| copy::empty::NO_GROUPS);
+    // An unread book lists nobody.
+    let (_, cards, every_group) = read.unwrap_or_default();
     let people: Vec<ListItem<String>> = cards
         .into_iter()
         .map(|(card, photo)| {
@@ -236,7 +260,8 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
                     Row {
                         leading: RowLeading::Icon(Icon::Group),
                         title: name.clone(),
-                        accessory: Accessory::Text(copy::status::members(group.members.len())),
+                        detail: Some(TextLine::from(copy::status::members(group.members.len()))),
+                        accessory: Accessory::Chevron,
                         size: RowSize::Settings,
                         onclick: move |_| push(shell, page.clone()),
                         common: Common {
@@ -257,7 +282,7 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
                 leading: mail_ui_kit::common::add_mark(),
                 title: copy::controls::NEW_GROUP,
                 size: RowSize::Settings,
-                onclick: move |_| make_group(shell, edits),
+                onclick: move |_| make_group(shell, edits, made),
                 common: Common {
                     id: Some("contacts-pane-new-group".to_owned()),
                     aria_label: Some(copy::aria::ADD_A_GROUP.to_owned()),
@@ -275,9 +300,11 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
                     placeholder: copy::fields::SEARCH_CONTACTS,
                     kind: FieldKind::Search,
                     oninput: move |typed: String| filter.set(typed),
-                    // Escape empties the field; empty, it has nothing to close, so the key goes on.
+                    // Escape empties the field; empty, it leaves it.
                     onkey: move |event: KeyboardEvent| {
-                        clear_on_escape(&event, &filter.cloned(), || filter.set(String::new()));
+                        if !clear_on_escape(&event, &filter.cloned(), || filter.set(String::new())) {
+                            leave_field(event);
+                        }
                     },
                     common: Common { id: Some("contacts-pane-find".to_owned()), ..Common::default() },
                 }
@@ -286,6 +313,9 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
                 if !people.is_empty() {
                     List::<String> { label: copy::headers::PEOPLE, items: people, style: ListStyle::Grouped }
                 }
+                if let Some(none) = no_people {
+                    FieldRow { label: none }
+                }
             }
             FormSection {
                 List::<String> { label: copy::aria::ADD_A_CONTACT, items: new_contact, style: ListStyle::Grouped }
@@ -293,6 +323,9 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
             FormSection { title: Some(copy::headers::GROUPS.to_owned()),
                 if !groups.is_empty() {
                     List::<String> { label: copy::headers::GROUPS, items: groups, style: ListStyle::Grouped }
+                }
+                if let Some(none) = no_groups {
+                    FieldRow { label: none }
                 }
             }
             FormSection {
@@ -303,11 +336,12 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
 }
 
 /// New Group: a group of nobody, named as the row is, and its page pushed to name it and fill it.
-fn make_group(shell: Signal<Shell>, mut edits: Signal<u64>) {
+fn make_group(shell: Signal<Shell>, mut edits: Signal<u64>, mut made: Signal<Option<GroupId>>) {
     spawn(async move {
         match book::new_group(&client(), copy::controls::NEW_GROUP).await {
             Ok(group) => {
                 edits += 1;
+                made.set(Some(group.id.clone()));
                 push(shell, ContactsPage::Group(group.id));
             }
             Err(why) => tell(why, Follow::Nothing),
@@ -355,15 +389,24 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
     });
     // The draft starts as the card is kept, once read; the fields are the person's from then on.
     let mut draft = use_signal(Details::default);
+    // What Save last kept, or the card as read: what leaving would fall back to.
+    let mut kept = use_signal(Details::default);
     let mut started = use_signal(|| false);
     use_effect(move || {
         if let Some((details, _)) = read.read().clone()
             && !*started.peek()
         {
             started.set(true);
+            kept.set(details.clone());
             draft.set(details);
         }
     });
+    use_unsaved(
+        move || match filled(&draft.peek()) == filled(&kept.peek()) {
+            true => Edits::Kept,
+            false => Edits::Unsaved,
+        },
+    );
     let mut deleting = use_signal(|| Deleting::Showing);
     let held = read.read().clone().and_then(|(_, card)| card);
     let local = held.as_ref().is_some_and(|card| card.home == Home::Local);
@@ -383,7 +426,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
         .collect();
     let save = {
         let id = id.clone();
-        move || keep(shell, edits, id.as_ref(), &draft.peek())
+        move || keep(shell, edits, kept, id.as_ref(), &draft.peek())
     };
     let save_on_enter = save.clone();
     let photo = shown.photo.clone().filter(|p| p.starts_with("data:image/"));
@@ -421,6 +464,8 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                         label: copy::fields::NAME,
                         value: name.clone(),
                         placeholder: copy::fields::NAME,
+                        focus: if id.is_none() { FieldFocus::OnMount } else { FieldFocus::Manual },
+                        onkey: leave_field,
                         oninput: move |typed: String| draft.write().name = typed,
                         onsubmit: move |_| save_on_enter(),
                         common: Common { id: Some("contact-name".to_owned()), ..Common::default() },
@@ -432,6 +477,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                             label: copy::fields::EMAIL,
                             value: email,
                             placeholder: copy::fields::ANOTHER_EMAIL,
+                            onkey: leave_field,
                             oninput: move |typed: String| typed_into(&mut draft.write().emails, at, typed),
                             common: Common { id: Some(format!("contact-email-{at}")), ..Common::default() },
                         }
@@ -443,6 +489,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                             label: copy::fields::PHONE,
                             value: phone,
                             placeholder: copy::fields::ANOTHER_PHONE,
+                            onkey: leave_field,
                             oninput: move |typed: String| typed_into(&mut draft.write().phones, at, typed),
                             common: Common { id: Some(format!("contact-phone-{at}")), ..Common::default() },
                         }
@@ -452,6 +499,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                     TextField {
                         label: copy::fields::ORGANISATION,
                         value: shown.org.clone(),
+                        onkey: leave_field,
                         oninput: move |typed: String| draft.write().org = typed,
                     }
                 }
@@ -460,11 +508,23 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                 for (at, postal) in shown.postal.iter().cloned().enumerate() {
                     PostalFields { key: "postal-{at}", draft, at, postal }
                 }
-                div { class: css::acct_actions,
-                    Button {
-                        label: copy::controls::ADD_ADDRESS,
-                        onclick: on_primary(move || draft.write().postal.push(Postal::default())),
-                    }
+                List::<String> {
+                    label: copy::controls::ADD_ADDRESS,
+                    items: vec![ListItem::row(
+                        "contact-add-address".to_owned(),
+                        copy::controls::ADD_ADDRESS.to_owned(),
+                        rsx! {
+                            Row {
+                                leading: mail_ui_kit::common::add_mark(),
+                                title: copy::controls::ADD_ADDRESS,
+                                size: RowSize::Settings,
+                                onclick: move |_| draft.write().postal.push(Postal::default()),
+                                common: Common { id: Some("contact-add-address".to_owned()), ..Common::default() },
+                            }
+                        },
+                    )],
+                    style: ListStyle::Grouped,
+                    onpick: move |_: String| draft.write().postal.push(Postal::default()),
                 }
             }
             FormSection {
@@ -474,6 +534,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                         value: shown.note.clone(),
                         kind: FieldKind::Multiline,
                         rows: FieldRows::Three,
+                        onkey: leave_field,
                         oninput: move |typed: String| draft.write().note = typed,
                     }
                 }
@@ -534,6 +595,7 @@ fn PostalFields(draft: Signal<Details>, at: usize, postal: Postal) -> Element {
             TextField {
                 label: copy::fields::STREET,
                 value: postal.street.clone(),
+                onkey: leave_field,
                 oninput: move |typed: String| set(|p| &mut p.street, typed),
             }
         }
@@ -541,6 +603,7 @@ fn PostalFields(draft: Signal<Details>, at: usize, postal: Postal) -> Element {
             TextField {
                 label: copy::fields::CITY,
                 value: postal.locality.clone(),
+                onkey: leave_field,
                 oninput: move |typed: String| set(|p| &mut p.locality, typed),
             }
         }
@@ -548,6 +611,7 @@ fn PostalFields(draft: Signal<Details>, at: usize, postal: Postal) -> Element {
             TextField {
                 label: copy::fields::REGION,
                 value: postal.region.clone(),
+                onkey: leave_field,
                 oninput: move |typed: String| set(|p| &mut p.region, typed),
             }
         }
@@ -555,6 +619,7 @@ fn PostalFields(draft: Signal<Details>, at: usize, postal: Postal) -> Element {
             TextField {
                 label: copy::fields::POSTAL_CODE,
                 value: postal.code.clone(),
+                onkey: leave_field,
                 oninput: move |typed: String| set(|p| &mut p.code, typed),
             }
         }
@@ -562,6 +627,7 @@ fn PostalFields(draft: Signal<Details>, at: usize, postal: Postal) -> Element {
             TextField {
                 label: copy::fields::COUNTRY,
                 value: postal.country.clone(),
+                onkey: leave_field,
                 oninput: move |typed: String| set(|p| &mut p.country, typed),
             }
         }
@@ -588,16 +654,33 @@ fn choose_photo(mut draft: Signal<Details>) {
     });
 }
 
-/// Keep the draft as `id`'s card, or as a new one, and say only a failure. A new card's page
-/// goes back to the list, which shows it.
-fn keep(shell: Signal<Shell>, mut edits: Signal<u64>, id: Option<&CardId>, draft: &Details) {
+/// What `details` says, without the empty lines a field leaves once it is typed in and emptied,
+/// or a postal address added and not filled.
+fn filled(details: &Details) -> Details {
+    let mut filled = details.clone();
+    filled.emails.retain(|line| !line.is_empty());
+    filled.phones.retain(|line| !line.is_empty());
+    filled.postal.retain(|postal| *postal != Postal::default());
+    filled
+}
+
+/// Keep the draft as `id`'s card, or as a new one, and say only a failure; `kept` holds it from
+/// then. A new card's page goes back to the list, which shows it.
+fn keep(
+    shell: Signal<Shell>,
+    mut edits: Signal<u64>,
+    mut kept: Signal<Details>,
+    id: Option<&CardId>,
+    draft: &Details,
+) {
     let (id, draft) = (id.cloned(), draft.clone());
     spawn(async move {
         match book::keep_card(&client(), id.as_ref(), &draft).await {
             Ok(_) => {
                 edits += 1;
+                kept.set(draft);
                 if id.is_none() {
-                    back(shell);
+                    popped(shell);
                 }
             }
             Err(why) => tell(why, Follow::Nothing),
@@ -612,7 +695,7 @@ fn forget(shell: Signal<Shell>, mut edits: Signal<u64>, id: &CardId) {
         match book::forget_card(&client(), &id).await {
             Ok(()) => {
                 edits += 1;
-                back(shell);
+                popped(shell);
             }
             Err(why) => tell(why, Follow::Nothing),
         }
@@ -622,7 +705,23 @@ fn forget(shell: Signal<Shell>, mut edits: Signal<u64>, id: &CardId) {
 /// A group's page: its name, its members each with Remove, a field to add more, and Delete
 /// Group… for a group made here.
 #[component]
-fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
+fn GroupPage(
+    shell: Signal<Shell>,
+    edits: Signal<u64>,
+    made: Signal<Option<GroupId>>,
+    id: GroupId,
+) -> Element {
+    // A group just made opens with its name selected, for the first key to replace.
+    let request = use_focus_request().with_select_all();
+    let name_focus = use_hook(|| {
+        let mut made = made;
+        if *made.peek() == Some(id.clone()) {
+            made.set(None);
+            FieldFocus::Controlled(request)
+        } else {
+            FieldFocus::Manual
+        }
+    });
     // Read, so each write here draws the group again.
     let read = use_resource({
         let id = id.clone();
@@ -644,17 +743,8 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
     });
     let mut adding = use_signal(String::new);
     let mut deleting = use_signal(|| Deleting::Showing);
-    // The name field starts as the group is named, once read; the field is the person's from then on.
-    let mut named = use_signal(String::new);
-    let mut started = use_signal(|| false);
-    use_effect(move || {
-        if let Some(Some((group, _))) = read.read().clone()
-            && !*started.peek()
-        {
-            started.set(true);
-            named.set(group.name);
-        }
-    });
+    // What the person typed for the name; until then the field is the group as named.
+    let mut named = use_signal(|| None::<String>);
     // Nothing is drawn until the group is read; a group gone from elsewhere draws nothing either.
     let Some(Some((group, listed))) = read.read().clone() else {
         return rsx! {};
@@ -698,7 +788,9 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
     let rename = {
         let id = id.clone();
         move || {
-            let typed = named.peek().clone();
+            let Some(typed) = named.peek().clone() else {
+                return;
+            };
             if typed.trim() != name.trim() {
                 let id = id.clone();
                 spawn(async move {
@@ -737,9 +829,12 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
                 FieldRow { label: copy::fields::NAME,
                     TextField {
                         label: copy::fields::GROUP_NAME,
-                        value: named(),
+                        // Until something is typed, the field is the group as named.
+                        value: named().unwrap_or_else(|| group.name.clone()),
                         placeholder: copy::fields::GROUP_NAME,
-                        oninput: move |typed: String| named.set(typed),
+                        focus: name_focus,
+                        onkey: leave_field,
+                        oninput: move |typed: String| named.set(Some(typed)),
                         onblur: move |()| rename(),
                         onsubmit: move |_| rename_on_enter(),
                         common: Common { id: Some("group-name".to_owned()), ..Common::default() },
@@ -755,6 +850,7 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
                         label: copy::fields::ADD_MEMBERS,
                         value: adding(),
                         placeholder: copy::fields::ADD_MEMBERS,
+                        onkey: leave_field,
                         oninput: move |typed: String| adding.set(typed),
                         onsubmit: move |_| add_on_enter(),
                         common: Common { id: Some("group-add".to_owned()), ..Common::default() },
@@ -794,7 +890,7 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
                                 })
                                 .await;
                                 if forgotten {
-                                    back(shell);
+                                    popped(shell);
                                 }
                             });
                         }

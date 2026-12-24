@@ -477,7 +477,7 @@ fn undo_send_starts_at_the_five_seconds_the_composer_had_and_each_word_is_its_wa
         .into_iter()
         .find(|key| key.path.0 == "compose.undo_send")
         .expect("compose.undo_send");
-    assert_eq!(key.labels.of("10s"), Some("10 seconds"));
+    assert_eq!(key.labels.of("10s"), Some("10 Seconds"));
 }
 
 #[test]
@@ -827,8 +827,8 @@ fn notify_for_starts_at_all_new_mail_and_vips_only_is_written_and_read_back() {
         .into_iter()
         .find(|key| key.path.0 == "notifications.notify_for")
         .expect("notifications.notify_for");
-    assert_eq!(key.labels.of("all"), Some("All new mail"));
-    assert_eq!(key.labels.of("vips"), Some("VIPs only"));
+    assert_eq!(key.labels.of("all"), Some("All New Mail"));
+    assert_eq!(key.labels.of("vips"), Some("VIPs Only"));
     assert_eq!(key.default, toml::Value::String("all".to_owned()));
     assert_eq!(
         mail_core::client::notify::Whom::from(NotifyFor::Vips),

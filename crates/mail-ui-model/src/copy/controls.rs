@@ -13,8 +13,10 @@ pub fn more_people(more: usize) -> String {
 pub const ADD_ACCOUNT: &str = "Add Account…";
 /// The Folders header's action: a folder at the top.
 pub const NEW: &str = "New";
-/// Settings › Spaces: the row that opens a new Space's page, before there is one.
+/// The Spaces menu's row, which asks for the name where it stands.
 pub const NEW_SPACE: &str = "New Space";
+/// Settings › Spaces: the row that opens a new Space's page, before there is one.
+pub const NEW_SPACE_ROW: &str = "New Space…";
 /// A new Space's page: the button that adds it and turns the windows to it.
 pub const CREATE_SPACE: &str = "Create Space";
 /// A Space's colours: one more, up to three.
@@ -33,6 +35,9 @@ pub const SEND: &str = "Send";
 pub const ATTACH: &str = "Attach";
 /// A sheet's way out that does nothing.
 pub const CANCEL: &str = "Cancel";
+/// The two answers to [`super::confirm::DISCARD_CHANGES`].
+pub const DISCARD_CHANGES: &str = "Discard Changes";
+pub const KEEP_EDITING: &str = "Keep Editing";
 /// A dialog's one button, which closes it.
 pub const OK: &str = "OK";
 /// The message source sheet's way out.
@@ -62,31 +67,31 @@ pub const THREE_MONTHS: &str = "3 Months";
 /// An account's Check for New Mail, as its choices name them.
 pub const AUTOMATICALLY: &str = "Automatically";
 pub const MANUALLY: &str = "Manually";
-/// "Every minute", "Every 15 minutes", "Every hour": a fixed interval, in whole minutes.
+/// "Every Minute", "Every 15 Minutes", "Every Hour": a fixed interval, in whole minutes.
 pub fn every_minutes(minutes: u16) -> String {
     match minutes {
-        1 => "Every minute".to_owned(),
-        60 => "Every hour".to_owned(),
-        n => format!("Every {n} minutes"),
+        1 => "Every Minute".to_owned(),
+        60 => "Every Hour".to_owned(),
+        n => format!("Every {n} Minutes"),
     }
 }
 /// An account's Download Mail From: all of it, or the last so many days.
-pub const ALL_MAIL: &str = "All mail";
+pub const ALL_MAIL: &str = "All Mail";
 pub fn last_days(days: u16) -> String {
     match days {
-        365 => "The last year".to_owned(),
-        n => format!("The last {n} days"),
+        365 => "The Last Year".to_owned(),
+        n => format!("The Last {n} Days"),
     }
 }
 /// A POP3 account's Remove from Server.
 pub const NEVER: &str = "Never";
-pub const WHEN_DELETED_HERE: &str = "When deleted here";
+pub const WHEN_DELETED_HERE: &str = "When Deleted Here";
 pub fn after_days(days: u16) -> String {
     match days {
-        1 => "After one day".to_owned(),
-        7 => "After one week".to_owned(),
-        30 => "After one month".to_owned(),
-        n => format!("After {n} days"),
+        1 => "After One Day".to_owned(),
+        7 => "After One Week".to_owned(),
+        30 => "After One Month".to_owned(),
+        n => format!("After {n} Days"),
     }
 }
 /// Keeps what a form or a field holds.
@@ -189,7 +194,7 @@ pub const FILTER_ATTACHMENTS: &str = "Has Attachments";
 /// Turns every quick filter toggle off: at the end of its row, and in a list it emptied.
 pub const CLEAR_FILTER: &str = "Clear Filter";
 // Settings › Contacts.
-pub const NEW_CONTACT: &str = "New Contact";
+pub const NEW_CONTACT: &str = "New Contact…";
 pub const ADD_CONTACT: &str = "Add Contact";
 pub const DELETE_CONTACT: &str = "Delete Contact\u{2026}";
 pub const NEW_GROUP: &str = "New Group";

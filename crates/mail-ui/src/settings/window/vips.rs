@@ -6,6 +6,7 @@
 //! stay so; they are offered here, never made VIPs by being pinned.
 
 use crate::settings::css;
+use crate::settings::field::leave_field_for;
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use mail_core::client::vip::{Mark, Vip, Vips};
@@ -167,6 +168,9 @@ pub fn VipsPage() -> Element {
                             value: typed(),
                             placeholder: copy::fields::VIP_ADDRESS_EXAMPLE.to_owned(),
                             validity: mail_ui_kit::common::refusal(refused.read().as_deref()),
+                            // This page is pushed inside Notifications, which the window's own
+                            // Escape does not go back from: the keyboard goes to its back button.
+                            onkey: move |event: KeyboardEvent| leave_field_for(event, "#notifications-pane-back-detail"),
                             oninput: move |value: String| {
                                 refused.set(None);
                                 typed.set(value);

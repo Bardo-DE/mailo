@@ -38,6 +38,8 @@ pub fn settings_root_with(slots: Slots) -> Element {
 #[component]
 fn SettingsShell(slots: Slots) -> Element {
     use_context_provider(|| slots);
+    let guard = crate::settings::unsaved::Guard::use_new();
+    use_context_provider(|| guard);
     let loaded =
         try_consume_context::<mail_core::client::provider::icon::Loaded>().unwrap_or_default();
     let icons = use_signal(|| loaded);
@@ -163,6 +165,7 @@ fn SettingsShell(slots: Slots) -> Element {
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,
                 SettingsView { shell }
+                crate::settings::unsaved::AskBeforeLeaving {}
                 mail_ui_kit::motion::Toast { shell }
             }
         }

@@ -13,6 +13,7 @@
 //! next one is signed with what was kept here.
 
 use crate::compose::composer::{Body, Page};
+use crate::settings::field::leave_field;
 use crate::settings::window::account_list::{self, AccountList};
 use dioxus::prelude::*;
 use mail_core::client::Logged;
@@ -27,6 +28,7 @@ use mail_ui_model::copy;
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
+use ui_components::focus::request::use_focus_request;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
@@ -90,6 +92,10 @@ impl Unkept {
     }
 }
 
+/// The signature New Signature just made, whose page puts the keyboard in its name once.
+#[derive(Clone, Copy)]
+struct Fresh(Signal<Option<SignatureId>>);
+
 /// Push `at` over the page shown.
 fn push(mut shell: Signal<Shell>, at: SignaturesAt) {
     let pushed = shell.peek().signatures_pane.pushed(at);
@@ -114,6 +120,7 @@ fn sending(rows: Vec<AccountRow>, sending: &[(String, AccountId)]) -> Vec<Accoun
 #[component]
 pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
     use_context_provider(|| Refusals(Signal::new(Vec::new())));
+    use_context_provider(|| Fresh(Signal::new(None)));
     let path = shell.read().signatures_pane.clone();
     let rows = use_account_rows();
     // The names of the signatures, read again with each change, for the titles of their pages.
@@ -202,14 +209,12 @@ fn Accounts(shell: Signal<Shell>) -> Element {
 }
 
 /// What a signature's row says after its name: which default it is, if either.
-fn defaults_of(signature: &Signature) -> String {
+fn defaults_of(signature: &Signature) -> Option<&'static str> {
     match (signature.new_mail, signature.replies) {
-        (IsDefault::Default, IsDefault::Default) => copy::status::signature::DEFAULT.to_owned(),
-        (IsDefault::Default, IsDefault::Alternate) => {
-            copy::status::signature::NEW_MESSAGES.to_owned()
-        }
-        (IsDefault::Alternate, IsDefault::Default) => copy::status::signature::REPLIES.to_owned(),
-        (IsDefault::Alternate, IsDefault::Alternate) => String::new(),
+        (IsDefault::Default, IsDefault::Default) => Some(copy::status::signature::DEFAULT),
+        (IsDefault::Default, IsDefault::Alternate) => Some(copy::status::signature::NEW_MESSAGES),
+        (IsDefault::Alternate, IsDefault::Default) => Some(copy::status::signature::REPLIES),
+        (IsDefault::Alternate, IsDefault::Alternate) => None,
     }
 }
 
@@ -232,13 +237,14 @@ fn SignatureList(shell: Signal<Shell>, account: AccountId) -> Element {
         .cloned()
         .collect();
     let aliased = every.len() > 1;
+    let fresh = use_context::<Fresh>();
     rsx! {
         Form {
             for (identity, signatures) in every {
                 FormSection { key: "{identity.id}", title: aliased.then(|| heading(&identity)),
                     List::<String> {
                         label: heading(&identity),
-                        items: rows(&identity, &signatures, shell),
+                        items: rows(&identity, &signatures, shell, fresh),
                         style: ListStyle::Grouped,
                     }
                 }
@@ -253,6 +259,7 @@ fn rows(
     identity: &Identity,
     signatures: &[Signature],
     shell: Signal<Shell>,
+    fresh: Fresh,
 ) -> Vec<ListItem<String>> {
     let account = identity.account.clone();
     let open = move |id: SignatureId| push(shell, SignaturesAt::Signature(account.clone(), id));
@@ -267,7 +274,8 @@ fn rows(
                 rsx! {
                     Row {
                         title: name.clone(),
-                        accessory: Accessory::Text(defaults_of(kept)),
+                        detail: defaults_of(kept).map(TextLine::from),
+                        accessory: Accessory::Chevron,
                         size: RowSize::Settings,
                         onclick: {
                             let open = open.clone();
@@ -297,6 +305,8 @@ fn rows(
                     spawn(async move {
                         let client = mail_ui_kit::live::client();
                         if let Ok(made) = client.signing().create(whose, "").await {
+                            let mut fresh = fresh.0;
+                            fresh.set(Some(made.id));
                             open(made.id);
                         }
                     });
@@ -377,6 +387,18 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
     });
     // The name as typed: a blank one is kept as the unnamed signature, and is still blank here.
     let mut typed = use_signal(|| kept.name.clone());
+    // One just made opens with its name selected, for the first key to replace.
+    let fresh = use_context::<Fresh>();
+    let request = use_focus_request().with_select_all();
+    let name_focus = use_hook(|| {
+        let mut fresh = fresh.0;
+        if *fresh.peek() == Some(id) {
+            fresh.set(None);
+            FieldFocus::Controlled(request)
+        } else {
+            FieldFocus::Manual
+        }
+    });
     // Whether the last name or words the page tried to keep were refused: said under the words
     // until a later change is kept.
     let unkept = Unkept {
@@ -455,6 +477,8 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                         label: copy::fields::SIGNATURE_NAME,
                         value: typed(),
                         placeholder: mail_domain::UNNAMED_SIGNATURE,
+                        focus: name_focus,
+                        onkey: leave_field,
                         oninput: move |now: String| {
                             typed.set(now.clone());
                             // As above: the name stays as typed, and the next key tries again.
@@ -475,6 +499,7 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                 title: Some(copy::fields::SIGNATURE.to_owned()),
                 footer: unkept.get().then(|| copy::errors::NOT_KEPT_HERE.to_owned()),
                 div { class: crate::settings::css::sig_edit,
+                    onkeydown: leave_field,
                     Body { page, shell, on_attach: move |()| {} }
                 }
             }

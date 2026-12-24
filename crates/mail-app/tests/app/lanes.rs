@@ -80,6 +80,8 @@ mod quick;
 
 // 22: the ⌘K card's commands.
 mod panel;
+// 22: Settings' editor pages: where the keyboard goes, and what leaving one loses.
+mod editors;
 
 // A window that is dropped takes its client, and the client's threads, with it.
 mod closing;

@@ -29,6 +29,7 @@ use dioxus::prelude::*;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
+use crate::settings::unsaved::leave;
 use crate::settings::window::account_list::{self, AccountList};
 use editor::RulePage;
 use list::RulesList;
@@ -70,8 +71,13 @@ pub fn open_account(mut shell: Signal<Shell>, account: AccountId) {
     shell.write().rules_pane = PanePath::new(RulesAt::List).pushed(RulesAt::Account(account));
 }
 
-/// Back one page.
-pub fn back(mut shell: Signal<Shell>) {
+/// Back one page, as the back button, Escape and ⌘[ ask: a rule with unsaved changes asks first.
+pub fn back(shell: Signal<Shell>) {
+    leave(move || popped(shell));
+}
+
+/// Back one page from one that has nothing left to lose: it was saved or deleted.
+fn popped(mut shell: Signal<Shell>) {
     let back = shell.peek().rules_pane.popped();
     shell.write().rules_pane = back;
 }

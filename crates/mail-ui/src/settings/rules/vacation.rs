@@ -14,6 +14,7 @@ use ui_components::root::common::Common;
 use super::away::AwayPage;
 use super::server::reach_away;
 use super::{Said, push_away};
+use crate::settings::unsaved::leave;
 use crate::settings::window::account_list::{self, AccountList};
 use mail_ui_kit::common::Told;
 use mail_ui_kit::data::{AccountRow, use_account_rows};
@@ -32,10 +33,13 @@ fn row_id(at: &VacationAt) -> Option<String> {
     }
 }
 
-/// Back to the accounts.
-pub fn back(mut shell: Signal<Shell>) {
-    let back = shell.peek().vacation_pane.popped();
-    shell.write().vacation_pane = back;
+/// Back to the accounts; a reply with unsaved changes asks first.
+pub fn back(shell: Signal<Shell>) {
+    leave(move || {
+        let mut shell = shell;
+        let back = shell.peek().vacation_pane.popped();
+        shell.write().vacation_pane = back;
+    });
 }
 
 /// The accounts a reply can be looked at on: every one with a server, whether or not it can send
