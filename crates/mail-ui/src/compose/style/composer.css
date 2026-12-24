@@ -157,7 +157,7 @@
    in the flow of the box, which so has the pill's size: centred between the card's edges by its
    auto margins, covering nothing else the pointer wants, and pressed where it is drawn. */
 .send-at {
-  position: absolute; left: var(--side-w); right: 0; bottom: calc(var(--s-10) + var(--s-12)); width: max-content; margin: 0 auto;
+  position: absolute; left: var(--side-w, 0px); right: 0; bottom: calc(var(--s-10) + var(--s-12)); width: max-content; margin: 0 auto;
   z-index: var(--z-card);
 }
 .app.no-side .send-at { left: 0; }
