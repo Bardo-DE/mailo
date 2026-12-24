@@ -8,7 +8,7 @@
 
 pub mod assemble;
 pub mod bimi;
-pub mod carddav;
+pub mod books;
 pub(crate) mod courier;
 pub mod crypto;
 pub mod drive;

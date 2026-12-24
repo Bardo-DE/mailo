@@ -11,9 +11,10 @@ use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::net::testing::tls::{header, read_request, reply, root, serve_tls};
 use mail_core::runtime::RuntimeError;
-use mail_core::runtime::carddav::{self, CardDavFailure, Dav, DavAuth, How};
+use mail_core::runtime::books::{self, Books, CardDavFailure, Dav, How, Login};
+use mail_core::secrets::{Credential, Held, SecretText};
 use mail_domain::id::account_id_from_uuid;
-use mail_domain::{Retry, Retryable};
+use mail_domain::{HttpAuth, Retry, Retryable};
 use mail_store::contact::{
     self, AddressBook, Card, CardId, Contact, Edit, Group, GroupId, Home, Origin,
 };
@@ -312,8 +313,8 @@ async fn serve(server: Shared) -> SocketAddr {
     .await
 }
 
-fn dav(addr: SocketAddr, auth: DavAuth) -> Dav {
-    let http = carddav::client_builder()
+fn dav(addr: SocketAddr, auth: Login) -> Dav {
+    let http = books::client_builder()
         .add_root_certificate(root())
         .resolve(HOST, addr)
         .build()
@@ -325,11 +326,20 @@ fn base(addr: SocketAddr, path: &str) -> Url {
     Url::parse(&format!("https://{HOST}:{}{path}", addr.port())).unwrap()
 }
 
-fn ada() -> DavAuth {
-    DavAuth::Basic {
-        user: "ada".to_owned(),
-        password: "secret".to_owned(),
-    }
+fn ada() -> Login {
+    password("secret")
+}
+
+/// Ada's sign-in with `password`.
+fn password(password: &str) -> Login {
+    let password = Credential::Password(SecretText::new(password.to_owned()));
+    let tokens = Arc::new(Held::new(password));
+    Login::new(tokens, HttpAuth::Basic, "ada".to_owned())
+}
+
+fn bearer() -> Login {
+    let token = Credential::Bearer(SecretText::new("tok".to_owned()));
+    Login::bearer(Arc::new(Held::new(token)))
 }
 
 fn card(name: &str, emails: &[&str]) -> String {
@@ -391,11 +401,12 @@ async fn book_at(addr: SocketAddr, store: &Store) -> AddressBook {
 async fn discovery_follows_well_known_to_the_principal_home_and_its_address_books() {
     let server: Shared = Arc::default();
     let addr = serve(server.clone()).await;
-    let found = carddav::discover(&dav(addr, ada()), &base(addr, "/"))
+    let found = dav(addr, ada())
+        .find(base(addr, "/").as_str())
         .await
         .unwrap();
     assert_eq!(found.len(), 1, "the calendar is not an address book");
-    assert_eq!(found[0].url, base(addr, BOOK));
+    assert_eq!(found[0].url, base(addr, BOOK).as_str());
     assert_eq!(found[0].name.as_deref(), Some("Contacts"));
     let seen = server.lock().unwrap().seen.clone();
     assert_eq!(
@@ -409,14 +420,52 @@ async fn discovery_follows_well_known_to_the_principal_home_and_its_address_book
     );
 }
 
+/// A page that is no address book, and no DAV resource either, sends the search to the server's
+/// well-known address; a principal's own URL is gone on from where it is.
+#[tokio::test]
+async fn a_url_that_is_no_address_book_still_leads_to_them() {
+    for (start, asked) in [
+        (
+            "/webmail/",
+            vec![
+                "PROPFIND /webmail/",
+                "PROPFIND /webmail/",
+                "PROPFIND /.well-known/carddav",
+                "PROPFIND /dav/",
+                "PROPFIND /principals/ada/",
+                "PROPFIND /home/ada/",
+            ],
+        ),
+        (
+            "/principals/ada/",
+            vec![
+                "PROPFIND /principals/ada/",
+                "PROPFIND /principals/ada/",
+                "PROPFIND /home/ada/",
+            ],
+        ),
+    ] {
+        let server: Shared = Arc::default();
+        let addr = serve(server.clone()).await;
+        let found = dav(addr, ada())
+            .find(base(addr, start).as_str())
+            .await
+            .unwrap();
+        assert_eq!(found.len(), 1, "{start}");
+        assert_eq!(found[0].url, base(addr, BOOK).as_str());
+        assert_eq!(server.lock().unwrap().seen, asked, "{start}");
+    }
+}
+
 #[tokio::test]
 async fn an_address_book_url_is_its_own_answer() {
     let server: Shared = Arc::default();
     let addr = serve(server.clone()).await;
-    let found = carddav::discover(&dav(addr, ada()), &base(addr, BOOK))
+    let found = dav(addr, ada())
+        .find(base(addr, BOOK).as_str())
         .await
         .unwrap();
-    assert_eq!(found[0].url, base(addr, BOOK));
+    assert_eq!(found[0].url, base(addr, BOOK).as_str());
     assert_eq!(
         server.lock().unwrap().seen,
         ["PROPFIND /home/ada/contacts/"]
@@ -441,7 +490,7 @@ async fn a_sync_brings_cards_in_and_the_next_one_only_what_changed() {
     let (_dir, store) = seed::open().await;
     let dav = dav(addr, ada());
 
-    let first = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let first = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((first.changed, first.removed, first.how), (2, 0, How::Full));
@@ -472,7 +521,7 @@ async fn a_sync_brings_cards_in_and_the_next_one_only_what_changed() {
         s.remove("bob");
         s.seen.clear();
     }
-    let second = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let second = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!(
@@ -492,7 +541,7 @@ async fn a_sync_brings_cards_in_and_the_next_one_only_what_changed() {
 
     // Nothing changed: nothing fetched.
     server.lock().unwrap().seen.clear();
-    let third = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let third = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((third.changed, third.removed), (0, 0));
@@ -510,7 +559,7 @@ async fn a_member_the_report_cannot_read_keeps_its_copy_and_holds_the_token_back
     let addr = serve(server.clone()).await;
     let (_dir, store) = seed::open().await;
     let dav = dav(addr, ada());
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     let held = book_at(addr, &store).await.token;
@@ -524,7 +573,7 @@ async fn a_member_the_report_cannot_read_keeps_its_copy_and_holds_the_token_back
         s.unreadable.push(format!("{BOOK}bob.vcf"));
         s.seen.clear();
     }
-    let second = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let second = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!(
@@ -551,7 +600,7 @@ async fn a_member_the_report_cannot_read_keeps_its_copy_and_holds_the_token_back
         s.unreadable.clear();
         s.seen.clear();
     }
-    let third = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let third = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     // Ada is listed again from the held token but her etag is the one stored: only Bob is fetched.
@@ -580,7 +629,7 @@ async fn a_first_part_of_a_listing_is_gone_on_from_and_deletes_no_card() {
     let addr = serve(server.clone()).await;
     let (_dir, store) = seed::open().await;
     let dav = dav(addr, ada());
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
 
@@ -588,7 +637,7 @@ async fn a_first_part_of_a_listing_is_gone_on_from_and_deletes_no_card() {
     server.lock().unwrap().truncate_first = true;
     let mut book = book_at(addr, &store).await;
     book.token = None;
-    let synced = carddav::sync(&dav, &store, book).await.unwrap();
+    let synced = books::sync(&dav, &store, book).await.unwrap();
     assert_eq!(synced.removed, 0, "the cards the first part left out stay");
     assert_eq!(names(&store).await.len(), 3);
     assert!(book_at(addr, &store).await.token.is_some());
@@ -605,9 +654,7 @@ async fn a_token_the_server_no_longer_honours_starts_the_sync_over() {
     let (_dir, store) = seed::open().await;
     let mut book = book_at(addr, &store).await;
     book.token = Some("https://elsewhere.test/sync/99".to_owned());
-    let synced = carddav::sync(&dav(addr, ada()), &store, book)
-        .await
-        .unwrap();
+    let synced = books::sync(&dav(addr, ada()), &store, book).await.unwrap();
     assert_eq!((synced.changed, synced.how), (1, How::Full));
     assert!(contact_of(&store, "ada@example.test").await.is_some());
 }
@@ -624,7 +671,7 @@ async fn a_server_without_sync_collection_is_synced_by_etags() {
     let addr = serve(server.clone()).await;
     let (_dir, store) = seed::open().await;
     let dav = dav(addr, ada());
-    let first = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let first = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((first.changed, first.how), (2, How::Etags));
@@ -634,7 +681,7 @@ async fn a_server_without_sync_collection_is_synced_by_etags() {
         s.put("bob", &card("Robert", &["bob@example.test"]));
         s.remove("ada");
     }
-    let second = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let second = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((second.changed, second.removed), (1, 1));
@@ -735,7 +782,7 @@ async fn a_card_leaving_the_book_hands_an_address_back_to_mail_and_spares_a_hand
     .unwrap();
 
     let dav = dav(addr, ada());
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!(
@@ -761,7 +808,7 @@ async fn a_card_leaving_the_book_hands_an_address_back_to_mail_and_spares_a_hand
         s.remove("ada");
         s.remove("zed");
     }
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     let ada = contact_of(&store, "ada@example.test").await.unwrap();
@@ -786,13 +833,13 @@ async fn a_refused_password_is_a_reauth_and_the_book_is_left_as_it_was() {
         .put("ada", &card("Ada", &["ada@example.test"]));
     let addr = serve(server.clone()).await;
     let (_dir, store) = seed::open().await;
-    let wrong = DavAuth::Basic {
-        user: "ada".to_owned(),
-        password: "wrong".to_owned(),
-    };
-    let err = carddav::sync(&dav(addr, wrong), &store, book_at(addr, &store).await)
-        .await
-        .unwrap_err();
+    let err = books::sync(
+        &dav(addr, password("wrong")),
+        &store,
+        book_at(addr, &store).await,
+    )
+    .await
+    .unwrap_err();
     assert!(
         matches!(err, RuntimeError::CardDav(CardDavFailure::Unauthorized)),
         "{err:?}"
@@ -816,18 +863,14 @@ async fn a_bearer_token_is_presented_as_one() {
         clippy::let_underscore_must_use,
         reason = "the server answers nothing useful; the test reads what the request carried"
     )]
-    let _ = carddav::discover(
-        &dav(addr, DavAuth::Bearer("tok".to_owned())),
-        &base(addr, BOOK),
-    )
-    .await;
+    let _ = dav(addr, bearer()).find(base(addr, BOOK).as_str()).await;
     let auth = server.lock().unwrap().auth.clone();
     assert_eq!(auth, [Some("Bearer tok".to_owned())]);
 }
 
 #[test]
 fn a_credential_is_never_in_debug_output() {
-    let shown = format!("{:?} {:?}", ada(), DavAuth::Bearer("tok".to_owned()));
+    let shown = format!("{:?} {:?}", ada(), bearer());
     assert!(
         !shown.contains("secret") && !shown.contains("tok\""),
         "{shown}"
@@ -837,10 +880,11 @@ fn a_credential_is_never_in_debug_output() {
 #[test]
 fn an_http_url_is_refused_before_anything_is_sent() {
     let err = Dav::new(
-        carddav::client().unwrap(),
+        books::client().unwrap(),
         &Url::parse("http://dav.example.test/").unwrap(),
         ada(),
     )
+    .map_err(RuntimeError::from)
     .unwrap_err();
     assert!(
         matches!(err, RuntimeError::CardDav(CardDavFailure::Insecure(_))),
@@ -891,7 +935,7 @@ async fn one_group(
     let addr = serve(server.clone()).await;
     let (dir, store) = seed::open().await;
     let dav = dav(addr, ada());
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     let id = groups_of(&store).await[0].id.clone();
@@ -917,7 +961,7 @@ async fn a_group_card_is_synced_as_a_group_and_goes_with_its_card() {
     let (_dir, store) = seed::open().await;
     let dav = dav(addr, ada());
     let before = groups_of(&store).await.len();
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     let groups = groups_of(&store).await;
@@ -936,7 +980,7 @@ async fn a_group_card_is_synced_as_a_group_and_goes_with_its_card() {
     );
 
     server.lock().unwrap().remove("team");
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!(groups_of(&store).await, []);
@@ -955,7 +999,7 @@ async fn a_group_edited_here_is_written_back_as_a_group_over_the_etag_it_came_wi
     );
 
     edit_group(&store, &id, "The team", "mailto:cy@example.test").await;
-    let done = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let done = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((done.written, done.unwritten.len()), (1, 0));
@@ -996,7 +1040,7 @@ async fn a_group_edited_here_is_written_back_as_a_group_over_the_etag_it_came_wi
 
     // The next sync sees its own write under the etag the server gave it: nothing to fetch,
     // nothing to send, and the edit stands.
-    let next = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let next = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((next.changed, next.written), (0, 0));
@@ -1018,7 +1062,7 @@ async fn a_group_changed_on_the_server_too_keeps_the_edit_and_goes_onto_the_newe
         s.cards[&team_path()].0.clone()
     };
 
-    let done = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let done = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((done.changed, done.written), (1, 1));
@@ -1053,7 +1097,7 @@ async fn a_group_listed_under_the_etag_held_is_not_fetched_again() {
         "the group keeps the etag it was fetched under"
     );
 
-    let next = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let next = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((next.changed, next.how), (0, How::Etags));
@@ -1070,11 +1114,11 @@ async fn an_exported_synced_group_keeps_what_mailo_does_not_read() {
     let addr = serve(server.clone()).await;
     let (_dir, store) = seed::open().await;
     let dav = dav(addr, ada());
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     let group = groups_of(&store).await.remove(0);
-    let exported = carddav::group_card(&group);
+    let exported = books::group_card(&group);
     assert!(exported.contains("\r\nX-ODDITY:1\r\n"), "{exported}");
     assert!(exported.contains("\r\nKIND:group\r\n"), "{exported}");
 }
@@ -1086,7 +1130,7 @@ async fn a_write_refused_as_stale_leaves_the_edit_for_the_next_sync() {
     edit_group(&store, &id, "Mine", "mailto:cy@example.test").await;
     server.lock().unwrap().stale_on_put = true;
 
-    let done = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let done = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!(done.written, 0);
@@ -1104,7 +1148,7 @@ async fn a_write_refused_as_stale_leaves_the_edit_for_the_next_sync() {
 
     // Once the server takes it, it is sent and settled.
     server.lock().unwrap().stale_on_put = false;
-    let again = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let again = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!(again.written, 1);
@@ -1118,7 +1162,7 @@ async fn an_edit_a_read_only_book_refuses_is_said_once_and_not_sent_again() {
     edit_group(&store, &id, "Mine", "mailto:cy@example.test").await;
     server.lock().unwrap().read_only = true;
 
-    let first = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let first = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((first.written, first.unwritten.len()), (0, 1));
@@ -1132,7 +1176,7 @@ async fn an_edit_a_read_only_book_refuses_is_said_once_and_not_sent_again() {
     ));
     assert_eq!(group.name, "Mine", "the edit is kept");
 
-    let second = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let second = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((second.written, second.unwritten.len()), (0, 0));
@@ -1152,7 +1196,7 @@ async fn a_persons_card_is_kept_whole_written_back_when_edited_and_goes_with_its
     let addr = serve(server.clone()).await;
     let (_dir, store) = seed::open().await;
     let dav = dav(addr, ada());
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     let id = CardId(base(addr, &format!("{BOOK}ada.vcf")).to_string());
@@ -1182,7 +1226,7 @@ async fn a_persons_card_is_kept_whole_written_back_when_edited_and_goes_with_its
     in_write!(store, |write| contact::put_card(&mut write, &person)
         .await
         .unwrap());
-    let done = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let done = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((done.written, done.unwritten.len()), (1, 0));
@@ -1207,7 +1251,7 @@ async fn a_persons_card_is_kept_whole_written_back_when_edited_and_goes_with_its
     ));
 
     server.lock().unwrap().remove("ada");
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!(card_of_id(&store, &id).await, None);
@@ -1226,7 +1270,7 @@ async fn an_edited_card_is_sent_over_the_servers_newer_one_not_over_the_one_edit
     let addr = serve(server.clone()).await;
     let (_dir, store) = seed::open().await;
     let dav = dav(addr, ada());
-    carddav::sync(&dav, &store, book_at(addr, &store).await)
+    books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     let id = CardId(base(addr, &format!("{BOOK}ada.vcf")).to_string());
@@ -1251,7 +1295,7 @@ async fn an_edited_card_is_sent_over_the_servers_newer_one_not_over_the_one_edit
         "ada",
         "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:ada-1\r\nFN:Ada\r\nEMAIL:ada@example.test\r\nBDAY:19151210\r\nEND:VCARD\r\n",
     );
-    let done = carddav::sync(&dav, &store, book_at(addr, &store).await)
+    let done = books::sync(&dav, &store, book_at(addr, &store).await)
         .await
         .unwrap();
     assert_eq!((done.written, done.unwritten.len()), (1, 0));

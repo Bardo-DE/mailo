@@ -46,9 +46,9 @@ pub enum RuntimeError {
     /// A one-click unsubscribe did not go through. See [`crate::runtime::unsubscribe`].
     #[error("{0}")]
     Unsubscribe(crate::runtime::unsubscribe::UnsubscribeFailure),
-    /// A CardDAV exchange did not work. See [`crate::runtime::carddav`].
+    /// A CardDAV exchange did not work. See [`crate::backend::carddav`].
     #[error("{0}")]
-    CardDav(crate::runtime::carddav::CardDavFailure),
+    CardDav(crate::backend::carddav::CardDavFailure),
     /// An IMAP server's folder list, or Graph's, named no inbox. RFC 3501 gives every account
     /// one, and Graph every mailbox, so the list is not one to keep: stored, it would read as an
     /// account with no folders at all.
@@ -119,6 +119,7 @@ impl From<crate::backend::Error> for RuntimeError {
             ))),
             Error::Compose(e) => RuntimeError::Compose(e),
             Error::Graph(e) => RuntimeError::Graph(e),
+            Error::CardDav(e) => RuntimeError::CardDav(e),
             Error::NoInbox => RuntimeError::NoInbox,
             Error::Cancelled => RuntimeError::Cancelled,
         }

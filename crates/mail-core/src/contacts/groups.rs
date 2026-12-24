@@ -9,7 +9,7 @@
 
 use crate::error::CoreError;
 use crate::error::Logged;
-use crate::runtime::carddav::group_card;
+use crate::runtime::books::group_card;
 use mail_domain::filter::search_tokens;
 use mail_domain::pim::vcard::{self, Member};
 use mail_logic::contact::learn::normalise;

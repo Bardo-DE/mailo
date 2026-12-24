@@ -1,0 +1,285 @@
+//! What was edited here, sent to the server that has the card.
+
+use super::group::group_card;
+use super::person::merged;
+use crate::backend::{Books, CardPut};
+use crate::runtime::RuntimeError;
+use mail_store::contact::{self, Card, Edit, Group, Home};
+use mail_store::{Reads, Store, StoreError, Write};
+
+/// A group or a person's card edited here that one sync did not write back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unwritten {
+    pub name: String,
+    pub why: String,
+}
+
+/// A group or a person's card: one card on the server either way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Entry {
+    Group(Group),
+    Person(Card),
+}
+
+impl Entry {
+    fn home(&self) -> &Home {
+        match self {
+            Entry::Group(group) => &group.home,
+            Entry::Person(card) => &card.home,
+        }
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Entry::Group(group) => group.name.clone(),
+            Entry::Person(card) => card.name.clone(),
+        }
+    }
+
+    /// The card to send: `server`'s, as it stands, with what is edited here put over it, so
+    /// that what this side does not decide or show goes back as the server has it.
+    fn over(&self, server: String) -> String {
+        match self {
+            Entry::Group(group) => group_card(&Group {
+                vcard: server,
+                ..group.clone()
+            }),
+            Entry::Person(card) => merged(&card.vcard, &server),
+        }
+    }
+
+    /// This, as the server took it. With no etag back the server may have changed what it
+    /// stored: an absent one differs from whatever the next listing says, so that sync fetches
+    /// it again.
+    fn stored(self, vcard: String, etag: Option<String>) -> Self {
+        match self {
+            Entry::Group(group) => Entry::Group(Group {
+                vcard,
+                etag,
+                home: group.home.clone().marked(Edit::Synced),
+                ..group
+            }),
+            Entry::Person(card) => Entry::Person(Card {
+                vcard,
+                etag,
+                home: card.home.clone().marked(Edit::Synced),
+                ..card
+            }),
+        }
+    }
+
+    /// This, with its edit marked as one the server does not take.
+    fn refused(self) -> Self {
+        match self {
+            Entry::Group(group) => Entry::Group(Group {
+                home: group.home.clone().marked(Edit::Refused),
+                ..group
+            }),
+            Entry::Person(card) => Entry::Person(Card {
+                home: card.home.clone().marked(Edit::Refused),
+                ..card
+            }),
+        }
+    }
+
+    /// This, as the store has it now.
+    async fn held(&self, reads: &mut impl Reads) -> Result<Option<Self>, StoreError> {
+        Ok(match self {
+            Entry::Group(group) => contact::group(reads, &group.id).await?.map(Entry::Group),
+            Entry::Person(card) => contact::card(reads, &card.id).await?.map(Entry::Person),
+        })
+    }
+
+    async fn put(&self, write: &mut Write) -> Result<(), StoreError> {
+        match self {
+            Entry::Group(group) => contact::put_group(write, group).await,
+            Entry::Person(card) => contact::put_card(write, card).await,
+        }
+    }
+}
+
+/// Every group and person's card of the book `book` edited here.
+async fn edited(reads: &mut impl Reads, book: &str) -> Result<Vec<Entry>, StoreError> {
+    let groups = contact::groups(reads).await?.into_iter().map(Entry::Group);
+    let people = contact::cards_in_book(reads, book).await?;
+    Ok(groups
+        .chain(people.into_iter().map(Entry::Person))
+        .filter(|entry| entry.home().is_edited() && entry.home().book() == Some(book))
+        .collect())
+}
+
+/// Keep `now` in place of `sent`, unless it was edited again, or went, while it was on its way:
+/// that edit is still to be sent, and the next sync sends it.
+async fn replace(store: &Store, sent: &Entry, now: Entry) -> Result<(), RuntimeError> {
+    let mut write = store.write().await?;
+    if sent.held(&mut write).await?.as_ref() == Some(sent) {
+        now.put(&mut write).await?;
+    }
+    write.commit().await?;
+    Ok(())
+}
+
+/// Send every group and person's card of the book `book` edited here to `server`, each only if
+/// its card is still the one just read from it, and mark each one sent as synced. How many were
+/// sent, and which were not.
+///
+/// A card changed between that read and the write is not overwritten blind: it stays edited, and
+/// the next sync sends it again. One whose card is not on the server any more went with it, so it
+/// is not here to send. A server that refuses a write is reported; the edit is never dropped here.
+pub(super) async fn write_back(
+    server: &dyn Books,
+    store: &Store,
+    book: &str,
+) -> Result<(usize, Vec<Unwritten>), RuntimeError> {
+    let edited = edited(&mut store.read().await?, book).await?;
+    let mut written = 0;
+    let mut unwritten = Vec::new();
+    for entry in edited {
+        let Home::Book { href, .. } = entry.home() else {
+            continue;
+        };
+        let copies = server.cards(book, std::slice::from_ref(href)).await?;
+        let Some((etag, text)) = copies
+            .into_iter()
+            .find_map(|copy| copy.text.map(|text| (copy.etag, text)))
+        else {
+            continue;
+        };
+        let card = entry.over(text);
+        let why = match server.put(href, etag.as_deref(), card.clone()).await? {
+            CardPut::Stored(etag) => {
+                replace(store, &entry, entry.clone().stored(card, etag)).await?;
+                written += 1;
+                continue;
+            }
+            CardPut::Changed => {
+                "it changed on the server; the next sync brings that in and sends this again"
+                    .to_owned()
+            }
+            CardPut::Refused(status) => {
+                if refused_for_good(status) {
+                    replace(store, &entry, entry.clone().refused()).await?;
+                }
+                refusal(status)
+            }
+        };
+        unwritten.push(Unwritten {
+            name: entry.name(),
+            why,
+        });
+    }
+    Ok((written, unwritten))
+}
+
+/// Whether a refused `PUT` will be refused again: any client error but a timeout or a rate
+/// limit, such as a read-only book's `403`. The edit it refused is then marked
+/// [`mail_store::contact::Edit::Refused`], for a group and a person's card alike, so that it is said once
+/// rather than at every sync for ever.
+fn refused_for_good(status: u16) -> bool {
+    (400..500).contains(&status) && !matches!(status, 408 | 429)
+}
+
+/// What is said of an edit the server refused with `status`.
+fn refusal(status: u16) -> String {
+    if refused_for_good(status) {
+        format!(
+            "the server does not take it ({status}); it is kept here until the server's card changes"
+        )
+    } else {
+        format!("the server refused it ({status})")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::{Answer, BookChanges, CardCopy, Error, FoundBook};
+    use mail_store::contact::CardId;
+
+    const BOOK: &str = "https://dav.example.test/book/";
+
+    fn card(name: &str) -> Card {
+        Card {
+            id: CardId(format!("{BOOK}ada.vcf")),
+            name: name.to_owned(),
+            addresses: Vec::new(),
+            vcard: format!("BEGIN:VCARD\r\nVERSION:4.0\r\nFN:{name}\r\nEND:VCARD\r\n"),
+            uid: None,
+            etag: Some("\"1\"".to_owned()),
+            home: Home::Book {
+                url: BOOK.to_owned(),
+                href: format!("{BOOK}ada.vcf"),
+                edit: Edit::Edited,
+            },
+        }
+    }
+
+    async fn keep(store: &Store, card: &Card) {
+        let mut write = store.write().await.unwrap();
+        contact::put_card(&mut write, card).await.unwrap();
+        write.commit().await.unwrap();
+    }
+
+    /// A server during whose write the person types on.
+    struct EditedMeanwhile<'a>(&'a Store);
+
+    impl Books for EditedMeanwhile<'_> {
+        fn find<'a>(&'a self, _: &'a str) -> Answer<'a, Result<Vec<FoundBook>, Error>> {
+            unreachable!("not asked")
+        }
+
+        fn changes<'a>(
+            &'a self,
+            _: &'a str,
+            _: Option<&'a str>,
+        ) -> Answer<'a, Result<BookChanges, Error>> {
+            unreachable!("not asked")
+        }
+
+        fn cards<'a>(
+            &'a self,
+            _: &'a str,
+            wanted: &'a [String],
+        ) -> Answer<'a, Result<Vec<CardCopy>, Error>> {
+            Box::pin(async {
+                Ok(vec![CardCopy {
+                    url: wanted[0].clone(),
+                    etag: Some("\"1\"".to_owned()),
+                    text: Some(card("Ada").vcard),
+                }])
+            })
+        }
+
+        fn put<'a>(
+            &'a self,
+            _: &'a str,
+            _: Option<&'a str>,
+            _: String,
+        ) -> Answer<'a, Result<CardPut, Error>> {
+            Box::pin(async {
+                keep(self.0, &card("Ada Lovelace")).await;
+                Ok(CardPut::Stored(Some("\"2\"".to_owned())))
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn an_edit_made_while_the_last_one_is_sent_is_kept_and_still_to_send() {
+        let (_dir, store) = mail_store::testing::open().await;
+        let mut write = store.write().await.unwrap();
+        let book = contact::AddressBook {
+            url: BOOK.to_owned(),
+            ..Default::default()
+        };
+        contact::put_book(&mut write, &book).await.unwrap();
+        write.commit().await.unwrap();
+        keep(&store, &card("Ada L.")).await;
+
+        let server = EditedMeanwhile(&store);
+        write_back(&server, &store, BOOK).await.unwrap();
+
+        let mut read = store.read().await.unwrap();
+        let held = contact::card(&mut read, &card("").id).await.unwrap();
+        assert_eq!(held, Some(card("Ada Lovelace")));
+    }
+}

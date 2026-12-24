@@ -6,19 +6,22 @@ use mail_logic::contacts::Imported;
 
 use crate::environment::Environment;
 use crate::error::CoreError;
-use crate::runtime::carddav::{self, Dav, DavAuth};
+use crate::runtime::RuntimeError;
+use crate::runtime::books::{self, Books, Dav, Login};
 use crate::secrets::ClientRegistry;
-use crate::secrets::{Credential, SecretText};
+use crate::secrets::{Credential, Held, SecretText};
 use jiff::Timestamp;
+use mail_domain::HttpAuth;
 use mail_domain::pim::vcard::{self, Email};
 use mail_store::contact;
 use mail_store::{Reads, Store, StoreError, Write};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 pub mod groups;
 pub mod people;
 
-pub use crate::runtime::carddav::How;
+pub use crate::runtime::books::How;
 /// The address book's own types, which a front end names to read and edit it.
 pub use mail_store::contact::{
     AddressBook, Card, CardId, Contact, Edit, Group, GroupId, Home, Kind, Origin,
@@ -162,7 +165,7 @@ async fn import_group(
         etag: None,
         home: Home::Local,
     };
-    let vcard = carddav::group_card(&group);
+    let vcard = books::group_card(&group);
     contact::put_group(write, &Group { vcard, ..group }).await
 }
 
@@ -178,7 +181,7 @@ pub async fn export(reads: &mut impl Reads) -> Result<String, CoreError> {
         .iter()
         .filter(|p| p.home.book().is_some())
         .map(|p| p.vcard.clone())
-        .chain(groups.iter().map(carddav::group_card))
+        .chain(groups.iter().map(books::group_card))
         .chain(
             people
                 .iter()
@@ -215,7 +218,7 @@ pub struct BookSync {
     /// The collection's own name, when the server gave one.
     pub name: Option<String>,
     pub url: String,
-    pub done: carddav::Synced,
+    pub done: books::Synced,
 }
 
 /// What a sync of address books came to.
@@ -247,7 +250,7 @@ async fn sync(
     sign_in: &SignIn<'_>,
 ) -> Result<Synced, CoreError> {
     let accounts = crate::sync::connected(accounts);
-    let http = carddav::client()?;
+    let http = books::client().map_err(RuntimeError::from)?;
     let mut synced = Vec::new();
 
     if url.is_none() {
@@ -272,9 +275,9 @@ async fn sync(
     let owner = owner_of(&accounts, account)?;
     let start = url.map(parse_url).transpose()?;
     let (dav, start) = open_dav(owner, user, start.as_ref(), &http, sign_in).await?;
-    let found = carddav::discover(&dav, &start).await?;
+    let found = dav.find(start.as_str()).await.map_err(RuntimeError::from)?;
     for collection in found {
-        let key = collection.url.to_string();
+        let key = collection.url;
         let mut book = contact::book(&mut store.read().await?, &key)
             .await?
             .unwrap_or(AddressBook {
@@ -312,7 +315,7 @@ fn owner_of<'a>(
 }
 
 /// The session with the address book server of `owner`, and the URL to start from: a client of
-/// ours with the credential [`auth_for`] finds.
+/// ours with the credential [`login_for`] finds.
 async fn open_dav(
     owner: &mail_logic::accounts::Configured,
     login: Option<&str>,
@@ -321,8 +324,8 @@ async fn open_dav(
     sign_in: &SignIn<'_>,
 ) -> Result<(Dav, url::Url), CoreError> {
     let start = start.ok_or(CoreError::from(ContactError::BookNeedsServer))?;
-    let auth = auth_for(owner, login, sign_in).await?;
-    let dav = Dav::new(http.clone(), start, auth)?;
+    let login = login_for(owner, login, sign_in).await?;
+    let dav = Dav::new(http.clone(), start, login).map_err(RuntimeError::from)?;
     Ok((dav, start.clone()))
 }
 
@@ -333,7 +336,7 @@ async fn sync_one(
     name: Option<String>,
 ) -> Result<BookSync, CoreError> {
     let url = book.url.clone();
-    let done = carddav::sync(dav, store, book).await?;
+    let done = books::sync(dav, store, book).await?;
     Ok(BookSync { name, url, done })
 }
 
@@ -356,11 +359,11 @@ fn parse_url(text: &str) -> Result<url::Url, CoreError> {
 /// With a login of its own, a password: `MAILO_PASSWORD` when set, which is then kept in the
 /// keyring, else the one kept there before. Without one, the account's own credential — its
 /// OAuth token renewed if need be, or its password under its login.
-async fn auth_for(
+async fn login_for(
     account: &mail_logic::accounts::Configured,
     login: Option<&str>,
     sign_in: &SignIn<'_>,
-) -> Result<DavAuth, CoreError> {
+) -> Result<Login, CoreError> {
     let SignIn {
         secrets,
         env,
@@ -403,10 +406,8 @@ async fn auth_for(
                 }
             },
         };
-        return Ok(DavAuth::Basic {
-            user: login.to_owned(),
-            password,
-        });
+        let password = Credential::Password(SecretText::new(password));
+        return Ok(presenting(password, login.to_owned()));
     }
     let stored = secrets
         .get(&crate::secrets::Entry::new(
@@ -422,18 +423,17 @@ async fn auth_for(
             )
         })?;
     match crate::sync::renewed(account, stored, secrets, saved, now).await? {
-        Credential::OAuth { access, .. } => Ok(DavAuth::Bearer(access.expose().to_owned())),
-        // A pasted token is presented as it was given: a bearer, with no username.
-        Credential::Bearer(token) => Ok(DavAuth::Bearer(token.expose().to_owned())),
-        Credential::Password(password) => Ok(DavAuth::Basic {
-            user: account.plan.username(),
-            password: password.expose().to_owned(),
-        }),
-        // An API key, a key pair, or a kind this build does not know is no sign-in.
-        _ => Err(CoreError::from(AccountError::NotASignIn {
+        // An API key or a key pair is no sign-in.
+        Credential::ApiKey(_) => Err(CoreError::from(AccountError::NotASignIn {
             address: account.address.clone(),
         })),
+        credential => Ok(presenting(credential, account.plan.username())),
     }
+}
+
+/// Presents `credential`: a password under `username`, and any token as a bearer.
+fn presenting(credential: Credential, username: String) -> Login {
+    Login::new(Arc::new(Held::new(credential)), HttpAuth::Basic, username)
 }
 
 /// Why an address book or a contact could not be used as asked.

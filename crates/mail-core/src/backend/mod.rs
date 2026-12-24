@@ -2,14 +2,17 @@
 //!
 //! [`Pull`] reads: the folders, a page of what changed, the messages named. [`Remote`] does: one
 //! [`Action`] at a time. The rest ([`Search`], [`Push`], [`Quota`], [`AutoReply`]) are what only
-//! some servers offer. Nothing here keeps anything: the caller ([`crate::runtime::courier`])
+//! some servers offer. [`Books`] is an address book server's. Nothing here keeps anything: the caller ([`crate::runtime::courier`])
 //! decides what is wanted, saves what comes, and saves the cursor last.
 //!
 //! Every method takes `&self`, so one session serves them all and a wait can sit beside a pass.
 
+pub(crate) mod carddav;
 pub(crate) mod graph;
 pub(crate) mod jmap;
 mod login;
+
+pub use login::Login;
 
 use crate::net::NetError;
 use crate::secrets::CredentialError;
@@ -49,6 +52,8 @@ pub enum Error {
     Compose(#[from] MimeError),
     #[error(transparent)]
     Graph(#[from] graph::GraphError),
+    #[error(transparent)]
+    CardDav(#[from] carddav::CardDavFailure),
     /// The list of folders named no inbox, on a server where every account has one: not a list
     /// to keep.
     #[error("the server listed no Inbox among its folders")]
@@ -72,6 +77,7 @@ impl Retryable for Error {
             Error::Unusable(_) => Retry::NeedsReauth,
             Error::Compose(e) => e.retry(),
             Error::Graph(e) => e.retry(),
+            Error::CardDav(e) => e.retry(),
             Error::RefusedFresh(_) | Error::NoInbox | Error::Cancelled => Retry::Fatal,
         }
     }
@@ -423,4 +429,89 @@ pub trait AutoReply: Send + Sync {
         vacation: Option<&'a Vacation>,
         now: Timestamp,
     ) -> Answer<'a, Result<(), Error>>;
+}
+
+/// An address book on a server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundBook {
+    pub url: String,
+    /// The server's name for it, where it gives one.
+    pub name: Option<String>,
+}
+
+/// Which way the changes to an address book were learned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// What changed since the stored token.
+    Incremental,
+    /// Every card, and a first token.
+    Full,
+    /// Every card's etag, compared with the ones held.
+    Etags,
+}
+
+/// What the server says an address book holds, or what changed in it. A card is known by its
+/// URL.
+#[derive(Debug)]
+pub struct BookChanges {
+    /// Cards present, with their etags where given.
+    pub members: Vec<(String, Option<String>)>,
+    /// Cards the server says went.
+    pub removed: Vec<String>,
+    /// Cards the server could not report on this time. They are neither changed nor gone.
+    pub unreadable: Vec<String>,
+    /// Whether `members` is everything, so that anything held and not listed went too.
+    pub complete: bool,
+    /// What to ask from the next time.
+    pub token: Option<String>,
+    pub how: How,
+}
+
+/// A card as the server has it now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardCopy {
+    pub url: String,
+    pub etag: Option<String>,
+    /// Its vCard, or `None` where the server says it is not there.
+    pub text: Option<String>,
+}
+
+/// How writing a card went, where the server answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardPut {
+    /// Stored. The new etag when the server said it; one that changed what it stored may leave
+    /// it out.
+    Stored(Option<String>),
+    /// The card changed on the server since its etag was read. Nothing was written.
+    Changed,
+    /// The server does not take it, with this HTTP status.
+    Refused(u16),
+}
+
+/// Address books. An account may keep them on another server than its mail.
+pub trait Books: Send + Sync {
+    /// Every address book reachable from the address a person typed.
+    fn find<'a>(&'a self, start: &'a str) -> Answer<'a, Result<Vec<FoundBook>, Error>>;
+
+    /// What changed in `book` since the token `since`; everything, with none.
+    fn changes<'a>(
+        &'a self,
+        book: &'a str,
+        since: Option<&'a str>,
+    ) -> Answer<'a, Result<BookChanges, Error>>;
+
+    /// The cards of `book` at `wanted`.
+    fn cards<'a>(
+        &'a self,
+        book: &'a str,
+        wanted: &'a [String],
+    ) -> Answer<'a, Result<Vec<CardCopy>, Error>>;
+
+    /// Replace the card at `url` if it still has `etag`; whatever it has, with none.
+    fn put<'a>(
+        &'a self,
+        url: &'a str,
+        etag: Option<&'a str>,
+        vcard: String,
+    ) -> Answer<'a, Result<CardPut, Error>>;
 }

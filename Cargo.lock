@@ -1973,6 +1973,7 @@ version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "748356e58e831bfa6aa3e280fda11aba8343a516c5af7dcbd9c611995593aa49"
 dependencies = [
+ "http",
  "roxmltree 0.21.3",
  "thiserror 2.0.21",
 ]

@@ -47,7 +47,7 @@ mail-proto  = { path = "crates/mail-proto" }
 mail-discover = { path = "crates/mail-discover" }
 mail-store  = { path = "crates/mail-store" }
 # WebDAV, CalDAV and CardDAV as text with no I/O (request bodies, multistatus replies).
-dav-proto = "0.1"
+dav-proto = { version = "0.1", features = ["discovery"] }
 # The Windows time zone names to IANA ones (CLDR's table), used by the pure `mail_domain::pim`.
 windows-zones = "0.2"
 secrecy     = { version = "0.10" }
