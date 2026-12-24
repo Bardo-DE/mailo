@@ -20,6 +20,7 @@ use mail_core::client::Client;
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
@@ -412,7 +413,18 @@ pub fn use_phase() -> Signal<Phase> {
 #[component]
 pub fn DirectSignInWatch(spaces: Signal<Spaces>) -> Element {
     use_hook(|| WATCHED.with(|watched| *watched.borrow_mut() += 1));
-    use_drop(|| WATCHED.with(|watched| *watched.borrow_mut() -= 1));
+    // The sign-in this window runs ends with it. Left waiting, the next window to open would find
+    // it and open the browser again.
+    let running = use_hook(|| Rc::new(Cell::new(None)));
+    use_drop({
+        let running = running.clone();
+        move || {
+            WATCHED.with(|watched| *watched.borrow_mut() -= 1);
+            if let Some(run) = running.get() {
+                end_with(Some(run), Err(SignInError::Cancelled));
+            }
+        }
+    });
     let phase = use_phase();
     let runner = use_hook(runner);
     // A sign-in that ended before this window opened is not this window's to say.
@@ -430,6 +442,7 @@ pub fn DirectSignInWatch(spaces: Signal<Spaces>) -> Element {
             } if run > *started.peek() => {
                 let mut started = started;
                 started.set(run);
+                running.set(Some(run));
                 match runner.clone() {
                     Some(runner) => {
                         spawn(drive(runner, run, issuer, mode));

@@ -389,6 +389,37 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
     );
 }
 
+/// Closing the window ends the sign-in it was running: the next window does not find it waiting
+/// and open the browser by itself.
+#[tokio::test]
+async fn closing_the_window_ends_its_sign_in() {
+    dispatching();
+    let (store, _dir) = empty().await;
+    let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
+        OAuthIssuer::Google,
+    ])));
+    let window = || {
+        VirtualDom::new(crate::ui::app::App)
+            .with_root_context(crate::ui::fixtures::client(&store))
+            .with_root_context(DirectSignIns(fake.clone()))
+            .with_root_context(AddAccountWindows(Arc::new(Windows::default())))
+    };
+    let mut dom = window();
+    let _ = rebuild_settled(&mut dom).await;
+    pick_add(&dom, "Google");
+    settle_quiet_seen(&mut dom).await;
+    drop(dom);
+
+    let mut next = window();
+    let _ = rebuild_settled(&mut next).await;
+    settle_quiet_seen(&mut next).await;
+    assert_eq!(
+        fake.asked.lock().unwrap().len(),
+        1,
+        "it was asked for again"
+    );
+}
+
 /// The page once a Google account added in the browser, joining the Space `join` names, is told.
 async fn added_joining(join: Join) -> String {
     dispatching();
