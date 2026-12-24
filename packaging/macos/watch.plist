@@ -3,7 +3,7 @@
 <!-- The launch agent behind Settings' "Check for mail when quit": `mailo watch` at each login.
      `packaging/macos/bundle.sh` puts it in mailo.app as
      Contents/Library/LaunchAgents/io.github.PoHsuanLai.mailo.watch.plist, where SMAppService finds
-     it (crates/mail-app/src/login_item.rs). It is started again after it fails, as the systemd unit
+     it (crates/mail-os/src/login_item.rs). It is started again after it fails, as the systemd unit
      is. It is told to wait: one that finds another watch running (mailo.app's, until ⌘Q) waits to
      take over rather than ending, since launchd would not start it again after a clean exit. -->
 <plist version="1.0">

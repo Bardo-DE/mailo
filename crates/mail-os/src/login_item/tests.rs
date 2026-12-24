@@ -2,6 +2,8 @@
 //! registers a login item, runs `launchctl`, or writes the registry.
 
 use super::*;
+#[cfg(target_os = "macos")]
+use mail_domain::app::WATCH_LABEL;
 use std::sync::Mutex;
 
 /// A login item that records what it was asked, and answers as told.
@@ -77,6 +79,21 @@ fn the_run_key_starts_the_quoted_program_waiting_to_watch_with_no_console_window
         RUN_KEY.starts_with(r"HKCU\"),
         "this user's, not the machine's"
     );
+}
+
+#[test]
+fn the_run_value_is_found_by_its_whole_name_in_what_reg_lists() {
+    let listed = |name: &str| {
+        format!(
+            "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n    \
+             {name}    REG_SZ    conhost.exe --headless \"C:\\mailo.exe\" watch --wait\r\n\r\n"
+        )
+    };
+    assert!(holds_value(&listed("mailo watch")));
+    assert!(holds_value(&listed("Mailo Watch")));
+    assert!(!holds_value(&listed("mailo watch 2")));
+    assert!(!holds_value(&listed("other")));
+    assert!(!holds_value(""));
 }
 
 #[cfg(target_os = "macos")]

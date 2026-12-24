@@ -498,10 +498,11 @@ pub mod update {
 
     /// The HTTP client a new mailo is looked for and downloaded with: the system's roots, a
     /// bound on connecting and on a stall, none on the whole, since a release is tens of
-    /// megabytes. GitHub's API turns away a request that names no agent.
+    /// megabytes. A redirect is followed to an `https` address only. GitHub's API turns away a
+    /// request that names no agent.
     pub fn client() -> Result<reqwest::Client, crate::client::CallError> {
         crate::net::clients::build(
-            crate::net::clients::account_builder(crate::net::clients::Redirects::Standard)
+            crate::net::clients::account_builder(crate::net::clients::Redirects::HttpsUpTo(10))
                 .connect_timeout(Duration::from_secs(15))
                 .read_timeout(Duration::from_secs(60))
                 .user_agent(concat!("mailo/", env!("CARGO_PKG_VERSION"))),

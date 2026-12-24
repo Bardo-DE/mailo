@@ -134,6 +134,17 @@ pub fn run_command(program: &std::path::Path) -> String {
     )
 }
 
+/// Whether `listing`, what `reg query` prints of a key, has the [`RUN_VALUE`] value: a line
+/// of its name, its type and its data, four spaces apart.
+#[cfg(any(windows, test))]
+fn holds_value(listing: &str) -> bool {
+    listing.lines().any(|line| {
+        line.trim_start()
+            .split_once("    REG_")
+            .is_some_and(|(name, _)| name.eq_ignore_ascii_case(RUN_VALUE))
+    })
+}
+
 /// The Run key, written with `reg.exe`.
 #[cfg(windows)]
 struct RunKey {
@@ -154,8 +165,11 @@ impl LoginItem for RunKey {
     }
 
     fn unregister(&self) -> Result<(), String> {
-        // No value is nothing to delete, and `reg delete` would call it a failure.
-        if run("reg", &["query", RUN_KEY, "/v", RUN_VALUE]).is_err() {
+        // No value is nothing to delete, and `reg delete` would call it a failure. The key is
+        // listed rather than the value asked for: `reg` fails alike, in the system's language,
+        // for a value that is not there and for one it may not read.
+        let listed = run("reg", &["query", RUN_KEY])?;
+        if !holds_value(&String::from_utf8_lossy(&listed.stdout)) {
             return Ok(());
         }
         run("reg", &["delete", RUN_KEY, "/v", RUN_VALUE, "/f"]).map(|_| ())

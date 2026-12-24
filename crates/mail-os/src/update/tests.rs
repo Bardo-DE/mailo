@@ -1,7 +1,8 @@
 use super::manifest::{self, File, Release};
-use super::{Channel, Failure, bundle_of};
+use super::{Channel, Failure, bundle_of, fetch};
 use base64::Engine as _;
 use ed25519_dalek::{Signer as _, SigningKey};
+use std::io::{Read as _, Write as _};
 use std::path::Path;
 
 /// A key of the tests' own: the release key's private half is in no test.
@@ -110,6 +111,107 @@ fn a_file_matches_only_its_size_and_hash() {
     assert!(manifest::matches(&file, 2, &[0xab, 0x01]));
     assert!(!manifest::matches(&file, 3, &[0xab, 0x01]));
     assert!(!manifest::matches(&file, 2, &[0xab, 0x02]));
+}
+
+/// A server on loopback answering each connection with what `answer` gives the path asked for:
+/// a status line with any headers of its own, and a body. Returns its root address.
+fn serve(answer: impl Fn(&str) -> (String, Vec<u8>) + Send + 'static) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let at = listener.local_addr().expect("its address");
+    std::thread::spawn(move || {
+        for mut socket in listener.incoming().flatten() {
+            let mut request = Vec::new();
+            let mut read = [0u8; 1024];
+            while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                match socket.read(&mut read) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&read[..n]),
+                }
+            }
+            let request = String::from_utf8_lossy(&request);
+            let path = request.split_whitespace().nth(1).unwrap_or("/");
+            let (status, body) = answer(path);
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a client that refuses the answer hangs up before it is all sent"
+            )]
+            let _ = socket
+                .write_all(head.as_bytes())
+                .and_then(|()| socket.write_all(&body));
+        }
+    });
+    format!("http://{at}")
+}
+
+/// What the updater's own client finds on the daily channel at `root`, for a mailo of build 0.
+fn looked(root: &str) -> Result<Option<fetch::Offer>, Failure> {
+    let source = fetch::Source {
+        api: root.to_owned(),
+        download: root.to_owned(),
+    };
+    let http = mail_core::client::update::client().expect("the client");
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(fetch::look(
+            &http,
+            &source,
+            Channel::Daily,
+            0,
+            &test_key().verifying_key(),
+        ))
+}
+
+/// A list of releases, a manifest or a signature past its limit is refused, though each would
+/// read as a good one.
+#[test]
+fn release_metadata_past_its_limit_is_refused() {
+    const LIST: &str = r#"[{"tag_name":"daily-42","draft":false,"prerelease":true}]"#;
+    // Padded with what each reader passes over, so only its length is wrong.
+    let padded = |text: &str, by: usize| format!("{text}{}", " ".repeat(by)).into_bytes();
+    let found = |list: usize, manifest: usize, signature: usize| {
+        let json = padded(MANIFEST, manifest);
+        let signed = signed(&test_key(), &json);
+        looked(&serve(move |path| {
+            let body = if path.ends_with("/update.json") {
+                json.clone()
+            } else if path.ends_with("/update.json.sig") {
+                padded(&signed, signature)
+            } else {
+                padded(LIST, list)
+            };
+            ("200 OK".to_owned(), body)
+        }))
+    };
+    let too_large = |got: Result<Option<fetch::Offer>, Failure>| matches!(got, Err(Failure::Network(said)) if said.contains("past the"));
+
+    // Within the limits the release is read: offered, or without a file for this system.
+    assert!(matches!(found(0, 0, 0), Ok(Some(_)) | Err(Failure::NoFile)));
+    assert!(too_large(found(8 * 1024 * 1024, 0, 0)), "the list");
+    assert!(too_large(found(0, 64 * 1024, 0)), "the manifest");
+    assert!(too_large(found(0, 0, 1024)), "the signature");
+}
+
+/// A redirect to an address that is not `https` is not followed.
+#[test]
+fn a_redirect_off_https_is_not_followed() {
+    let elsewhere = serve(|_| ("200 OK".to_owned(), b"[]".to_vec()));
+    let root = serve(move |_| {
+        (
+            format!("302 Found\r\nLocation: {elsewhere}/releases"),
+            Vec::new(),
+        )
+    });
+    let found = looked(&root);
+    assert!(
+        matches!(&found, Err(Failure::Network(said)) if said.contains("302")),
+        "{found:?}"
+    );
 }
 
 /// The bundle is the `.app` around `Contents/MacOS/<exe>`, and only that, on macOS.
@@ -260,6 +362,41 @@ mod macos {
             plist.contains("<string>42</string>"),
             "the new build is in place"
         );
+        let left: Vec<_> = std::fs::read_dir(&installed)
+            .expect("listed")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(left, ["mailo.app"]);
+    }
+
+    /// A copy that fails part way leaves the running app, and nothing of the copy beside it.
+    #[test]
+    fn a_copy_that_fails_part_way_is_removed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |path: &Path, mode: u32| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+                .expect("permissions");
+        };
+        let scratch = tempfile::tempdir().expect("scratch");
+        let installed = scratch.path().join("Applications");
+        let staging = scratch.path().join("staging");
+        std::fs::create_dir_all(&installed).expect("the folder");
+        std::fs::create_dir_all(&staging).expect("the folder");
+        let running = fake_app(&installed, BUNDLE_ID, 41, false);
+        let staged = fake_app(&staging, BUNDLE_ID, 42, false);
+        // The app cannot be moved out of a folder that is not written to, so it is copied; a
+        // file that is not read stops the copy.
+        let unread = staged.join("Contents/unread");
+        std::fs::write(&unread, b"x").expect("a file");
+        mode(&unread, 0o000);
+        mode(&staging, 0o555);
+
+        let swapped = swap(&staged, &running);
+        mode(&staging, 0o755);
+        mode(&unread, 0o644);
+
+        assert!(matches!(swapped, Err(Failure::Install(_))), "{swapped:?}");
+        assert!(running.join("Contents/Info.plist").exists());
         let left: Vec<_> = std::fs::read_dir(&installed)
             .expect("listed")
             .map(|e| e.expect("entry").file_name())

@@ -59,8 +59,15 @@ pub fn swap(staged: &Path, bundle: &Path) -> Result<(), Failure> {
             std::fs::remove_dir_all(left).map_err(|e| install(e.to_string()))?;
         }
     }
-    if std::fs::rename(staged, &incoming).is_err() {
-        run(Command::new("/usr/bin/ditto").arg(staged).arg(&incoming)).map_err(install)?;
+    if std::fs::rename(staged, &incoming).is_err()
+        && let Err(said) = run(Command::new("/usr/bin/ditto").arg(staged).arg(&incoming))
+    {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "removing the partial copy is best effort; the copy's error is the one returned"
+        )]
+        let _ = std::fs::remove_dir_all(&incoming);
+        return Err(install(said));
     }
     // What was moved goes back where it was staged, for another try; a copy goes.
     let give_back = || {

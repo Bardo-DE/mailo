@@ -3,9 +3,21 @@
 use super::manifest::{self, File, Manifest, Release};
 use super::{Channel, Failure};
 use ed25519_dalek::VerifyingKey;
+use mail_core::net::http::body_up_to;
 use sha2::{Digest, Sha256};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+
+/// The most the list of releases is read to. GitHub gives some 2 KB to a release and 1.7 KB to
+/// each of its files, so a page of 30 of mailo's, six files each, is under 400 KB before their
+/// notes; 30 releases of a busier project (14 files each, long notes) measured 813 KB.
+const MAX_LIST: usize = 8 * 1024 * 1024;
+
+/// The most `update.json` is read to. The release workflow writes under 1 KB: three files.
+const MAX_MANIFEST: usize = 64 * 1024;
+
+/// The most `update.json.sig` is read to: 64 bytes in base64 are 88.
+const MAX_SIGNATURE: usize = 1024;
 
 /// Where releases are listed and their files downloaded from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,9 +57,11 @@ pub async fn look(
     running: u64,
     key: &VerifyingKey,
 ) -> Result<Option<Offer>, Failure> {
-    let listed = get(http
-        .get(format!("{}/releases?per_page=30", source.api))
-        .header(reqwest::header::ACCEPT, "application/vnd.github+json"))
+    let listed = get(
+        http.get(format!("{}/releases?per_page=30", source.api))
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json"),
+        MAX_LIST,
+    )
     .await?;
     let releases: Vec<Release> =
         serde_json::from_slice(&listed).map_err(|e| Failure::Network(e.to_string()))?;
@@ -55,8 +69,8 @@ pub async fn look(
         return Ok(None);
     };
     let base = format!("{}/{}", source.download, release.tag_name);
-    let json = get(http.get(format!("{base}/update.json"))).await?;
-    let signature = get(http.get(format!("{base}/update.json.sig"))).await?;
+    let json = get(http.get(format!("{base}/update.json")), MAX_MANIFEST).await?;
+    let signature = get(http.get(format!("{base}/update.json.sig")), MAX_SIGNATURE).await?;
     let signature = String::from_utf8_lossy(&signature);
     let manifest = manifest::verify(&json, &signature, key, &release.tag_name)?;
     if manifest.build <= running {
@@ -101,12 +115,7 @@ async fn fill(
 ) -> Result<(), Failure> {
     let disk = |e: std::io::Error| Failure::Disk(e.to_string());
     std::fs::create_dir_all(dir).map_err(disk)?;
-    let mut response = http
-        .get(&offer.url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| Failure::Network(e.to_string()))?;
+    let mut response = answered(http.get(&offer.url)).await?;
     let mut out = std::fs::File::create(part).map_err(disk)?;
     let mut hash = Sha256::new();
     let mut size = 0u64;
@@ -129,15 +138,26 @@ async fn fill(
     }
 }
 
-async fn get(request: reqwest::RequestBuilder) -> Result<Vec<u8>, Failure> {
+/// The body `request` is answered with, read no further than `max` bytes.
+async fn get(request: reqwest::RequestBuilder, max: usize) -> Result<Vec<u8>, Failure> {
+    body_up_to(answered(request).await?, max)
+        .await
+        .map_err(|e| Failure::Network(e.to_string()))
+}
+
+/// `request`'s answer, when it is a success. A redirect the client would not follow is not one.
+async fn answered(request: reqwest::RequestBuilder) -> Result<reqwest::Response, Failure> {
     let response = request
         .send()
         .await
-        .and_then(reqwest::Response::error_for_status)
         .map_err(|e| Failure::Network(e.to_string()))?;
-    let body = response
-        .bytes()
-        .await
-        .map_err(|e| Failure::Network(e.to_string()))?;
-    Ok(body.to_vec())
+    let status = response.status();
+    if status.is_success() {
+        Ok(response)
+    } else {
+        Err(Failure::Network(format!(
+            "{} answered {status}",
+            response.url()
+        )))
+    }
 }

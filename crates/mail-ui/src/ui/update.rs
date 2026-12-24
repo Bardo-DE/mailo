@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tokio::sync::watch;
 use ui_components::prelude::*;
 use ui_components::style::tokens::control_size::ControlSize;
 
@@ -30,8 +31,8 @@ const FIRST: Duration = Duration::from_secs(60);
 /// How often the worker looks again.
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
-/// How often a window asks what is staged, and tells the channel; and how often the worker, once
-/// something is staged, checks the channel still is its.
+/// How often a window asks what is staged, and tells the channel; and how long the worker waits
+/// with nothing to look for. A change of channel ends any of the worker's waits but the first.
 const GLANCE: Duration = Duration::from_secs(30);
 
 /// A staged mailo, waiting for the quit to put it in place.
@@ -49,7 +50,7 @@ struct Pending {
 struct Updater {
     running: Running,
     dir: PathBuf,
-    channel: Option<Channel>,
+    channel: watch::Sender<Option<Channel>>,
     pending: Option<Pending>,
 }
 
@@ -86,7 +87,7 @@ pub(super) fn use_updates() {
                     .unwrap_or_default(),
             );
             let staged = updater().as_mut().and_then(|updater| {
-                updater.channel = Some(chosen);
+                choose(&updater.channel, chosen);
                 updater
                     .pending
                     .as_ref()
@@ -112,18 +113,39 @@ fn start() {
     *updater() = Some(Updater {
         running,
         dir,
-        channel: None,
+        channel: watch::Sender::new(None),
         pending: None,
     });
     mail_ui_kit::live::client().net().runtime().spawn(work());
 }
 
+/// Tell the worker the channel the settings name; it is woken only when that changes.
+fn choose(channel: &watch::Sender<Option<Channel>>, chosen: Channel) {
+    channel.send_if_modified(|was| was.replace(chosen) != Some(chosen));
+}
+
+/// Wait `at_most`, or until the channel changes from the one `chosen` last gave.
+async fn wait(chosen: &mut watch::Receiver<Option<Channel>>, at_most: Duration) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "waited out or woken, the worker reads the channel again; a sender gone is an updater taken at quit, which it sees next"
+    )]
+    let _ = tokio::time::timeout(at_most, chosen.changed()).await;
+}
+
 /// Look, download and stage on the channel the windows name, until something is staged for it;
 /// look again when the channel changes.
 async fn work() {
+    let Some(mut chosen) = updater()
+        .as_ref()
+        .map(|updater| updater.channel.subscribe())
+    else {
+        return;
+    };
     tokio::time::sleep(FIRST).await;
     loop {
-        let (build, dir, channel, staged_for) = {
+        let channel = *chosen.borrow_and_update();
+        let (build, dir, staged_for) = {
             let guard = updater();
             let Some(updater) = guard.as_ref() else {
                 return;
@@ -131,12 +153,11 @@ async fn work() {
             (
                 updater.running.build,
                 updater.dir.clone(),
-                updater.channel,
                 updater.pending.as_ref().map(|pending| pending.channel),
             )
         };
         let Some(channel) = channel.filter(|&channel| staged_for != Some(channel)) else {
-            tokio::time::sleep(GLANCE).await;
+            wait(&mut chosen, GLANCE).await;
             continue;
         };
         match staged(build, channel, &dir).await {
@@ -157,7 +178,7 @@ async fn work() {
             Ok(None) => {}
             Err(why) => log::warn!("looking for a newer mailo: {why}"),
         }
-        tokio::time::sleep(EVERY).await;
+        wait(&mut chosen, EVERY).await;
     }
 }
 
@@ -197,6 +218,7 @@ pub(super) fn at_quit() {
     };
     if updater
         .channel
+        .borrow()
         .is_some_and(|chosen| chosen != pending.channel)
     {
         return;
@@ -251,5 +273,29 @@ pub(super) fn UpdateBanner() -> Element {
                 },
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Channel, EVERY, choose, wait};
+    use tokio::sync::watch;
+    use tokio::time::Instant;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_change_of_channel_ends_the_wait_and_the_same_channel_does_not() {
+        let channel = watch::Sender::new(None);
+        choose(&channel, Channel::Daily);
+        let mut chosen = channel.subscribe();
+
+        let from = Instant::now();
+        choose(&channel, Channel::Daily);
+        wait(&mut chosen, EVERY).await;
+        assert!(from.elapsed() >= EVERY, "the same channel wakes nothing");
+
+        let from = Instant::now();
+        choose(&channel, Channel::Stable);
+        wait(&mut chosen, EVERY).await;
+        assert!(from.elapsed() < EVERY, "another channel wakes the worker");
     }
 }

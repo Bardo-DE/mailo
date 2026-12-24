@@ -41,7 +41,7 @@ plutil -lint "$app/Contents/Info.plist"
 cp packaging/macos/mailo.icns "$app/Contents/Resources/mailo.icns"
 
 # The launch agent Settings' "Check for mail when quit" registers with SMAppService, which finds it
-# here by name (crates/mail-app/src/login_item.rs). Inside the seal, like Info.plist.
+# here by name (crates/mail-os/src/login_item.rs). Inside the seal, like Info.plist.
 mkdir -p "$app/Contents/Library/LaunchAgents"
 cp packaging/macos/watch.plist "$app/Contents/Library/LaunchAgents/io.github.PoHsuanLai.mailo.watch.plist"
 plutil -lint "$app/Contents/Library/LaunchAgents/io.github.PoHsuanLai.mailo.watch.plist"
