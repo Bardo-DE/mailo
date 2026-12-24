@@ -7,6 +7,7 @@ mod column;
 pub mod fetch;
 mod fit;
 mod fold;
+mod follow;
 mod found;
 pub mod header;
 mod images;
@@ -33,7 +34,7 @@ use mail_logic::reader::FrameBody;
 use mail_ui_kit::cache::{use_frames, use_looks};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::style as shared;
-use mail_ui_kit::text::{attachment_rows, stamp};
+use mail_ui_kit::text::stamp;
 use mail_ui_kit::view::Raw;
 use mail_ui_kit::view::Shell;
 use mail_ui_kit::view::{Bar, BarListing};
@@ -319,23 +320,33 @@ pub fn Reader(
         let pending = pending.clone();
         use_drop(move || pending.borrow_mut().left());
     }
-    // Decided once per conversation shown, when the client has read it: what is unread cannot be
-    // told before, and a reading that follows a commit (the one this effect's own mark makes)
-    // decides nothing again.
-    let decided = use_hook(|| Rc::new(std::cell::Cell::new(None::<(ThreadId, Option<MessageId>)>)));
+    // Decided when the conversation is first shown, once the client has read it (what is unread
+    // cannot be told before), and again for a message that arrives while it is on screen. A
+    // reading that follows a commit (the one this effect's own mark makes, or a person marking
+    // it unread) brings no new message, and decides nothing again.
+    let decided = use_hook(|| Rc::new(RefCell::new(marking::Decided::default())));
     {
         let client = client.clone();
         use_effect(use_reactive!(|thread, only| {
-            if decided.get() == Some((thread, only)) {
-                return;
-            }
             let now: Snapshot<Option<Messages>> = (*read.read()).clone();
-            if !matches!(&now, Snapshot::Ready { value, .. }
-                if value.as_ref().as_ref().is_some_and(|loaded| loaded.summary.id == thread))
-            {
+            let Snapshot::Ready { value, .. } = &now else {
+                return;
+            };
+            let Some(loaded) = value
+                .as_ref()
+                .as_ref()
+                .filter(|loaded| loaded.summary.id == thread)
+            else {
+                return;
+            };
+            let messages = loaded
+                .messages
+                .iter()
+                .filter(|message| only.is_none_or(|alone| alone == message.id))
+                .map(|message| (message.id, message.read == ReadState::Unread));
+            if !decided.borrow_mut().news((thread, only), messages) {
                 return;
             }
-            decided.set(Some((thread, only)));
             let reading = settings
                 .map(|settings| settings.peek().reading.clone())
                 // A reader with no window around it (a test's) marks read on open, as ever.
@@ -540,6 +551,12 @@ pub fn Reader(
         .find(|(message, ..)| message.subject == titled)
         .and_then(|(message, ..)| looks.opened_subject(message))
         .unwrap_or(titled);
+    // A message with no subject is titled as its row says it.
+    let subject = if subject.trim().is_empty() {
+        copy::empty::NO_SUBJECT.to_owned()
+    } else {
+        subject
+    };
     // How many messages there are, and the moment their dates are written against: the newest
     // says everything in its header, the rest who and when.
     let count = shown.len();
@@ -614,9 +631,11 @@ pub fn Reader(
     // are its wrapping.
     let attached: Vec<_> = shown
         .iter()
-        .map(|(message, ..)| {
-            mail_ui_kit::pgp::attachments(&looks, message)
-                .unwrap_or_else(|| attachment_rows(message))
+        .map(|(message, body, ..)| {
+            mail_ui_kit::pgp::attachments(&looks, message).unwrap_or_else(|| {
+                let drawn = body.as_deref().map(FrameBody::embedded).unwrap_or_default();
+                attachments::not_in_the_text(message, drawn)
+            })
         })
         .collect();
 

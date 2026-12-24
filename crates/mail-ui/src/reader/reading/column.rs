@@ -29,12 +29,21 @@ pub fn reading_column(
         ReaderIn::Pane => shell.read().focus,
         ReaderIn::Window => None,
     };
+    // The reader is keyed by its conversation (a key holds only in a list, so a list of one):
+    // another conversation is another reader, and nothing one holds, what was unfolded, asked
+    // for, found out or waiting to be marked, is there for the next.
     match (composing, open) {
         (Some(Composing { reply: true, page }), Some(thread)) => rsx! {
-            Reader { thread, shell, tools: true, place, only, {page} }
+            for thread in [thread] {
+                Reader { key: "{thread}", thread, shell, tools: true, place, only, {page.clone()} }
+            }
         },
         (Some(Composing { page, .. }), _) => page,
-        (None, Some(thread)) => rsx! { Reader { thread, shell, tools: true, place, only } },
+        (None, Some(thread)) => rsx! {
+            for thread in [thread] {
+                Reader { key: "{thread}", thread, shell, tools: true, place, only }
+            }
+        },
         (None, None) => rsx! {
             EmptyState { form: EmptyForm::Empty, title: mail_ui_model::copy::empty::NO_MESSAGE_SELECTED }
         },

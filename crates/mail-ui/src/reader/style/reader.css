@@ -77,6 +77,8 @@ article.frame header.reader-meta {
   border-bottom: var(--hair) solid var(--line-soft);
 }
 article.frame + article.frame header.reader-meta { padding-top: var(--s-12); }
+/* A sender's page has a ground of its own, which meets the header's rule: no band between. */
+article.frame header.reader-meta:has(+ .html[*|data-plain="false"]) { margin-bottom: 0; }
 /* An earlier message folded to one line: who, a snippet of what, and when; a press opens it. */
 .fold-line { display: flex; align-items: center; gap: var(--s-8); min-width: 0; margin-top: var(--s-10); margin-bottom: var(--s-10); }
 /* The name is drawn whole; the snippet takes what is left and fades out at its end, as the UI kit's
@@ -216,4 +218,4 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
 /* A person, edited from their name in mail: a name in the reader's header, whose card and menu
    offer Edit Contact…, and the popover that hangs from it, the address over the name field and
    its Save. */
-.contact-editor { display: grid; gap: var(--s-6); width: 260px; }
+.contact-editor { display: grid; gap: var(--s-6); width: 260px; padding: var(--s-8); }

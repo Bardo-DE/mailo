@@ -1,45 +1,33 @@
-//! An earlier message's frame as tall as what it holds, as Mail draws every message of a
-//! conversation in full: the page scrolls, never a box inside it.
+//! How a message's page is fitted to its frame: no wider than the frame, and, for an earlier
+//! message, as tall as what it holds, as Mail draws every message of a conversation in full: the
+//! page scrolls, never a box inside it.
 //!
-//! The frame's document is read through the frame's own node on Blitz (`NodeHandle`): its root
-//! element's box or its content's extent, whichever is taller, once laid out. A frame starts
-//! short (`.html[data-fit]`), so a page that fills its viewport (`html { height: 100% }`) does not
-//! measure as tall as a guess; it is read again while its pictures may still be arriving, and grows
-//! with them.
+//! A page a sender laid out wider than the pane is drawn smaller to fit it, as Mail does,
+//! rather than cut at its right edge. It is drawn at the reader's text size (`reading.text_zoom`,
+//! ⌘+ and ⌘−) by the same zoom, so a larger size makes a page larger only until it fills its
+//! frame.
 //!
-//! Every message's page, the last one's too, is also kept no wider than its frame: one a sender
-//! laid out wider than the pane is drawn smaller to fit it ([`shrink`]), as Mail does, rather
-//! than cut at its right edge. It is drawn at the reader's text size (`reading.text_zoom`, ⌘+ and
-//! ⌘−) by the same zoom, so a larger size makes a page larger only until it fills its frame.
+//! A fit is one step on the frame's document as it stands, reached through the frame's node on
+//! Blitz (`NodeHandle`): the page is laid out at the text size, whatever it was drawn at, so
+//! what it needs is measured free of the last fit, then laid out at what follows from that
+//! ([`fit`]). So it can be made again at any time, and is whenever something that bears on it
+//! changes (`blocks::Sandbox`): the frame's width, the text size, a quote opened, a picture
+//! arriving.
 //!
-//! The zoom is set on the document already in the frame ([`set_zoom`]), which restyles it, rather
-//! than written into a new one, which Blitz would parse, lay out and load the pictures of again.
-//! What a page was fitted to is kept for the next time it opens ([`remembered`]), so it opens at
-//! that and is laid out once.
+//! The zoom is set on the document already in the frame, which restyles it, rather than written
+//! into a new one, which Blitz would parse, lay out and load the pictures of again. What a page
+//! was fitted to is kept for the next time it opens ([`remembered`]), so it opens at that.
 
-use dioxus::core::Task;
-use dioxus::prelude::*;
+use blitz_dom::{BaseDocument, LocalName, Namespace, QualName};
 use dioxus_native_dom::NodeHandle;
 
 use super::subdoc;
-use base_machine::time::clock::sleep;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
-use std::time::Duration;
 
-/// How often a frame is read again, and for how long after it mounts: long enough for the
-/// pictures a person allowed to arrive.
-const EVERY: Duration = Duration::from_millis(120);
-const READS: usize = 80;
-
-/// The frame's content height in CSS pixels, once its document is laid out.
-fn content_height(frame: &MountedData) -> Option<f32> {
-    let handle = frame.downcast::<NodeHandle>()?;
-    let doc = handle.try_doc()?;
-    let sub = doc.subdoc(handle.node_id())?;
-    let inner = sub.inner();
-    let root = inner.root_element();
+/// The content height of `doc`, in the frame's CSS pixels, as it is laid out.
+fn content_height(doc: &BaseDocument) -> Option<f32> {
+    let root = doc.root_element();
     // The content's extent leaves out the body's own margins; the root's box holds them. Short of
     // either, the frame keeps a few pixels of range of its own, and a wheel burst that starts over
     // it stays with it instead of moving the reader.
@@ -57,28 +45,21 @@ const KEPT: usize = 500;
 /// A page (its document's fingerprint) at a text size (in thousandths).
 type Fit = (u64, u32);
 
-/// How a page came to be drawn in a frame `width` wide.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Kept {
-    pub drawn: Drawn,
-    pub width: f32,
-}
-
 /// The fits pages were last drawn at, the one least lately used first.
 #[derive(Default)]
 struct Fitted {
-    kept: HashMap<Fit, Kept>,
+    kept: HashMap<Fit, Drawn>,
     order: VecDeque<Fit>,
 }
 
 impl Fitted {
-    fn get(&mut self, fit: Fit) -> Option<Kept> {
+    fn get(&mut self, fit: Fit) -> Option<Drawn> {
         let kept = self.kept.get(&fit).copied()?;
         self.used(fit);
         Some(kept)
     }
 
-    fn keep(&mut self, fit: Fit, kept: Kept) {
+    fn keep(&mut self, fit: Fit, kept: Drawn) {
         if self.kept.insert(fit, kept).is_some() {
             self.used(fit);
         } else {
@@ -110,93 +91,24 @@ fn fit_of(page: u64, text: f32) -> Fit {
 }
 
 /// How `page` was last drawn at the text size `text`, if it has been fitted since mailo opened.
-pub(super) fn remembered(page: u64, text: f32) -> Option<Kept> {
+pub(super) fn remembered(page: u64, text: f32) -> Option<Drawn> {
     FITTED.with(|fitted| fitted.borrow_mut().get(fit_of(page, text)))
 }
 
-fn remember(page: u64, text: f32, kept: Kept) {
-    FITTED.with(|fitted| fitted.borrow_mut().keep(fit_of(page, text), kept));
+pub(super) fn remember(page: u64, text: f32, drawn: Drawn) {
+    FITTED.with(|fitted| fitted.borrow_mut().keep(fit_of(page, text), drawn));
 }
 
 /// How a page opens at the text size `text`: as it was kept, or at the text size.
-pub(super) fn opening(kept: Option<Kept>, text: f32) -> Drawn {
-    kept.map_or(
-        Drawn {
-            zoom: text,
-            relaxed: false,
-        },
-        |kept| kept.drawn,
-    )
-}
-
-/// The zoom `frame`'s document is drawn at; `None` while it is not styled, or the window's
-/// document is not free.
-fn zoom_of(frame: &MountedData) -> Option<f32> {
-    let handle = subdoc::now(frame)?;
-    let doc = handle.try_doc()?;
-    let sub = doc.subdoc(handle.node_id())?;
-    let inner = sub.inner();
-    let zoom = inner
-        .root_element()
-        .primary_styles()?
-        .effective_zoom
-        .value();
-    Some(zoom)
-}
-
-/// Draw `frame`'s document at `zoom` where it stands, by its root element's own style, which a
-/// new document from [`zoomed`] has none of until it is set again.
-fn set_zoom(frame: &MountedData, zoom: f32) {
-    let Some(handle) = subdoc::now(frame) else {
-        return;
-    };
-    subdoc::in_frame(handle, |doc| {
-        let root = doc.root_element().id;
-        doc.set_style_property(root, "zoom", &format!("{zoom:.3}"));
-    });
-}
-
-/// How many reads a zoom set on a document may take to land. A sender's sheet that holds the
-/// root's zoom (`html { zoom: 1 !important }`, above a style of its own) never lets it: the page
-/// is left as it is drawn.
-const MISSES: usize = 8;
-
-/// Whether `frame`'s document is drawn at `zoom`, setting it where it is not; `None` when it is
-/// not, and has been asked more than [`MISSES`] times.
-fn landed(frame: &MountedData, zoom: f32, missed: &mut usize) -> Option<bool> {
-    match zoom_of(frame) {
-        None => Some(false),
-        Some(drawn) if (drawn - zoom).abs() >= 0.001 => {
-            *missed += 1;
-            if *missed > MISSES {
-                return None;
-            }
-            set_zoom(frame, zoom);
-            Some(false)
-        }
-        Some(_) => {
-            *missed = 0;
-            Some(true)
-        }
-    }
-}
-
-/// Draw `frame`'s document at `zoom` once it is styled: a page never shrunk ([`shrink`]), a
-/// plain-text message, is at the text size all the same.
-pub(super) fn hold(frame: Rc<MountedData>, zoom: Signal<f32>) -> Task {
-    spawn(async move {
-        let mut missed = 0;
-        for _ in 0..READS {
-            if landed(&frame, *zoom.peek(), &mut missed) != Some(false) {
-                return;
-            }
-            sleep(EVERY).await;
-        }
+pub(super) fn opening(kept: Option<Drawn>, text: f32) -> Drawn {
+    kept.unwrap_or(Drawn {
+        zoom: text,
+        relaxed: false,
     })
 }
 
 /// The least a message is shrunk to: past this its words are too small to read, and the
-/// frame's right edge cuts what is left over instead.
+/// frame scrolls sideways over what is left instead.
 const LEAST: f32 = 0.4;
 
 /// How a frame's document is drawn: at `zoom`, with its lone table cells let go of their `width`
@@ -210,38 +122,107 @@ pub(super) struct Drawn {
 /// What a browser does with a cell that is alone in its row and wider than the room its table
 /// has: its `width` is a wish, so the table is as wide as the room, not as the wish. Blitz holds
 /// the column to it, and a `<td width="960">` round a 480 px message pushes the message off
-/// centre and past the frame's edge. Written into a document ([`zoomed`]) only when such widths
-/// are what makes it wider than its frame ([`decide`]), so a table a sender sized to a wide pane
-/// with a cell is not narrowed to what that cell holds.
-const RELAXED: &str = "td:only-child,th:only-child{width:auto}";
+/// centre and past the frame's edge. In every frame's document ([`zoomed`]), and in force only
+/// while its root carries [`LET_GO`], which a fit puts there when such widths are what makes the
+/// page wider than its frame ([`decide`]), so a table a sender sized to a wide pane with a cell
+/// is not narrowed to what that cell holds. It weighs what `td:only-child` alone does.
+const RELAXED: &str = ":where(:root[data-mailo-relaxed='']) :is(td,th):only-child{width:auto}";
 
-/// How `frame`'s document is drawn for a person who asked for its text at `text` (the reader's
-/// text size, 1 for its own), given how it is `now`: at `text`, unless the document would then be
-/// wider than the frame (a newsletter laid out for 800 px, its tables and pictures fixed at that
-/// width, in a narrower pane), when it is the frame's width over the document's own, so a larger
-/// text size grows a page only until it fills the frame, and a pane widened while the page is
-/// still read lets it grow back. When the width is a cell's wish rather than what the page holds,
-/// the cells let go of it instead ([`RELAXED`]) and the page is read again. The document's width
-/// is read in its own pixels. With the frame's width; `None` when it is not laid out, or not yet
-/// at `now`'s zoom.
-fn fitting(frame: &MountedData, text: f32, now: Drawn) -> Option<(Drawn, f32)> {
-    let handle = frame.downcast::<NodeHandle>()?;
-    let doc = handle.try_doc()?;
-    let width = doc.get_node(handle.node_id())?.final_layout().size.width;
-    let sub = doc.subdoc(handle.node_id())?;
-    let inner = sub.inner();
-    let (boxes, held) = laid_width(&inner)?;
-    // Read only at the zoom it is judged at: a page as wide as its frame is that wide at every
-    // zoom, so read at another it would ask for that one back.
-    let drawn = inner.root_element().primary_styles()?.effective_zoom;
-    if width <= 0.0 || (drawn.value() - now.zoom).abs() >= 0.001 {
-        return None;
-    }
-    let unzoom = |px: f32| drawn.unzoom(px);
-    Some((decide(unzoom(boxes), unzoom(held), width, text, now), width))
+/// The attribute of the root element under which [`RELAXED`] holds.
+const LET_GO: &str = "data-mailo-relaxed";
+
+/// What a fit came to.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Measured {
+    pub drawn: Drawn,
+    /// How tall the page is, for a frame that is as tall as what it holds.
+    pub height: Option<f32>,
 }
 
-/// [`fitting`]'s choice, from the widest box of the page (`boxes`) and the widest of what it holds
+/// Fit the page in `handle`'s frame to the frame as it is now, for a person who asked for its
+/// text at `text` (the reader's text size, 1 for its own): at `text`, unless the page would then
+/// be wider than the frame (a newsletter laid out for 800 px, its tables and pictures fixed at
+/// that width, in a narrower pane), when it is the frame's width over the page's own. When the
+/// width is a cell's wish rather than what the page holds, the cells let go of it instead
+/// ([`RELAXED`]). A `plain` message wraps to any width, and is only drawn at `text`. With `tall`,
+/// the height the frame should have. `None` while the frame has no width, or no document.
+///
+/// Every step is made here and now, the document laid out again after each, so nothing is read
+/// that an earlier fit left behind. A `tall` frame's page is measured against a viewport one
+/// pixel high, so a page that fills its viewport (`html { height: 100% }`) measures what it
+/// holds, not the height it was last given.
+pub(super) fn fit(handle: &NodeHandle, text: f32, plain: bool, tall: bool) -> Option<Measured> {
+    let (size, window) = {
+        let doc = handle.try_doc()?;
+        let size = doc.get_node(handle.node_id())?.final_layout().size;
+        (size, doc.viewport().clone())
+    };
+    if size.width <= 0.0 {
+        return None;
+    }
+    let scale = window.scale();
+    let whole = ((size.width * scale) as u32, (size.height * scale) as u32);
+    let seen = (whole.0, if tall { scale.ceil() as u32 } else { whole.1 });
+    subdoc::in_frame(handle, |doc| {
+        let scroll = doc.viewport_scroll();
+        let look = |doc: &mut BaseDocument, size: (u32, u32)| {
+            let mut viewport = doc.viewport_mut();
+            viewport.hidpi_scale = window.hidpi_scale;
+            viewport.zoom = window.zoom;
+            viewport.color_scheme = window.color_scheme;
+            viewport.window_size = size;
+        };
+        look(doc, seen);
+        let mut drawn = Drawn {
+            zoom: text,
+            relaxed: false,
+        };
+        lay(doc, drawn);
+        if !plain {
+            // Twice at most: the second time with the cells let go.
+            for _ in 0..2 {
+                let Some((boxes, held, zoom)) = measured(doc) else {
+                    break;
+                };
+                let next = decide(boxes / zoom, held / zoom, size.width, text, drawn);
+                let again = next.relaxed != drawn.relaxed;
+                drawn = next;
+                lay(doc, drawn);
+                if !again {
+                    break;
+                }
+            }
+        }
+        let height = if tall { content_height(doc) } else { None };
+        look(doc, whole);
+        doc.resolve_at_frame_time();
+        doc.set_viewport_scroll(scroll);
+        Measured { drawn, height }
+    })
+}
+
+/// Draw `doc` as `drawn`, by its root element's own style and attribute, and lay it out.
+fn lay(doc: &mut BaseDocument, drawn: Drawn) {
+    let root = doc.root_element().id;
+    let name = QualName::new(None, Namespace::from(""), LocalName::from(LET_GO));
+    if drawn.relaxed {
+        doc.mutate().set_attribute(root, name, "");
+    } else {
+        doc.mutate().clear_attribute(root, name);
+    }
+    doc.set_style_property(root, "zoom", &format!("{:.3}", drawn.zoom));
+    doc.resolve_at_frame_time();
+}
+
+/// [`laid_width`] of `doc`, with the zoom it is drawn at (which a sender's `!important` may hold
+/// at its own).
+fn measured(doc: &BaseDocument) -> Option<(f32, f32, f32)> {
+    let (boxes, held) = laid_width(doc)?;
+    let zoom = doc.root_element().primary_styles()?.effective_zoom.value();
+    (zoom > 0.0).then_some((boxes, held, zoom))
+}
+
+/// [`fit`]'s choice, from the widest box of the page (`boxes`) and the widest of what it holds
 /// (`held`, which leaves out the cells and tables sized by a wish), both in the page's own pixels.
 fn decide(boxes: f32, held: f32, width: f32, text: f32, now: Drawn) -> Drawn {
     if !now.relaxed && boxes * text > width + 1.0 && held < boxes - 1.0 {
@@ -369,105 +350,47 @@ fn insets_of(node: &blitz_dom::Node, centred: bool) -> f32 {
     outer.padding.left + outer.padding.right + outer.border.left + outer.border.right + margin
 }
 
-/// Keep `zoom` at the text size `text` where the page fits `frame`'s width, else at what fits,
-/// as Mail shrinks a message laid out wider than its pane rather than cut its right edge, while
-/// its pictures may still widen it. The document is drawn at `zoom` where it stands, and what it
-/// came to is kept for `page`'s next opening.
-///
-/// A page that opened at what it was `kept` at holds it in a frame as wide as it was kept for,
-/// shrinking further only: read before its pictures arrive it is narrower than it will be, and
-/// would grow only to shrink again. In a frame of another width it is fitted from the start.
-pub(super) fn shrink(
-    frame: Rc<MountedData>,
-    mut zoom: Signal<f32>,
-    mut relaxed: Signal<bool>,
-    text: f32,
-    page: u64,
-    kept: Option<Kept>,
-) -> Task {
-    spawn(async move {
-        let mut held = kept.map(|kept| kept.width);
-        let mut missed = 0;
-        for _ in 0..READS {
-            let now = Drawn {
-                zoom: *zoom.peek(),
-                relaxed: *relaxed.peek(),
-            };
-            let Some(at) = landed(&frame, now.zoom, &mut missed) else {
-                return;
-            };
-            if at && let Some((fit, width)) = fitting(&frame, text, now) {
-                let next = match held {
-                    Some(kept) if (kept - width).abs() > 1.0 => {
-                        held = None;
-                        opening(None, text)
-                    }
-                    Some(_) if fit.relaxed == now.relaxed && fit.zoom > now.zoom => now,
-                    _ => fit,
-                };
-                if next.relaxed != now.relaxed || (next.zoom - now.zoom).abs() >= 0.01 {
-                    if next.relaxed != now.relaxed {
-                        relaxed.set(next.relaxed);
-                    }
-                    zoom.set(next.zoom);
-                    set_zoom(&frame, next.zoom);
-                    remember(page, text, Kept { drawn: next, width });
-                }
-            }
-            sleep(EVERY).await;
-        }
-    })
-}
-
-/// `html`, the frame's document, drawn at `zoom`, its lone cells let go of their widths when
-/// `relaxed`: unchanged at 1 and not relaxed.
+/// `html`, the frame's document, as it opens: holding [`RELAXED`], and drawn at `zoom`, its
+/// lone cells let go of their widths when `relaxed`.
 pub(super) fn zoomed(html: &str, zoom: f32, relaxed: bool) -> String {
-    let zoom = ((zoom - 1.0).abs() >= 0.001).then(|| format!("html {{ zoom: {zoom:.3}; }}"));
-    let rules: Vec<&str> = zoom
-        .as_deref()
-        .into_iter()
-        .chain(relaxed.then_some(RELAXED))
-        .collect();
-    if rules.is_empty() {
-        return html.to_owned();
-    }
-    html.replacen(
+    let zoom = if (zoom - 1.0).abs() >= 0.001 {
+        format!("html {{ zoom: {zoom:.3}; }} ")
+    } else {
+        String::new()
+    };
+    let page = html.replacen(
         "</head>",
-        &format!("<style>{}</style></head>", rules.join(" ")),
+        &format!("<style>{zoom}{RELAXED}</style></head>"),
         1,
-    )
-}
-
-/// Keep `height` at `frame`'s content height while it may still change.
-pub(super) fn follow(frame: Rc<MountedData>, mut height: Signal<Option<f32>>) -> Task {
-    spawn(async move {
-        for _ in 0..READS {
-            if let Some(read) = content_height(&frame)
-                && height.peek().is_none_or(|was| (was - read).abs() >= 1.0)
-            {
-                height.set(Some(read));
-            }
-            sleep(EVERY).await;
-        }
-    })
+    );
+    if relaxed {
+        page.replacen("<html", &format!("<html {LET_GO}"), 1)
+    } else {
+        page
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Drawn, Fitted, KEPT, Kept, LEAST, decide, fit_of, fitted, zoomed};
+    use super::{Drawn, Fitted, KEPT, LEAST, RELAXED, decide, fit_of, fitted, zoomed};
 
     const PAGE: &str =
         "<!DOCTYPE html><html><head><style>p {}</style></head><body><p>Hi</p></body></html>";
 
     #[test]
-    fn a_page_that_fits_is_its_own_size_and_a_wider_one_is_zoomed_after_its_sheets() {
-        assert_eq!(zoomed(PAGE, 1.0, false), PAGE);
+    fn a_page_opens_at_its_own_size_or_zoomed_after_its_sheets() {
+        let opened = |style: &str| {
+            format!(
+                "<!DOCTYPE html><html><head><style>p {{}}</style><style>{style}{RELAXED}</style>\
+                 </head><body><p>Hi</p></body></html>"
+            )
+        };
+        assert_eq!(zoomed(PAGE, 1.0, false), opened(""));
         assert_eq!(
             zoomed(PAGE, 0.6814, false),
-            "<!DOCTYPE html><html><head><style>p {}</style><style>html { zoom: 0.681; }</style>\
-             </head><body><p>Hi</p></body></html>"
+            opened("html { zoom: 0.681; } ")
         );
-        assert!(zoomed(PAGE, 1.25, false).contains("<style>html { zoom: 1.250; }</style></head>"));
+        assert!(zoomed(PAGE, 1.25, true).contains("<html data-mailo-relaxed><head>"));
     }
 
     /// The text size a person asked for, unless the page would then be wider than its frame:
@@ -512,12 +435,9 @@ mod tests {
     #[test]
     fn a_fit_is_kept_per_page_and_text_size_and_the_least_lately_used_let_go() {
         let mut fitted = Fitted::default();
-        let wide = Kept {
-            drawn: Drawn {
-                zoom: 0.8,
-                relaxed: false,
-            },
-            width: 700.0,
+        let wide = Drawn {
+            zoom: 0.8,
+            relaxed: false,
         };
         fitted.keep(fit_of(1, 1.0), wide);
         assert_eq!(fitted.get(fit_of(1, 1.0)), Some(wide));

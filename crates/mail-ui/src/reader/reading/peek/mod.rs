@@ -20,16 +20,45 @@ pub use part::sweep_left_open;
 #[cfg(feature = "anyview")]
 pub(super) use previewer::{HEAD, mailo_draws};
 
+use dioxus::core::provide_root_context;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::{ContentId, MessageId};
+use std::cell::RefCell;
+use std::rc::Rc;
+use ui_components::focus::soon::focus_soon;
 use ui_components::prelude::Keys;
 
 use mail_ui_kit::view::{LinkCard, Preview, Shell, Viewing};
 
+/// The thumbnail the Peek now open was opened from, which takes the keyboard back as it
+/// closes. One for the window, at its root.
+#[derive(Clone, Default)]
+struct Opener(Rc<RefCell<Option<Rc<MountedData>>>>);
+
+fn opener() -> Opener {
+    try_consume_context::<Opener>().unwrap_or_else(|| {
+        let opener = Opener::default();
+        provide_root_context(opener.clone());
+        opener
+    })
+}
+
+/// [`open`], from the strip's thumbnail `thumb`, which [`close`] gives the keyboard back to.
+pub(super) fn open_from(
+    shell: Signal<Shell>,
+    message: MessageId,
+    index: usize,
+    thumb: Option<Rc<MountedData>>,
+) {
+    open(shell, message, index);
+    opener().0.replace(thumb);
+}
+
 /// Open attachment `index` of `message` in Peek, and give the window the keyboard, so Esc and the
 /// arrows reach it.
 pub fn open(mut shell: Signal<Shell>, message: MessageId, index: usize) {
+    opener().0.replace(None);
     shell.write().preview = Some(Preview::Part(Viewing::of(message, index)));
     mail_ui_kit::host::Host::focus_app();
 }
@@ -62,14 +91,21 @@ fn inline_index(attachments: &[mail_domain::Attachment], cid: &ContentId) -> Opt
 
 /// Open a link's destination card in Peek.
 pub fn open_link(mut shell: Signal<Shell>, card: LinkCard) {
+    opener().0.replace(None);
     shell.write().preview = Some(Preview::Link(card));
     mail_ui_kit::host::Host::focus_app();
 }
 
-/// Close Peek, and give the keyboard back to the window.
+/// Close Peek, and give the keyboard back to what it was opened from, else to the window.
 fn close(mut shell: Signal<Shell>) {
     shell.write().preview = None;
-    mail_ui_kit::host::Host::focus_app();
+    match opener().0.take() {
+        // From the root: what asked may be the panel that is closing, whose tasks go with it.
+        Some(thumb) => {
+            dioxus::core::Runtime::current().in_scope(ScopeId::ROOT, || focus_soon(thumb))
+        }
+        None => mail_ui_kit::host::Host::focus_app(),
+    }
 }
 
 /// A press on one of Peek's buttons: `act`, then the keyboard back to the window, so Esc and the

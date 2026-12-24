@@ -447,23 +447,64 @@ fn bring_into_view(handle: &NodeHandle, mark: NodeId) -> bool {
             f64::from(height),
         )
     };
-    if let Some((scroller, y)) = scroller_of(&doc, frame, shown) {
-        let x = doc
-            .get_node(scroller)
-            .map_or(0.0, |node| node.scroll_offset().x);
-        doc.scroll_to(scroller, x, y, ScrollBehavior::Instant);
+    if let Some((scroller, client, offset)) = scroller_of(&doc, frame) {
+        let (top, height) = shown;
+        scroll_reader(&mut doc, scroller, offset + top - (client - height) / 2.0);
     }
     doc.shell_provider.request_redraw();
     true
 }
 
-/// The nearest box around `frame` whose content runs past it, and the offset that puts the line
-/// `shown` (its top in the frame, and its height) in its middle. Blitz clamps the offset.
-fn scroller_of(
-    doc: &BaseDocument,
-    frame: NodeId,
-    (top, height): (f64, f64),
-) -> Option<(NodeId, f64)> {
+/// Bring `target`, in `handle`'s frame, to the top of what scrolls it: the frame's document,
+/// then the reader around the frame.
+pub(super) fn bring_to_top(handle: &NodeHandle, target: NodeId) {
+    let frame = handle.node_id();
+    let mut doc = handle.doc_mut();
+    // Where the target shows in the frame once the frame's own document is scrolled to it.
+    let shown = {
+        let Some(sub) = doc.subdoc_mut(frame) else {
+            return;
+        };
+        let mut inner = sub.inner_mut();
+        let Some(top) = top_of(&inner, target) else {
+            return;
+        };
+        let root = inner.root_element().id;
+        let x = inner.viewport_scroll().x;
+        inner.scroll_to(root, x, f64::from(top), ScrollBehavior::Instant);
+        inner.shell_provider.request_redraw();
+        f64::from(top) - inner.viewport_scroll().y
+    };
+    if let Some((scroller, _, offset)) = scroller_of(&doc, frame) {
+        scroll_reader(&mut doc, scroller, offset + shown);
+    }
+    doc.shell_provider.request_redraw();
+}
+
+/// The top of `node`, from the top of `doc`: of the nearest box that has a height, `node`
+/// itself or around it (an inline anchor has no box of its own).
+fn top_of(doc: &BaseDocument, node: NodeId) -> Option<f32> {
+    let mut at = doc.get_node(node)?;
+    for _ in 0..NODES {
+        if at.final_layout().size.height > 0.0 {
+            break;
+        }
+        at = doc.get_node(at.layout_parent.get().or(at.parent)?)?;
+    }
+    Some(at.absolute_position(0.0, 0.0).y)
+}
+
+/// Scroll the reader's `scroller` to `y`, where it is across.
+fn scroll_reader(doc: &mut BaseDocument, scroller: NodeId, y: f64) {
+    let x = doc
+        .get_node(scroller)
+        .map_or(0.0, |node| node.scroll_offset().x);
+    doc.scroll_to(scroller, x, y, ScrollBehavior::Instant);
+}
+
+/// The nearest box around `frame` whose content runs past it, its height, and where the frame's
+/// top sits in its content. Blitz clamps an offset scrolled to.
+fn scroller_of(doc: &BaseDocument, frame: NodeId) -> Option<(NodeId, f64, f64)> {
     let node = doc.get_node(frame)?;
     let mut at = node.layout_parent.get();
     while let Some(id) = at {
@@ -475,7 +516,7 @@ fn scroller_of(
             let offset = f64::from(
                 node.absolute_position(0.0, 0.0).y - parent.absolute_position(0.0, 0.0).y,
             );
-            return Some((id, offset + top - (client - height) / 2.0));
+            return Some((id, client, offset));
         }
         at = parent.layout_parent.get();
     }

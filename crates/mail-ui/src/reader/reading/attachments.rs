@@ -37,14 +37,14 @@ use ui_components::style::icon::render::Glyph;
 use dioxus::prelude::*;
 use mail_core::client::fetch::{Download, DownloadEffect, DownloadEvent};
 use mail_core::client::message::Looks;
-use mail_domain::{BlobHash, MessageId, Retry};
+use mail_domain::{BlobHash, Inline, Message, MessageId, Retry};
 
 use super::fetch::{self, Again};
 use super::thumb::Thumb;
 use mail_ui_kit::common::classed;
 use mail_ui_kit::pick::{Ask, choose};
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
-use mail_ui_kit::text::{AttachmentRow, Kept};
+use mail_ui_kit::text::{AttachmentRow, Kept, attachment_rows};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 
@@ -80,6 +80,25 @@ enum Pick {
 struct Held {
     at: Point,
     part: Part,
+}
+
+/// The attachment rows of `message` whose parts its frame does not draw: a picture shown in the
+/// text (one of `drawn`, `FrameBody::embedded`) is not listed under it too. One the frame does
+/// not show (too large, not referred to, the plain text preferred) still is.
+pub(super) fn not_in_the_text(
+    message: &Message,
+    drawn: &[mail_domain::mime::EmbeddedImage],
+) -> Vec<AttachmentRow> {
+    let shown = |row: &AttachmentRow| {
+        message.attachments.get(row.index).is_some_and(|part| {
+            matches!(&part.inline, Inline::Embedded { cid }
+                if drawn.iter().any(|image| image.cid == *cid))
+        })
+    };
+    attachment_rows(message)
+        .into_iter()
+        .filter(|row| !shown(row))
+        .collect()
 }
 
 /// The message the reader's ⋯ › Save Attachments… means among `messages`, each with how many

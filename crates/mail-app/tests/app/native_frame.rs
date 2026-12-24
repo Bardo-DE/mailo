@@ -344,7 +344,7 @@ fn document(body_style: &str, markup: &str) -> String {
     format!(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>html, body {{ margin: 0; }} \
          body {{ padding: 0; font: 14px sans-serif; background: #fff; }} \
-         img {{ max-width: max(100%, 64px); }} table {{ max-width: 100%; }}</style></head>\
+         img {{ max-width: max(100%, 64px); }}</style></head>\
          <body style=\"{body_style}\"><div class=\"mailo-inset\" style=\"display:block!important;\
          box-sizing:border-box!important;width:auto!important;max-width:none!important;\
          min-width:0!important;float:none!important;position:static!important;margin:0!important;\

@@ -26,6 +26,7 @@ mod window;
 // choices.
 mod floats;
 mod inset;
+mod reader_state;
 mod reader_view;
 mod reading;
 

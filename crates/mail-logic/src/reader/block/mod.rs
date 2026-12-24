@@ -20,6 +20,8 @@ mod tracking;
 mod url;
 
 pub use html::{is_mapped, mapped_tags};
+pub(crate) use image::is_spacer;
+pub(crate) use kind::first_strong;
 pub use kind::{Action, Block, Dir, Document, ImgSrc, Inlined, ListKind, Shape, Span};
 pub use limits::{Limits, Reached};
 pub use parse::{from_html, from_text};

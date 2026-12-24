@@ -34,9 +34,12 @@
 //! assert!(!safe.as_str().contains("tracker.test"));
 //! ```
 
+mod anchors;
 pub mod block;
 mod fold;
 pub mod frame;
+mod markup;
+mod missing;
 pub mod print;
 pub mod sanitize;
 pub mod script;

@@ -7,8 +7,9 @@
 //! same as opening one always did: on the server too, where the server keeps flags, with no
 //! toast and no undo.
 
-use mail_domain::ThreadId;
+use mail_domain::{MessageId, ThreadId};
 use mail_ui_model::settings::{MarkRead, MarkReadDelay};
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 /// What showing a conversation asks of the reader.
@@ -29,6 +30,36 @@ pub(super) fn on_show(setting: MarkRead, delay: MarkReadDelay, unread: bool) -> 
         (false, _) | (true, MarkRead::Never) => Mark::Leave,
         (true, MarkRead::OnOpen) => Mark::Now,
         (true, MarkRead::AfterDelay) => Mark::After(delay.duration()),
+    }
+}
+
+/// What the reader has already decided about: the conversation shown (and the one message of
+/// it, when only one is), and the messages it has seen there.
+#[derive(Debug, Default)]
+pub(super) struct Decided {
+    showing: Option<(ThreadId, Option<MessageId>)>,
+    seen: HashSet<MessageId>,
+}
+
+impl Decided {
+    /// Whether there is something to decide as `showing` is read holding `messages`, each with
+    /// whether it is unread: it is shown for the first time, or an unread message has arrived
+    /// in it. A message seen before is not news, however it reads now.
+    pub(super) fn news(
+        &mut self,
+        showing: (ThreadId, Option<MessageId>),
+        messages: impl IntoIterator<Item = (MessageId, bool)>,
+    ) -> bool {
+        let first = self.showing != Some(showing);
+        if first {
+            self.showing = Some(showing);
+            self.seen.clear();
+        }
+        let mut arrived = false;
+        for (message, unread) in messages {
+            arrived |= self.seen.insert(message) && unread;
+        }
+        first || arrived
     }
 }
 
@@ -101,6 +132,20 @@ mod tests {
                 "{setting:?} {delay:?} unread {unread}"
             );
         }
+    }
+
+    #[test]
+    fn only_a_message_not_seen_before_is_decided_again() {
+        let message = |n: u128| MessageId::from_uuid(uuid::Uuid::from_u128(n));
+        let shown = (thread(1), None);
+        let mut decided = Decided::default();
+        assert!(decided.news(shown, [(message(1), false)]), "first shown");
+        assert!(!decided.news(shown, [(message(1), true)]), "marked unread");
+        let reply = [(message(1), false), (message(2), true)];
+        assert!(decided.news(shown, reply), "a reply arrived");
+        assert!(!decided.news(shown, reply), "the same reading again");
+        let sent = [(message(1), false), (message(3), false)];
+        assert!(!decided.news(shown, sent), "a reply of one's own");
     }
 
     /// On a clock the test moves: due once its wait has passed, not before and not twice.

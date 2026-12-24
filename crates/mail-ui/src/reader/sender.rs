@@ -5,7 +5,7 @@
 //! the name; Return or Save keeps it ([`book::name`]), and the entry is then the user's, so mail
 //! never renames it. Escape or a click outside leaves the book as it was.
 
-use crate::reader::css;
+use crate::reader::{css, pressed};
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::Address;
@@ -13,6 +13,7 @@ use mail_ui_kit::style as shared;
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::controls::button_model::Bezel;
+use ui_components::focus::soon::focus_soon;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -228,6 +229,14 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
             role: "button",
             "aria-haspopup": "menu",
             "aria-expanded": if open { "true" } else { "false" },
+            tabindex: "0",
+            onkeydown: move |event: KeyboardEvent| {
+                if pressed(&event) {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    asked.set(Asked::Card);
+                }
+            },
             onclick: move |event: MouseEvent| {
                 event.stop_propagation();
                 asked.set(Asked::Card);
@@ -323,6 +332,12 @@ fn PersonCard(
                     title: String::new(),
                     items,
                     flow: Flow::Inline,
+                    // The card takes the keyboard as it opens: its menu is walked, and Escape
+                    // closes it alone and gives the name the keyboard back.
+                    common: Common {
+                        mounted: Some(EventHandler::new(|event: MountedEvent| focus_soon(event.data()))),
+                        ..Common::default()
+                    },
                     on_pick: move |key: String| on_pick.call(key),
                     on_close: move |()| on_close.call(()),
                 }

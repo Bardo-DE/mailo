@@ -17,6 +17,14 @@ pub mod receipt;
 pub mod sender;
 pub mod unsubscribe;
 
+/// Space or Return, alone, on something that stands for a button and has the keyboard presses
+/// it, as a click does; the key then goes no further, so the reader behind does not scroll. A
+/// chord (Primary+Return, which opens a part in its app once Peek is up) is the window's.
+pub(crate) fn pressed(event: &dioxus::prelude::KeyboardEvent) -> bool {
+    use dioxus::prelude::*;
+    event.modifiers().is_empty() && matches!(event.key().to_string().as_str(), " " | "Enter")
+}
+
 /// The reader's rules, in the cascade's order: the reader's column, then the invitation card.
 /// Layout only; the window lays its own sheet out around it (`mail-ui`'s `style`).
 pub const STYLE: &str = include_str!("style/reader.css");

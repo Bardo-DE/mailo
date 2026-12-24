@@ -207,13 +207,15 @@ pub(crate) fn frame_links(
         }
     })
     .with_hover(move |hover: FrameLinkHover| {
+        // A link within the message goes nowhere a pill could name.
+        let within = SafeUrl::link(&hover.href).is_none() && hover.href.contains('#');
         let pointed = match hover.phase {
-            HoverPhase::Enter => Some(Pointed {
+            HoverPhase::Enter if !within => Some(Pointed {
                 text: hover.text,
                 // Where a click would go: the pill names the address `browse` would open.
                 href: SafeUrl::link(&hover.href).map_or(hover.href, |url| url.as_str().to_owned()),
             }),
-            HoverPhase::Leave => None,
+            _ => None,
         };
         pill.send_replace(pointed);
     })

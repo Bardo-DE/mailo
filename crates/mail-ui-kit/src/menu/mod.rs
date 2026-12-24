@@ -50,6 +50,9 @@ pub fn Floating(
     /// stays up, so several can be toggled before it is dismissed.
     #[props(default)]
     toggles: bool,
+    /// The kit's common attributes for the menu's own element.
+    #[props(default)]
+    common: ui_components::root::common::Common,
     on_pick: EventHandler<String>,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -71,6 +74,7 @@ pub fn Floating(
             flow,
             onpick: on_pick,
             onclose: on_close,
+            common,
         }
     }
 }

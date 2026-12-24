@@ -179,7 +179,8 @@ pub async fn answer(
 
     let title = invite.title.as_deref().unwrap_or("(no title)");
     let subject = format!("{}: {title}", verb(attendance));
-    let text = human_text(&invite, &identity.from, attendance, comment);
+    let zone = jiff::tz::TimeZone::system();
+    let text = human_text(&invite, &identity.from, attendance, comment, &zone);
     let sent = Itip {
         method: "REPLY",
         subject: &subject,
@@ -327,16 +328,14 @@ fn human_text(
     from: &Address,
     attendance: Attendance,
     comment: Option<&str>,
+    zone: &jiff::tz::TimeZone,
 ) -> String {
     let who = from.shown();
     let title = invite.title.as_deref().unwrap_or("(no title)");
-    // Written for the organiser, in their zone or in UTC: their clock is not known here, and
-    // twenty-four hours is the reading no one takes for the other half of the day.
-    let when = say_when(
-        &invite.when,
-        &jiff::tz::TimeZone::UTC,
-        mail_logic::when::HourCycle::H23,
-    );
+    // In the zone the person answering read it in, as their window showed it, and said so; the
+    // event's own zone beside it where that differs. Twenty-four hours is the reading no one
+    // takes for the other half of the day.
+    let when = say_when(&invite.when, zone, mail_logic::when::HourCycle::H23);
     let mut out = format!(
         "{who} has {} the invitation to \"{}\".\r\n",
         match attendance {
@@ -346,10 +345,19 @@ fn human_text(
         },
         one_line(title)
     );
-    out.push_str(&format!(
-        "\r\nWhen: {}\r\n",
-        when.theirs.unwrap_or(when.yours)
-    ));
+    out.push_str(&format!("\r\nWhen: {}", when.yours));
+    if let mail_domain::pim::When::Timed { start, .. } = &invite.when {
+        // A zone with no IANA name is said by how far it is from UTC then.
+        let named = zone.iana_name().map_or_else(
+            || start.to_zoned(zone.clone()).strftime("UTC%:z").to_string(),
+            str::to_owned,
+        );
+        out.push_str(&format!(" ({named})"));
+    }
+    if let Some(theirs) = when.theirs {
+        out.push_str(&format!("; {theirs}"));
+    }
+    out.push_str("\r\n");
     if let Some(comment) = comment {
         out.push_str(&format!("\r\n{}\r\n", comment.replace('\n', "\r\n")));
     }
@@ -407,5 +415,34 @@ impl InviteError {
             InviteError::PublishedEvent => Some(mail_logic::remedy::Remedy::SaveInvitation),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The answer a person reads gives the time as their window showed it, and names the zone.
+    #[test]
+    fn an_answer_gives_its_time_in_a_named_zone() {
+        let raw = "From: ada@example.test\r\nTo: me@example.test\r\nMIME-Version: 1.0\r\n\
+             Content-Type: text/calendar; charset=UTF-8; method=REQUEST\r\n\r\n\
+             BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\n\
+             UID:review@example.test\r\nDTSTAMP:20260920T101500Z\r\n\
+             DTSTART:20261105T130000Z\r\nDTEND:20261105T140000Z\r\nSUMMARY:Design review\r\n\
+             ORGANIZER:mailto:ada@example.test\r\n\
+             ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@example.test\r\n\
+             END:VEVENT\r\nEND:VCALENDAR\r\n";
+        let invite = invite_of(raw.as_bytes(), &[]).expect("an invitation");
+        let from = Address {
+            name: Some("Me".to_owned()),
+            email: invite.organiser.clone().expect("an organiser").email,
+        };
+        let zone = jiff::tz::TimeZone::get("Asia/Taipei").expect("the zone");
+        let text = human_text(&invite, &from, Attendance::Accepted, None, &zone);
+        assert!(
+            text.contains("When: Thu 5 Nov 2026, 21:00–22:00 (Asia/Taipei)\r\n"),
+            "{text}"
+        );
     }
 }

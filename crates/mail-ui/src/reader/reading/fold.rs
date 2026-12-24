@@ -8,8 +8,8 @@
 
 use super::header::{named, when_label};
 use super::sender_face;
-use super::thumb::pressed;
 use crate::reader::css;
+use crate::reader::pressed;
 use dioxus::prelude::*;
 use mail_domain::{Message, MessageId};
 use mail_ui_kit::common::classed;

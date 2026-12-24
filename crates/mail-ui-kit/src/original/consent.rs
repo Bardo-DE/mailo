@@ -22,11 +22,12 @@
 
 use mail_domain::{MessageId, ThreadId};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use tokio::sync::watch;
 
 /// The reader's consent, shared between the reader that grants it and the network that reads it.
 /// A root context on the window; cloning shares it.
 #[derive(Clone, Default)]
-pub struct Consent(Arc<Mutex<Grant>>);
+pub struct Consent(Arc<Mutex<Grant>>, Arc<watch::Sender<u64>>);
 
 impl std::fmt::Debug for Consent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -165,6 +166,18 @@ impl Consent {
                 grant.messages.iter().map(|(id, _)| *id).collect(),
             )
         })
+    }
+
+    /// An admitted image has been handed to its frame: what draws the frames hears of it
+    /// ([`Self::arrivals`]), as the page it is in may have changed shape.
+    pub fn landed(&self) {
+        self.1
+            .send_modify(|arrived| *arrived = arrived.wrapping_add(1));
+    }
+
+    /// Hears every image that lands from now on.
+    pub fn arrivals(&self) -> watch::Receiver<u64> {
+        self.1.subscribe()
     }
 
     /// Whether any thread's images are allowed now.

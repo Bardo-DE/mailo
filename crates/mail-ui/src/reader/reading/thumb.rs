@@ -12,7 +12,8 @@
 //! font, a recording's cover) is drawn by anyview's card, without its facts; any other keeps the
 //! paperclip (`peek/previewer.rs` says who draws which).
 
-use crate::reader::css;
+use crate::reader::{css, pressed};
+use std::rc::Rc;
 use std::sync::Mutex;
 
 use dioxus::prelude::*;
@@ -134,13 +135,6 @@ pub(super) async fn thumbnail(client: &Client, message: MessageId, index: usize)
     shown
 }
 
-/// Space or Return, alone, on a cell that has the keyboard opens it, as a click does; the key goes
-/// no further, so the reader behind does not scroll. A chord (Primary+Return, which opens the part
-/// in its app once Peek is up) is the window's.
-pub(super) fn pressed(event: &KeyboardEvent) -> bool {
-    event.modifiers().is_empty() && matches!(event.key().to_string().as_str(), " " | "Enter")
-}
-
 /// The leading cell of a stored part's row: its thumbnail, which opens the viewer, or the
 /// paperclip, with a note when a picture is refused.
 #[component]
@@ -155,6 +149,7 @@ pub(super) fn Thumb(
         async move { thumbnail(&client, message, index).await }
     });
     let shown = shown.read().clone().unwrap_or(Shown::Nothing);
+    let mut cell = use_signal(|| None::<Rc<MountedData>>);
     let room = Size {
         width: Px(ROOM),
         height: Px(ROOM),
@@ -188,12 +183,13 @@ pub(super) fn Thumb(
             role: "button",
             tabindex: "0",
             "aria-label": copy::aria::preview(&name),
-            onclick: move |_| super::peek::open(shell, message, index),
+            onmounted: move |event: MountedEvent| cell.set(Some(event.data())),
+            onclick: move |_| super::peek::open_from(shell, message, index, cell.peek().clone()),
             onkeydown: move |event: KeyboardEvent| {
                 if pressed(&event) {
                     event.prevent_default();
                     event.stop_propagation();
-                    super::peek::open(shell, message, index);
+                    super::peek::open_from(shell, message, index, cell.peek().clone());
                 }
             },
             {face}

@@ -7,8 +7,7 @@
 //! What a reply quotes of the message it answers is folded behind a small toggle in the
 //! document itself (`fold.rs`, over `email-quote`), so the reader keeps no state for it.
 
-use crate::reader::fold;
-use crate::reader::{SanitizePolicy, escape_html};
+use crate::reader::{Dir, SanitizePolicy, anchors, escape_html, fold, missing};
 use mail_domain::{Body, Message};
 
 /// What the reader displays for one message body in its sandboxed frame.
@@ -188,17 +187,18 @@ fn html_frame(
     words: &FrameWords<'_>,
 ) -> Option<FrameBody> {
     // HTML too large or too deep to sanitize has no frame
-    let safe = crate::reader::sanitize(html, policy).ok()?;
+    let safe = crate::reader::sanitize(&anchors::carried(html), policy).ok()?;
     let blocked_remote = safe.blocked_remote() > 0;
     let fetches = safe.remote_fetches().to_vec();
-    let folded = fold::fold_html(safe.as_str(), words.show_quoted);
+    let linked = anchors::restored(safe.as_str());
+    let folded = fold::fold_html(&linked, words.show_quoted);
     let (embedded, inline) = mail_domain::mime::embed_inline_listed(
         &folded,
         &parsed.attachments,
         mail_domain::mime::INLINE_BUDGET,
     );
     Some(FrameBody::Present {
-        html: frame_document(&html_sheet(), safe.body_style(), &embedded),
+        html: frame_document(&html_sheet(), safe.body_style(), &missing::boxed(&embedded)),
         blocked_remote,
         fetches,
         plain: false,
@@ -249,33 +249,32 @@ fn found_sheet() -> String {
 
 /// What an HTML message's document starts from before the sender's own stylesheets: a browser's
 /// defaults, as a mail client's are, with quotes, code and headings drawn as the composer draws
-/// them, so a message written here reads as it was written, with nothing wider than the frame where Blitz can say so
-/// (a table's own percentage `max-width` does not hold a fixed-width table nested in an
-/// auto-width one: what such a newsletter lays out wider than the area the reader then draws
-/// smaller, `mail-app`'s `reading/fit.rs`). Neither rule
-/// that does so makes a table cell narrower than a browser would: a long word wraps only where a
-/// line overflows (`break-word`, not `anywhere`, which lets a cell squeeze "iOS" to a letter a
-/// line), and an image shrinks to the frame but no icon to nothing (`max(100%, 64px)`: a bare
-/// percentage counts as nothing when a table sizes its columns). An image keeps the size its
-/// attributes give it, so a blocked one still holds its place. The sender's
-/// `<style>` comes later in the document and its `<body>` colours and style sit on the body
-/// itself, so either wins, and a sender's ground still fills the frame to its edges. The gutter
-/// the words are read in is not the body's: it is the inset's ([`INSET_STYLE`]), which no
-/// `padding: 0` of the sender's reaches.
+/// them, so a message written here reads as it was written. A long word wraps only where a line
+/// overflows (`break-word`, not `anywhere`, which lets a cell squeeze "iOS" to a letter a line),
+/// and an image shrinks to the frame but no icon to nothing (`max(100%, 64px)`: a bare
+/// percentage counts as nothing when a table sizes its columns). A table has no `max-width`:
+/// Blitz would hold it narrower than what it holds and cut the rest off, where a browser never
+/// does; one wider than the frame is measured so and drawn smaller to fit (`mail-ui`'s
+/// `reading/fit.rs`). An image keeps the size its attributes give it, and one with nothing to
+/// draw is a box of that size (`missing`). The sender's `<style>` comes later in the document
+/// and its `<body>` colours and style sit on the body itself, so either wins, and a sender's
+/// ground still fills the frame to its edges. The gutter the words are read in is not the
+/// body's: it is the inset's ([`INSET_STYLE`]), which no `padding: 0` of the sender's reaches.
 fn html_sheet() -> String {
     format!(
         ":root {{ color-scheme: light; }} html, body {{ margin: 0; }} \
          body {{ padding: 0; font-family: {FRAME_FONT}; font-size: {FRAME_TEXT_SIZE}; \
          line-height: {FRAME_TEXT_LINE}; color: {FRAME_INK}; background: {FRAME_PAPER}; \
          overflow-wrap: break-word; }} \
-         img {{ max-width: max(100%, 64px); }} table {{ max-width: 100%; }} \
+         img {{ max-width: max(100%, 64px); }} \
          blockquote {{ margin: 0 0 1em; padding-left: 12px; \
          border-left: {FRAME_QUOTE_BAR} solid {FRAME_INK_SOFT}; color: {FRAME_INK_SOFT}; }} \
          pre, code {{ font-family: {FRAME_CODE_FONT}; font-size: {FRAME_CODE_SIZE}; }} \
          pre {{ background: {FRAME_CODE_GROUND}; border-radius: 6px; padding: 10px 12px; white-space: pre-wrap; }} \
          h2 {{ font-size: 1.3em; line-height: 1.25; margin: .9em 0 .35em; }} \
          h3 {{ font-size: 1.15em; margin: .8em 0 .3em; }} h4 {{ font-size: 1em; margin: .7em 0 .3em; }} \
-         a {{ color: {FRAME_LINK}; }} {} {}",
+         a {{ color: {FRAME_LINK}; }} {} {} {}",
+        missing::stylesheet(FRAME_INK_SOFT),
         fold::stylesheet(FRAME_INK_SOFT),
         found_sheet()
     )
@@ -330,12 +329,44 @@ fn frame_document(stylesheet: &str, body_style: Option<&str>, body: &str) -> Str
     )
 }
 
+/// Plain `text` as markup. Where it has right-to-left writing, each paragraph (lines with no
+/// blank one between) is a block of its own, set in the direction of its first strong character,
+/// as `dir=auto` would set it: Blitz has one base direction for a block, and no `dir=auto`.
+fn plain_markup(text: &str) -> String {
+    let rtl = |part: &str| crate::reader::block::first_strong(part) == Dir::Rtl;
+    if !text.lines().any(rtl) {
+        return escape_html(text);
+    }
+    let mut out = String::new();
+    let mut paragraph = Vec::new();
+    let close = |paragraph: &mut Vec<&str>, out: &mut String| {
+        if paragraph.is_empty() {
+            return;
+        }
+        let words = paragraph.join("\n");
+        let dir = if rtl(&words) { "rtl" } else { "ltr" };
+        out.push_str(&format!("<div dir=\"{dir}\">{}</div>", escape_html(&words)));
+        paragraph.clear();
+    };
+    for line in text.lines() {
+        if line.trim_start_matches(['>', ' ', '\t']).trim().is_empty() {
+            close(&mut paragraph, &mut out);
+            // A space, so the empty line is a line high.
+            out.push_str(&format!("<div>{} </div>", escape_html(line)));
+        } else {
+            paragraph.push(line);
+        }
+    }
+    close(&mut paragraph, &mut out);
+    out
+}
+
 fn plain_frame(text: &str, words: &FrameWords<'_>) -> FrameBody {
     FrameBody::Present {
         html: frame_document(
             &plain_sheet(),
             None,
-            &fold::fold_plain(text, words.show_quoted, escape_html),
+            &fold::fold_plain(text, words.show_quoted, plain_markup),
         ),
         blocked_remote: false,
         fetches: Vec::new(),
@@ -442,6 +473,53 @@ mod tests {
             stylesheet.contains("img { max-width: max(100%, 64px); }"),
             "{stylesheet}"
         );
+        assert!(!stylesheet.contains("table {"), "{stylesheet}");
+    }
+
+    /// Each paragraph of a plain message takes the direction of its own first strong character,
+    /// and a message with no right-to-left writing is its lines as they are.
+    #[test]
+    fn a_right_to_left_paragraph_is_set_right_to_left() {
+        assert_eq!(plain_markup("Hi,\n\nyes <now>."), "Hi,\n\nyes &lt;now&gt;.");
+        assert_eq!(
+            plain_markup("שלום,\nHello\n\n42 Hello שלום\n"),
+            "<div dir=\"rtl\">שלום,\nHello</div><div> </div><div dir=\"ltr\">42 Hello שלום</div>"
+        );
+    }
+
+    /// A fragment link is followed inside the message, and a picture with nothing to draw keeps
+    /// its place: both through the whole of the frame's making.
+    #[test]
+    fn a_fragment_link_is_kept_and_a_blocked_picture_is_a_box() {
+        let parsed = mail_domain::mime::parse(
+            b"Content-Type: text/html\r\n\r\n<a href=\"#part\">jump down</a>\
+              <a href=\"#nowhere\">lost</a><img src=\"https://cdn.test/h.png\" alt=\"Hero\" \
+              width=\"600\" height=\"200\"><img src=\"https://cdn.test/p.gif\" width=\"1\" \
+              height=\"1\"><h2 id=\"part\">Part</h2>",
+        )
+        .unwrap();
+        let body = html_frame(
+            parsed.html.as_deref().unwrap(),
+            &parsed,
+            SanitizePolicy::FRAME,
+            &WORDS,
+        )
+        .expect("sanitized");
+        let page = body.frame_html().expect("present");
+        for held in [
+            "<a href=\"#part\"",
+            "class=\"mailo-missing\"",
+            ">Hero</span>",
+        ] {
+            assert!(page.contains(held), "no {held}: {page}");
+        }
+        assert!(!page.contains("#nowhere"), "{page}");
+        assert_eq!(
+            page.matches("<span class=\"mailo-missing").count(),
+            1,
+            "{page}"
+        );
+        assert!(!page.contains("cdn.test"), "{page}");
     }
 
     /// A reply's quoted tail reaches both frames folded, behind the toggle.
