@@ -6,10 +6,8 @@
 
 mod folders;
 pub mod imap;
-pub mod pop3;
 
 pub use imap::{Found, ImapBackend, Quota, Searching};
-pub use pop3::{Pop3Backend, ServerCopies};
 
 /// Whether a command walk needs the account's authentication in front of it.
 ///

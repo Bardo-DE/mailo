@@ -13,12 +13,10 @@
 //! misrepresent ownership. Time is an argument
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
-use crate::backend::graph::Graph;
-use crate::backend::socket::{Line, Smtp};
+use crate::backend::socket::Line;
 use crate::backend::{Letter, Submit};
 use tokio_util::sync::CancellationToken;
 
-use crate::net::NetError;
 use crate::net::Transport;
 use crate::net::time::Clock;
 use crate::runtime::error::Logged;
@@ -27,14 +25,14 @@ use crate::runtime::pass::{
     OUTBOX_LOOK, dispatched, first_stored, given_up, hold_folder, note_state, settle,
 };
 use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
-use crate::runtime::wanted::{BANDS, by_band};
+use crate::runtime::wanted::{BANDS, by_band, header_slice};
 use crate::runtime::{RuntimeError, SyncReport, drive_within};
 use crate::secrets::tokens::{AfterRefusal, Stored, Token, TokenSource};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, AccountPlan, BlobHash, Condstore, MailboxRef, MailboxRole, MessageId, Outgoing,
-    PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor, SystemFlag, Tls,
+    AccountCaps, AccountPlan, BlobHash, Condstore, MailboxRef, MailboxRole, MessageId, PartTree,
+    ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor, SystemFlag, Tls,
     UidValidity, WatchMode,
 };
 use mail_logic::dispatch::Dispatch;
@@ -54,8 +52,7 @@ pub(crate) mod wait;
 
 use decide::{
     Backlog, MailboxState, Survey, Wanted, all_held, bodies_wanted, due, header_batch,
-    header_slice, headers_wanted, held_mark, may_have_found_nothing, resting_since, sized,
-    survey_kind,
+    headers_wanted, held_mark, may_have_found_nothing, resting_since, sized, survey_kind,
 };
 
 /// Above this, a large IMAP message is fetched as its text, and its attachments wait on the server
@@ -582,8 +579,7 @@ impl<B: Backend> AccountEngine<B> {
         Ok(outcome)
     }
 
-    /// What this account sends through. Every way of sending is named here, so one added to
-    /// `Outgoing` that is not is an error to compile, not a message posted to the wrong company.
+    /// What this account sends through ([`sending::through`]).
     fn sender(&mut self) -> Result<Arc<dyn Submit>, RuntimeError> {
         if let Some(outgoing) = &self.outgoing {
             return Ok(outgoing.clone());
@@ -595,19 +591,7 @@ impl<B: Backend> AccountEngine<B> {
                 self.secrets.clone(),
             ))
         });
-        let outgoing: Arc<dyn Submit> = match &self.plan.outgoing {
-            Outgoing::Nowhere => return Err(RuntimeError::NoServer("send from")),
-            // Submitted by `crate::runtime::jmap::JmapEngine`, which holds the session this needs.
-            Outgoing::Jmap => {
-                return Err(RuntimeError::Net(NetError::Unsupported(
-                    "a JMAP account sends through its JMAP engine".to_owned(),
-                )));
-            }
-            Outgoing::Graph => Arc::new(
-                Graph::new(self.account.clone(), self.caps().clone(), tokens)?.at(&self.graph_me),
-            ),
-            Outgoing::Smtp(_) => Arc::new(Smtp::new(&self.plan, tokens, self.clock.clone())?),
-        };
+        let outgoing = sending::through(&self.plan, tokens, self.clock.clone(), &self.graph_me)?;
         Ok(self.outgoing.insert(outgoing).clone())
     }
 
@@ -622,29 +606,10 @@ impl<B: Backend> AccountEngine<B> {
         let sent = outgoing.submit(letter, cancel).await;
         // Before the outcome is looked at, so a message the server refused for its size still
         // leaves the size it takes written down for the next one composed.
-        self.heard_size(&outgoing.takes().await).await;
+        let limit = outgoing.takes().await;
+        sending::keep_limit(&self.store, &self.account, &limit).await;
         sent.map(|remote| ProtoOutcome::Submitted { remote })
             .map_err(|e| sending::redirect_refused(e.into(), resent))
-    }
-
-    /// Write down the largest message the submission server said it takes, for the composer to
-    /// measure the next message against. `SIZE` with no number, or zero, states no limit (RFC
-    /// 1870 §4); a server that said nothing of it, or was never heard, leaves what was known.
-    async fn heard_size(&self, size: &mail_proto::SizeLimit) {
-        let octets = match size {
-            mail_proto::SizeLimit::Absent => return,
-            mail_proto::SizeLimit::Limited(octets) if *octets > 0 => Some(*octets),
-            mail_proto::SizeLimit::Limited(_) | mail_proto::SizeLimit::Unlimited => None,
-        };
-        // Only a measure for the composer: a store that cannot keep it costs the send nothing.
-        let kept = async {
-            let mut write = self.store.write().await?;
-            account::put_send_limit(&mut write, &self.account, octets).await?;
-            write.commit().await?;
-            Ok::<_, StoreError>(())
-        }
-        .await;
-        kept.or_log("the submission server's size limit could not be kept");
     }
 
     /// Close the connection to the incoming server the last operation finished on, saying
@@ -679,13 +644,7 @@ impl<B: Backend> AccountEngine<B> {
         sending::sent_copy(&self.plan, self.folder_for(MailboxRole::Sent))
     }
 
-    /// Keep what was just submitted as `raw`, dated `at`, as [`Self::sent_copy`] says: kept
-    /// here in Sent (see [`crate::runtime::assemble::sent`]), or queued as an upload into the server's
-    /// Sent mailbox so that going offline or a refusal retries it like any other operation.
-    ///
-    /// The copy is the message that went, with the blind recipients named in a `Bcc` field
-    /// (RFC 5322 §3.6.3): the transmitted bytes never had one, and the sender's copy should.
-    /// The stored message when kept here; `None` for an upload, which a sync finds in Sent.
+    /// Keep what was just submitted as `raw`, dated `at` ([`sending::keep_sent`]).
     async fn keep_sent(
         &self,
         how: &SentCopy,
@@ -694,40 +653,7 @@ impl<B: Backend> AccountEngine<B> {
         at: Timestamp,
     ) -> Result<Option<MessageId>, RuntimeError> {
         let sent = self.leaving_bytes(raw, Some(at)).await?;
-        let copy = mail_domain::mime::with_blind(&sent, rcpt_to);
-        match how {
-            SentCopy::Server => Ok(None),
-            SentCopy::Here => {
-                crate::runtime::assemble::sent(&self.store, self.account.clone(), copy, at).await
-            }
-            SentCopy::Upload(path) => {
-                let mut write = self.store.write().await?;
-                let raw = mail_store::blob::put(&mut write, &copy).await?;
-                crate::write::enqueue(
-                    &mut write,
-                    &self.account,
-                    mail_domain::RemoteIntent::Append {
-                        mailbox: MailboxRef {
-                            account: self.account.clone(),
-                            path: path.clone(),
-                        },
-                        flags: vec![SystemFlag::Seen],
-                        date: Some(at),
-                        raw,
-                    },
-                    // Nothing to undo: an upload changes nothing here until it has happened.
-                    &mail_domain::Patch {
-                        id: mail_domain::ChangeId::generate(),
-                        changes: Vec::new(),
-                    },
-                    None,
-                    at,
-                )
-                .await?;
-                write.commit().await?;
-                Ok(None)
-            }
-        }
+        sending::keep_sent(&self.store, &self.account, how, &sent, rcpt_to, at).await
     }
 
     /// Drain the outbox, in insertion order, stopping at the first entry not yet due.
@@ -2328,42 +2254,6 @@ impl<B: Backend> AccountEngine<B> {
             asked: self.wanted.first(),
             taken,
         })
-    }
-}
-
-impl AccountEngine<mail_proto::backend::Pop3Backend> {
-    /// Remove the server's copies of `remotes` from a POP3 maildrop, for an account that removes
-    /// them (`mail_logic::offline::Remove`), whose backend was built to
-    /// ([`mail_proto::backend::ServerCopies::Removable`]). How many went.
-    ///
-    /// Only what the last survey listed: a copy it did not list is gone already. Each is let go
-    /// of here first ([`remote::let_go_of`]), so the message stays held here alone, and the
-    /// next survey, which will not list it, does not read it as deleted elsewhere. Should the
-    /// server refuse, the next sync lists it again and finds the message it is by its identity.
-    pub async fn remove_copies(
-        &mut self,
-        remotes: Vec<RemoteRef>,
-        cancel: &CancellationToken,
-    ) -> Result<usize, RuntimeError> {
-        let listed: std::collections::HashSet<RemoteRef> = self
-            .surveyed()
-            .into_iter()
-            .map(|(remote, _)| remote)
-            .collect();
-        let going: Vec<RemoteRef> = remotes
-            .into_iter()
-            .filter(|remote| listed.contains(remote))
-            .collect();
-        if going.is_empty() {
-            return Ok(0);
-        }
-        let mut write = self.store.write().await?;
-        remote::let_go_of(&mut write, &self.account, &going).await?;
-        write.commit().await?;
-        let count = going.len();
-        self.run(ProtoOp::Destroy { remotes: going }, cancel)
-            .await?;
-        Ok(count)
     }
 }
 

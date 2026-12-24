@@ -4,17 +4,15 @@
 //! checking are invisible from the client's side: that every recipient was named in the
 //! envelope, and that the blind ones were named *nowhere else*.
 
-use crate::fixture::{IDENTITY, acct_account, now};
-use mail_core::engine::AccountEngine;
+use crate::fixture::{IDENTITY, acct_account, now, pop3_engine, pop3_sync};
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::runtime::Pop3Engine;
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
-use mail_core::secrets::tokens::{AfterRefusal, Token, TokenSource};
+use mail_core::secrets::tokens::{AfterRefusal, Stored, Token, TokenSource};
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
-use mail_proto::backend::{Authenticate, Pop3Backend};
-use mail_proto::{Pop3Command, Pop3Session};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -270,7 +268,7 @@ fn draft() -> Draft {
 
 struct Sending {
     store: Arc<Store>,
-    engine: AccountEngine<Pop3Backend>,
+    engine: Pop3Engine,
     draft: Draft,
     _dir: tempfile::TempDir,
 }
@@ -279,7 +277,7 @@ struct Sending {
 async fn compose(smtp_port: u16) -> Sending {
     // The incoming port is closed: if the engine routes a Submit to POP3, the test fails by
     // connection refused rather than by accident.
-    let it = open(smtp_port, 1).await;
+    let it = open(smtp_port, 1, None).await;
     queue(&it.store, &it.draft, None).await;
     it
 }
@@ -370,7 +368,7 @@ async fn send_limit(store: &Store) -> Option<u64> {
 }
 
 /// The account, its store and its engine, with a draft written and nothing queued yet.
-async fn open(smtp_port: u16, pop_port: u16) -> Sending {
+async fn open(smtp_port: u16, pop_port: u16, tokens: Option<Arc<dyn TokenSource>>) -> Sending {
     let (dir, store) = seed::open().await;
     let store = Arc::new(store);
     seed::add(&store, &acct_account(), "me@example.test").await;
@@ -394,28 +392,9 @@ async fn open(smtp_port: u16, pop_port: u16) -> Sending {
 
     let draft = draft();
 
-    // The incoming backend, which must never see the submission.
-    let backend = Pop3Backend::new(
-        acct_account(),
-        caps(),
-        Box::new(|auth, commands| {
-            let mut all = Vec::new();
-            if auth == Authenticate::First {
-                all.push(Pop3Command::AuthPlain);
-            }
-            all.extend(commands);
-            Pop3Session::new("me@example.test", PASSWORD, all)
-        }),
-    );
-    let account_plan = plan(smtp_port, pop_port);
-    let secrets: mail_core::secrets::Vault = secrets;
-    let engine = AccountEngine::new(
-        acct_account(),
-        account_plan,
-        backend,
-        store.clone(),
-        secrets,
-    );
+    let plan = plan(smtp_port, pop_port);
+    let tokens = tokens.unwrap_or_else(|| Arc::new(Stored::new(acct_account(), &plan, secrets)));
+    let engine = pop3_engine(plan, caps(), &store, tokens);
     Sending {
         store,
         engine,
@@ -568,7 +547,7 @@ async fn a_queued_message_is_submitted_whole() {
 
 /// The account with three messages queued, subjects `first`, `second` and `third`, in that order.
 async fn three_queued(smtp_port: u16) -> Sending {
-    let it = open(smtp_port, 1).await;
+    let it = open(smtp_port, 1, None).await;
     for subject in ["first", "second", "third"] {
         let one = Draft {
             id: DraftId::generate(),
@@ -607,7 +586,7 @@ async fn a_delivery_receipt_reaches_rcpt_to_where_the_server_offers_dsn() {
             ..Transcript::default()
         }));
         let port = serve(seen.clone()).await;
-        let it = open(port, 1).await;
+        let it = open(port, 1, None).await;
         let asking = Draft {
             delivery: DeliveryReport::Requested,
             automatic: false,
@@ -790,17 +769,10 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
             .to_owned(),
     )
     .await;
-    let mut it = open(smtp, pop).await;
-    let inbox = MailboxRef {
-        account: acct_account(),
-        path: "INBOX".to_owned(),
-    };
+    let mut it = open(smtp, pop, None).await;
     let cancel = CancellationToken::new();
 
-    it.engine
-        .sync(&inbox, &cancel, now(), 50)
-        .await
-        .expect("the first sync fetches Bea's question");
+    pop3_sync(&mut it.engine).await;
     let in_inbox = in_role(&it.store, MailboxRole::Inbox).await;
     assert_eq!(in_inbox, 1, "precondition: her message arrived");
     let asked = in_read!(it.store, |reader| mail_store::message::by_rfc_id(
@@ -866,10 +838,7 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
     assert_eq!(in_sent, 1, "the Sent place lists it");
 
     // The next sync knows nothing of it, and must not take it away.
-    it.engine
-        .sync(&inbox, &cancel, now(), 50)
-        .await
-        .expect("the next sync");
+    pop3_sync(&mut it.engine).await;
     let after = held(&it.store, copy).await;
     assert_eq!(after.mailbox, MailboxRole::Sent);
     assert_eq!(after.thread, parent.thread);
@@ -1060,11 +1029,12 @@ async fn renewed(welcome: bool) -> (mail_core::runtime::SyncReport, Vec<String>,
         ..Transcript::default()
     }));
     let port = serve(seen.clone()).await;
-    let mut it = compose(port).await;
-    it.engine = it.engine.with_tokens(Arc::new(Renewing {
+    let tokens = Arc::new(Renewing {
         seen: seen.clone(),
         welcome,
-    }));
+    });
+    let mut it = open(port, 1, Some(tokens)).await;
+    queue(&it.store, &it.draft, None).await;
     let cancel = CancellationToken::new();
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     let seen = seen.lock().unwrap();

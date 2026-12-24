@@ -147,10 +147,11 @@ impl<T> Got<T> {
 /// The account's folders, as the server lists them.
 #[derive(Debug, Clone)]
 pub struct Listing {
-    pub folders: Vec<Folder>,
+    /// `None` where the server has one mailbox and no folders to list.
+    pub folders: Option<Vec<Folder>>,
     pub caps: AccountCaps,
-    /// The largest message the server takes, where it says.
-    pub send_limit: Option<u64>,
+    /// The largest message the server takes, where this server is the one that sends.
+    pub send_limit: SizeLimit,
     /// Names this listing, to ask later whether it still stands. `None` where the server has no
     /// such name.
     pub version: Option<String>,
@@ -213,13 +214,27 @@ pub struct Message {
     pub size: Option<u64>,
 }
 
+/// A message the server holds, by address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub remote: RemoteRef,
+    /// How large it is whole, where the listing says.
+    pub size: Option<u64>,
+}
+
+impl From<RemoteRef> for Named {
+    fn from(remote: RemoteRef) -> Self {
+        Self { remote, size: None }
+    }
+}
+
 /// One page of what the server says. Good on its own: it is saved before the next is asked for.
 #[derive(Debug)]
 pub struct Page {
     /// Messages, held here or not, whose state the server gave.
     pub seen: Vec<Seen>,
-    /// Messages the server holds, by address: the caller asks for those it lacks.
-    pub named: Vec<RemoteRef>,
+    /// Messages the server holds, newest first: the caller asks for those it lacks.
+    pub named: Vec<Named>,
     /// Messages the page brought itself, headers and all, held here or not.
     pub came: Vec<Message>,
     pub gone: Vec<RemoteRef>,

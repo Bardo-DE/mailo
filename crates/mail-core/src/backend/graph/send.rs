@@ -91,7 +91,7 @@ impl Limits {
     };
 }
 
-impl Submit for Graph {
+impl Submit for Client {
     /// Graph files the copy in Sent Items and does not say where.
     fn submit<'a>(
         &'a self,
@@ -103,9 +103,19 @@ impl Submit for Graph {
             if cancel.is_cancelled() {
                 return Err(Error::Cancelled);
             }
-            send_mime(&self.client, &letter.raw, &letter.rcpt_to).await?;
+            send_mime(self, &letter.raw, &letter.rcpt_to).await?;
             Ok(None)
         })
+    }
+}
+
+impl Submit for Graph {
+    fn submit<'a>(
+        &'a self,
+        letter: Letter,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Option<RemoteRef>, Error>> {
+        self.client.submit(letter, cancel)
     }
 }
 

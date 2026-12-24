@@ -4,8 +4,8 @@
 //! for, and the cursor last; an action's reply is settled by what the server did, whole or not.
 
 use crate::backend::{
-    self, Action, Bytes, Depth, Did, Got, Hits, Letter, Next, Pull, Remote, Search, Seen, Start,
-    Submit,
+    self, Action, Bytes, Depth, Did, Got, Hits, Letter, Named, Next, Pull, Remote, Search, Seen,
+    Start, Submit,
 };
 use crate::net::NetError;
 use crate::runtime::assemble::{Arrival, Destination, Keep, absorb_counted};
@@ -13,14 +13,14 @@ use crate::runtime::pass::{
     dispatched, first_stored, given_up, hold_folder, keep_server_sizes, settle,
 };
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
-use crate::runtime::sending::{self, Login, Outcome, Then};
-use crate::runtime::wanted::Wanted;
+use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
+use crate::runtime::wanted::{UNREADABLE_RETRY, Wanted, by_band, header_slice};
 use crate::runtime::{Logged, RuntimeError, SyncReport};
 use jiff::Timestamp;
 use mail_domain::archive::Placement;
 use mail_domain::{
-    AccountCaps, AccountId, Filter, Ingest, LabelId, MailboxRef, MailboxRole, MessageId, OutboxId,
-    ProtoOp, RemoteRef, Retry, Retryable, SendState, SyncCursor, UidValidity,
+    AccountCaps, AccountId, AccountPlan, Filter, Ingest, LabelId, MailboxRef, MailboxRole,
+    MessageId, OutboxId, ProtoOp, RemoteRef, Retry, Retryable, SendState, SyncCursor, UidValidity,
 };
 use mail_logic::dispatch::Dispatch;
 use mail_proto::{ProtoError, Refusal};
@@ -49,15 +49,16 @@ pub(crate) struct Courier {
     pub listed: Option<String>,
     /// How far back bodies are fetched by themselves. `None` for all the way.
     pub since: Option<Timestamp>,
-    /// Whether the server keeps the copies of drafts a client uploads.
-    pub server_drafts: bool,
+    /// How the account receives and sends, which say who files the copy of a message sent and
+    /// whether the server keeps the copies of drafts a client uploads.
+    pub plan: AccountPlan,
 }
 
 /// What the changes since the last pass came to.
 struct Changed {
     /// Where they end, unless the server could not say.
     cursor: Option<SyncCursor>,
-    named: Vec<RemoteRef>,
+    named: Vec<Named>,
     /// How many messages the server holds, where it says.
     holds: Option<u64>,
     /// The server no longer knew the cursor, so what is held here may be out of date.
@@ -79,19 +80,23 @@ impl Courier {
             return Ok(());
         };
         let mut write = self.store.write().await?;
-        // The listing as the server gave it, with the folder work still queued laid over it.
-        let work = outbox::folder_work(&mut write, &self.account).await?;
-        let folders: Vec<folder::Listed> =
-            mail_domain::folder::layered(self.account.clone(), listing.folders, &work)
-                .into_iter()
-                .map(|folder| folder::Listed {
-                    role: listing.caps.folders.role(&folder.path),
-                    folder,
-                })
-                .collect();
-        folder::replace_listing(&mut write, &self.account, &folders).await?;
+        if let Some(listed) = listing.folders {
+            // As the server gave it, with the folder work still queued laid over it.
+            let work = outbox::folder_work(&mut write, &self.account).await?;
+            let folders: Vec<folder::Listed> =
+                mail_domain::folder::layered(self.account.clone(), listed, &work)
+                    .into_iter()
+                    .map(|folder| folder::Listed {
+                        role: listing.caps.folders.role(&folder.path),
+                        folder,
+                    })
+                    .collect();
+            folder::replace_listing(&mut write, &self.account, &folders).await?;
+        }
         account::put_caps(&mut write, &self.account, &listing.caps).await?;
-        account::put_send_limit(&mut write, &self.account, listing.send_limit).await?;
+        if let Some(limit) = sending::stated(&listing.send_limit) {
+            account::put_send_limit(&mut write, &self.account, limit).await?;
+        }
         write.commit().await?;
         self.listed = listing.version;
         // Read back with the folders the person picked over the server's, to file by.
@@ -217,7 +222,8 @@ impl Courier {
         let held = remote::held_in(&mut read, &self.mailbox).await?;
         drop(read);
         let held: HashSet<RemoteRef> = held.into_iter().collect();
-        let new: HashSet<&RemoteRef> = changed.named.iter().filter(|r| !held.contains(r)).collect();
+        let named = changed.named.iter().map(|named| &named.remote);
+        let new: HashSet<&RemoteRef> = named.filter(|r| !held.contains(r)).collect();
         // Caught up only if the server holds exactly what is held here plus what the changes just
         // named. Anything else, a backfill cut short by the budget or a message that would not
         // parse, is settled by a listing.
@@ -229,7 +235,7 @@ impl Courier {
         let mut cursor = changed.cursor;
         if !caught_up {
             let (listed, listed_at) = self.listing(pull, cancel).await?;
-            let on_server: HashSet<&RemoteRef> = listed.iter().collect();
+            let on_server: HashSet<&RemoteRef> = listed.iter().map(|named| &named.remote).collect();
             let (still, gone): (Vec<RemoteRef>, Vec<RemoteRef>) =
                 held.iter().cloned().partition(|r| on_server.contains(r));
             self.write(Vec::new(), gone, None, now).await?;
@@ -244,18 +250,32 @@ impl Courier {
             // on a message held here after it is not in the listing.
             cursor = cursor.or(Some(listed_at));
         }
-        let mut once = HashSet::new();
-        wanted.retain(|r| !held.contains(r) && once.insert(r.clone()));
-        wanted.truncate(budget);
-        self.headers(
-            pull,
-            cancel,
-            &wanted,
-            Depth::Headers { or_whole: true },
-            now,
-            report,
-        )
-        .await?;
+        // What could not be read when it was last asked for would be asked for again now, and
+        // fail the same way.
+        let mut read = self.store.read().await?;
+        let resting =
+            remote::unreadable::since(&mut read, &self.mailbox, now - UNREADABLE_RETRY).await?;
+        drop(read);
+        // Each address once, and none that is held or resting.
+        let mut passed: HashSet<RemoteRef> = held.into_iter().chain(resting).collect();
+        let mut order: Vec<(RemoteRef, u64)> = wanted
+            .into_iter()
+            .filter(|named| passed.insert(named.remote.clone()))
+            .map(|named| (named.remote, named.size.unwrap_or(u64::MAX))) // unknown goes last
+            .collect();
+        by_band(&mut order);
+        order.truncate(budget);
+        let order: Vec<RemoteRef> = order.into_iter().map(|(remote, _)| remote).collect();
+        // In slices, each kept before the next is asked for, so the list grows as the pass goes
+        // and one that stops leaves the rest wanted.
+        let mut rest = &order[..];
+        while !rest.is_empty() {
+            let (slice, later) = rest.split_at(header_slice(order.len() - rest.len(), rest.len()));
+            let depth = Depth::Headers { or_whole: true };
+            self.headers(pull, cancel, slice, depth, now, report)
+                .await?;
+            rest = later;
+        }
         self.write(Vec::new(), Vec::new(), cursor, now).await
     }
 
@@ -302,7 +322,7 @@ impl Courier {
         &self,
         pull: &dyn Pull,
         cancel: &CancellationToken,
-    ) -> Result<(Vec<RemoteRef>, SyncCursor), RuntimeError> {
+    ) -> Result<(Vec<Named>, SyncCursor), RuntimeError> {
         let mut listed = Vec::new();
         let mut walk: Option<String> = None;
         loop {
@@ -386,6 +406,7 @@ impl Courier {
                     report.stopped_by(e);
                 })?;
             report.unreadable(&mailbox, stored.unreadable);
+            self.rest(&stored.skipped, now).await?;
             report.arrived.extend(first_stored(&stored.patch));
         }
         keep_server_sizes(&self.store, &self.account, sizes).await?;
@@ -495,13 +516,20 @@ impl Courier {
             };
             let stored = self.keep(to, arrivals, false, now).await?;
             report.unreadable(&mailbox, stored.unreadable);
-            if !stored.skipped.is_empty() {
-                let mut write = self.store.write().await?;
-                remote::unreadable::mark(&mut write, &self.account, &stored.skipped, now).await?;
-                write.commit().await?;
-            }
+            self.rest(&stored.skipped, now).await?;
         }
         Ok(count)
+    }
+
+    /// Leave the messages at `skipped`, which could not be read, unasked for a while.
+    async fn rest(&self, skipped: &[RemoteRef], now: Timestamp) -> Result<(), RuntimeError> {
+        if skipped.is_empty() {
+            return Ok(());
+        }
+        let mut write = self.store.write().await?;
+        remote::unreadable::mark(&mut write, &self.account, skipped, now).await?;
+        write.commit().await?;
+        Ok(())
     }
 
     /// Search the server for `filter`, and keep the headers of what it finds. A message whose
@@ -624,8 +652,25 @@ impl Courier {
         Ok(())
     }
 
-    /// Drain the outbox into `report`, stopping at the first failure so nothing overtakes it.
+    /// Drain the outbox into `report`, stopping at the first failure so nothing overtakes it, and
+    /// close what sending held open.
     pub async fn drain(
+        &mut self,
+        pull: &dyn Pull,
+        server: &dyn Remote,
+        outgoing: &dyn Submit,
+        cancel: &CancellationToken,
+        now: Timestamp,
+        report: &mut SyncReport,
+    ) -> Result<(), RuntimeError> {
+        let drained = self
+            .drain_due(pull, server, outgoing, cancel, now, report)
+            .await;
+        outgoing.finish().await;
+        drained
+    }
+
+    async fn drain_due(
         &mut self,
         pull: &dyn Pull,
         server: &dyn Remote,
@@ -703,9 +748,7 @@ impl Courier {
         } = op
         {
             let sent = async {
-                let frozen = self.blob(raw).await?;
-                let raw =
-                    email_headers::date::replace(&frozen, crate::runtime::crypto::instant(now));
+                let raw = self.leaving(raw, now).await?;
                 let resent = email_headers::date::is_resent(&raw);
                 let letter = Letter {
                     raw,
@@ -713,10 +756,11 @@ impl Courier {
                     rcpt_to: rcpt_to.clone(),
                     delivery: *delivery,
                 };
-                outgoing
-                    .submit(letter, cancel)
-                    .await
-                    .map_err(|e| sending::redirect_refused(e.into(), resent))
+                let sent = outgoing.submit(letter, cancel).await;
+                // Before the answer is looked at: a message refused for its size says what fits.
+                let limit = outgoing.takes().await;
+                sending::keep_limit(&self.store, &self.account, &limit).await;
+                sent.map_err(|e| sending::redirect_refused(e.into(), resent))
             };
             return (Vec::new(), sent.await.map(drop));
         }
@@ -763,6 +807,7 @@ impl Courier {
             report.saw(heard);
         }
         report.needs_attention.extend(settled.notes.iter().cloned());
+        let mut kept_as = None;
         for step in settled.then {
             match step {
                 Then::SettleRow(row) => {
@@ -782,10 +827,16 @@ impl Courier {
                         }
                     }
                 }
-                // The server files the copy of what it sends, and a sync reads it back.
-                Then::KeepSentCopy => {}
+                // Sent whatever this says: failing the drain over the copy would report as unsent
+                // a message the server accepted.
+                Then::KeepSentCopy => match self.keep_sent(op, now).await {
+                    Ok(kept) => kept_as = kept,
+                    Err(e) => report
+                        .needs_attention
+                        .push(format!("sent, but no copy kept in Sent: {e}")),
+                },
                 Then::Mark(draft, mark) => {
-                    sending::mark_draft(&self.store, draft, mark.state(None), now).await;
+                    sending::mark_draft(&self.store, draft, mark.state(kept_as), now).await;
                 }
                 Then::DropDraftCopies(draft) => {
                     if let Err(e) = self.drop_draft_copies(draft, now).await {
@@ -799,6 +850,42 @@ impl Courier {
         report.submitted += usize::from(settled.submitted);
         report.outbox_settled += usize::from(settled.settled);
         Ok(settled.halt)
+    }
+
+    /// Keep the copy of the message `op` sent, where the server that took it does not.
+    async fn keep_sent(
+        &self,
+        op: &ProtoOp,
+        now: Timestamp,
+    ) -> Result<Option<MessageId>, RuntimeError> {
+        let ProtoOp::Submit { raw, rcpt_to, .. } = op else {
+            return Ok(None);
+        };
+        let folder = self
+            .caps
+            .as_ref()
+            .and_then(|caps| caps.folders.path(MailboxRole::Sent))
+            .map(str::to_owned);
+        let how = sending::sent_copy(&self.plan, folder);
+        if how == SentCopy::Server {
+            return Ok(None);
+        }
+        let sent = self.leaving(raw, now).await?;
+        sending::keep_sent(&self.store, &self.account, &how, &sent, rcpt_to, now).await
+    }
+
+    /// The bytes a submission hands the server: frozen when the person pressed send, and dated
+    /// when it leaves.
+    async fn leaving(
+        &self,
+        raw: &mail_domain::BlobHash,
+        at: Timestamp,
+    ) -> Result<Vec<u8>, RuntimeError> {
+        let frozen = self.blob(raw).await?;
+        Ok(email_headers::date::replace(
+            &frozen,
+            crate::runtime::crypto::instant(at),
+        ))
     }
 
     /// Keep the address the server gave each message it moved or copied.
@@ -930,7 +1017,7 @@ impl Courier {
         let Some(path) = self
             .caps
             .as_ref()
-            .filter(|_| self.server_drafts)
+            .filter(|_| self.plan.incoming.caps().server_drafts)
             .and_then(|caps| caps.folders.path(MailboxRole::Drafts))
         else {
             return Ok(());

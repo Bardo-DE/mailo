@@ -39,9 +39,9 @@ use driven::Driven;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
-use mail_proto::backend::{Authenticate, ImapBackend, Pop3Backend};
-use mail_proto::{ImapAuth, ImapCommand, ImapSession, Pop3Command, Pop3Session};
-use mail_store::{Reads, Store, StoreError, account, remote};
+use mail_proto::backend::{Authenticate, ImapBackend};
+use mail_proto::{ImapAuth, ImapCommand, ImapSession};
+use mail_store::{Reads, Store, StoreError, account};
 use report::{Done, Emit, Hooks, PassEnd, PassFailure, Progress};
 use run::Run;
 pub use search::search_server_with;
@@ -624,67 +624,6 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, PassFailu
     })
 }
 
-/// Most server copies one POP3 pass removes. The rest wait for the next pass.
-const REMOVED_PER_PASS: u32 = 100;
-
-/// Whose copies [`remove_copies`] removes, from what store, and when.
-#[derive(Clone, Copy)]
-struct Removing<'a> {
-    store: &'a Store,
-    account: &'a Configured,
-    now: jiff::Timestamp,
-}
-
-/// After a POP3 pass, remove the server's copies the account no longer wants there
-/// ([`mail_logic::offline::Remove`]): those held here in full and old enough, or those deleted here.
-/// A failure is the pass's to say, beside what it fetched; the copies stay on the server, and the
-/// next pass asks again.
-async fn remove_copies(
-    engine: &mut AccountEngine<Pop3Backend>,
-    removing: &Removing<'_>,
-    cancel: &CancellationToken,
-    done: &mut Done,
-) {
-    use mail_logic::offline::Remove;
-    let Removing {
-        store,
-        account,
-        now,
-    } = *removing;
-    let inbox = MailboxRef {
-        account: account.id.clone(),
-        path: "INBOX".to_owned(),
-    };
-    if matches!(account.remove, Remove::Never) {
-        return;
-    }
-    let chosen = async {
-        let mut read = store.read().await?;
-        match account.remove {
-            Remove::Never => Ok(Vec::new()),
-            Remove::AfterDays(days) => {
-                let before = now - jiff::SignedDuration::from_hours(24 * i64::from(days.max(1)));
-                remote::copies_held_before(&mut read, &inbox, before, REMOVED_PER_PASS).await
-            }
-            Remove::WhenDeleted => {
-                remote::copies_deleted_here(&mut read, &inbox, REMOVED_PER_PASS).await
-            }
-        }
-    }
-    .await;
-    let removed = match chosen {
-        Ok(remotes) => engine.remove_copies(remotes, cancel).await,
-        Err(e) => Err(e.into()),
-    };
-    if let Err(e) = removed {
-        done.trouble(
-            Some("INBOX"),
-            e.retry(),
-            format!("removing mail from the server: {e}"),
-        );
-    }
-}
-
 /// Tell the sink, if there is one, where the pass has got to.
 fn say(emit: Emit<'_>, progress: Progress) {
     if let Some(sink) = emit {
@@ -768,53 +707,6 @@ fn starttls_for(plan: &AccountPlan) -> Option<(String, u16)> {
         .server()
         .filter(|server| server.tls == Tls::StartTlsRequired)
         .map(|server| (server.host.clone(), server.port))
-}
-
-/// An engine for a POP3 account, signed in with the password `held` holds.
-fn pop3_engine(
-    store: &Arc<Store>,
-    account: &Configured,
-    held: &Held,
-    secrets: crate::secrets::Vault,
-) -> Result<AccountEngine<Pop3Backend>, PassFailure> {
-    let username = username_for(&account.plan);
-    let Credential::Password(password) = held.current() else {
-        return Err(PassFailure::fatal(PassError::Pop3NeedsPassword));
-    };
-    let sasl = sasl_for(&account.plan);
-    let starttls = starttls_for(&account.plan);
-    let copies = match account.remove {
-        mail_logic::offline::Remove::Never => mail_proto::backend::ServerCopies::Kept,
-        mail_logic::offline::Remove::AfterDays(_) | mail_logic::offline::Remove::WhenDeleted => {
-            mail_proto::backend::ServerCopies::Removable
-        }
-    };
-    let backend = Pop3Backend::new(
-        account.id.clone(),
-        account.caps.clone(),
-        Box::new(move |auth, commands| {
-            // The factory owns authentication, because it is the only thing holding the
-            // credential and the only thing that knows the mechanism.
-            let mut all = Vec::new();
-            if auth == Authenticate::First {
-                all.extend(auth_prelude(&sasl));
-            }
-            all.extend(commands);
-            let session = Pop3Session::new(username.clone(), password.expose().to_owned(), all)?;
-            Ok(match &starttls {
-                Some((host, port)) => session.with_starttls(host.clone(), *port),
-                None => session,
-            })
-        }),
-    )
-    .with_copies(copies);
-    Ok(AccountEngine::new(
-        account.id.clone(),
-        account.plan.clone(),
-        backend,
-        store.clone(),
-        secrets,
-    ))
 }
 
 /// An engine for an IMAP account, signed in with whatever `held` holds when it connects.
@@ -1489,16 +1381,6 @@ fn followed(folder: &Folder, roles: &FolderRoles) -> bool {
         && roles.role(&folder.path) != Some(MailboxRole::Drafts)
 }
 
-/// The commands that authenticate a POP3 session, given the mechanisms on offer.
-fn auth_prelude(sasl: &[SaslMech]) -> Vec<Pop3Command> {
-    if sasl.contains(&SaslMech::Plain) {
-        vec![Pop3Command::AuthPlain]
-    } else {
-        // USER/PASS is the universal fallback and the only thing some servers implement.
-        vec![Pop3Command::User, Pop3Command::Pass]
-    }
-}
-
 // Both live on `AccountPlan` now, because `AccountEngine` needs the same answers to
 // authenticate a submission and two derivations of "what do I log in as" is how one of them
 // keeps working while the other quietly cannot. The wrappers stay so the tests below keep
@@ -1616,19 +1498,6 @@ mod tests {
         let mut read = store.read().await.unwrap();
         let kept = account::passes(&mut read, &id).await.unwrap().unwrap();
         assert_eq!(kept.finished, Some(seen(0)));
-    }
-
-    #[test]
-    fn the_auth_prelude_prefers_sasl_but_falls_back() {
-        // Many servers offer PLAIN only; some older servers offer neither and only understand USER/PASS.
-        assert_eq!(
-            auth_prelude(&[SaslMech::Plain]),
-            vec![Pop3Command::AuthPlain]
-        );
-        assert_eq!(
-            auth_prelude(&[]),
-            vec![Pop3Command::User, Pop3Command::Pass]
-        );
     }
 
     #[test]

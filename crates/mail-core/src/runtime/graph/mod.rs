@@ -58,7 +58,7 @@ impl GraphEngine {
                 caps: Some(caps),
                 listed: None,
                 since: None,
-                server_drafts: plan.incoming.caps().server_drafts,
+                plan: plan.clone(),
             },
         })
     }

@@ -323,9 +323,9 @@ impl Graph {
             every: graph_poll_every(folders.len()),
         };
         Ok(Listing {
-            folders,
+            folders: Some(folders),
             caps: known.caps.clone(),
-            send_limit: None,
+            send_limit: mail_proto::SizeLimit::Absent,
             version: None,
         })
     }

@@ -17,7 +17,6 @@ mod backend_imap_flags;
 mod backend_imap_folders;
 mod backend_imap_quota;
 mod backend_imap_search;
-mod backend_pop3;
 mod diagnose;
 mod harness;
 mod hostile;

@@ -2,7 +2,7 @@
 //! underneath: IMAP and POP3 on a session, Graph over HTTPS.
 
 use crate::engine::{AccountEngine, PartBudget};
-use crate::runtime::{GraphEngine, RuntimeError, SyncReport};
+use crate::runtime::{GraphEngine, Pop3Engine, RuntimeError, SyncReport};
 use jiff::Timestamp;
 use mail_domain::{AccountCaps, MailboxRef};
 use mail_store::Store;
@@ -248,6 +248,76 @@ impl Driven for GraphEngine {
             self.fetch_bodies(mailbox, cancel, now, budget, report)
                 .await,
         )
+    }
+
+    async fn drain(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<SyncReport, RuntimeError> {
+        self.drain_outbox(cancel, now).await
+    }
+}
+
+/// A maildrop is one mailbox with no folders and no state. Every look at it lists the whole of it,
+/// so what left is found along with what is new.
+impl Driven for Pop3Engine {
+    fn store(&self) -> &Store {
+        self.store()
+    }
+
+    fn caps(&self) -> Option<&AccountCaps> {
+        self.caps()
+    }
+
+    async fn reachable(&mut self) -> Result<(), RuntimeError> {
+        Pop3Engine::reachable(self).await
+    }
+
+    async fn caps_are_stale(&self, now: Timestamp) -> bool {
+        self.caps_are_stale(now)
+    }
+
+    async fn refresh_caps(
+        &mut self,
+        _: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        self.refresh_caps(now).await
+    }
+
+    async fn folders_unlisted(&self) -> bool {
+        false
+    }
+
+    async fn refresh_folders(
+        &mut self,
+        _: &CancellationToken,
+        _: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        Ok(())
+    }
+
+    async fn headers(
+        &mut self,
+        _: &MailboxRef,
+        cancel: &CancellationToken,
+        now: Timestamp,
+        budget: usize,
+        report: &mut SyncReport,
+    ) -> Result<(), RuntimeError> {
+        unless_stopped(self.sync(cancel, now, budget, report).await)
+    }
+
+    async fn bodies(
+        &mut self,
+        _: &MailboxRef,
+        cancel: &CancellationToken,
+        now: Timestamp,
+        budget: usize,
+        report: &mut SyncReport,
+    ) -> Result<(), RuntimeError> {
+        unless_stopped(self.fetch_bodies(cancel, now, budget, report).await)
     }
 
     async fn drain(

@@ -10,11 +10,11 @@ use mail_domain::{
     JmapMailboxId, MailboxRole, MoveExt, RemoteRef, ServerLabels, ServerThreads, Supported,
     SyncCursor, WatchMode,
 };
-use mail_proto::ProtoError;
 use mail_proto::jmap::{
     self, CORE, Changes, EmailSummary, Filing, Ids, Limits, MAIL, Mailboxes, MethodError, More,
     QueryPage,
 };
+use mail_proto::{ProtoError, SizeLimit};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -113,7 +113,7 @@ impl Jmap {
             return Ok(None);
         }
         Ok(Some(Listing {
-            folders: mailboxes.folders(self.account.clone()),
+            folders: Some(mailboxes.folders(self.account.clone())),
             caps: caps(&client, &mailboxes, now),
             send_limit: send_limit(&client.session.limits),
             version: Some(mailboxes.state),
@@ -183,14 +183,15 @@ impl Jmap {
             match seen(&email, mailboxes) {
                 // Filed and perhaps not held: moved out of Drafts, or beyond an earlier budget.
                 Some(state) => {
-                    page.named.push(at(&email.id));
+                    page.named.push(at(&email.id).into());
                     page.seen.push(state);
                 }
                 None => page.gone.push(at(&email.id)),
             }
         }
         page.gone.extend(changes.destroyed.iter().map(at));
-        page.named.extend(changes.created.iter().map(at));
+        page.named
+            .extend(changes.created.iter().map(|id| at(id).into()));
         Ok(page)
     }
 
@@ -246,7 +247,7 @@ impl Jmap {
         let onward = page.position + count;
         let last = count == 0 || page.total.is_some_and(|total| onward >= total);
         Ok(Page {
-            named: page.ids.iter().map(at).collect(),
+            named: page.ids.iter().map(|id| at(id).into()).collect(),
             next: match last {
                 false => Next::Onward(format!("{onward} {state}")),
                 true => Next::End {
@@ -370,17 +371,22 @@ impl Pull for Jmap {
 
 /// The largest message a JMAP server takes, in octets on the wire: the message is uploaded whole,
 /// so no more than `maxSizeUpload`, and its attachments, base64 as they go, no more than
-/// `maxSizeAttachmentsPerEmail`. `None` when the server states neither.
-fn send_limit(limits: &Limits) -> Option<u64> {
+/// `maxSizeAttachmentsPerEmail`. No limit when the server states neither.
+fn send_limit(limits: &Limits) -> SizeLimit {
     let upload = (limits.max_size_upload > 0).then_some(limits.max_size_upload);
     let attachments = (limits.max_size_attachments > 0)
         .then(|| mail_domain::mime::base64_len(limits.max_size_attachments));
-    upload.into_iter().chain(attachments).min()
+    upload
+        .into_iter()
+        .chain(attachments)
+        .min()
+        .map_or(SizeLimit::Unlimited, SizeLimit::Limited)
 }
 
 #[cfg(test)]
 mod tests {
     use super::send_limit;
+    use mail_proto::SizeLimit;
     use mail_proto::jmap::Limits;
 
     #[test]
@@ -392,15 +398,27 @@ mod tests {
             max_size_attachments: attachments,
         };
         let cases = [
-            ("neither stated", limits(0, 0), None),
-            ("upload alone", limits(50_000_000, 0), Some(50_000_000)),
+            ("neither stated", limits(0, 0), SizeLimit::Unlimited),
+            (
+                "upload alone",
+                limits(50_000_000, 0),
+                SizeLimit::Limited(50_000_000),
+            ),
             (
                 "attachments alone, as they go in base64",
                 limits(0, 57_000),
-                Some(78_000),
+                SizeLimit::Limited(78_000),
             ),
-            ("the upload is lower", limits(10_000, 57_000), Some(10_000)),
-            ("the attachments are lower", limits(1_000_000, 57), Some(78)),
+            (
+                "the upload is lower",
+                limits(10_000, 57_000),
+                SizeLimit::Limited(10_000),
+            ),
+            (
+                "the attachments are lower",
+                limits(1_000_000, 57),
+                SizeLimit::Limited(78),
+            ),
         ];
         for (case, limits, expected) in cases {
             assert_eq!(send_limit(&limits), expected, "{case}");

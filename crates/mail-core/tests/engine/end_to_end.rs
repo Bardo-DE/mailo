@@ -7,24 +7,22 @@
 //! RFC 5322 messages going in and a real SQLite database coming out.
 //!
 //! It is not a substitute for connecting to a server someone else operates. What it does rule
-//! out is every failure that lives between `AccountEngine::sync` and the wire, which until now
+//! out is every failure that lives between `Pop3Engine::sync` and the wire, which until now
 //! nothing exercised together.
 
-use crate::fixture::{acct_account, inbox, now};
+use crate::fixture::{acct_account, now, pop3_bodies, pop3_engine, pop3_sync};
 use mail_core::Store;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, seed};
 use mail_core::read;
+use mail_core::runtime::Pop3Engine;
 use mail_core::runtime::wanted::Wanted;
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
+use mail_core::secrets::tokens::Stored;
 use mail_domain::*;
-use mail_proto::backend::{Authenticate, Pop3Backend};
-use mail_proto::{Pop3Command, Pop3Session};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tokio_util::sync::CancellationToken;
 
 const PASSWORD: &str = "s3cr3t";
 
@@ -266,7 +264,7 @@ fn caps() -> AccountCaps {
 
 struct Fixture {
     store: Arc<Store>,
-    engine: AccountEngine<Pop3Backend>,
+    engine: Pop3Engine,
     _dir: tempfile::TempDir,
 }
 
@@ -287,24 +285,11 @@ async fn fixture(port: u16) -> Fixture {
         )
         .unwrap();
 
-    let backend = Pop3Backend::new(
-        acct_account(),
-        caps(),
-        Box::new(|auth, commands| {
-            let mut all = Vec::new();
-            if auth == Authenticate::First {
-                all.push(Pop3Command::AuthPlain);
-            }
-            all.extend(commands);
-            Pop3Session::new("me", PASSWORD, all)
-        }),
-    );
-    let engine = AccountEngine::new(
-        acct_account(),
+    let engine = pop3_engine(
         plan(port),
-        backend,
-        store.clone(),
-        secrets.clone(),
+        caps(),
+        &store,
+        Arc::new(Stored::new(acct_account(), &plan(port), secrets.clone())),
     );
     Fixture {
         store,
@@ -322,14 +307,8 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
         mut engine,
         _dir,
     } = fixture(port).await;
-    let mailbox = inbox();
-    let cancel = CancellationToken::new();
-
     // --- the header pass ----------------------------------------------------------------
-    let headers = engine
-        .sync(&mailbox, &cancel, now(), 50)
-        .await
-        .expect("a sync pass should succeed");
+    let headers = pop3_sync(&mut engine).await;
     assert_eq!(headers.headers_fetched, 3, "{:?}", headers.needs_attention);
 
     let query = |filter: Filter| Query {
@@ -356,10 +335,7 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
     assert_eq!(unfetched(&store).await, 3, "all three still need bodies");
 
     // --- the body pass ------------------------------------------------------------------
-    let bodies = engine
-        .fetch_bodies(&mailbox, &cancel, now(), 50)
-        .await
-        .expect("fetching bodies should succeed");
+    let bodies = pop3_bodies(&engine).await;
     assert_eq!(bodies.bodies_fetched, 3, "{:?}", bodies.needs_attention);
     assert_eq!(
         unfetched(&store).await,
@@ -405,10 +381,7 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
     );
 
     // --- a second sync must not duplicate anything --------------------------------------
-    engine
-        .sync(&mailbox, &cancel, now(), 50)
-        .await
-        .expect("a second pass should succeed");
+    pop3_sync(&mut engine).await;
     let again = threads(&store, &query(Filter::All)).await;
     assert_eq!(
         again.items.len(),
@@ -444,14 +417,9 @@ mod repeated_passes {
     async fn syncing_three_times_stores_each_message_once() {
         let port = serve().await;
         let mut it = fixture(port).await;
-        let cancel = CancellationToken::new();
-
         for _ in 0..3 {
-            it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
-            it.engine
-                .fetch_bodies(&inbox(), &cancel, now(), 50)
-                .await
-                .unwrap();
+            pop3_sync(&mut it.engine).await;
+            pop3_bodies(&it.engine).await;
         }
 
         assert_eq!(
@@ -475,12 +443,10 @@ mod repeated_passes {
         // which stayed true the whole time.
         let port = serve().await;
         let mut it = fixture(port).await;
-        let cancel = CancellationToken::new();
-
-        let first = it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
+        let first = pop3_sync(&mut it.engine).await;
         assert_eq!(first.headers_fetched, 3, "the first pass fetches all three");
 
-        let second = it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
+        let second = pop3_sync(&mut it.engine).await;
         assert_eq!(
             second.headers_fetched, 0,
             "a second pass re-fetched headers already stored"
@@ -493,56 +459,41 @@ mod repeated_passes {
         // redownload the whole maildrop — which on POP3 also means RETR, which sets \Seen.
         let port = serve().await;
         let mut it = fixture(port).await;
-        let cancel = CancellationToken::new();
-
-        it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
-        let first = it
-            .engine
-            .fetch_bodies(&inbox(), &cancel, now(), 50)
-            .await
-            .unwrap();
+        pop3_sync(&mut it.engine).await;
+        let first = pop3_bodies(&it.engine).await;
         assert!(first.bodies_fetched > 0, "{first:?}");
 
-        let second = it
-            .engine
-            .fetch_bodies(&inbox(), &cancel, now(), 50)
-            .await
-            .unwrap();
+        let second = pop3_bodies(&it.engine).await;
         assert_eq!(
             second.bodies_fetched, 0,
             "bodies were downloaded a second time"
         );
     }
 
-    /// A message deleted in webmail disappears here too, and a sweep with the maildrop intact
-    /// deletes nothing.
+    /// A message deleted in webmail disappears here too, and a look at an intact maildrop deletes
+    /// nothing.
     ///
     /// POP3's expunge diff is UIDL: the complete list of what the server still holds, and
-    /// anything in remote_map missing from it was deleted elsewhere. The runtime does that diff,
-    /// so this exercises the same code the IMAP sweep uses. The dangerous direction is the other
-    /// one: `gone` drives deletion, so a UIDL listing this code fails to read must never look like
+    /// anything in remote_map missing from it was deleted elsewhere. The dangerous direction is the
+    /// other one: `gone` drives deletion, so a UIDL listing this code fails to read must never look like
     /// an empty maildrop.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_sweep_removes_what_webmail_deleted_and_nothing_else() {
+    async fn a_look_removes_what_webmail_deleted_and_nothing_else() {
         for (left, expected) in [(1, 1), (3, 3)] {
             let (port, present) = serve_full().await;
             let mut it = fixture(port).await;
-            let cancel = CancellationToken::new();
-
-            it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
+            pop3_sync(&mut it.engine).await;
             assert_eq!(messages(&it.store).await, 3);
 
             // What is left in the maildrop: one of the three, or all of them.
             present.store(left, std::sync::atomic::Ordering::SeqCst);
 
-            // The expunge interval is the longest of the three, so a sweep now would not be due.
-            let later = now() + jiff::SignedDuration::from_hours(2);
-            it.engine.sweep(&inbox(), &cancel, later).await.unwrap();
+            pop3_sync(&mut it.engine).await;
 
             assert_eq!(
                 messages(&it.store).await,
                 expected,
-                "a sweep kept deleted mail or deleted live mail, with {left} left on the server"
+                "a look kept deleted mail or deleted live mail, with {left} left on the server"
             );
         }
     }
@@ -579,15 +530,9 @@ async fn the_first_sync_fetches_the_newest_mail_first_within_each_band() {
     let Fixture {
         mut engine, _dir, ..
     } = fixture(port).await;
-    let mailbox = inbox();
-    let cancel = CancellationToken::new();
-
-    let headers = engine.sync(&mailbox, &cancel, now(), 50).await.unwrap();
+    let headers = pop3_sync(&mut engine).await;
     assert_eq!(headers.headers_fetched, 4, "{:?}", headers.needs_attention);
-    let bodies = engine
-        .fetch_bodies(&mailbox, &cancel, now(), 50)
-        .await
-        .unwrap();
+    let bodies = pop3_bodies(&engine).await;
     assert_eq!(bodies.bodies_fetched, 4, "{:?}", bodies.needs_attention);
 
     let heard = heard.lock().unwrap().clone();
@@ -631,10 +576,7 @@ async fn bodies_fetched_with(
         _dir,
     } = fixture(port).await;
     let mut engine = engine.with_wanted(wanted.clone());
-    let mailbox = inbox();
-    let cancel = CancellationToken::new();
-
-    let headers = engine.sync(&mailbox, &cancel, now(), 50).await.unwrap();
+    let headers = pop3_sync(&mut engine).await;
     assert_eq!(headers.headers_fetched, 4, "{:?}", headers.needs_attention);
 
     let listed = threads(
@@ -674,10 +616,7 @@ async fn bodies_fetched_with(
         }
         None => None,
     };
-    let bodies = engine
-        .fetch_bodies(&mailbox, &cancel, now(), 50)
-        .await
-        .unwrap();
+    let bodies = pop3_bodies(&engine).await;
     drop(claim);
     let fetched = if claimed.is_some() { 3 } else { 4 };
     assert_eq!(

@@ -10,13 +10,13 @@
 //! direction is a watch that stops an hour in, and in the other a watch that asks the issuer
 //! for a new token on every operation of every pass.
 
-use crate::fixture::{IDENTITY, acct_account};
+use crate::fixture::{IDENTITY, acct_account, pop3_engine};
 use base64::Engine as _;
 use jiff::{SignedDuration, Timestamp};
 use mail_core::Store;
 use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_write, seed};
-use mail_core::runtime::RuntimeError;
+use mail_core::runtime::{Pop3Engine, RuntimeError};
 use mail_core::secrets::OAuthClient;
 use mail_core::secrets::tokens::Now;
 use mail_core::secrets::{Credential, SecretText};
@@ -24,8 +24,8 @@ use mail_core::secrets::{Held, OAuthTokens, Token, TokenSource};
 use mail_domain::OAuthIssuer;
 use mail_domain::mime::posting;
 use mail_domain::*;
-use mail_proto::backend::{Authenticate, ImapBackend, Pop3Backend};
-use mail_proto::{ImapAuth, ImapCommand, ImapSession, Pop3Command, Pop3Session};
+use mail_proto::backend::{Authenticate, ImapBackend};
+use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -744,7 +744,7 @@ async fn a_rotated_refresh_token_is_saved_and_spent_next_time() {
 // Sending through Graph, with its own token.
 
 struct Sending {
-    engine: AccountEngine<Pop3Backend>,
+    engine: Pop3Engine,
     secrets: mail_core::secrets::Vault,
     _store: Arc<Store>,
     _dir: tempfile::TempDir,
@@ -822,19 +822,6 @@ async fn queued(graph_port: u16, registration: OAuthClient, graph: Credential) -
     .unwrap();
     write.commit().await.unwrap();
 
-    // Never reached: submission goes to Graph, and nothing here reads mail.
-    let backend = Pop3Backend::new(
-        acct_account(),
-        caps(),
-        Box::new(|auth, commands| {
-            let mut all = Vec::new();
-            if auth == Authenticate::First {
-                all.push(Pop3Command::AuthPlain);
-            }
-            all.extend(commands);
-            Pop3Session::new(ADDRESS, "unused", all)
-        }),
-    );
     let renewal = OAuthTokens::new(
         acct_account(),
         &plan(1),
@@ -843,15 +830,9 @@ async fn queued(graph_port: u16, registration: OAuthClient, graph: Credential) -
         Held::new(token("imap-token", "r1", t0() + minutes(60))),
     )
     .with_clock(Clock::at(t0()).now());
-    let engine = AccountEngine::new(
-        acct_account(),
-        plan(1),
-        backend,
-        store.clone(),
-        secrets.clone(),
-    )
-    .with_graph_at(format!("http://127.0.0.1:{graph_port}/v1.0/me"))
-    .with_tokens(Arc::new(renewal));
+    // Reading is never reached: submission goes to Graph.
+    let engine = pop3_engine(plan(1), caps(), &store, Arc::new(renewal))
+        .with_graph_at(format!("http://127.0.0.1:{graph_port}/v1.0/me"));
     Sending {
         engine,
         secrets,

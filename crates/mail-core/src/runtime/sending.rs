@@ -16,12 +16,23 @@ mod settle;
 
 pub use settle::{Login, Mark, Outcome, Settled, Then, settle};
 
-use crate::runtime::RuntimeError;
+use crate::backend::graph::Client;
+use crate::backend::socket::Smtp;
+use crate::backend::{Answer, Error, Letter, Submit};
+use crate::net::NetError;
+use crate::net::time::Clock;
+use crate::runtime::{Logged, RuntimeError};
+use crate::secrets::TokenSource;
 use jiff::Timestamp;
 use mail_domain::{
-    AccountPlan, DraftId, Endpoint, Incoming, Outgoing, ProtoOp, Retry, Retryable, SendState,
+    AccountId, AccountPlan, DraftId, Endpoint, Incoming, MailboxRef, MessageId, Outgoing, ProtoOp,
+    RemoteRef, Retry, Retryable, SendState, SystemFlag,
 };
+use mail_proto::SizeLimit;
+use mail_store::{Store, StoreError};
+use std::sync::Arc;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// How long a message waits when the server will not take mail from the account over the
 /// protocol at all, before it is tried again: a day, as a refused credential's does.
@@ -71,6 +82,115 @@ pub fn sent_copy(plan: &AccountPlan, sent_folder: Option<String>) -> SentCopy {
                     None => SentCopy::Here,
                 }
             }
+        }
+    }
+}
+
+/// What an account sends through, as `plan` says, signed in with what `tokens` gives. `graph_me` is where Graph is
+/// asked.
+///
+/// Every way of sending is named here, so one added to [`Outgoing`] that is not is an error to
+/// compile, not a message posted to the wrong company.
+pub(crate) fn through(
+    plan: &AccountPlan,
+    tokens: Arc<dyn TokenSource>,
+    clock: Clock,
+    graph_me: &str,
+) -> Result<Arc<dyn Submit>, RuntimeError> {
+    Ok(match &plan.outgoing {
+        Outgoing::Nowhere => Arc::new(Unable("send from an account that has no server")),
+        // Sent on the session that reads (`crate::runtime::JmapEngine`).
+        Outgoing::Jmap => Arc::new(Unable("send through JMAP beside another server")),
+        Outgoing::Graph => Arc::new(Client::new(tokens)?.at(graph_me)),
+        Outgoing::Smtp(_) => Arc::new(Smtp::new(plan, tokens, clock)?),
+    })
+}
+
+/// Sending, where there is nothing to send through: what was attempted.
+struct Unable(&'static str);
+
+impl Submit for Unable {
+    fn submit<'a>(
+        &'a self,
+        _: Letter,
+        _: &'a CancellationToken,
+    ) -> Answer<'a, Result<Option<RemoteRef>, Error>> {
+        Box::pin(async { Err(NetError::Unsupported(self.0.to_owned()).into()) })
+    }
+}
+
+/// The limit a server stated: `None` when it said nothing of one, `Some(None)` when it said there
+/// is none. `SIZE` with zero states no limit (RFC 1870 §4).
+pub(crate) fn stated(limit: &SizeLimit) -> Option<Option<u64>> {
+    match limit {
+        SizeLimit::Absent => None,
+        SizeLimit::Limited(octets) if *octets > 0 => Some(Some(*octets)),
+        SizeLimit::Limited(_) | SizeLimit::Unlimited => Some(None),
+    }
+}
+
+/// Write down the largest message the submission server said it takes, for the composer to measure
+/// the next message against. A server that said nothing of it, or was never heard, leaves what was
+/// known. Only a measure: a store that cannot keep it costs the send nothing.
+pub(crate) async fn keep_limit(store: &Store, account: &AccountId, limit: &SizeLimit) {
+    let Some(octets) = stated(limit) else {
+        return;
+    };
+    let kept = async {
+        let mut write = store.write().await?;
+        mail_store::account::put_send_limit(&mut write, account, octets).await?;
+        write.commit().await?;
+        Ok::<_, StoreError>(())
+    }
+    .await;
+    kept.or_log("the submission server's size limit could not be kept");
+}
+
+/// Keep `sent`, the message as it went at `at`, as `how` says: here in Sent
+/// ([`crate::runtime::assemble::sent`]), or queued as an upload into the server's Sent mailbox so
+/// that going offline or a refusal retries it like any other operation.
+///
+/// The copy names the blind recipients in a `Bcc` field (RFC 5322 §3.6.3): the transmitted bytes
+/// never had one, and the sender's copy should. The stored message when kept here; `None` for an
+/// upload, which a sync finds in Sent.
+pub(crate) async fn keep_sent(
+    store: &Arc<Store>,
+    account: &AccountId,
+    how: &SentCopy,
+    sent: &[u8],
+    rcpt_to: &[String],
+    at: Timestamp,
+) -> Result<Option<MessageId>, RuntimeError> {
+    let copy = mail_domain::mime::with_blind(sent, rcpt_to);
+    match how {
+        SentCopy::Server => Ok(None),
+        SentCopy::Here => crate::runtime::assemble::sent(store, account.clone(), copy, at).await,
+        SentCopy::Upload(path) => {
+            let mut write = store.write().await?;
+            let raw = mail_store::blob::put(&mut write, &copy).await?;
+            crate::write::enqueue(
+                &mut write,
+                account,
+                mail_domain::RemoteIntent::Append {
+                    mailbox: MailboxRef {
+                        account: account.clone(),
+                        path: path.clone(),
+                    },
+                    flags: vec![SystemFlag::Seen],
+                    date: Some(at),
+                    raw,
+                },
+                // Nothing to undo: an upload changes nothing here until it has happened.
+                &mail_domain::Patch {
+                    id: mail_domain::ChangeId::generate(),
+                    changes: Vec::new(),
+                },
+                None,
+                at,
+            )
+            .await?;
+            write.commit().await?;
+            Ok(None)
         }
     }
 }

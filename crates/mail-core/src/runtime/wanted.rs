@@ -48,6 +48,22 @@ pub fn by_band(wanted: &mut [(RemoteRef, u64)]) {
     wanted.sort_by_key(|(_, size)| BANDS.iter().position(|&band| *size <= band));
 }
 
+/// Headers asked for in the first slice of a pass: few enough that the first rows show after one
+/// short round trip.
+const FIRST_SLICE: usize = 25;
+
+/// Headers asked for in every slice after the first: a round trip is most of a slice's cost, so
+/// these are as many as keeps the list moving at a few redraws a second.
+const SLICE: usize = 50;
+
+/// How many headers the next operation asks for, given how many this pass has fetched and how
+/// many its budget leaves. Counted rather than timed: it keeps clocks out of the decision, and a
+/// round trip is what a slice costs whatever the server's speed. A pass with fewer wanted than
+/// this is one operation, as it was.
+pub(crate) fn header_slice(fetched: usize, left: usize) -> usize {
+    (if fetched == 0 { FIRST_SLICE } else { SLICE }).min(left)
+}
+
 #[derive(Debug, Default)]
 struct Lists {
     first: Vec<ThreadId>,
@@ -283,5 +299,14 @@ mod tests {
         assert!(other.claimed().is_empty());
         drop(claim);
         assert!(one.claimed().is_empty());
+    }
+
+    #[test]
+    fn a_pass_starts_with_a_small_slice_then_larger_ones_and_never_more_than_is_left() {
+        assert_eq!(header_slice(0, 200), 25);
+        assert_eq!(header_slice(25, 175), 50);
+        assert_eq!(header_slice(175, 25), 25);
+        assert_eq!(header_slice(0, 5), 5);
+        assert_eq!(header_slice(200, 0), 0);
     }
 }

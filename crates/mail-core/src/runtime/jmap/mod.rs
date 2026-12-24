@@ -67,7 +67,7 @@ impl JmapEngine {
                 caps: None,
                 listed: None,
                 since: None,
-                server_drafts: plan.incoming.caps().server_drafts,
+                plan,
             },
             pushes: false,
             outbox_every: Duration::from_secs(15),

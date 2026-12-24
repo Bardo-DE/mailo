@@ -9,18 +9,17 @@
 //! ranges to an address that is never shown the token, and sent; the second half of this file
 //! plays Graph's side of that, mostly with small [`Limits`] so crossing them takes kilobytes.
 
-use crate::fixture::{IDENTITY, acct_account, now};
+use crate::fixture::{IDENTITY, acct_account, now, pop3_engine};
 use base64::Engine as _;
-use mail_core::engine::AccountEngine;
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::runtime::Pop3Engine;
 use mail_core::runtime::graph::{Limits, send_mime_within};
 use mail_core::secrets::Credential;
 use mail_core::secrets::SecretText;
+use mail_core::secrets::tokens::Stored;
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
-use mail_proto::backend::{Authenticate, Pop3Backend};
-use mail_proto::{Pop3Command, Pop3Session};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -218,7 +217,7 @@ fn token(access: &str) -> Credential {
 
 struct Sending {
     store: Arc<Store>,
-    engine: AccountEngine<Pop3Backend>,
+    engine: Pop3Engine,
     draft: Draft,
     _dir: tempfile::TempDir,
 }
@@ -294,24 +293,11 @@ async fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
         .unwrap();
     write.commit().await.unwrap();
 
-    let backend = Pop3Backend::new(
-        acct_account(),
-        caps(),
-        Box::new(|auth, commands| {
-            let mut all = Vec::new();
-            if auth == Authenticate::First {
-                all.push(Pop3Command::AuthPlain);
-            }
-            all.extend(commands);
-            Pop3Session::new("me@example.test", "unused", all)
-        }),
-    );
-    let engine = AccountEngine::new(
-        acct_account(),
+    let engine = pop3_engine(
         plan(),
-        backend,
-        store.clone(),
-        secrets.clone(),
+        caps(),
+        &store,
+        Arc::new(Stored::new(acct_account(), &plan(), secrets.clone())),
     )
     .with_graph_at(format!("http://127.0.0.1:{port}/v1.0/me"));
     Sending {

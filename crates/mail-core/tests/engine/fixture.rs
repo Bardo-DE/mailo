@@ -3,9 +3,14 @@
 use jiff::Timestamp;
 use mail_core::Store;
 use mail_core::fixtures::{in_write, seed};
+use mail_core::runtime::pop3::ServerCopies;
+use mail_core::runtime::{Pop3Engine, SyncReport};
+use mail_core::secrets::TokenSource;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
-use mail_domain::{Identity, IdentityId, IsDefault, MailboxRef};
+use mail_domain::{AccountCaps, AccountPlan, Identity, IdentityId, IsDefault, MailboxRef};
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// The one account a test syncs, unless it says otherwise.
 pub fn acct_account() -> AccountId {
@@ -40,4 +45,35 @@ pub async fn seed_identity(store: &Store) {
     )
     .await
     .unwrap());
+}
+
+/// An engine for that account's maildrop, whose server keeps its copies.
+pub fn pop3_engine(
+    plan: AccountPlan,
+    caps: AccountCaps,
+    store: &Arc<Store>,
+    tokens: Arc<dyn TokenSource>,
+) -> Pop3Engine {
+    let copies = ServerCopies::Kept;
+    Pop3Engine::new(acct_account(), plan, caps, copies, store.clone(), tokens).unwrap()
+}
+
+/// One look at the maildrop, at [`now`]: what it brought.
+pub async fn pop3_sync(engine: &mut Pop3Engine) -> SyncReport {
+    let mut report = SyncReport::default();
+    engine
+        .sync(&CancellationToken::new(), now(), 50, &mut report)
+        .await
+        .expect("a sync should succeed");
+    report
+}
+
+/// The bodies that look left to fetch, at [`now`].
+pub async fn pop3_bodies(engine: &Pop3Engine) -> SyncReport {
+    let mut report = SyncReport::default();
+    engine
+        .fetch_bodies(&CancellationToken::new(), now(), 50, &mut report)
+        .await
+        .expect("fetching bodies should succeed");
+    report
 }
