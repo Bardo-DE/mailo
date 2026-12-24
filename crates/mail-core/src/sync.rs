@@ -32,11 +32,11 @@ use crate::error::{CoreError, Logged};
 use crate::runtime::ImapEngine;
 use crate::runtime::SyncReport;
 use crate::runtime::courier::PartBudget;
-use crate::secrets::Credential;
-use crate::secrets::tokens::{self, Now};
-use crate::secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
 use access::{Pass, access};
 use driven::Driven;
+use mail_auth::Credential;
+use mail_auth::tokens::{self, Now};
+use mail_auth::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
@@ -252,7 +252,7 @@ impl crate::mail::SyncOps<'_> {
 /// none, and that a failure in one account does not stop the next.
 pub async fn run_with(
     store: Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     now: jiff::Timestamp,
@@ -285,7 +285,7 @@ pub(crate) fn pick(accounts: &Accounts, due: &dyn Fn(AccountId) -> bool) -> Vec<
 /// One pass over `accounts`, concurrently, each ended as a [`PassEnd`].
 async fn pass_over(
     store: &Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
     mode: Mode,
@@ -463,7 +463,7 @@ fn ended(
 pub(crate) async fn renewed(
     account: &Configured,
     credential: Credential,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
 ) -> Result<Credential, CoreError> {
@@ -476,7 +476,7 @@ pub(crate) async fn renewed(
 async fn renewed_typed(
     account: &Configured,
     credential: Credential,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
 ) -> Result<Credential, PassFailure> {
@@ -506,31 +506,27 @@ async fn renewed_typed(
 /// The credential stored for `account`'s sign-in: what the keyring holds for it.
 pub(crate) async fn stored_credential(
     account: &Configured,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
 ) -> Result<Credential, PassFailure> {
     secrets
-        .get(&crate::secrets::Entry::new(
+        .get(&mail_auth::Entry::new(
             &account.id,
-            crate::secrets::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
         ))
         .await
         // A credential that is not there is one to be asked for again; a keyring that did not
         // answer is waited for, and says so.
-        .map_err(
-            |error| match crate::secrets::SecretTrouble::of_vault(&error) {
-                crate::secrets::SecretTrouble::Absent => {
-                    PassFailure::reauth(PassError::NoCredential {
-                        auth: account.plan.auth.clone(),
-                    })
-                }
-                trouble @ crate::secrets::SecretTrouble::Unreachable(why) => PassFailure {
-                    retry: trouble.retry(),
-                    pause: crate::fetch::Pause::ServerBusy,
-                    refused: None,
-                    error: PassError::KeyringUnreachable { why },
-                },
+        .map_err(|error| match mail_auth::SecretTrouble::of_vault(&error) {
+            mail_auth::SecretTrouble::Absent => PassFailure::reauth(PassError::NoCredential {
+                auth: account.plan.auth.clone(),
+            }),
+            trouble @ mail_auth::SecretTrouble::Unreachable(why) => PassFailure {
+                retry: trouble.retry(),
+                pause: crate::fetch::Pause::ServerBusy,
+                refused: None,
+                error: PassError::KeyringUnreachable { why },
             },
-        )
+        })
 }
 
 /// What keeps an OAuth account's tokens fresh for as long as its engine runs.
@@ -544,7 +540,7 @@ pub(crate) async fn stored_credential(
 fn renewal_for(
     account: &Configured,
     held: &Held,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     clock: Now,
 ) -> Option<Arc<dyn TokenSource>> {
@@ -638,7 +634,7 @@ fn say(emit: Emit<'_>, progress: Progress) {
 /// account that reads through Graph has no IMAP one, and reads with this.
 async fn sending_token(
     account: &Configured,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
 ) -> Result<(), PassFailure> {
@@ -670,7 +666,7 @@ pub async fn check_sign_in(
     store: &Arc<Store>,
     accounts: &Accounts,
     address: &str,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
     let address = address.to_lowercase();
@@ -715,7 +711,7 @@ fn imap_engine(
     store: &Arc<Store>,
     account: &Configured,
     held: Held,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
 ) -> ImapEngine {
     // Password *and* bearer token. Only Gmail needs OAuth; every other IMAP server this client
     // will meet authenticates with `LOGIN`, and refusing one meant the IMAP path could not be
@@ -768,7 +764,7 @@ fn imap_engine(
 /// [`SyncOps::fetch_part`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn fetch_part_with(
     store: &Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     message: mail_domain::MessageId,
@@ -810,7 +806,7 @@ pub async fn fetch_part_with(
 /// [`SyncOps::drain`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn drain_with(
     store: &Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     account: AccountId,
@@ -1175,7 +1171,7 @@ async fn remote_parts<E: Driven>(
 /// the server says of them, and bodies. The secret store is named, so a test can run it.
 pub async fn folder_now_with(
     store: Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     mailbox: &MailboxRef,

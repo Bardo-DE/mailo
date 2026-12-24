@@ -10,10 +10,10 @@ use crate::runtime::RuntimeError;
 use crate::runtime::crypto::{instant, to_domain};
 use crate::runtime::error::Logged;
 use crate::runtime::reading;
-use crate::secrets::Vault;
-use crate::secrets::{KeyKind, UnusableCredential};
 use email_crypto::smime::{self, Certificate, Keys, PrivateKey};
 use jiff::Timestamp;
+use mail_auth::Vault;
+use mail_auth::{KeyKind, UnusableCredential};
 use mail_domain::AccountId;
 use mail_domain::CertSource;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
@@ -82,7 +82,7 @@ pub fn forget_private_key(
 pub fn system_anchors() -> &'static [Certificate] {
     static ANCHORS: OnceLock<Vec<Certificate>> = OnceLock::new();
     ANCHORS.get_or_init(|| {
-        crate::net::roots::system()
+        mail_net::roots::system()
             .iter()
             // a system root that is not a certificate is not an anchor
             .filter_map(|der| Certificate::from_der(der.as_ref(), &reading::crypto()).ok())

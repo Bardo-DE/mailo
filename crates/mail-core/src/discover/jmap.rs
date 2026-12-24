@@ -6,10 +6,10 @@ use crate::error::CoreError;
 
 /// Follow `url` over the network, without a credential.
 pub async fn find(url: &str) -> Result<String, CoreError> {
-    let http = crate::net::lookup::client_builder().build().map_err(|e| {
-        crate::runtime::RuntimeError::Net(crate::net::NetError::connect("an HTTP client", e))
+    let http = mail_net::lookup::client_builder().build().map_err(|e| {
+        crate::runtime::RuntimeError::Net(mail_net::NetError::connect("an HTTP client", e))
     })?;
-    crate::backend::jmap::find_session(&http, url)
+    mail_backends::jmap::find_session(&http, url)
         .await
         .map_err(|e| crate::runtime::RuntimeError::from(e).into())
 }

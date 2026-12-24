@@ -6,10 +6,11 @@
 //! which step mends it ([`CallError::remedy`]) and, for the handful of failures it has something
 //! of its own to say about, matches [`CallError::fault`].
 
+use crate::CoreError;
 use crate::attach::AttachError;
 use crate::compose::DraftError;
 use crate::sync::SyncError;
-use crate::{CoreError, RelayRefused};
+use mail_backends::graph::relay::RelayRefused;
 use mail_domain::DraftId;
 use mail_logic::remedy::Remedy;
 use mail_store::StoreError;

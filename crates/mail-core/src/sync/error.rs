@@ -1,7 +1,7 @@
 //! Why a sync could not be done, and why an account's pass could not run.
 
 use crate::runtime::RuntimeError;
-use crate::secrets::CredentialError;
+use mail_auth::CredentialError;
 use mail_domain::{AuthPlan, OAuthIssuer, Retry};
 use mail_store::StoreError;
 use std::sync::Arc;

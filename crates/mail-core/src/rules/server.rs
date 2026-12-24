@@ -22,9 +22,9 @@ use tokio_util::sync::CancellationToken;
 use crate::error::CoreError;
 use crate::runtime::RuntimeError;
 use crate::runtime::sieve::{Pushed, SieveAuth};
-use crate::secrets::ClientRegistry;
-use crate::secrets::Credential;
 use jiff::Timestamp;
+use mail_auth::ClientRegistry;
+use mail_auth::Credential;
 use mail_domain::{AccountPlan, DateRange, Incoming, Vacation};
 use mail_logic::accounts::Accounts;
 use mail_proto::sieve::{
@@ -245,7 +245,7 @@ async fn keep_vacation(
 pub async fn run_vacation(
     store: &Arc<Store>,
     accounts: &Accounts,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     command: &VacationCmd,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -321,7 +321,7 @@ pub async fn run_vacation(
 /// script with the rules, or set where a JMAP or Graph server keeps it ([`set_away`]).
 pub async fn put_away(
     store: &Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -378,17 +378,17 @@ fn not_set(e: RuntimeError) -> CoreError {
 /// Make the account's `VacationResponse` the reply kept here, or switch it off when none is.
 async fn set_jmap(
     store: &Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     account: &mail_logic::accounts::Configured,
 ) -> Result<(), CoreError> {
     let vacation = vacation_of(store, &account.id).await?;
-    let entry = crate::secrets::Entry::new(&account.id, crate::secrets::Slot::IncomingPassword);
+    let entry = mail_auth::Entry::new(&account.id, mail_auth::Slot::IncomingPassword);
     let credential = secrets.get(&entry).await.map_err(RuntimeError::from)?;
     let mut engine = crate::runtime::JmapEngine::new(
         account.id.clone(),
         account.plan.clone(),
         store.clone(),
-        Arc::new(crate::secrets::Held::new(credential)),
+        Arc::new(mail_auth::Held::new(credential)),
     )?;
     engine
         .set_vacation(vacation.as_ref())
@@ -399,7 +399,7 @@ async fn set_jmap(
 /// Make the mailbox's automatic replies the reply kept here, or switch them off when none is.
 async fn set_graph(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -421,7 +421,7 @@ async fn set_graph(
 /// Push after a change, saying so either way: kept here is not the same as running there.
 async fn push_now(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     account: &mail_logic::accounts::Configured,
     takeover: Takeover,
     saved: &ClientRegistry,
@@ -448,7 +448,7 @@ fn kept(address: &str, vacation: Vacation, now: Timestamp) -> KeptVacation {
 pub async fn run_sieve(
     store: &Store,
     accounts: &Accounts,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     command: &SieveCmd,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -474,21 +474,21 @@ pub async fn run_sieve(
 /// The account's own sign-in: the server's ManageSieve takes the same credential as its mail.
 async fn auth(
     account: &mail_logic::accounts::Configured,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<SieveAuth, CoreError> {
     let stored: Credential = secrets
-        .get(&crate::secrets::Entry::new(
+        .get(&mail_auth::Entry::new(
             &account.id,
-            crate::secrets::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
         ))
         .await
         .map_err(|e| {
             CoreError::unread_credential(
                 &account.address,
                 &account.plan.auth,
-                crate::secrets::SecretTrouble::of_vault(&e),
+                mail_auth::SecretTrouble::of_vault(&e),
             )
         })?;
     let credential = crate::sync::renewed(account, stored, secrets, saved, now).await?;
@@ -509,7 +509,7 @@ async fn auth(
 /// own way. What a sieve push runs, over the secret store it is given.
 pub async fn pushed(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     account: &mail_logic::accounts::Configured,
     takeover: Takeover,
     saved: &ClientRegistry,
@@ -561,7 +561,7 @@ async fn scripted_vacation(
 
 async fn status(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
     now: Timestamp,

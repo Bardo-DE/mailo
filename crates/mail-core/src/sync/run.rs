@@ -2,7 +2,7 @@
 
 use super::report::PassFailure;
 use super::{Configured, Mode, clock_for, renewal_for, renewed_typed, stored_credential};
-use crate::secrets::{ClientRegistry, Held, TokenSource};
+use mail_auth::{ClientRegistry, Held, TokenSource};
 use mail_store::Store;
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(crate) struct Run<'a> {
     pub store: &'a Arc<Store>,
-    pub secrets: crate::secrets::Vault,
+    pub secrets: mail_auth::Vault,
     pub registry: &'a ClientRegistry,
     pub now: jiff::Timestamp,
     pub account: &'a Configured,

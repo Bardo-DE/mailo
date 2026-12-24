@@ -1,7 +1,7 @@
 //! Looking an address up over the network, for the servers the provider table does not know.
 //!
 //! What to ask, and what the answers come to, is [`mail_discover::search`]'s; here the questions
-//! are asked, over [`crate::net::lookup`]'s resolver and HTTP client. Saying what was found, and
+//! are asked, over [`mail_net::lookup`]'s resolver and HTTP client. Saying what was found, and
 //! getting a yes before any of it is used, is the front end's: at the terminal,
 //! `mail_app::cli::discover`.
 
@@ -9,7 +9,6 @@ mod jmap;
 pub use jmap::find as find_jmap;
 
 use crate::OAuthClients;
-use crate::net::lookup::{Documents, SystemDns, TOTAL};
 use futures_util::future::join_all;
 use jiff::Timestamp;
 use mail_discover::{
@@ -17,6 +16,7 @@ use mail_discover::{
 };
 use mail_domain::providers::Providers;
 use mail_domain::{Retry, presets};
+use mail_net::lookup::{Documents, SystemDns, TOTAL};
 
 /// Look `address` up: the search and the domain's `/.well-known/jmap` side by side. Each is handed
 /// only what it needs, the address and the well-known URL. What the address alone proves
@@ -46,7 +46,7 @@ pub async fn search(
     clients: &OAuthClients,
     now: Timestamp,
 ) -> Result<Found, Failed> {
-    let broken = |why: crate::net::NetError| Failed::Broken(why.to_string());
+    let broken = |why: mail_net::NetError| Failed::Broken(why.to_string());
     let network = Network {
         documents: Documents::new().map_err(broken)?,
         dns: SystemDns::new().map_err(broken)?,

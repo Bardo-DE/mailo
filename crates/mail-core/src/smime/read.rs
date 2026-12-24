@@ -54,7 +54,7 @@ fn keep(raw: BlobHash, protected: &Protected) {
 /// The signer's certificate is kept for the sender's address when the signature proves it.
 pub async fn open_message(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     message: &Message,
     now: Timestamp,
 ) -> Result<Option<Protected>, SmimeError> {
@@ -96,7 +96,7 @@ pub async fn open_message(
 /// The same, on bytes the caller already holds. Nothing is cached and nothing is learnt.
 pub async fn open_bytes(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     raw: &[u8],
     now: Timestamp,
 ) -> Result<Option<Protected>, SmimeError> {
@@ -108,7 +108,7 @@ pub async fn open_bytes(
 
 async fn opened(
     reads: &mut impl Reads,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     raw: &[u8],
     now: Timestamp,
 ) -> Result<Option<(Protected, smime::Opened)>, SmimeError> {
@@ -183,7 +183,7 @@ async fn opened(
 /// for a message not encrypted, or not to the user; the keyring is not touched then.
 async fn identities_for(
     reads: &mut impl Reads,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     message: MessageRef<'_>,
 ) -> Result<Vec<Identity>, SmimeError> {
     let Some(to) = smime::recipients(message, &reading::crypto())

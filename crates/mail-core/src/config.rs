@@ -3,12 +3,12 @@
 //! Config, state and cache directories, and the JSON files the switches (notifications,
 //! offline mode, brand logos, server search, ...) are kept in. Config, not mail: it lives
 //! under `$XDG_CONFIG_HOME/mailo/` (`~/.config/mailo/` when unset) on Linux and in the system's
-//! per-user folder on macOS and Windows (`crate::secrets::places`), never in the mail database.
+//! per-user folder on macOS and Windows (`mail_auth::places`), never in the mail database.
 //! A cosmetic choice must not be a write to the file that holds someone's mail, or be able to
 //! fail a migration.
 
 use crate::error::CoreError;
-use crate::secrets::places::{self, Place};
+use mail_auth::places::{self, Place};
 use mail_domain::providers::Providers;
 use std::path::{Path, PathBuf};
 
@@ -102,13 +102,13 @@ pub fn home_dir() -> Option<PathBuf> {
 }
 
 /// mailo's config directory: `$XDG_CONFIG_HOME/mailo`, else `$HOME/.config/mailo`, on Linux;
-/// the system's per-user folder on macOS and Windows (`crate::secrets::places`); else None.
+/// the system's per-user folder on macOS and Windows (`mail_auth::places`); else None.
 pub fn config_dir() -> Option<PathBuf> {
     places::dir(Place::Config)
 }
 
 /// mailo's data directory: `$XDG_DATA_HOME/mailo`, else `$HOME/.local/share/mailo`, on Linux; the
-/// local application data folder on macOS and Windows (`crate::secrets::places`); else None.
+/// local application data folder on macOS and Windows (`mail_auth::places`); else None.
 pub fn data_dir() -> Option<PathBuf> {
     places::dir(Place::Data)
 }
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn the_directories_are_mailos() {
-        // Where each is, is `secrets::places`' to test; here, that mailo asks for its own name.
+        // Where each is, is `mail_auth::places' to test; here, that mailo asks for its own name.
         for dir in [config_dir(), state_dir(), cache_dir()]
             .into_iter()
             .flatten()

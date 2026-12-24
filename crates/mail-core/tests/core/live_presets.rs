@@ -18,11 +18,11 @@
 //! before anything is sent). A server that cannot be reached is skipped, not failed: a test that
 //! fails because someone is on a train is a test people learn to ignore. A server that answers
 //! and is not what the row says is a failure, and the row is what to correct.
+use mail_backends::socket::drive::drive;
 use mail_core::discover;
-use mail_core::net::Transport;
-use mail_core::runtime::drive;
 use mail_discover::Source;
 use mail_domain::{AuthPlan, Endpoint, Incoming, Outgoing, SaslMech, Tls, Username};
+use mail_net::Transport;
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::TcpStream;

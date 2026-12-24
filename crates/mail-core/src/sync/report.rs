@@ -127,15 +127,15 @@ impl Pauses for RuntimeError {
     }
 }
 
-impl Pauses for crate::secrets::CredentialError {
+impl Pauses for mail_auth::CredentialError {
     fn pause(&self) -> Pause {
         match self {
-            crate::secrets::CredentialError::Io { .. } => Pause::Unreachable,
-            crate::secrets::CredentialError::Exchange {
-                fault: crate::secrets::ExchangeFault::Unreachable,
+            mail_auth::CredentialError::Io { .. } => Pause::Unreachable,
+            mail_auth::CredentialError::Exchange {
+                fault: mail_auth::ExchangeFault::Unreachable,
                 ..
             } => Pause::Unreachable,
-            crate::secrets::CredentialError::Net(net) if net.is_unreachable() => Pause::Unreachable,
+            mail_auth::CredentialError::Net(net) if net.is_unreachable() => Pause::Unreachable,
             _ => Pause::ServerBusy,
         }
     }
@@ -235,7 +235,7 @@ impl Cause for RuntimeError {
     }
 }
 
-impl Cause for crate::secrets::CredentialError {
+impl Cause for mail_auth::CredentialError {
     fn into_error(self, prefix: &'static str) -> PassError {
         PassError::Credential {
             prefix,

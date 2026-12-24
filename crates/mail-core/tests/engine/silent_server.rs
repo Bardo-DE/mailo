@@ -7,16 +7,16 @@
 //! new connection.
 
 use crate::fixture::now;
+use mail_auth::Vault;
+use mail_backends::socket::Dial;
 use mail_core::fixtures::seed;
-use mail_core::net::NetError;
-use mail_core::net::testing::memory_transport;
 use mail_core::runtime::ImapEngine;
-use mail_core::runtime::imap::Dial;
 use mail_core::runtime::{IDLE_REARM, RuntimeError, Woke};
-use mail_core::secrets::Vault;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
+use mail_net::NetError;
+use mail_net::testing::memory_transport;
 use mail_proto::backend::ImapBackend;
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use std::collections::VecDeque;
@@ -213,7 +213,7 @@ async fn engine(script: Arc<Script>) -> Fixture {
     );
     let engine = ImapEngine::new(acct_account(), plan, backend, store, Vault::in_memory())
         .with_dial(dial(script))
-        .with_clock(mail_core::net::time::Clock::paused());
+        .with_clock(mail_net::time::Clock::paused());
     Fixture { engine, _dir: dir }
 }
 
@@ -292,7 +292,7 @@ async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
     assert_eq!(script.opened(), 2);
 }
 
-/// A server that greets and then never answers: within [`mail_core::runtime::drive::QUIET`] the pass
+/// A server that greets and then never answers: within [`mail_backends::socket::drive::QUIET`] the pass
 /// ends as [`NetError::Stalled`], a failure that waits a little and connects again, and the
 /// next attempt opens a connection of its own rather than waiting on the dead one.
 #[tokio::test]
@@ -313,11 +313,11 @@ async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
     // One stretch of silence, never a second. Not to the second: each store read of the pass that
     // a loaded machine is slow to answer moves the stepped clock on by a [`STEP`].
     assert!(
-        stalled < 2 * mail_core::runtime::drive::QUIET,
+        stalled < 2 * mail_backends::socket::drive::QUIET,
         "stalled only {stalled:?} after the connection"
     );
     assert!(
-        began.elapsed() >= mail_core::runtime::drive::QUIET,
+        began.elapsed() >= mail_backends::socket::drive::QUIET,
         "stalled early: {:?}",
         began.elapsed()
     );

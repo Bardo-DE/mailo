@@ -8,10 +8,10 @@
 use crate::account::AccountError;
 use crate::attach::AttachError;
 use crate::error::{CoreError, Logged};
-use crate::secrets::Vault;
 use crate::write::CommitError;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
+use mail_auth::Vault;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::editor::{FORWARDED, plain_to_flowed};
@@ -1351,7 +1351,7 @@ impl SendError {
 /// for its passphrase named.
 pub async fn send_with(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     now: Timestamp,
@@ -1381,7 +1381,7 @@ pub async fn send_later(
 /// [`send_later`], with the keyring and the passphrase prompt named, as [`send_with`] has them.
 pub async fn send_later_with(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     phrase: &str,
@@ -1436,7 +1436,7 @@ pub async fn queue(
 /// frozen, so what the outbox holds is already signed and encrypted — see `protect::Seal`.
 pub async fn queue_with(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
@@ -1451,7 +1451,7 @@ pub async fn queue_with(
 /// not draw, unless `pictures` is [`PictureSize::Actual`].
 pub async fn queue_sized(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
@@ -1466,7 +1466,7 @@ pub async fn queue_sized(
 /// send, so a send is never queued without the reminder the person asked for or the reverse.
 pub async fn queue_reminding(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     ask: mail_logic::protection::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),
@@ -1493,7 +1493,7 @@ const DECISIONS: usize = 3;
 /// own, which refuses it when the draft changed meanwhile.
 async fn queue_inner(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     ask: mail_logic::protection::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),

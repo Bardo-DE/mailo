@@ -1,17 +1,15 @@
 //! Driving a POP3 account: its maildrop and [`crate::runtime::courier`] put together.
 
-pub use crate::backend::socket::ServerCopies;
-
-use crate::backend::socket::Pop3;
-use crate::backend::{Action, Got, Remote};
-use crate::net::time::Clock;
 use crate::runtime::courier::Courier;
 use crate::runtime::sending::{self, Login};
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{RuntimeError, SyncReport};
-use crate::secrets::TokenSource;
 use jiff::{SignedDuration, Timestamp};
+use mail_auth::TokenSource;
+use mail_backends::socket::{Pop3, ServerCopies};
+use mail_backends::{Action, Got, Remote};
 use mail_domain::{AccountCaps, AccountId, AccountPlan, MailboxRef, RemoteRef};
+use mail_net::time::Clock;
 use mail_store::{Store, remote};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;

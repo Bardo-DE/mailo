@@ -7,10 +7,10 @@
 //! should not have been, shows in what the folder holds afterwards, whatever the client said.
 
 use crate::fixture::{IDENTITY, acct_account, now};
+use mail_auth::{Credential, SecretText};
 use mail_core::Store;
 use mail_core::fixtures::{in_write, seed};
 use mail_core::runtime::ImapEngine;
-use mail_core::secrets::{Credential, SecretText};
 use mail_domain::mime::posting;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
@@ -341,13 +341,10 @@ async fn writing(imap: u16, smtp: u16) -> Writing {
     )
     .await
     .unwrap());
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(
-                &acct_account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ),
+            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();

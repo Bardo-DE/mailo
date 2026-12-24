@@ -2,10 +2,10 @@
 
 use crate::Environment;
 use crate::account::{Credentials, add_with_password};
-use crate::secrets::ClientRegistry;
-use crate::secrets::Credential;
-use crate::secrets::SecretText;
 use crate::support_tests::{now, pop3};
+use mail_auth::ClientRegistry;
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_domain::AccountId;
 use mail_logic::account::Outcome;
 use mail_logic::password::Password;
@@ -30,7 +30,7 @@ async fn everything_in(store: &Store) -> String {
 #[tokio::test]
 async fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_else() {
     let (_dir, store) = mail_store::testing::open().await;
-    let secrets = crate::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     let password = Password::new(SECRET.to_owned());
     let said = add_with_password(
         &store,
@@ -64,11 +64,11 @@ async fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowh
 
     let account = account_of(&store, "s1234567@example.edu").await;
     for purpose in [
-        crate::secrets::Slot::IncomingPassword,
-        crate::secrets::Slot::OutgoingPassword,
+        mail_auth::Slot::IncomingPassword,
+        mail_auth::Slot::OutgoingPassword,
     ] {
         let kept = secrets
-            .get(&crate::secrets::Entry::new(&account, purpose))
+            .get(&mail_auth::Entry::new(&account, purpose))
             .await
             .unwrap();
         assert_eq!(
@@ -86,7 +86,7 @@ async fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowh
 #[tokio::test]
 async fn no_password_stores_nothing_and_says_so() {
     let (_dir, store) = mail_store::testing::open().await;
-    let secrets = crate::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     let empty = Password::default();
     for password in [None, Some(&empty)] {
         let said = add_with_password(
@@ -115,9 +115,9 @@ async fn no_password_stores_nothing_and_says_so() {
     let account = account_of(&store, "s1234567@example.edu").await;
     assert!(
         secrets
-            .get(&crate::secrets::Entry::new(
+            .get(&mail_auth::Entry::new(
                 &account,
-                crate::secrets::Slot::IncomingPassword
+                mail_auth::Slot::IncomingPassword
             ))
             .await
             .is_err()
@@ -129,7 +129,7 @@ async fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_beare
     // The window's path: the token handed over in `Credentials`, `HttpAuth::Bearer` named in
     // the setup, and no environment variable read.
     let (_dir, store) = mail_store::testing::open().await;
-    let secrets = crate::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     let token = Password::new(SECRET.to_owned());
     let said = add_with_password(
         &store,
@@ -160,9 +160,9 @@ async fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_beare
     assert!(!format!("{said:?}").contains(SECRET));
     let account = account_of(&store, "me@example.test").await;
     let kept = secrets
-        .get(&crate::secrets::Entry::new(
+        .get(&mail_auth::Entry::new(
             &account,
-            crate::secrets::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
         ))
         .await
         .unwrap();
@@ -194,9 +194,9 @@ async fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_beare
 #[tokio::test]
 async fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_again() {
     let (_dir, store) = mail_store::testing::open().await;
-    let secrets = crate::secrets::Vault::in_memory();
-    let saved = crate::secrets::clients::registry_of(vec![
-        crate::secrets::clients::entry(
+    let secrets = mail_auth::Vault::in_memory();
+    let saved = mail_auth::clients::registry_of(vec![
+        mail_auth::clients::entry(
             &mail_domain::OAuthIssuer::Google,
             "client-id",
             Some("client-secret"),
@@ -228,9 +228,9 @@ async fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_brows
     );
     let account = account_of(&store, "ada@gmail.com").await;
     let kept = secrets
-        .get(&crate::secrets::Entry::new(
+        .get(&mail_auth::Entry::new(
             &account,
-            crate::secrets::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
         ))
         .await
         .unwrap();

@@ -58,7 +58,7 @@ wait_for "$SMTP_PORT" || exit 1
 wait_for "$POP3_PORT" || exit 1
 
 # A debug build under a test harness keeps its secrets in a scratch directory, never the person's
-# keyring (`mail-core/src/secrets/vault/scenario.rs`). These tests are run deliberately, against
+# keyring (`mail-auth/src/vault/scenario.rs`). These tests are run deliberately, against
 # servers of their own, so they are let through to it.
 export MAILO_ALLOW_REAL_KEYRING=1
 
@@ -75,12 +75,12 @@ run() {  # run <crate> <test-binary> <module>: the ignored tests of one module o
   fi
 }
 
-run mail-core runtime live_smtp
-run mail-core runtime live_imap
-run mail-core runtime live_pop3
+run mail-backends socket live_smtp
+run mail-backends socket live_imap
+run mail-backends socket live_pop3
 run mail-core    core    sync_path
 if [ "$WITH_NETWORK" -eq 1 ]; then
-  run mail-core runtime live_probe
+  run mail-backends socket live_probe
 else
   echo "live_probe      skipped (pass --network to include it; and set MAILO_LIVE_POP3 to the server it reaches)"
 fi

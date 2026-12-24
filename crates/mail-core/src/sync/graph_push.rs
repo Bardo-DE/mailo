@@ -9,8 +9,8 @@
 //! connect is lost, and the scheduler polls while it reconnects with its backoff.
 
 use super::Configured;
-use crate::backend::graph::relay::Relay;
 use crate::error::{CoreError, Logged};
+use mail_backends::graph::relay::Relay;
 use mail_domain::AccountId;
 use mail_domain::Incoming;
 use mail_store::{Reads, Store};

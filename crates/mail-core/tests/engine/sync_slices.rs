@@ -67,7 +67,7 @@ async fn fixture(count: u32, stop_after: Option<(usize, CancellationToken)>) -> 
         imap_fake::plan(port),
         imap_fake::backend(acct_account(), idle_only(now())),
         store.clone(),
-        mail_core::secrets::Vault::in_memory(),
+        mail_auth::Vault::in_memory(),
     );
     Fixture {
         engine,

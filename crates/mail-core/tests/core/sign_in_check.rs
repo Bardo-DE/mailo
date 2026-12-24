@@ -6,10 +6,10 @@
 //! login. Nothing here reaches a real server or a keyring.
 
 use crate::support::{account, now};
+use mail_auth::{Credential, SecretText};
 use mail_core::CoreError;
 use mail_core::Store;
 use mail_core::fixtures::{in_write, seed};
-use mail_core::secrets::{Credential, SecretText};
 use mail_core::sync::check_sign_in;
 use mail_domain::*;
 use mail_store::account::{self, NewAccount};
@@ -72,7 +72,7 @@ async fn added(
     port: u16,
     username: Username,
     password: &str,
-) -> (TempDir, Arc<Store>, mail_core::secrets::Vault) {
+) -> (TempDir, Arc<Store>, mail_auth::Vault) {
     // Plaintext because this is loopback to a server in this process.
     let incoming = Incoming::Pop3 {
         endpoint: Endpoint {
@@ -90,7 +90,7 @@ async fn added_on(
     incoming: Incoming,
     username: Username,
     password: &str,
-) -> (TempDir, Arc<Store>, mail_core::secrets::Vault) {
+) -> (TempDir, Arc<Store>, mail_auth::Vault) {
     let (dir, store) = seed::open().await;
     let store = Arc::new(store);
     let manual = presets::ManualPop3 {
@@ -123,10 +123,10 @@ async fn added_on(
     )
     .await
     .unwrap());
-    let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
+    let secrets: mail_auth::Vault = mail_auth::Vault::in_memory();
     secrets
         .set(
-            &mail_core::secrets::Entry::new(&account(), mail_core::secrets::Slot::IncomingPassword),
+            &mail_auth::Entry::new(&account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new(password.to_owned())),
         )
         .await

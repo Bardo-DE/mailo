@@ -1,9 +1,9 @@
 //! What more than one of these tests starts from: the account, the clock, a store, a server's
 //! capabilities and its password.
 
+use mail_auth::{Credential, SecretText};
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
-use mail_core::secrets::{Credential, SecretText};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, MoveExt,
     ServerLabels, ServerThreads, Supported, WatchMode,
@@ -87,10 +87,10 @@ pub fn caps() -> AccountCaps {
 }
 
 /// [`account`]'s incoming password, kept in `secrets`.
-pub fn with_password(secrets: &mail_core::secrets::Vault, password: &str) {
+pub fn with_password(secrets: &mail_auth::Vault, password: &str) {
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(&account(), mail_core::secrets::Slot::IncomingPassword),
+            &mail_auth::Entry::new(&account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new(password.to_owned())),
         )
         .unwrap();

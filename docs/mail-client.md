@@ -25,7 +25,8 @@ has to remember to read again after a write.
 ```
 mail-domain  mime  reader  proto  pim   (pure)
 mail-store                                                        (I/O: SQLite)
-mail-core: net, secrets → backend → runtime → schedule → agent → client  (I/O; layers in check-source.sh)
+mail-net → mail-auth → mail-backends                             (I/O: the wire, credentials, servers)
+mail-core: runtime → schedule → agent → client                   (I/O; layers in check-source.sh)
 mail-ui      → mail_core::client, the pure crates, dioxus, ds      (the window)
 mail-app     → mail-ui, mail-core                                  (binary, CLI, background)
 ```

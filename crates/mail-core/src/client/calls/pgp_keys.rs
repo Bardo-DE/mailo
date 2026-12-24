@@ -22,7 +22,7 @@ impl PgpKeys<'_> {
     /// `crate::pgp::keys::delete`.
     pub async fn delete(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         key: &PgpKey,
         with_secret: WithSecret,
     ) -> Result<(), crate::client::protect::PgpError> {
@@ -39,7 +39,7 @@ impl PgpKeys<'_> {
     /// `crate::pgp::keys::export_secret`.
     pub async fn export_secret(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         key: &PgpKey,
     ) -> Result<String, crate::client::protect::PgpError> {
         let (secrets, key) = (secrets.clone(), key.clone());
@@ -55,7 +55,7 @@ impl PgpKeys<'_> {
     /// `crate::pgp::keys::generate`.
     pub async fn generate(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         address: &str,
         now: Timestamp,
     ) -> Result<PgpKey, crate::client::protect::PgpError> {
@@ -72,7 +72,7 @@ impl PgpKeys<'_> {
     /// `crate::pgp::keys::import`.
     pub async fn import(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         bytes: &[u8],
         now: Timestamp,
     ) -> Result<Vec<Imported>, crate::client::protect::PgpError> {

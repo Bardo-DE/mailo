@@ -10,12 +10,12 @@
 //! not need a server runs normally.
 
 use crate::support::{account, caps, now, with_password};
+use mail_auth::ClientRegistry;
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_core::Store;
 use mail_core::fetch::{self, Effect, Event, First, Link, Step};
 use mail_core::fixtures::{in_read, in_write, seed};
-use mail_core::secrets::ClientRegistry;
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
 use mail_core::sync::report::PassEnd;
 use mail_core::{account, sync};
 use mail_domain::AccountId;
@@ -130,7 +130,7 @@ async fn an_account_with_no_credential_is_skipped_with_a_reason() {
     let (_dir, store) = configured(1, caps()).await;
     let out = crate::blocking::run_with(
         store,
-        mail_core::secrets::Vault::in_memory(),
+        mail_auth::Vault::in_memory(),
         &ClientRegistry::default(),
         now(),
         sync::report::Hooks::default(),
@@ -148,7 +148,7 @@ async fn an_account_with_no_credential_is_skipped_with_a_reason() {
 async fn an_unreachable_server_is_reported_per_account_not_thrown() {
     // Port 1 refuses. The pass should say so against that account and return.
     let (_dir, store) = configured(1, caps()).await;
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
     let out = crate::blocking::run_with(
@@ -174,7 +174,7 @@ async fn no_accounts_is_a_run_with_no_account_in_it() {
     let (_dir, store) = seed::open().await;
     let ends = crate::blocking::run_with(
         Arc::new(store),
-        mail_core::secrets::Vault::in_memory(),
+        mail_auth::Vault::in_memory(),
         &ClientRegistry::default(),
         now(),
         sync::report::Hooks::default(),
@@ -190,7 +190,7 @@ async fn a_whole_pass_against_a_real_server_lands_mail_and_reports_what_it_fetch
     // The assembly, end to end: stored plan, stored capabilities, a credential, a real server,
     // and a report of what the pass fetched. How it is worded is the command line's.
     let (_dir, store) = configured(11143, caps()).await;
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
     let ends = crate::blocking::run_with(
@@ -257,8 +257,8 @@ async fn a_whole_pass_against_a_real_server_lands_mail_and_reports_what_it_fetch
 /// a client's own endpoints are for.
 mod renewing_an_expired_sign_in {
     use super::*;
-    use mail_core::secrets::OAuthClient;
-    use mail_core::secrets::clients;
+    use mail_auth::OAuthClient;
+    use mail_auth::clients;
     use std::io::{Read as _, Write as _};
     use std::sync::Mutex;
 
@@ -348,8 +348,8 @@ mod renewing_an_expired_sign_in {
         (dir, store)
     }
 
-    fn key() -> mail_core::secrets::Entry {
-        mail_core::secrets::Entry::new(&account(), mail_core::secrets::Slot::IncomingPassword)
+    fn key() -> mail_auth::Entry {
+        mail_auth::Entry::new(&account(), mail_auth::Slot::IncomingPassword)
     }
 
     /// An OAuth credential expiring `minutes` from `now()`.
@@ -365,8 +365,7 @@ mod renewing_an_expired_sign_in {
     /// A registry whose one client signs in at the endpoints a test's own listener serves.
     fn registry_at(issuer: OAuthIssuer, ends: Endpoints) -> ClientRegistry {
         let client = OAuthClient {
-            endpoints: mail_core::secrets::oauth::Endpoints::parse(&ends.auth, &ends.token)
-                .unwrap(),
+            endpoints: mail_auth::oauth::Endpoints::parse(&ends.auth, &ends.token).unwrap(),
             ..clients::entry(&issuer, "client-id", None).unwrap()
         };
         clients::registry_of(vec![client])
@@ -379,7 +378,7 @@ mod renewing_an_expired_sign_in {
     #[tokio::test]
     async fn an_expired_access_token_is_renewed_and_the_new_one_stored() {
         let (_dir, store) = oauth_account().await;
-        let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
+        let secrets: mail_auth::Vault = mail_auth::Vault::in_memory();
         // Two hours past expiry, which is where every OAuth account ended up an hour after it
         // was added and stayed forever.
         secrets.blocking_set(&key(), &token(-120)).unwrap();
@@ -434,7 +433,7 @@ mod renewing_an_expired_sign_in {
         // Renewing on every pass would turn a five-minute poll into a five-minute round trip to
         // the issuer, and issuers rate-limit that.
         let (_dir, store) = oauth_account().await;
-        let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
+        let secrets: mail_auth::Vault = mail_auth::Vault::in_memory();
         secrets.blocking_set(&key(), &token(45)).unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
 
@@ -482,14 +481,11 @@ mod renewing_an_expired_sign_in {
         )
         .await
         .unwrap());
-        let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
+        let secrets: mail_auth::Vault = mail_auth::Vault::in_memory();
         secrets.blocking_set(&key(), &token(-120)).unwrap();
         secrets
             .blocking_set(
-                &mail_core::secrets::Entry::new(
-                    &account(),
-                    mail_core::secrets::Slot::IncomingPassword,
-                ),
+                &mail_auth::Entry::new(&account(), mail_auth::Slot::IncomingPassword),
                 &token(-120),
             )
             .unwrap();
@@ -544,16 +540,13 @@ mod renewing_an_expired_sign_in {
             },
         )
         .await;
-        let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
+        let secrets: mail_auth::Vault = mail_auth::Vault::in_memory();
         for purpose in [
-            mail_core::secrets::Slot::IncomingPassword,
-            mail_core::secrets::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
         ] {
             secrets
-                .set(
-                    &mail_core::secrets::Entry::new(&account(), purpose),
-                    &token(60),
-                )
+                .set(&mail_auth::Entry::new(&account(), purpose), &token(60))
                 .await
                 .unwrap();
         }
@@ -590,7 +583,7 @@ mod renewing_an_expired_sign_in {
         // The plan is what decides, not the credential: a password has no expiry and there is
         // nothing to renew it with.
         let (_dir, store) = configured(1, caps()).await;
-        let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
+        let secrets: mail_auth::Vault = mail_auth::Vault::in_memory();
         secrets
             .blocking_set(
                 &key(),
@@ -621,7 +614,7 @@ mod renewing_an_expired_sign_in {
         // problem is that this installation cannot renew, and the message has to say that. No
         // client at hand is an empty registry, handed in on purpose.
         let (_dir, store) = oauth_account().await;
-        let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
+        let secrets: mail_auth::Vault = mail_auth::Vault::in_memory();
         secrets.blocking_set(&key(), &token(-120)).unwrap();
 
         let out = crate::blocking::run_with(
@@ -652,7 +645,7 @@ mod renewing_an_expired_sign_in {
         // credential nobody has stored is two, and a second look in the same pass would be four.
         let reads = Arc::new(AtomicUsize::new(0));
         let seen = reads.clone();
-        let secrets = mail_core::secrets::Vault::watched(move |call, service, user| {
+        let secrets = mail_auth::Vault::watched(move |call, service, user| {
             if call == "get" && service == "mailo" && user.ends_with("/incoming") {
                 seen.fetch_add(1, Ordering::SeqCst);
             }
@@ -785,7 +778,7 @@ mod a_refused_sign_in {
     #[tokio::test]
     async fn the_pass_says_the_credential_was_rejected() {
         let (_dir, store) = configured(serve_refusing(), caps()).await;
-        let secrets = mail_core::secrets::Vault::in_memory();
+        let secrets = mail_auth::Vault::in_memory();
         with_password(&secrets, "definitely-not-the-password");
 
         let ends = crate::blocking::run_with(
@@ -823,7 +816,7 @@ mod a_refused_sign_in {
     #[tokio::test]
     async fn a_server_that_is_simply_down_is_not_a_refusal() {
         let (_dir, store) = configured(1, caps()).await; // port 1 refuses the connection
-        let secrets = mail_core::secrets::Vault::in_memory();
+        let secrets = mail_auth::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
         let ends = crate::blocking::run_with(
@@ -872,7 +865,7 @@ mod a_refused_sign_in {
         // The two halves joined: the classification the pass produces, fed to the decision the
         // loop makes. Either alone proves nothing about what the client does to a mail server.
         let (_dir, store) = configured(serve_refusing(), caps()).await;
-        let secrets = mail_core::secrets::Vault::in_memory();
+        let secrets = mail_auth::Vault::in_memory();
         with_password(&secrets, "wrong");
 
         let ends = crate::blocking::run_with(
@@ -949,7 +942,7 @@ mod a_server_asking_to_be_left_alone {
     #[tokio::test]
     async fn and_the_loop_waits_that_long_rather_than_the_usual_five_minutes() {
         let (_dir, store) = configured(serve_throttling(), caps()).await;
-        let secrets = mail_core::secrets::Vault::in_memory();
+        let secrets = mail_auth::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
         let ends = crate::blocking::run_with(
@@ -997,7 +990,7 @@ mod an_account_with_nothing_stored {
         let (_dir, store) = configured_with(1, caps(), auth).await;
         crate::blocking::run_with(
             store,
-            mail_core::secrets::Vault::in_memory(),
+            mail_auth::Vault::in_memory(),
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -1079,7 +1072,7 @@ mod an_account_with_nothing_stored {
     /// a test never asks the person's keyring anything, not even for a key that is not there.
     #[tokio::test]
     async fn the_account_listing_says_the_same_thing_in_fewer_words() {
-        let secrets = mail_core::secrets::Vault::in_memory();
+        let secrets = mail_auth::Vault::in_memory();
         let (_oauth_dir, oauth) = configured_with(
             1,
             caps(),
@@ -1257,14 +1250,11 @@ mod both_accounts_at_once {
 
         // Both accounts need a credential, or the one without it is skipped before it ever
         // opens a socket — and a test of concurrency with one participant proves nothing.
-        let secrets = mail_core::secrets::Vault::in_memory();
+        let secrets = mail_auth::Vault::in_memory();
         with_password(&secrets, "s3cr3t-pass");
         secrets
             .blocking_set(
-                &mail_core::secrets::Entry::new(
-                    &other_account(),
-                    mail_core::secrets::Slot::IncomingPassword,
-                ),
+                &mail_auth::Entry::new(&other_account(), mail_auth::Slot::IncomingPassword),
                 &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
             )
             .unwrap();
@@ -1346,7 +1336,7 @@ async fn fetching_a_part_of_a_pop3_message_is_refused_before_anything_is_sent() 
 
     let err = crate::blocking::fetch_part_with(
         &store,
-        mail_core::secrets::Vault::in_memory(),
+        mail_auth::Vault::in_memory(),
         &ClientRegistry::default(),
         id,
         &"2".parse().unwrap(),

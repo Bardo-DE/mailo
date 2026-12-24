@@ -71,7 +71,7 @@ pub struct Imported {
 /// kept: there is no identity it could sign for.
 pub async fn import(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     bytes: &[u8],
     password: &(dyn Fn() -> Option<String> + Sync),
     now: Timestamp,
@@ -107,7 +107,7 @@ pub async fn import(
 /// Keep `identity`: its private key in the keyring, its certificate and chain in the store.
 pub async fn import_identity(
     write: &mut Write,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     identity: &Identity,
     now: Timestamp,
 ) -> Result<Imported, SmimeError> {
@@ -178,7 +178,7 @@ pub async fn trust(
 /// Forget a certificate: its row, and — when confirmed — its private key in the keyring.
 pub async fn delete(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     cert: &SmimeCert,
     with_secret: WithSecret,
 ) -> Result<(), SmimeError> {
@@ -225,7 +225,7 @@ async fn account_of(reads: &mut impl Reads, cert: &SmimeCert) -> AccountId {
 /// chain.
 pub(crate) async fn identity_of(
     reads: &mut impl Reads,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     record: &SmimeCert,
 ) -> Result<Identity, SmimeError> {
     let account = account_of(reads, record).await;

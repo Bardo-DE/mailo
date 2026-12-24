@@ -5,11 +5,11 @@
 //! envelope, and that the blind ones were named *nowhere else*.
 
 use crate::fixture::{IDENTITY, acct_account, now, pop3_engine, pop3_sync};
+use mail_auth::Credential;
+use mail_auth::SecretText;
+use mail_auth::tokens::{AfterRefusal, Stored, Token, TokenSource};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::Pop3Engine;
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
-use mail_core::secrets::tokens::{AfterRefusal, Stored, Token, TokenSource};
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
@@ -379,13 +379,10 @@ async fn open(smtp_port: u16, pop_port: u16, tokens: Option<Arc<dyn TokenSource>
     .await
     .unwrap());
 
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(
-                &acct_account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ),
+            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();
@@ -999,9 +996,8 @@ struct Renewing {
     welcome: bool,
 }
 
-type Given<'a, T> = std::pin::Pin<
-    Box<dyn Future<Output = Result<T, mail_core::secrets::CredentialError>> + Send + 'a>,
->;
+type Given<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = Result<T, mail_auth::CredentialError>> + Send + 'a>>;
 
 impl TokenSource for Renewing {
     fn ahead<'a>(&'a self, _: Token) -> Given<'a, ()> {

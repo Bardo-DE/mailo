@@ -6,6 +6,9 @@ members = [
   "crates/mail-discover",
   "crates/mail-logic",
   "crates/mail-store",
+  "crates/mail-net",
+  "crates/mail-auth",
+  "crates/mail-backends",
   "crates/mail-core",
   "crates/mail-appkit",
   "crates/mail-os",
@@ -37,6 +40,9 @@ mail-ui-kit = { path = "crates/mail-ui-kit" }
 mail-ui = { path = "crates/mail-ui" }
 mail-core   = { path = "crates/mail-core", default-features = false }
 mail-domain = { path = "crates/mail-domain" }
+mail-net = { path = "crates/mail-net" }
+mail-auth = { path = "crates/mail-auth" }
+mail-backends = { path = "crates/mail-backends" }
 email-crypto = { version = "0.1.1", default-features = false }
 email-headers = "0.1.1"
 bimi = "0.1.1"
@@ -115,7 +121,7 @@ roxmltree = "0.21.2"
 rand = "0.8"
 regex = "1"
 reqwest = { version = "0.13", default-features = false }
-# The operating system's certificate verifier, behind the one TLS client configuration (`mail-core/src/net/roots.rs`); already in the tree through reqwest.
+# The operating system's certificate verifier, behind the one TLS client configuration (`mail-net/src/roots.rs`); already in the tree through reqwest.
 rustls-platform-verifier = "0.7"
 serde_json = "1"
 sha1 = "0.10"

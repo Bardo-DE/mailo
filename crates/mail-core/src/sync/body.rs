@@ -41,7 +41,7 @@ impl crate::mail::SyncOps<'_> {
 /// [`SyncOps::fetch_body`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn fetch_body_with(
     store: Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     message: mail_domain::MessageId,

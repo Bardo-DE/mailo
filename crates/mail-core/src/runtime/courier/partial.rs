@@ -11,8 +11,8 @@
 //! at two addresses, it has it for the message. The next sync says what the server holds either
 //! way.
 
-use crate::backend::Did;
 use crate::runtime::RuntimeError;
+use mail_backends::Did;
 use mail_domain::{MessageId, ProtoOp, RemoteRef};
 use mail_store::{Reads, StoreError, remote};
 
@@ -131,7 +131,7 @@ mod tests {
             remotes,
             role: MailboxRole::Archive,
         };
-        let why = RuntimeError::Net(crate::net::NetError::Unsupported("no".to_owned()));
+        let why = RuntimeError::Net(mail_net::NetError::Unsupported("no".to_owned()));
         let gone = Did::Lost {
             from: imap("INBOX", 1),
             into: Some("Archive".to_owned()),

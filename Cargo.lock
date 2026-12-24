@@ -4898,6 +4898,67 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-auth"
+version = "0.1.0"
+dependencies = [
+ "apple-native-keyring-store",
+ "atomic-write-file",
+ "base64 0.23.1",
+ "dirs",
+ "email-crypto",
+ "jiff",
+ "keyring-core",
+ "log",
+ "mail-auth",
+ "mail-domain",
+ "mail-net",
+ "mail-proto",
+ "oauth2",
+ "oo7",
+ "reqwest",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "url",
+ "uuid",
+ "windows-native-keyring-store",
+ "zbus-secret-service-keyring-store",
+ "zeroize",
+]
+
+[[package]]
+name = "mail-backends"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "dav-proto",
+ "futures-util",
+ "hex",
+ "jiff",
+ "log",
+ "mail-auth",
+ "mail-domain",
+ "mail-logic",
+ "mail-net",
+ "mail-proto",
+ "percent-encoding",
+ "rand 0.8.8",
+ "reqwest",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "mail-builder"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4911,40 +4972,34 @@ name = "mail-core"
 version = "0.1.0"
 dependencies = [
  "anyview",
- "apple-native-keyring-store",
  "atomic-write-file",
  "base64 0.23.1",
  "bimi",
  "bitflags 2.13.2",
  "blake3",
- "dav-proto",
- "dirs",
  "email-crypto",
  "email-headers",
  "email-sanitize",
  "flate2",
  "futures-util",
  "hex",
- "hickory-resolver",
- "hmac 0.12.1",
  "image",
  "interprocess",
  "jiff",
- "keyring-core",
  "log",
+ "mail-auth",
+ "mail-backends",
  "mail-core",
  "mail-discover",
  "mail-domain",
  "mail-logic",
+ "mail-net",
  "mail-parser",
  "mail-proto",
  "mail-store",
  "mime",
  "notify-rust",
- "oauth2",
- "oo7",
  "parking_lot",
- "percent-encoding",
  "proptest",
  "psl",
  "rand 0.8.8",
@@ -4952,30 +5007,19 @@ dependencies = [
  "reqwest",
  "roxmltree 0.21.3",
  "rustix",
- "rustls",
- "rustls-native-certs",
- "rustls-pki-types",
- "rustls-platform-verifier",
- "secrecy",
  "serde",
  "serde_json",
- "sha1 0.10.7",
  "sha2 0.10.9",
- "socket2",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tokio-rustls",
  "tokio-tungstenite",
  "tokio-util",
- "toml",
  "url",
  "uuid",
  "widestring",
- "windows-native-keyring-store",
  "xattr",
  "zbus",
- "zbus-secret-service-keyring-store",
  "zeroize",
 ]
 
@@ -5050,6 +5094,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-net"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "email-crypto",
+ "flate2",
+ "hex",
+ "hickory-resolver",
+ "hmac 0.12.1",
+ "jiff",
+ "log",
+ "mail-discover",
+ "mail-domain",
+ "mail-net",
+ "mail-proto",
+ "rand 0.8.8",
+ "reqwest",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "rustls-platform-verifier",
+ "sha1 0.10.7",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "url",
+]
+
+[[package]]
 name = "mail-os"
 version = "0.1.0"
 dependencies = [
@@ -5065,6 +5139,7 @@ dependencies = [
  "mail-core",
  "mail-domain",
  "mail-logic",
+ "mail-net",
  "mail-proto",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

@@ -7,10 +7,12 @@ use mail_logic::contacts::Imported;
 use crate::environment::Environment;
 use crate::error::CoreError;
 use crate::runtime::RuntimeError;
-use crate::runtime::books::{self, Books, Dav, Login};
-use crate::secrets::ClientRegistry;
-use crate::secrets::{Credential, Held, SecretText};
+use crate::runtime::books;
 use jiff::Timestamp;
+use mail_auth::ClientRegistry;
+use mail_auth::{Credential, Held, SecretText};
+use mail_backends::carddav::Dav;
+use mail_backends::{Books, Login};
 use mail_domain::HttpAuth;
 use mail_domain::pim::vcard::{self, Email};
 use mail_store::contact;
@@ -21,7 +23,7 @@ use std::sync::Arc;
 pub mod groups;
 pub mod people;
 
-pub use crate::runtime::books::How;
+pub use mail_backends::How;
 /// The address book's own types, which a front end names to read and edit it.
 pub use mail_store::contact::{
     AddressBook, Card, CardId, Contact, Edit, Group, GroupId, Home, Kind, Origin,
@@ -233,7 +235,7 @@ pub enum Synced {
 /// What signing in to an address book server draws on: where the secrets are kept, what the
 /// program was started with, the OAuth clients earlier sign-ins recorded, and the time.
 struct SignIn<'a> {
-    secrets: &'a crate::secrets::Vault,
+    secrets: &'a mail_auth::Vault,
     env: &'a Environment,
     saved: &'a ClientRegistry,
     now: Timestamp,
@@ -250,7 +252,7 @@ async fn sync(
     sign_in: &SignIn<'_>,
 ) -> Result<Synced, CoreError> {
     let accounts = crate::sync::connected(accounts);
-    let http = books::client().map_err(RuntimeError::from)?;
+    let http = mail_backends::carddav::client().map_err(RuntimeError::from)?;
     let mut synced = Vec::new();
 
     if url.is_none() {
@@ -371,7 +373,7 @@ async fn login_for(
         now,
     } = *sign_in;
     if let Some(login) = login {
-        let key = crate::secrets::Entry::new(&account.id, crate::secrets::Slot::ContactsPassword);
+        let key = mail_auth::Entry::new(&account.id, mail_auth::Slot::ContactsPassword);
         let password = match env.password.as_deref() {
             Some(password) if !password.is_empty() => {
                 secrets
@@ -386,14 +388,14 @@ async fn login_for(
                 Ok(Credential::Password(password)) => password.expose().to_owned(),
                 // A keyring that did not answer may hold the password: it is waited for, not
                 // asked for again.
-                Err(error) => match crate::secrets::SecretTrouble::of_vault(&error) {
-                    crate::secrets::SecretTrouble::Unreachable(why) => {
+                Err(error) => match mail_auth::SecretTrouble::of_vault(&error) {
+                    mail_auth::SecretTrouble::Unreachable(why) => {
                         return Err(CoreError::from(AccountError::KeyringUnreachable {
                             address: login.to_owned(),
                             why,
                         }));
                     }
-                    crate::secrets::SecretTrouble::Absent => {
+                    mail_auth::SecretTrouble::Absent => {
                         return Err(CoreError::from(AccountError::NoServicePassword {
                             login: login.to_owned(),
                         }));
@@ -410,16 +412,16 @@ async fn login_for(
         return Ok(presenting(password, login.to_owned()));
     }
     let stored = secrets
-        .get(&crate::secrets::Entry::new(
+        .get(&mail_auth::Entry::new(
             &account.id,
-            crate::secrets::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
         ))
         .await
         .map_err(|e| {
             CoreError::unread_credential(
                 &account.address,
                 &account.plan.auth,
-                crate::secrets::SecretTrouble::of_vault(&e),
+                mail_auth::SecretTrouble::of_vault(&e),
             )
         })?;
     match crate::sync::renewed(account, stored, secrets, saved, now).await? {

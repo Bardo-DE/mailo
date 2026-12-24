@@ -1,21 +1,19 @@
-//! Driving a Microsoft Graph account: [`crate::backend::graph::Graph`] and
+//! Driving a Microsoft Graph account: [`mail_backends::graph::Graph`] and
 //! [`crate::runtime::courier`] put together, a folder at a time. How Graph is asked is the
 //! backend's, and what is kept is the courier's; what a pass does and in what order is
 //! `crate::sync`'s, as for every account of folders.
 
 pub mod push;
 
-pub use crate::backend::graph::{CHUNK, Client, Limits, MAX_MESSAGE, send_mime, send_mime_within};
-
-use crate::backend::AutoReply;
-use crate::backend::graph::Graph;
 use crate::runtime::courier::Courier;
 use crate::runtime::sending::Login;
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{Logged, RuntimeError, Searched, SyncReport};
-use crate::secrets::tokens::{GraphReach, graph_token};
-use crate::secrets::{ClientRegistry, Held, TokenSource, UnusableCredential, Vault};
 use jiff::{SignedDuration, Timestamp};
+use mail_auth::tokens::{GraphReach, graph_token};
+use mail_auth::{ClientRegistry, Held, TokenSource, UnusableCredential, Vault};
+use mail_backends::AutoReply;
+use mail_backends::graph::Graph;
 use mail_domain::{
     AccountCaps, AccountId, AccountPlan, AuthPlan, Filter, MailboxRef, MessageId, RemoteRef,
     Vacation, WatchMode, presets::graph_poll_every,
@@ -235,7 +233,7 @@ pub async fn set_replies(
         return Err(UnusableCredential::GraphNeedsMicrosoft.into());
     };
     let client =
-        crate::secrets::clients::client(saved, issuer).ok_or(UnusableCredential::NoOAuthClient)?;
+        mail_auth::clients::client(saved, issuer).ok_or(UnusableCredential::NoOAuthClient)?;
     let reach = GraphReach::of(plan);
     let token = graph_token(account.clone(), client, reach, secrets, now).await?;
     let server = Graph::new(account, caps, Arc::new(Held::new(token)))?;

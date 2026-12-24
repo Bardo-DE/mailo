@@ -1,7 +1,6 @@
 //! JMAP: HTTPS to a session URL, one request round for the whole account.
 
 use super::{Access, Answer, Pass, Wait};
-use crate::net::time::Clock;
 use crate::runtime::{JmapEngine, RuntimeError, Searched, Woke};
 use crate::sync::live::{lost, pushes, unsupported};
 use crate::sync::report::{Done, PassFailure};
@@ -10,6 +9,7 @@ use crate::sync::{Mode, poll_floor};
 use mail_domain::{Filter, Folder, JMAP_ALL, LabelId, MailboxRef};
 use mail_logic::accounts::Configured;
 use mail_logic::schedule::Lost;
+use mail_net::time::Clock;
 use mail_proto::Storage;
 use std::sync::Arc;
 use std::time::Duration;

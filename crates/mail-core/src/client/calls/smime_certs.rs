@@ -22,7 +22,7 @@ impl SmimeCerts<'_> {
     /// `crate::smime::certs::delete`.
     pub async fn delete(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         cert: &SmimeCert,
         with_secret: WithSecret,
     ) -> Result<(), crate::client::protect::SmimeError> {
@@ -39,7 +39,7 @@ impl SmimeCerts<'_> {
     /// `crate::smime::certs::import`.
     pub async fn import(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         bytes: &[u8],
         password: impl Fn() -> Option<String> + Send + Sync + 'static,
         now: Timestamp,

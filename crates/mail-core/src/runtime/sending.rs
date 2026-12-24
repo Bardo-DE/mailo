@@ -16,18 +16,18 @@ mod settle;
 
 pub use settle::{Login, Mark, Outcome, Settled, Then, settle};
 
-use crate::backend::graph::Client;
-use crate::backend::socket::Smtp;
-use crate::backend::{Answer, Error, Letter, Submit};
-use crate::net::NetError;
-use crate::net::time::Clock;
 use crate::runtime::{Logged, RuntimeError};
-use crate::secrets::TokenSource;
 use jiff::Timestamp;
+use mail_auth::TokenSource;
+use mail_backends::graph::Client;
+use mail_backends::socket::Smtp;
+use mail_backends::{Answer, Error, Letter, Submit};
 use mail_domain::{
     AccountId, AccountPlan, DraftId, Endpoint, Incoming, MailboxRef, MessageId, Outgoing, ProtoOp,
     RemoteRef, Retry, Retryable, SendState, SystemFlag,
 };
+use mail_net::NetError;
+use mail_net::time::Clock;
 use mail_proto::SizeLimit;
 use mail_store::{Store, StoreError};
 use std::sync::Arc;

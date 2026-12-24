@@ -6,11 +6,11 @@
 //! ends is `sync::live`'s own tests, against a protocol with no server.
 
 use crate::support::{account, now};
+use mail_auth::ClientRegistry;
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_core::Store;
 use mail_core::fixtures::{in_write, seed};
-use mail_core::secrets::ClientRegistry;
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
 use mail_core::sync::live::{self, Heard};
 use mail_domain::AccountId;
 use mail_domain::*;
@@ -142,11 +142,11 @@ async fn configured(port: u16, watch: WatchMode) -> (TempDir, Arc<Store>) {
     (dir, store)
 }
 
-fn secrets() -> mail_core::secrets::Vault {
-    let secrets = mail_core::secrets::Vault::in_memory();
+fn secrets() -> mail_auth::Vault {
+    let secrets = mail_auth::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(&account(), mail_core::secrets::Slot::IncomingPassword),
+            &mail_auth::Entry::new(&account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
         )
         .unwrap();

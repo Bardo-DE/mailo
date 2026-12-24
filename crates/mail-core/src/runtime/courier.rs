@@ -1,6 +1,6 @@
 //! Carrying between a server and the store: what is wanted, what is saved and in what order.
 //!
-//! It knows [`crate::backend`]'s traits and no protocol. A page is saved before the next is asked
+//! It knows [`mail_backends`]'s traits and no protocol. A page is saved before the next is asked
 //! for, and the cursor last; an action's reply is settled by what the server did, whole or not.
 
 mod decide;
@@ -9,11 +9,6 @@ mod partial;
 
 pub use looks::PartBudget;
 
-use crate::backend::{
-    self, Action, Bytes, Depth, Did, Got, Hits, Letter, Named, Next, Pull, Remote, Search, Seen,
-    Start, Submit,
-};
-use crate::net::NetError;
 use crate::runtime::assemble::{Arrival, Destination, Keep, absorb_counted};
 use crate::runtime::pass::{
     dispatched, first_stored, given_up, hold_folder, keep_server_sizes, settle,
@@ -23,12 +18,17 @@ use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
 use crate::runtime::wanted::{UNREADABLE_RETRY, Wanted, by_band, header_slice};
 use crate::runtime::{Logged, RuntimeError, SyncReport};
 use jiff::Timestamp;
+use mail_backends::{
+    Action, Bytes, Depth, Did, Got, Hits, Letter, Named, Next, Pull, Remote, Search, Seen, Start,
+    Submit,
+};
 use mail_domain::archive::Placement;
 use mail_domain::{
     AccountCaps, AccountId, AccountPlan, Filter, Ingest, LabelId, MailboxRef, MailboxRole,
     MessageId, OutboxId, ProtoOp, RemoteRef, Retry, Retryable, SendState, SyncCursor, UidValidity,
 };
 use mail_logic::dispatch::Dispatch;
+use mail_net::NetError;
 use mail_proto::backend::imap::move_target;
 use mail_proto::{ProtoError, Refusal};
 use mail_store::outbox::Settle;
@@ -406,7 +406,7 @@ impl Courier {
     /// Store messages new here, then their flags and labels: those sit on messages that exist.
     async fn absorb(
         &self,
-        came: Vec<backend::Message>,
+        came: Vec<mail_backends::Message>,
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
@@ -538,7 +538,7 @@ impl Courier {
     /// Store whole messages, and rest those that could not be read. How many came.
     async fn keep_bodies(
         &self,
-        got: Vec<backend::Message>,
+        got: Vec<mail_backends::Message>,
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<usize, RuntimeError> {

@@ -4,7 +4,6 @@
 //! An engine runs a pass and waits for the next; this is the vocabulary of them all, so that none
 //! depends on another.
 
-use crate::net::time::Clock;
 use crate::runtime::RuntimeError;
 use crate::runtime::error::Logged;
 use jiff::Timestamp;
@@ -12,6 +11,7 @@ use mail_domain::AccountId;
 use mail_domain::{FolderWork, MailboxRef, MessageId, OutboxId, Patch, ProtoOp, RemoteRef, Retry};
 use mail_logic::contact::learn::Submission;
 use mail_logic::dispatch::{Answered, Dispatch};
+use mail_net::time::Clock;
 use mail_store::outbox::{Settle, Settled};
 use mail_store::{Store, StoreError, contact, draft, folder, message, outbox, remote};
 use std::sync::Arc;

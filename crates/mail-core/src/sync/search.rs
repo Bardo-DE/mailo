@@ -43,7 +43,7 @@ impl crate::mail::SyncOps<'_> {
 /// [`SyncOps::search_server`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn search_server_with(
     store: &Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     account: &Configured,
     filter: &Filter,

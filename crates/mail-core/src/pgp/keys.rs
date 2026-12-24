@@ -89,7 +89,7 @@ pub(crate) async fn with_revokers(
 /// the one used, and mail encrypted to the first would still need the first.
 pub async fn generate(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     address: &str,
     now: Timestamp,
 ) -> Result<PgpKey, PgpError> {
@@ -147,7 +147,7 @@ pub struct Imported {
 /// nobody's here is refused rather than kept, since there is no identity it could sign for.
 pub async fn import(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     bytes: &[u8],
     now: Timestamp,
 ) -> Result<Vec<Imported>, PgpError> {
@@ -180,7 +180,7 @@ pub async fn import(
 
 async fn import_secret(
     write: &mut Write,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     secret: &SecretKey,
     now: Timestamp,
 ) -> Result<Imported, PgpError> {
@@ -244,7 +244,7 @@ pub fn export_public(key: &PgpKey) -> Result<String, PgpError> {
 /// The secret key, armored, from the keyring. Only for a key whose secret half is held.
 pub async fn export_secret(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     key: &PgpKey,
 ) -> Result<String, PgpError> {
     if key.secret != SecretHeld::Held {
@@ -258,7 +258,7 @@ pub async fn export_secret(
 /// Forget a key: its row, and — when confirmed — its secret half in the keyring.
 pub async fn delete(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     key: &PgpKey,
     with_secret: WithSecret,
 ) -> Result<(), PgpError> {
@@ -317,7 +317,7 @@ async fn account_of(reads: &mut impl Reads, key: &PgpKey) -> AccountId {
 /// `ask` is asked only for a protected key, and only once.
 pub(crate) async fn unlocking(
     reads: &mut impl Reads,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     key: &PgpKey,
     ask: Ask<'_>,
 ) -> Result<openpgp::Unlocking, PgpError> {

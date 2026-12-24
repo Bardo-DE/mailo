@@ -4,12 +4,12 @@
 use super::{Access, Answer, Pass, verdict};
 use crate::error::CoreError;
 use crate::runtime::Pop3Engine;
-use crate::runtime::pop3::ServerCopies;
-use crate::secrets::Credential;
-use crate::secrets::tokens::Stored;
 use crate::sync::report::{Done, PassFailure};
 use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Configured, Mode, PassError};
+use mail_auth::Credential;
+use mail_auth::tokens::Stored;
+use mail_backends::socket::ServerCopies;
 use mail_domain::{MailboxRef, Retryable};
 use mail_logic::offline::Remove;
 use mail_store::{Store, remote};

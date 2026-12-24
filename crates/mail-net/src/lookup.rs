@@ -1,0 +1,194 @@
+//! The network half of looking things up: DNS and plain HTTPS fetches.
+//!
+//! What an address's lookup asks, in which order, and what each answer means is
+//! `mail_discover::search`'s. This module asks: DNS over the system resolver (hickory,
+//! [`SystemDns`]), and documents over [`crate::clients`] ([`Documents`]).
+//!
+//! [`SystemDns`] also answers BIMI's TXT lookups (`mail_core::runtime::bimi::Txt`), which is why it
+//! is a type of its own and not part of a discovery module.
+//!
+//! HTTPS only, with certificate verification, and no plain-HTTP fallback: a configuration
+//! document fetched in the clear could name any server at all. Redirects are followed to `https:`
+//! only. A caller that wants a bound on a whole search wraps it in [`TOTAL`].
+
+use crate::http::{BodyError, body_up_to};
+use mail_discover::{Mx, Page, Silence, Srv};
+use std::fmt;
+use std::time::Duration;
+
+/// How long a server may say nothing, and how long a DNS query may take.
+pub const PER_REQUEST: Duration = Duration::from_secs(4);
+
+/// How long a whole discovery search may take.
+pub const TOTAL: Duration = Duration::from_secs(25);
+
+/// The most a fetched document may weigh: a longer one is [`Silence::Unreadable`]. Real
+/// configuration documents are a few kilobytes.
+pub const DOCUMENT_LIMIT: usize = 256 * 1024;
+
+/// The most redirects to follow.
+const REDIRECTS: usize = 3;
+
+/// Why a DNS question was not answered with records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Miss {
+    /// The source answered: there is nothing there (no records).
+    Absent,
+    /// No answer: the resolver or the network failed, or it timed out.
+    Unreachable(String),
+}
+
+/// The system's resolver, from `/etc/resolv.conf` or the platform's equivalent.
+pub struct SystemDns(hickory_resolver::TokioResolver);
+
+impl fmt::Debug for SystemDns {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SystemDns")
+    }
+}
+
+impl SystemDns {
+    pub fn new() -> Result<Self, crate::NetError> {
+        let mut builder = hickory_resolver::TokioResolver::builder_tokio()
+            .map_err(|e| crate::NetError::connect("no DNS configuration", e))?;
+        builder.options_mut().timeout = PER_REQUEST;
+        builder.options_mut().attempts = 1;
+        builder
+            .build()
+            .map(SystemDns)
+            .map_err(|e| crate::NetError::connect("cannot start a resolver", e))
+    }
+
+    /// The TXT records at `name`, each one's strings joined as RFC 7208 §3.3 joins SPF's. A
+    /// string that is not UTF-8 is read lossily: every record read from TXT here is ASCII.
+    pub async fn txt_records(&self, name: &str) -> Result<Vec<String>, Miss> {
+        use hickory_resolver::proto::rr::RData;
+        let lookup = self.0.txt_lookup(name).await.map_err(dns_miss)?;
+        Ok(lookup
+            .answers()
+            .iter()
+            .filter_map(|record| match &record.data {
+                RData::TXT(txt) => Some(
+                    txt.txt_data
+                        .iter()
+                        .map(|part| String::from_utf8_lossy(part))
+                        .collect::<String>(),
+                ),
+                _ => None,
+            })
+            .collect())
+    }
+}
+
+impl SystemDns {
+    /// The SRV records of `name` (`_imaps._tcp.example.org`).
+    pub async fn srv(&self, name: &str) -> Result<Vec<Srv>, Silence> {
+        use hickory_resolver::proto::rr::RData;
+        let lookup = self.0.srv_lookup(name).await.map_err(silence)?;
+        Ok(lookup
+            .answers()
+            .iter()
+            .filter_map(|record| match &record.data {
+                RData::SRV(srv) => Some(Srv {
+                    priority: srv.priority,
+                    weight: srv.weight,
+                    port: srv.port,
+                    target: srv.target.to_utf8(),
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+
+    /// The MX records of `domain`.
+    pub async fn mx(&self, domain: &str) -> Result<Vec<Mx>, Silence> {
+        use hickory_resolver::proto::rr::RData;
+        let lookup = self.0.mx_lookup(domain).await.map_err(silence)?;
+        Ok(lookup
+            .answers()
+            .iter()
+            .filter_map(|record| match &record.data {
+                RData::MX(mx) => Some(Mx {
+                    preference: mx.preference,
+                    host: mx.exchange.to_utf8(),
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+}
+
+fn dns_miss(e: hickory_resolver::net::NetError) -> Miss {
+    if e.is_no_records_found() {
+        Miss::Absent
+    } else {
+        Miss::Unreachable(e.to_string())
+    }
+}
+
+fn silence(e: hickory_resolver::net::NetError) -> Silence {
+    match dns_miss(e) {
+        Miss::Absent => Silence::Nothing,
+        Miss::Unreachable(_) => Silence::Unreachable,
+    }
+}
+
+/// A client configured for fetching configuration documents: https only, redirects only to
+/// `https:` and at most [`REDIRECTS`] of them, and [`PER_REQUEST`] for each server on the way.
+///
+/// Not kept to the public internet as [`crate::public`]'s clients are: discovery starts from the
+/// person's own address, and a self-hosted or split-horizon server on their network (a private
+/// address, a `.home.arpa` name) is the one they are adding. That holds for a redirect too.
+///
+/// A builder so a test can trust its own certificate and point names at a local listener;
+/// everything that makes the fetch safe is already set.
+pub fn client_builder() -> reqwest::ClientBuilder {
+    let every_hop = PER_REQUEST * (REDIRECTS as u32 + 1);
+    crate::clients::account_builder(crate::clients::Redirects::HttpsUpTo(REDIRECTS))
+        .timeout(every_hop)
+        .read_timeout(PER_REQUEST)
+        .connect_timeout(PER_REQUEST)
+        .https_only(true)
+}
+
+/// Fetches documents over a client of [`client_builder`]'s, reading at most [`DOCUMENT_LIMIT`]
+/// bytes of each.
+#[derive(Debug, Clone)]
+pub struct Documents(reqwest::Client);
+
+impl Documents {
+    pub fn new() -> Result<Self, crate::NetError> {
+        crate::clients::build(client_builder()).map(Self)
+    }
+
+    /// Over `client`, which a test has told what to trust.
+    #[cfg(feature = "testing")]
+    pub fn over(client: reqwest::Client) -> Self {
+        Self(client)
+    }
+}
+
+impl Documents {
+    /// What the server at `url` says, whatever its status.
+    pub async fn get(&self, url: &str) -> Result<Page, Silence> {
+        let answer = self.0.get(url).send().await.map_err(|e| unanswered(&e))?;
+        let status = answer.status().as_u16();
+        let body = body_up_to(answer, DOCUMENT_LIMIT)
+            .await
+            .map_err(|why| match why {
+                BodyError::TooLarge(_) => Silence::Unreadable,
+                BodyError::Read(why) => unanswered(&why),
+            })?;
+        Ok(Page { status, body })
+    }
+}
+
+/// A server that was not there, or did not answer in time, is told from one that answered with
+/// something that is not HTTP.
+fn unanswered(why: &reqwest::Error) -> Silence {
+    if why.is_timeout() || why.is_connect() {
+        Silence::Unreachable
+    } else {
+        Silence::Unreadable
+    }
+}

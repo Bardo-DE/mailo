@@ -22,10 +22,10 @@
 
 use crate::environment::Environment;
 use crate::error::Logged;
-pub use crate::net::time::Clock;
+pub use mail_net::time::Clock;
 
-use crate::secrets::{ClientRegistry, Vault};
 use jiff::Timestamp;
+use mail_auth::{ClientRegistry, Vault};
 use mail_domain::providers::Providers;
 use mail_store::Store;
 use std::sync::Arc;
@@ -37,7 +37,7 @@ use tokio::runtime::Handle;
 /// A handle starts with none at hand ([`OAuthClients::default`]): every OAuth sign-in it starts
 /// stops at "needs a client id", and nothing reaches an issuer. The program hands it
 /// [`OAuthClients::here`], this installation's; a test hands it the clients it means to have
-/// (`crate::secrets::testing::fake_clients`), or none on purpose.
+/// (`mail_auth::testing::fake_clients`), or none on purpose.
 #[derive(Debug, Clone)]
 pub enum OAuthClients {
     /// Exactly these.
@@ -45,8 +45,8 @@ pub enum OAuthClients {
     /// Read from `files` at each use, so a client a sign-in records is the next sign-in's and
     /// the next renewal's; and `added`, the ones the person's own providers name.
     Files {
-        files: crate::secrets::clients::Files,
-        added: Vec<crate::secrets::OAuthClient>,
+        files: mail_auth::clients::Files,
+        added: Vec<mail_auth::OAuthClient>,
     },
 }
 
@@ -58,19 +58,19 @@ impl Default for OAuthClients {
 }
 
 impl OAuthClients {
-    /// This installation's (`crate::secrets::clients`), the bardo desktop's taken over the first
+    /// This installation's (`mail_auth::clients`), the bardo desktop's taken over the first
     /// time. For the program's edge alone: a test that called it would sign in as mailo with
     /// whatever the machine it runs on has set up.
     pub fn here(providers: &Providers) -> Self {
-        let files = crate::secrets::clients::Files::here();
+        let files = mail_auth::clients::Files::here();
         // Nothing is lost by a failure: the clients are read from where they are until an import
         // has been made, and it is tried again at the next start.
-        if let Err(why) = crate::secrets::clients::import(&files) {
+        if let Err(why) = mail_auth::clients::import(&files) {
             log::warn!("the desktop's OAuth clients could not be taken over: {why}");
         }
         OAuthClients::Files {
             files,
-            added: crate::secrets::clients::added(providers),
+            added: mail_auth::clients::added(providers),
         }
     }
 
@@ -80,15 +80,15 @@ impl OAuthClients {
         match self {
             OAuthClients::Given(clients) => Ok(clients.clone()),
             OAuthClients::Files { files, added } => {
-                Ok(crate::secrets::clients::load(files)?.with(added))
+                Ok(mail_auth::clients::load(files)?.with(added))
             }
         }
     }
 
     /// Whether these clients can sign a personal Microsoft account in
-    /// (`crate::secrets::clients::personal_microsoft_ready`).
+    /// (`mail_auth::clients::personal_microsoft_ready`).
     pub fn takes_personal_microsoft(&self) -> bool {
-        crate::secrets::clients::personal_microsoft_ready(&self.saved())
+        mail_auth::clients::personal_microsoft_ready(&self.saved())
     }
 
     /// The same, for the places that sign in and can do without: a registry that cannot be read is
@@ -365,7 +365,7 @@ mod tests {
     }
 
     /// The client of one provider a person added.
-    fn fake_added() -> Vec<crate::secrets::clients::OAuthClient> {
+    fn fake_added() -> Vec<mail_auth::clients::OAuthClient> {
         let row = r#"
             [[provider]]
             id = "home"
@@ -380,7 +380,7 @@ mod tests {
             scopes = ["mail"]
             client_id = "mailo-at-home"
         "#;
-        crate::secrets::clients::added(&Providers::with(row).unwrap())
+        mail_auth::clients::added(&Providers::with(row).unwrap())
     }
 
     #[tokio::test]
@@ -390,16 +390,16 @@ mod tests {
         let none = ClientRegistry::default();
         assert_eq!(mail.clients().unwrap(), none);
         assert_eq!(mail.saved_clients(), none);
-        let fake = crate::secrets::testing::fake_clients();
+        let fake = mail_auth::testing::fake_clients();
         let given = mail.clone().with_clients(fake.clone());
         assert_eq!(given.clients().unwrap(), fake);
         assert_eq!(given.saved_clients(), fake);
         // Files are read at each use, and a file that is not there is empty.
         let dir = tempfile::tempdir().unwrap();
         let files = mail.with_oauth_clients(OAuthClients::Files {
-            files: crate::secrets::clients::Files {
+            files: mail_auth::clients::Files {
                 recorded: Some(dir.path().join("oauth.json")),
-                ..crate::secrets::clients::Files::default()
+                ..mail_auth::clients::Files::default()
             },
             added: fake_added(),
         });
@@ -407,7 +407,7 @@ mod tests {
         let home = &fake_added()[0];
         assert_eq!(
             files.clients().unwrap(),
-            crate::secrets::clients::registry_of(vec![home.clone()])
+            mail_auth::clients::registry_of(vec![home.clone()])
         );
     }
 }

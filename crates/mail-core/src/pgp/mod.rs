@@ -137,11 +137,10 @@ pub async fn lookup_address(
     address: &str,
     now: Timestamp,
 ) -> Result<Option<PgpKey>, PgpError> {
-    let http = crate::net::wkd::client().map_err(RuntimeError::from)?;
-    let Some(cert) =
-        crate::net::wkd::lookup(&http, address, now, &crate::runtime::reading::crypto())
-            .await
-            .map_err(RuntimeError::from)?
+    let http = mail_net::wkd::client().map_err(RuntimeError::from)?;
+    let Some(cert) = mail_net::wkd::lookup(&http, address, now, &crate::runtime::reading::crypto())
+        .await
+        .map_err(RuntimeError::from)?
     else {
         return Ok(None);
     };

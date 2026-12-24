@@ -14,11 +14,14 @@ Effects live at the edges, and the layering encodes that:
 - `mail-discover` is pure too: which servers an address's mail is on. It names the questions to ask
   (documents, SRV and MX records) and reads the answers; `mail-core` asks them.
 - `mail-store` may touch the disk, and is the only crate that speaks SQL.
+- `mail-net`, `mail-auth` and `mail-backends` are the I/O under `mail-core`, each a crate over the
+  one before: the wire (connections, TLS, DNS, HTTP), the credentials, and what a server is asked, a
+  protocol at a time. None names a store or draws, and `mail-backends` cannot touch what is kept
+  because `mail-store` is not among its dependencies.
 - `mail-core` may use tokio, but has no window and no terminal in it. Its layers, held by
-  `scripts/check-source.sh`: `net` (the wire: connections, TLS, DNS, HTTP) and `secrets` (the
-  credentials) open sockets and name no store; `backend` is what a server is asked, a protocol
-  at a time, and names no store either; `runtime` the engines over them, and `schedule` the
-  scheduler over the engines; `agent` the background watch; `client` the one door to mail, logic only, over all of it and named by none.
+  `scripts/check-source.sh`: `runtime` the engines over those three crates, and `schedule` the
+  scheduler over the engines; `agent` the background watch; `client` the one door to mail, logic
+  only, over all of it and named by none.
 - `mail-ui` draws the window over `mail_core::client`; it names no `mail-store`, and nothing of
   `mail-core` but the client.
 - `mail-app` is the program: it makes the client, hands it to the window, and holds the terminal
@@ -81,7 +84,7 @@ One `error.rs` per crate, built with `thiserror`, carrying the cause a caller ca
 field. Every error type implements `mail_domain::Retryable`, because the outbox must choose
 between backing off, asking for reauthentication and giving up.
 
-- No `anyhow` in `mail-core` (its wire, secrets, drivers and engines) or below.
+- No `anyhow` in `mail-core` or below.
 - No `unwrap()` or `expect()` outside tests unless a comment on the line proves the invariant.
 - `panic!` is for programmer error only. Malformed mail is never a panic: every byte from the
   network is hostile.
@@ -156,13 +159,14 @@ for s in scripts/check-*.sh; do bash "$s"; done
 ```
 
 - `check-boundary.sh`: `scripts/boundary.toml` lists what a group of crates may never reach, through
-  any chain (`[[forbid]]`), or name in their own `Cargo.toml` (`[[forbid_direct]]`): the pure crates no tokio, rusqlite, dioxus, reqwest, keyring or bus; `mail-core` nothing
+  any chain (`[[forbid]]`), or name in their own `Cargo.toml` (`[[forbid_direct]]`): the pure crates no tokio, rusqlite, dioxus, reqwest, keyring or bus; `mail-net`, `mail-auth` and
+  `mail-backends` no store, nothing that draws and nothing above themselves; `mail-core` nothing
   that draws a window; the store no anyview; the window's kit nothing above it. The app crates and the
   window's crates name no store crate. The layers inside `mail-core` and `mail-ui`, and what the
   crates over `mail-core` may name of it, are `check-source.sh`'s.
 - `check-source.sh`: the greps over sources that are not dependencies: no part of the window named
   in the lower crates, anyview's paths, no runtime, environment read or terminal in `mail-core` and
-  the libraries under it, no `Result<_, String>` in `mail-core`, no SQL above `mail-store`, and the
+  the libraries under it, no `Result<_, String>` in `mail-core` or `mail-backends`, no SQL above `mail-store`, and the
   word lists that live in data. What `mail-logic` and `mail-discover` may call (a clock, a fresh
   id, the environment, the terminal) is clippy's: their `clippy.toml` and `[lints]`.
 - Test binaries are named in each crate's `Cargo.toml` (`autotests = false` and a `[[test]]` for

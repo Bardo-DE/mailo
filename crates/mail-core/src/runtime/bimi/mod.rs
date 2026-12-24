@@ -25,9 +25,6 @@ mod draw;
 pub use cache::{Cached, cached, remember};
 pub use draw::{SIZE, draw};
 
-use crate::net::clients::Redirects;
-use crate::net::http::BodyError;
-use crate::net::lookup::{Miss, SystemDns};
 use crate::runtime::crypto::instant;
 use crate::runtime::error::Logged;
 use crate::runtime::reading;
@@ -35,6 +32,9 @@ use bimi::{AuthorDomain, BimiRecord, DmarcRecord, Selection};
 use email_crypto::smime::Certificate;
 use email_crypto::vmc::{self, MarkProblem};
 use jiff::Timestamp;
+use mail_net::clients::Redirects;
+use mail_net::http::BodyError;
+use mail_net::lookup::{Miss, SystemDns};
 use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
@@ -68,7 +68,7 @@ impl Txt for SystemDns {
 ///
 /// A builder so a test can trust its own certificate and point names at a local listener.
 pub fn client_builder() -> reqwest::ClientBuilder {
-    crate::net::clients::public_builder(Redirects::HttpsUpTo(REDIRECTS))
+    mail_net::clients::public_builder(Redirects::HttpsUpTo(REDIRECTS))
         .timeout(PER_REQUEST)
         .connect_timeout(PER_REQUEST)
 }
@@ -300,7 +300,7 @@ fn answered(result: Result<Vec<String>, Miss>) -> Result<Vec<String>, NoLogo> {
 /// The body at `url`, at most `max` bytes. Anything but a 2xx is unreachable.
 async fn fetch(http: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>, NoLogo> {
     let unreachable = |why: String| NoLogo::Unreachable(format!("{url}: {why}"));
-    if !reqwest::Url::parse(url).is_ok_and(|url| crate::net::public::url_is_public(&url)) {
+    if !reqwest::Url::parse(url).is_ok_and(|url| mail_net::public::url_is_public(&url)) {
         return Err(NoLogo::Refused(format!(
             "{url}: not on the public internet"
         )));
@@ -313,7 +313,7 @@ async fn fetch(http: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>,
     if !response.status().is_success() {
         return Err(unreachable(response.status().to_string()));
     }
-    crate::net::http::body_up_to(response, max)
+    mail_net::http::body_up_to(response, max)
         .await
         .map_err(|e| match e {
             BodyError::TooLarge(_) => NoLogo::Refused(format!("{url}: larger than {max} bytes")),

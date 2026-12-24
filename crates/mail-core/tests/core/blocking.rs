@@ -4,9 +4,9 @@
 //! awaits the answer here; the library is async and starts no runtime, so the runtime is the
 //! test's own, the one the store was opened on.
 
+use mail_auth::ClientRegistry;
 use mail_core::CoreError;
 use mail_core::Store;
-use mail_core::secrets::ClientRegistry;
 use mail_core::sync::{self, live, report::Hooks, report::PassEnd};
 use mail_domain::AccountId;
 use mail_domain::MessageId;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 pub async fn run_with(
     store: Arc<Store>,
-    secrets: mail_core::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
     hooks: Hooks,
@@ -25,7 +25,7 @@ pub async fn run_with(
 
 pub async fn folder_now_with(
     store: Arc<Store>,
-    secrets: mail_core::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     account: AccountId,
     path: &str,
@@ -50,7 +50,7 @@ pub async fn folder_now_with(
 
 pub async fn fetch_part_with(
     store: &Arc<Store>,
-    secrets: mail_core::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     message: MessageId,
     section: &mail_domain::Section,
@@ -62,7 +62,7 @@ pub async fn fetch_part_with(
 
 pub async fn fetch_body_with(
     store: Arc<Store>,
-    secrets: mail_core::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     message: MessageId,
     now: jiff::Timestamp,
@@ -73,7 +73,7 @@ pub async fn fetch_body_with(
 
 pub async fn listen_with(
     store: Arc<Store>,
-    secrets: mail_core::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     account: AccountId,
     watch: live::Watch,

@@ -19,14 +19,12 @@ mod group;
 mod person;
 mod write_back;
 
-pub use crate::backend::carddav::{CardDavFailure, Dav, client, client_builder};
-pub use crate::backend::{Books, FoundBook, How, Login};
 pub use group::group_card;
 pub use write_back::Unwritten;
 
-use crate::backend::CardCopy;
 use crate::runtime::RuntimeError;
 use group::put_group;
+use mail_backends::{Books, CardCopy, How};
 use mail_store::contact::{self, AddressBook, CardId, GroupId, Origin};
 use mail_store::{Store, Write};
 use person::put_person;

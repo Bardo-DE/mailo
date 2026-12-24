@@ -1,19 +1,19 @@
-//! Driving a JMAP account: [`crate::backend::jmap::Jmap`] and [`crate::runtime::courier`] put
+//! Driving a JMAP account: [`mail_backends::jmap::Jmap`] and [`crate::runtime::courier`] put
 //! together. What a pass does and in what order is here; how the server is asked is the
 //! backend's, and what is kept is the courier's.
 
-use crate::backend::jmap::Jmap;
-use crate::backend::{AutoReply, Heard, Push, Quota};
-use crate::net::time::Clock;
 use crate::runtime::courier::Courier;
 use crate::runtime::pass::due_alarm;
 use crate::runtime::sending::Login;
 use crate::runtime::{RuntimeError, Searched, SyncReport, Woke};
-use crate::secrets::TokenSource;
 use jiff::Timestamp;
+use mail_auth::TokenSource;
+use mail_backends::jmap::Jmap;
+use mail_backends::{AutoReply, Heard, Push, Quota};
 use mail_domain::{
     AccountCaps, AccountId, AccountPlan, Filter, JMAP_ALL, LabelId, MailboxRef, Retryable, Vacation,
 };
+use mail_net::time::Clock;
 use mail_proto::Storage;
 use mail_store::Store;
 use std::sync::Arc;

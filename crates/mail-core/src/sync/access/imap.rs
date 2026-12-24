@@ -3,7 +3,6 @@
 use super::{Access, Answer, Pass, Wait, verdict};
 use crate::error::CoreError;
 use crate::error::Logged;
-use crate::net::time::Clock;
 use crate::runtime::imap::{ImapEngine, Notify};
 use crate::runtime::{RuntimeError, Searched, Woke};
 use crate::sync::live::{extra_idle, pushes, unsupported};
@@ -12,6 +11,7 @@ use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, fetch_folder, imap_engine, poll_floor, pushed_folders, to_sync};
 use mail_domain::{Filter, LabelId, MailboxRef, MessageId};
 use mail_logic::schedule::Lost;
+use mail_net::time::Clock;
 use mail_proto::Storage;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -113,7 +113,7 @@ impl Access for Imap {
                 .await
                 .or_log_default("the folders could not be read to watch them");
             let others = pushed_folders(account, &folders);
-            let build = |held: crate::secrets::Held| {
+            let build = |held: mail_auth::Held| {
                 let engine = imap_engine(run.store, account, held, run.secrets.clone())
                     .with_clock(clock.clone());
                 match &renewal {

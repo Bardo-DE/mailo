@@ -6,7 +6,7 @@
 //!
 //! None, on purpose: these tests drive `account add` for Google and Microsoft addresses and read
 //! the advice an OAuth account gets with no client at hand. A client (even
-//! `mail_core::testing::fake_clients`) would start a sign-in instead, and wait on a browser.
+//! `mail_core::client::testing::fake_clients`) would start a sign-in instead, and wait on a browser.
 
 use jiff::Timestamp;
 use mail_core::{ClientRegistry, Clock, Mail, Store};

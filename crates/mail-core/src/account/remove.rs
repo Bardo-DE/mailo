@@ -26,7 +26,7 @@ pub struct Removed {
 /// Remove `account` and everything kept of it here. See the module's words for the order.
 pub async fn remove(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     account: AccountId,
 ) -> Result<Removed, RemoveError> {
     let failed = |e: mail_store::StoreError| RemoveError::Store(e.to_string());

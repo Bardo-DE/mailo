@@ -1,0 +1,64 @@
+[package]
+name = "mail-backends"
+# The app side: I/O and policy, not a library for others.
+publish = false
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "What a mail server is asked, over IMAP, POP3, SMTP, JMAP, Microsoft Graph and CardDAV, as small traits with no store in them"
+repository = "https://github.com/Bardo-DE/mailo"
+authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
+
+# Over `mail-net`, `mail-auth` and the pure crates, and never `mail-store`: a backend cannot touch
+# the store because Cargo does not let it name one. It draws nothing either.
+# `scripts/check-boundary.sh` enforces that.
+
+[dependencies]
+mail-net.workspace = true
+mail-auth.workspace = true
+mail-domain.workspace = true
+mail-proto.workspace = true
+# How long an IMAP IDLE is left before it is asked again (`socket/imap.rs`).
+mail-logic.workspace = true
+# CardDAV's request bodies and `207 Multi-Status` replies, as text.
+dav-proto.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-util.workspace = true
+# For the push relay's socket, a `Stream` and a `Sink`.
+futures-util = { workspace = true, features = ["sink"] }
+reqwest = { workspace = true, features = ["json"] }
+# Push for a Graph account (`graph/relay.rs`): the WebSocket to the relay, over the TLS `mail-net`
+# opens. tungstenite is already in the tree at this version; only its handshake, no TLS or
+# connector of its own. MIT.
+tokio-tungstenite.workspace = true
+jiff.workspace = true
+url.workspace = true
+base64.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+percent-encoding.workspace = true
+sha2.workspace = true
+# The OS random number generator for the push relay's secret (`graph/relay.rs`).
+rand.workspace = true
+thiserror.workspace = true
+# Diagnostics a library has no business writing to a terminal: the binary installs the logger.
+log.workspace = true
+
+[dev-dependencies]
+# A transport in memory, and a plain one on loopback (`mail_net::testing`): the program never has
+# them.
+mail-net = { workspace = true, features = ["testing"] }
+# A paused clock, so a test waits out a deadline instead of sleeping through it.
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }
+# The ids a test's account is known by.
+uuid.workspace = true
+
+[[test]]
+name = "socket"
+path = "tests/socket/main.rs"
+
+[lints]
+workspace = true

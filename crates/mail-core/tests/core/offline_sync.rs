@@ -150,7 +150,7 @@ async fn one_pass(keep: Keep) -> Passed {
         plan.clone(),
         imap_fake::backend(account(), caps()),
         store.clone(),
-        mail_core::secrets::Vault::in_memory(),
+        mail_auth::Vault::in_memory(),
     );
     let account = Configured {
         id: account(),

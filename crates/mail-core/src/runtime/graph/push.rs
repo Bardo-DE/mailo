@@ -8,15 +8,15 @@
 //! 1. **Register.** A random key names this account's notifications at the relay, and a random
 //!    listening secret is what this side presents to hear them. `POST /graph/register` carries
 //!    the key and the SHA-256 of the secret and of the subscription's `clientState`, never either
-//!    one; the secret is kept in the keyring as an account secret ([`crate::secrets::Slot::ApiKey`]), and
-//!    the `clientState` is derived from it ([`crate::backend::graph::relay::client_state`]), so there is one secret to keep.
+//!    one; the secret is kept in the keyring as an account secret ([`mail_auth::Slot::ApiKey`]), and
+//!    the `clientState` is derived from it ([`mail_backends::graph::relay::client_state`]), so there is one secret to keep.
 //! 2. **Subscribe.** `POST /subscriptions` asks Graph for `created` notifications on the inbox's
 //!    messages, sent to `<relay>/graph/notify/<key>` with the `clientState`, and its lifecycle
 //!    notifications to the same address. Graph's token goes to Graph and nowhere else.
 //! 3. **Listen.** `GET <relay>/graph/listen/<key>` upgrades to a WebSocket with the secret as a
 //!    bearer. Each frame is an alert with ids in it and no mail: [`Alert`].
-//! 4. **Renew.** A subscription lasts [`crate::backend::graph::relay::LIFETIME`] and is renewed with a `PATCH` once it has less
-//!    than [`crate::backend::graph::relay::RENEW_WITHIN`] left; one Graph or the relay says is gone is made again.
+//! 4. **Renew.** A subscription lasts [`mail_backends::graph::relay::LIFETIME`] and is renewed with a `PATCH` once it has less
+//!    than [`mail_backends::graph::relay::RENEW_WITHIN`] left; one Graph or the relay says is gone is made again.
 //!
 //! A wait ([`Listener::wait`]) is the IMAP one's shape: an alert is [`Woke::Mail`], a send coming
 //! due is [`Woke::Due`], the account's own poll interval is [`Woke::Interval`] (so nothing a poll
@@ -25,24 +25,21 @@
 //! that closes or goes silent is an error, and the scheduler reconnects with its backoff while the
 //! account polls as before.
 
-/// What a relay is registered with, for whoever plays one.
-pub use crate::backend::graph::relay::{client_state, digest};
-
-use crate::backend::graph::GraphError;
-use crate::backend::graph::relay::{
-    Alert, Opened, Pacing, Relay, Renewed, Socket, Subscription, lapsed, open_socket, random,
-    register, renew, renewal_due, subscribe, unsubscribe,
-};
-use crate::net::time::Clock;
 use crate::runtime::error::Logged;
 use crate::runtime::pass::due_alarm;
 use crate::runtime::{IDLE_REARM, RuntimeError, Woke};
-use crate::secrets::OAuthClient;
-use crate::secrets::tokens::{self, GraphReach};
-use crate::secrets::{Credential, SecretText};
 use jiff::Timestamp;
+use mail_auth::OAuthClient;
+use mail_auth::tokens::{self, GraphReach};
+use mail_auth::{Credential, SecretText};
+use mail_backends::graph::GraphError;
+use mail_backends::graph::relay::{
+    Alert, Opened, Pacing, Relay, Renewed, Socket, Subscription, lapsed, open_socket, random,
+    register, renew, renewal_due, subscribe, unsubscribe,
+};
 use mail_domain::AccountId;
 use mail_domain::AccountPlan;
+use mail_net::time::Clock;
 use mail_store::account::{GraphPush, Registered, Subscribed};
 use mail_store::{Store, StoreError};
 use std::sync::Arc;
@@ -51,13 +48,13 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 /// Where the listening secret is filed: one per account, gone with the account.
-pub fn secret_key(account: AccountId) -> crate::secrets::Entry {
-    crate::secrets::Entry::new(&account, crate::secrets::Slot::ApiKey)
+pub fn secret_key(account: AccountId) -> mail_auth::Entry {
+    mail_auth::Entry::new(&account, mail_auth::Slot::ApiKey)
 }
 
 /// What ended one turn of a wait.
 enum Step {
-    Alert(Result<Alert, crate::backend::Error>),
+    Alert(Result<Alert, mail_backends::Error>),
     Rearm,
     Interval,
     Due,
@@ -70,11 +67,11 @@ enum Step {
 pub struct Listener {
     account: AccountId,
     store: Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     client: OAuthClient,
     reach: GraphReach,
     http: reqwest::Client,
-    /// Graph's subscriptions: [`crate::backend::graph::relay::subscriptions`], except under test.
+    /// Graph's subscriptions: [`mail_backends::graph::relay::subscriptions`], except under test.
     subscriptions: String,
     relay: Relay,
     key: String,
@@ -125,13 +122,13 @@ async fn push_held(store: &Store, account: &AccountId) -> Result<GraphPush, Stor
 
 impl Listener {
     /// Set `account`'s push up as far as it is not already: registered at its relay, subscribed
-    /// at `subscriptions` (normally [`crate::backend::graph::relay::subscriptions`]), and the subscription not near its end.
+    /// at `subscriptions` (normally [`mail_backends::graph::relay::subscriptions`]), and the subscription not near its end.
     /// The socket is opened by the first wait.
     pub async fn open(
         account: AccountId,
         plan: &AccountPlan,
         store: Arc<Store>,
-        secrets: crate::secrets::Vault,
+        secrets: mail_auth::Vault,
         client: OAuthClient,
         subscriptions: &str,
         clock: Clock,
@@ -144,7 +141,7 @@ impl Listener {
             secrets,
             client,
             reach: GraphReach::of(plan),
-            http: crate::net::http::http_client()?,
+            http: mail_net::http::http_client()?,
             subscriptions: subscriptions.trim_end_matches('/').to_owned(),
             relay,
             key: String::new(),
@@ -183,9 +180,9 @@ impl Listener {
         match self.secrets.get(&secret_key(self.account.clone())).await {
             Ok(Credential::ApiKey(secret)) => Ok(Some(Zeroizing::new(secret.expose().to_owned()))),
             Ok(_) => Ok(None),
-            Err(e) => match crate::secrets::SecretTrouble::of_vault(&e) {
-                crate::secrets::SecretTrouble::Absent => Ok(None),
-                crate::secrets::SecretTrouble::Unreachable(_) => Err(e.into()),
+            Err(e) => match mail_auth::SecretTrouble::of_vault(&e) {
+                mail_auth::SecretTrouble::Absent => Ok(None),
+                mail_auth::SecretTrouble::Unreachable(_) => Err(e.into()),
             },
         }
     }

@@ -6,12 +6,12 @@
 use crate::fixture::{IDENTITY, acct_account, idle_only, seed_identity};
 use crate::imap_fake::{self, Heard, Inbox};
 use jiff::{SignedDuration, Timestamp};
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_core::fixtures::{in_read, seed};
 use mail_core::runtime::ImapEngine;
 use mail_core::runtime::Woke;
 use mail_core::runtime::imap::Cadence;
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
@@ -132,13 +132,10 @@ async fn fixture(watch: WatchMode) -> Fixture {
     let store = Arc::new(store);
     seed::add(&store, &acct_account(), "me@example.test").await;
     seed_identity(&store).await;
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(
-                &acct_account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ),
+            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new("s3cr3t".to_owned())),
         )
         .unwrap();

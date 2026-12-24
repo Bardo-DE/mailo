@@ -230,7 +230,7 @@ async fn removing_an_account_drops_its_syncing_choices_from_the_file() {
         std::sync::Arc::new(store),
         tokio::runtime::Handle::current(),
     )
-    .with_vault(mail_core::secrets::Vault::in_memory())
+    .with_vault(mail_auth::Vault::in_memory())
     .with_config(Some(dir.path().to_path_buf()));
     mail.accounts().remove(id(1)).await.unwrap();
     let after = mail_core::offline::load(dir.path());
@@ -261,7 +261,7 @@ async fn a_call_for_an_account_not_connected_or_not_stored_is_gone() {
         std::sync::Arc::new(store),
         tokio::runtime::Handle::current(),
     )
-    .with_vault(mail_core::secrets::Vault::in_memory());
+    .with_vault(mail_auth::Vault::in_memory());
     let sync = mail.sync();
     for other in [id(4), id(9)] {
         let gone = sync.quota(other).await;

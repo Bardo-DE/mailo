@@ -10,11 +10,11 @@ use tokio_util::sync::CancellationToken;
 
 use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::{JmapEngine, Searched, SyncReport, Woke};
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -45,10 +45,10 @@ struct Setup {
     _dir: tempfile::TempDir,
 }
 
-fn password(text: &str) -> Arc<mail_core::secrets::Held> {
-    Arc::new(mail_core::secrets::Held::new(Credential::Password(
-        SecretText::new(text.to_owned()),
-    )))
+fn password(text: &str) -> Arc<mail_auth::Held> {
+    Arc::new(mail_auth::Held::new(Credential::Password(SecretText::new(
+        text.to_owned(),
+    ))))
 }
 
 async fn setup() -> Setup {
@@ -1461,27 +1461,26 @@ struct Renewing {
     good: bool,
 }
 
-type TokenAnswer<'a, T> = std::pin::Pin<
-    Box<dyn Future<Output = Result<T, mail_core::secrets::CredentialError>> + Send + 'a>,
->;
+type TokenAnswer<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = Result<T, mail_auth::CredentialError>> + Send + 'a>>;
 
-impl mail_core::secrets::TokenSource for Renewing {
-    fn ahead<'a>(&'a self, _: mail_core::secrets::Token) -> TokenAnswer<'a, ()> {
+impl mail_auth::TokenSource for Renewing {
+    fn ahead<'a>(&'a self, _: mail_auth::Token) -> TokenAnswer<'a, ()> {
         Box::pin(async { Ok(()) })
     }
 
     fn after_refusal<'a>(
         &'a self,
-        _: mail_core::secrets::Token,
-    ) -> TokenAnswer<'a, mail_core::secrets::AfterRefusal> {
+        _: mail_auth::Token,
+    ) -> TokenAnswer<'a, mail_auth::AfterRefusal> {
         Box::pin(async {
             self.renewed
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(mail_core::secrets::AfterRefusal::TryAgain)
+            Ok(mail_auth::AfterRefusal::TryAgain)
         })
     }
 
-    fn current<'a>(&'a self, _: mail_core::secrets::Token) -> TokenAnswer<'a, Credential> {
+    fn current<'a>(&'a self, _: mail_auth::Token) -> TokenAnswer<'a, Credential> {
         Box::pin(async {
             let renewed = self.renewed.load(std::sync::atomic::Ordering::SeqCst);
             let token = match (renewed, self.good) {

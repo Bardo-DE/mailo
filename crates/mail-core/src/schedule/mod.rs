@@ -31,12 +31,12 @@ use mail_logic::schedule::{Daemon, Lost, Schedule, Timing};
 pub use start::{Changes, initial, last_synced, link_for, probe, reconcile};
 pub use tasks::Local;
 
-use crate::net::time::Clock;
 use crate::runtime::fetch::{self, Effect, Event, Link, Live, Trigger};
 use crate::runtime::wanted::Wanted;
 use jiff::{SignedDuration, Timestamp};
 use live::{Keeping, Lives, keep};
 use mail_domain::AccountId;
+use mail_net::time::Clock;
 use mail_store::Store;
 use std::collections::BTreeMap;
 use std::sync::Arc;

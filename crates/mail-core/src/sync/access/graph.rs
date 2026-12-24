@@ -2,18 +2,18 @@
 
 use super::{Access, Answer, Pass, Wait, refuse};
 use crate::error::Logged;
-use crate::net::time::Clock;
 use crate::runtime::graph::push::Listener;
 use crate::runtime::{GraphEngine, RuntimeError, Searched, Woke};
-use crate::secrets::{Entry, Held, Slot};
 use crate::sync::error::PassError;
 use crate::sync::graph_push::relayed;
 use crate::sync::live::{lost, unsupported};
 use crate::sync::report::{Done, PassFailure};
 use crate::sync::run::{Run, signed_in};
 use crate::sync::{Mode, fetch_folder, poll_floor, sending_token};
+use mail_auth::{Entry, Held, Slot};
 use mail_domain::{AuthPlan, Filter, LabelId, MessageId};
 use mail_logic::schedule::Lost;
+use mail_net::time::Clock;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -127,7 +127,7 @@ impl Access for Graph {
             let AuthPlan::OAuth { issuer, .. } = &run.account.plan.auth else {
                 return Err(unsupported("a Graph account signs in with Microsoft"));
             };
-            let client = crate::secrets::clients::client(run.registry, issuer)
+            let client = mail_auth::clients::client(run.registry, issuer)
                 .ok_or_else(|| {
                     Lost::from(PassFailure::reauth(PassError::NoClientId {
                         issuer: issuer.clone(),

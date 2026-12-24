@@ -53,10 +53,17 @@ fn the_word_favicon_occurs_only_in_the_icon_module() {
     // A sender-domain fetch would name that word next to a host taken from a message. The
     // addresses are the providers' own, fixed in mail-domain's `providers.toml`; here only the
     // icon module and these tests of it may say it: every file that does lives under
-    // `provider/icon/`.
+    // `provider/icon/`. The crates that reach a server for mail-core say it nowhere at all.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut hits = Vec::new();
     walk(&root, &root, &mut hits);
+    for below in ["mail-net", "mail-auth", "mail-backends"] {
+        let other = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(below)
+            .join("src");
+        walk(&other, &other, &mut hits);
+    }
     hits.sort();
     assert!(
         hits.iter().all(|hit| hit.starts_with("provider/icon/")),
@@ -417,16 +424,33 @@ fn nothing_is_fetched_unless_the_installed_program_is_running() {
 
 #[test]
 fn the_http_client_crate_has_no_cookie_jar() {
-    let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
-        .unwrap_or_else(|err| panic!("{err}"));
-    let reqwest = manifest
-        .lines()
-        .find(|line| line.contains("reqwest"))
-        .unwrap_or_else(|| panic!("no reqwest line:\n{manifest}"));
-    assert!(
-        !reqwest.contains("cookies"),
-        "a cookie jar would be sent with the icon request: {reqwest}"
+    // Cargo adds up the features every crate asks for, so no manifest of the workspace may ask.
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut manifests = vec![crates.join("../Cargo.toml")];
+    manifests.extend(
+        std::fs::read_dir(&crates)
+            .unwrap_or_else(|err| panic!("{err}"))
+            .map(|entry| entry.unwrap_or_else(|err| panic!("{err}")).path())
+            .map(|path| path.join("Cargo.toml"))
+            .filter(|path| path.is_file()),
     );
+    let mut lines = Vec::new();
+    for manifest in manifests {
+        let text = std::fs::read_to_string(&manifest)
+            .unwrap_or_else(|err| panic!("{}: {err}", manifest.display()));
+        lines.extend(
+            text.lines()
+                .filter(|line| line.starts_with("reqwest"))
+                .map(str::to_owned),
+        );
+    }
+    assert!(!lines.is_empty(), "no reqwest line in any manifest");
+    for reqwest in lines {
+        assert!(
+            !reqwest.contains("cookies"),
+            "a cookie jar would be sent with the icon request: {reqwest}"
+        );
+    }
 }
 
 #[tokio::test]

@@ -64,7 +64,7 @@ impl Seal for Smime {
     /// Nothing is asked: the identity's secret has no passphrase of its own here.
     async fn signer(
         reads: &mut impl Reads,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         own: &SmimeCert,
         _ask: Ask<'_>,
     ) -> Result<Signer, SmimeError> {
@@ -105,7 +105,7 @@ impl Seal for Smime {
     /// Nothing is asked: an identity's secret has no passphrase of its own here.
     async fn open(
         store: &Store,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         message: &Message,
         _ask: Ask<'_>,
         now: Timestamp,

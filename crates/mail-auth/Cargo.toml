@@ -1,0 +1,99 @@
+[package]
+name = "mail-auth"
+# The app side: I/O and policy, not a library for others.
+publish = false
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The credentials of mailo: the keyring vault, the OAuth clients, the browser sign-in and token renewal"
+repository = "https://github.com/Bardo-DE/mailo"
+authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
+
+# Over `mail-net` and the pure crates: it reaches the network only for an issuer's own endpoints,
+# names no store, and draws nothing. `scripts/check-boundary.sh` enforces that.
+
+[package.metadata.cargo-shear]
+# The dev-dependency on itself switches `testing` on for its own tests.
+ignored = ["mail-auth"]
+
+[features]
+# Nothing that reaches the platform's keyring is default: that is `keyring`, which the program that
+# wants it names.
+default = []
+# The platform's keyring for the vault. Without it the caller hands in its own (`Vault::over`).
+keyring = [
+    "dep:zbus-secret-service-keyring-store",
+    "dep:oo7",
+    "dep:apple-native-keyring-store",
+    "dep:windows-native-keyring-store",
+]
+# The doubles at the credentials' seams (`mail_auth::testing`, a vault in memory): off in the
+# program.
+testing = []
+
+[dependencies]
+mail-net.workspace = true
+mail-domain.workspace = true
+# A credential as a session presents it (`credential.rs`).
+mail-proto.workspace = true
+# The bardo desktop's clients file, imported once (`clients.rs`).
+toml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "sync", "time"] }
+reqwest.workspace = true
+jiff.workspace = true
+url.workspace = true
+uuid.workspace = true
+base64.workspace = true
+thiserror.workspace = true
+# Diagnostics a library has no business writing to a terminal: the binary installs the logger.
+log.workspace = true
+# A secret read from the keyring is overwritten when it is dropped (`vault.rs`). Already in the
+# lock through rustls and the keyring.
+zeroize.workspace = true
+# OAuth 2.0 and PKCE (`oauth.rs`). Its own HTTP clients stay off: requests go over `mail-net`. The
+# feature compares a sign-in's `state` in constant time.
+oauth2 = { version = "5", default-features = false, features = ["timing-resistant-secret-traits"] }
+# Secret text, wiped when dropped (`credential.rs`).
+secrecy = { workspace = true, features = ["serde"] }
+# The keyring's common API, with no store of its own; each platform's store is named below, under
+# its target. The vault (`vault.rs`) is over it.
+keyring-core = "1"
+# The OAuth clients file, written beside, synced and renamed over the old one (`clients.rs`). MIT OR Apache-2.0.
+atomic-write-file.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"], optional = true }
+# The per-user directories macOS and Windows name (`places.rs`). Linux keeps the XDG rule it has
+# always followed, spelled out there, so the directories it already uses cannot move.
+dirs = "6"
+
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"], optional = true }
+# MIGRATION ONLY: reads, and deletes, what bardo's accounts layer kept through oo7 (its file
+# keyring in a Flatpak, which keyring-core cannot read). Never written to. Remove with the move
+# from bardo's names (`vault/oo7_source.rs`). MIT.
+oo7 = { version = "0.6", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = { version = "1", optional = true }
+dirs = "6"
+
+[dev-dependencies]
+# The test doubles (`testing`) for this crate's own tests: the program never has them.
+mail-auth = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+# The fingerprints of the keys the vault's tests keep.
+email-crypto = { workspace = true, features = ["openpgp", "smime"] }
+tempfile.workspace = true
+
+[[test]]
+name = "secrets"
+path = "tests/secrets/main.rs"
+
+[lints]
+workspace = true

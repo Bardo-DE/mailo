@@ -9,7 +9,7 @@
 mod runtimes;
 
 pub use crate::Store;
-pub use crate::testing::*;
+pub use mail_auth::testing::*;
 /// Seeding a store without writing SQL.
 pub use mail_store::testing as seed;
 pub use runtimes::{PausedRuntime, paused_runtime, shared_runtime};

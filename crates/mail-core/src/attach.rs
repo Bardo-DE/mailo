@@ -56,8 +56,8 @@ pub async fn list(store: &Store, message: MessageId) -> Result<Vec<Listed>, Core
 /// that matters — a file saved somewhere the user cannot name is a file they have lost.
 pub fn downloads_dir() -> PathBuf {
     downloads_from(
-        crate::secrets::places::downloads_named().as_deref(),
-        crate::secrets::places::home()
+        mail_auth::places::downloads_named().as_deref(),
+        mail_auth::places::home()
             .as_deref()
             .map(std::path::Path::as_os_str),
     )

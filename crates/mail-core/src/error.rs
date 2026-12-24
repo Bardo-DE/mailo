@@ -45,12 +45,12 @@ pub enum CoreError {
     #[error(transparent)]
     Regex(#[from] regex::Error),
     #[error(transparent)]
-    Vault(#[from] crate::secrets::VaultError),
+    Vault(#[from] mail_auth::VaultError),
     #[error(transparent)]
     Calendar(#[from] mail_domain::calendar::CalendarError),
     /// A push relay's address that cannot be one (`sync::graph_push::set_relay`).
     #[error(transparent)]
-    Relay(#[from] crate::backend::graph::relay::RelayRefused),
+    Relay(#[from] mail_backends::graph::relay::RelayRefused),
     #[error(transparent)]
     ProfileId(#[from] mail_logic::profile::NotAProfileId),
     /// A recipient the box could not read as an address.
@@ -116,19 +116,19 @@ impl CoreError {
     }
 
     /// A credential of `address` that could not be read: a sign-in to ask for when it is not
-    /// there, a wait when the keyring did not answer ([`crate::secrets::SecretTrouble`] decides).
+    /// there, a wait when the keyring did not answer ([`mail_auth::SecretTrouble`] decides).
     pub(crate) fn unread_credential(
         address: &str,
         auth: &mail_domain::AuthPlan,
-        trouble: crate::secrets::SecretTrouble,
+        trouble: mail_auth::SecretTrouble,
     ) -> Self {
         match trouble {
-            crate::secrets::SecretTrouble::Absent => AccountError::NoCredential {
+            mail_auth::SecretTrouble::Absent => AccountError::NoCredential {
                 address: address.to_owned(),
                 auth: auth.clone(),
             }
             .into(),
-            crate::secrets::SecretTrouble::Unreachable(why) => AccountError::KeyringUnreachable {
+            mail_auth::SecretTrouble::Unreachable(why) => AccountError::KeyringUnreachable {
                 address: address.to_owned(),
                 why,
             }
@@ -145,8 +145,8 @@ impl CoreError {
 
 pub(crate) use crate::runtime::Logged;
 
-impl From<crate::secrets::CredentialError> for CoreError {
-    fn from(error: crate::secrets::CredentialError) -> Self {
+impl From<mail_auth::CredentialError> for CoreError {
+    fn from(error: mail_auth::CredentialError) -> Self {
         CoreError::Runtime(error.into())
     }
 }
@@ -163,10 +163,10 @@ impl Retryable for CoreError {
             CoreError::Store(e) => e.retry(),
             CoreError::Runtime(e) => e.retry(),
             CoreError::Mime(e) => e.retry(),
-            CoreError::Proto(e) => crate::backend::proto_retry(e),
-            CoreError::Vault(e) => crate::secrets::SecretTrouble::of_vault(e).retry(),
+            CoreError::Proto(e) => mail_backends::proto_retry(e),
+            CoreError::Vault(e) => mail_auth::SecretTrouble::of_vault(e).retry(),
             CoreError::Account(AccountError::KeyringUnreachable { why, .. }) => {
-                crate::secrets::SecretTrouble::Unreachable(why).retry()
+                mail_auth::SecretTrouble::Unreachable(why).retry()
             }
             CoreError::Sync(SyncError::Pass { retry, .. }) => retry.clone(),
             // A refusal of ours, or a fact about bytes already in hand: asking again gets the
@@ -179,7 +179,7 @@ impl Retryable for CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secrets::{SecretTrouble, VaultError};
+    use mail_auth::{SecretTrouble, VaultError};
 
     fn read_failed(why: VaultError) -> SecretTrouble {
         SecretTrouble::of_vault(&why)

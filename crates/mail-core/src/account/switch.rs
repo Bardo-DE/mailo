@@ -71,9 +71,9 @@ pub async fn switch_to_graph(
     if plan.outgoing == Outgoing::Graph {
         credentials
             .secrets
-            .delete(&crate::secrets::Entry::new(
+            .delete(&mail_auth::Entry::new(
                 &account,
-                crate::secrets::Slot::OutgoingPassword,
+                mail_auth::Slot::OutgoingPassword,
             ))
             .await?;
     }
@@ -97,9 +97,9 @@ pub async fn switch_to_graph(
 mod tests {
     use super::*;
     use crate::environment::Environment;
-    use crate::secrets::ClientRegistry;
-    use crate::secrets::{Credential, SecretText};
     use crate::support_tests::now;
+    use mail_auth::ClientRegistry;
+    use mail_auth::{Credential, SecretText};
     use mail_domain::{
         Body, Fetched, Incoming, Ingest, MailboxRef, Message, RemoteRef, SyncCursor, UidValidity,
     };
@@ -128,7 +128,7 @@ mod tests {
     /// added for a tenant with SMTP off, with one message in its inbox and a cursor there.
     async fn on_imap(
         store: &Store,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
     ) -> (AccountId, mail_domain::MessageId) {
         let added = super::super::add_receiving(
             store,
@@ -206,7 +206,7 @@ mod tests {
         let message = testing::message_ids(store, &account).await[0];
         secrets
             .set(
-                &crate::secrets::Entry::new(&account, crate::secrets::Slot::OutgoingPassword),
+                &mail_auth::Entry::new(&account, mail_auth::Slot::OutgoingPassword),
                 &token("graph-send-only"),
             )
             .await
@@ -220,7 +220,7 @@ mod tests {
     #[tokio::test]
     async fn switching_to_graph_keeps_the_account_and_its_mail_and_asks_for_a_sign_in() {
         let (_dir, store) = testing::open().await;
-        let secrets = crate::secrets::Vault::in_memory();
+        let secrets = mail_auth::Vault::in_memory();
         let (account, message) = on_imap(&store, &secrets).await;
         let inbox = inbox(&account);
         {
@@ -302,9 +302,9 @@ mod tests {
         );
         assert!(
             secrets
-                .get(&crate::secrets::Entry::new(
+                .get(&mail_auth::Entry::new(
                     &account,
-                    crate::secrets::Slot::OutgoingPassword
+                    mail_auth::Slot::OutgoingPassword
                 ))
                 .await
                 .is_err(),
@@ -367,7 +367,7 @@ mod tests {
             Credentials {
                 password: None,
                 saved: &ClientRegistry::default(),
-                secrets: &crate::secrets::Vault::in_memory(),
+                secrets: &mail_auth::Vault::in_memory(),
                 environment: &Environment::default(),
                 on_url: &|url| panic!("a sign-in asked for a browser: {url}"),
                 signed: None,

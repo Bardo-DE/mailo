@@ -87,7 +87,7 @@ fn mail_over(
                 "a client was asked to reach servers before the program said how (Client::reach)"
             );
             Mail::new(store, runtime.clone())
-                .with_vault(crate::secrets::Vault::unavailable())
+                .with_vault(mail_auth::Vault::unavailable())
                 .with_clock(clock)
         }
     }
@@ -146,7 +146,7 @@ impl Net<'_> {
     }
 
     /// Where secrets are kept, signing keys among them, as the program told the client.
-    pub fn vault(&self) -> crate::secrets::Vault {
+    pub fn vault(&self) -> mail_auth::Vault {
         self.mail().vault()
     }
 
@@ -157,9 +157,9 @@ impl Net<'_> {
         match self.vault().signing_key(&SigningKeyRef::privacy_relay()) {
             Ok(SigningSecret::Relay(key)) => Ok(Some(key).filter(|key| !key.is_empty())),
             Ok(_) => Ok(None),
-            Err(why) => match crate::secrets::SecretTrouble::of_vault(&why) {
-                crate::secrets::SecretTrouble::Absent => Ok(None),
-                crate::secrets::SecretTrouble::Unreachable(said) => Err(said.to_owned()),
+            Err(why) => match mail_auth::SecretTrouble::of_vault(&why) {
+                mail_auth::SecretTrouble::Absent => Ok(None),
+                mail_auth::SecretTrouble::Unreachable(said) => Err(said.to_owned()),
             },
         }
     }
@@ -207,7 +207,7 @@ impl Net<'_> {
         scopes: &[String],
         on_url: &dyn Fn(&str),
         now: Timestamp,
-    ) -> Result<crate::secrets::Credential, String> {
+    ) -> Result<mail_auth::Credential, String> {
         let mail = self.mail();
         let saved = mail.oauth_clients().saved();
         let client = crate::account::oauth_client(issuer, mail.environment(), &saved)
@@ -477,14 +477,14 @@ pub struct Proof<'a> {
     pub on_url: &'a dyn Fn(&str),
     /// The credential a sign-in already obtained, for an account that signs in in a browser.
     /// `None` signs in here.
-    pub signed: Option<&'a crate::secrets::Credential>,
+    pub signed: Option<&'a mail_auth::Credential>,
 }
 
 impl<'a> Proof<'a> {
     fn of(
         self,
         saved: &'a crate::ClientRegistry,
-        secrets: &'a crate::secrets::Vault,
+        secrets: &'a mail_auth::Vault,
         environment: &'a Environment,
     ) -> Credentials<'a> {
         Credentials {

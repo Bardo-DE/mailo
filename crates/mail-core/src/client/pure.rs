@@ -245,7 +245,7 @@ pub mod ipc {
     }
 }
 pub mod mail {
-    pub use crate::net::time::Clock;
+    pub use mail_net::time::Clock;
 }
 pub mod message {
     pub use crate::client::caches::{Frames, Looks};
@@ -415,7 +415,7 @@ pub mod receipt {
     pub use mail_logic::receipt::ReceiptState;
 }
 pub mod remote_image {
-    pub use crate::net::remote_image::{Image, ImageFetcher, Route};
+    pub use mail_net::remote_image::{Image, ImageFetcher, Route};
 }
 pub mod rules {
     pub use mail_logic::rules::ListedRule;
@@ -501,8 +501,8 @@ pub mod update {
     /// megabytes. A redirect is followed to an `https` address only. GitHub's API turns away a
     /// request that names no agent.
     pub fn client() -> Result<reqwest::Client, crate::client::CallError> {
-        crate::net::clients::build(
-            crate::net::clients::account_builder(crate::net::clients::Redirects::HttpsUpTo(10))
+        mail_net::clients::build(
+            mail_net::clients::account_builder(mail_net::clients::Redirects::HttpsUpTo(10))
                 .connect_timeout(Duration::from_secs(15))
                 .read_timeout(Duration::from_secs(60))
                 .user_agent(concat!("mailo/", env!("CARGO_PKG_VERSION"))),
@@ -526,8 +526,8 @@ pub use mail_proto::Storage;
 pub mod junk {
     pub use mail_logic::junk::{Filtering, Heed, Order, Policy, Treat};
 }
-pub use crate::backend::graph::relay::RelayRefused;
 pub use crate::runtime::Logged;
+pub use mail_backends::graph::relay::RelayRefused;
 pub use mail_store::account::Syncing;
 pub mod erase {
     pub use mail_logic::erase::{Delete, Keep, Policy};

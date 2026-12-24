@@ -1,0 +1,81 @@
+[package]
+name = "mail-net"
+# The app side: I/O, not a library for others.
+publish = false
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The wire of mailo: the sockets, TLS, DNS and HTTP clients, and the lookups that are only a fetch"
+repository = "https://github.com/Bardo-DE/mailo"
+authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
+
+# Below `mail-auth`, `mail-backends` and `mail-core`, over the pure crates alone: it knows no store,
+# no account's secrets and no protocol's conversation, and draws nothing. `scripts/check-boundary.sh`
+# enforces that.
+
+[package.metadata.cargo-shear]
+# The dev-dependency on itself switches `testing` on for its own tests.
+ignored = ["mail-net"]
+
+[features]
+# The doubles at the wire's seams (`mail_net::testing`, a paused clock, a connection in memory, a
+# connection in the clear to a server on loopback): off in the program.
+testing = ["tokio/test-util"]
+
+[dependencies]
+mail-discover.workspace = true
+mail-domain.workspace = true
+# `Transport` answers the `IoNeed`s of its machines.
+mail-proto.workspace = true
+# Web Key Directory's addresses and the key read from an answer (`wkd.rs`).
+email-crypto = { workspace = true, features = ["openpgp"] }
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+reqwest = { workspace = true, features = ["charset", "http2", "rustls-no-provider"] }
+jiff.workspace = true
+url.workspace = true
+base64.workspace = true
+thiserror.workspace = true
+# Diagnostics a library has no business writing to a terminal: the binary installs the logger.
+log.workspace = true
+tokio-rustls = "0.26"
+# TCP keepalive on the sockets this crate opens (`transport.rs`): tokio has no setter for it.
+# MIT OR Apache-2.0, already in the tree through tokio, at its version.
+socket2 = "0.6"
+# IMAP COMPRESS=DEFLATE (RFC 4978): raw DEFLATE on the connection, see `transport::Deflate`.
+flate2.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier.workspace = true
+rustls-pki-types = "1"
+# A Camo relay's signature on an image URL (`remote_image/route.rs`); both already in the tree.
+hmac.workspace = true
+sha1.workspace = true
+hex.workspace = true
+# The system resolver, for discovery (SRV and MX, RFC 6186) and BIMI's TXT lookups
+# (`lookup.rs`). MIT OR Apache-2.0; the system resolver's configuration, over tokio. Its
+# DNS-over-TLS/HTTPS features stay off.
+hickory-resolver = "0.26"
+# The operating system's certificate authorities, for what builds its own chains (`roots::system`,
+# S/MIME). Apache-2.0 OR ISC OR MIT; reads the platform's bundle (on Linux the files OpenSSL
+# would, found by `openssl-probe`, also permissive).
+rustls-native-certs = "0.8"
+
+[dev-dependencies]
+# The test doubles (`testing`) for this crate's own tests: the program never has them.
+mail-net = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+# The keys the directory in `tests/net/wkd.rs` serves.
+rand.workspace = true
+
+[[test]]
+name = "net"
+path = "tests/net/main.rs"
+
+[[test]]
+name = "tls_provider"
+path = "tests/tls_provider.rs"
+
+[lints]
+workspace = true

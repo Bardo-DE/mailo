@@ -55,7 +55,7 @@ fn keep(raw: BlobHash, protected: &Protected) {
 /// store holds for its issuer. Gossip found inside is recorded for the message's recipients.
 pub async fn open_message(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     message: &Message,
     ask: Ask<'_>,
     now: Timestamp,
@@ -101,7 +101,7 @@ pub async fn open_message(
 /// The same, on bytes the caller already holds. Nothing is cached and no gossip is recorded.
 pub async fn open_bytes(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     raw: &[u8],
     ask: Ask<'_>,
     now: Timestamp,
@@ -120,7 +120,7 @@ pub async fn open_bytes(
 /// saying why in the log.
 async fn opened(
     reads: &mut impl Reads,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     raw: &[u8],
     ask: Ask<'_>,
     now: Timestamp,
@@ -204,7 +204,7 @@ async fn opened(
 /// The user's secret keys that `message` is encrypted to, unlocked as far as `ask` allows.
 async fn secrets_for(
     reads: &mut impl Reads,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     message: MessageRef<'_>,
     ask: Ask<'_>,
 ) -> Result<Vec<openpgp::Unlocking>, PgpError> {

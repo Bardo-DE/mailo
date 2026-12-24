@@ -126,10 +126,10 @@ pub fn heard(click: super::banner::Click) {
 }
 
 /// On Linux, whether a notification server answers on the session bus. Asked once, off any
-/// runtime the caller is driving, like every blocking zbus call (`crate::secrets::off_runtime`).
+/// runtime the caller is driving, like every blocking zbus call (`mail_auth::off_runtime`).
 #[cfg(all(unix, not(target_os = "macos")))]
 fn reach() -> Reach {
-    match crate::secrets::off_runtime(notify_rust::get_server_information) {
+    match mail_auth::off_runtime(notify_rust::get_server_information) {
         Ok(_) => Reach::Service,
         Err(_) => Reach::Nowhere,
     }

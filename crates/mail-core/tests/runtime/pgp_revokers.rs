@@ -20,7 +20,7 @@ fn now() -> Timestamp {
 
 async fn verdict(held: &[&[u8]]) -> Verification {
     let (_dir, store) = store().await;
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     for key in held {
         pgp::keys::import(&store, &secrets, key, now())
             .await

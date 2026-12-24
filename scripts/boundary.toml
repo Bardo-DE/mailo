@@ -54,8 +54,28 @@ reach_none = ["dioxus", "ui-components", "ui-motion", "ui-blitz", "blitz-dom", "
 crates = ["mail-store"]
 reach_none = ["anyview*"]
 
-# The layers inside `mail-core` (the wire and the secrets beside the store, the drivers under the
-# engines, the client over all of it) are modules of one crate: scripts/check-source.sh holds them.
+# The I/O crates under `mail-core`, in order: the wire (`mail-net`), the credentials over it
+# (`mail-auth`), what a server is asked over both (`mail-backends`). Each draws nothing, names
+# nothing above it, and reaches no store: a backend cannot touch what is kept.
+[[forbid]]
+crates = ["mail-net", "mail-auth", "mail-backends"]
+reach_none = ["mail-store", "rusqlite", "mail-core", "dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview*", "mail-appkit"]
+
+[[forbid]]
+crates = ["mail-net"]
+reach_none = ["mail-auth", "mail-backends"]
+
+[[forbid]]
+crates = ["mail-auth"]
+reach_none = ["mail-backends"]
+
+# The sans-I/O crates are under all three.
+[[forbid]]
+crates = ["mail-domain", "mail-proto", "mail-logic", "mail-discover"]
+reach_none = ["mail-net", "mail-auth", "mail-backends"]
+
+# The layers inside `mail-core` (the engines under the scheduler, the client over all of it) are
+# modules of one crate: scripts/check-source.sh holds them.
 
 # The window is `mail-ui` (its shell and feature modules) over `mail-ui-kit` over `mail-ui-model`.
 # The kit reaches nothing above it. That the feature modules reach neither each other nor the
@@ -65,18 +85,19 @@ crates = ["mail-ui-kit"]
 reach_none = ["mail-ui", "mail-app"]
 
 # The app-side crates go through `mail-core`'s `Mail` handle and its client and name no
-# mail-store, dev-dependencies included (a test seeds a store through `mail_core::fixtures`). That
-# they name none of mail-core's drivers is scripts/check-source.sh's.
+# mail-store, dev-dependencies included (a test seeds a store through `mail_core::fixtures`), and
+# none of the crates below the core. That they name none of mail-core's engines is
+# scripts/check-source.sh's.
 [[forbid_direct]]
 crates = ["mail-app"]
-names = ["mail-store"]
+names = ["mail-store", "mail-net", "mail-auth", "mail-backends"]
 
 # The window's crates, `mail-ui-model` too, name no mail-store (a test seeds through
 # `mail_core::client::testing`). That they name nothing of mail-core but its client is
 # scripts/check-source.sh's.
 [[forbid_direct]]
 crates = ["mail-ui-model", "mail-ui-kit", "mail-ui"]
-names = ["mail-store"]
+names = ["mail-store", "mail-net", "mail-auth", "mail-backends"]
 
 # `mail-app` is the process over the front-ends: the window's crates do not name it. That its
 # command line and intents name neither each other nor the window is scripts/check-source.sh's.
@@ -87,10 +108,10 @@ names = ["mail-app"]
 # `mail-store` is the only crate that speaks SQL: above it the store is a typed API, and a test
 # that needs a row asks `mail_store::testing`.
 [[forbid_direct]]
-crates = ["mail-core", "mail-app", "mail-os"]
+crates = ["mail-net", "mail-auth", "mail-backends", "mail-core", "mail-app", "mail-os"]
 names = ["rusqlite"]
 
 # Prompting a person is the command line's (`mail_app::cli`).
 [[forbid_direct]]
-crates = ["mail-core"]
+crates = ["mail-net", "mail-auth", "mail-backends", "mail-core"]
 names = ["rpassword"]

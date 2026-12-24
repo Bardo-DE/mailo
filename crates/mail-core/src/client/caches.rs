@@ -233,7 +233,7 @@ impl Looking<'_> {
     /// [`core::Looks::sealed`].
     pub async fn sealed(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         message: MessageId,
         body: Option<BlobHash>,
         now: Timestamp,
@@ -250,7 +250,7 @@ impl Looking<'_> {
     /// [`core::Looks::unlocked`].
     pub async fn unlocked(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         message: MessageId,
         body: Option<BlobHash>,
         passphrase: Password,

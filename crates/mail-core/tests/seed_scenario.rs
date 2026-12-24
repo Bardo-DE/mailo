@@ -10,9 +10,9 @@
 //! would sign; the capabilities are the ones a pass records for a server that offers IDLE, so the
 //! watch holds a connection open and hears new mail pushed rather than polling every five minutes.
 
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_core::fixtures::{in_write, seed};
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -86,12 +86,9 @@ async fn seed() {
     .unwrap());
     seed::add_identity(&store, &id, "ada@example.test", IsDefault::Default).await;
     // The scenario's own store (`MAILO_TEST_SECRETS_DIR` in a debug build).
-    mail_core::secrets::Vault::default()
+    mail_auth::Vault::default()
         .set(
-            &mail_core::secrets::Entry::new(
-                &acct_account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ),
+            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
         )
         .await

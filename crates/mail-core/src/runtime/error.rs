@@ -1,9 +1,9 @@
 //! Runtime failures.
 
-use crate::backend::proto_retry;
-use crate::net::NetError;
-use crate::secrets::{CredentialError, SecretTrouble, UnusableCredential, VaultError};
+use mail_auth::{CredentialError, SecretTrouble, UnusableCredential, VaultError};
+use mail_backends::proto_retry;
 use mail_domain::{Retry, Retryable};
+use mail_net::NetError;
 use mail_proto::ProtoError;
 
 /// Something went wrong outside the protocol machines.
@@ -42,13 +42,13 @@ pub enum RuntimeError {
     Cancelled,
     /// Microsoft Graph refused, or could not be used as asked.
     #[error(transparent)]
-    Graph(#[from] crate::backend::graph::GraphError),
+    Graph(#[from] mail_backends::graph::GraphError),
     /// A one-click unsubscribe did not go through. See [`crate::runtime::unsubscribe`].
     #[error("{0}")]
     Unsubscribe(crate::runtime::unsubscribe::UnsubscribeFailure),
-    /// A CardDAV exchange did not work. See [`crate::backend::carddav`].
+    /// A CardDAV exchange did not work. See [`mail_backends::carddav`].
     #[error("{0}")]
-    CardDav(crate::backend::carddav::CardDavFailure),
+    CardDav(mail_backends::carddav::CardDavFailure),
     /// An IMAP server's folder list, or Graph's, named no inbox. RFC 3501 gives every account
     /// one, and Graph every mailbox, so the list is not one to keep: stored, it would read as an
     /// account with no folders at all.
@@ -106,9 +106,9 @@ impl Retryable for RuntimeError {
 }
 
 /// What a backend could not do, in the engine's words.
-impl From<crate::backend::Error> for RuntimeError {
-    fn from(error: crate::backend::Error) -> Self {
-        use crate::backend::Error;
+impl From<mail_backends::Error> for RuntimeError {
+    fn from(error: mail_backends::Error) -> Self {
+        use mail_backends::Error;
         match error {
             Error::Net(e) => RuntimeError::Net(e),
             Error::Proto(e) => RuntimeError::Proto(e),

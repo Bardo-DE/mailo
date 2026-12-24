@@ -7,12 +7,12 @@
 
 use crate::fixture::{acct_account, inbox, now};
 use jiff::SignedDuration;
+use mail_auth::Credential;
+use mail_auth::OAuthClient;
+use mail_auth::SecretText;
+use mail_auth::{Held, OAuthTokens, TokenSource};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::{GraphEngine, RuntimeError, Searched, SyncReport};
-use mail_core::secrets::Credential;
-use mail_core::secrets::OAuthClient;
-use mail_core::secrets::SecretText;
-use mail_core::secrets::{Held, OAuthTokens, TokenSource};
 use mail_core::{Store, read};
 use mail_domain::OAuthIssuer;
 use mail_domain::*;
@@ -298,14 +298,14 @@ fn token(access: &str) -> Credential {
     }
 }
 
-fn key(purpose: mail_core::secrets::Slot) -> mail_core::secrets::Entry {
-    mail_core::secrets::Entry::new(&acct_account(), purpose)
+fn key(purpose: mail_auth::Slot) -> mail_auth::Entry {
+    mail_auth::Entry::new(&acct_account(), purpose)
 }
 
 struct Account {
     engine: GraphEngine,
     store: Arc<Store>,
-    secrets: mail_core::secrets::Vault,
+    secrets: mail_auth::Vault,
     _dir: tempfile::TempDir,
 }
 
@@ -359,10 +359,10 @@ async fn account_with(port: u16, caps: AccountCaps) -> Account {
     let (dir, store) = seed::open().await;
     let store = Arc::new(store);
     seed::add(&store, &acct_account(), "me@example.test").await;
-    let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
+    let secrets: mail_auth::Vault = mail_auth::Vault::in_memory();
     for purpose in [
-        mail_core::secrets::Slot::IncomingPassword,
-        mail_core::secrets::Slot::IncomingPassword,
+        mail_auth::Slot::IncomingPassword,
+        mail_auth::Slot::IncomingPassword,
     ] {
         secrets
             .blocking_set(&key(purpose), &token("sign-in"))
@@ -370,7 +370,7 @@ async fn account_with(port: u16, caps: AccountCaps) -> Account {
     }
     secrets
         .blocking_set(
-            &key(mail_core::secrets::Slot::OutgoingPassword),
+            &key(mail_auth::Slot::OutgoingPassword),
             &token("graph-token"),
         )
         .unwrap();
@@ -1155,12 +1155,12 @@ async fn a_refused_token_is_renewed_once_with_both_graph_permissions() {
     }))
     .await;
     let registration = OAuthClient {
-        endpoints: mail_core::secrets::oauth::Endpoints::parse(
+        endpoints: mail_auth::oauth::Endpoints::parse(
             &format!("http://127.0.0.1:{issuer}/authorize"),
             &format!("http://127.0.0.1:{issuer}/token"),
         )
         .unwrap(),
-        ..mail_core::secrets::clients::entry(&OAuthIssuer::Microsoft, "client-id", None).unwrap()
+        ..mail_auth::clients::entry(&OAuthIssuer::Microsoft, "client-id", None).unwrap()
     };
     let it = account(port).await;
     let renewal = OAuthTokens::new(
@@ -1194,7 +1194,7 @@ async fn a_refused_token_is_renewed_once_with_both_graph_permissions() {
     );
     let stored = it
         .secrets
-        .blocking_get(&key(mail_core::secrets::Slot::OutgoingPassword))
+        .blocking_get(&key(mail_auth::Slot::OutgoingPassword))
         .unwrap();
     assert!(matches!(stored, Credential::OAuth { ref access, .. } if access.expose() == "renewed"));
     let first = seen.lock().unwrap()[0].clone();

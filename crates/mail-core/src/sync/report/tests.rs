@@ -1,10 +1,10 @@
 use super::*;
-use crate::net::NetError;
-use crate::secrets::ClientRegistry;
 use crate::support_tests::{account, caps, now, with_password};
 use crate::sync::error::PassError;
 use crate::sync::run_with;
+use mail_auth::ClientRegistry;
 use mail_domain::*;
+use mail_net::NetError;
 use mail_store::Store;
 use std::sync::Arc;
 
@@ -52,7 +52,7 @@ async fn a_missing_credential_fails_the_account_as_needing_a_sign_in() {
     let (_dir, store) = store_at(1).await;
     let ends = run_with(
         store.clone(),
-        crate::secrets::Vault::in_memory(),
+        mail_auth::Vault::in_memory(),
         &ClientRegistry::default(),
         &crate::gather::accounts(&store, &Default::default())
             .await
@@ -72,7 +72,7 @@ async fn a_missing_credential_fails_the_account_as_needing_a_sign_in() {
 #[tokio::test]
 async fn an_unreachable_server_fails_the_account_with_a_wait() {
     let (_dir, store) = store_at(1).await;
-    let secrets = crate::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     let ends = run_with(
         store.clone(),
@@ -102,7 +102,7 @@ async fn an_unreachable_server_fails_the_account_with_a_wait() {
 #[tokio::test]
 async fn how_a_pass_ended_is_kept_in_the_store() {
     let (_dir, store) = store_at(1).await;
-    let secrets = crate::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     let mut write = store.write().await.unwrap();
     mail_store::account::pass_finished(&mut write, &account(), now())
@@ -147,7 +147,7 @@ async fn a_mailbox_that_fails_lands_in_trouble_with_its_decision() {
         }
     });
     let (_dir, store) = store_at(port).await;
-    let secrets = crate::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     let ends = run_with(
         store.clone(),

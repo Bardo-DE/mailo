@@ -11,14 +11,14 @@
 //! nothing exercised together.
 
 use crate::fixture::{acct_account, now, pop3_bodies, pop3_engine, pop3_sync};
+use mail_auth::Credential;
+use mail_auth::SecretText;
+use mail_auth::tokens::Stored;
 use mail_core::Store;
 use mail_core::fixtures::{in_read, seed};
 use mail_core::read;
 use mail_core::runtime::Pop3Engine;
 use mail_core::runtime::wanted::Wanted;
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
-use mail_core::secrets::tokens::Stored;
 use mail_domain::*;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -274,13 +274,10 @@ async fn fixture(port: u16) -> Fixture {
     let store = Arc::new(store);
     seed::add(&store, &acct_account(), "me@example.test").await;
 
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(
-                &acct_account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ),
+            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();

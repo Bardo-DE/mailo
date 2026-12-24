@@ -3,7 +3,7 @@
 use super::manifest::{self, File, Manifest, Release};
 use super::{Channel, Failure};
 use ed25519_dalek::VerifyingKey;
-use mail_core::net::http::body_up_to;
+use mail_net::http::body_up_to;
 use sha2::{Digest, Sha256};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

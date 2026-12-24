@@ -7,10 +7,10 @@
 //! `submission_end_to_end.rs` (SMTP) and `graph_send.rs` (Graph).
 
 use crate::fixture::now;
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::ImapEngine;
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
@@ -251,13 +251,10 @@ async fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
     )
     .await
     .unwrap());
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(
-                &acct_account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ),
+            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();

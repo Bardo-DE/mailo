@@ -3,22 +3,20 @@
 
 mod wait;
 
-pub use crate::backend::socket::Dial;
-
-use crate::backend::Quota as _;
-use crate::backend::socket::{Imap, Within};
-use crate::net::time::Clock;
 use crate::runtime::courier::{Courier, PartBudget};
 use crate::runtime::pass::OUTBOX_LOOK;
 use crate::runtime::sending::{self, Login};
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{RuntimeError, Searched, SyncReport};
-use crate::secrets::tokens::{Stored, TokenSource};
 use jiff::Timestamp;
+use mail_auth::tokens::{Stored, TokenSource};
+use mail_backends::Quota as _;
+use mail_backends::socket::{Dial, Imap, Within};
 use mail_domain::{
     AccountCaps, AccountId, AccountPlan, BlobHash, Filter, Folder, LabelId, MailboxRef, MessageId,
     RemoteRef, SyncCursor, WatchMode,
 };
+use mail_net::time::Clock;
 use mail_proto::Storage;
 use mail_proto::backend::{Ask, ImapBackend, Told};
 use mail_store::{Store, StoreError, account, folder, remote};
@@ -71,7 +69,7 @@ pub struct ImapEngine {
     server: Imap,
     /// What the server was last seen to support, before what the person chose is laid over it.
     believed: AccountCaps,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     cadence: Cadence,
     /// The `/me` [`Outgoing::Graph`] sends through. Graph's own, except under test.
     graph_me: String,
@@ -106,7 +104,7 @@ impl ImapEngine {
         plan: AccountPlan,
         backend: ImapBackend,
         store: Arc<Store>,
-        secrets: crate::secrets::Vault,
+        secrets: mail_auth::Vault,
     ) -> Self {
         let believed = backend.caps().clone();
         Self {
@@ -226,7 +224,7 @@ impl ImapEngine {
     }
 
     /// Open every connection to the incoming server with `dial` instead of a socket: a test's
-    /// server in memory (`crate::net::testing::memory_transport`), which a paused clock can be
+    /// server in memory (`mail_net::testing::memory_transport`), which a paused clock can be
     /// run against where a loopback socket cannot.
     pub fn with_dial(mut self, dial: Dial) -> Self {
         self.server.set_dial(dial);

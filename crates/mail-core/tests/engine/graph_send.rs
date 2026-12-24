@@ -11,12 +11,12 @@
 
 use crate::fixture::{IDENTITY, acct_account, now, pop3_engine};
 use base64::Engine as _;
+use mail_auth::Credential;
+use mail_auth::SecretText;
+use mail_auth::tokens::Stored;
+use mail_backends::graph::{Limits, send_mime_within};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::Pop3Engine;
-use mail_core::runtime::graph::{Limits, send_mime_within};
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
-use mail_core::secrets::tokens::Stored;
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
@@ -238,14 +238,14 @@ async fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
     )
     .await
     .unwrap());
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     for (purpose, access) in [
-        (mail_core::secrets::Slot::IncomingPassword, "imap-token"),
-        (mail_core::secrets::Slot::OutgoingPassword, "graph-token"),
+        (mail_auth::Slot::IncomingPassword, "imap-token"),
+        (mail_auth::Slot::OutgoingPassword, "graph-token"),
     ] {
         secrets
             .blocking_set(
-                &mail_core::secrets::Entry::new(&acct_account(), purpose),
+                &mail_auth::Entry::new(&acct_account(), purpose),
                 &token(access),
             )
             .unwrap();
@@ -545,14 +545,14 @@ fn json(request: &Request) -> serde_json::Value {
     serde_json::from_slice(&request.body).expect("a JSON body")
 }
 
-fn client(port: u16) -> mail_core::runtime::graph::Client {
+fn client(port: u16) -> mail_backends::graph::Client {
     let token = Credential::OAuth {
         access: SecretText::new("graph-token".to_owned()),
         refresh: SecretText::new("r1".to_owned()),
         expires_at: now() + jiff::SignedDuration::from_hours(1),
         granted: None,
     };
-    mail_core::runtime::graph::Client::new(Arc::new(mail_core::secrets::Held::new(token)))
+    mail_backends::graph::Client::new(Arc::new(mail_auth::Held::new(token)))
         .unwrap()
         .at(format!("http://127.0.0.1:{port}/v1.0/me"))
 }
@@ -581,7 +581,7 @@ async fn a_message_past_four_megabytes_goes_as_a_draft_with_its_attachment_uploa
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(report.submitted, 1, "{report:?}");
-    let chunk = mail_core::runtime::graph::CHUNK;
+    let chunk = mail_backends::graph::CHUNK;
     assert_eq!(chunk % (320 * 1024), 0, "Graph wants multiples of 320 KiB");
     let draft = format!("POST {DRAFT_PATH}");
     assert_eq!(

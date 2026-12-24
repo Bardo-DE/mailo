@@ -123,7 +123,7 @@ async fn fixture(structure_fails: bool) -> Fixture {
         imap_fake::plan(port),
         imap_fake::backend(acct_account(), idle_only(now())),
         store.clone(),
-        mail_core::secrets::Vault::in_memory(),
+        mail_auth::Vault::in_memory(),
     );
     Fixture {
         engine,

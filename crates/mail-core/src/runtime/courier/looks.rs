@@ -6,16 +6,16 @@ use super::decide::{
     MailboxState, all_held, due, header_batch, headers_wanted, held_mark, may_have_found_nothing,
     resume_point,
 };
-use crate::backend::{Depth, Error, Gone, Got, Next, Page, Parts, Pull, Recheck, Start};
-use crate::net::NetError;
 use crate::runtime::assemble::{Arrival, Destination, absorb_rebuilt_into};
 use crate::runtime::pass::keep_server_sizes;
 use crate::runtime::wanted::{BANDS, UNREADABLE_RETRY, backlog, header_slice};
 use crate::runtime::{RuntimeError, SyncReport};
 use jiff::Timestamp;
+use mail_backends::{Depth, Error, Gone, Got, Next, Page, Parts, Pull, Recheck, Start};
 use mail_domain::{
     BlobHash, MessageId, PartTree, RemoteRef, Retry, Retryable, Section, SyncCursor, UidValidity,
 };
+use mail_net::NetError;
 use mail_proto::ProtoError;
 use mail_store::{StoreError, message, remote, sync};
 use std::collections::HashSet;

@@ -5,11 +5,11 @@
 //! folder names it is told to. Its replies are written from RFC 3501 §6.3, not recorded.
 
 use crate::fixture::{acct_account, now};
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_core::Store;
 use mail_core::fixtures::{in_read, seed};
 use mail_core::runtime::ImapEngine;
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
@@ -129,14 +129,11 @@ async fn open(dir: &tempfile::TempDir) -> Arc<Store> {
 }
 
 fn engine(port: u16, store: Arc<Store>) -> ImapEngine {
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     let password = Credential::Password(SecretText::new("s3cr3t".to_owned()));
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(
-                &acct_account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ),
+            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
             &password,
         )
         .unwrap();

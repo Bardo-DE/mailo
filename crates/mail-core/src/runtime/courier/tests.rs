@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::{Answer, Error, Listing, Page};
+use mail_backends::{Answer, Error, Listing, Page};
 use mail_store::testing as seed;
 
 fn at(mailbox: &str) -> RemoteRef {
@@ -20,7 +20,7 @@ impl Search for LostPartWay {
         _: &'a [(LabelId, String)],
         _: usize,
     ) -> Answer<'a, Result<Hits, Error>> {
-        let named = |mailbox| backend::Message {
+        let named = |mailbox| mail_backends::Message {
             remote: at(mailbox),
             bytes: Bytes::None,
             seen: None,
@@ -57,8 +57,8 @@ impl Pull for LostPartWay {
         wanted: &'a [RemoteRef],
         _: Depth,
         _: &'a CancellationToken,
-    ) -> Answer<'a, Got<backend::Message>> {
-        let first = backend::Message {
+    ) -> Answer<'a, Got<mail_backends::Message>> {
+        let first = mail_backends::Message {
             remote: wanted[0].clone(),
             bytes: Bytes::Headers(
                 b"From: ada@example.test\r\nSubject: lunch\r\nMessage-ID: <a@example.test>\r\n\r\n"

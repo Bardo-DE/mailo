@@ -3,7 +3,7 @@
 //! Sync and the fetch state machines, accounts and the lookup of their servers, composing, the store
 //! behind rules and search, contacts, the switches kept in the config directory, and the rest, over the pure crates
 //! (`mail-domain`, `mail_domain::mime`, `mail-proto`, `mail_domain::pim`, `mail-logic`) and the I/O ones (`mail-store`,
-//! `mail_core::runtime`). `mail-app` is its only user, and draws two front-ends over it: the window
+//! `mail-net`, `mail-auth`, `mail-backends`, and [`runtime`], which carries between them). `mail-app` is its only user, and draws two front-ends over it: the window
 //! (`mail_ui::ui`) and the command line (`mail_app::cli`).
 //!
 //! The way in is [`Mail`]: one handle over the store, the secrets, the environment and the clock,
@@ -22,7 +22,6 @@ pub mod arrival;
 pub mod attach;
 pub mod attachment_image;
 pub mod auth;
-pub(crate) mod backend;
 pub mod bimi;
 pub mod client;
 pub mod compose;
@@ -47,7 +46,6 @@ pub mod invite;
 pub mod junk;
 pub mod mail;
 pub mod message;
-pub mod net;
 pub mod notify;
 pub mod offline;
 pub mod pgp;
@@ -61,7 +59,6 @@ pub mod rules;
 pub mod runtime;
 pub mod schedule;
 pub mod search;
-pub mod secrets;
 pub mod server_search;
 pub mod signature;
 pub mod single;
@@ -75,8 +72,6 @@ pub mod upkeep;
 pub mod vip;
 pub mod write;
 
-pub use crate::backend::graph::relay::RelayRefused;
-pub use crate::net::{Transport, remote_image};
 /// What the window tells the body pass it is reading and fetching, so the pass does not repeat it.
 pub use crate::runtime::wanted;
 /// The runtime types mail-core's API hands out and takes: re-exported, so a front end goes
@@ -85,14 +80,10 @@ pub use crate::runtime::{
     Arrival, Destination, Logged, Searched, ServerHits, absorb, absorb_into, assemble, fetch,
     sieve::Pushed,
 };
-/// The doubles at the credentials' seams, for a front end's tests:
-/// OAuth clients that sign in nowhere.
-#[cfg(feature = "testing")]
-pub use crate::secrets::testing;
-pub use crate::secrets::{ClientRegistry, Entry, Slot, Vault, VaultError, off_runtime};
 pub use environment::{Environment, Program};
 pub use error::CoreError;
 pub use mail::{AccountOps, Clock, ContactOps, CryptoOps, Mail, OAuthClients, RuleOps, SyncOps};
+pub use mail_auth::{ClientRegistry, Vault, off_runtime};
 /// The store a front end opens and hands to mail-core, what its commits say changed, and what
 /// its calls fail with.
 pub use mail_store::{Areas, Generation, Store, StoreError, Topics, Touched};

@@ -32,14 +32,14 @@ use super::access::{Access, Wait, access};
 use super::report::PassFailure;
 use super::run::Run;
 use super::{Configured, connected_one};
-use crate::backend::graph::relay::subscriptions;
 use crate::error::Logged;
-use crate::net::time::Clock;
 use crate::runtime::{RuntimeError, Woke};
-use crate::secrets::ClientRegistry;
+use mail_auth::ClientRegistry;
+use mail_backends::graph::relay::subscriptions;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
+use mail_net::time::Clock;
 use mail_store::Store;
 use std::sync::Arc;
 use std::time::Duration;
@@ -190,7 +190,7 @@ pub struct Watch {
 /// [`SyncOps::listen`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn listen_with(
     store: Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     account: AccountId,
@@ -215,7 +215,7 @@ pub async fn listen_with(
 /// test's own listener.
 pub async fn listen_at(
     store: Arc<Store>,
-    secrets: crate::secrets::Vault,
+    secrets: mail_auth::Vault,
     registry: &ClientRegistry,
     subscriptions: &str,
     account: &Configured,
@@ -367,7 +367,7 @@ mod tests {
         let clock = Clock::paused();
         let run = Run {
             store: &store,
-            secrets: crate::secrets::Vault::in_memory(),
+            secrets: mail_auth::Vault::in_memory(),
             registry: &ClientRegistry::default(),
             now: clock.now(),
             account: &account,

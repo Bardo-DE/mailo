@@ -16,10 +16,10 @@ mod jmap_fake;
 use crate::support::account;
 use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
+use mail_auth::ClientRegistry;
+use mail_auth::{Credential, SecretText};
 use mail_core::Store;
 use mail_core::fixtures::{in_write, seed};
-use mail_core::secrets::ClientRegistry;
-use mail_core::secrets::{Credential, SecretText};
 use mail_core::sync::report::{Hooks, PassEnd};
 use mail_domain::*;
 use mail_store::account::{self, NewAccount};
@@ -55,7 +55,7 @@ struct Setup {
     _dir: TempDir,
     fake: Fake,
     store: Arc<Store>,
-    secrets: mail_core::secrets::Vault,
+    secrets: mail_auth::Vault,
 }
 
 async fn setup() -> Setup {
@@ -75,14 +75,14 @@ async fn setup() -> Setup {
     .await
     .unwrap());
     seed::add_identity(&store, &account(), USER, IsDefault::Default).await;
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     for purpose in [
-        mail_core::secrets::Slot::IncomingPassword,
-        mail_core::secrets::Slot::OutgoingPassword,
+        mail_auth::Slot::IncomingPassword,
+        mail_auth::Slot::OutgoingPassword,
     ] {
         secrets
             .set(
-                &mail_core::secrets::Entry::new(&account(), purpose),
+                &mail_auth::Entry::new(&account(), purpose),
                 &Credential::Password(SecretText::new(PASSWORD.to_owned())),
             )
             .await
@@ -99,7 +99,7 @@ async fn setup() -> Setup {
 impl Setup {
     /// One pass over the account, as the program runs it.
     async fn pass(&self) -> mail_core::sync::report::AccountReport {
-        let secrets: mail_core::secrets::Vault = self.secrets.clone();
+        let secrets: mail_auth::Vault = self.secrets.clone();
         let ends = crate::blocking::run_with(
             self.store.clone(),
             secrets,

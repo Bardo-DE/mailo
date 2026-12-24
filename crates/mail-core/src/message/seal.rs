@@ -61,7 +61,7 @@ impl Looks {
     pub async fn sealed(
         &self,
         store: &Store,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         message: MessageId,
         body: Option<BlobHash>,
         now: Timestamp,
@@ -88,7 +88,7 @@ impl Looks {
     pub async fn unlocked(
         &self,
         store: &Store,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         message: MessageId,
         body: Option<BlobHash>,
         passphrase: Password,
@@ -143,7 +143,7 @@ impl Looks {
     async fn open(
         &self,
         store: &Store,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         message: MessageId,
         ask: Ask<'_>,
         tried: Tried,
@@ -186,7 +186,7 @@ impl Looks {
 /// was parsed from dropped, so the reader keeps the one and never the other.
 async fn try_open<S: Seal>(
     store: &Store,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     message: &Message,
     ask: Ask<'_>,
     tried: Tried,

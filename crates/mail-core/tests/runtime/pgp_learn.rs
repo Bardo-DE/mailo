@@ -1,7 +1,7 @@
 //! Keys learnt from arriving mail, and secret keys in and out of the keyring.
 //!
 //! Autocrypt headers are read as mail is assembled, from the header alone: a sync never
-//! decrypts. The keyring here is [`mail_core::secrets::Vault`], never the user's.
+//! decrypts. The keyring here is [`mail_auth::Vault`], never the user's.
 
 use crate::fixture::{acct_account, store};
 use email_crypto::openpgp::autocrypt::{Header, PreferEncrypt};
@@ -279,7 +279,7 @@ async fn gossip_is_kept_only_for_the_messages_own_recipients() {
 
 #[tokio::test]
 async fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     let mine = key_for("me@example.test", 8);
     pgp::keep_secret_key(&secrets, acct_account(), &mine).unwrap();
     // A secret key has no `==` (comparing secrets is not offered); the same key is the same

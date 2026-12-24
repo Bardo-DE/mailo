@@ -6,11 +6,11 @@
 //! mailbox is selected when, and what a message held in two of them becomes.
 
 use crate::support::{account, now};
+use mail_auth::ClientRegistry;
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
-use mail_core::secrets::ClientRegistry;
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, Hooks, PassEnd};
 use mail_domain::*;
@@ -229,7 +229,7 @@ async fn configured(
     port: u16,
     caps: AccountCaps,
     folders: Vec<Folder>,
-) -> (TempDir, Arc<Store>, mail_core::secrets::Vault) {
+) -> (TempDir, Arc<Store>, mail_auth::Vault) {
     let (dir, store) = seed::open().await;
     let store = Arc::new(store);
     let plan = AccountPlan {
@@ -268,10 +268,10 @@ async fn configured(
             .unwrap();
     }
     write.commit().await.unwrap();
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(&account(), mail_core::secrets::Slot::IncomingPassword),
+            &mail_auth::Entry::new(&account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new("s3cr3t".to_owned())),
         )
         .unwrap();
@@ -299,7 +299,7 @@ fn listing() -> Vec<Folder> {
     ]
 }
 
-async fn pass(store: &Arc<Store>, secrets: &mail_core::secrets::Vault) -> AccountReport {
+async fn pass(store: &Arc<Store>, secrets: &mail_auth::Vault) -> AccountReport {
     let ends = crate::blocking::run_with(
         store.clone(),
         secrets.clone(),
@@ -768,9 +768,9 @@ async fn which_mailboxes_a_pass_fetches() {
 /// why, and the account is not asked to sign in to receive.
 mod sending_apart {
     use super::*;
-    use mail_core::secrets::OAuthClient;
-    use mail_core::secrets::clients;
-    use mail_core::secrets::oauth::Endpoints;
+    use mail_auth::OAuthClient;
+    use mail_auth::clients;
+    use mail_auth::oauth::Endpoints;
     use mail_domain::OAuthIssuer;
     use std::io::Read as _;
 
@@ -814,7 +814,7 @@ mod sending_apart {
 
     /// A signed-in Microsoft account on `port` that reads over IMAP and sends through Graph,
     /// with a token for IMAP good for the hour and none yet for Graph.
-    async fn configured(port: u16) -> (TempDir, Arc<Store>, mail_core::secrets::Vault) {
+    async fn configured(port: u16) -> (TempDir, Arc<Store>, mail_auth::Vault) {
         let (dir, store, _) =
             super::configured(port, caps(ServerLabels::LocalOnly), listing()).await;
         let plan = AccountPlan {
@@ -842,7 +842,7 @@ mod sending_apart {
         )
         .await
         .unwrap());
-        let secrets = mail_core::secrets::Vault::in_memory();
+        let secrets = mail_auth::Vault::in_memory();
         let signed_in = Credential::OAuth {
             access: SecretText::new("imap-token".to_owned()),
             refresh: SecretText::new("refresh-token".to_owned()),
@@ -850,14 +850,11 @@ mod sending_apart {
             granted: None,
         };
         for purpose in [
-            mail_core::secrets::Slot::IncomingPassword,
-            mail_core::secrets::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
         ] {
             secrets
-                .set(
-                    &mail_core::secrets::Entry::new(&account(), purpose),
-                    &signed_in,
-                )
+                .set(&mail_auth::Entry::new(&account(), purpose), &signed_in)
                 .await
                 .unwrap();
         }

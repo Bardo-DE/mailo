@@ -1,11 +1,11 @@
 //! The account, identity and clock most tests here start from.
 
 use jiff::Timestamp;
+use mail_auth::TokenSource;
+use mail_backends::socket::ServerCopies;
 use mail_core::Store;
 use mail_core::fixtures::{in_write, seed};
-use mail_core::runtime::pop3::ServerCopies;
 use mail_core::runtime::{Pop3Engine, SyncReport};
-use mail_core::secrets::TokenSource;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use std::sync::Arc;

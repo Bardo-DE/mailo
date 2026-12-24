@@ -11,12 +11,12 @@
 use std::future::Future;
 use std::time::Duration;
 
-use crate::secrets::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
 use jiff::Timestamp;
+use mail_auth::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
 use mail_domain::AuthPlan;
 use mail_domain::presets::{self, Preset};
 
-use crate::secrets::ClientRegistry;
+use mail_auth::ClientRegistry;
 use mail_domain::OAuthIssuer;
 use mail_domain::providers::{Provider, Providers};
 use mail_store::Store;
@@ -71,7 +71,7 @@ fn named(issuer: &OAuthIssuer) -> &str {
 pub struct Direct<'a> {
     pub store: &'a Store,
     /// Where the sign-in's token is kept.
-    pub secrets: &'a crate::secrets::Vault,
+    pub secrets: &'a mail_auth::Vault,
     /// The OAuth clients earlier sign-ins recorded.
     pub saved: &'a ClientRegistry,
     /// What the program was started with: an OAuth client typed there wins.

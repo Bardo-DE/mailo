@@ -5,9 +5,9 @@
 //! no daemon: it answers just enough of the protocol for one `UID FETCH`.
 
 use crate::support::{account, caps, now, with_password};
+use mail_auth::ClientRegistry;
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
-use mail_core::secrets::ClientRegistry;
 use mail_domain::*;
 use mail_store::account::{self, NewAccount};
 use std::io::{BufRead as _, BufReader, Write as _};
@@ -127,7 +127,7 @@ async fn held_body(store: &Store, id: MessageId) -> Option<String> {
 async fn a_body_fetched_on_demand_is_stored_for_the_reader() {
     let (_dir, store, id) = account_with_header_only_message(serve_one()).await;
     assert!(held_body(&store, id).await.is_none(), "seeded with a body");
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
     crate::blocking::fetch_body_with(
@@ -149,7 +149,7 @@ async fn a_missing_credential_asks_for_a_new_sign_in() {
     let (_dir, store, id) = account_with_header_only_message(1).await;
     let (retry, why) = crate::blocking::fetch_body_with(
         store,
-        mail_core::secrets::Vault::in_memory(),
+        mail_auth::Vault::in_memory(),
         &ClientRegistry::default(),
         id,
         now(),
@@ -165,7 +165,7 @@ async fn a_missing_credential_asks_for_a_new_sign_in() {
 async fn an_unreachable_server_can_be_tried_again_later() {
     // Port 1 refuses.
     let (_dir, store, id) = account_with_header_only_message(1).await;
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     let (retry, why) = crate::blocking::fetch_body_with(
         store.clone(),

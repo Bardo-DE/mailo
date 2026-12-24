@@ -666,7 +666,7 @@ fn engine(port: u16, store: Arc<Store>) -> ImapEngine {
         plan(port),
         backend,
         store,
-        mail_core::secrets::Vault::in_memory(),
+        mail_auth::Vault::in_memory(),
     )
 }
 

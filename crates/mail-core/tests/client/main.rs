@@ -1158,7 +1158,7 @@ fn the_relay_key_is_kept_in_the_keyring() {
         .build()
         .unwrap();
     let handle = runtime.handle().clone();
-    let keyring = mail_core::secrets::Vault::in_memory();
+    let keyring = mail_auth::Vault::in_memory();
     let held = keyring.clone();
     client.reach(mail_core::client::Reach::new(move |store| {
         mail_core::Mail::new(store, handle.clone()).with_vault(held.clone())

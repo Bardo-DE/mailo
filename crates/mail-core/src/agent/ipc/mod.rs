@@ -16,7 +16,7 @@
 //! # Why not a TCP port on loopback
 //!
 //! Because anything on the machine could connect to it, and this repository already knows what
-//! that costs: `mail-core/src/runtime/loopback.rs` validates the OAuth `state` parameter precisely
+//! that costs: `mail-auth/src/loopback.rs` validates the OAuth `state` parameter precisely
 //! because "a loopback listener is reachable by anything on the machine". A socket in a
 //! directory only this user can read needs no such argument — the filesystem is the
 //! authentication, which is why [`local`] makes that directory `0700`.

@@ -5,10 +5,11 @@
 //! connections a push needs — one to learn what the server's Sieve can do, one to install a
 //! script written for exactly that.
 
-use crate::net::{NetError, Transport};
-use crate::runtime::{RuntimeError, drive};
+use crate::runtime::RuntimeError;
 use jiff::Timestamp;
+use mail_backends::socket::drive::drive;
 use mail_domain::{Endpoint, Rule, Vacation};
+use mail_net::{NetError, Transport};
 use mail_proto::Credential;
 pub use mail_proto::sieve::Pushed;
 use mail_proto::sieve::{

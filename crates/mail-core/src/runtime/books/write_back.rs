@@ -2,8 +2,8 @@
 
 use super::group::group_card;
 use super::person::merged;
-use crate::backend::{Books, CardPut};
 use crate::runtime::RuntimeError;
+use mail_backends::{Books, CardPut};
 use mail_store::contact::{self, Card, Edit, Group, Home};
 use mail_store::{Reads, Store, StoreError, Write};
 
@@ -193,7 +193,7 @@ fn refusal(status: u16) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::{Answer, BookChanges, CardCopy, Error, FoundBook};
+    use mail_backends::{Answer, BookChanges, CardCopy, Error, FoundBook};
     use mail_store::contact::CardId;
 
     const BOOK: &str = "https://dav.example.test/book/";

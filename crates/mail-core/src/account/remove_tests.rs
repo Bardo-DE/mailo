@@ -3,9 +3,9 @@
 
 use super::{RemoveError, remove};
 use crate::account::{Credentials, add_with_password};
-use crate::secrets::ClientRegistry;
-use crate::secrets::Credential;
 use crate::support_tests::{now, pop3};
+use mail_auth::ClientRegistry;
+use mail_auth::Credential;
 use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_logic::password::Password;
@@ -17,7 +17,7 @@ const GONE: &str = "gone@example.edu";
 
 /// A store with two password accounts, each with a label of its own, and the keyring holding
 /// both passwords.
-async fn two_accounts(secrets: &crate::secrets::Vault) -> (TempDir, Store) {
+async fn two_accounts(secrets: &mail_auth::Vault) -> (TempDir, Store) {
     let (dir, store) = testing::open().await;
     for address in [KEPT, GONE] {
         let password = Password::new(format!("{address}-secret"));
@@ -70,11 +70,11 @@ async fn rows_naming(store: &Store, account: &AccountId) -> usize {
     usize::from(own.is_some()) + identities.len() + labels.len() + folders.len()
 }
 
-async fn password_of(secrets: &crate::secrets::Vault, account: &AccountId) -> Option<Credential> {
+async fn password_of(secrets: &mail_auth::Vault, account: &AccountId) -> Option<Credential> {
     secrets
-        .get(&crate::secrets::Entry::new(
+        .get(&mail_auth::Entry::new(
             account,
-            crate::secrets::Slot::IncomingPassword,
+            mail_auth::Slot::IncomingPassword,
         ))
         .await
         // an absent or unreadable password is the same answer to these tests: there is none
@@ -83,7 +83,7 @@ async fn password_of(secrets: &crate::secrets::Vault, account: &AccountId) -> Op
 
 #[tokio::test]
 async fn removing_an_account_forgets_its_sign_in_and_every_row_naming_it_and_nothing_else() {
-    let secrets = crate::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     let (_dir, store) = two_accounts(&secrets).await;
     let gone = account_of(&store, GONE).await;
     let kept = account_of(&store, KEPT).await;
@@ -104,7 +104,7 @@ async fn removing_an_account_forgets_its_sign_in_and_every_row_naming_it_and_not
 
 #[tokio::test]
 async fn an_account_already_removed_is_unknown() {
-    let secrets = crate::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     let (_dir, store) = two_accounts(&secrets).await;
     let gone = account_of(&store, GONE).await;
     remove(&store, &secrets, gone.clone()).await.unwrap();
@@ -118,7 +118,7 @@ async fn an_account_already_removed_is_unknown() {
 
 #[tokio::test]
 async fn the_account_that_keeps_mail_here_is_refused_and_kept() {
-    let secrets = crate::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     let (_dir, store) = two_accounts(&secrets).await;
     let local = crate::account::local(&store, now()).await.unwrap();
     assert!(matches!(
@@ -131,7 +131,7 @@ async fn the_account_that_keeps_mail_here_is_refused_and_kept() {
 #[tokio::test]
 async fn a_keyring_that_will_not_forget_stops_the_removal_with_nothing_deleted() {
     // A keyring that is locked: it reads, and refuses to forget anything.
-    let secrets = crate::secrets::Vault::locked_on_delete();
+    let secrets = mail_auth::Vault::locked_on_delete();
     let (_dir, store) = two_accounts(&secrets).await;
     let gone = account_of(&store, GONE).await;
     let before = rows_naming(&store, &gone).await;
@@ -148,21 +148,21 @@ async fn a_keyring_that_will_not_forget_stops_the_removal_with_nothing_deleted()
 
 #[tokio::test]
 async fn removing_an_account_forgets_every_slot_of_it_through_delete_account() {
-    use crate::secrets::SecretText;
-    let secrets = crate::secrets::Vault::in_memory();
+    use mail_auth::SecretText;
+    let secrets = mail_auth::Vault::in_memory();
     let (_dir, store) = two_accounts(&secrets).await;
     let gone = account_of(&store, GONE).await;
     let kept = account_of(&store, KEPT).await;
     let purposes = [
-        crate::secrets::Slot::OutgoingPassword,
-        crate::secrets::Slot::IncomingPassword,
-        crate::secrets::Slot::ContactsPassword,
+        mail_auth::Slot::OutgoingPassword,
+        mail_auth::Slot::IncomingPassword,
+        mail_auth::Slot::ContactsPassword,
     ];
     for account in [&gone, &kept] {
         for purpose in &purposes {
             secrets
                 .set(
-                    &crate::secrets::Entry::new(account, *purpose),
+                    &mail_auth::Entry::new(account, *purpose),
                     &Credential::Password(SecretText::new("x")),
                 )
                 .await
@@ -172,11 +172,11 @@ async fn removing_an_account_forgets_every_slot_of_it_through_delete_account() {
 
     remove(&store, &secrets, gone.clone()).await.unwrap();
 
-    for purpose in [crate::secrets::Slot::IncomingPassword]
+    for purpose in [mail_auth::Slot::IncomingPassword]
         .into_iter()
         .chain(purposes.iter().copied())
     {
-        let key = |account: &AccountId| crate::secrets::Entry::new(account, purpose);
+        let key = |account: &AccountId| mail_auth::Entry::new(account, purpose);
         assert!(secrets.get(&key(&gone)).await.is_err(), "{purpose:?}");
         assert!(secrets.get(&key(&kept)).await.is_ok(), "{purpose:?}");
     }

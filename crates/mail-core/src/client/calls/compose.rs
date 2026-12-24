@@ -221,7 +221,7 @@ impl Compose<'_> {
     /// `crate::compose::queue_with`.
     pub async fn queue_with(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         ask: impl Fn(Fingerprint) -> Option<String> + Send + Sync + 'static,
         draft: DraftId,
         leaves: Leaves,
@@ -381,7 +381,7 @@ impl Compose<'_> {
     /// `crate::compose::queue_sized`.
     pub async fn queue_sized(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         ask: impl Fn(Fingerprint) -> Option<String> + Send + Sync + 'static,
         draft: DraftId,
         leaves: Leaves,
@@ -409,7 +409,7 @@ impl Compose<'_> {
     /// `crate::compose::queue_reminding`.
     pub async fn queue_reminding(
         &self,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         ask: impl Fn(Fingerprint) -> Option<String> + Send + Sync + 'static,
         (draft, pictures): (DraftId, mail_logic::picture::PictureSize),
         (leaves, remind): (Leaves, Option<Timestamp>),

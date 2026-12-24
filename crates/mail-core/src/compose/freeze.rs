@@ -107,7 +107,7 @@ impl Keys {
 /// sender's own, a recipient with nothing to be encrypted to, blind recipients under encryption.
 pub async fn keys(
     reads: &mut impl Reads,
-    secrets: &crate::secrets::Vault,
+    secrets: &mail_auth::Vault,
     ask: Ask<'_>,
     snapshot: &Snapshot,
     now: Timestamp,

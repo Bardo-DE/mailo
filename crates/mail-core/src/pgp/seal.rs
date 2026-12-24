@@ -85,7 +85,7 @@ impl Seal for OpenPgp {
 
     async fn signer(
         reads: &mut impl Reads,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         own: &OwnKey,
         ask: Ask<'_>,
     ) -> Result<Unlocking, PgpError> {
@@ -143,7 +143,7 @@ impl Seal for OpenPgp {
 
     async fn open(
         store: &Store,
-        secrets: &crate::secrets::Vault,
+        secrets: &mail_auth::Vault,
         message: &Message,
         ask: Ask<'_>,
         now: Timestamp,

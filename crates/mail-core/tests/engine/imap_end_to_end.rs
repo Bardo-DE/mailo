@@ -10,10 +10,10 @@
 
 use crate::fixture::{acct_account, inbox, now};
 use jiff::Timestamp;
+use mail_auth::Credential;
+use mail_auth::SecretText;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::ImapEngine;
-use mail_core::secrets::Credential;
-use mail_core::secrets::SecretText;
 use mail_core::{Store, read};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
@@ -611,13 +611,10 @@ async fn engine_with(port: u16, dir: tempfile::TempDir, caps: AccountCaps) -> Fi
 /// An engine wired to the server on `port` over a store that already holds the account, as the
 /// next pass's engine is: built afresh, remembering nothing but what the store does.
 fn engine_over(port: u16, store: Arc<Store>, caps: AccountCaps) -> ImapEngine {
-    let secrets = mail_core::secrets::Vault::in_memory();
+    let secrets = mail_auth::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_core::secrets::Entry::new(
-                &acct_account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ),
+            &mail_auth::Entry::new(&acct_account(), mail_auth::Slot::IncomingPassword),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();

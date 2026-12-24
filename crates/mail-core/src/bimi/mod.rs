@@ -14,7 +14,6 @@
 
 use mail_logic::bimi::{Setting, domain_of};
 
-pub use crate::net::lookup::SystemDns;
 /// What a front end needs to ask for a logo: the lookup's seams, the cache's reader and the HTTP
 /// client builder, and the system resolver to fill the DNS seam with.
 pub use crate::runtime::bimi::{Cached, Lookup, Shared, cached, client_builder, shared};
@@ -22,6 +21,7 @@ use crate::runtime::bimi::{Txt, logo};
 use crate::runtime::reading;
 use email_crypto::smime::{Certificate, read_certs};
 use email_headers::AuthenticationResults;
+pub use mail_net::lookup::SystemDns;
 use std::path::Path;
 
 const FILE_NAME: &str = "bimi.json";

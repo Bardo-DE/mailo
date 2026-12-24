@@ -58,25 +58,27 @@ if grep -rnE '\banyview(_card)?::' crates/mail-ui crates/mail-ui-kit crates/mail
   fail=1
 fi
 
-# `mail-core`'s own modules: the crate less the layers folded in from crates of their own (the
-# client, the protocol drivers, the wire, the secrets). The rules below that name CORE_OWN held
-# mail-core alone when those were crates; the client comes under them with its rewrite (W4), the
-# drivers and the secrets when the environment and their errors are handed down (W6, W7).
-CORE_OWN=()
+# What the rules below that name CORE_OWN hold: `mail-core`'s modules less the layers folded in
+# from crates of their own (the client, the engines), and `mail-backends`, what a server is asked.
+# The client comes under them with its rewrite (W4), the engines when the environment and their
+# errors are handed down (W6, W7).
+CORE_OWN=(crates/mail-backends/src)
 for path in crates/mail-core/src/*; do
-  case "${path##*/}" in client | runtime | net | secrets) ;; *) CORE_OWN+=("$path") ;; esac
+  case "${path##*/}" in client | runtime) ;; *) CORE_OWN+=("$path") ;; esac
 done
+# The I/O crates below `mail-core`, held to what a library may do.
+BELOW=(crates/mail-net/src crates/mail-auth/src crates/mail-backends/src)
 
 # `mail-core` returns values for a front-end to word, not the words of a terminal: a failure in mail-core is a `CoreError`, whose words are
 # its `Display`, not a string handed about. Comment lines are not code.
 if grep -rnE 'Result<.*, *String>' "${CORE_OWN[@]}" --include='*.rs' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
-  echo "mail-core must not return Result<_, String>: use CoreError (crates/mail-core/src/error.rs)"
+  echo "a library must not return Result<_, String>: use its error type (the crate's error.rs)"
   fail=1
 fi
 
 # The libraries start no runtime and read no environment. The application (`mail_os::process`)
-# owns the one tokio runtime and waits on `async` work there; `mail-core` and
+# owns the one tokio runtime and waits on `async` work there; `mail-core`, the crates below it and
 # `mail-store` hand every operation that waits on a network or the keyring back as a future, and
 # take what they need (the secrets, the environment, the clock) from the `Mail` handle.
 # So no library source builds a runtime or blocks on one, and `mail-core` reads no variable and
@@ -117,27 +119,26 @@ if library_code "${CORE_OWN[@]}" \
   echo "mail-core re-exports an item of a crate without I/O: callers name that crate instead"
   fail=1
 fi
-if library_code crates/mail-core/src crates/mail-store/src \
+if library_code crates/mail-core/src "${BELOW[@]}" crates/mail-store/src \
   | grep -E 'new_current_thread|new_multi_thread|Runtime::new\(|runtime::Builder::new|OnceLock<.*Runtime>'; then
   echo "a library builds a tokio runtime: make the function async and let mail_os::process (crates/mail-os/src/process.rs) wait on it"
   fail=1
 fi
 if library_code "${CORE_OWN[@]}" | grep -E '\bblock_on\('; then
-  echo "mail-core blocks on a future: make the function async and let mail_os::process wait on it"
+  echo "a library blocks on a future: make the function async and let mail_os::process wait on it"
   fail=1
 fi
 # The desktop notification adapter (`agent/notify/desktop.rs`, behind the `desktop` feature) asks
 # for the program's own path to relaunch it on a click; it is the one place.
 if library_code "${CORE_OWN[@]}" | grep -vE '^crates/mail-core/src/agent/notify/desktop\.rs:' \
   | grep -E 'env::var(_os)?\(|env::current_exe\('; then
-  echo "mail-core reads the environment: take it from mail_core::Environment, which mail-app builds in main"
+  echo "a library reads the environment: take it from mail_core::Environment, which mail-app builds in main"
   fail=1
 fi
-# The layers inside `mail-core`, each once a crate of its own. The engines sit under the scheduler:
-# the wire (`net`) names no other module of the crate, the secrets (`secrets`) only the wire,
-# what a server is asked (`backend`) only those two, and the engines (`runtime`) only those
-# three and the store's own reads and writes (`read`, `write`, `file`), which name nothing else of
-# the crate; the wire, the secrets and the backends do not name the store. The
+# The layers inside `mail-core`, each once a crate of its own. The engines (`runtime`) sit under
+# the scheduler and name only themselves and the store's own reads and writes (`read`, `write`,
+# `file`), which name nothing else of the crate. What is below the engines (`mail-net`,
+# `mail-auth`, `mail-backends`) are crates, so what each may name is Cargo's. The
 # background watch (`agent`) sits over the rest and is named by the client alone, and the client
 # (`client`), over everything, is named by nothing in the crate. Tests included: a test of a layer
 # uses what the layer may.
@@ -145,19 +146,12 @@ reaches_only() { # <dir> <allowed module alternation>: the lines naming a crate:
   grep -rnE '(^|[^$])crate::' "$1" --include='*.rs' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' \
     | sed -E "s/crate::($2)\b//g" | grep -E '(^|[^$])crate::'
 }
-for layer in "net:net" "secrets:secrets|net" "backend:backend|net|secrets" \
-  "runtime:runtime|backend|net|secrets|read|write|file" \
-  "write:write|read|file" "read.rs:read" "file.rs:file"; do
+for layer in "runtime:runtime|read|write|file" "write:write|read|file" "read.rs:read" "file.rs:file"; do
   if reaches_only "crates/mail-core/src/${layer%%:*}" "${layer#*:}"; then
     echo "mail-core's ${layer%%:*} names a module above it (it may name ${layer#*:}): the engines sit under the scheduler (scripts/check-source.sh)"
     fail=1
   fi
 done
-if grep -rnE '\bmail_store\b' crates/mail-core/src/net crates/mail-core/src/secrets crates/mail-core/src/backend --include='*.rs' \
-  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
-  echo "mail-core's net, secrets or backend names the store: they sit beside it, not over it"
-  fail=1
-fi
 if grep -rnE 'crate::client\b' crates/mail-core/src --include='*.rs' | grep -vE '^crates/mail-core/src/client/' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
   echo "a module of mail-core names crate::client: the client is over the rest of the crate, never under it"
@@ -168,13 +162,13 @@ if grep -rnE 'crate::agent\b' crates/mail-core/src --include='*.rs' | grep -vE '
   echo "a module of mail-core other than the client names crate::agent: the background watch is over the rest"
   fail=1
 fi
-# What the crates over `mail-core` may name of it. The program's crates name no driver (the wire,
-# the secrets, the protocol drivers): they go through `Mail` and the client. The window's crates
+# What the crates over `mail-core` may name of it. The program's crates name no engine: they go
+# through `Mail` and the client (that they name no crate below the core is `scripts/boundary.toml`'s). The window's crates
 # name the client alone (`mail_core::client`), and a grouped `use mail_core::{...}` is not written
 # there. Tests included.
-if grep -rnPz 'mail_core\s*::\s*(runtime|net|secrets)\b|mail_core\s*::\s*\{(?:[^{}]|\{[^{}]*\})*\b(runtime|net|secrets)\b' \
+if grep -rnPz 'mail_core\s*::\s*runtime\b|mail_core\s*::\s*\{(?:[^{}]|\{[^{}]*\})*\bruntime\b' \
   crates/mail-app --include='*.rs' -l; then
-  echo "the program names mail-core's net, secrets or runtime: go through Mail and the client"
+  echo "the program names mail-core's runtime: go through Mail and the client"
   fail=1
 fi
 if grep -rnE 'mail_core\b' crates/mail-ui crates/mail-ui-kit crates/mail-ui-model --include='*.rs' \
@@ -204,9 +198,9 @@ done
 # that the cli words, takes a credential as a parameter or a callback instead of asking a person
 # at a tty, and prints nothing (it logs with `log::`). So no `print!`/`println!`/`eprint!`/
 # `eprintln!`, no `writeln!`/`write!` to stdout or stderr, no `rpassword`, no `/dev/tty`.
-if library_code crates/mail-core/src \
+if library_code crates/mail-core/src "${BELOW[@]}" \
   | grep -E '\b(e?print(ln)?!)\(|std::io::(stdout|stderr)\(|io::(stdout|stderr)\(|rpassword|/dev/tty'; then
-  echo "mail-core touches the terminal: return a typed outcome and let the command line (mail_app::cli) word and print it (log:: is fine)"
+  echo "a library touches the terminal: return a typed outcome and let the command line (mail_app::cli) word and print it (log:: is fine)"
   fail=1
 fi
 # Word lists are data, one home for each kind, read through a typed module with one matcher: the
@@ -229,7 +223,8 @@ fi
 # `raw_connection` that only `mail-store`'s own tests use. Comment lines are not
 # code and are not counted.
 if grep -rnE '\brusqlite\b|\.connection\(\)|\.reader\(\)|\braw_connection\b' \
-  crates/mail-core crates/mail-app crates/mail-os --include='*.rs' \
+  crates/mail-core crates/mail-net crates/mail-auth crates/mail-backends crates/mail-app crates/mail-os \
+  --include='*.rs' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
   echo "SQL above mail-store: add the typed call to mail_store (or a seeding helper to mail_store::testing) instead"
   fail=1
@@ -239,7 +234,7 @@ fi
 # platform keyring, the desktop's extras, the Secret Service or the test doubles. `mail-core`'s
 # `pdf` is the default a plain user expects; the rest the
 # program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
-for crate in mail-domain mail-logic mail-store mail-proto mail-core; do
+for crate in mail-domain mail-logic mail-store mail-proto mail-net mail-auth mail-backends mail-core; do
   if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
     echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
     fail=1

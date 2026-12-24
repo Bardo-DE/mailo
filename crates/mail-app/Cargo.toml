@@ -155,7 +155,7 @@ base64.workspace = true
 blitz-dom = { workspace = true }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
-# The doubles at the runtime's seams (`mail_core::testing`): the program never has them.
+# The doubles at the runtime's seams (`mail_core::client::testing`, `mail_core::fixtures`): the program never has them.
 mail-core = { workspace = true, features = ["testing"] }
 # The pictures the preview tests make to attach (`tests/app/native_preview.rs`). Already in the
 # lock through blitz-dom and the UI kit, with these codecs.

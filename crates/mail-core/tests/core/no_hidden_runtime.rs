@@ -1,7 +1,7 @@
 //! The libraries start no runtime and read no environment.
 //!
 //! `scripts/check-source.sh` holds the same line for the gate; this is the copy a plain
-//! `cargo test -p mail-core` runs. The application owns the one tokio runtime (`mail_os::process`); `mail-core` and `mail-store` give back futures, and `mail-core` is
+//! `cargo test -p mail-core` runs. The application owns the one tokio runtime (`mail_os::process`); `mail-core`, the crates below it and `mail-store` give back futures, and `mail-core` is
 //! handed the environment ([`mail_core::Environment`]) instead of reading it.
 
 use crate::support::sources;
@@ -51,10 +51,10 @@ fn found(krate: &str, needles: &[&str], except: &[&str]) -> Vec<String> {
     out
 }
 
-/// The layers of mail-core folded in from crates of their own, which the rules on mail-core alone
-/// did not hold: the client comes under them with its rewrite (W4), the drivers and the secrets when
-/// the environment and their errors are handed down (W6, W7). `scripts/check-source.sh`'s CORE_OWN.
-const FOLDED: [&str; 4] = ["client", "runtime", "net", "secrets"];
+/// The layers of mail-core folded in from crates of their own, which the rules on mail-core's own
+/// code do not hold: the client comes under them with its rewrite (W4), the drivers when the
+/// environment and their errors are handed down (W6, W7). `scripts/check-source.sh`'s CORE_OWN.
+const FOLDED: [&str; 2] = ["client", "runtime"];
 
 #[test]
 fn no_library_builds_or_blocks_on_a_runtime_of_its_own() {
@@ -65,10 +65,17 @@ fn no_library_builds_or_blocks_on_a_runtime_of_its_own() {
         "OnceLock<tokio::runtime::Runtime>",
     ];
     let mut hits = Vec::new();
-    for krate in ["mail-core", "mail-store"] {
+    for krate in [
+        "mail-core",
+        "mail-backends",
+        "mail-auth",
+        "mail-net",
+        "mail-store",
+    ] {
         hits.extend(found(krate, &runtime, &[]));
     }
     hits.extend(found("mail-core", &["block_on("], &FOLDED));
+    hits.extend(found("mail-backends", &["block_on("], &[]));
     assert!(
         hits.is_empty(),
         "a library waits on a future itself instead of returning it; the application's edge \
@@ -79,18 +86,14 @@ fn no_library_builds_or_blocks_on_a_runtime_of_its_own() {
 
 #[test]
 fn mail_core_reads_no_environment_variable() {
-    let hits = found(
+    let reads = ["env::var(", "env::var_os(", "env::current_exe("];
+    let mut hits = found(
         "mail-core",
-        &["env::var(", "env::var_os(", "env::current_exe("],
+        &reads,
         // The notification adapter relaunches the program that showed the notification.
-        &[
-            "agent/notify/desktop.rs",
-            FOLDED[0],
-            FOLDED[1],
-            FOLDED[2],
-            FOLDED[3],
-        ],
+        &["agent/notify/desktop.rs", FOLDED[0], FOLDED[1]],
     );
+    hits.extend(found("mail-backends", &reads, &[]));
     assert!(
         hits.is_empty(),
         "mail-core is handed an Environment (mail_core::Environment) and reads none:\n{}",

@@ -44,7 +44,7 @@ struct Graph;
 impl Submit for Graph {
     fn limit(&self, _stored: Option<u64>) -> SendLimit {
         SendLimit {
-            octets: crate::runtime::graph::MAX_MESSAGE,
+            octets: mail_backends::graph::MAX_MESSAGE,
             measure: Measure::Content,
             said: Said::Graph,
         }

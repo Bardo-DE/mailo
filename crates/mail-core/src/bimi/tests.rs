@@ -1,6 +1,6 @@
 use super::*;
-use crate::net::lookup::Miss;
 use email_headers::{AuthResult, Resinfo};
+use mail_net::lookup::Miss;
 use std::sync::Mutex;
 
 /// DNS that has nothing, and remembers every name it was asked.

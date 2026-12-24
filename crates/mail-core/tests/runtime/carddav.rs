@@ -1,20 +1,22 @@
 //! CardDAV against a server in this process.
 //!
-//! No network. The "server" is a `TcpListener` behind TLS with the certificate `mail_core::net::testing::tls`
+//! No network. The "server" is a `TcpListener` behind TLS with the certificate `mail_net::testing::tls`
 //! serves, at `dav.test`, and the client is told to trust it and to resolve that name to the
 //! listener. It keeps an address book in memory and answers the requests RFC 6352,
 //! RFC 6578 and RFC 6764 describe — well-known redirect, principal, home set, `sync-collection`
 //! with tokens, `addressbook-multiget` and an etag `PROPFIND` — from that book, so a test can
 //! change a card between syncs and watch the change arrive.
 
+use mail_auth::{Credential, Held, SecretText};
+use mail_backends::carddav::{CardDavFailure, Dav};
+use mail_backends::{Books, How, Login};
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
-use mail_core::net::testing::tls::{header, read_request, reply, root, serve_tls};
 use mail_core::runtime::RuntimeError;
-use mail_core::runtime::books::{self, Books, CardDavFailure, Dav, How, Login};
-use mail_core::secrets::{Credential, Held, SecretText};
+use mail_core::runtime::books;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{HttpAuth, Retry, Retryable};
+use mail_net::testing::tls::{header, read_request, reply, root, serve_tls};
 use mail_store::contact::{
     self, AddressBook, Card, CardId, Contact, Edit, Group, GroupId, Home, Origin,
 };
@@ -314,7 +316,7 @@ async fn serve(server: Shared) -> SocketAddr {
 }
 
 fn dav(addr: SocketAddr, auth: Login) -> Dav {
-    let http = books::client_builder()
+    let http = mail_backends::carddav::client_builder()
         .add_root_certificate(root())
         .resolve(HOST, addr)
         .build()
@@ -880,7 +882,7 @@ fn a_credential_is_never_in_debug_output() {
 #[test]
 fn an_http_url_is_refused_before_anything_is_sent() {
     let err = Dav::new(
-        books::client().unwrap(),
+        mail_backends::carddav::client().unwrap(),
         &Url::parse("http://dav.example.test/").unwrap(),
         ada(),
     )
