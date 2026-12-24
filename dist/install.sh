@@ -52,6 +52,7 @@ for size in $ICON_SIZES; do
 done
 gone "$OLD_ICON_DEST"
 for old in "${OLD_INTENTS_DESTS[@]}"; do gone "$old"; done
+[ ! -d "$OLD_SKILL_DIR" ] || asroot rmdir "$OLD_SKILL_DIR" || true
 
 step "4/5 the sync daemon's user unit"
 put 644 "$DIST/$UNIT_NAME" "$UNIT_DEST"

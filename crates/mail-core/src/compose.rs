@@ -188,21 +188,6 @@ pub async fn draft_forward_in(
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Result<Draft, CoreError> {
-    let draft = forward_unsaved_in(write, message, to, body, now, zone).await?;
-    save(write, &draft).await?;
-    Ok(draft)
-}
-
-/// The forward [`draft_forward_in`] makes, not saved: what a preview shows of one before it
-/// exists. The files it carries are kept as blobs in `write`, which a preview drops.
-pub async fn forward_unsaved_in(
-    write: &mut Write,
-    message: MessageId,
-    to: &[Address],
-    body: &str,
-    now: Timestamp,
-    zone: &jiff::tz::TimeZone,
-) -> Result<Draft, CoreError> {
     let original = message_of(write, message).await?;
     let answered = answering(write, &original).await;
     let identity = identity_of(write, original.account.clone(), answered).await?;
@@ -218,6 +203,7 @@ pub async fn forward_unsaved_in(
         zone,
     ));
     draft.attachments = carried(write, &original).await;
+    save(write, &draft).await?;
     Ok(draft)
 }
 

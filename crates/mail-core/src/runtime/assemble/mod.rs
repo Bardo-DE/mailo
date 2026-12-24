@@ -114,6 +114,43 @@ struct Assembled {
     unreadable: Vec<RemoteRef>,
 }
 
+/// Read each of `items`, whose bytes `raw` names: those that are messages, with what they say, and
+/// those that are not, with why.
+///
+/// Off the runtime's workers: a batch of large messages is long work, and what the window reads
+/// and does waits for the same workers.
+async fn parse_all<T: Send + 'static>(
+    items: Vec<T>,
+    raw: fn(&T) -> &[u8],
+    how: Reading,
+) -> Result<
+    (
+        Vec<(T, parse::Parsed)>,
+        Vec<(T, mail_domain::mime::MimeError)>,
+    ),
+    RuntimeError,
+> {
+    let parsing = tokio::task::spawn_blocking(move || {
+        let (mut read, mut failed) = (Vec::with_capacity(items.len()), Vec::new());
+        for item in items {
+            match parse::parse(raw(&item), how) {
+                Ok(parsed) => read.push((item, parsed)),
+                Err(why) => failed.push((item, why)),
+            }
+        }
+        (read, failed)
+    });
+    match parsing.await {
+        Ok(parsed) => Ok(parsed),
+        // A panic is the caller's, as if it had parsed here.
+        Err(ended) => match ended.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            // Nothing cancels it but the runtime ending, and this with it.
+            Err(_) => Err(RuntimeError::Cancelled),
+        },
+    }
+}
+
 async fn assemble_as(
     store: &Store,
     account: AccountId,
@@ -128,35 +165,19 @@ async fn assemble_as(
         learns: learns_from(into.role),
         at: fallback_date,
     };
-    // 1. Parse, off the runtime's workers: a batch of large messages is long work, and what the
-    // window reads and does waits for the same workers.
-    let path = into.mailbox.path.clone();
-    let parsing = tokio::task::spawn_blocking(move || {
-        let mut read = Vec::new();
-        let mut unreadable = Vec::new();
-        for arrival in arrivals {
-            // A message we cannot parse is skipped, not fatal. One malformed message in a
-            // maildrop of two thousand must not stop the other 1999 arriving. It is counted and
-            // said, though: the pass's cursor moves past it, so nothing will fetch it again.
-            match parse::parse(&arrival.raw, how) {
-                Ok(parsed) => read.push((arrival, parsed)),
-                Err(why) => {
-                    log::warn!("a message in {path} could not be read and was skipped: {why}");
-                    unreadable.push(arrival.remote);
-                }
-            }
-        }
-        (read, unreadable)
-    });
-    let (read, unreadable) = match parsing.await {
-        Ok(parsed) => parsed,
-        // A panic is the caller's, as if it had parsed here.
-        Err(ended) => match ended.try_into_panic() {
-            Ok(panic) => std::panic::resume_unwind(panic),
-            // Nothing cancels it but the runtime ending, and this with it.
-            Err(_) => return Err(RuntimeError::Cancelled),
-        },
-    };
+    // 1. Parse.
+    let (read, failed) = parse_all(arrivals, |arrival| &arrival.raw, how).await?;
+    let mut unreadable = Vec::new();
+    for (arrival, why) in failed {
+        // A message we cannot parse is skipped, not fatal. One malformed message in a maildrop
+        // of two thousand must not stop the other 1999 arriving. It is counted and said, though:
+        // the pass's cursor moves past it, so nothing will fetch it again.
+        log::warn!(
+            "a message in {} could not be read and was skipped: {why}",
+            into.mailbox.path
+        );
+        unreadable.push(arrival.remote);
+    }
     // Blobs, and what the store knows of the conversations the batch names.
     let gathered: Vec<Gather<'_>> = read
         .iter()
@@ -303,15 +324,8 @@ async fn prepare(
         learns: false,
         at: fallback_date,
     };
-    let mut unreadable = 0;
-    let mut read = Vec::new();
-    for item in batch {
-        let Ok(parsed) = parse::parse(&item.raw, how) else {
-            unreadable += 1;
-            continue;
-        };
-        read.push((item, parsed));
-    }
+    let (read, failed) = parse_all(batch, |item| &item.raw, how).await?;
+    let unreadable = failed.len();
     let gathered: Vec<Gather<'_>> = read
         .iter()
         .map(|(item, parsed)| Gather {

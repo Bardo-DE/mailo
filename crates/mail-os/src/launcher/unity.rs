@@ -164,10 +164,13 @@ mod tests {
     #[test]
     fn the_ids_are_the_ones_packaging_installs() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
-        assert!(
-            root.join(format!("{DESKTOP_ID}.desktop")).is_file(),
-            "packaging/{DESKTOP_ID}.desktop"
-        );
+        // Both entries, the packages' and `dist/install.sh`'s, claim the window by its app id.
+        for folder in [root.clone(), root.join("../dist")] {
+            let entry = folder.join(format!("{DESKTOP_ID}.desktop"));
+            let text = std::fs::read_to_string(&entry).expect("a desktop entry");
+            let claims = format!("StartupWMClass={DESKTOP_ID}");
+            assert!(text.lines().any(|line| line == claims), "{entry:?}");
+        }
         let manifest = std::fs::read_to_string(root.join(format!("flatpak/{BUNDLE_ID}.yml")))
             .expect("the Flatpak manifest");
         assert!(

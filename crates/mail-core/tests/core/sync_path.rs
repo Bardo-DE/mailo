@@ -735,6 +735,13 @@ mod a_refused_sign_in {
     /// failed.`, with none of the response codes Dovecot and Gmail send. Picking the wording
     /// that already worked would have made this test agree with itself.
     pub(super) fn serve_refusing() -> u16 {
+        serve_saying("NO LOGIN failed.").0
+    }
+
+    /// The same, refusing in the words `refusal`, and how many sign-ins it has refused.
+    fn serve_saying(refusal: &'static str) -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+        let refused = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = refused.clone();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
@@ -761,7 +768,8 @@ mod a_refused_sign_in {
                         } else if upper.contains("LOGOUT") {
                             format!("* BYE\r\n{tag} OK done\r\n")
                         } else {
-                            format!("{tag} NO LOGIN failed.\r\n")
+                            counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            format!("{tag} {refusal}\r\n")
                         };
                         #[expect(
                             clippy::let_underscore_must_use,
@@ -772,7 +780,80 @@ mod a_refused_sign_in {
                 }
             }
         });
-        port
+        (port, refused)
+    }
+
+    /// A pass over an account whose server refuses its sign-in in the words `refusal`, with a
+    /// folder beside the inbox and one piece of work queued: how it ended, and how many sign-ins
+    /// the server was asked for. `observed` is when its capabilities were last read.
+    async fn refused_pass(refusal: &'static str, observed: jiff::Timestamp) -> (PassEnd, usize) {
+        let (port, asked) = serve_saying(refusal);
+        let caps = AccountCaps {
+            folders: FolderRoles(vec![("Sent".to_owned(), MailboxRole::Sent)]),
+            observed_at: observed,
+            ..caps()
+        };
+        let (_dir, store) = configured(port, caps).await;
+        in_write!(store, |write| mail_core::write::enqueue(
+            &mut write,
+            &account(),
+            RemoteIntent::Folder(mail_domain::folder::FolderWork::Create {
+                path: "Work".to_owned(),
+            }),
+            &Patch {
+                id: ChangeId::generate(),
+                changes: Vec::new(),
+            },
+            None,
+            now(),
+        )
+        .await
+        .unwrap()
+        .expect("queued"));
+        let secrets = mail_auth::Vault::in_memory();
+        with_password(&secrets, "a-password");
+        let ends = crate::blocking::run(
+            store,
+            secrets,
+            &ClientRegistry::default(),
+            now(),
+            sync::report::Hooks::default(),
+        )
+        .await
+        .unwrap();
+        let [end] = <[PassEnd; 1]>::try_from(ends).expect("one account");
+        (end, asked.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// Whether the refusal meets the reading of its capabilities or the first folder.
+    #[tokio::test]
+    async fn a_refused_pass_still_says_what_waits_to_be_sent() {
+        let long_ago = now() - jiff::SignedDuration::from_hours(48);
+        for observed in [now(), long_ago] {
+            let (end, _) = refused_pass("NO LOGIN failed.", observed).await;
+            let PassEnd::Finished(report) = end else {
+                panic!("{observed}: {end:?}");
+            };
+            assert_eq!(report.counts.still_queued, 1, "{observed}");
+        }
+    }
+
+    /// A server that can sign no one in for now is not asked again for each folder.
+    #[tokio::test]
+    async fn a_server_unavailable_for_now_is_not_asked_once_a_folder() {
+        let (end, asked) = refused_pass("NO [UNAVAILABLE] try later", now()).await;
+        // The inbox's, and the outbox's.
+        assert!(asked <= 2, "{asked} sign-ins: {end:?}");
+        assert!(
+            !matches!(
+                end.event(),
+                Event::Failed {
+                    retry: Retry::NeedsReauth,
+                    ..
+                }
+            ),
+            "the password was blamed"
+        );
     }
 
     #[tokio::test]

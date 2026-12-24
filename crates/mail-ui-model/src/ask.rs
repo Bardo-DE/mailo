@@ -4,8 +4,8 @@
 //! Each ask is one type that says how it is written as a URI and as a command line, which
 //! Space it arrives in, what it shows and what it does there ([`Ask`]). The same six answer
 //! everywhere an ask comes from: the command line (`mailo open <thread>`, [`parse_args`]), a
-//! second process or a notification server over the bus (a URI, [`parse_uri`]), the intent
-//! provider, and the window's own launch. A click's activation token goes with the ask once, in
+//! second process or a notification server over the bus (a URI, [`parse_uri`]),
+//! and the window's own launch. A click's activation token goes with the ask once, in
 //! an [`Open`].
 //!
 //! `mailo open --reply <thread>` and `--archive <thread>` are a banner's buttons;
@@ -14,8 +14,7 @@
 //! command line is the CLI's, and [`parse_args`] says so by answering `None`.
 //!
 //! What the window does with an ask (show it, run it) is the window's: it reads [`Ask::kind`].
-//! Here is only what an ask is and how it is written, which the command line and the intents,
-//! beside the window, need as well.
+//! Here is only what an ask is and how it is written, which the command line needs as well.
 
 use crate::copy::errors;
 use email_headers::MailtoUri;
@@ -315,22 +314,6 @@ impl Mailto {
             text: text.to_owned(),
             link,
         })
-    }
-
-    /// A link to `email`: every byte but a letter, a digit and `@ . _ + -` escaped, so the link
-    /// reads back as the one address (`email_headers::MailtoUri`) whatever the address holds.
-    pub fn to(email: &str) -> Mailto {
-        let mut text = String::from("mailto:");
-        for byte in email.bytes() {
-            if byte.is_ascii_alphanumeric() || b"@._+-".contains(&byte) {
-                text.push(char::from(byte));
-            } else {
-                text.push_str(&format!("%{byte:02X}"));
-            }
-        }
-        // The scheme is written above, so it always reads back as a link.
-        let link: MailtoUri = text.parse().unwrap_or_default();
-        Mailto { text, link }
     }
 
     /// What the link asks for.

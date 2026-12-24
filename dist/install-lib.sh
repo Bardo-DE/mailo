@@ -23,12 +23,13 @@ OLD_ICON_DEST="$PREFIX/share/icons/hicolor/scalable/apps/mailo.svg"
 UNIT_NAME=mailo-watch.service
 UNIT_DEST="$UNIT_DIR/$UNIT_NAME"
 # What an earlier install put in place for a desktop's intent router, which mailo no longer answers.
+OLD_SKILL_DIR="$PREFIX/share/bardo/skills/mail"
 OLD_INTENTS_DESTS=(
   "$UNIT_DIR/org.bardo.Mail.service"
   "$PREFIX/share/dbus-1/services/org.bardo.Mail.service"
   "$PREFIX/share/bardo/intents/org.bardo.Mail.toml"
-  "$PREFIX/share/bardo/skills/mail/SKILL.md"
-  "$PREFIX/share/bardo/skills/mail/skill.toml"
+  "$OLD_SKILL_DIR/SKILL.md"
+  "$OLD_SKILL_DIR/skill.toml"
 )
 # The binary to install: a release build unless MAILO_BIN says otherwise (the scenarios install a debug
 # build, which is what carries their test seams).

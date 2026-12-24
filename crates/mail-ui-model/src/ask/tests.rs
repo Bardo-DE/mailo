@@ -77,7 +77,7 @@ fn every_ask_reads_back_from_the_command_line_it_writes() {
         Box::new(Reply(one)),
         Box::new(Archive(one)),
         Box::new(Inbox(account)),
-        Box::new(Mailto::to("someone@example.org")),
+        Box::new(Mailto::parse("mailto:someone@example.org").expect("a link")),
         Box::new(Raise),
     ];
     for ask in &asks {
@@ -122,7 +122,7 @@ fn every_ask_round_trips_through_its_uri_and_nothing_else_is_ours() {
         Box::new(Reply(thread)),
         Box::new(Archive(thread)),
         Box::new(Inbox(account)),
-        Box::new(Mailto::to("someone@example.org")),
+        Box::new(Mailto::parse("mailto:someone@example.org").expect("a link")),
         Box::new(Raise),
     ];
     for ask in &asks {

@@ -33,6 +33,7 @@ for size in $ICON_SIZES; do
 done
 gone "$OLD_ICON_DEST"
 for old in "${OLD_INTENTS_DESTS[@]}"; do gone "$old"; done
+[ ! -d "$OLD_SKILL_DIR" ] || asroot rmdir "$OLD_SKILL_DIR" || true
 gone "$BIN_DEST"
 if command -v update-desktop-database >/dev/null && [ -d "$(dirname "$DESKTOP_DEST")" ]; then
   run ${SUDO:+"$SUDO"} update-desktop-database "$(dirname "$DESKTOP_DEST")"

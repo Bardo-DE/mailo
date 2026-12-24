@@ -1,8 +1,7 @@
 //! The window's end of the handoff: reading what the running window is asked.
 //!
 //! What answers from outside is `mail_os::handoff`, and the queue it fills is `crate::handoff`'s;
-//! `mailo open` and the intent provider hand a conversation to the window through the same and
-//! have no window of their own. This is only the part that draws: it reads the queue on the thread
+//! `mailo open` hands a conversation to the window through the same and has no window of its own. This is only the part that draws: it reads the queue on the thread
 //! that draws and shows each ask as a click on its row would.
 
 use dioxus::prelude::*;

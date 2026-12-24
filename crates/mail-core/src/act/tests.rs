@@ -1,7 +1,9 @@
 use super::*;
 use crate::support_tests::{account, at, caps, message, remember};
 use mail_store::outbox::Settle;
-use mail_store::testing::{add, clear_outbox, folders, label, open, outbox_ops};
+use mail_store::testing::{
+    add, clear_outbox, folders, label, open, outbox_ops, refuse_outbox_writes,
+};
 use tempfile::TempDir;
 
 /// The messages of the conversation `thread`.
@@ -311,5 +313,36 @@ async fn a_move_the_server_has_been_tried_with_is_not_withdrawn() {
     assert!(
         ops.iter().any(|op| matches!(op, ProtoOp::File { .. })),
         "{ops:?}"
+    );
+}
+
+/// Work that could not be queued is in no outbox: nothing would retry it or say so, and the next
+/// sync would put the conversation back without a word. So neither half is done.
+#[tokio::test]
+async fn an_act_or_an_undo_the_server_cannot_be_told_is_not_done_here_either() {
+    let (_dir, store, thread, _) = store_with_a_copy_target().await;
+    let role = async |store: &Store| messages_of(store, thread).await[0].mailbox;
+
+    let archived = perform(&store, thread, Op::Archive)
+        .await
+        .expect("archived");
+    // The server took it, so its undo has to be queued too.
+    clear_outbox(&store).await;
+    let there = role(&store).await;
+    assert_ne!(there, MailboxRole::Inbox);
+    refuse_outbox_writes(&store).await;
+    assert!(!take_back(&store, &archived).await, "said to be taken back");
+    assert_eq!(role(&store).await, there, "taken back here alone");
+
+    let (_dir, store, thread, _) = store_with_a_copy_target().await;
+    refuse_outbox_writes(&store).await;
+    assert!(
+        perform(&store, thread, Op::Archive).await.is_none(),
+        "said to be done"
+    );
+    assert_eq!(
+        messages_of(&store, thread).await[0].mailbox,
+        MailboxRole::Inbox,
+        "archived here alone"
     );
 }

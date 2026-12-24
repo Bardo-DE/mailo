@@ -11,8 +11,8 @@
 //! call has it.
 //!
 //! The other end, [`mail_os::handoff::deliver`], is the client's, and what an ask is is
-//! [`mail_ui_model::ask`]'s: both are below the window, so `mailo open` and the intents can hand
-//! an ask over without it.
+//! [`mail_ui_model::ask`]'s: both are below the window, so `mailo open` can hand an ask over without
+//! it.
 
 use mail_core::client::profile::ProfileId;
 use mail_os::handoff::{Asked, Serving};

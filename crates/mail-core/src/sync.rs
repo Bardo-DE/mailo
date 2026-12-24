@@ -844,7 +844,7 @@ async fn pass_on<E: Driven>(
     // pass opens its own connection.
     say(emit, Progress::Connecting);
     if let Err(e) = engine.reachable().await {
-        return unopened("", e);
+        return unopened(engine, account, now, "", e).await;
     }
 
     // Ask what the server supports before deciding how to talk to it. Stored capabilities start
@@ -857,7 +857,7 @@ async fn pass_on<E: Driven>(
         // A refusal that is not the sign-in's is still fatal to the pass: a server that refuses
         // CAPABILITY still delivers mail, but the stored expectation is all there would be to
         // talk to it by.
-        return unopened("could not read capabilities: ", e);
+        return unopened(engine, account, now, "could not read capabilities: ", e).await;
     }
 
     // The inbox first and in full, then the other folders: a first sync of a large Archive must
@@ -870,8 +870,9 @@ async fn pass_on<E: Driven>(
     let mut done = Done::default();
     for mailbox in mailboxes {
         one_mailbox(engine, mailbox, account.keep, cancel, now, &mut done, emit).await?;
-        // A refused sign-in ends the fetching: every other folder would be one more failed login.
-        if report::needs_person(&done.trouble) {
+        // A refused sign-in ends the fetching, and so does a server that asks to be left alone
+        // for a while: every other folder would be one more failed login.
+        if report::needs_person(&done.trouble) || report::hold(&done.trouble).is_some() {
             break;
         }
     }
@@ -926,12 +927,20 @@ async fn pass_on<E: Driven>(
 /// How a pass ends when its server could not be opened. A refused sign-in is the pass's trouble,
 /// so the watch stops and says so: as a plain failure it would be retried every minute, against
 /// a credential already refused. Anything else is the pass's failure to run, `prefix` before it.
-fn unopened(prefix: &'static str, e: RuntimeError) -> Result<Done, PassFailure> {
+async fn unopened<E: Driven>(
+    engine: &E,
+    account: &Configured,
+    now: jiff::Timestamp,
+    prefix: &'static str,
+    e: RuntimeError,
+) -> Result<Done, PassFailure> {
     if !e.retry().needs_person() {
         return Err(PassFailure::of(prefix, e));
     }
     let mut done = Done::default();
     done.trouble(None, e.retry(), e.to_string());
+    done.counts.still_queued =
+        crate::runtime::courier::still_queued(engine.store(), &account.id, now).await;
     Ok(done)
 }
 
