@@ -107,7 +107,7 @@ percent-encoding = "2"
 pdfrum = { version = "0.5", default-features = false, features = ["vello-cpu"] }
 proptest = "1"
 psl = "2"
-roxmltree = "0.21"
+roxmltree = "0.21.2"
 rand = "0.8"
 regex = "1"
 reqwest = { version = "0.13", default-features = false }

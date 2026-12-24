@@ -17,10 +17,17 @@ pub const SIZE: u32 = 96;
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 
-/// Elements the profile leaves out that could run, move, load or link.
+/// The deepest one element may lie inside others: past what a logo does, and far below what the
+/// stack of the thread that draws it holds.
+const MAX_DEPTH: u32 = 128;
+
+/// Elements the profile leaves out that could run, move, load or link, and `pattern`, which it
+/// leaves out too: patterns painted with patterns go as deep as the file is long, and a stack that
+/// overflows ends the program.
 const REFUSED: &[&str] = &[
     "script",
     "foreignObject",
+    "pattern",
     "image",
     "a",
     "animate",
@@ -43,6 +50,7 @@ pub fn draw(svg: &[u8]) -> Result<Vec<u8>, NoLogo> {
             resolve_data: Box::new(|_, _, _| None),
             resolve_string: Box::new(|_, _| None),
         },
+        max_depth: MAX_DEPTH,
         ..usvg::Options::default()
     };
     let tree = usvg::Tree::from_data(svg, &options).map_err(|e| refused(e.to_string()))?;
@@ -144,6 +152,27 @@ mod tests {
             (255, 255),
             "the red square is drawn"
         );
+    }
+
+    #[test]
+    fn a_logo_as_deep_as_its_file_is_long_is_refused_and_not_followed_down() {
+        let patterns = (1..5_000)
+            .map(|n| {
+                format!(
+                    r##"<pattern id="p{n}"><rect fill="url(#p{})"/></pattern>"##,
+                    n - 1
+                )
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        let inside = |count: usize| format!("{}{}", "<g>".repeat(count), "</g>".repeat(count));
+        for (name, body) in [("patterns", patterns), ("groups", inside(100_000))] {
+            assert!(
+                matches!(draw(&svg(&body)), Err(NoLogo::Refused(_))),
+                "{name}"
+            );
+        }
+        assert!(draw(&svg(&inside(100))).is_ok(), "a hundred is fine");
     }
 
     #[test]
