@@ -1,6 +1,4 @@
-//! The window keeping the router's index of mail: the recent conversations and the people in the
-//! address book, pushed to `org.bardo.Intents1.Index` so the desktop's launcher finds them as the
-//! person types without starting mail.
+//! The pusher: what is sent to the router's index, and when.
 //!
 //! What is pushed is [`mail_core::findable`]'s, as [`IndexEntry`]s. Only the window pushes:
 //! `mailo intents` is started for one request and gone, while the window is open for as long as
@@ -9,9 +7,9 @@
 //! - **At the start**, and whenever the router comes onto the bus (`NameOwnerChanged`): `Reset`
 //!   with a fresh epoch, then everything, in batches of at most [`BATCH`].
 //! - **When the store is written to** (`Store::subscribe`, which says each commit this process
-//!   makes, a sync's and the window's own): what moved since the last push, upserts and removals,
-//!   at most one push every [`EVERY`], so a sync's burst of commits is one push. A commit by
-//!   another process is not heard.
+//!   makes, a sync's and the window's own, and what `Store::hear_others` says another process
+//!   made): what moved since the last push, upserts and removals, at most one push every
+//!   [`EVERY`], so a sync's burst of commits is one push.
 //! - **When the router refuses a push as `Malformed`**: it has a new epoch or none (it restarted,
 //!   or marked mail stale), so `Reset` and everything again.
 //! - **With no router on the bus**: nothing is read and nothing pushed; a debug line says so. It
@@ -19,10 +17,9 @@
 //!
 //! All of it on threads of its own, so nothing here waits on the thread that draws, and nothing
 //! the person sees says the router is away. No crate of the router is depended on: the batch is
-//! [`super::wire`]'s, and the calls are two plain method calls.
+//! [`super::entry`]'s, and the calls are two plain method calls.
 
-use super::ROUTER;
-use super::wire::{IndexBatch, IndexEntry};
+use super::{IndexBatch, IndexEntry, ROUTER};
 use mail_core::Clock;
 use mail_core::Store;
 use mail_core::findable::{self, Changes, Findables};
@@ -33,19 +30,19 @@ use zbus::blocking::Connection;
 use zbus::blocking::fdo::DBusProxy;
 
 /// Where the router serves its index.
-pub const PATH: &str = "/org/bardo/Intents1";
+const PATH: &str = "/org/bardo/Intents1";
 
 /// The router's index interface.
-pub const INTERFACE: &str = "org.bardo.Intents1.Index";
+const INTERFACE: &str = "org.bardo.Intents1.Index";
 
 /// The error the router answers a push in another epoch with.
 const MALFORMED: &str = "org.bardo.Intents1.Error.Malformed";
 
 /// The most entries, upserts and removals together, in one push.
-pub const BATCH: usize = 500;
+const BATCH: usize = 500;
 
 /// The least time between two pushes after the first.
-pub const EVERY: Duration = Duration::from_secs(2);
+const EVERY: Duration = Duration::from_secs(2);
 
 /// What wakes the pusher.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,11 +55,11 @@ enum Nudge {
 
 /// Tells the pusher that the store was written to.
 #[derive(Debug, Clone)]
-pub struct Changed(Sender<Nudge>);
+struct Changed(Sender<Nudge>);
 
 impl Changed {
     /// The store was written to. Pushed after at most [`EVERY`] (sooner after a quiet spell).
-    pub fn said(&self) {
+    fn said(&self) {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "only fails once the pusher has gone, with nobody left to push to"
@@ -71,9 +68,8 @@ impl Changed {
     }
 }
 
-/// Keep the router's index of `store` for as long as the process runs: the window's, once its
-/// store is open. Returns at once; a session bus that cannot be reached is a debug line.
-pub fn start(store: Arc<Store>) {
+/// [`super::start`], where there is a session bus.
+pub(super) fn start(store: Arc<Store>) {
     // The program's: this is where the loop that runs on it starts.
     let clock = Clock::system();
     let started = std::thread::Builder::new()
@@ -90,14 +86,14 @@ pub fn start(store: Arc<Store>) {
             let reading_at = clock.clone();
             // This thread is not async: it waits for the one read, on the process's runtime.
             let read = move || {
-                mail_os::process::block_on(read_all(&reading, reading_at.now()))
+                crate::process::block_on(read_all(&reading, reading_at.now()))
                     .map_err(|why| log::debug!("mail could not be read for the launcher: {why}"))
                     // Said above; that push is skipped and the next change tries again.
                     .ok()
             };
             let mut written = store.subscribe();
             // Another process's commits are pushed too, for as long as this thread pushes.
-            let _hearing = mail_os::process::block_on(store.hear_others());
+            let _hearing = crate::process::block_on(store.hear_others());
             let changed = match push_on(connection, read, EVERY, clock) {
                 Ok(changed) => changed,
                 Err(why) => {
@@ -106,7 +102,7 @@ pub fn start(store: Arc<Store>) {
                 }
             };
             // Ends with the process.
-            mail_os::process::runtime().spawn(async move {
+            crate::process::runtime().spawn(async move {
                 use tokio::sync::broadcast::error::RecvError;
                 loop {
                     match written.recv().await {
@@ -132,7 +128,7 @@ async fn read_all(store: &Store, now: jiff::Timestamp) -> Result<Findables, mail
 /// is there; `None` (the store could not be read) skips that push. `clock` tells the time the pushes
 /// are spaced by and stamps the epochs; the wait between two pushes is a real thread's, since the
 /// pusher is a thread on a real bus.
-pub fn push_on<R>(
+fn push_on<R>(
     connection: Connection,
     read: R,
     every: Duration,

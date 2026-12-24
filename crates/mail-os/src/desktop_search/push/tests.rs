@@ -4,7 +4,7 @@
 //! mail: what is pushed is made in the test.
 
 use super::*;
-use crate::intents::tests::Bus;
+use crate::testing::Bus;
 use mail_core::findable::{Findable, Kind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};

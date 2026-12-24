@@ -1,17 +1,19 @@
-//! Handing an ask to the mailo window that is already running: the client's end.
+//! Handing an ask to the mailo window that is already running: both ends.
 //!
 //! A click on a new-mail banner, or `mailo open <thread>` from anywhere, should open the message
 //! in the window the person has, not start a second program. The running window claims
-//! [`BUNDLE_ID`] on the session bus and answers `org.freedesktop.Application`
-//! (`Open(uris, platform_data)`; the activation token of the click rides in
-//! `platform_data["activation-token"]`), and [`deliver`] calls it: it answers whether a running
-//! window took the ask. The window's end (serving, the queue) is `mail-ui`'s; what an ask is, and
-//! how it is written as a URI, is `mail-ui-model`'s. Here are only the names both ends agree on
-//! and the call, so `mailo open` and the intents hand over an ask without the window.
+//! [`BUNDLE_ID`] on the session bus and answers `org.freedesktop.Application` ([`serve`]):
+//! `Open(uris, platform_data)`, and `Activate` for the window alone; the activation token of the
+//! click rides in `platform_data["activation-token"]`. [`deliver`] calls it: it answers whether a
+//! running window took the ask. What an ask is, and how it is written as a URI, is
+//! `mail-ui-model`'s; what the window does with one is `mail-ui`'s. Here are the URIs and the
+//! token as text ([`Asked`]), so `mailo open` and the intents hand over an ask without the window.
 //!
 //! The name is the app id mailo's Flatpak already has, because a D-Bus name needs a dot and the
 //! desktop entry's own id (`mailo`) has none. macOS has no session bus and listens on a Unix
-//! socket instead (`socket.rs`); Windows has neither: there `deliver` answers `false`.
+//! socket instead (`socket.rs`), and hears there too what AppKit tells the application itself (a
+//! URL opened with it, its Dock icon clicked again: [`hear_reopen`]). Windows has neither: there
+//! [`deliver`] answers `false` and [`serve`] serves nothing.
 //!
 //! Each Profile's window is reached apart: the default Profile's at [`BUNDLE_ID`], another's at a
 //! name and path of its own ([`name_of`], [`path_of`]; on macOS a socket of its own). So
@@ -23,17 +25,33 @@ use mail_domain::app::{BUNDLE_ID, HANDOFF_PATH};
 #[cfg(not(any(target_os = "macos", windows)))]
 mod bus;
 #[cfg(not(any(target_os = "macos", windows)))]
-pub use bus::deliver;
+pub use bus::{Serving, deliver, serve};
 
 #[cfg(target_os = "macos")]
 mod socket;
 #[cfg(target_os = "macos")]
-pub use socket::{PATIENCE, deliver, send, socket_path};
+pub use socket::{Serving, deliver, hear_reopen, serve};
 
 #[cfg(windows)]
 mod none;
 #[cfg(windows)]
-pub use none::deliver;
+pub use none::{Serving, deliver, serve};
+
+/// What the running window was asked from outside.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The URIs of the asks; none asks for the window alone.
+    pub uris: Vec<String>,
+    /// The activation token of the click that asked, when there is one. Never empty.
+    pub token: Option<String>,
+}
+
+/// Where only the application's own events say the Dock icon was clicked again (macOS), there is
+/// nothing to hear.
+#[cfg(not(target_os = "macos"))]
+pub fn hear_reopen(_again: impl Fn() + 'static) -> bool {
+    true
+}
 
 /// The bus name `profile`'s window owns: [`BUNDLE_ID`] for the default Profile, the name the
 /// desktop entry, the Flatpak and a launcher know; `<BUNDLE_ID>.p<id>` for another.

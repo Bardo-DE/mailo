@@ -1121,7 +1121,7 @@ async fn what_the_index_is_handed_is_keyed_as_the_intents_key_it() {
         .partition(|f| f.kind == mail_core::findable::Kind::Conversation);
     assert_eq!((conversations.len(), contacts.len()), (3, 1));
     for found in conversations {
-        let named = id(crate::intents::wire::kind_of(found.kind), &found.key);
+        let named = id(mail_os::desktop_search::kind_of(found.kind), &found.key);
         assert!(
             matches!(provider.preview(&named).await, Preview::Thread { .. }),
             "{}",
@@ -1129,7 +1129,7 @@ async fn what_the_index_is_handed_is_keyed_as_the_intents_key_it() {
         );
     }
     for found in contacts {
-        let named = id(crate::intents::wire::kind_of(found.kind), &found.key);
+        let named = id(mail_os::desktop_search::kind_of(found.kind), &found.key);
         assert_eq!(
             provider
                 .contact_address(&named)

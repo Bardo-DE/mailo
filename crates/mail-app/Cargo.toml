@@ -137,6 +137,9 @@ serde_json.workspace = true
 mail-discover.workspace = true
 # The words the tests drive the harness with (`mail_ui::testing::drive`).
 mail-ui = { workspace = true, features = ["testing"] }
+# The private session bus the intents are served over (`mail_os::testing`): the program never has
+# it.
+mail-os = { workspace = true, features = ["testing"] }
 # The window's integration tests drive it as the launched program does (`tests/app`).
 dioxus.workspace = true
 # The clock the harness turns (`time::clock`), which a test's own animation clock reads.
@@ -178,7 +181,7 @@ tokio-util.workspace = true
 toml.workspace = true
 
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
-# The session bus the provider answers on and the index is pushed over. Already in the lock
+# The session bus the provider answers on. Already in the lock
 # through notify-rust and the keyring's Secret Service store. MIT.
 zbus.workspace = true
 # The stream of the bus's signals the provider is served over (`serve.rs`).

@@ -9,8 +9,9 @@
 //! router declares it, by a test.
 
 use super::wire::{Invocation, SuggestAsk, answer_of};
-use super::{PATH, Provider, ROUTER};
+use super::{PATH, Provider};
 use mail_domain::app::DESKTOP_ID;
+use mail_os::desktop_search::ROUTER;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;

@@ -21,28 +21,13 @@ pub trait Opens: Send + Sync {
     fn open(&self, path: &Path) -> Result<(), String>;
 }
 
-/// The system's opener: `open`, `xdg-open` or `start`, whichever the platform has.
+/// The system's opener.
 #[derive(Debug, Clone, Copy)]
 pub struct System;
 
 impl Opens for System {
     fn open(&self, path: &Path) -> Result<(), String> {
-        #[cfg(target_os = "macos")]
-        let mut command = std::process::Command::new("open");
-        #[cfg(target_os = "windows")]
-        let mut command = {
-            let mut command = std::process::Command::new("cmd");
-            command.args(["/C", "start", ""]);
-            command
-        };
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        let mut command = std::process::Command::new("xdg-open");
-        command
-            .arg(path)
-            .spawn()
-            // Reaped by the system when it ends: this process does not wait on an application.
-            .map(drop)
-            .map_err(|e| e.to_string())
+        opener::open(path).map_err(|e| e.to_string())
     }
 }
 

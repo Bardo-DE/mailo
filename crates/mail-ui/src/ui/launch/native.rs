@@ -192,18 +192,20 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         Some(calendars) => config.with_context(calendars),
         None => config,
     };
-    // Another program's ask to open a conversation here (a banner's click, `mailo open`). On
-    // macOS one that comes with no main window open opens one again, as the Dock icon does.
+    // Another program's ask to open a conversation here (a banner's click, `mailo open`). Where
+    // the app stays with no window open, one that comes with no main window opens one again, as
+    // the Dock icon does.
     let config = match crate::handoff::serve(&profile) {
         Some(requests) => {
-            #[cfg(target_os = "macos")]
-            requests.open_with(move || {
-                app.open_window(
-                    ui_blitz::WindowSpec::new(TITLE, size()),
-                    super::ReopenedRoot,
-                )
-                .is_ok()
-            });
+            if stays {
+                requests.open_with(move || {
+                    app.open_window(
+                        ui_blitz::WindowSpec::new(TITLE, size()),
+                        super::ReopenedRoot,
+                    )
+                    .is_ok()
+                });
+            }
             config.with_context(requests)
         }
         None => config,

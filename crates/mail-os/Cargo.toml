@@ -6,9 +6,13 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "mailo's seams with the operating system: the launcher's unread count, the login item, the mail-link handler, and what an operation says of itself, and the process's one runtime and the handle on `mail-core` built over it"
+description = "mailo's seams with the operating system: the launcher's unread count, the login item, the mail-link handler, the desktop's search, the running window's handoff, and what an operation says of itself, and the process's one runtime and the handle on `mail-core` built over it"
 repository = "https://github.com/Bardo-DE/mailo"
 authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+
+[features]
+# The private session bus a test serves and calls over (`testing`): off in the program.
+testing = ["dep:tempfile"]
 
 # The app layer's OS integration. It must reach no dioxus, ds, blitz or the UI kit: what it does is not
 # drawing, and a crate that lacks the dependency is the boundary (`scripts/check-boundary.sh`).
@@ -34,11 +38,16 @@ serde_json.workspace = true
 sha2.workspace = true
 hex.workspace = true
 log.workspace = true
+# When the desktop's search was last pushed to, and the epoch of a push (`desktop_search`).
+jiff.workspace = true
+tempfile = { workspace = true, optional = true }
 # `rt-multi-thread` for the application's one runtime (`process`), which the libraries are handed;
-# `time` for how long the desktop is waited for (`preferences`).
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time"] }
+# `time` for how long the desktop is waited for (`preferences`); `sync` for the store's word that
+# it was written to (`desktop_search`).
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time"] }
 
-# The unread count on the launcher entry (`launcher/session.rs`): one signal on the session bus.
+# The session bus: the unread count on the launcher entry (`launcher/session.rs`), the running
+# window's handoff (`handoff/bus.rs`) and the desktop's search (`desktop_search/push.rs`).
 # Already in the lock through notify-rust and the keyring's Secret Service store, at this version
 # and with these (its default) features. MIT.
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
@@ -68,8 +77,11 @@ objc2-app-kit = { workspace = true, features = ["NSDockTile", "NSWorkspace", "bl
 dispatch2 = "0.3"
 
 [dev-dependencies]
-# The updater's tests stage and swap in scratch folders.
+# The updater's tests stage and swap in scratch folders; the private bus and the handoff's
+# socket are made in one.
 tempfile.workspace = true
+# The ids the desktop search's tests find things by.
+uuid.workspace = true
 
 [lints]
 workspace = true

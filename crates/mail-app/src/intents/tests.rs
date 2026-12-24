@@ -5,85 +5,10 @@
 use super::*;
 use crate::intents::provider::tests::world;
 use mail_domain::app::DESKTOP_ID;
+use mail_os::desktop_search::ROUTER;
+use mail_os::testing::Bus;
 use std::collections::HashMap;
-use std::process::{Child, Command, Stdio};
 use zbus::zvariant::OwnedValue;
-
-/// A `dbus-daemon` of our own, killed when this drops.
-pub(super) struct Bus {
-    child: Child,
-    pub(super) address: String,
-    _dir: tempfile::TempDir,
-}
-
-impl Bus {
-    pub(super) fn start() -> Bus {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let socket = dir.path().join("bus");
-        let config = dir.path().join("bus.conf");
-        std::fs::write(
-            &config,
-            format!(
-                r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:path={}</listen>
-  <auth>EXTERNAL</auth>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>"#,
-                socket.display()
-            ),
-        )
-        .expect("config");
-        let child = Command::new("dbus-daemon")
-            .arg(format!("--config-file={}", config.display()))
-            .arg("--nofork")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("these tests need dbus-daemon on PATH, to run a bus of their own");
-        for _ in 0..200 {
-            if socket.exists() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        assert!(socket.exists(), "the private bus did not come up");
-        Bus {
-            child,
-            address: format!("unix:path={}", socket.display()),
-            _dir: dir,
-        }
-    }
-
-    async fn connect(&self) -> zbus::Connection {
-        zbus::connection::Builder::address(self.address.as_str())
-            .expect("an address")
-            .build()
-            .await
-            .expect("a connection")
-    }
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the process may have exited already"
-        )]
-        let _ = self.child.kill();
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the process may have exited already"
-        )]
-        let _ = self.child.wait();
-    }
-}
 
 /// Async, and awaited inside the test's `zbus::block_on`: with zbus's `tokio` feature on (oo7
 /// turns it on for account secrets) `zbus::block_on` is a tokio runtime's, and one inside

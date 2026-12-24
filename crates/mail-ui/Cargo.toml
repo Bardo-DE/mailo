@@ -101,19 +101,17 @@ uuid = { workspace = true }
 # Opens a browser sign-in's address from the Add account sheet. Already in the lock through
 # dioxus-native, at this version and with its default (empty) features. MIT OR Apache-2.0.
 webbrowser.workspace = true
+# Opens an invitation's `.ics` file in the default calendar application (`reader/calendar/handoff.rs`).
+opener.workspace = true
 
 # Everything the window knows of mail: values read, commands made, servers asked, all through the
 # one client (`mail_core::client`, and nothing else of mail-core: scripts/check-source.sh). No
 # `mail-store`: a store is not something the window
 # can name. `desktop` names the desktop's notification service, which the window speaks to itself.
 mail-core = { workspace = true, features = ["desktop"] }
-[target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
-# Another program's ask to open a conversation (`handoff/bus.rs`): the session bus. Already in the lock through notify-rust and the
-# keyring's Secret Service store, at this version and with these (its default) features. MIT.
-zbus.workspace = true
-
 [target.'cfg(target_os = "macos")'.dependencies]
-# The application delegate (open-URL, Dock reopen): the one crate allowed `unsafe`.
+# The calendar invitations are added to (`reader/calendar.rs`), over EventKit: the one crate
+# allowed `unsafe`.
 mail-appkit.workspace = true
 
 [package.metadata.cargo-shear]

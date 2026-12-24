@@ -14,14 +14,13 @@
 //! the store (`ui::fetching::external`).
 //!
 //! The router answers the launcher's searches from an index the apps push to, so typing in the
-//! launcher starts nothing. The window keeps mail's part of it ([`index`]): the recent
-//! conversations and the address book, pushed while it runs. `mailo intents` pushes nothing.
+//! launcher starts nothing. The window keeps mail's part of it (`mail_os::desktop_search`): the
+//! recent conversations and the address book, pushed while it runs. `mailo intents` pushes
+//! nothing.
 
 mod provider;
 pub mod wire;
 
-#[cfg(not(any(target_os = "macos", windows)))]
-pub mod index;
 #[cfg(not(any(target_os = "macos", windows)))]
 mod serve;
 
@@ -31,9 +30,6 @@ pub use serve::{ServeError, serve, serve_on};
 
 /// Where every provider serves `org.bardo.IntentProvider1`.
 pub const PATH: &str = "/org/bardo/IntentProvider1";
-
-/// The router's bus name: the only caller a provider answers.
-pub const ROUTER: &str = "org.bardo.Intents1";
 
 /// The manifest, as installed under `$XDG_DATA_DIRS/bardo/intents/`.
 pub const MANIFEST: &str = include_str!("../../../../dist/intents/org.bardo.Mail.toml");

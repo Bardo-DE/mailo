@@ -37,11 +37,11 @@ The server emits `ActivationToken(id, token)`, then `ActionInvoked(id, "default"
 in the watch (`notify/click.rs`) hears both for the notifications it showed and starts
 `mailo open <thread>` with the token in `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`.
 
-`mailo open <thread>` first asks a running window (`ui/handoff`): the window owns
+`mailo open <thread>` first asks a running window (`mail_os::handoff`): the window owns
 `io.github.PoHsuanLai.mailo` on the session bus and answers `org.freedesktop.Application`, and
 `Open(["mailo:thread/<id>"], {"activation-token": token})` opens the conversation in that window, where
 the person is already reading, and raises the window: the request keeps the token
-(`handoff::ActivationToken`) and the window hands it to the UI kit's
+(`ask::ActivationToken`) and the window hands it to the UI kit's
 `use_window_handle().focus_with_token(token)`, which on Wayland is xdg-activation's `activate` for the
 window's surface (the only way a compositor lets a window that exists take the keyboard; on X11, with
 no token, or without xdg-activation it is a plain focus). A token is good once, so of several URIs in
@@ -106,8 +106,8 @@ Decisions:
 ### What the launcher finds without asking
 
 The router answers the launcher's searches from an index the apps push to, so typing in the
-launcher starts nothing. The window keeps mail's part of it (`intents/index.rs`, over
-`mail_core::findable`); `mailo intents` pushes nothing, being started for one request and gone.
+launcher starts nothing. The window keeps mail's part of it (`mail_os::desktop_search`,
+over `mail_core::findable`); `mailo intents` pushes nothing, being started for one request and gone.
 
 - **What.** The 5,000 newest conversations that are not only in Trash or Spam (`mail.thread`: the
   subject, the other people latest sender first, their names and addresses and the labels as

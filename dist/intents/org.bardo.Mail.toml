@@ -12,7 +12,7 @@
 # the sink the router checks.
 #
 # Conversations and contacts are `indexed`: while the window runs it pushes the recent
-# conversations and the address book to the router's index (`crates/mail-app/src/intents/index.rs`),
+# conversations and the address book to the router's index (`crates/mail-os/src/desktop_search.rs`),
 # so the launcher finds them as the person types without starting mailo, and opens one by the
 # kind's `.open` action. Drafts are not: they are found from the window. Mail's own search box is
 # the way to search what the mail says.
