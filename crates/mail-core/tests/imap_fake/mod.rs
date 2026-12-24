@@ -176,24 +176,22 @@ fn listing(uids: &[u32], inbox: &Inbox) -> String {
         .collect()
 }
 
-/// The UIDs of `set` (`7`, `3:5,9`, `1:*`) the inbox holds, in the order it holds them.
+/// The UIDs of `set` (`7`, `3:5,9`, `1:*`) the inbox holds, in the order asked.
 fn uids(set: &str, inbox: &Inbox) -> Vec<u32> {
     let end = |text: &str| match text {
         "*" => u32::MAX,
         uid => uid.parse().unwrap(),
     };
-    let ranges: Vec<_> = set
-        .split(',')
-        .map(|range| {
+    set.split(',')
+        .flat_map(|range| {
             let (from, to) = range.split_once(':').unwrap_or((range, range));
-            end(from)..=end(to)
+            let range = end(from)..=end(to);
+            inbox
+                .held
+                .iter()
+                .map(|(uid, _)| *uid)
+                .filter(move |uid| range.contains(uid))
         })
-        .collect();
-    inbox
-        .held
-        .iter()
-        .map(|(uid, _)| *uid)
-        .filter(|uid| ranges.iter().any(|range| range.contains(uid)))
         .collect()
 }
 

@@ -1,7 +1,7 @@
 //! A server search over IMAP: every mailbox of an [`ImapPlan`] searched on one connection.
 //!
-//! Not a [`Ask`](mail_domain::Ask): a search changes nothing, is never queued, and its
-//! answer is UIDs, which no [`Told`](crate::Told) carries. It is a machine of its
+//! Not an [`Ask`](super::Ask): a search changes nothing, is never queued, and its
+//! answer is UIDs, which no [`Told`](super::Told) carries. It is a machine of its
 //! own over the backend's session factory, so it signs in exactly as every other walk does.
 //!
 //! The walk is `CAPABILITY` (whether the server has `ESEARCH` and non-synchronizing literals is

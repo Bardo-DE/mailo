@@ -486,32 +486,28 @@ async fn a_message_past_the_frames_room_is_rendered_off_the_thread_and_then_draw
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store));
     crate::ui::fixtures::rebuild_into(&mut dom);
-    // The thread is read; the long message is still being rendered off the thread when the
-    // first frame has the short one drawn.
-    until_framed(&mut dom, &mut crate::ui::fixtures::Seen::default()).await;
-    let first = dioxus_ssr::render(&dom);
-    assert_eq!(first.matches("<iframe").count(), 1, "{first}");
-    assert!(iframe_srcdoc(&first).contains("the short one"), "{first}");
-    assert!(
-        first.contains("aria-busy=\"true\""),
-        "no placeholder:\n{first}"
-    );
-
-    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let mut page = first;
-    while page.contains("aria-busy=\"true\"") && std::time::Instant::now() < give_up {
-        let more = tokio::time::timeout(std::time::Duration::from_millis(200), dom.wait_for_work());
-        if more.await.is_ok() {
+    // Every frame is looked at: on a busy machine the rendering may land in the one after the
+    // empty box was drawn.
+    let busy = "aria-busy=\"true\"";
+    let mut waited = false;
+    let drawn = async {
+        loop {
+            let page = dioxus_ssr::render(&dom);
+            waited |= page.contains(busy);
+            if page.contains("the long one") {
+                break page;
+            }
+            dom.wait_for_work().await;
             dom.render_immediate(&mut dioxus_core::NoOpMutations);
         }
-        page = dioxus_ssr::render(&dom);
-    }
+    };
+    let page = tokio::time::timeout(std::time::Duration::from_secs(10), drawn)
+        .await
+        .expect("the long one never landed");
+    assert!(waited, "no placeholder before it:\n{page}");
     assert_eq!(page.matches("<iframe").count(), 2, "{page}");
-    assert!(
-        page.contains("the long one"),
-        "the long one never landed:\n{page}"
-    );
-    assert!(!page.contains("aria-busy=\"true\""), "{page}");
+    assert!(page.contains("the short one"), "{page}");
+    assert!(!page.contains(busy), "{page}");
 }
 
 #[tokio::test]

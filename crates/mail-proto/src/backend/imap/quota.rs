@@ -1,7 +1,7 @@
 //! An IMAP account's storage, from its server's `QUOTA` extension (RFC 9208).
 //!
-//! Not a [`Ask`](mail_domain::Ask), for the reason a search is not one: it changes
-//! nothing, is never queued, and its answer is no [`Told`](crate::Told). It is a
+//! Not an [`Ask`](super::Ask), for the reason a search is not one: it changes
+//! nothing, is never queued, and its answer is no [`Told`](super::Told). It is a
 //! machine of its own over the backend's session factory, so it signs in as every walk does.
 //!
 //! The walk is `CAPABILITY` (the list after sign-in is the one that counts), a guard that stops

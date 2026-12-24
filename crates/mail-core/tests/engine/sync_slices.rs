@@ -107,7 +107,7 @@ async fn new_mail_lands_in_slices_newest_first() {
     assert_eq!(sizes, [25, 50, 45]);
     assert_eq!(
         asked[0].0,
-        (96..=120).collect::<Vec<u32>>(),
+        (96..=120).rev().collect::<Vec<u32>>(),
         "the first rows are the newest"
     );
     let stored_by_then: Vec<usize> = asked.iter().map(|(_, stored)| *stored).collect();

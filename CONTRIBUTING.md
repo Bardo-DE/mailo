@@ -16,9 +16,9 @@ Effects live at the edges, and the layering encodes that:
 - `mail-store` may touch the disk, and is the only crate that speaks SQL.
 - `mail-core` may use tokio, but has no window and no terminal in it. Its layers, held by
   `scripts/check-source.sh`: `net` (the wire: connections, TLS, DNS, HTTP) and `secrets` (the
-  credentials) open sockets and name no store; `runtime` is the protocol drivers over them;
-  `engine` the engines and scheduler over the drivers (no driver names an engine); `agent` the
-  background watch; `client` the one door to mail, logic only, over all of it and named by none.
+  credentials) open sockets and name no store; `backend` is what a server is asked, a protocol
+  at a time, and names no store either; `runtime` the engines over them, and `schedule` the
+  scheduler over the engines; `agent` the background watch; `client` the one door to mail, logic only, over all of it and named by none.
 - `mail-ui` draws the window over `mail_core::client`; it names no `mail-store`, and nothing of
   `mail-core` but the client.
 - `mail-app` is the program: it makes the client, hands it to the window, and holds the terminal

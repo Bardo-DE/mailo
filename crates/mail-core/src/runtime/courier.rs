@@ -608,18 +608,21 @@ impl Courier {
         let named: Vec<RemoteRef> = named.into_iter().map(|m| m.remote).collect();
         let mut report = SyncReport::default();
         self.absorb(came, now, &mut report).await?;
-        self.headers(
-            pull,
-            &CancellationToken::new(),
-            &named,
-            Depth::Headers { or_whole: false },
-            now,
-            &mut report,
-        )
-        .await?;
+        let fetched = self
+            .headers(
+                pull,
+                &CancellationToken::new(),
+                &named,
+                Depth::Headers { or_whole: false },
+                now,
+                &mut report,
+            )
+            .await;
+        // Marked even when the rest failed: a later search finds them held, and marks nothing.
         let mut write = self.store.write().await?;
         message::mark_found(&mut write, &self.account, &report.arrived, now).await?;
         write.commit().await?;
+        fetched?;
         let mut hits = ServerHits {
             fetched: report.arrived.len(),
             more: total.saturating_sub(at.len() as u64),
@@ -1237,3 +1240,6 @@ impl Courier {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

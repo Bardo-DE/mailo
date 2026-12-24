@@ -170,7 +170,7 @@ fn unescape(quoted: &str) -> String {
 /// layouts keep them, so a user's `Projects/Sent` is never taken for the account's; and only for
 /// Sent, Drafts, Trash and Junk, since the archive is found another way ([`role_of`]).
 ///
-/// [`Told::Folders`]: crate::Told::Folders
+/// [`Told::Folders`]: super::Told::Folders
 pub(crate) fn roles(listed: &[Folder]) -> FolderRoles {
     let mut named: Vec<(String, MailboxRole)> = listed
         .iter()
