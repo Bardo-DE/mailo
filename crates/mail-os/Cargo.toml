@@ -42,7 +42,7 @@ log.workspace = true
 jiff.workspace = true
 tempfile = { workspace = true, optional = true }
 # `rt-multi-thread` for the application's one runtime (`process`), which the libraries are handed;
-# `time` for how long the desktop is waited for (`preferences`); `sync` for the store's word that
+# `time` for the timers they run on it; `sync` for the store's word that
 # it was written to (`desktop_search`).
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time"] }
 
@@ -53,12 +53,6 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time"]
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
 zbus.workspace = true
 
-# How the desktop would have windows look (`preferences/portal.rs`): the client of the portal's
-# settings, already in the lock through oo7. MIT.
-[target.'cfg(target_os = "linux")'.dependencies]
-ashpd = { version = "0.13", default-features = false, features = ["settings", "tokio"] }
-futures-util.workspace = true
-
 [target.'cfg(target_os = "macos")'.dependencies]
 # The login item's `SMAppService` call, which needs `unsafe`: the one crate allowed it.
 mail-appkit.workspace = true
@@ -66,9 +60,6 @@ objc2.workspace = true
 # `NSWorkspace`'s mailto: handler and the request to change it (`mail_handler`), which hears its
 # answer in a block.
 block2.workspace = true
-# The person's defaults, by safe bindings (`preferences/defaults.rs`). Already in the lock through
-# winit, at this version. Zlib OR Apache-2.0 OR MIT.
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFString", "CFNumber", "CFPreferences", "CFPropertyList"] }
 objc2-foundation = { workspace = true, features = ["NSFileManager"] }
 objc2-app-kit = { workspace = true, features = ["NSDockTile", "NSWorkspace", "block2"] }
 # The main queue, where the Dock tile's count is drawn when it is said on another thread

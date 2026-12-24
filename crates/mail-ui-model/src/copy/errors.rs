@@ -130,11 +130,6 @@ pub fn moved_or_deleted(name: &str) -> String {
     format!("{name} was moved or deleted.")
 }
 
-/// A file the system would not open, and why.
-pub fn couldnt_open(why: &str) -> String {
-    format!("Couldn’t open it: {why}")
-}
-
 // A failure whose own words are a library's: the detail goes to the log, and the window says
 // one of these (`ui::remedy::plainly`).
 /// Mail, a rule or a setting kept on this computer that could not be read.

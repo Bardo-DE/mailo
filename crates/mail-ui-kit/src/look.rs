@@ -1,14 +1,17 @@
 //! What a window draws by: the person's own settings (`appearance.*`), and what the system prefers.
 //!
 //! The settings are [`crate::prefs`]'s, followed as `settings.toml` changes. The system's
-//! preferences are `mail_os::preferences`', followed as the desktop changes them. Only a launched
-//! window follows either; one without them, a test's, draws the first run's look.
+//! preferences (dark or light, less motion, more contrast) are `mundy`'s, followed as the system
+//! changes them: the desktop portal on Linux, AppKit on macOS, the Windows settings. Only a
+//! launched window follows either; one without them, a test's, draws the first run's look.
 
 use dioxus::prelude::*;
-use mail_os::preferences::{self, Preferences};
+use futures_util::StreamExt as _;
 use mail_ui_model::settings::{self, AppearanceSettings, CustomStyles, Reduce, SettingsFile};
 use mail_ui_model::watched;
+use mundy::{ColorScheme, Interest, Preferences, ReducedMotion};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use ui_components::prelude::{
     Accent, Appearance, Motion, Scheme, SystemSettings, Theme, Transparency,
 };
@@ -25,19 +28,38 @@ pub enum System {
     Fixed(SystemSettings),
 }
 
+/// The longest the system is waited for before it has said anything: a stuck desktop portal
+/// answers nothing.
+const PATIENCE: Duration = Duration::from_secs(5);
+
 /// Follow what the system prefers, and provide it to everything under the caller.
 pub(crate) fn use_system() {
     let source = use_hook(|| try_consume_context::<System>().unwrap_or_default());
-    let mut heard = use_signal(|| match source {
+    let heard = use_signal(|| match source {
         System::Followed => SystemSettings::default(),
         System::Fixed(fixed) => fixed,
     });
     use_context_provider(|| ReadSignal::new(heard));
     use_future(move || async move {
         if source == System::Followed {
-            preferences::follow(|now| heard.set(system_settings(now))).await;
+            follow(heard).await;
         }
     });
+}
+
+/// Set `heard` to what the system prefers, and again each time that changes. On macOS the stream
+/// must be made on the main thread, which is where a window's futures are polled.
+async fn follow(mut heard: Signal<SystemSettings>) {
+    let asked = Interest::ColorScheme | Interest::ReducedMotion | Interest::Contrast;
+    let mut said = Preferences::stream(asked);
+    let Ok(mut now) = tokio::time::timeout(PATIENCE, said.next()).await else {
+        log::debug!("the system did not say its look in time");
+        return;
+    };
+    while let Some(preferences) = now {
+        heard.set(system_settings(preferences));
+        now = said.next().await;
+    }
 }
 
 /// What the system prefers, as the window last heard: nothing in a window that does not follow it.
@@ -47,16 +69,18 @@ pub fn system() -> SystemSettings {
         .unwrap_or_default()
 }
 
-fn system_settings(preferences: Preferences) -> SystemSettings {
+fn system_settings(said: Preferences) -> SystemSettings {
     SystemSettings::default()
-        .with_scheme(match preferences.scheme {
-            preferences::Scheme::Light => Scheme::Light,
-            preferences::Scheme::Dark => Scheme::Dark,
+        .with_scheme(match said.color_scheme {
+            ColorScheme::Dark => Scheme::Dark,
+            ColorScheme::Light | ColorScheme::NoPreference => Scheme::Light,
         })
-        .with_reduced_motion(preferences.motion == preferences::Motion::Reduced)
-        .with_contrast(match preferences.contrast {
-            preferences::Contrast::Normal => Contrast::Normal,
-            preferences::Contrast::High => Contrast::High,
+        .with_reduced_motion(said.reduced_motion == ReducedMotion::Reduce)
+        .with_contrast(match said.contrast {
+            mundy::Contrast::More => Contrast::High,
+            mundy::Contrast::NoPreference | mundy::Contrast::Less | mundy::Contrast::Custom => {
+                Contrast::Normal
+            }
         })
 }
 
