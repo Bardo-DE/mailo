@@ -42,9 +42,12 @@ use tokio::runtime::Handle;
 pub enum OAuthClients {
     /// Exactly these.
     Given(ClientRegistry),
-    /// Read from these files at each use, so a client a sign-in records is the next sign-in's and
-    /// the next renewal's.
-    Files(crate::secrets::clients::Files),
+    /// Read from `files` at each use, so a client a sign-in records is the next sign-in's and
+    /// the next renewal's; and `added`, the ones the person's own providers name.
+    Files {
+        files: crate::secrets::clients::Files,
+        added: Vec<crate::secrets::OAuthClient>,
+    },
 }
 
 impl Default for OAuthClients {
@@ -58,14 +61,17 @@ impl OAuthClients {
     /// This installation's (`crate::secrets::clients`), the bardo desktop's taken over the first
     /// time. For the program's edge alone: a test that called it would sign in as mailo with
     /// whatever the machine it runs on has set up.
-    pub fn here() -> Self {
+    pub fn here(providers: &Providers) -> Self {
         let files = crate::secrets::clients::Files::here();
         // Nothing is lost by a failure: the clients are read from where they are until an import
         // has been made, and it is tried again at the next start.
         if let Err(why) = crate::secrets::clients::import(&files) {
             log::warn!("the desktop's OAuth clients could not be taken over: {why}");
         }
-        OAuthClients::Files(files)
+        OAuthClients::Files {
+            files,
+            added: crate::secrets::clients::added(providers),
+        }
     }
 
     /// The registry now. One that cannot be read is an error, never read as empty (that would
@@ -73,7 +79,9 @@ impl OAuthClients {
     pub fn load(&self) -> Result<ClientRegistry, crate::CoreError> {
         match self {
             OAuthClients::Given(clients) => Ok(clients.clone()),
-            OAuthClients::Files(files) => Ok(crate::secrets::clients::load(files)?),
+            OAuthClients::Files { files, added } => {
+                Ok(crate::secrets::clients::load(files)?.with(added))
+            }
         }
     }
 
@@ -369,10 +377,13 @@ mod tests {
         assert_eq!(given.saved_clients(), fake);
         // Files are read at each use, and a file that is not there is empty.
         let dir = tempfile::tempdir().unwrap();
-        let files = mail.with_oauth_clients(OAuthClients::Files(crate::secrets::clients::Files {
-            recorded: Some(dir.path().join("oauth.json")),
-            ..crate::secrets::clients::Files::default()
-        }));
+        let files = mail.with_oauth_clients(OAuthClients::Files {
+            files: crate::secrets::clients::Files {
+                recorded: Some(dir.path().join("oauth.json")),
+                ..crate::secrets::clients::Files::default()
+            },
+            added: Vec::new(),
+        });
         assert_eq!(files.clients().unwrap(), none);
     }
 }

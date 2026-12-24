@@ -17,9 +17,8 @@ use mail_domain::AuthPlan;
 use mail_domain::presets::{self, Preset};
 
 use crate::secrets::ClientRegistry;
-/// Where the issuer is asked whose account signed in; the real endpoints by default.
-pub use crate::secrets::authorize::Profiles;
 use mail_domain::OAuthIssuer;
+use mail_domain::providers::Providers;
 use mail_store::Store;
 
 use mail_logic::account::Mode;
@@ -61,8 +60,8 @@ pub enum SignInError {
 }
 
 /// An issuer as the person knows it, for the words of an error, which hold it by reference.
-fn named(issuer: &OAuthIssuer) -> &'static str {
-    mail_domain::providers::by_issuer(*issuer).label()
+fn named(issuer: &OAuthIssuer) -> &str {
+    mail_domain::providers::issuer_label(issuer)
 }
 
 /// What [`sign_in_with`] reaches the world with.
@@ -76,8 +75,8 @@ pub struct Direct<'a> {
     pub environment: &'a Environment,
     /// Open the sign-in page in the person's browser.
     pub browse: &'a dyn Fn(&str) -> std::io::Result<()>,
-    /// Where the issuer is asked whose account signed in.
-    pub profiles: &'a Profiles,
+    /// The providers known, the person's own among them.
+    pub providers: &'a Providers,
     /// How long the browser has to come back ([`WAIT`]).
     pub wait: Duration,
     pub now: Timestamp,
@@ -113,25 +112,34 @@ pub async fn sign_in_with(
         saved,
         environment,
         browse,
-        profiles,
+        providers,
         wait,
         now,
     } = direct;
-    let client = oauth_client(issuer, environment, saved).ok_or(SignInError::NoClient(issuer))?;
+    let client = oauth_client(&issuer, environment, saved)
+        .ok_or_else(|| SignInError::NoClient(issuer.clone()))?;
+    // An issuer whose provider is no longer in the person's file has nothing to add an account at.
+    let provider = providers
+        .by_issuer(&issuer)
+        .ok_or_else(|| SignInError::NoClient(issuer.clone()))?;
+    let fresh = |address: &str| {
+        presets::in_the_browser(provider, address, now)
+            .ok_or_else(|| SignInError::NotMail(issuer.clone()))
+    };
     // What the account will be: the issuer's own servers for a new one, the stored plan for one
     // signed in again (a Microsoft account that reads through Graph keeps doing so).
     let kept = match &mode {
         Mode::Add => None,
-        Mode::Again { address } => Some(stored(store, address, issuer, now).await?),
+        Mode::Again { address } => Some(stored(store, address, &issuer, &fresh).await?),
     };
     let scopes = match &kept {
         Some(preset) => scopes_of(&preset.plan.auth),
         // Whether a Microsoft account is a person's own or an organisation's is only known once
         // it has signed in (its token's tenant), so the sign-in asks for what either plan needs.
         None if issuer == OAuthIssuer::Microsoft => presets::microsoft_either_scopes(),
-        None => scopes_of(&presets::preset_for_issuer(issuer, "", now).plan.auth),
+        None => scopes_of(&fresh("")?.plan.auth),
     };
-    let scopes = with_identity(scopes, issuer);
+    let scopes = with_identity(scopes, &issuer);
 
     // The page is opened as soon as the listener has its port; a browser that would not open
     // ends the wait, since nobody will come back to it.
@@ -154,7 +162,7 @@ pub async fn sign_in_with(
         signed = signing => signed.map_err(fault)?,
     };
 
-    let signed_as = whoami(&client, &credential, profiles, now)
+    let signed_as = whoami(&client, &credential, now)
         .await
         .map_err(|why| SignInError::Network(why.to_string()))?;
     let preset = match (mode, kept) {
@@ -172,7 +180,7 @@ pub async fn sign_in_with(
         _ if issuer == OAuthIssuer::Microsoft => {
             super::microsoft_preset_for(&signed_as, Some(&credential), now)
         }
-        _ => presets::preset_for_issuer(issuer, &signed_as, now),
+        _ => fresh(&signed_as)?,
     };
     let setup = Setup::Discovered(Box::new(preset));
     add_receiving(
@@ -204,8 +212,8 @@ pub async fn sign_in_with(
 async fn stored(
     store: &Store,
     address: &str,
-    issuer: OAuthIssuer,
-    now: Timestamp,
+    issuer: &OAuthIssuer,
+    fresh: &dyn Fn(&str) -> Result<Preset, SignInError>,
 ) -> Result<Preset, SignInError> {
     let address = address.to_lowercase();
     let failed = |why: mail_store::StoreError| SignInError::Store(why.to_string());
@@ -214,18 +222,20 @@ async fn stored(
         mail_store::account::by_address(&mut read, &address)
             .await
             .map_err(failed)?
-            .ok_or(SignInError::NotMail(issuer))?
+            .ok_or_else(|| SignInError::NotMail(issuer.clone()))?
     };
     let plan = account.plan;
     let issuer_of_plan = match &plan.auth {
-        AuthPlan::OAuth { issuer: theirs, .. } => Some(*theirs),
+        AuthPlan::OAuth { issuer: theirs, .. } => Some(theirs),
         AuthPlan::Password { .. } => None,
     };
     if issuer_of_plan != Some(issuer) {
-        return Err(SignInError::NotMail(issuer));
+        return Err(SignInError::NotMail(issuer.clone()));
     }
-    let expected = presets::preset_for_issuer(issuer, &address, now).expected_caps;
-    let expected_caps = account.caps.unwrap_or(expected);
+    let expected_caps = match account.caps {
+        Some(caps) => caps,
+        None => fresh(&address)?.expected_caps,
+    };
     Ok(Preset {
         plan,
         expected_caps,
@@ -242,7 +252,7 @@ fn scopes_of(auth: &AuthPlan) -> Vec<String> {
 
 /// `scopes` and what the issuer needs to say whose account signed in, each once. The identity's
 /// go last, so a Microsoft code is still redeemed for the mail resource named first.
-pub(crate) fn with_identity(mut scopes: Vec<String>, issuer: OAuthIssuer) -> Vec<String> {
+pub(crate) fn with_identity(mut scopes: Vec<String>, issuer: &OAuthIssuer) -> Vec<String> {
     for scope in identity_scopes(issuer) {
         if !scopes.iter().any(|have| have == scope) {
             scopes.push((*scope).to_owned());
@@ -267,13 +277,13 @@ mod tests {
     #[test]
     fn the_identity_scope_is_added_once_and_last() {
         let google = vec!["https://mail.google.com/".to_owned(), "email".to_owned()];
-        assert_eq!(with_identity(google.clone(), OAuthIssuer::Google), google);
+        assert_eq!(with_identity(google.clone(), &OAuthIssuer::Google), google);
         let microsoft = with_identity(
             vec![
                 "https://outlook.office.com/IMAP.AccessAsUser.All".to_owned(),
                 "offline_access".to_owned(),
             ],
-            OAuthIssuer::Microsoft,
+            &OAuthIssuer::Microsoft,
         );
         assert_eq!(
             microsoft.last().map(String::as_str),

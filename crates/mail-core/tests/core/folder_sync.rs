@@ -806,8 +806,8 @@ mod sending_apart {
         let at = |path: &str| format!("http://127.0.0.1:{issuer_port}/{path}");
         let endpoints = Endpoints::parse(&at("authorize"), &at("token")).unwrap();
         let client = OAuthClient {
-            endpoints: Some(endpoints),
-            ..clients::entry(OAuthIssuer::Microsoft, "client-id", None)
+            endpoints,
+            ..clients::entry(&OAuthIssuer::Microsoft, "client-id", None).unwrap()
         };
         clients::registry_of(vec![client])
     }

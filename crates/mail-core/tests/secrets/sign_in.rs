@@ -65,14 +65,12 @@ async fn token_endpoint(status: &'static str, answer: &'static str) -> (OAuthCli
         }
     });
     let client = OAuthClient {
-        endpoints: Some(
-            mail_core::secrets::oauth::Endpoints::parse(
-                &format!("http://127.0.0.1:{port}/authorize"),
-                &format!("http://127.0.0.1:{port}/token"),
-            )
-            .unwrap(),
-        ),
-        ..mail_core::secrets::clients::entry(OAuthIssuer::Microsoft, "client-id", None)
+        endpoints: mail_core::secrets::oauth::Endpoints::parse(
+            &format!("http://127.0.0.1:{port}/authorize"),
+            &format!("http://127.0.0.1:{port}/token"),
+        )
+        .unwrap(),
+        ..mail_core::secrets::clients::entry(&OAuthIssuer::Microsoft, "client-id", None).unwrap()
     };
     (client, bodies)
 }

@@ -343,9 +343,7 @@ pub async fn add_receiving(
         None => match mail_discover::known(&address, now) {
             Some(preset) => preset,
             None => {
-                let known = mail_domain::providers::by_issuer(mail_domain::OAuthIssuer::Google)
-                    .domains
-                    .join(", ");
+                let known = mail_domain::providers::google().domains.join(", ");
                 return Err(CoreError::from(AccountError::NoPreset { address, known }));
             }
         },
@@ -457,7 +455,7 @@ pub async fn add_receiving(
                 },
             }
         }
-        AuthPlan::OAuth { issuer, scopes } => match client_for(*issuer, environment, saved) {
+        AuthPlan::OAuth { issuer, scopes } => match client_for(issuer, environment, saved) {
             Some((client, typed)) => {
                 let credential = match signed {
                     Some(credential) => credential.clone(),
@@ -515,7 +513,7 @@ pub async fn add_receiving(
             // The honest thing is to say exactly what is missing — not to look configured and
             // fail at first connect.
             _ => Outcome::NeedsClientId {
-                issuer: *issuer,
+                issuer: issuer.clone(),
                 scopes: scopes.clone(),
                 route: match (microsoft, graph, receive) {
                     (true, _, crate::account::Receive::Graph) => {
@@ -658,15 +656,17 @@ pub(crate) fn unobserved(expected: &AccountCaps) -> AccountCaps {
 ///
 /// The client, and whether it came from the environment (and so is to be remembered).
 fn client_for(
-    issuer: OAuthIssuer,
+    issuer: &OAuthIssuer,
     env: &Environment,
     saved: &ClientRegistry,
 ) -> Option<(OAuthClient, bool)> {
-    if let Some(client_id) = env.oauth_client_id.as_deref() {
+    // One typed names no server, so it is only ever for an issuer mailo knows the server of.
+    if let Some(client_id) = env.oauth_client_id.as_deref()
+        && let Some(typed) = clients::entry(issuer, client_id, env.oauth_client_secret.as_deref())
+    {
         // Google issues one with every "Desktop app" client and refuses the exchange without
         // it; Microsoft's public clients want none. Read here rather than demanded, so the
         // issuer that does not need one is not asked for it.
-        let typed = clients::entry(issuer, client_id, env.oauth_client_secret.as_deref());
         return Some((typed, true));
     }
     clients::client(saved, issuer).map(|client| (client.clone(), false))
@@ -676,7 +676,7 @@ fn client_for(
 /// else one the registry holds. `None` is a sign-in that cannot start, and the one thing to say is
 /// where to get a client id ([`no_client_id`]).
 pub fn oauth_client(
-    issuer: OAuthIssuer,
+    issuer: &OAuthIssuer,
     env: &Environment,
     saved: &ClientRegistry,
 ) -> Option<OAuthClient> {
@@ -949,36 +949,32 @@ mod tests {
     fn a_client_id_recorded_by_an_earlier_sign_in_is_used_again() {
         // Re-running `account add` to change how an account sends must not need the client id
         // dug back out of a portal: the first sign-in recorded it.
-        let saved = clients::registry_of(vec![clients::entry(
-            OAuthIssuer::Microsoft,
-            "recorded-client",
-            None,
-        )]);
+        let saved = clients::registry_of(vec![
+            clients::entry(&OAuthIssuer::Microsoft, "recorded-client", None).unwrap(),
+        ]);
         let none = Environment::default();
-        let (client, typed) = client_for(OAuthIssuer::Microsoft, &none, &saved).unwrap();
+        let (client, typed) = client_for(&OAuthIssuer::Microsoft, &none, &saved).unwrap();
         assert_eq!(client.client_id, "recorded-client");
         assert!(!typed, "a recorded client is not recorded again");
         assert!(
-            client_for(OAuthIssuer::Google, &none, &ClientRegistry::default()).is_none(),
+            client_for(&OAuthIssuer::Google, &none, &ClientRegistry::default()).is_none(),
             "nothing recorded and nothing in the environment is no client"
         );
     }
 
     #[test]
     fn a_client_typed_in_the_environment_wins_and_is_remembered() {
-        let saved = clients::registry_of(vec![clients::entry(
-            OAuthIssuer::Microsoft,
-            "recorded-client",
-            None,
-        )]);
+        let saved = clients::registry_of(vec![
+            clients::entry(&OAuthIssuer::Microsoft, "recorded-client", None).unwrap(),
+        ]);
         let typed = Environment {
             oauth_client_id: Some("typed-client".to_owned()),
             ..Environment::default()
         };
-        let (client, remember) = client_for(OAuthIssuer::Microsoft, &typed, &saved).unwrap();
+        let (client, remember) = client_for(&OAuthIssuer::Microsoft, &typed, &saved).unwrap();
         assert_eq!(client.client_id, "typed-client");
         assert!(remember, "a typed client is recorded for renewing later");
-        assert!(oauth_client(OAuthIssuer::Google, &typed, &ClientRegistry::default()).is_some());
+        assert!(oauth_client(&OAuthIssuer::Google, &typed, &ClientRegistry::default()).is_some());
     }
 
     #[tokio::test]
@@ -1164,12 +1160,10 @@ mod tests {
                 granted: None,
             }
         };
-        let consumer = jwt(
-            mail_domain::providers::by_issuer(mail_domain::OAuthIssuer::Microsoft)
-                .consumer_tenant
-                .as_deref()
-                .expect("Microsoft names its consumer tenant"),
-        );
+        let consumer = jwt(mail_domain::providers::microsoft()
+            .consumer_tenant
+            .as_deref()
+            .expect("Microsoft names its consumer tenant"));
         let work = jwt("0b5f3c2e-1d4a-4f6b-9c8d-7e6f5a4b3c2d");
         let cases = [
             ("me@outlook.com", None, Personal),

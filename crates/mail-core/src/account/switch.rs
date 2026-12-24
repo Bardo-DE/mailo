@@ -342,11 +342,7 @@ mod tests {
             mail_domain::presets::microsoft_preset("me@contoso.example", now()),
         );
         assert_eq!(graph_offer(&graph.plan), None, "already on Graph");
-        let gmail = mail_domain::presets::preset_for_issuer(
-            mail_domain::OAuthIssuer::Google,
-            "me@gmail.com",
-            now(),
-        );
+        let gmail = mail_domain::presets::gmail("me@gmail.com", now());
         assert_eq!(graph_offer(&gmail.plan), None, "not Microsoft");
 
         let (_dir, store) = testing::open().await;

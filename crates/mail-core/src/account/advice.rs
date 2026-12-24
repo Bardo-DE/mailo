@@ -4,6 +4,7 @@
 //! is wrong; what to do about it is a [`mail_logic::remedy::Remedy`], which the front end words, so that this
 //! file holds no command line.
 
+use mail_domain::providers::issuer_label;
 use mail_domain::{AuthPlan, OAuthIssuer};
 
 /// What to tell someone whose account has no credential stored yet.
@@ -18,8 +19,9 @@ use mail_domain::{AuthPlan, OAuthIssuer};
 pub fn no_credential(auth: &AuthPlan) -> String {
     match auth {
         AuthPlan::OAuth { issuer, .. } => format!(
-            "not signed in yet. This account uses OAuth ({issuer:?}), which needs a client id \
-             registered with the issuer — a password will not work"
+            "not signed in yet. This account uses OAuth ({}), which needs a client id \
+             registered with the issuer — a password will not work",
+            issuer_label(issuer)
         ),
         AuthPlan::Password { .. } => "no credential stored".to_owned(),
     }
@@ -30,6 +32,9 @@ pub fn no_credential(auth: &AuthPlan) -> String {
 ///
 /// Beside [`no_credential`], which says the same kind of thing about an account that never
 /// signed in: the remedy is the same, and so is who needs to read it.
-pub fn no_client_id(issuer: OAuthIssuer) -> String {
-    format!("the sign-in has expired and no OAuth client id is configured for {issuer:?}")
+pub fn no_client_id(issuer: &OAuthIssuer) -> String {
+    format!(
+        "the sign-in has expired and no OAuth client id is configured for {}",
+        issuer_label(issuer)
+    )
 }

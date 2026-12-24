@@ -168,8 +168,24 @@ imap = { host = "imap.example.org", port = 993, tls = "implicit" }
 smtp = { host = "smtp.example.org", port = 465, tls = "implicit" }   # or "start_tls_required"
 ```
 
+A provider that signs in in the browser also needs a program registered with it (its redirect is
+this computer, `http://127.0.0.1`), and the row says where:
+
+```toml
+[provider.oauth]
+authorize = "https://login.example.org/authorize"
+token = "https://login.example.org/token"
+userinfo = "https://login.example.org/userinfo"   # says which address signed in
+scopes = ["mail", "email", "offline_access"]      # as the provider names them
+client_id = "..."
+client_secret = "..."                             # optional: only if it gave you one
+parameters = [["prompt", "consent"]]              # optional: added to the sign-in page's address
+```
+
+If the row is taken out later, its account stays and says its sign-in is not set up.
+
 The file only adds: a row that names a provider mailo already knows, one of its domains or servers,
-or a server without TLS is refused, and then none of the file is used. It is read when mailo starts.
+or a server or sign-in page without TLS is refused, and then none of the file is used. It is read when mailo starts.
 
 ### Default mail app (`mailto:`)
 

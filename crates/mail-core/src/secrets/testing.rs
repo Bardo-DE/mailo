@@ -26,14 +26,15 @@ pub fn fake_clients_for(issuers: &[OAuthIssuer]) -> ClientRegistry {
             &format!("https://{name}.example.test/authorize"),
             &format!("https://{name}.example.test/token"),
         );
+        let known = crate::secrets::clients::entry(&issuer, &format!("test-{name}-client"), None)
+            .unwrap_or_else(|| unreachable!("{name} is in the provider table"));
         OAuthClient {
-            endpoints: Some(at.unwrap_or_else(|_| unreachable!("an example.test URL is a URL"))),
-            ..crate::secrets::clients::entry(issuer, &format!("test-{name}-client"), None)
+            endpoints: at.unwrap_or_else(|_| unreachable!("an example.test URL is a URL")),
+            ..known
         }
     };
-    let clients = issuers.iter().map(|issuer| match issuer {
-        OAuthIssuer::Google => at(OAuthIssuer::Google, "google"),
-        OAuthIssuer::Microsoft => at(OAuthIssuer::Microsoft, "microsoft"),
-    });
+    let clients = issuers
+        .iter()
+        .map(|issuer| at(issuer.clone(), issuer.as_str()));
     crate::secrets::clients::registry_of(clients.collect())
 }

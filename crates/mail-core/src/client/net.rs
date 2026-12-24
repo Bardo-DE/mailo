@@ -193,7 +193,7 @@ impl Net<'_> {
 
     /// Whether an OAuth client for `issuer` is at hand: one typed in the environment, or one of
     /// the program's.
-    pub fn has_oauth_client(&self, issuer: mail_domain::OAuthIssuer) -> bool {
+    pub fn has_oauth_client(&self, issuer: &mail_domain::OAuthIssuer) -> bool {
         let mail = self.mail();
         crate::account::oauth_client(issuer, mail.environment(), &mail.oauth_clients().saved())
             .is_some()
@@ -203,7 +203,7 @@ impl Net<'_> {
     /// to open. Waits on the person, so it runs on a thread of its own ([`Net::on_thread`]).
     pub async fn authorize(
         &self,
-        issuer: mail_domain::OAuthIssuer,
+        issuer: &mail_domain::OAuthIssuer,
         scopes: &[String],
         on_url: &dyn Fn(&str),
         now: Timestamp,
@@ -509,7 +509,6 @@ impl std::fmt::Debug for Proof<'_> {
 #[derive(Clone, Copy)]
 pub struct SignIn<'a> {
     pub browse: &'a dyn Fn(&str) -> std::io::Result<()>,
-    pub profiles: &'a crate::account::direct::Profiles,
     pub wait: std::time::Duration,
     pub now: Timestamp,
 }
@@ -531,12 +530,7 @@ impl Net<'_> {
     ) -> Result<Added, crate::account::direct::SignInError> {
         let mail = self.mail();
         let (saved, secrets) = (mail.oauth_clients().saved(), mail.vault());
-        let SignIn {
-            browse,
-            profiles,
-            wait,
-            now,
-        } = given;
+        let SignIn { browse, wait, now } = given;
         Self::wait(
             &mail,
             crate::account::sign_in_with(
@@ -548,7 +542,7 @@ impl Net<'_> {
                     saved: &saved,
                     environment: mail.environment(),
                     browse,
-                    profiles,
+                    providers: mail.providers(),
                     wait,
                     now,
                 },

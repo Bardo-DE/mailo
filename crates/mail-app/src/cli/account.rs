@@ -200,13 +200,13 @@ pub(super) fn added(added: &Added) -> String {
                  once.",
                 // Named, because two bare `{}` fill in source order and these two read
                 // perfectly plausibly the wrong way round.
-                where = where_to_get_one(*issuer),
+                where = where_to_get_one(issuer),
                 secret = if matches!(issuer, OAuthIssuer::Google) {
                     "MAILO_OAUTH_CLIENT_SECRET=… "
                 } else {
                     ""
                 },
-                issuer = super::discover::issuer_named(*issuer),
+                issuer = mail_domain::providers::issuer_label(issuer),
             );
             if !scopes.is_empty() {
                 putln!(out, "\nScopes it will request: {}", scopes.join(", "));
@@ -271,7 +271,7 @@ pub(super) fn listed(accounts: &[Listed]) -> String {
 /// Deliberately names the durable things — the product, the credential type, the consent
 /// requirement — and not a path through a menu, because console navigation is rewritten far more
 /// often than any of those.
-fn where_to_get_one(issuer: OAuthIssuer) -> &'static str {
+fn where_to_get_one(issuer: &OAuthIssuer) -> &'static str {
     match issuer {
         OAuthIssuer::Google => concat!(
             "Create one in the Google Cloud console (console.cloud.google.com) as an OAuth ",
@@ -287,6 +287,10 @@ fn where_to_get_one(issuer: OAuthIssuer) -> &'static str {
             "under App registrations, with a redirect URI of type \"Public client/native\". A ",
             "managed tenant may also require an administrator to consent to the scopes below ",
             "before any sign-in succeeds."
+        ),
+        OAuthIssuer::Named(_) => concat!(
+            "It is an issuer of your own: name its sign-in page, token address and client_id under ",
+            "[provider.oauth] in providers.toml in mailo's config folder."
         ),
     }
 }

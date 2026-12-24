@@ -5,7 +5,7 @@
 //! both servers with their security, and the sign-in.
 
 use crate::{Failed, Found, Gap};
-use mail_domain::{AuthPlan, Endpoint, HttpAuth, Incoming, OAuthIssuer, Outgoing, Tls, Username};
+use mail_domain::{AuthPlan, Endpoint, HttpAuth, Incoming, Outgoing, Tls, Username};
 
 const OUTCOMES: &str = include_str!("testdata/outcomes.txt");
 
@@ -51,11 +51,7 @@ pub fn written(answer: &Result<Found, Failed>) -> String {
     };
     let auth = match &plan.auth {
         AuthPlan::OAuth { issuer, scopes } => {
-            let issuer = match issuer {
-                OAuthIssuer::Google => "google",
-                OAuthIssuer::Microsoft => "microsoft",
-            };
-            format!("oauth {issuer} {}", scopes.join(" "))
+            format!("oauth {} {}", issuer.as_str(), scopes.join(" "))
         }
         AuthPlan::Password { username, sasl } => {
             let login = match username {

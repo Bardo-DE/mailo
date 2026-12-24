@@ -13,7 +13,8 @@
 use super::{Command, Consent};
 use mail_discover::{Failed, Found, Gap};
 use mail_domain::presets::Preset;
-use mail_domain::{AuthPlan, Endpoint, Incoming, OAuthIssuer, Outgoing, Tls, Username};
+use mail_domain::providers::issuer_label;
+use mail_domain::{AuthPlan, Endpoint, Incoming, Outgoing, Tls, Username};
 use mail_logic::account::Setup;
 
 /// What was found, for the user to judge.
@@ -61,21 +62,13 @@ pub fn describe(address: &str, origin: &str, found: &Preset) -> String {
         ),
         AuthPlan::OAuth { issuer, .. } => format!(
             "OAuth, signing in with {} in a browser; no password is stored",
-            issuer_named(*issuer)
+            issuer_label(issuer)
         ),
     };
     putln!(out, "  incoming  {incoming}");
     putln!(out, "  outgoing  {outgoing}");
     putln!(out, "  sign-in   {sign_in}");
     out
-}
-
-/// The issuer a sign-in goes through, by the name its own page gives it.
-pub(super) fn issuer_named(issuer: OAuthIssuer) -> &'static str {
-    match issuer {
-        OAuthIssuer::Google => "Google",
-        OAuthIssuer::Microsoft => "Microsoft",
-    }
 }
 
 fn tls_said(tls: Tls) -> &'static str {

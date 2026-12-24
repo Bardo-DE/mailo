@@ -60,7 +60,7 @@ pub fn known(address: &str, now: Timestamp) -> Option<Preset> {
     if personal(provider, claim) {
         return None;
     }
-    Some(presets::preset_for_issuer(provider.issuer?, address, now))
+    presets::in_the_browser(provider, address, now)
 }
 
 /// Whether an address `provider` claims so is a personal Microsoft one, not a tenant's.
@@ -85,8 +85,8 @@ pub(crate) fn preset_at(
     if claim.is_some_and(|claim| personal(provider, claim)) {
         return personal_preset(address, microsoft, now);
     }
-    if let Some(issuer) = provider.issuer {
-        return Ok(presets::preset_for_issuer(issuer, address, now));
+    if let Some(preset) = presets::in_the_browser(provider, address, now) {
+        return Ok(preset);
     }
     let (Some(imap), Some(smtp)) = (&provider.imap, &provider.smtp) else {
         return Err(Failed::no_servers(
@@ -109,19 +109,16 @@ pub(crate) fn preset_at(
     Ok(preset)
 }
 
-/// The preset of `issuer` for `address`, except that a personal Microsoft address is never given
+/// The preset of `provider`, which signs in in the browser, for `address`, except that a personal Microsoft address is never given
 /// an organisation's, however it was reached.
 pub(crate) fn preset_of(
-    issuer: OAuthIssuer,
+    provider: &Provider,
     address: &str,
     microsoft: PersonalMicrosoft,
     now: Timestamp,
 ) -> Result<Preset, Failed> {
-    if issuer == OAuthIssuer::Microsoft && microsoft_domain(address) == MicrosoftAccount::Personal {
-        personal_preset(address, microsoft, now)
-    } else {
-        Ok(presets::preset_for_issuer(issuer, address, now))
-    }
+    let claim = (microsoft_domain(address) == MicrosoftAccount::Personal).then_some(Claim::Own);
+    preset_at(provider, claim, address, microsoft, now)
 }
 
 fn personal_preset(
@@ -168,7 +165,7 @@ mod tests {
         ] {
             let preset = known(address, now()).unwrap_or_else(|| panic!("{address}"));
             assert!(
-                matches!(preset.plan.auth, AuthPlan::OAuth { issuer: got, .. } if got == issuer),
+                matches!(&preset.plan.auth, AuthPlan::OAuth { issuer: got, .. } if *got == issuer),
                 "{address}: {:?}",
                 preset.plan.auth
             );

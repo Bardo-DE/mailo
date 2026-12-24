@@ -4,7 +4,7 @@
 //! [`crate::secrets::loopback`]'s; this is the order they go in, and who it was that signed in.
 
 use crate::net::NetError;
-use crate::secrets::clients::OAuthClient;
+use crate::secrets::clients::{OAuthClient, Whose};
 use crate::secrets::loopback::Loopback;
 use crate::secrets::{Credential, CredentialError, LoopbackError, oauth};
 use jiff::Timestamp;
@@ -104,43 +104,27 @@ pub async fn sign_in_told(
         .ok_or(SignInFault::Failed(CredentialError::NoRefreshToken))
 }
 
-/// What a sign-in asks for beyond an account's own scopes, so that [`whoami`] can read whose
-/// account it is: Google's `email` (its mail scopes already carry it) and Graph's profile for
-/// Microsoft, whose mail token is for Exchange and says nothing of the person.
-pub fn identity_scopes(issuer: OAuthIssuer) -> Vec<&'static str> {
+/// What `issuer`'s sign-in asks for beyond an account's own scopes, so that [`whoami`] can read
+/// whose account it is: Google's `email` (its mail scopes already carry it) and Graph's profile for
+/// Microsoft, whose mail token is for Exchange and says nothing of the person. A provider a person
+/// added asks for the scopes its row lists and no more.
+pub fn identity_scopes(issuer: &OAuthIssuer) -> Vec<&'static str> {
     match issuer {
         OAuthIssuer::Google => vec!["email"],
         OAuthIssuer::Microsoft => vec![mail_domain::providers::graph().profile_scope.as_str()],
-    }
-}
-
-/// Where [`whoami`] reads an account's address: OpenID Connect's userinfo at Google, Graph's
-/// `/me` at Microsoft. A test points them at itself.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Profiles {
-    pub google: String,
-    pub microsoft: String,
-}
-
-impl Default for Profiles {
-    fn default() -> Self {
-        Profiles {
-            google: "https://openidconnect.googleapis.com/v1/userinfo".to_owned(),
-            microsoft: mail_domain::providers::graph().me.as_str().to_owned(),
-        }
+        OAuthIssuer::Named(_) => Vec::new(),
     }
 }
 
 /// The address of the account `credential` was just signed in as, asked of its issuer.
 ///
-/// Google answers with the sign-in's own access token. Microsoft's is for Exchange, so a token
+/// A userinfo address answers the sign-in's own access token. Microsoft's is for Exchange, so a token
 /// for Graph's profile is minted from the refresh token first (the sign-in asked for it through
 /// [`identity_scopes`]); Graph names the address as `mail`, or, for an account with no mailbox
 /// address of its own, as its user principal name.
 pub async fn whoami(
     client: &OAuthClient,
     credential: &Credential,
-    at: &Profiles,
     now: Timestamp,
 ) -> Result<String, CredentialError> {
     let Credential::OAuth {
@@ -149,13 +133,9 @@ pub async fn whoami(
     else {
         return Err(CredentialError::NotABrowserSignIn);
     };
-    let (url, token, fields): (&str, String, &[&str]) = match client.issuer {
-        OAuthIssuer::Google => (
-            at.google.as_str(),
-            access.expose().to_owned(),
-            &["email"][..],
-        ),
-        OAuthIssuer::Microsoft => {
+    let (url, token, fields): (&str, String, &[&str]) = match &client.whose {
+        Whose::Userinfo(at) => (at.as_str(), access.expose().to_owned(), &["email"][..]),
+        Whose::Graph(at) => {
             let minted = crate::secrets::tokens::refresh(
                 client,
                 refresh,
@@ -170,7 +150,7 @@ pub async fn whoami(
                 return Err(CredentialError::NoTokenIssued);
             };
             (
-                at.microsoft.as_str(),
+                at.as_str(),
                 access.expose().to_owned(),
                 &["mail", "userPrincipalName"][..],
             )

@@ -5,15 +5,16 @@
 
 use mail_core::secrets::Credential;
 
-use mail_core::account::direct::Profiles;
 use mail_core::account::{Direct, sign_in_with};
 use mail_core::client::account::SignInError;
 use mail_core::fixtures::{in_read, seed};
 use mail_core::secrets::OAuthClient;
+use mail_core::secrets::clients::Whose;
 use mail_core::{Environment, Store};
 use mail_domain::AccountId;
 use mail_domain::AuthPlan;
 use mail_domain::OAuthIssuer;
+use mail_domain::providers::Providers;
 use mail_logic::account::Mode;
 use mail_logic::account::WAIT;
 use std::io::{Read, Write};
@@ -91,22 +92,18 @@ async fn issuer(address: &'static str) -> (u16, Asked) {
 
 /// The OAuth client for `issuer`, its endpoints the ones on `port`.
 fn client(issuer: OAuthIssuer, port: u16) -> OAuthClient {
+    let whose = match &issuer {
+        OAuthIssuer::Microsoft => Whose::Graph(format!("http://127.0.0.1:{port}/me")),
+        _ => Whose::Userinfo(format!("http://127.0.0.1:{port}/userinfo")),
+    };
     OAuthClient {
-        endpoints: Some(
-            mail_core::secrets::oauth::Endpoints::parse(
-                &format!("http://127.0.0.1:{port}/authorize"),
-                &format!("http://127.0.0.1:{port}/token"),
-            )
-            .unwrap(),
-        ),
-        ..mail_core::secrets::clients::entry(issuer, "client-id", None)
-    }
-}
-
-fn profiles(port: u16) -> Profiles {
-    Profiles {
-        google: format!("http://127.0.0.1:{port}/userinfo"),
-        microsoft: format!("http://127.0.0.1:{port}/me"),
+        whose,
+        endpoints: mail_core::secrets::oauth::Endpoints::parse(
+            &format!("http://127.0.0.1:{port}/authorize"),
+            &format!("http://127.0.0.1:{port}/token"),
+        )
+        .unwrap(),
+        ..mail_core::secrets::clients::entry(&issuer, "client-id", None).unwrap()
     }
 }
 
@@ -178,7 +175,7 @@ async fn signing_in_with_google_opens_the_page_once_and_adds_the_account_it_name
             saved: &saved,
             environment: &Environment::default(),
             browse: &browse,
-            profiles: &profiles(port),
+            providers: &Providers::default(),
             wait: WAIT,
             now: jiff::Timestamp::now(),
         },
@@ -240,7 +237,7 @@ async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token()
             saved: &saved,
             environment: &Environment::default(),
             browse: &browse,
-            profiles: &profiles(port),
+            providers: &Providers::default(),
             wait: WAIT,
             now: jiff::Timestamp::now(),
         },
@@ -301,7 +298,7 @@ async fn closing_the_page_in_the_browser_is_a_cancelled_sign_in_and_adds_nothing
             saved: &saved,
             environment: &Environment::default(),
             browse: &browse,
-            profiles: &profiles(port),
+            providers: &Providers::default(),
             wait: WAIT,
             now: jiff::Timestamp::now(),
         },
@@ -329,7 +326,7 @@ async fn no_client_for_the_issuer_opens_no_page() {
             saved: &mail_core::secrets::ClientRegistry::default(),
             environment: &Environment::default(),
             browse: &browse,
-            profiles: &Profiles::default(),
+            providers: &Providers::default(),
             wait: WAIT,
             now: jiff::Timestamp::now(),
         },
@@ -356,7 +353,7 @@ async fn nobody_coming_back_ends_at_the_deadline() {
             saved: &saved,
             environment: &Environment::default(),
             browse: &browse,
-            profiles: &Profiles::default(),
+            providers: &Providers::default(),
             wait: WAIT,
             now: jiff::Timestamp::now(),
         },
@@ -390,7 +387,7 @@ async fn cancelling_ends_the_wait_and_frees_the_listener() {
             saved: &saved,
             environment: &Environment::default(),
             browse: &browse,
-            profiles: &Profiles::default(),
+            providers: &Providers::default(),
             wait: WAIT,
             now: jiff::Timestamp::now(),
         },
@@ -435,7 +432,7 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
             )]),
             environment: &Environment::default(),
             browse: &browse,
-            profiles: &profiles(first_port),
+            providers: &Providers::default(),
             wait: WAIT,
             now: jiff::Timestamp::now(),
         },
@@ -455,7 +452,7 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
             saved: &saved,
             environment: &Environment::default(),
             browse: &browse,
-            profiles: &profiles(port),
+            providers: &Providers::default(),
             wait: WAIT,
             now: jiff::Timestamp::now(),
         },
@@ -484,4 +481,85 @@ async fn signed_in(secrets: &mail_core::secrets::Vault, account: AccountId) -> b
             .await,
         Ok(Credential::OAuth { .. })
     )
+}
+
+/// A provider a person added signs in at its own page, as the client its row names; and with the
+/// row gone its account still loads, and says its sign-in is not set up.
+#[tokio::test]
+async fn an_added_provider_signs_in_and_its_account_outlives_its_row() {
+    let row = r#"
+        [[provider]]
+        id = "home"
+        name = "Home Server"
+        addresses = ["home.example"]
+        imap = { host = "imap.home.example", port = 993, tls = "implicit" }
+        smtp = { host = "smtp.home.example", port = 465, tls = "implicit" }
+        [provider.oauth]
+        authorize = "https://login.home.example/authorize"
+        token = "https://login.home.example/token"
+        userinfo = "https://login.home.example/userinfo"
+        scopes = ["mail", "email"]
+        parameters = [["prompt", "consent"]]
+        client_id = "mailo-at-home"
+    "#;
+    let providers = Providers::with(row).unwrap();
+    let [added] = &mail_core::secrets::clients::added(&providers)[..] else {
+        panic!("one client");
+    };
+    assert_eq!(
+        added.endpoints.token.as_str(),
+        "https://login.home.example/token"
+    );
+    let home = added.issuer.clone();
+
+    let (port, asked) = issuer("me@home.example").await;
+    let (_dir, store) = seed::open().await;
+    let secrets = mail_core::secrets::Vault::in_memory();
+    let here = OAuthClient {
+        endpoints: mail_core::secrets::oauth::Endpoints::parse(
+            &format!("http://127.0.0.1:{port}/authorize"),
+            &format!("http://127.0.0.1:{port}/token"),
+        )
+        .unwrap(),
+        whose: Whose::Userinfo(format!("http://127.0.0.1:{port}/userinfo")),
+        ..added.clone()
+    };
+    let saved = mail_core::secrets::clients::registry_of(vec![here]);
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let browse = browser(opened.clone(), Some("/?code=the-code&state={state}"));
+    // One typed for Google or Microsoft is never sent to a server of the person's own.
+    let environment = Environment {
+        oauth_client_id: Some("typed-for-google".to_owned()),
+        ..Environment::default()
+    };
+    let direct = |providers| Direct {
+        store: &store,
+        secrets: &secrets,
+        saved: &saved,
+        environment: &environment,
+        browse: &browse,
+        providers,
+        wait: WAIT,
+        now: jiff::Timestamp::now(),
+    };
+    let account = sign_in_with(home.clone(), Mode::Add, direct(&providers), never())
+        .await
+        .expect("the account is added");
+    assert_eq!(account.address, "me@home.example");
+    let page = opened.lock().unwrap()[0].clone();
+    assert_eq!(param(&page, "client_id"), "mailo-at-home");
+    assert_eq!(param(&page, "scope"), "mail email");
+    assert_eq!(param(&page, "prompt"), "consent");
+    assert_eq!(asked.lock().unwrap().len(), 2);
+
+    let [stored] = &accounts_of(&store).await[..] else {
+        panic!("one account");
+    };
+    assert!(matches!(&stored.plan.auth, AuthPlan::OAuth { issuer, .. } if *issuer == home));
+    let again = Mode::Again {
+        address: "me@home.example".to_owned(),
+    };
+    let gone = sign_in_with(home.clone(), again, direct(&Providers::default()), never()).await;
+    assert_eq!(gone.unwrap_err(), SignInError::NoClient(home));
+    assert_eq!(opened.lock().unwrap().len(), 1, "no page is opened");
 }

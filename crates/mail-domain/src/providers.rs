@@ -124,10 +124,44 @@ pub struct OAuth {
     /// Names and values added to the sign-in page's query.
     #[serde(default)]
     pub parameters: Vec<(String, String)>,
+    /// Where an access token reads whose account it is (OpenID Connect's userinfo). Microsoft has
+    /// none here: its mail token is not for it, and Graph is asked instead.
+    #[serde(default)]
+    pub userinfo: Option<String>,
+    /// The program a person registered there, for a provider they added. The built-in ones' are
+    /// this installation's configuration and never in the table.
+    #[serde(skip)]
+    pub client: Option<Registered>,
+}
+
+impl OAuth {
+    /// The hosts its addresses are at.
+    fn hosts(&self) -> impl Iterator<Item = &str> {
+        [&self.authorize, &self.token]
+            .into_iter()
+            .chain(&self.userinfo)
+            .filter_map(|address| address.strip_prefix("https://")?.split('/').next())
+    }
+}
+
+/// A program registered at an authorization server.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct Registered {
+    pub id: String,
+    /// What some servers issue with every installed program.
+    pub secret: Option<String>,
+}
+
+impl std::fmt::Debug for Registered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Registered")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// How a person signs an account in at a provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignIn {
     /// On the issuer's page, in the browser.
     Browser(OAuthIssuer),
@@ -153,7 +187,7 @@ impl Provider {
     }
 
     pub fn sign_in(&self) -> SignIn {
-        match (self.issuer, self.passwords) {
+        match (self.issuer.clone(), self.passwords) {
             (Some(issuer), _) => SignIn::Browser(issuer),
             (None, Passwords::AppOnly) => SignIn::AppPassword,
             (None, Passwords::Accepted | Passwords::Refused) => SignIn::Password,
@@ -424,12 +458,26 @@ pub fn by_issuer_host(host: &str) -> Option<&'static Provider> {
         .find(|provider| provider.issuer_hosts.contains(&host))
 }
 
-/// The provider that reads its mail through `issuer`.
-pub fn by_issuer(issuer: OAuthIssuer) -> &'static Provider {
+/// The provider in the table that reads its mail through `issuer`; none for one a person added.
+pub fn by_issuer(issuer: &OAuthIssuer) -> Option<&'static Provider> {
     all()
         .iter()
-        .find(|provider| provider.issuer == Some(issuer))
-        .expect("every issuer has a provider in providers.toml")
+        .find(|provider| provider.issuer.as_ref() == Some(issuer))
+}
+
+/// Google's entry.
+pub fn google() -> &'static Provider {
+    by_issuer(&OAuthIssuer::Google).expect("providers.toml has Google")
+}
+
+/// Microsoft's entry.
+pub fn microsoft() -> &'static Provider {
+    by_issuer(&OAuthIssuer::Microsoft).expect("providers.toml has Microsoft")
+}
+
+/// What a person knows `issuer` as: its provider's label, or the name an added one was given.
+pub fn issuer_label(issuer: &OAuthIssuer) -> &str {
+    by_issuer(issuer).map_or(issuer.as_str(), Provider::label)
 }
 
 /// The providers the add-account list shows, in its order.
@@ -599,7 +647,10 @@ mod tests {
     #[test]
     fn issuers_and_the_offered_list_are_whole() {
         for issuer in [OAuthIssuer::Google, OAuthIssuer::Microsoft] {
-            let owners = all().iter().filter(|p| p.issuer == Some(issuer)).count();
+            let owners = all()
+                .iter()
+                .filter(|p| p.issuer.as_ref() == Some(&issuer))
+                .count();
             assert_eq!(owners, 1, "{issuer:?}");
         }
         assert_eq!(

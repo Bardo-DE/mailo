@@ -149,7 +149,7 @@ fn imap_host(found: &Found) -> &str {
 
 fn issuer(found: &Found) -> Option<OAuthIssuer> {
     match &found.preset.plan.auth {
-        AuthPlan::OAuth { issuer, .. } => Some(*issuer),
+        AuthPlan::OAuth { issuer, .. } => Some(issuer.clone()),
         AuthPlan::Password { .. } => None,
     }
 }
@@ -334,20 +334,20 @@ fn an_oauth_document_of_a_known_issuer_is_that_issuers_account() {
         (
             ("imap.gmail.com", 993, "SSL"),
             ("smtp.gmail.com", 465, "SSL"),
-            OAuthIssuer::Google,
+            mail_domain::providers::google(),
         ),
         (
             ("outlook.office365.com", 993, "SSL"),
             ("smtp.office365.com", 587, "STARTTLS"),
-            OAuthIssuer::Microsoft,
+            mail_domain::providers::microsoft(),
         ),
     ] {
         let net = Net::default().page(OWN, 200, &mail_at(incoming, outgoing, &["OAuth2"]));
         let found = net.found(ADDRESS).expect("found");
-        assert_eq!(issuer(&found), Some(want));
+        assert_eq!(issuer(&found).as_ref(), want.issuer.as_ref());
         assert_eq!(
             found.preset,
-            presets::preset_for_issuer(want, ADDRESS, now())
+            presets::in_the_browser(want, ADDRESS, now()).unwrap()
         );
     }
 }
@@ -427,7 +427,11 @@ fn a_personal_microsoft_mailbox_is_set_up_only_where_a_client_takes_it() {
         let (tenant, _) = Net::default().run("me@contoso.onmicrosoft.com", microsoft);
         assert_eq!(
             tenant.expect("a tenant").preset,
-            presets::preset_for_issuer(OAuthIssuer::Microsoft, "me@contoso.onmicrosoft.com", now())
+            presets::microsoft_for(
+                presets::MicrosoftAccount::Organisation,
+                "me@contoso.onmicrosoft.com",
+                now()
+            )
         );
     }
 }

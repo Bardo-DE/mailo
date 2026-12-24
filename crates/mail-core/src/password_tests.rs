@@ -195,11 +195,14 @@ async fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_beare
 async fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_again() {
     let (_dir, store) = mail_store::testing::open().await;
     let secrets = crate::secrets::Vault::in_memory();
-    let saved = crate::secrets::clients::registry_of(vec![crate::secrets::clients::entry(
-        mail_domain::OAuthIssuer::Google,
-        "client-id",
-        Some("client-secret"),
-    )]);
+    let saved = crate::secrets::clients::registry_of(vec![
+        crate::secrets::clients::entry(
+            &mail_domain::OAuthIssuer::Google,
+            "client-id",
+            Some("client-secret"),
+        )
+        .unwrap(),
+    ]);
     let signed = Credential::Password(SecretText::new("refresh-token"));
     let said = add_with_password(
         &store,

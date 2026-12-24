@@ -365,10 +365,9 @@ mod renewing_an_expired_sign_in {
     /// A registry whose one client signs in at the endpoints a test's own listener serves.
     fn registry_at(issuer: OAuthIssuer, ends: Endpoints) -> ClientRegistry {
         let client = OAuthClient {
-            endpoints: Some(
-                mail_core::secrets::oauth::Endpoints::parse(&ends.auth, &ends.token).unwrap(),
-            ),
-            ..clients::entry(issuer, "client-id", None)
+            endpoints: mail_core::secrets::oauth::Endpoints::parse(&ends.auth, &ends.token)
+                .unwrap(),
+            ..clients::entry(&issuer, "client-id", None).unwrap()
         };
         clients::registry_of(vec![client])
     }
@@ -1052,11 +1051,13 @@ mod an_account_with_nothing_stored {
         ] {
             assert_eq!(
                 remedy(AuthPlan::OAuth {
-                    issuer,
+                    issuer: issuer.clone(),
                     scopes: Vec::new(),
                 })
                 .await,
-                signs_in(SignInWith::OAuth { issuer })
+                signs_in(SignInWith::OAuth {
+                    issuer: issuer.clone()
+                })
             );
         }
         let (_dir, store) = configured(1, caps()).await;

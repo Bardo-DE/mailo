@@ -9,8 +9,9 @@
 //! memory.
 
 use crate::servers::{Accept, Server, Servers};
+use mail_domain::Tls;
 use mail_domain::presets::{issuer_for_server, issuer_named};
-use mail_domain::{OAuthIssuer, Tls};
+use mail_domain::providers::Provider;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use roxmltree::{Document, Node};
 
@@ -97,7 +98,10 @@ pub(crate) fn servers(
 /// The issuer the document's OAuth2 leads to: the one its `<oAuth2><issuer>` names, else the one
 /// whose tokens a server that lists OAuth2 takes. `None` when no server lists it, or only
 /// somebody else's do.
-fn issuer<'a>(root: Node<'_, '_>, entries: impl Iterator<Item = &'a Entry>) -> Option<OAuthIssuer> {
+fn issuer<'a>(
+    root: Node<'_, '_>,
+    entries: impl Iterator<Item = &'a Entry>,
+) -> Option<&'static Provider> {
     let mut taking = entries.filter(|entry| entry.oauth).peekable();
     taking.peek()?;
     children(root, "oAuth2")

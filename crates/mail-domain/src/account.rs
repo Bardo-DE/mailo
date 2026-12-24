@@ -177,14 +177,70 @@ pub enum LeaveOnServer {
 }
 
 /// An authorization server that mail is read through with OAuth. Its serde form is the issuer's
-/// lowercase name, which is what a persisted [`AuthPlan`] holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// name, which is what a persisted [`AuthPlan`] holds.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum OAuthIssuer {
     /// Google, for Gmail.
     Google,
     /// The Microsoft identity platform, for Exchange Online and Outlook.com.
     Microsoft,
+    /// One a person's own provider signs in with, known by what its row says and no more.
+    Named(IssuerName),
+}
+
+/// The name of an issuer the program does not know: lower-case letters, digits and hyphens, and
+/// never the name of one it does.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct IssuerName(String);
+
+impl IssuerName {
+    /// The name a provider's id gives its issuer, which [`crate::providers`] has checked.
+    pub(crate) fn of(id: &str) -> Self {
+        Self(id.to_owned())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Text that names no issuer.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} is not an issuer's name: lower-case letters, digits and hyphens")]
+pub struct NotAnIssuer(String);
+
+impl OAuthIssuer {
+    /// The name it is kept under.
+    pub fn as_str(&self) -> &str {
+        match self {
+            OAuthIssuer::Google => "google",
+            OAuthIssuer::Microsoft => "microsoft",
+            OAuthIssuer::Named(name) => name.as_str(),
+        }
+    }
+}
+
+impl TryFrom<String> for OAuthIssuer {
+    type Error = NotAnIssuer;
+
+    fn try_from(name: String) -> Result<Self, NotAnIssuer> {
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        match name.as_str() {
+            "google" => Ok(OAuthIssuer::Google),
+            "microsoft" => Ok(OAuthIssuer::Microsoft),
+            other if !other.is_empty() && other.chars().all(plain) => {
+                Ok(OAuthIssuer::Named(IssuerName(name)))
+            }
+            _ => Err(NotAnIssuer(name)),
+        }
+    }
+}
+
+impl From<OAuthIssuer> for String {
+    fn from(issuer: OAuthIssuer) -> String {
+        issuer.as_str().to_owned()
+    }
 }
 
 /// How to authenticate. One plan covers both directions in v1.

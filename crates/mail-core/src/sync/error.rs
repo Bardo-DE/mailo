@@ -83,7 +83,7 @@ pub enum PassError {
         source: StoreError,
     },
     /// The sign-in has expired and this installation has no client id for its issuer.
-    #[error("{}", crate::account::no_client_id(*.issuer))]
+    #[error("{}", crate::account::no_client_id(.issuer))]
     NoClientId { issuer: OAuthIssuer },
     /// The account has no credential stored.
     #[error("{}", crate::account::no_credential(.auth))]

@@ -9,6 +9,7 @@ use mail_core::client::account::SignInError;
 use mail_core::client::testing::core::{ClientRegistry, Environment};
 use mail_domain::AuthPlan;
 use mail_domain::OAuthIssuer;
+use mail_domain::providers::Providers;
 use mail_logic::account::Mode;
 use mail_ui_kit::add_account::direct::{
     AddPick, DirectSignIns, Entry, Retry, SignInDirectly, Signing, add_menu, entry, entry_for_plan,
@@ -18,8 +19,8 @@ use mail_ui_kit::add_account::{AddAccountWindows, Ask, Join, OpenAddAccount};
 use std::sync::{Arc, Mutex};
 use ui_components::prelude::MenuItem;
 
-fn with_clients(clients: &'static [OAuthIssuer]) -> impl Fn(OAuthIssuer) -> bool {
-    move |issuer| clients.contains(&issuer)
+fn with_clients(clients: &'static [OAuthIssuer]) -> impl Fn(&OAuthIssuer) -> bool {
+    move |issuer| clients.contains(issuer)
 }
 
 /// Every provider mailo offers, with its issuer's client at hand and without: the ones that sign
@@ -65,15 +66,9 @@ fn each_offered_provider_goes_where_its_sign_in_does() {
 #[test]
 fn an_account_signs_in_again_where_its_plan_says() {
     let now = jiff::Timestamp::now();
-    let gmail = mail_domain::presets::preset_for_issuer(
-        mail_domain::OAuthIssuer::Google,
-        "you@gmail.com",
-        now,
-    )
-    .plan
-    .auth;
-    let outlook = mail_domain::presets::preset_for_issuer(
-        mail_domain::OAuthIssuer::Microsoft,
+    let gmail = mail_domain::presets::gmail("you@gmail.com", now).plan.auth;
+    let outlook = mail_domain::presets::microsoft_for(
+        mail_domain::presets::MicrosoftAccount::Organisation,
         "you@outlook.com",
         now,
     )
@@ -89,7 +84,7 @@ fn an_account_signs_in_again_where_its_plan_says() {
     type Case<'a> = (
         &'a str,
         &'a AuthPlan,
-        &'a dyn Fn(OAuthIssuer) -> bool,
+        &'a dyn Fn(&OAuthIssuer) -> bool,
         Entry,
     );
     let cases: [Case; 4] = [
@@ -116,10 +111,10 @@ fn an_account_signs_in_again_where_its_plan_says() {
 /// The menu: each redirect provider by name, a rule, Other Account…; with none, Other alone.
 #[test]
 fn the_add_menu_names_the_redirects_then_other() {
-    let offered = redirects(&with_clients(&[
-        OAuthIssuer::Google,
-        OAuthIssuer::Microsoft,
-    ]));
+    let offered = redirects(
+        &Providers::default(),
+        &with_clients(&[OAuthIssuer::Google, OAuthIssuer::Microsoft]),
+    );
     let rows = add_menu(&offered);
     assert_eq!(rows.len(), 4, "{rows:?}");
     assert_eq!(
@@ -136,11 +131,33 @@ fn the_add_menu_names_the_redirects_then_other() {
         MenuItem::new(AddPick::Other, "Other Account\u{2026}")
     );
 
-    let alone = add_menu(&redirects(&with_clients(&[])));
+    let alone = add_menu(&redirects(&Providers::default(), &with_clients(&[])));
     assert_eq!(
         alone,
         vec![MenuItem::new(AddPick::Other, "Other Account\u{2026}")]
     );
+}
+
+/// A provider the person added that signs in in the browser is a row like Google's.
+#[test]
+fn an_added_provider_with_a_sign_in_page_is_in_the_menu() {
+    let row = r#"
+        [[provider]]
+        id = "home"
+        name = "Home Server"
+        addresses = ["home.example"]
+        imap = { host = "imap.home.example", port = 993, tls = "implicit" }
+        smtp = { host = "smtp.home.example", port = 465, tls = "implicit" }
+        [provider.oauth]
+        authorize = "https://login.home.example/authorize"
+        token = "https://login.home.example/token"
+        userinfo = "https://login.home.example/userinfo"
+        scopes = ["mail"]
+        client_id = "mailo-at-home"
+    "#;
+    let offered = redirects(&Providers::with(row).unwrap(), &|_| true);
+    let names: Vec<&str> = offered.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(names, ["Google", "Microsoft", "Home Server"]);
 }
 
 /// What the toast says at the end, and what its button offers.
@@ -181,7 +198,7 @@ fn the_toast_says_how_it_ended_in_plain_words() {
         (
             "no client",
             again.clone(),
-            Err(SignInError::NoClient(google)),
+            Err(SignInError::NoClient(google.clone())),
             Some((
                 "Mail has no sign-in set up for Google.",
                 Some(Retry::Window(Ask {
@@ -193,7 +210,7 @@ fn the_toast_says_how_it_ended_in_plain_words() {
     ];
     for (name, mode, outcome, want) in cases {
         assert_eq!(
-            told(google, &mode, Join::OnScreen, &outcome),
+            told(google.clone(), &mode, Join::OnScreen, &outcome),
             want.map(|(text, follow)| (text.to_owned(), follow)),
             "{name}"
         );
@@ -219,7 +236,7 @@ impl Fake {
 }
 
 impl SignInDirectly for Fake {
-    fn has_client(&self, issuer: OAuthIssuer) -> bool {
+    fn has_client(&self, issuer: &OAuthIssuer) -> bool {
         mail_core::client::testing::core::account::oauth_client(
             issuer,
             &Environment::default(),
@@ -239,8 +256,7 @@ impl SignInDirectly for Fake {
 /// Keep `address` as a Google account, as the sign-in's add does (here with no sign-in to keep).
 async fn keep_account(store: &mail_core::client::testing::Store, address: &str) {
     let now = jiff::Timestamp::now();
-    let preset =
-        mail_domain::presets::preset_for_issuer(mail_domain::OAuthIssuer::Google, address, now);
+    let preset = mail_domain::presets::gmail(address, now);
     mail_core::client::testing::core::account::add_with_password(
         store,
         address,
@@ -290,7 +306,7 @@ fn pick_add(dom: &VirtualDom, name: &str) {
     let pick = rows
         .iter()
         .find(|(title, _)| title == name)
-        .map(|(_, pick)| *pick)
+        .map(|(_, pick)| pick.clone())
         .unwrap_or_else(|| panic!("no Add Account row is named {name:?}: {rows:?}"));
     dom.in_scope(ScopeId::APP, || picked(pick, Join::OnScreen));
 }

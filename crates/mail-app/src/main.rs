@@ -46,13 +46,14 @@ fn main() {
     }
     environment.hours = mail_app::edge::hour_cycle(settings.as_ref());
     mail_os::process::install_environment(environment);
-    // The OAuth clients it signs in as, from this installation's file. Chosen here and
-    // handed down, so no library and no test reads them for itself.
-    mail_os::process::install_clients(mail_core::OAuthClients::here());
-    // And the mail providers it knows, with any the person's own file adds.
+    // The mail providers it knows, with any the person's own file adds.
     if let Some(config) = mail_core::config::config_dir() {
         mail_os::process::install_providers(mail_core::config::providers(&config));
     }
+    // And the OAuth clients it signs in as, from this installation's file and that one. Chosen
+    // here and handed down, so no library and no test reads them for itself.
+    let clients = mail_core::OAuthClients::here(&mail_os::process::providers());
+    mail_os::process::install_clients(clients);
 
     // No arguments opens the window, and `open <thread>` opens it on a conversation; anything
     // else is the CLI. One binary because they are one application over one store, and a

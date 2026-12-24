@@ -22,7 +22,7 @@ pub type Lookup = dyn Fn(&str) -> Result<Found, Failed> + Send + Sync;
 /// Follow a domain's `/.well-known/jmap` to its session URL. Blocks.
 pub type FindJmap = dyn Fn(&str) -> Result<String, String> + Send + Sync;
 /// Whether an OAuth client id is at hand for an issuer.
-pub type HasClient = dyn Fn(OAuthIssuer) -> bool + Send + Sync;
+pub type HasClient = dyn Fn(&OAuthIssuer) -> bool + Send + Sync;
 /// Where a browser sign-in's address goes as soon as it exists.
 pub type UrlSink = Arc<dyn Fn(&str) + Send + Sync>;
 /// Sign an account in with the issuer, in the browser, with these scopes, handing the page's
@@ -76,7 +76,7 @@ impl Seams {
                         let on_url = |url: &str| urls(url);
                         let net = client.net();
                         tokio::select! {
-                            signed = net.authorize(issuer, &scopes, &on_url, jiff::Timestamp::now()) => signed,
+                            signed = net.authorize(&issuer, &scopes, &on_url, jiff::Timestamp::now()) => signed,
                             _ = stopped => Err("cancelled".to_owned()),
                         }
                     })
@@ -161,7 +161,7 @@ pub async fn run(job: Job, seams: Seams, tell: impl Fn(Event) + Clone + Send + S
                 Err(_) => Event::Failed(Fault::Unreadable.into()),
             }
         }
-        Job::Browser { issuer, .. } if !(seams.client)(issuer) => {
+        Job::Browser { issuer, .. } if !(seams.client)(&issuer) => {
             Event::Failed(Fault::NoClient.into())
         }
         Job::Browser { issuer, scopes } => {
@@ -221,7 +221,7 @@ fn discovered(preset: Preset) -> Looked {
     let auth = match &preset.plan.auth {
         AuthPlan::Password { .. } => Auth::Password,
         AuthPlan::OAuth { issuer, scopes } => Auth::Browser {
-            issuer: *issuer,
+            issuer: issuer.clone(),
             scopes: scopes.clone(),
         },
     };

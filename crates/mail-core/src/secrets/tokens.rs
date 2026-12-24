@@ -825,7 +825,8 @@ mod tests {
         let source = OAuthTokens::new(
             account,
             &mail_domain::presets::receive_through_graph(preset).plan,
-            crate::secrets::clients::entry(mail_domain::OAuthIssuer::Microsoft, "client-id", None),
+            crate::secrets::clients::entry(&mail_domain::OAuthIssuer::Microsoft, "client-id", None)
+                .unwrap(),
             secrets.clone(),
             Held::new(token("sign-in")),
         )

@@ -13,7 +13,6 @@ pub mod account {
     pub use crate::account::direct::SignInError;
     pub use mail_logic::account::{Mode, Outcome, RemoveError, Setup};
     pub mod direct {
-        pub use crate::secrets::authorize::Profiles;
         pub use mail_logic::account::WAIT;
     }
 }

@@ -69,7 +69,7 @@ fn oauth_plan(provider: &Provider, address: &str) -> AccountPlan {
         incoming: Incoming::Imap(server(&provider.imap)),
         outgoing: Outgoing::Smtp(server(&provider.smtp)),
         auth: AuthPlan::OAuth {
-            issuer: provider.issuer.expect("a provider with an issuer"),
+            issuer: provider.issuer.clone().expect("a provider with an issuer"),
             scopes: provider.scopes.clone(),
         },
         identities: Vec::new(),
@@ -83,8 +83,9 @@ fn budget(provider: &Provider) -> ConnectionBudget {
         .map_or_else(ConnectionBudget::default, |max| ConnectionBudget { max })
 }
 
-fn gmail(address: &str, now: Timestamp) -> Preset {
-    let google = providers::by_issuer(OAuthIssuer::Google);
+/// Gmail, for `address`.
+pub fn gmail(address: &str, now: Timestamp) -> Preset {
+    let google = providers::google();
     Preset {
         plan: oauth_plan(google, address),
         expected_caps: AccountCaps {
@@ -113,32 +114,35 @@ fn gmail(address: &str, now: Timestamp) -> Preset {
     }
 }
 
-/// The preset that signs in with `issuer`.
-///
-/// Each issuer serves exactly one mail provider, so naming the issuer names the servers too.
+/// How `address` is set up at `provider` when it signs in in the browser; `None` when it does not.
 ///
 /// Microsoft's is a work or school account's, which reads and sends through Graph
 /// ([`microsoft_for`]): discovery sets a personal Microsoft address up itself, or refuses it, before
 /// it gets here, so every address that does is an organisation's. A caller that may hold a personal one, such as
 /// a sign-in that learns the address only afterwards, asks [`microsoft_for`] with what it knows.
-pub fn preset_for_issuer(issuer: OAuthIssuer, address: &str, now: Timestamp) -> Preset {
-    match issuer {
+///
+/// One a person added starts from the capabilities of a server nobody has met.
+pub fn in_the_browser(provider: &Provider, address: &str, now: Timestamp) -> Option<Preset> {
+    Some(match provider.issuer.as_ref()? {
         OAuthIssuer::Google => gmail(address, now),
         OAuthIssuer::Microsoft => microsoft_for(MicrosoftAccount::Organisation, address, now),
-    }
+        OAuthIssuer::Named(_) => Preset {
+            plan: oauth_plan(provider, address),
+            expected_caps: unmet(now),
+        },
+    })
 }
 
-/// The issuer an autoconfig document's `<oAuth2><issuer>` names, when it is one we have a
-/// registration for. Any other issuer is somebody else's authorization server, and a client id
-/// for it cannot be guessed.
-pub fn issuer_named(issuer_host: &str) -> Option<OAuthIssuer> {
-    providers::by_issuer_host(issuer_host)?.issuer
+/// The provider whose authorization server an autoconfig document's `<oAuth2><issuer>` names, when
+/// the table has it. Any other issuer is somebody else's, and a client id for it cannot be guessed.
+pub fn issuer_named(issuer_host: &str) -> Option<&'static Provider> {
+    providers::by_issuer_host(issuer_host).filter(|provider| provider.issuer.is_some())
 }
 
-/// The issuer whose tokens a mail server at `host` takes, for a document that offers OAuth2 on a
+/// The provider whose tokens a mail server at `host` takes, for a document that offers OAuth2 on a
 /// server without naming the issuer.
-pub fn issuer_for_server(host: &str) -> Option<OAuthIssuer> {
-    providers::by_host(host)?.issuer
+pub fn issuer_for_server(host: &str) -> Option<&'static Provider> {
+    providers::by_host(host).filter(|provider| provider.issuer.is_some())
 }
 
 /// Whether the submission server at `host` files a copy of what it accepts in the sender's Sent
@@ -166,7 +170,7 @@ pub fn password_warning(host: &str) -> Option<PasswordWarning> {
     let host = host.rsplit_once(':').map_or(host, |(h, _)| h);
     let provider = providers::by_host(host)?;
     // A provider with no issuer asks for an App Password where it asks for a password at all.
-    provider.issuer?;
+    provider.issuer.as_ref()?;
     match provider.passwords {
         Passwords::Accepted => None,
         Passwords::Refused => Some(PasswordWarning::Microsoft365),
@@ -230,25 +234,30 @@ pub fn manual(address: &str, manual: &Manual, now: Timestamp) -> Preset {
             },
             identities: Vec::new(),
         },
-        expected_caps: AccountCaps {
-            labels: ServerLabels::LocalOnly,
-            threads: ServerThreads::Jwz,
-            watch: WatchMode::Poll {
-                every: std::time::Duration::from_secs(300),
-            },
-            // Not `MoveToFolder`: we do not yet know this server has an Archive folder, and
-            // archiving into one that does not exist loses the message.
-            archive: ArchiveMeans::LocalOnly,
-            folders: FolderRoles(Vec::new()),
-            condstore: Condstore::Absent,
-            move_ext: MoveExt::Absent,
-            expunge: ExpungeMeans::Forbidden,
-            // POP3 vocabulary; on IMAP the equivalent is BODY.PEEK, which is always available.
-            top: Supported::Absent,
-            pipelining: Supported::Absent,
-            connections: ConnectionBudget { max: 1 },
-            observed_at: now,
+        expected_caps: unmet(now),
+    }
+}
+
+/// What is taken of an IMAP server nobody has met: every default is the one that does the least.
+fn unmet(now: Timestamp) -> AccountCaps {
+    AccountCaps {
+        labels: ServerLabels::LocalOnly,
+        threads: ServerThreads::Jwz,
+        watch: WatchMode::Poll {
+            every: std::time::Duration::from_secs(300),
         },
+        // Not `MoveToFolder`: we do not yet know this server has an Archive folder, and
+        // archiving into one that does not exist loses the message.
+        archive: ArchiveMeans::LocalOnly,
+        folders: FolderRoles(Vec::new()),
+        condstore: Condstore::Absent,
+        move_ext: MoveExt::Absent,
+        expunge: ExpungeMeans::Forbidden,
+        // POP3 vocabulary; on IMAP the equivalent is BODY.PEEK, which is always available.
+        top: Supported::Absent,
+        pipelining: Supported::Absent,
+        connections: ConnectionBudget { max: 1 },
+        observed_at: now,
     }
 }
 
@@ -345,9 +354,7 @@ pub enum MicrosoftAccount {
 /// consumer tenant (`consumer_tenant` in the provider table); any other tenant is an
 /// organisation's.
 pub fn microsoft_account(tenant: Option<&str>, by_domain: MicrosoftAccount) -> MicrosoftAccount {
-    let consumer = providers::by_issuer(OAuthIssuer::Microsoft)
-        .consumer_tenant
-        .as_deref();
+    let consumer = providers::microsoft().consumer_tenant.as_deref();
     match tenant.map(str::trim) {
         Some(tid) if consumer.is_some_and(|consumer| tid.eq_ignore_ascii_case(consumer)) => {
             MicrosoftAccount::Personal
@@ -377,7 +384,7 @@ pub fn microsoft_for(kind: MicrosoftAccount, address: &str, now: Timestamp) -> P
 /// account then holds an IMAP token at once, and an organisation's mints its Graph token from
 /// the refresh token as every Graph account does.
 pub fn microsoft_either_scopes() -> Vec<String> {
-    let mut scopes = providers::by_issuer(OAuthIssuer::Microsoft).scopes.clone();
+    let mut scopes = providers::microsoft().scopes.clone();
     for scope in &providers::graph().scopes {
         if !scopes.contains(scope) {
             scopes.push(scope.clone());
@@ -396,9 +403,7 @@ pub fn send_through_graph(mut preset: Preset) -> Preset {
     preset.plan.outgoing = Outgoing::Graph;
     if let AuthPlan::OAuth { scopes, .. } = &mut preset.plan.auth {
         let graph = providers::graph();
-        let smtp = providers::by_issuer(OAuthIssuer::Microsoft)
-            .smtp_scope
-            .as_deref();
+        let smtp = providers::microsoft().smtp_scope.as_deref();
         scopes.retain(|s| Some(s.as_str()) != smtp);
         for scope in [&graph.send_scope, &graph.write_scope] {
             if !scopes.contains(scope) {
@@ -525,7 +530,7 @@ pub fn local_folders(now: Timestamp) -> Preset {
 /// by default in many tenants — and `refresh_caps` replaces all of this on the first connection
 /// with what the server actually says.
 fn microsoft(address: &str, now: Timestamp) -> Preset {
-    let microsoft = providers::by_issuer(OAuthIssuer::Microsoft);
+    let microsoft = providers::microsoft();
     Preset {
         plan: oauth_plan(microsoft, address),
         expected_caps: AccountCaps {
@@ -675,20 +680,20 @@ mod tests {
     fn a_server_names_the_issuer_whose_tokens_it_takes() {
         assert_eq!(
             issuer_named("accounts.google.com"),
-            Some(OAuthIssuer::Google)
+            Some(providers::google())
         );
         assert_eq!(
             issuer_named("login.microsoftonline.com"),
-            Some(OAuthIssuer::Microsoft)
+            Some(providers::microsoft())
         );
         assert_eq!(issuer_named("auth.example.net"), None);
         assert_eq!(
             issuer_for_server("imap.gmail.com"),
-            Some(OAuthIssuer::Google)
+            Some(providers::google())
         );
         assert_eq!(
             issuer_for_server("outlook.office365.com"),
-            Some(OAuthIssuer::Microsoft)
+            Some(providers::microsoft())
         );
         assert_eq!(issuer_for_server("imap.evil-gmail.com"), None);
         assert_eq!(issuer_for_server("imap.example.net"), None);
@@ -700,9 +705,7 @@ mod tests {
     fn a_microsoft_account_is_told_apart_by_its_tenant_then_its_domain() {
         use MicrosoftAccount::{Organisation, Personal};
         let tenant = "0b5f3c2e-1d4a-4f6b-9c8d-7e6f5a4b3c2d";
-        let consumer = providers::by_issuer(OAuthIssuer::Microsoft)
-            .consumer_tenant
-            .as_deref();
+        let consumer = providers::microsoft().consumer_tenant.as_deref();
         // (tenant the sign-in named, what the domain says, what it is)
         let cases = [
             (consumer, Organisation, Personal),
@@ -749,7 +752,7 @@ mod tests {
             assert_eq!(preset.plan.address, "me@contoso.example");
         }
         assert_eq!(
-            preset_for_issuer(OAuthIssuer::Microsoft, "me@contoso.example", at()),
+            microsoft_for(MicrosoftAccount::Organisation, "me@contoso.example", at()),
             microsoft_for(Organisation, "me@contoso.example", at()),
             "discovery refuses a personal address, so what reaches the issuer's preset is work"
         );

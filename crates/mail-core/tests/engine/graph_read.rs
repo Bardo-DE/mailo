@@ -1155,14 +1155,12 @@ async fn a_refused_token_is_renewed_once_with_both_graph_permissions() {
     }))
     .await;
     let registration = OAuthClient {
-        endpoints: Some(
-            mail_core::secrets::oauth::Endpoints::parse(
-                &format!("http://127.0.0.1:{issuer}/authorize"),
-                &format!("http://127.0.0.1:{issuer}/token"),
-            )
-            .unwrap(),
-        ),
-        ..mail_core::secrets::clients::entry(OAuthIssuer::Microsoft, "client-id", None)
+        endpoints: mail_core::secrets::oauth::Endpoints::parse(
+            &format!("http://127.0.0.1:{issuer}/authorize"),
+            &format!("http://127.0.0.1:{issuer}/token"),
+        )
+        .unwrap(),
+        ..mail_core::secrets::clients::entry(&OAuthIssuer::Microsoft, "client-id", None).unwrap()
     };
     let it = account(port).await;
     let renewal = OAuthTokens::new(

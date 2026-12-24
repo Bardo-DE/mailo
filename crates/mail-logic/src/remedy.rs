@@ -19,7 +19,7 @@ pub enum Offer {
 }
 
 /// How an account signs in, for the one remedy whose steps depend on it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignInWith {
     /// A password in the keyring.
     Password,
@@ -33,7 +33,9 @@ impl SignInWith {
     /// How an account's plan signs in.
     pub fn of(auth: &mail_domain::AuthPlan) -> Self {
         match auth {
-            mail_domain::AuthPlan::OAuth { issuer, .. } => SignInWith::OAuth { issuer: *issuer },
+            mail_domain::AuthPlan::OAuth { issuer, .. } => SignInWith::OAuth {
+                issuer: issuer.clone(),
+            },
             mail_domain::AuthPlan::Password { .. } => SignInWith::Password,
         }
     }

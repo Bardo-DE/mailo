@@ -3,10 +3,9 @@
 //! requests over [`crate::net`], and decides what a refusal means.
 
 use crate::net::http::{BodyError, body_up_to};
-use crate::secrets::clients::{self, OAuthClient};
+use crate::secrets::clients::OAuthClient;
 use crate::secrets::{Credential, CredentialError, ExchangeFault, SecretText};
 use jiff::Timestamp;
-use mail_domain::OAuthIssuer;
 use oauth2::basic::{BasicClient, BasicErrorResponse, BasicTokenResponse};
 use oauth2::{
     AuthType, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet,
@@ -80,7 +79,7 @@ type Issuing =
     BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
 
 fn issuing(client: &OAuthClient) -> Issuing {
-    let at = clients::endpoints(client);
+    let at = client.endpoints.clone();
     let issuing = BasicClient::new(ClientId::new(client.client_id.clone()))
         // Google and Microsoft both take the client in the form, and a client with no secret can
         // be named nowhere else.
@@ -91,14 +90,6 @@ fn issuing(client: &OAuthClient) -> Issuing {
         Some(secret) => issuing.set_client_secret(ClientSecret::new(secret.expose().to_owned())),
         None => issuing,
     }
-}
-
-/// `issuer`'s authorization server, from the provider table.
-pub(super) fn server(issuer: OAuthIssuer) -> &'static mail_domain::providers::OAuth {
-    mail_domain::providers::by_issuer(issuer)
-        .oauth
-        .as_ref()
-        .unwrap_or_else(|| unreachable!("a provider with an issuer names its server"))
 }
 
 /// One sign-in under way: the page to open, and what its answer is checked and redeemed with.
@@ -117,7 +108,7 @@ pub(super) fn page(client: &OAuthClient, scopes: &[String], redirect: RedirectUr
         .authorize_url(CsrfToken::new_random)
         .add_scopes(scopes.iter().cloned().map(Scope::new))
         .set_pkce_challenge(challenge);
-    for (name, value) in &server(client.issuer).parameters {
+    for (name, value) in &client.parameters {
         asking = asking.add_extra_param(name, value);
     }
     let (url, state) = asking.url();
@@ -328,6 +319,7 @@ fn shown(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mail_domain::OAuthIssuer;
 
     fn scopes(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
@@ -335,7 +327,7 @@ mod tests {
 
     fn asked(issuer: OAuthIssuer, scopes: &[String]) -> Vec<(String, String)> {
         let redirect = RedirectUrl::new("http://127.0.0.1:4000".to_owned()).unwrap();
-        let client = clients::entry(issuer, "cid", None);
+        let client = crate::secrets::clients::entry(&issuer, "cid", None).unwrap();
         let page = page(&client, scopes, redirect);
         page.url.query_pairs().into_owned().collect()
     }

@@ -186,14 +186,12 @@ fn revoked() -> (&'static str, String) {
 async fn token_endpoint(script: Vec<(&'static str, String)>) -> (OAuthClient, Seen) {
     let (port, seen) = http(script).await;
     let registration = OAuthClient {
-        endpoints: Some(
-            mail_core::secrets::oauth::Endpoints::parse(
-                &format!("http://127.0.0.1:{port}/authorize"),
-                &format!("http://127.0.0.1:{port}/token"),
-            )
-            .unwrap(),
-        ),
-        ..mail_core::secrets::clients::entry(OAuthIssuer::Microsoft, "client-id", None)
+        endpoints: mail_core::secrets::oauth::Endpoints::parse(
+            &format!("http://127.0.0.1:{port}/authorize"),
+            &format!("http://127.0.0.1:{port}/token"),
+        )
+        .unwrap(),
+        ..mail_core::secrets::clients::entry(&OAuthIssuer::Microsoft, "client-id", None).unwrap()
     };
     (registration, seen)
 }
@@ -619,14 +617,12 @@ async fn an_unreachable_issuer_is_waited_out_rather_than_called_a_refusal() {
         .unwrap()
         .port();
     let registration = OAuthClient {
-        endpoints: Some(
-            mail_core::secrets::oauth::Endpoints::parse(
-                &format!("http://127.0.0.1:{closed}/authorize"),
-                &format!("http://127.0.0.1:{closed}/token"),
-            )
-            .unwrap(),
-        ),
-        ..mail_core::secrets::clients::entry(OAuthIssuer::Microsoft, "client-id", None)
+        endpoints: mail_core::secrets::oauth::Endpoints::parse(
+            &format!("http://127.0.0.1:{closed}/authorize"),
+            &format!("http://127.0.0.1:{closed}/token"),
+        )
+        .unwrap(),
+        ..mail_core::secrets::clients::entry(&OAuthIssuer::Microsoft, "client-id", None).unwrap()
     };
     let mut it = reading(
         imap_port,

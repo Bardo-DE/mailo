@@ -33,7 +33,7 @@ pub fn words(remedy: &Remedy) -> String {
              only POP3 takes --pop3 in place of --imap (port 995). Add --login NAME if \
              the server wants something other than the whole address."
         ),
-        Remedy::SignIn { address, with } => sign_in(address, *with),
+        Remedy::SignIn { address, with } => sign_in(address, with),
         Remedy::FindPgpKey => {
             "`mailo pgp lookup <address>` finds one and `mailo pgp import <file>` imports one"
                 .to_owned()
@@ -52,23 +52,26 @@ pub fn words(remedy: &Remedy) -> String {
 /// password, an OAuth one a client id (and Google's secret), and Microsoft's needs `--microsoft`
 /// for the command to reproduce the account at all. Advice that fails when followed is worse than
 /// none, so the command carries exactly what that account needs.
-fn sign_in(address: &str, with: SignInWith) -> String {
+fn sign_in(address: &str, with: &SignInWith) -> String {
     match with {
         SignInWith::Password => {
             format!("run:\n    MAILO_PASSWORD=… mailo account add {address}")
         }
-        SignInWith::OAuth { issuer } => {
-            let flag = match issuer {
-                OAuthIssuer::Microsoft => " --microsoft",
-                OAuthIssuer::Google => "",
-            };
+        SignInWith::OAuth { issuer } => match issuer {
             // Google will not exchange a code without the application secret it issued.
-            let secret = match issuer {
-                OAuthIssuer::Google => "MAILO_OAUTH_CLIENT_SECRET=… ",
-                OAuthIssuer::Microsoft => "",
-            };
-            format!("run:\n    MAILO_OAUTH_CLIENT_ID=… {secret}mailo account add {address}{flag}")
-        }
+            OAuthIssuer::Google => format!(
+                "run:\n    MAILO_OAUTH_CLIENT_ID=… MAILO_OAUTH_CLIENT_SECRET=… mailo account add \
+                 {address}"
+            ),
+            OAuthIssuer::Microsoft => {
+                format!("run:\n    MAILO_OAUTH_CLIENT_ID=… mailo account add {address} --microsoft")
+            }
+            OAuthIssuer::Named(name) => format!(
+                "run:\n    mailo account add {address}\nIts sign-in is the provider {:?}'s in \
+                 providers.toml.",
+                name.as_str()
+            ),
+        },
         SignInWith::Unknown => format!("sign in again with `mailo account add {address}`"),
     }
 }

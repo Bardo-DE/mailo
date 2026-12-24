@@ -4,7 +4,8 @@ use crate::found::{Failed, Gap};
 use crate::table::{PersonalMicrosoft, preset_of};
 use jiff::Timestamp;
 use mail_domain::presets::{self, Manual, ManualPop3, Preset};
-use mail_domain::{AuthPlan, Endpoint, OAuthIssuer, SaslMech, Tls, Username};
+use mail_domain::providers::Provider;
+use mail_domain::{AuthPlan, Endpoint, SaslMech, Tls, Username};
 
 /// Which servers a search takes for an answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,8 +55,8 @@ pub(crate) enum Incoming {
 pub(crate) struct Servers {
     pub incoming: Incoming,
     pub smtp: Server,
-    /// The issuer these servers take tokens of, when it is one mailo reads mail through.
-    pub issuer: Option<OAuthIssuer>,
+    /// The provider whose tokens these servers take, when it is one mailo reads mail through.
+    pub issuer: Option<&'static Provider>,
 }
 
 impl Servers {
@@ -64,7 +65,7 @@ impl Servers {
         imap: Option<Server>,
         pop3: Option<Server>,
         smtp: Option<Server>,
-        issuer: Option<OAuthIssuer>,
+        issuer: Option<&'static Provider>,
     ) -> Option<Self> {
         Some(Self {
             incoming: imap
@@ -86,8 +87,8 @@ impl Servers {
         microsoft: PersonalMicrosoft,
         now: Timestamp,
     ) -> Result<Preset, Failed> {
-        if let Some(issuer) = self.issuer {
-            return preset_of(issuer, address, microsoft, now);
+        if let Some(provider) = self.issuer {
+            return preset_of(provider, address, microsoft, now);
         }
         let (kind, incoming) = match &self.incoming {
             Incoming::Imap(server) => ("IMAP", server),

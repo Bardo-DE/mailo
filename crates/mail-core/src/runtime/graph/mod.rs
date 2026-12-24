@@ -235,7 +235,7 @@ pub async fn set_replies(
         return Err(UnusableCredential::GraphNeedsMicrosoft.into());
     };
     let client =
-        crate::secrets::clients::client(saved, *issuer).ok_or(UnusableCredential::NoOAuthClient)?;
+        crate::secrets::clients::client(saved, issuer).ok_or(UnusableCredential::NoOAuthClient)?;
     let reach = GraphReach::of(plan);
     let token = graph_token(account.clone(), client, reach, secrets, now).await?;
     let server = Graph::new(account, caps, Arc::new(Held::new(token)))?;

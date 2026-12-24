@@ -29,7 +29,7 @@ pub struct Pushed {
 }
 
 /// Why an account has no ManageSieve server to talk to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoSieve {
     /// Its mail is kept on this computer.
     Local,
@@ -37,12 +37,18 @@ pub enum NoSieve {
     /// own filter and vacation settings are reached through their own APIs, which this client
     /// does not use; rules on these accounts run here.
     Provider(OAuthIssuer),
+    /// It signs in in the browser, and ManageSieve is signed in to here with a password only.
+    NoPassword,
 }
 
 impl std::fmt::Display for NoSieve {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             NoSieve::Local => f.write_str("this account keeps its mail on this computer"),
+            NoSieve::NoPassword => f.write_str(
+                "this account signs in in the browser and ManageSieve needs a password, so its \
+                 rules run in this client and it has no server-side vacation reply here",
+            ),
             NoSieve::Provider(issuer) => write!(
                 f,
                 "{issuer:?} offers no ManageSieve, so this account's rules run in this client \
@@ -63,7 +69,10 @@ pub const PORT: u16 = 4190;
 /// an attacker chooses for you. A server that does not offer it is not signed in to.
 pub fn endpoint(plan: &AccountPlan) -> Result<Endpoint, NoSieve> {
     if let AuthPlan::OAuth { issuer, .. } = &plan.auth {
-        return Err(NoSieve::Provider(*issuer));
+        return Err(match issuer {
+            OAuthIssuer::Google | OAuthIssuer::Microsoft => NoSieve::Provider(issuer.clone()),
+            OAuthIssuer::Named(_) => NoSieve::NoPassword,
+        });
     }
     let host = match &plan.incoming {
         Incoming::Local => return Err(NoSieve::Local),
@@ -80,7 +89,7 @@ pub fn endpoint(plan: &AccountPlan) -> Result<Endpoint, NoSieve> {
     };
     // The same providers signed in to with a password, which a manually added account can be.
     let provider = mail_domain::providers::by_host(&host);
-    if let Some(issuer) = provider.and_then(|provider| provider.issuer) {
+    if let Some(issuer) = provider.and_then(|provider| provider.issuer.clone()) {
         return Err(NoSieve::Provider(issuer));
     }
     Ok(Endpoint {

@@ -49,6 +49,7 @@ folders = [
 [provider.oauth]
 authorize = "https://accounts.google.com/o/oauth2/v2/auth"
 token = "https://oauth2.googleapis.com/token"
+userinfo = "https://openidconnect.googleapis.com/v1/userinfo"
 # Without the first two Google gives no refresh token, and the account stops working an hour
 # later. The third keeps what an earlier sign-in was granted.
 parameters = [

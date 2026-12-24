@@ -308,8 +308,7 @@ async fn server_side_rules_and_vacation_are_refused_where_the_provider_has_no_ma
     let dir = tempfile::tempdir().unwrap();
     let (_store_dir, store) = mail_core::fixtures::seed::open().await;
     let store = Arc::new(store);
-    let gmail =
-        presets::preset_for_issuer(mail_domain::OAuthIssuer::Google, "someone@gmail.com", now());
+    let gmail = presets::gmail("someone@gmail.com", now());
     configure(&store, acct_account(), &gmail.plan, &gmail.expected_caps).await;
 
     let body = dir.path().join("away.txt");

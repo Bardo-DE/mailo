@@ -1,6 +1,7 @@
 use super::*;
 use crate::servers::Incoming;
 use crate::testing::{document, server};
+use mail_domain::providers;
 
 const ADDRESS: &str = "someone@example.test";
 
@@ -194,9 +195,9 @@ fn the_issuer_is_named_or_implied_by_a_server_that_takes_its_tokens() {
     let microsoft = Some("login.microsoftonline.com");
     assert_eq!(
         with(own, &["OAuth2"], microsoft),
-        Some(Some(OAuthIssuer::Microsoft))
+        Some(Some(providers::microsoft()))
     );
-    assert_eq!(with(gmail, &both, None), Some(Some(OAuthIssuer::Google)));
+    assert_eq!(with(gmail, &both, None), Some(Some(providers::google())));
     assert_eq!(with(lookalike, &both, None), Some(None));
     assert_eq!(with(own, &both, Some("auth.example.test")), Some(None));
     assert_eq!(with(own, &["OAuth2"], Some("auth.example.test")), None);

@@ -1367,7 +1367,7 @@ fixtures! {
         account_id_from_uuid(uuid(0xac)),
     ],
     "account_plan_gmail.json" => AccountPlan =
-        presets::preset_for_issuer(OAuthIssuer::Google, "someone@gmail.com", at(3)).plan,
+        presets::gmail("someone@gmail.com", at(3)).plan,
     // A Microsoft 365 account that sends through Graph rather than SMTP.
     "account_plan_graph.json" => AccountPlan = presets::send_through_graph(
         presets::microsoft_preset("me@contoso.example", at(3))

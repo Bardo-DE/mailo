@@ -41,10 +41,11 @@ fn server(protocol: &str, host: &str, port: u16, tls: Tls) -> String {
     said::server(protocol, host, port, security(tls))
 }
 
-fn issuer(issuer: OAuthIssuer) -> &'static str {
+fn issuer(issuer: &OAuthIssuer) -> &str {
     match issuer {
         OAuthIssuer::Google => said::GOOGLE,
         OAuthIssuer::Microsoft => said::MICROSOFT,
+        OAuthIssuer::Named(name) => name.as_str(),
     }
 }
 
@@ -92,7 +93,7 @@ pub fn settings(plan: &AccountPlan) -> Vec<Line> {
     lines.push(line(
         row::SIGNS_IN,
         match (&plan.auth, token) {
-            (AuthPlan::OAuth { issuer: by, .. }, _) => said::in_the_browser(issuer(*by)),
+            (AuthPlan::OAuth { issuer: by, .. }, _) => said::in_the_browser(issuer(by)),
             (AuthPlan::Password { .. }, true) => said::with_a_token(&plan.username().to_string()),
             (AuthPlan::Password { .. }, false) => {
                 said::with_a_password(&plan.username().to_string())

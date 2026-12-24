@@ -12,6 +12,7 @@
 use crate::secrets::oauth::Endpoints;
 use crate::secrets::{CredentialError, SecretText};
 use mail_domain::OAuthIssuer;
+use mail_domain::providers::{self, Provider, Providers};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -24,13 +25,36 @@ pub struct OAuthClient {
     /// The secret an issuer gives every installed client (Google's desktop ones): the same for
     /// everyone who has the build, and not the person's credential. Microsoft's have none.
     pub client_secret: Option<SecretText>,
-    /// Endpoints other than the issuer's own: another tenant, a sovereign cloud.
-    pub endpoints: Option<Endpoints>,
+    /// Where its sign-in and renewals go: the issuer's own, or another tenant's or a sovereign
+    /// cloud's where the file it is kept in says so.
+    pub endpoints: Endpoints,
+    /// Names and values the sign-in page is asked beyond the standard.
+    pub parameters: Vec<(String, String)>,
+    /// Who says whose account signed in.
+    pub whose: Whose,
+}
+
+/// Where a sign-in is asked whose account it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Whose {
+    /// At this address, with the sign-in's own access token (OpenID Connect's userinfo).
+    Userinfo(String),
+    /// At this address, Graph's `/me`, with a token minted for it.
+    Graph(String),
 }
 
 /// The clients at hand, one for each issuer that has any.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClientRegistry(Vec<OAuthClient>);
+
+impl ClientRegistry {
+    /// These and `more`, of issuers it has none for.
+    pub fn with(self, more: &[OAuthClient]) -> Self {
+        ClientRegistry(first_of_each(
+            self.0.into_iter().chain(more.iter().cloned()),
+        ))
+    }
+}
 
 /// The files a registry is read from.
 #[derive(Debug, Clone, Default)]
@@ -131,8 +155,8 @@ pub fn registry_of(clients: Vec<OAuthClient>) -> ClientRegistry {
 }
 
 /// The client for `issuer`, if this installation has one.
-pub fn client(registry: &ClientRegistry, issuer: OAuthIssuer) -> Option<&OAuthClient> {
-    registry.0.iter().find(|client| client.issuer == issuer)
+pub fn client<'a>(registry: &'a ClientRegistry, issuer: &OAuthIssuer) -> Option<&'a OAuthClient> {
+    registry.0.iter().find(|client| client.issuer == *issuer)
 }
 
 /// Whether this installation can sign a personal Microsoft account (Outlook.com, Hotmail) in:
@@ -140,39 +164,66 @@ pub fn client(registry: &ClientRegistry, issuer: OAuthIssuer) -> Option<&OAuthCl
 /// accounts (`common` or `consumers`) rather than the table's `organizations`. With none,
 /// or with placeholders only, it cannot, and a personal address is told why.
 pub fn personal_microsoft_ready(registry: &ClientRegistry) -> bool {
-    client(registry, OAuthIssuer::Microsoft)
-        .map(endpoints)
-        .is_some_and(|ends| {
-            ["/common/", "/consumers/"]
-                .iter()
-                .any(|tenant| ends.authorize.as_str().contains(tenant))
-        })
+    client(registry, &OAuthIssuer::Microsoft).is_some_and(|client| {
+        ["/common/", "/consumers/"]
+            .iter()
+            .any(|tenant| client.endpoints.authorize.as_str().contains(tenant))
+    })
 }
 
-/// A client a person typed in (`MAILO_OAUTH_CLIENT_ID`).
-pub fn entry(issuer: OAuthIssuer, client_id: &str, client_secret: Option<&str>) -> OAuthClient {
-    OAuthClient {
-        issuer,
+/// A client of `issuer`'s at the server the provider table has for it: one a person typed in
+/// (`MAILO_OAUTH_CLIENT_ID`), or kept in a file. `None` for an issuer a person added, whose client
+/// is in the row that added it ([`added`]).
+pub fn entry(
+    issuer: &OAuthIssuer,
+    client_id: &str,
+    client_secret: Option<&str>,
+) -> Option<OAuthClient> {
+    at(providers::by_issuer(issuer)?, client_id, client_secret)
+}
+
+/// The clients of the providers a person added, each registered in its own row.
+pub fn added(providers: &Providers) -> Vec<OAuthClient> {
+    providers
+        .added()
+        .iter()
+        .filter_map(|provider| {
+            let registered = provider.oauth.as_ref()?.client.as_ref()?;
+            at(provider, &registered.id, registered.secret.as_deref())
+        })
+        .collect()
+}
+
+/// A client registered with `provider`'s authorization server, when it has one. A row's addresses
+/// were checked as it was read, by the same rule or a stricter one.
+fn at(provider: &Provider, client_id: &str, client_secret: Option<&str>) -> Option<OAuthClient> {
+    let server = provider.oauth.as_ref()?;
+    Some(OAuthClient {
+        issuer: provider.issuer.clone()?,
         client_id: client_id.to_owned(),
         client_secret: client_secret.map(SecretText::new),
-        endpoints: None,
-    }
+        endpoints: Endpoints::parse(&server.authorize, &server.token).ok()?,
+        parameters: server.parameters.clone(),
+        whose: match &server.userinfo {
+            Some(address) => Whose::Userinfo(address.clone()),
+            None => Whose::Graph(providers::graph().me.clone()),
+        },
+    })
 }
 
-/// Where to send `client`'s sign-in and renewals: its own endpoints when it names some, else the
-/// issuer's.
-pub fn endpoints(client: &OAuthClient) -> Endpoints {
-    client
-        .endpoints
-        .clone()
-        .unwrap_or_else(|| published(client.issuer))
-}
-
-/// The endpoints of `issuer` that the provider table has.
-fn published(issuer: OAuthIssuer) -> Endpoints {
-    let at = crate::secrets::oauth::server(issuer);
-    Endpoints::parse(&at.authorize, &at.token)
-        .unwrap_or_else(|_| unreachable!("an issuer's endpoints in the table are https"))
+/// A client read from a file, at `endpoints` where it names some.
+fn kept(
+    issuer: &OAuthIssuer,
+    client_id: &str,
+    client_secret: Option<&str>,
+    endpoints: Option<Endpoints>,
+) -> Result<OAuthClient, crate::net::Source> {
+    let own = entry(issuer, client_id, client_secret)
+        .ok_or_else(|| format!("{:?} is not an issuer this file is for", issuer.as_str()))?;
+    Ok(match endpoints {
+        Some(endpoints) => OAuthClient { endpoints, ..own },
+        None => own,
+    })
 }
 
 fn first_of_each(clients: impl Iterator<Item = OAuthClient>) -> Vec<OAuthClient> {
@@ -244,12 +295,8 @@ impl Recorded {
                     .endpoints
                     .map(|at| Endpoints::parse(&at.auth, &at.token))
                     .transpose()?;
-                Ok(OAuthClient {
-                    issuer: row.issuer,
-                    client_id: row.client_id,
-                    client_secret: row.client_secret,
-                    endpoints,
-                })
+                let secret = row.client_secret.as_ref().map(SecretText::expose);
+                kept(&row.issuer, &row.client_id, secret, endpoints)
             })
             .collect()
     }
@@ -257,12 +304,14 @@ impl Recorded {
     /// Put `client` in, in the place of its issuer's row. Returns the row it replaced, when that
     /// was another client's.
     fn put(&mut self, client: &OAuthClient) -> Result<Option<Value>, CredentialError> {
-        let issuer = serde_json::to_value(client.issuer).map_err(CredentialError::Encode)?;
+        let issuer = serde_json::to_value(&client.issuer).map_err(CredentialError::Encode)?;
         let mut row = json!({ "issuer": issuer, "client_id": client.client_id });
         if let Some(secret) = &client.client_secret {
             row["client_secret"] = secret.expose().into();
         }
-        if let Some(at) = &client.endpoints {
+        let own = entry(&client.issuer, &client.client_id, None).map(|own| own.endpoints);
+        let at = &client.endpoints;
+        if own.as_ref() != Some(at) {
             row["endpoints"] = json!({ "auth": at.authorize.as_str(), "token": at.token.as_str() });
         }
         if !self.0["registrations"].is_array() {
@@ -317,10 +366,13 @@ fn desktops(files: &Files) -> Result<Vec<OAuthClient>, CredentialError> {
     // Any program of the person's can write their own file. A row of it may name a client id,
     // never send the sign-in to another server.
     let own = read(&files.desktop)?.into_iter().map(|client| {
-        let stays = |at: &Endpoints| !at.leave(&published(client.issuer));
-        OAuthClient {
-            endpoints: client.endpoints.clone().filter(stays),
-            ..client
+        let own = entry(&client.issuer, &client.client_id, None).map(|own| own.endpoints);
+        match own {
+            Some(own) if client.endpoints.leave(&own) => OAuthClient {
+                endpoints: own,
+                ..client
+            },
+            _ => client,
         }
     });
     Ok(first_of_each(own.chain(read(&files.desktop_shipped)?)))
@@ -366,23 +418,22 @@ fn desktop_clients(text: &str) -> Result<Vec<OAuthClient>, crate::net::Source> {
             .endpoints
             .map(|at| Endpoints::parse(&at.authorize, &at.token))
             .transpose()?;
-        clients.push(OAuthClient {
-            issuer: row.issuer,
-            client_id: row.client_id,
-            client_secret: row.client_secret,
-            endpoints,
-        });
+        let secret = row.client_secret.as_ref().map(SecretText::expose);
+        clients.push(kept(&row.issuer, &row.client_id, secret, endpoints)?);
     }
     Ok(clients)
 }
 
-/// Whether a row is one to read: false only for one that names an issuer this build does not know.
+/// Whether a row is one to read: false only for one that names an issuer not in the provider table.
 /// A row that names none is damaged, and reading it says so.
 fn names_a_known_issuer<'de, V>(issuer: Option<&V>) -> bool
 where
     V: Clone + serde::Deserializer<'de>,
 {
-    issuer.is_none_or(|issuer| OAuthIssuer::deserialize(issuer.clone()).is_ok())
+    issuer.is_none_or(|issuer| {
+        OAuthIssuer::deserialize(issuer.clone())
+            .is_ok_and(|issuer| providers::by_issuer(&issuer).is_some())
+    })
 }
 
 fn unreadable<E: Into<crate::net::Source>>(path: &Path) -> impl FnOnce(E) -> CredentialError {
@@ -408,7 +459,7 @@ fn text(path: &Path) -> Result<Option<String>, CredentialError> {
 mod tests {
     use super::*;
 
-    fn id(registry: &ClientRegistry, issuer: OAuthIssuer) -> Option<String> {
+    fn id(registry: &ClientRegistry, issuer: &OAuthIssuer) -> Option<String> {
         client(registry, issuer).map(|c| c.client_id.clone())
     }
 
@@ -442,11 +493,11 @@ mod tests {
         let files = all_three(dir.path());
         let registry = load(&files).unwrap();
         assert_eq!(
-            id(&registry, OAuthIssuer::Microsoft).as_deref(),
+            id(&registry, &OAuthIssuer::Microsoft).as_deref(),
             Some("shipped-ms")
         );
         assert_eq!(
-            id(&registry, OAuthIssuer::Google).as_deref(),
+            id(&registry, &OAuthIssuer::Google).as_deref(),
             Some("desktop-g")
         );
         assert_eq!(
@@ -470,8 +521,8 @@ mod tests {
         let after = load(&alone).unwrap();
         for issuer in [OAuthIssuer::Google, OAuthIssuer::Microsoft] {
             assert_eq!(
-                client(&after, issuer),
-                client(&before, issuer),
+                client(&after, &issuer),
+                client(&before, &issuer),
                 "{issuer:?}"
             );
         }
@@ -485,10 +536,10 @@ mod tests {
         assert!(!import(&files).unwrap());
         assert_eq!(load(&files).unwrap(), after);
         // And a client typed since is the one used.
-        let typed = entry(OAuthIssuer::Google, "typed", None);
+        let typed = entry(&OAuthIssuer::Google, "typed", None).unwrap();
         remember(files.recorded.as_deref(), &typed).unwrap();
         assert_eq!(
-            client(&load(&files).unwrap(), OAuthIssuer::Google),
+            client(&load(&files).unwrap(), &OAuthIssuer::Google),
             Some(&typed)
         );
         assert!(!import(&files).unwrap());
@@ -519,7 +570,9 @@ mod tests {
         };
         let token = |files: Files| {
             let registry = load(&files).unwrap();
-            let at = endpoints(client(&registry, OAuthIssuer::Microsoft).unwrap());
+            let at = &client(&registry, &OAuthIssuer::Microsoft)
+                .unwrap()
+                .endpoints;
             at.token.as_str().to_owned()
         };
         let dir = tempfile::tempdir().unwrap();
@@ -560,11 +613,11 @@ mod tests {
             ..Files::default()
         })
         .unwrap();
-        let google = client(&registry, OAuthIssuer::Google).unwrap();
+        let google = client(&registry, &OAuthIssuer::Google).unwrap();
         assert_eq!(google.client_secret.as_ref().unwrap().expose(), "GOCSPX-x");
-        let microsoft = client(&registry, OAuthIssuer::Microsoft).unwrap();
+        let microsoft = client(&registry, &OAuthIssuer::Microsoft).unwrap();
         assert_eq!(
-            endpoints(microsoft).token.as_str(),
+            microsoft.endpoints.token.as_str(),
             "https://login.microsoftonline.us/t"
         );
     }
@@ -609,10 +662,10 @@ mod tests {
 
     #[test]
     fn microsofts_mail_sign_in_is_the_organizations_tenant() {
-        let ms = endpoints(&entry(OAuthIssuer::Microsoft, "x", None));
+        let ms = entry(&OAuthIssuer::Microsoft, "x", None).unwrap().endpoints;
         assert!(ms.authorize.as_str().contains("/organizations/"), "{ms:?}");
         assert!(ms.token.as_str().contains("/organizations/"), "{ms:?}");
-        let google = endpoints(&entry(OAuthIssuer::Google, "x", None));
+        let google = entry(&OAuthIssuer::Google, "x", None).unwrap().endpoints;
         assert_eq!(google.token.as_str(), "https://oauth2.googleapis.com/token");
     }
 
@@ -621,7 +674,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mailo").join("oauth.json");
         let put = |issuer, id: &str, secret| {
-            remember(Some(&path), &entry(issuer, id, secret)).unwrap();
+            remember(Some(&path), &entry(&issuer, id, secret).unwrap()).unwrap();
         };
         put(OAuthIssuer::Google, "first", Some("GOCSPX-x"));
         put(OAuthIssuer::Microsoft, "ms", None);
@@ -632,13 +685,16 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            client(&registry, OAuthIssuer::Google),
-            Some(&entry(OAuthIssuer::Google, "second", None))
+            client(&registry, &OAuthIssuer::Google),
+            Some(&entry(&OAuthIssuer::Google, "second", None).unwrap())
         );
-        assert_eq!(id(&registry, OAuthIssuer::Microsoft).as_deref(), Some("ms"));
+        assert_eq!(
+            id(&registry, &OAuthIssuer::Microsoft).as_deref(),
+            Some("ms")
+        );
         let folder = std::fs::read_dir(path.parent().unwrap()).unwrap();
         assert_eq!(folder.count(), 1);
-        let x = entry(OAuthIssuer::Google, "x", None);
+        let x = entry(&OAuthIssuer::Google, "x", None).unwrap();
         assert_eq!(remember(None, &x).unwrap(), None);
         #[cfg(unix)]
         {
