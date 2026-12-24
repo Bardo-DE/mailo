@@ -4,10 +4,10 @@
 //! so these helpers need no `allow` for the deprecated one.
 
 use super::dom::{Seen, Typed};
+use dioxus::core::{ElementId, VirtualDom};
 use dioxus::document::{Document, Eval, NoOpDocument};
 use dioxus::html::input_data::keyboard_types::{Code, Key, Location, Modifiers};
 use dioxus::prelude::*;
-use dioxus_core::{ElementId, VirtualDom};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -51,7 +51,7 @@ fn dispatch(dom: &mut VirtualDom, name: &str, data: PlatformEventData, element: 
     let data: Rc<dyn std::any::Any> = Rc::new(data);
     dom.runtime().handle_event(
         name,
-        dioxus_core::Event::new(data, true),
+        dioxus::core::Event::new(data, true),
         super::dom::resolved(element),
     );
     let mut seen = Seen::default();

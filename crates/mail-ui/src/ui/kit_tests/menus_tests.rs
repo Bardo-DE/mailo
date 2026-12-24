@@ -1,7 +1,6 @@
 use crate::ui::app::App;
 use crate::ui::fixtures::{acct_account, dispatching, inbox_query, realistic};
-use dioxus::prelude::*;
-use dioxus_core::{NoOpMutations, VirtualDom};
+use dioxus::core::{NoOpMutations, VirtualDom};
 use mail_core::client::testing::{Store, seed};
 use mail_domain::*;
 use mail_logic::when::HourCycle;

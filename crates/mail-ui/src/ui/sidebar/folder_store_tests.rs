@@ -9,8 +9,8 @@ use crate::ui::fixtures::{
     chord, click, dispatching, empty, fetched, kept_blob, later, put_folders, rebuild_settled,
     right_click, type_into,
 };
+use dioxus::core::ElementId;
 use dioxus::prelude::*;
-use dioxus_core::ElementId;
 use mail_core::client::testing::core::act::take_back;
 use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;

@@ -4,6 +4,8 @@
 use super::body::{composing, outline, run_is, select_back};
 use super::drive::{Drive, Key, PRIMARY};
 use super::window::{Window, ms, parsed, queued};
+use ui_components::base::geometry::units::{Point, Px};
+use ui_harness::Input;
 
 /// The bubble's mark segments, in order: Bold, Italic, Underline, Strike, Code.
 fn mark_segment(n: usize) -> String {
@@ -717,6 +719,28 @@ fn the_link_field_takes_the_keyboard_and_typing_leaves_the_words_alone() {
         window.type_text("https://example.test\n");
         window.until("the words are a link", |h| h.count(".c-body .m-a") == 1);
         assert_eq!(outline(&window.harness), ["p hello world"]);
+    });
+}
+
+#[test]
+fn a_press_in_the_link_field_puts_its_caret_there() {
+    crate::lane(async move {
+        const FIELD: &str = "[*|data-bubble=link] input";
+        let mut window = composing().await;
+        window.type_text("hello world");
+        select_back(&mut window, 5);
+        window.press(&[PRIMARY], Key::Char('k'), 1);
+        window.until("the field has the keyboard", |h| h.focus_of(FIELD));
+        window.type_text("example.test");
+        let field = window.harness.rect(FIELD).expect("the field");
+        window.harness.send(Input::click(Point {
+            x: Px(field.origin.x.0 + 1.0),
+            y: Px(field.origin.y.0 + field.size.height.0 / 2.0),
+        }));
+        window.type_text("x.");
+        window.until("typed where it was pressed", |h| {
+            h.attr(FIELD, "value").as_deref() == Some("x.example.test")
+        });
     });
 }
 

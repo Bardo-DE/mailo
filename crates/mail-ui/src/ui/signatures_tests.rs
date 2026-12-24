@@ -6,7 +6,7 @@
 use crate::ui::fixtures::{Seen, Work, click, drain_seen, identify, settle_quiet, type_into, work};
 use crate::ui::settings_tests::window::{opened_on, settled};
 use crate::ui::signatures::row_id;
-use dioxus::dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use mail_core::client::testing::core::signature;
 use mail_domain::Signature;
 use mail_ui_kit::view::PageId;

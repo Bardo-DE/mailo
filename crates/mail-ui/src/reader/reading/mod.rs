@@ -112,7 +112,7 @@ pub fn zoom(step: mail_ui_model::settings::ZoomStep) {
     shown.write().reading.text_zoom = next;
     let mine = PRESSES.press();
     let write = mail_ui_kit::prefs::change_later(move |settings| settings.reading.text_zoom = next);
-    dioxus::dioxus_core::spawn_forever(async move {
+    dioxus::core::spawn_forever(async move {
         base_machine::time::clock::sleep(ZOOM_SETTLES).await;
         if !PRESSES.is_last(mine) {
             return;

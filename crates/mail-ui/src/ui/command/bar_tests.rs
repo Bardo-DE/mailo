@@ -9,8 +9,8 @@ use super::*;
 use crate::ui::fixtures::{
     Seen, chord, dispatching, drain_seen, rebuild_into, settle_until, type_into, work,
 };
+use dioxus::core::{ElementId, NoOpMutations, VirtualDom};
 use dioxus::html::input_data::keyboard_types::Modifiers;
-use dioxus_core::{ElementId, NoOpMutations, VirtualDom};
 use mail_core::client::testing::Store;
 use mail_ui_kit::host::{Ask, Recorder};
 use mail_ui_kit::view::{BarListing, BarOpen};

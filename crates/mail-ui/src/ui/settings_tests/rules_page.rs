@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use ui_components::prelude::*;
 
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::testing::Store;
 use mail_domain::AccountId;
 use mail_domain::*;

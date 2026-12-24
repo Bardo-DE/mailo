@@ -3,8 +3,8 @@
 
 use crate::ui::fixtures::settle_quiet_seen;
 use crate::ui::fixtures::{dispatching, empty, rebuild_settled};
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::account::SignInError;
 use mail_core::client::testing::core::{ClientRegistry, Environment};
 use mail_domain::AuthPlan;

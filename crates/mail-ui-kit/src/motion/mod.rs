@@ -367,7 +367,7 @@ pub fn end(motion: Option<Motion>, shell: Signal<Shell>, gesture: u64, kept: Opt
     if let (true, Some(handle)) = (owed, kept) {
         let client = crate::live::client();
         // Outlives the component that asked, as the gesture it takes back does.
-        dioxus::dioxus_core::spawn_forever(async move {
+        dioxus::core::spawn_forever(async move {
             undo_by(&client, shell, motion, handle).await;
         });
     }
@@ -444,7 +444,7 @@ pub fn when_done<D: 'static, T: 'static>(
         return None;
     }
     let mut place = Turns::take();
-    dioxus::dioxus_core::spawn_forever(async move {
+    dioxus::core::spawn_forever(async move {
         let acted = ticket.await;
         place.run(Box::new(move || {
             then(acted);

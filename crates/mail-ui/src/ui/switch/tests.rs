@@ -3,8 +3,7 @@ use crate::ui::app::App;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Scripts, Work, chord, dispatching, rebuild_settled, root_attr, work,
 };
-use dioxus::prelude::*;
-use dioxus_core::{ElementId, VirtualDom};
+use dioxus::core::{ElementId, VirtualDom};
 use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_domain::id::account_id_from_uuid;
@@ -114,7 +113,7 @@ fn rows(page: &str) -> usize {
 async fn drawn_when(dom: &mut VirtualDom, done: impl Fn(&str) -> bool) -> String {
     let until = tokio::time::Instant::now() + ui_harness::harness::SETTLE_BOUND;
     loop {
-        dom.render_immediate(&mut dioxus_core::NoOpMutations);
+        dom.render_immediate(&mut dioxus::core::NoOpMutations);
         let page = dioxus_ssr::render(dom);
         let now = tokio::time::Instant::now();
         if done(&page) || now >= until {

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::testing::Store;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};
 use mail_domain::*;
@@ -74,7 +74,7 @@ pub(super) async fn pick(dom: &mut VirtualDom, seen: &Seen, id: &str, name: &str
 /// The alert's button that answers `answers` ("return" for its default, "escape" for a Cancel
 /// that is not), or its destructive one for `None`: the UI kit's alert names its buttons by their
 /// words, which a render's attributes do not carry.
-pub(super) fn alert_button(asked: &Seen, answers: Option<&str>) -> dioxus_core::ElementId {
+pub(super) fn alert_button(asked: &Seen, answers: Option<&str>) -> dioxus::core::ElementId {
     let found = match answers {
         Some(answers) => asked.all("data-answers", answers),
         None => asked.all("data-role", "destructive"),

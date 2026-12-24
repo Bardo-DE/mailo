@@ -6,7 +6,7 @@
 //! somewhere might have.
 
 use crate::clock::WallClock;
-use dioxus::dioxus_core::{Task, provide_root_context};
+use dioxus::core::{Task, provide_root_context};
 use dioxus::prelude::*;
 use mail_core::client::mail::Clock;
 use mail_core::client::{Client, Live, Query, Snapshot};
@@ -61,7 +61,7 @@ fn moved_signal() -> Signal<u64> {
     let mut heard = client.moved();
     let mut moved = Signal::new_in_scope(*heard.borrow_and_update(), ScopeId::ROOT);
     provide_root_context(Moved(moved));
-    dioxus::dioxus_core::spawn_forever(async move {
+    dioxus::core::spawn_forever(async move {
         while heard.changed().await.is_ok() {
             let now = *heard.borrow_and_update();
             moved.set(now);
@@ -97,7 +97,7 @@ fn moved_for_signal(topics: mail_core::client::Watch) -> Signal<u64> {
     let mut heard = client().moved_for(topics);
     let mut signal = Signal::new_in_scope(*heard.borrow_and_update(), ScopeId::ROOT);
     held.0.borrow_mut().push((topics, signal));
-    dioxus::dioxus_core::spawn_forever(async move {
+    dioxus::core::spawn_forever(async move {
         while heard.changed().await.is_ok() {
             let now = *heard.borrow_and_update();
             signal.set(now);

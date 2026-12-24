@@ -37,14 +37,13 @@ pub(in crate::ui) fn BarAlone(typed: String) -> Element {
     let side_hidden = use_signal(|| false);
     HELD.with(|slot| slot.set(Some(Held { shell, side_hidden })));
     let pages = use_signal(|| 1u32);
-    let in_a_field = use_signal(|| false);
     let spaces = use_signal(|| mail_ui_kit::space::first_run(&[]));
     rsx! {
         Ds {
             appearance: Appearance::default(),
             material: Material::Window,
             stylesheet: ui_components::assembly::ds::Inject::Host,
-            Spotlight { shell, pages, in_a_field, side_hidden, spaces }
+            Spotlight { shell, pages, side_hidden, spaces }
         }
     }
 }

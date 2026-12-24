@@ -3,8 +3,8 @@ use crate::ui::fixtures::{Seen, settle_quiet_seen, settle_until};
 use crate::ui::fixtures::{
     acct_account, click, dispatching, held_and_remote, rebuild_into, seeded,
 };
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::fetch::Body as BodyState;
 use mail_core::client::testing::Store;
 use mail_domain::*;

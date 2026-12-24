@@ -7,8 +7,8 @@ use crate::reader::receipt::{
 };
 use crate::ui::fixtures::{acct_account, dispatching, rebuild_into, seeded};
 use crate::ui::fixtures::{click, settle_for, settle_until_read};
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use email_headers::{Mailbox, ReceiptRequest, ReturnPathCheck};
 use mail_core::client::message::{Looks, Read};
 use mail_core::client::testing::Store;

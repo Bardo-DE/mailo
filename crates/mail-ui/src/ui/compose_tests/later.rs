@@ -390,7 +390,7 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
     // a task of the window's.
     let resends: Vec<_> = entry.iter().filter_map(|part| part.resend).collect();
     let answer = std::rc::Rc::new(std::cell::Cell::new(None::<bool>));
-    window.dom.in_scope(dioxus_core::ScopeId::APP, || {
+    window.dom.in_scope(dioxus::core::ScopeId::APP, || {
         let (client, answer) = (client.clone(), answer.clone());
         dioxus::prelude::spawn(async move {
             let mut resent = true;

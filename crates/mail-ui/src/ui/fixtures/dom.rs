@@ -1,7 +1,7 @@
 use super::super::app::App;
 use crate::reader::reading::Reader;
+use dioxus::core::{NoOpMutations, VirtualDom};
 use dioxus::prelude::*;
-use dioxus_core::{NoOpMutations, VirtualDom};
 use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_kit::view::Shell;
@@ -352,10 +352,10 @@ pub(in crate::ui) struct Seen {
     /// Every node the render wrote, by index; the stack and the id table point into it.
     nodes: Vec<Node>,
     stack: Vec<usize>,
-    by_id: std::collections::HashMap<dioxus_core::ElementId, usize>,
+    by_id: std::collections::HashMap<dioxus::core::ElementId, usize>,
     /// The ids this render made over or took out of the tree: what an earlier render wrote on
     /// them is not on the page any more (see [`Seen::merge`]).
-    renewed: std::collections::HashSet<dioxus_core::ElementId>,
+    renewed: std::collections::HashSet<dioxus::core::ElementId>,
 }
 
 /// One attribute of the live tree: what it is set to, on which element and which node.
@@ -366,14 +366,14 @@ pub(in crate::ui) struct Seen {
 struct Attr {
     name: String,
     value: String,
-    id: dioxus_core::ElementId,
+    id: dioxus::core::ElementId,
     node: usize,
 }
 
 /// One node of the tree the renderer's mutations build.
 #[derive(Default, Clone)]
 struct Node {
-    id: Option<dioxus_core::ElementId>,
+    id: Option<dioxus::core::ElementId>,
     /// Whether the node listens for `keydown`.
     keydown: bool,
     fixed: Vec<(String, String)>,
@@ -383,7 +383,7 @@ struct Node {
 
 impl Seen {
     /// Every element the render gave an id whose template writes `name="value"`, in paint order.
-    pub(in crate::ui) fn fixed(&self, name: &str, value: &str) -> Vec<dioxus_core::ElementId> {
+    pub(in crate::ui) fn fixed(&self, name: &str, value: &str) -> Vec<dioxus::core::ElementId> {
         let mut ids = Vec::new();
         for got in &self.statics {
             if got.name == name && got.value == value && !ids.contains(&got.id) {
@@ -393,7 +393,7 @@ impl Seen {
         ids
     }
 
-    fn ids(&self, name: &str, value: &str) -> Vec<dioxus_core::ElementId> {
+    fn ids(&self, name: &str, value: &str) -> Vec<dioxus::core::ElementId> {
         let mut ids = Vec::new();
         for got in &self.attrs {
             if got.name == name && got.value == value && !ids.contains(&got.id) {
@@ -404,13 +404,13 @@ impl Seen {
     }
 
     /// The element whose dynamic `name` attribute equals `value`, when this render set it.
-    pub(in crate::ui) fn get(&self, name: &str, value: &str) -> Option<dioxus_core::ElementId> {
+    pub(in crate::ui) fn get(&self, name: &str, value: &str) -> Option<dioxus::core::ElementId> {
         let ids = self.ids(name, value);
         (ids.len() == 1).then(|| ids[0])
     }
 
     /// Every element whose dynamic `name` attribute equals `value`, in paint order.
-    pub(in crate::ui) fn all(&self, name: &str, value: &str) -> Vec<dioxus_core::ElementId> {
+    pub(in crate::ui) fn all(&self, name: &str, value: &str) -> Vec<dioxus::core::ElementId> {
         self.ids(name, value)
     }
 
@@ -434,7 +434,7 @@ impl Seen {
         name: &str,
         value: &str,
         then: &str,
-    ) -> Vec<dioxus_core::ElementId> {
+    ) -> Vec<dioxus::core::ElementId> {
         let Some(start) = self
             .attrs
             .iter()
@@ -453,7 +453,7 @@ impl Seen {
 
     /// The element a click on the folder row whose path is `path` lands on: the row itself,
     /// which is the UI kit's `Row` carrying `data-place="{path}"`.
-    pub(in crate::ui) fn folder(&self, path: &str) -> dioxus_core::ElementId {
+    pub(in crate::ui) fn folder(&self, path: &str) -> dioxus::core::ElementId {
         self.one("data-place", path)
     }
 
@@ -464,9 +464,9 @@ impl Seen {
         &self,
         (name, value): (&str, &str),
         (also, also_value): (&str, &str),
-    ) -> dioxus_core::ElementId {
+    ) -> dioxus::core::ElementId {
         let marked = self.ids(also, also_value);
-        let both: Vec<dioxus_core::ElementId> = self
+        let both: Vec<dioxus::core::ElementId> = self
             .ids(name, value)
             .into_iter()
             .filter(|id| marked.contains(id))
@@ -480,7 +480,7 @@ impl Seen {
     }
 
     /// The one element whose dynamic `name` attribute equals `value`.
-    pub(in crate::ui) fn one(&self, name: &str, value: &str) -> dioxus_core::ElementId {
+    pub(in crate::ui) fn one(&self, name: &str, value: &str) -> dioxus::core::ElementId {
         let ids = self.ids(name, value);
         assert_eq!(
             ids.len(),
@@ -572,7 +572,7 @@ impl Seen {
     }
 
     /// The first element in the document, in paint order, that has an id and listens for keys.
-    fn first_key_listener(&self) -> Option<dioxus_core::ElementId> {
+    fn first_key_listener(&self) -> Option<dioxus::core::ElementId> {
         let mut open: Vec<usize> = (0..self.nodes.len())
             .rev()
             .filter(|node| self.nodes[*node].parent.is_none())
@@ -602,7 +602,7 @@ impl Seen {
     }
 }
 
-impl dioxus_core::WriteMutations for Seen {
+impl dioxus::core::WriteMutations for Seen {
     /// The prototype is written afresh for every element, so a fixed attribute is recorded
     /// against the element that carries it, never a cached copy.
     fn can_cache_template_roots(&mut self) -> bool {
@@ -611,7 +611,7 @@ impl dioxus_core::WriteMutations for Seen {
 
     /// An element this render did not make (an update to one drawn on an earlier render) is
     /// stood in for by a node that holds the id, so what the render sets on it is kept.
-    fn push_id(&mut self, id: dioxus_core::ElementId) {
+    fn push_id(&mut self, id: dioxus::core::ElementId) {
         let node = match self.by_id.get(&id) {
             Some(node) => *node,
             None => {
@@ -693,9 +693,9 @@ impl dioxus_core::WriteMutations for Seen {
         &mut self,
         name: &str,
         _ns: Option<&str>,
-        value: dioxus_core::BorrowedAttributeValue<'_>,
+        value: dioxus::core::BorrowedAttributeValue<'_>,
     ) {
-        use dioxus_core::BorrowedAttributeValue as Value;
+        use dioxus::core::BorrowedAttributeValue as Value;
         let rendered = match value {
             Value::Text(text) => text.to_owned(),
             Value::Float(n) => n.to_string(),
@@ -758,7 +758,7 @@ impl dioxus_core::WriteMutations for Seen {
         }
     }
 
-    fn set_id(&mut self, id: dioxus_core::ElementId) {
+    fn set_id(&mut self, id: dioxus::core::ElementId) {
         let Some(top) = self.top() else { return };
         // Ids are reused: from here the id is this element's, and what an element that held it
         // before wrote is not on the page.
@@ -804,17 +804,17 @@ pub(in crate::ui) fn deliver(
     dom: &VirtualDom,
     name: &str,
     event: std::rc::Rc<dyn std::any::Any>,
-    element: dioxus_core::ElementId,
+    element: dioxus::core::ElementId,
 ) {
     dom.runtime().handle_event(
         name,
-        dioxus_core::Event::new(event, true),
+        dioxus::core::Event::new(event, true),
         resolved(element),
     );
 }
 
 /// Click `element` and return the attributes the resulting render set.
-pub(in crate::ui) fn click(dom: &mut VirtualDom, element: dioxus_core::ElementId) -> Seen {
+pub(in crate::ui) fn click(dom: &mut VirtualDom, element: dioxus::core::ElementId) -> Seen {
     deliver(
         dom,
         "click",
@@ -827,7 +827,7 @@ pub(in crate::ui) fn click(dom: &mut VirtualDom, element: dioxus_core::ElementId
 }
 
 /// Right-click `element` (the platform's `contextmenu`) and return what the render set.
-pub(in crate::ui) fn right_click(dom: &mut VirtualDom, element: dioxus_core::ElementId) -> Seen {
+pub(in crate::ui) fn right_click(dom: &mut VirtualDom, element: dioxus::core::ElementId) -> Seen {
     deliver(
         dom,
         "contextmenu",
@@ -845,7 +845,7 @@ pub(in crate::ui) fn key(dom: &mut VirtualDom, key_name: &'static str) -> Seen {
         dom,
         "keydown",
         std::rc::Rc::new(PlatformEventData::new(Box::new(FakeKey(key_name)))),
-        dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
+        dioxus::core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     paint(dom)
 }
@@ -859,7 +859,7 @@ pub(in crate::ui) fn press(dom: &mut VirtualDom, key: &'static str, element: u32
         dom,
         "keydown",
         std::rc::Rc::new(PlatformEventData::new(Box::new(FakeKey(key)))),
-        dioxus_core::ElementId::from_raw(element as usize),
+        dioxus::core::ElementId::from_raw(element as usize),
     );
     dom.render_immediate(&mut NoOpMutations);
 }
@@ -876,12 +876,12 @@ pub(in crate::ui) const INSIDE_THE_SHELL: u32 = u32::MAX;
 
 thread_local! {
     /// The element `.app` was given in the document most lately built on this thread.
-    static SHELL: std::cell::Cell<Option<dioxus_core::ElementId>> =
+    static SHELL: std::cell::Cell<Option<dioxus::core::ElementId>> =
         const { std::cell::Cell::new(None) };
 }
 
 /// `element`, or `.app` when it is [`INSIDE_THE_SHELL`].
-pub(in crate::ui) fn resolved(element: dioxus_core::ElementId) -> dioxus_core::ElementId {
+pub(in crate::ui) fn resolved(element: dioxus::core::ElementId) -> dioxus::core::ElementId {
     if element.raw() != INSIDE_THE_SHELL as usize {
         return element;
     }

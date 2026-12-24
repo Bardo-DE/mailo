@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ui_components::prelude::*;
 
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::*;

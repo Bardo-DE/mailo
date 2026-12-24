@@ -2,8 +2,7 @@
 
 use super::super::app::App;
 use crate::ui::fixtures::{acct_account, dispatching, seeded};
-use dioxus::prelude::*;
-use dioxus_core::{NoOpMutations, VirtualDom};
+use dioxus::core::{NoOpMutations, VirtualDom};
 use mail_core::client::testing::Store;
 use mail_domain::*;
 use searching_in_the_window::listed;
@@ -109,7 +108,7 @@ mod searching_in_the_window {
             &mut dom,
             "k",
             crate::ui::fixtures::PRIMARY,
-            dioxus_core::ElementId::from_raw(crate::ui::fixtures::INSIDE_THE_SHELL as usize),
+            dioxus::core::ElementId::from_raw(crate::ui::fixtures::INSIDE_THE_SHELL as usize),
         );
         let drawn = crate::ui::fixtures::drain_seen(&mut dom);
         let field = *drawn
@@ -204,7 +203,7 @@ async fn the_unread_filter_key_waits_for_an_open_menu() {
         .with_root_context(built.dirs.clone());
     let seen = crate::ui::fixtures::rebuild_settled(&mut dom).await;
     let seen = seen.merge(drain_seen(&mut dom));
-    let shell = dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize);
+    let shell = dioxus::core::ElementId::from_raw(INSIDE_THE_SHELL as usize);
     let page = until(&mut dom, |page| page.contains("class=\"ds-list-item")).await;
     assert!(!page.contains(FILTER_ROW), "the row before any key");
 

@@ -10,7 +10,7 @@ use crate::reader::calendar::Calendars;
 use crate::reader::calendar::flow::{self, Added, Kept};
 use crate::ui::fixtures::client as client_over;
 use crate::ui::fixtures::{Seen, click, dispatching, rebuild_into, seeded, settle_for};
-use dioxus::dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use mail_core::client::message::Looks;
 use mail_core::client::testing::Store;
 use mail_domain::calendar::When;

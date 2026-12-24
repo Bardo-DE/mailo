@@ -76,7 +76,7 @@ async fn three_accounts_show_an_all_tile_and_the_microsoft_tile_filters() {
     while !only_microsoft(&filtered) && std::time::Instant::now() < give_up {
         let more = tokio::time::timeout(std::time::Duration::from_millis(200), dom.wait_for_work());
         if more.await.is_ok() {
-            dom.render_immediate(&mut dioxus_core::NoOpMutations);
+            dom.render_immediate(&mut dioxus::core::NoOpMutations);
         }
         filtered = dioxus_ssr::render(&dom);
     }
@@ -204,8 +204,8 @@ async fn follow(
     dom: &mut VirtualDom,
     mut latest: super::fixtures::Seen,
     label: &str,
-    mut was: dioxus_core::ElementId,
-) -> (dioxus_core::ElementId, super::fixtures::Seen) {
+    mut was: dioxus::core::ElementId,
+) -> (dioxus::core::ElementId, super::fixtures::Seen) {
     let mut all = super::fixtures::Seen::default();
     loop {
         if let Some(id) = latest.get("aria-label", label) {

@@ -144,7 +144,7 @@ async fn the_sheet_archives_what_it_lists_and_undo_restores_it() {
         &mut dom,
         "z",
         PRIMARY,
-        dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
+        dioxus::core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     settle_until_read(
         &mut dom,

@@ -41,7 +41,6 @@ pub(in crate::ui) const LABEL: &str = "Search mail and commands";
 pub(in crate::ui) fn Spotlight(
     shell: Signal<Shell>,
     pages: Signal<u32>,
-    in_a_field: Signal<bool>,
     side_hidden: Signal<bool>,
     spaces: Signal<Spaces>,
 ) -> Element {
@@ -195,8 +194,6 @@ pub(in crate::ui) fn Spotlight(
                 }
             },
             onkey: move |event: KeyboardEvent| on_key(ctx, keys, &keyed_on, event),
-            onfocus: move |()| in_a_field.set(true),
-            onblur: move |()| in_a_field.set(false),
         }
     }
 }

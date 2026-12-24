@@ -59,7 +59,7 @@ fn drawn(message: Message, detail: Detail) -> String {
             }
         }
     }
-    let mut dom = dioxus_core::VirtualDom::new_with_props(Head, HeadProps { message, detail });
+    let mut dom = dioxus::core::VirtualDom::new_with_props(Head, HeadProps { message, detail });
     crate::ui::fixtures::rebuild_into(&mut dom);
     dioxus_ssr::render(&dom)
 }
@@ -171,13 +171,13 @@ async fn the_count_of_the_rest_names_them_when_pressed() {
         }
     }
     dispatching();
-    let mut dom = dioxus_core::VirtualDom::new(Line);
+    let mut dom = dioxus::core::VirtualDom::new(Line);
     let seen = rebuild_into(&mut dom);
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(">+2<") && !page.contains(">Alan<"), "{page}");
     let more = seen.one("aria-label", &mail_ui_model::copy::aria::show_all_people(4));
     click(&mut dom, more);
-    dom.render_immediate(&mut dioxus_core::NoOpMutations);
+    dom.render_immediate(&mut dioxus::core::NoOpMutations);
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(">Alan<") && page.contains(">Dan<"), "{page}");
     assert!(!page.contains(">+2<"), "{page}");

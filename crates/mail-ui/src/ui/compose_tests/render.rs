@@ -95,7 +95,7 @@ pub(super) async fn window_with(
             .unwrap_or_else(|| panic!("c opened no page"))
     });
     {
-        let _runtime = dioxus_core::RuntimeGuard::new(dom.runtime());
+        let _runtime = dioxus::core::RuntimeGuard::new(dom.runtime());
         dress(page, &built.store).await;
     }
     settle_quiet(&mut dom).await;

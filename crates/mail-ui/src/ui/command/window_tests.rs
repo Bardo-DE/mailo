@@ -9,8 +9,8 @@ use crate::ui::app::App;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Seen, chord, click, dispatching, drain_seen, rebuild_settled, type_into, work,
 };
+use dioxus::core::{ElementId, VirtualDom};
 use dioxus::html::input_data::keyboard_types::Modifiers;
-use dioxus_core::{ElementId, VirtualDom};
 use mail_ui_kit::host::{Ask, Recorder};
 use mail_ui_model::copy::menus;
 

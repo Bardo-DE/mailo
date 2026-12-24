@@ -3,8 +3,8 @@ use crate::ui::app::App;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Scripts, acct_account, chord, click, dispatching, seeded, work,
 };
+use dioxus::core::{ElementId, VirtualDom};
 use dioxus::prelude::*;
-use dioxus_core::{ElementId, VirtualDom};
 use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_logic::reader::Pages;

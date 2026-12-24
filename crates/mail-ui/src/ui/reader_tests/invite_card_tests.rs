@@ -4,8 +4,8 @@ use super::invite_tests::{ME, ics, request};
 use crate::reader::invite::card::Card;
 use crate::reader::invite::card_of;
 use crate::reader::invite::draw::{Disclosure, InviteCard};
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_domain::*;
 
 /// The card alone, as the reader would draw it.

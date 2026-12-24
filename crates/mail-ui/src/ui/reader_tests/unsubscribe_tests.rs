@@ -10,8 +10,8 @@ use crate::ui::fixtures::settle_for;
 use crate::ui::fixtures::{
     Seen, acct_account, click, dispatching, menu_names, rebuild_into, seeded,
 };
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::message::{Looks, Read};
 use mail_core::client::testing::Store;
 use mail_domain::*;
@@ -226,7 +226,7 @@ async fn the_answer_for_one_thread_is_never_offered_under_the_next() {
     let before = more_names(&mut dom, &seen);
     assert!(before.iter().any(|name| name == UNSUBSCRIBE), "{before:?}");
     let mut thread = dom.in_scope(
-        dioxus_core::ScopeId::APP,
+        dioxus::core::ScopeId::APP,
         consume_context::<Signal<ThreadId>>,
     );
     dom.in_runtime(|| thread.set(quiet));

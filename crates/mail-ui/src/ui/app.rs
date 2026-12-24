@@ -85,7 +85,7 @@ fn Opened(boot: Booted) -> Element {
     #[cfg(test)]
     {
         crate::list::pane::mount_every_row();
-        crate::ui::fixtures::opened_here(dioxus::dioxus_core::current_scope_id());
+        crate::ui::fixtures::opened_here(dioxus::core::current_scope_id());
     }
     // The places, labels and badges are values the client keeps read (`use_live`), never a read
     // on the thread that draws.
@@ -572,12 +572,6 @@ fn Opened(boot: Booted) -> Element {
     // component body is never polled here: `use_hook`'s closure runs, `spawn` inside it does not,
     // and `use_future` does not run at all. Spawning works from an event handler, which is where
     // the Sync button does it.
-    // Whether a text box has focus. A letter is a shortcut while reading and a letter while
-    // writing, and the client that confuses the two archives a conversation because someone
-    // typed "e" into a reply. The composer counts wholesale: its fields are many and focus can
-    // sit between them.
-    let in_a_field = use_signal(|| false);
-
     let on_key = move |event: Event<KeyboardData>| {
         // `Key`'s Display is the DOM key name: "e", "ArrowDown", "Escape".
         let key = event.key().to_string();
@@ -656,7 +650,10 @@ fn Opened(boot: Booted) -> Element {
             shell.write().clear_find();
             return;
         }
-        let typing_now = in_a_field() || shell.read().composing.is_some();
+        // A letter is a shortcut while reading and a letter while writing. The composer counts
+        // wholesale: its fields are many and focus can sit between them. The command panel's
+        // field is in the UI kit's overlay, and its keys never come here.
+        let typing_now = shell.read().composing.is_some();
         // What the press asks, from keymap's keymap with the user's keys over it: a standard
         // action (⌘F, ⌘P, ⌘Z), one of mailo's chords (⌘K, ⌘1), or a mail key (j, e, #).
         let heard = actions::heard(keys, &event, typing_now);
@@ -978,7 +975,7 @@ fn Opened(boot: Booted) -> Element {
             // A sign-in straight in the browser: run here, and said here when it ends.
             super::add_account::DirectSignInWatch { spaces }
             // The search panel, at the top centre of the window while it is up.
-            super::command::Spotlight { shell, pages, in_a_field, side_hidden, spaces }
+            super::command::Spotlight { shell, pages, side_hidden, spaces }
             if shell.read().files.is_some() {
                 mail_ui_kit::files::FilesSheet { shell }
             }
@@ -1044,8 +1041,7 @@ mod tests {
         INSIDE_THE_SHELL, acct_account, dispatching, drain, empty, inbox_query, markup, press,
         realistic, rebuild_settled, seeded, settle_quiet, settle_until_read,
     };
-    use dioxus::prelude::*;
-    use dioxus_core::VirtualDom;
+    use dioxus::core::VirtualDom;
     use mail_core::client::Client;
 
     #[tokio::test]

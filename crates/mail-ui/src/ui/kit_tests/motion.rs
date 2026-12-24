@@ -10,9 +10,8 @@ use crate::ui::fixtures::{
     settle_quiet, settle_until, settle_until_read, step_clock, step_clock_until_read,
 };
 use base_machine::time::clock::VirtualClock;
+use dioxus::core::{ElementId, VirtualDom};
 use dioxus::html::input_data::keyboard_types::Modifiers;
-use dioxus::prelude::*;
-use dioxus_core::{ElementId, VirtualDom};
 use mail_core::client::Client;
 use mail_core::client::testing::{Store, seed};
 use mail_domain::*;

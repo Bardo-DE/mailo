@@ -21,8 +21,8 @@ use crate::ui::row::listed::Listed;
 use std::cell::Cell;
 use ui_components::prelude::*;
 
+use dioxus::core::{NoOpMutations, VirtualDom};
 use dioxus::prelude::*;
-use dioxus_core::{NoOpMutations, VirtualDom};
 use mail_core::client::Client;
 use mail_core::client::testing::Store;
 use mail_domain::*;
@@ -290,17 +290,17 @@ fn ScheduledRows(shell: Signal<Shell>) -> Element {
 /// this is held: what the page's async calls take, as the window gives them.
 struct Held {
     page: Signal<Page>,
-    _runtime: dioxus_core::RuntimeGuard,
+    _runtime: dioxus::core::RuntimeGuard,
     _dom: VirtualDom,
 }
 
 fn held(page: Page) -> Held {
     let mut dom = VirtualDom::new(|| rsx! {});
     dom.rebuild_in_place();
-    let page = dom.in_scope(dioxus_core::ScopeId::APP, || Signal::new(page));
+    let page = dom.in_scope(dioxus::core::ScopeId::APP, || Signal::new(page));
     Held {
         page,
-        _runtime: dioxus_core::RuntimeGuard::new(dom.runtime()),
+        _runtime: dioxus::core::RuntimeGuard::new(dom.runtime()),
         _dom: dom,
     }
 }
@@ -333,8 +333,8 @@ impl Window {
 
     /// The window's runtime, entered for as long as the guard is held: what an async call on the
     /// page's signal needs.
-    fn enter(&self) -> dioxus_core::RuntimeGuard {
-        dioxus_core::RuntimeGuard::new(self.dom.runtime())
+    fn enter(&self) -> dioxus::core::RuntimeGuard {
+        dioxus::core::RuntimeGuard::new(self.dom.runtime())
     }
 
     /// The page on screen.

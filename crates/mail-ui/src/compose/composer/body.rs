@@ -473,6 +473,9 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
                 Float::Link(typed) => rsx! {
                     div {
                         "data-bubble": "link",
+                        // The bar keeps the keyboard where it is; this field takes a press for
+                        // its caret.
+                        onmousedown: move |event| event.stop_propagation(),
                         onkeydown: move |event: KeyboardEvent| {
                             let key = event.key().to_string();
                             if key == "Enter" {

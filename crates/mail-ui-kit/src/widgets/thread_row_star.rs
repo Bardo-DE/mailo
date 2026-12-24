@@ -7,7 +7,6 @@ use mail_ui_model::copy::{aria, menus};
 use ui_components::base::vocab::{Check, Shortcut};
 use ui_components::components::content::tip_text::TipText;
 use ui_components::components::content::title_tip::use_tip;
-use ui_components::focus::click::kept_click;
 use ui_components::style::icon::Icon;
 use ui_components::style::icon::render::{Glyph, IconSize};
 use ui_components::style::icon::style::GlyphStyle;
@@ -61,7 +60,6 @@ pub(crate) fn StarButton(
                 // The star acts on its own; the row must not also open.
                 event.stop_propagation();
                 onchange.call(state.flipped());
-                kept_click(&event);
             },
             span { class: css::ds_star_glyph, {star_glyph(state)} }
         }

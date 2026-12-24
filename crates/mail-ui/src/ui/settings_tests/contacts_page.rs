@@ -4,7 +4,7 @@
 use crate::settings::contacts::page::key_of;
 use crate::ui::fixtures::{Seen, click, type_into, work};
 use crate::ui::settings_tests::window::{opened_on, settled};
-use dioxus::dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
 

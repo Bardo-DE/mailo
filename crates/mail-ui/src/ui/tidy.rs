@@ -220,7 +220,7 @@ pub(in crate::ui) fn TidySheet(shell: Signal<Shell>) -> Element {
                         onclick: on_primary(move || {
                             let ids = ids.clone();
                             // The sheet closes as it starts, and a task of the sheet's would end with it.
-                            dioxus::dioxus_core::spawn_forever(async move { run(shell, &ids).await });
+                            dioxus::core::spawn_forever(async move { run(shell, &ids).await });
                         }),
                     }
                 }

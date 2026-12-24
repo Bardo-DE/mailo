@@ -27,7 +27,7 @@ async fn until(dom: &mut VirtualDom, what: &str, done: impl Fn(&str) -> bool) {
             reason = "a timeout is how long the window is given to settle, not a failure"
         )]
         let _ = tokio::time::timeout(Duration::from_millis(20), dom.wait_for_work()).await;
-        dom.render_immediate(&mut dioxus_core::NoOpMutations);
+        dom.render_immediate(&mut dioxus::core::NoOpMutations);
         let page = dioxus_ssr::render(dom);
         if done(&page) {
             return;

@@ -7,8 +7,8 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use email_crypto::Coverage;
 use email_crypto::openpgp::{self, Fingerprint, KeyId, Options, PublicKey, SecretKey, Unlocking};
 use mail_core::client::message::{Looks, Read};
@@ -789,7 +789,7 @@ async fn locked(
 const ASKED: &str = "Passphrase for key";
 
 /// The passphrase field for `key`, found by its label.
-fn field(seen: &Seen, key: Fingerprint) -> dioxus_core::ElementId {
+fn field(seen: &Seen, key: Fingerprint) -> dioxus::core::ElementId {
     seen.one(
         "aria-label",
         &format!(

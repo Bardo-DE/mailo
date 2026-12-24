@@ -7,8 +7,7 @@ use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Seen, chord, click, dispatching, listed_subjects, menu_names, open_row_menu,
     rebuild_settled, row_action, settle, settle_quiet, work,
 };
-use dioxus::prelude::*;
-use dioxus_core::{ElementId, VirtualDom};
+use dioxus::core::{ElementId, VirtualDom};
 use mail_core::client::Client;
 use mail_core::client::testing::Store;
 use mail_domain::*;

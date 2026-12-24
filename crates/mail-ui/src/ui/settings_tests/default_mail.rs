@@ -3,7 +3,7 @@
 
 use crate::settings::default_mail::{Asked, DefaultMailQuestion, DefaultMailRow, load, save};
 use crate::ui::fixtures::{acct_account, click, dispatching, drain_seen, rebuild_into};
-use dioxus::dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
 use mail_os::mail_handler::{Done, Handler, Made, MailHandler, MailHandlers};
 use mail_ui_kit::appearance::WindowDirs;

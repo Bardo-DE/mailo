@@ -451,7 +451,7 @@ async fn esc_parks_the_draft_in_today_and_the_entry_brings_it_back_exactly() {
         "the Today file has no draft entry"
     );
 
-    window.dom.in_scope(dioxus_core::ScopeId::APP, || {
+    window.dom.in_scope(dioxus::core::ScopeId::APP, || {
         spawn(reopen(desk, shell, draft.id));
     });
     window.settled().await;

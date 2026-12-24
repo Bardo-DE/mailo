@@ -133,7 +133,7 @@ async fn saved_listed_started_from_and_deleted() {
 
     // Enter on the list, as the body hands it the key: the one template is the active row.
     let shell = window.shell;
-    let taken = window.dom.in_scope(dioxus_core::ScopeId::APP, || {
+    let taken = window.dom.in_scope(dioxus::core::ScopeId::APP, || {
         crate::compose::composer::templates::key(page, shell, "Enter")
     });
     assert!(taken, "the open list did not take Enter");

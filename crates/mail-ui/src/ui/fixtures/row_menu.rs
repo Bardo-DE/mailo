@@ -2,8 +2,7 @@
 //! row opens it, and an item is picked by the name it shows.
 
 use super::dom::{Seen, click, right_click};
-use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 
 /// The renders after an event: the UI kit's menu floats in the root's overlay, drawn a render or two
 /// after it is asked for.
@@ -26,7 +25,7 @@ pub(in crate::ui) fn open_row_menu(dom: &mut VirtualDom, seen: &Seen, subject: &
 }
 
 /// The row whose subject is `subject`, as the last render that drew it gave it out.
-pub(in crate::ui) fn row_named(seen: &Seen, subject: &str) -> dioxus_core::ElementId {
+pub(in crate::ui) fn row_named(seen: &Seen, subject: &str) -> dioxus::core::ElementId {
     *seen
         .all("aria-label", &format!("Open {subject}"))
         .last()

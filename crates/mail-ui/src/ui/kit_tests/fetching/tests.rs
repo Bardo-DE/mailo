@@ -5,8 +5,8 @@
 use crate::ui::app::App;
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{Seen, click, dispatching, empty, fetched_inbox, rebuild_settled};
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::testing::core::fetch::{Count, Event, First, Link, Step, Trigger};
 use mail_core::client::testing::core::sync::report::{AccountReport, Counts, PassEnd, Progress};
 use mail_core::client::testing::{Store, seed};

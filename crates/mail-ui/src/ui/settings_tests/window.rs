@@ -9,7 +9,7 @@ use crate::ui::fixtures::{
     settle_quiet_seen, work,
 };
 use crate::ui::settings::settings_root;
-use dioxus::dioxus_core::{self, VirtualDom};
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::PageId;
@@ -102,7 +102,7 @@ async fn command_comma_and_the_foot_menu_ask_for_the_settings_window() {
         &mut dom,
         ",",
         crate::ui::fixtures::PRIMARY,
-        dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
+        dioxus::core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     assert_eq!(asked.asks(), [None], "⌘, asked for nothing");
     let opened = click(
@@ -718,7 +718,7 @@ async fn turning_to_another_page_leaves_a_pushed_page_behind() {
         if !crate::ui::fixtures::work_within(&mut dom, quiet).await {
             break;
         }
-        dom.render_immediate(&mut dioxus_core::NoOpMutations);
+        dom.render_immediate(&mut dioxus::core::NoOpMutations);
     }
     let page = dioxus_ssr::render(&dom);
     assert!(

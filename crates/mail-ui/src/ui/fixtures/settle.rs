@@ -13,7 +13,7 @@
 
 use super::dom::{Seen, rebuild_into};
 use base_machine::time::clock::VirtualClock;
-use dioxus::dioxus_core::{NoOpMutations, VirtualDom};
+use dioxus::core::{NoOpMutations, VirtualDom};
 use std::time::Duration;
 
 /// Render whatever the dom has pending until it has been quiet for 80 ms, for at most twelve
@@ -49,7 +49,7 @@ const STORE_BOUND: Duration = Duration::from_secs(10);
 /// parking the runtime, which on a paused clock would move the clock on: a settle waits for what
 /// was asked, and leaves the test's time where it was.
 pub(in crate::ui) async fn work_within(dom: &mut VirtualDom, span: Duration) -> bool {
-    let client = dom.in_scope(dioxus::dioxus_core::ScopeId::ROOT, || {
+    let client = dom.in_scope(dioxus::core::ScopeId::ROOT, || {
         dioxus::prelude::try_consume_context::<mail_core::client::Client>()
     });
     let reading = || {

@@ -347,7 +347,7 @@ async fn delete_draft_can_be_taken_back() {
     let client = crate::ui::fixtures::client(&store);
     let (mut window, _seen) = Window::open(client.clone(), draft.clone(), None).await;
     let (page, shell, desk) = (window.page(), window.shell, window.desk);
-    window.dom.in_scope(dioxus_core::ScopeId::APP, || {
+    window.dom.in_scope(dioxus::core::ScopeId::APP, || {
         spawn(crate::compose::composer::delete_draft(page, shell, desk));
     });
     window.settled().await;

@@ -5,9 +5,9 @@ use crate::ui::fixtures::settle_for;
 use crate::ui::fixtures::{
     Seen, acct_account, chord, click, dispatching, rebuild_into, seeded, type_into,
 };
+use dioxus::core::VirtualDom;
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::message::{Looks, Read};
 use mail_core::client::testing::Store;
 use mail_domain::*;
@@ -209,7 +209,7 @@ pub(super) struct Saves(pub(super) std::path::PathBuf);
 
 /// The `n`th segment of the card's Accept / Maybe / Decline control: the UI kit's segments carry no
 /// label of their own, so each is found as the nth after the group's.
-pub(super) fn answer(seen: &Seen, n: usize) -> dioxus_core::ElementId {
+pub(super) fn answer(seen: &Seen, n: usize) -> dioxus::core::ElementId {
     seen.after("aria-label", "Answer", "aria-pressed")[n]
 }
 

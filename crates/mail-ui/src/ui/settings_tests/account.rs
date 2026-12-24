@@ -9,7 +9,7 @@ use crate::ui::fixtures::{
 };
 use crate::ui::settings::settings_root;
 use crate::ui::settings_tests::window::{opened_on, settled};
-use dioxus::dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use mail_domain::AccountId;
 use mail_proto::Storage;
 use mail_ui_kit::data::account_rows;
@@ -73,7 +73,7 @@ async fn until(dom: &mut VirtualDom, done: impl Fn(&str) -> bool) -> (bool, Stri
 }
 
 /// The alert's destructive button: the last destructive control drawn, after the page's own.
-fn alert_confirm(seen: &Seen) -> dioxus::dioxus_core::ElementId {
+fn alert_confirm(seen: &Seen) -> dioxus::core::ElementId {
     *seen
         .all("data-role", "destructive")
         .last()

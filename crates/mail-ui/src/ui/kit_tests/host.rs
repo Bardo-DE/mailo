@@ -2,8 +2,8 @@
 //! drops them.
 
 use crate::ui::fixtures::Scripts;
+use dioxus::core::{ScopeId, VirtualDom};
 use dioxus::prelude::*;
-use dioxus_core::{ScopeId, VirtualDom};
 use mail_ui_kit::host::{Ask, Host, Recorder, When};
 
 /// Every ask the window makes, one of each shape.

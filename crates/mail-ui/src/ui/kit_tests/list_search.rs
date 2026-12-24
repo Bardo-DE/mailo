@@ -7,8 +7,7 @@
 
 use crate::ui::app::App;
 use crate::ui::fixtures::{Work, dispatching, rebuild_settled, type_into, work};
-use dioxus::prelude::*;
-use dioxus_core::{ElementId, NoOpMutations, VirtualDom};
+use dioxus::core::{ElementId, NoOpMutations, VirtualDom};
 use mail_core::client::search::list_highlight;
 use mail_domain::*;
 use mail_ui_kit::debounce::QUIET;

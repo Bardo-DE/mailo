@@ -235,7 +235,7 @@ pub(crate) fn MoveMenu(
         }
     });
     // The component that holds this menu: it outlives the menu, which a pick closes.
-    let home = use_hook(|| dioxus::dioxus_core::parent_scope().unwrap_or(ScopeId::ROOT));
+    let home = use_hook(|| dioxus::core::parent_scope().unwrap_or(ScopeId::ROOT));
     // Before the read ends there is no account and no folder.
     let (account, found) = loaded.read().clone().unwrap_or_default();
     // The folders are in memory, so the list narrows on every keystroke. Escape closes the list
@@ -283,7 +283,7 @@ pub(crate) fn MoveMenu(
                 let threads = with_selection(shell, thread);
                 // The closed menu takes its own tasks with it; the filing is read and then made, so
                 // it runs in the scope the menu hangs from, with the window's contexts.
-                dioxus::dioxus_core::Runtime::current().in_scope(home, || {
+                dioxus::core::Runtime::current().in_scope(home, || {
                     spawn(async move {
                         put_all_into(&client, shell, &threads, &folder, gesture).await;
                     })

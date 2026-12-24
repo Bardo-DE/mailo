@@ -3,8 +3,8 @@
 
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{dispatching, empty, fetched_inbox};
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::schedule::Daemon;
 use mail_core::client::testing::core::fetch::{Link, Live, Pause, Trigger};
 use mail_core::client::testing::core::schedule::Heard;

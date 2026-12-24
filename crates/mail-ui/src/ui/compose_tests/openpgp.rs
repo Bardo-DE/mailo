@@ -91,7 +91,7 @@ async fn window_with(
 }
 
 /// The element last drawn with `name` = `value`: a bar drawn again has new elements.
-fn last(seen: &Seen, name: &str, value: &str) -> dioxus_core::ElementId {
+fn last(seen: &Seen, name: &str, value: &str) -> dioxus::core::ElementId {
     *seen
         .all(name, value)
         .last()

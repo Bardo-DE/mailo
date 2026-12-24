@@ -6,7 +6,7 @@ use super::items::{
 };
 use super::*;
 use crate::ui::fixtures::work;
-use dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use keymap::Platform;
 use mail_core::client::search::{Results, Top};
 use mail_core::client::testing::Store;

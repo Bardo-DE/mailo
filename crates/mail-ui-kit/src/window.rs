@@ -40,7 +40,7 @@ pub fn open_in_window(thread: ThreadId) {
     let windows = try_consume_context::<Windows>();
     // The menu that asks closes as it picks, and takes its own tasks with it: the ask is the
     // window's, not the menu's.
-    dioxus::dioxus_core::spawn_forever(async move {
+    dioxus::core::spawn_forever(async move {
         let Ok(loaded) = client.stored().thread(thread).await else {
             return;
         };

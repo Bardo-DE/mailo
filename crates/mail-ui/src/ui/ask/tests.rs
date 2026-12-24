@@ -3,7 +3,7 @@
 use super::open_thread;
 use crate::ui::app::App;
 use crate::ui::fixtures::{dispatching, realistic, rebuild_into, settle_quiet, thread_like};
-use dioxus::dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use mail_core::client::testing::Store;
 use mail_domain::ThreadId;
 use mail_ui_kit::view::Shell;
@@ -251,7 +251,7 @@ async fn a_window_started_on_an_archive_archives_it_and_offers_undo() {
         &mut dom,
         "z",
         PRIMARY,
-        dioxus::dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
+        dioxus::core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     for _ in 0..8 {
         settle_quiet(&mut dom).await;

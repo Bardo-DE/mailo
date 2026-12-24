@@ -65,17 +65,17 @@ thiserror   = { version = "2" }
 log         = { version = "0.4" }
 # The UI kit's own crates, at one tag: the window's crates name them through here so no two crates can
 # disagree on the version or on the features `ui-blitz` and `ui-harness` carry.
-keymap = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
-settings-types = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
-ui-blitz = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1", features = ["pdf", "print", "spell"] }
-ui-components = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
-ui-harness = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1", features = ["pdf"] }
-ui-host-hooks = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
+keymap = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.0" }
+settings-types = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.0" }
+ui-blitz = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.0", features = ["pdf", "print", "spell"] }
+ui-components = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.0" }
+ui-harness = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.0", features = ["pdf"] }
+ui-host-hooks = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.0" }
 # The state machines a control runs (`Machine`) and the clock they run on (`time::clock`).
-base-machine = { git = "https://github.com/Bardo-DE/ui", tag = "v0.1.1" }
+base-machine = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.0" }
 # dioxus is an alpha, built from the fork patched in below.
-dioxus = "0.8.0-alpha.3"
-dioxus-ssr = "0.8.0-alpha.3"
+dioxus = "0.8.0-alpha.4"
+dioxus-ssr = "0.8.0-alpha.4"
 # The macOS bindings (`mail-os`, `mail-appkit`): each crate adds the AppKit and Foundation classes it calls.
 block2 = "0.6"
 objc2 = "0.6"
@@ -101,8 +101,8 @@ hmac = "0.12"
 ammonia = "4"
 # Every kind of file as a page of one of a few shapes, and the card such a page is drawn in. Each
 # format is a feature, asked for where it is needed.
-anyview = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.1.0", default-features = false }
-anyview-card = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.1.0" }
+anyview = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.2.0", default-features = false }
+anyview-card = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.2.0" }
 html5ever = "0.40"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
 mail-parser = { version = "1.0", features = ["full_encoding"] }
@@ -150,8 +150,8 @@ zeroize = "1"
 # whether or not that layout is built, and without it the line breaker handed a paragraph holding
 # one (a newsletter's `<img align="left">`) loops for ever. Features unify, so naming it here turns
 # it on for the one blitz-dom every crate shares (`lanes/floats.rs`).
-blitz-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "dffe9454b2e7dad22b381bfdc1c333e21f1565ee", default-features = false, features = ["svg", "system-fonts", "custom-widget", "accessibility", "floats"] }
-dioxus-native-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "dffe9454b2e7dad22b381bfdc1c333e21f1565ee", default-features = false, features = ["svg", "system-fonts", "accessibility"] }
+blitz-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "ce8eeee40c57fed359744a7dc22b80972f4f9e72", default-features = false, features = ["svg", "system-fonts", "custom-widget", "accessibility", "floats"] }
+dioxus-native-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "ce8eeee40c57fed359744a7dc22b80972f4f9e72", default-features = false, features = ["svg", "system-fonts", "accessibility"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -275,6 +275,9 @@ opt-level = 2
 [profile.dev.package.dioxus-core]
 opt-level = 2
 
+[profile.dev.package.dioxus-vdom]
+opt-level = 2
+
 [profile.dev.package.dioxus-signals]
 opt-level = 2
 
@@ -308,67 +311,65 @@ opt-level = 2
 [profile.dev.package.ui-components]
 opt-level = 2
 
-# vello and anyrender come from the UI kit's forks (github.com/Bardo-DE/vello and /anyrender, branch
-# the UI kit's filters), and dioxus-core from its dioxus fork: the UI kit's canonical fork block
-# (`docs/fork-patches.toml` at the rev `ds` is pinned to), pasted whole, since a `[patch]` applies
-# only at a workspace root and mailo builds the renderer (`ui-blitz`). Change it only by pasting
-# that file again; `scripts/check-fork-patches.sh` fails CI when the two differ.
+# The forks the UI kit draws with (its `FORKS.md`), as its root `Cargo.toml` pins them: a `[patch]`
+# applies only at a workspace root, and mailo builds the renderer (`ui-blitz`).
+# `scripts/check-fork-patches.sh` fails CI when the two differ.
 
 [patch.crates-io]
-anyrender = {git = "https://github.com/Bardo-DE/anyrender", rev = "a494b4848f971650cd9fb54fe06bec4dda7805a3"}
-anyrender_svg = {git = "https://github.com/Bardo-DE/anyrender", rev = "a494b4848f971650cd9fb54fe06bec4dda7805a3"}
-anyrender_vello_cpu = {git = "https://github.com/Bardo-DE/anyrender", rev = "a494b4848f971650cd9fb54fe06bec4dda7805a3"}
-anyrender_vello_gpu = {git = "https://github.com/Bardo-DE/anyrender", rev = "a494b4848f971650cd9fb54fe06bec4dda7805a3"}
-const-serialize = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-const-serialize-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-asset-resolver = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-cli-config = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-config-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-config-macros = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-const-vec = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-core = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-core-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-core-template = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-core-types = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-devtools = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-devtools-types = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-document = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-history = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-hooks = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-html = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-html-internal-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-interpreter-js = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-logger = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-rsx = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-signals = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-ssr = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-stores = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-stores-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-dioxus-web = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-generational-box = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-glifo = {git = "https://github.com/Bardo-DE/vello", rev = "b73a8dfa23c4e34eeda7f73c1bb2beb10ead5a6a"}
-lazy-js-bundle = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-manganis = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-manganis-core = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-manganis-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-pdfrum = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-anyrender = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-subsecond = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-subsecond-types = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
-vello_common = {git = "https://github.com/Bardo-DE/vello", rev = "b73a8dfa23c4e34eeda7f73c1bb2beb10ead5a6a"}
-vello_cpu = {git = "https://github.com/Bardo-DE/vello", rev = "b73a8dfa23c4e34eeda7f73c1bb2beb10ead5a6a"}
-vello_gpu = {git = "https://github.com/Bardo-DE/vello", rev = "b73a8dfa23c4e34eeda7f73c1bb2beb10ead5a6a"}
-vello_gpu_shaders = {git = "https://github.com/Bardo-DE/vello", rev = "b73a8dfa23c4e34eeda7f73c1bb2beb10ead5a6a"}
-wgpu_context = {git = "https://github.com/Bardo-DE/anyrender", rev = "a494b4848f971650cd9fb54fe06bec4dda7805a3"}
-pdfrum-cmap = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-common = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-crypt = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-doc = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-edit = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-filters = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-font = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-object = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-page = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-parser = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
-pdfrum-type1 = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
+anyrender = { git = "https://github.com/Bardo-DE/anyrender", rev = "6194c54f623c51e75a4bb0442661daf43da822ca" }
+anyrender_svg = { git = "https://github.com/Bardo-DE/anyrender", rev = "6194c54f623c51e75a4bb0442661daf43da822ca" }
+anyrender_vello_cpu = { git = "https://github.com/Bardo-DE/anyrender", rev = "6194c54f623c51e75a4bb0442661daf43da822ca" }
+anyrender_vello_gpu = { git = "https://github.com/Bardo-DE/anyrender", rev = "6194c54f623c51e75a4bb0442661daf43da822ca" }
+const-array-vec = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-asset-resolver = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-cli-config = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-config-macros = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-core = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-document = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-history = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-hooks = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-html = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-html-internal-macro = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-rsx = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-signals = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-ssr = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-stores = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-stores-macro = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-vdom = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-vdom-macro = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-vdom-template = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dx-env = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+generational-box = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+glifo = { git = "https://github.com/Bardo-DE/vello", rev = "08e14126cf0a3b7298a96d737d1cd31d304264b9" }
+lazy-js-bundle = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+pdfrum-anyrender = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-cmap = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-common = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-crypt = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-doc = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-edit = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-filters = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-font = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-object = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-page = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-parser = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+pdfrum-type1 = { git = "https://github.com/PoHsuanLai/pdfrum", rev = "b21ba73d922db8578c477c0466a3cbedc2137bba" }
+subsecond = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+subsecond-types = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+vello_common = { git = "https://github.com/Bardo-DE/vello", rev = "08e14126cf0a3b7298a96d737d1cd31d304264b9" }
+vello_cpu = { git = "https://github.com/Bardo-DE/vello", rev = "08e14126cf0a3b7298a96d737d1cd31d304264b9" }
+vello_gpu = { git = "https://github.com/Bardo-DE/vello", rev = "08e14126cf0a3b7298a96d737d1cd31d304264b9" }
+vello_gpu_shaders = { git = "https://github.com/Bardo-DE/vello", rev = "08e14126cf0a3b7298a96d737d1cd31d304264b9" }
+wgpu_context = { git = "https://github.com/Bardo-DE/anyrender", rev = "6194c54f623c51e75a4bb0442661daf43da822ca" }
+const-serialize = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+const-serialize-macro = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-config-macro = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-devtools = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-devtools-types = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-interpreter-js = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-logger = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+dioxus-web = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+manganis = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+manganis-core = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+manganis-macro = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }

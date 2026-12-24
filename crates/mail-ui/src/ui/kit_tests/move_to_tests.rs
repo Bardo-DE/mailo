@@ -5,9 +5,8 @@
 use crate::ui::fixtures::{kept_blob, settle_quiet, settle_until_read};
 use std::sync::Arc;
 
+use dioxus::core::VirtualDom;
 use dioxus::html::input_data::keyboard_types::Modifiers;
-use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::testing::{Store, seed};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
@@ -321,7 +320,7 @@ async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
         &mut dom,
         "z",
         crate::ui::fixtures::PRIMARY,
-        dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
+        dioxus::core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     settle_until_read(
         &mut dom,

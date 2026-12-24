@@ -2,7 +2,7 @@
 //! temporary config directory only.
 
 use crate::ui::fixtures::{Seen, Work, click, work};
-use dioxus::dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use mail_core::client::testing::core::offline;
 use mail_core::client::testing::seed;
 use mail_domain::AccountId;

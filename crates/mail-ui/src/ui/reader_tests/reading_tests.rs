@@ -3,8 +3,8 @@ use crate::ui::fixtures::{
     click, dispatching, held_and_remote, reader_markup, realistic, rebuild_into, seeded,
     settle_quiet, settle_quiet_seen, thread_like,
 };
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_kit::view::Shell;
@@ -498,7 +498,7 @@ async fn a_message_past_the_frames_room_is_rendered_off_the_thread_and_then_draw
                 break page;
             }
             dom.wait_for_work().await;
-            dom.render_immediate(&mut dioxus_core::NoOpMutations);
+            dom.render_immediate(&mut dioxus::core::NoOpMutations);
         }
     };
     let page = tokio::time::timeout(std::time::Duration::from_secs(10), drawn)
@@ -696,7 +696,7 @@ async fn settle(dom: &mut VirtualDom, seen: &mut crate::ui::fixtures::Seen) -> S
 fn checks_read(dom: &VirtualDom) -> bool {
     use mail_core::client::message::{Looks, Read};
     let looks = dom.in_scope(
-        dioxus::dioxus_core::ScopeId::ROOT,
+        dioxus::core::ScopeId::ROOT,
         consume_context::<std::sync::Arc<Looks>>,
     );
     looks.reads(Read::Checks) > 0

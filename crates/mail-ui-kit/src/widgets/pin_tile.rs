@@ -35,7 +35,6 @@ use ui_components::components::controls::press::{PressListeners, use_pressing};
 use ui_components::components::controls::progress::model::{Progress, ProgressStyle};
 use ui_components::components::controls::progress::view::ProgressIndicator;
 use ui_components::components::overlays::tooltip::Tooltip;
-use ui_components::focus::click::kept_click;
 use ui_components::motion::detail::operation::Operation;
 use ui_components::root::common::Common;
 use ui_components::style::icon::Icon;
@@ -174,7 +173,6 @@ pub fn PinTile(
                         if let Some(onstatus) = onstatus {
                             onstatus.call(());
                         }
-                        kept_click(&event);
                     },
                     Glyph { icon: Icon::TriangleAlert, size: IconSize::Tiny }
                 }

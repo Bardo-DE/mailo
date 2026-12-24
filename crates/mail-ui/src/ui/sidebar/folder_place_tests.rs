@@ -8,8 +8,8 @@ use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{
     Seen, click, dispatching, empty, kept_blob, put_folders, rebuild_settled,
 };
+use dioxus::core::{NoOpMutations, VirtualDom};
 use dioxus::prelude::*;
-use dioxus_core::{NoOpMutations, VirtualDom};
 use mail_core::client::testing::core::fetch::FolderFetch;
 use mail_core::client::testing::core::sync::report::{AccountReport, Counts, PassEnd};
 use mail_core::client::testing::{Store, seed};

@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use email_crypto::openpgp::Fingerprint;
 use mail_core::client::testing::Store;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};

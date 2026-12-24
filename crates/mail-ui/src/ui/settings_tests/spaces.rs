@@ -4,7 +4,7 @@
 
 use crate::ui::fixtures::{Work, click, type_into, work};
 use crate::ui::settings_tests::window::{opened_on, settled};
-use dioxus::dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use mail_ui_kit::space::{Spaces, stored};
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;

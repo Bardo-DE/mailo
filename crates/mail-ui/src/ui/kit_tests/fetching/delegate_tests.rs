@@ -2,7 +2,7 @@ use super::tests::{account, acct_account, fetching, link, passer};
 use crate::ui::app::App;
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{dispatching, rebuild_settled};
-use dioxus::dioxus_core::VirtualDom;
+use dioxus::core::VirtualDom;
 use mail_core::client::schedule::Schedule;
 use mail_core::client::testing::Store;
 use mail_core::client::testing::core::fetch::{Event, Link, Trigger};

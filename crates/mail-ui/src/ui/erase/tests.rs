@@ -5,8 +5,8 @@ use crate::ui::fixtures::{
     acct_account, dispatching, inbox_query, realistic, rebuild_settled, settle_for,
     settle_until_read,
 };
+use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use dioxus_core::VirtualDom;
 use mail_domain::*;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::settings::{DeleteMeans, MailSettings};
