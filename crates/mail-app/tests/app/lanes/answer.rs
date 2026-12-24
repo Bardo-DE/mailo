@@ -133,7 +133,9 @@ fn edit_as_new_opens_a_copy_to_send_again_and_redirect_sends_the_message_on() {
         window.open_subject(OWN_SUBJECT);
         more(&mut window);
         window.menu_item(copy::menus::REDIRECT);
-        window.until("Redirect… asks whom", |h| h.count(".redirect input") == 1);
+        window.until("Redirect… asks whom", |h| {
+            h.count("[*|data-ask=redirect] input") == 1
+        });
         window.type_text("alan@example.test\n");
         window.until("the redirect is said", |h| {
             h.text_of(".ds-toast-body")

@@ -82,7 +82,7 @@ ID_LIKE = re.compile(r"^[a-z0-9_\-.:/#@=+*?&%,()\[\]!<>]*$")
 CLASS_LIST = re.compile(r"^[a-z0-9]+(?:[-_][a-z0-9]+)+(?:\s+[a-z0-9]+(?:[-_][a-z0-9]+)*)*$|^[a-z0-9]+(?:\s+[a-z0-9]+(?:[-_][a-z0-9]+)+)+$")
 LOCALE = re.compile(r"^[a-z]{2,3}(?:[-_][A-Za-z]{2,4})*$")
 CONSTANT = re.compile(r"^[A-Z0-9_]+$|^[a-z]+(?:[A-Z][a-z0-9]*)+$")
-SELECTOR = re.compile(r"^[.#][a-z]|\[[a-z-]+=|^[a-z]+\[")
+SELECTOR = re.compile(r"^[.#][a-z]|^\[\*\||\[[a-z-]+=|^[a-z]+\[")
 FONT = re.compile(
     r"^(?:Noto |PingFang|Hiragino|Microsoft (?:JhengHei|YaHei)|Yu (?:Gothic|Mincho)|SimSun|Songti|"
     r"P?MingLiU|Batang|Malgun|Apple ?(?:SD|Myungjo)|Georgia$|Times New Roman|Helvetica|Arial|"

@@ -472,6 +472,7 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
             match float {
                 Float::Link(typed) => rsx! {
                     div {
+                        "data-bubble": "link",
                         onkeydown: move |event: KeyboardEvent| {
                             let key = event.key().to_string();
                             if key == "Enter" {
@@ -539,7 +540,7 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
 /// the selection.
 fn open_link(mut page: Signal<Page>) {
     page.write().float = Float::Link(String::new());
-    mail_ui_kit::host::Host::focus_next_frame(".link-in input");
+    mail_ui_kit::host::Host::focus_next_frame("[*|data-bubble=link] input");
 }
 
 /// The editor command a mark's segment runs.

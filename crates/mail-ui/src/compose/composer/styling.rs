@@ -430,6 +430,7 @@ pub(super) fn Swatches(page: Signal<Page>) -> Element {
         .collect();
     rsx! {
         div {
+            "data-bubble": "colours",
             style: palette_vars(),
             onkeydown: move |event: KeyboardEvent| {
                 if event.key() == Key::Named(NamedKey::Escape) {

@@ -76,6 +76,9 @@ async fn asking_is_autosaved_shown_as_a_row_and_can_be_set_back_to_off() {
     assert!(markup.contains("data-row=\"receipt\""), "{markup}");
     saved_as(&mut window, &client, draft.id, ReceiptRequest::Requested).await;
 
+    // Closed first: its autosave may still hold the draft's write, and nothing runs it from here.
+    drop(window);
+
     // Opened again from the store, the page still asks, and the row's menu sets it Off.
     let stored = client
         .stored()

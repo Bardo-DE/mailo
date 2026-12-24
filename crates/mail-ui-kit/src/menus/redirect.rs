@@ -86,6 +86,7 @@ pub(crate) fn RedirectMenu(
             onclose: move |()| done(),
             div {
                 class: css::pick_time,
+                "data-ask": "redirect",
                 onkeydown: move |event: KeyboardEvent| {
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {

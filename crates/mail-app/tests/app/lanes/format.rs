@@ -707,7 +707,7 @@ fn the_link_field_takes_the_keyboard_and_typing_leaves_the_words_alone() {
         select_back(&mut window, 5);
         window.press(&[PRIMARY], Key::Char('k'), 1);
         window.until("the field has the keyboard", |h| {
-            h.focus_of(".link-in input")
+            h.focus_of("[*|data-bubble=link] input")
         });
         window.type_text("https://example.test\n");
         window.until("the words are a link", |h| h.count(".c-body .m-a") == 1);
@@ -904,11 +904,11 @@ fn escape_in_the_link_field_leaves_the_composer() {
         select_back(&mut window, 5);
         window.press(&[PRIMARY], Key::Char('k'), 1);
         window.until("the field has the keyboard", |h| {
-            h.focus_of(".link-in input")
+            h.focus_of("[*|data-bubble=link] input")
         });
         window.press(&[], Key::Escape, 1);
         window.until("the bar is back", |h| {
-            h.count(".link-in") == 0 && h.count(".bubble") == 1
+            h.count("[*|data-bubble=link]") == 0 && h.count(".bubble") == 1
         });
         assert_eq!(
             window.harness.count(".cpage .c-body"),
@@ -926,10 +926,12 @@ fn escape_on_the_colour_row_keeps_the_selection() {
         window.type_text("hello world");
         select_back(&mut window, 5);
         window.click(".bubble [*|aria-label=\"Text Colour\"]");
-        window.until("the swatches show", |h| h.count(".c-swatches") == 1);
+        window.until("the swatches show", |h| {
+            h.count("[*|data-bubble=colours]") == 1
+        });
         window.press(&[], Key::Escape, 1);
         window.until("the bar is back", |h| {
-            h.count(".c-swatches") == 0 && h.count(".bubble") == 1
+            h.count("[*|data-bubble=colours]") == 0 && h.count(".bubble") == 1
         });
         assert_eq!(window.harness.count(".c-sel"), 1, "the selection went");
     });
