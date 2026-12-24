@@ -13,27 +13,26 @@
 //! misrepresent ownership. Time is an argument
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
-use crate::backend::socket::Line;
+pub use crate::backend::socket::Dial;
+use crate::backend::socket::Imap;
 use crate::backend::{Letter, Submit};
 use tokio_util::sync::CancellationToken;
 
-use crate::net::Transport;
 use crate::net::time::Clock;
 use crate::runtime::error::Logged;
-use crate::runtime::error::refused_fresh;
 use crate::runtime::pass::{
     OUTBOX_LOOK, dispatched, first_stored, given_up, hold_folder, note_state, settle,
 };
 use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
 use crate::runtime::wanted::{BANDS, by_band, header_slice};
-use crate::runtime::{RuntimeError, SyncReport, drive_within};
-use crate::secrets::tokens::{AfterRefusal, Stored, Token, TokenSource};
+use crate::runtime::{RuntimeError, SyncReport};
+use crate::secrets::tokens::{Stored, TokenSource};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, AccountPlan, BlobHash, Condstore, MailboxRef, MailboxRole, MessageId, PartTree,
-    ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor, SystemFlag, Tls,
-    UidValidity, WatchMode,
+    ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor, SystemFlag, UidValidity,
+    WatchMode,
 };
 use mail_logic::dispatch::Dispatch;
 use mail_proto::{Backend, Moved, ProtoOutcome};
@@ -149,7 +148,10 @@ impl Default for Cadence {
 pub struct AccountEngine<B: Backend> {
     plan: AccountPlan,
     account: AccountId,
-    backend: B,
+    /// The incoming server.
+    server: Imap<B>,
+    /// What the server was last seen to support.
+    believed: AccountCaps,
     store: Arc<Store>,
     secrets: crate::secrets::Vault,
     cadence: Cadence,
@@ -163,12 +165,6 @@ pub struct AccountEngine<B: Backend> {
     /// without saying where has been looked for, counted when the drain begins
     /// ([`remote::unplaced::pass`](mail_store::remote::unplaced::pass)).
     synced: Vec<String>,
-    /// Where connections to the incoming server come from in place of a socket: a test's server
-    /// in memory ([`AccountEngine::with_dial`]). `None` in the program.
-    dial: Option<Dial>,
-    /// The connection to the incoming server the last operation finished on, or the one
-    /// [`AccountEngine::reachable`] opened, for the next operation to go on.
-    kept: Option<Line>,
     /// What the account sends through, from the first message of a drain until its end.
     outgoing: Option<Arc<dyn Submit>>,
     /// The oldest a message may be dated and still have its body fetched by a body pass
@@ -204,15 +200,6 @@ pub enum Notify {
     Absent,
 }
 
-/// Opens a connection to the incoming server in place of [`Transport::connect`]: what a test hands
-/// [`AccountEngine::with_dial`] to play the server in memory, on a paused clock.
-pub type Dial = Arc<
-    dyn Fn() -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<Transport, RuntimeError>> + Send>,
-        > + Send
-        + Sync,
->;
-
 impl<B: Backend> AccountEngine<B> {
     pub fn new(
         account: AccountId,
@@ -221,18 +208,18 @@ impl<B: Backend> AccountEngine<B> {
         store: Arc<Store>,
         secrets: crate::secrets::Vault,
     ) -> Self {
+        let believed = backend.caps().clone();
         Self {
+            server: Imap::new(plan.incoming.server().cloned(), backend),
+            believed,
             plan,
             account,
-            backend,
             store,
             secrets,
             cadence: Cadence::default(),
             graph_me: mail_domain::providers::graph().me.as_str().to_owned(),
             tokens: None,
             synced: Vec::new(),
-            dial: None,
-            kept: None,
             outgoing: None,
             since: None,
             wanted: crate::runtime::wanted::Wanted::default(),
@@ -302,32 +289,14 @@ impl<B: Backend> AccountEngine<B> {
     pub fn caps(&self) -> &AccountCaps {
         match &self.picked {
             Some(picked) => picked,
-            None => self.backend.caps(),
+            None => &self.believed,
         }
     }
 
-    /// Every address the last survey found, with a size where one is known.
-    ///
-    /// The backend's own memory of it: a sync takes it from [`Self::survey`] as a value, and
-    /// only a body pass, which runs on its own later, reads it from here.
-    fn surveyed(&self) -> Vec<(RemoteRef, u64)> {
-        self.backend.surveyed()
-    }
-
-    /// Whether the incoming server can be reached, checked once before a pass.
-    ///
-    /// A connection opened, for a server that has one, and kept for the pass's first operation
-    /// rather than dropped: the question costs no connection the pass would not have opened.
-    /// Opened afresh, even with one kept from before, so the answer is today's.
+    /// Whether the incoming server can be reached, checked once before a pass, on a connection the
+    /// pass then goes on.
     pub async fn reachable(&mut self) -> Result<(), RuntimeError> {
-        self.kept = None;
-        let transport = self.connect().await?;
-        self.kept = Some(Line {
-            transport,
-            since: self.clock.now(),
-            greeted: false,
-        });
-        Ok(())
+        Ok(self.server.reach().await?)
     }
 
     /// Renew the account's access tokens as they near expiry, and once after a refusal.
@@ -335,6 +304,7 @@ impl<B: Backend> AccountEngine<B> {
     /// The backend's session factory must read its credential from the source's `Held` cell, or
     /// the renewed token never reaches a connection.
     pub fn with_tokens(mut self, tokens: Arc<dyn TokenSource>) -> Self {
+        self.server.set_tokens(tokens.clone());
         self.tokens = Some(tokens);
         self
     }
@@ -370,6 +340,7 @@ impl<B: Backend> AccountEngine<B> {
     /// Tell the time and time every wait by `clock`: a test's paused one, in place of the wall's.
     #[must_use]
     pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.server.set_clock(clock.clone());
         self.clock = clock;
         self
     }
@@ -384,69 +355,36 @@ impl<B: Backend> AccountEngine<B> {
     /// server in memory (`crate::net::testing::memory_transport`), which a paused clock can be
     /// run against where a loopback socket cannot.
     pub fn with_dial(mut self, dial: Dial) -> Self {
-        self.dial = Some(dial);
+        self.server.set_dial(dial);
         self
     }
 
-    /// Where the incoming server lives. `None` for an account that keeps its mail here.
-    fn incoming(&self) -> Option<(&str, u16, Tls)> {
-        // No socket to open for Graph or JMAP: both are HTTPS, and each has an engine of its own
-        // (`crate::runtime::GraphEngine`, `crate::runtime::JmapEngine`); an `AccountEngine` built
-        // for one connects nowhere.
-        self.plan
-            .incoming
-            .server()
-            .map(|server| (server.host.as_str(), server.port, server.tls))
-    }
-
-    /// Open a connection to the incoming server.
-    ///
-    /// Public so a caller can hold one of its own; the operations here go on the one they keep
-    /// ([`Self::run_once`]).
-    pub async fn connect(&self) -> Result<Transport, RuntimeError> {
-        let (host, port, tls) = self
-            .incoming()
-            .ok_or(RuntimeError::NoServer("connect to"))?;
-        match &self.dial {
-            Some(dial) => dial().await,
-            None => Ok(Transport::connect(host, port, tls).await?),
-        }
-    }
-
-    /// Run one operation, with a token that is fresh — and, if the server refuses a token that
-    /// looked valid, once more with a new one.
-    ///
-    /// Here rather than in each operation, because every one of them presents a token and a watch
-    /// reaches all of them an hour in. A token can be refused before its expiry says it should
-    /// be: revoked sessions, a clock that is wrong, an issuer that shortened a lifetime. One
-    /// renewal answers that; a second would not, which is why [`TokenSource::after_refusal`] will not
-    /// renew a token it minted for this reason already.
+    /// Run one operation on the incoming server ([`Imap::run`]), with the bytes it uploads: a
+    /// blob's, or a draft's as it stands now, so what waited sends the latest. A draft with
+    /// nothing to put there any more is done with.
     async fn run(
         &mut self,
         op: ProtoOp,
         cancel: &CancellationToken,
     ) -> Result<ProtoOutcome, RuntimeError> {
-        let Some(tokens) = &self.tokens else {
-            return self.run_once(op, cancel).await;
+        let upload = match &op {
+            ProtoOp::Append { raw, .. } => Some(self.blob(*raw).await?),
+            ProtoOp::KeepDraft { draft, .. } => {
+                let mut read = self.store.read().await?;
+                let copy = crate::runtime::server_drafts::copy(&mut read, *draft).await?;
+                drop(read);
+                match copy {
+                    Some(bytes) => Some(bytes),
+                    None => return Ok(ProtoOutcome::Applied),
+                }
+            }
+            _ => None,
         };
-        let token = Token::Incoming;
-        let before = tokens.current(token).await?;
-        tokens.ahead(token).await?;
-        // A connection kept from before a renewal is signed in with the token it replaced, so
-        // the operation goes on a new one, which presents the renewed token.
-        if tokens.current(token).await? != before {
-            self.kept = None;
+        let outcome = self.server.run(op, upload, cancel).await?;
+        if let ProtoOutcome::Caps(caps) | ProtoOutcome::Folders { caps, .. } = &outcome {
+            self.believed = (**caps).clone();
         }
-        let first = self.run_once(op.clone(), cancel).await;
-        let refused = matches!(&first, Err(e) if matches!(e.retry(), Retry::NeedsReauth));
-        let Some(tokens) = self.tokens.as_ref().filter(|_| refused) else {
-            return first;
-        };
-        match tokens.after_refusal(token).await? {
-            AfterRefusal::TryAgain => self.run_once(op, cancel).await.map_err(refused_fresh),
-            AfterRefusal::StillRefused => first.map_err(refused_fresh),
-            AfterRefusal::NotRenewable => first,
-        }
+        Ok(outcome)
     }
 
     /// [`Self::run`], once per IMAP mailbox the operation's messages are in
@@ -509,76 +447,6 @@ impl<B: Backend> AccountEngine<B> {
         Ok(ProtoOutcome::Applied)
     }
 
-    /// Run one operation to completion, on the connection the last one finished on where it can.
-    ///
-    /// A pass is many operations — capabilities, a survey and a header band per mailbox, bodies,
-    /// sections, the outbox — and a connection each was a TLS handshake and a sign-in each. A
-    /// session reads the server's greeting before issuing anything, so a second one on the same
-    /// socket would wait for ever for a greeting already spent, which is how this once hung; so
-    /// the backend is told when it is resuming ([`Backend::resume`]), and its session begins
-    /// with its first command. A backend that cannot resume has a new connection every time.
-    ///
-    /// A kept connection that fails fails its operation, as a new one would have, and the next
-    /// operation opens another: kept no longer than [`KEPT_FOR`], it has not outlived the
-    /// server's patience, so what ended it is what would have ended a new one.
-    async fn run_once(
-        &mut self,
-        op: ProtoOp,
-        cancel: &CancellationToken,
-    ) -> Result<ProtoOutcome, RuntimeError> {
-        // An upload's bytes are a blob, and reading one is this crate's to do. Staged here, per
-        // attempt, rather than by the caller: a retry after a renewed sign-in runs this again,
-        // and bytes staged once would already have been spent by the first attempt.
-        if let ProtoOp::Append { raw, .. } = &op {
-            let bytes = self.blob(*raw).await?;
-            self.backend.stage_append(bytes);
-        }
-        // A draft's copy is made from the draft as it stands now, so what waited sends the
-        // latest; one with nothing to put there any more is done with.
-        if let ProtoOp::KeepDraft { draft, .. } = &op {
-            let mut read = self.store.read().await?;
-            let copy = crate::runtime::server_drafts::copy(&mut read, *draft).await?;
-            drop(read);
-            match copy {
-                Some(bytes) => self.backend.stage_append(bytes),
-                None => return Ok(ProtoOutcome::Applied),
-            }
-        }
-        // A watch is quiet by design, parked in IDLE until there is news, and `wait` ends it at
-        // `IDLE_REARM`; this is only the floor under that. Anything else that goes this quiet
-        // is a connection that is gone.
-        let quiet = match op {
-            ProtoOp::Watch { .. } => crate::runtime::IDLE_REARM + crate::runtime::drive::QUIET,
-            _ => crate::runtime::drive::QUIET,
-        };
-        // Asked last, so nothing that can fail comes between the backend agreeing to resume and
-        // the operation beginning.
-        let now = self.clock.now();
-        let kept = self
-            .kept
-            .take()
-            .filter(|kept| kept.fresh(now) && (!kept.greeted || self.backend.resume(&op)));
-        let mut transport = match kept {
-            Some(kept) => kept.transport,
-            None => self.connect().await?,
-        };
-        let mut step = BackendMachine {
-            backend: &mut self.backend,
-            op: Some(op),
-        };
-        let outcome = drive_within(&mut step, &mut transport, cancel, quiet).await?;
-        // Interrupted, a session may have stopped with a command still unanswered, and the
-        // answer would arrive in the middle of the next.
-        if !cancel.is_cancelled() {
-            self.kept = Some(Line {
-                transport,
-                since: self.clock.now(),
-                greeted: true,
-            });
-        }
-        Ok(outcome)
-    }
-
     /// What this account sends through ([`sending::through`]).
     fn sender(&mut self) -> Result<Arc<dyn Submit>, RuntimeError> {
         if let Some(outgoing) = &self.outgoing {
@@ -616,12 +484,7 @@ impl<B: Backend> AccountEngine<B> {
     /// `LOGOUT` where the backend has words for it, and keep none: for the end of a pass, so a
     /// connection is not held open with nothing to do until the next pass finds it stale.
     pub async fn let_go(&mut self) {
-        let farewell = self.backend.farewell();
-        if let (Some(kept), Some(farewell)) = (self.kept.take(), farewell)
-            && kept.greeted
-        {
-            kept.close(farewell).await;
-        }
+        self.server.let_go().await;
     }
 
     /// The bytes a submission hands the server: frozen when the user pressed send, so a draft
@@ -1249,8 +1112,7 @@ impl<B: Backend> AccountEngine<B> {
 
     /// The server's path for a role, where it told us one.
     fn folder_for(&self, role: MailboxRole) -> Option<String> {
-        self.backend
-            .caps()
+        self.believed
             .folders
             .0
             .iter()
@@ -1535,7 +1397,7 @@ impl<B: Backend> AccountEngine<B> {
                 ProtoOutcome::Ingested(ingest) => Some(ingest),
                 _ => None,
             },
-            listed: self.surveyed(),
+            listed: self.server.surveyed().await,
         })
     }
 
@@ -2112,8 +1974,9 @@ impl<B: Backend> AccountEngine<B> {
     /// the alternative reading would delete a user's mail on a malformed response.
     async fn vanished(&self, mailbox: &MailboxRef) -> Result<Vec<RemoteRef>, RuntimeError> {
         let still_there: std::collections::HashSet<RemoteRef> = self
-            .backend
+            .server
             .surveyed()
+            .await
             .into_iter()
             .map(|(remote, _)| remote)
             .collect();
@@ -2228,7 +2091,7 @@ impl<B: Backend> AccountEngine<B> {
         // survey that began where the last one ended did not list the older messages, whose
         // sizes the store kept when it did.
         let mut sizes: std::collections::HashMap<RemoteRef, u64> =
-            self.surveyed().into_iter().collect();
+            self.server.surveyed().await.into_iter().collect();
         let unlisted: Vec<RemoteRef> = order
             .iter()
             .filter(|remote| !sizes.contains_key(*remote))
@@ -2273,29 +2136,6 @@ impl<B: Backend> std::fmt::Debug for AccountEngine<B> {
             .field("account", &self.account)
             .field("address", &self.plan.address)
             .finish()
-    }
-}
-
-/// Adapts a [`Backend`] to [`mail_proto::Machine`] so one drive loop serves both.
-struct BackendMachine<'a, B: Backend> {
-    backend: &'a mut B,
-    op: Option<ProtoOp>,
-}
-
-impl<B: Backend> mail_proto::Machine for BackendMachine<'_, B> {
-    type Out = ProtoOutcome;
-
-    fn start(&mut self) -> mail_proto::Progress<ProtoOutcome> {
-        match self.op.take() {
-            Some(op) => self.backend.begin(op),
-            None => mail_proto::Progress::Failed(mail_proto::ProtoError::Malformed(
-                "an operation was started twice".to_owned(),
-            )),
-        }
-    }
-
-    fn feed(&mut self, ready: mail_proto::IoReady) -> mail_proto::Progress<ProtoOutcome> {
-        self.backend.feed(ready)
     }
 }
 

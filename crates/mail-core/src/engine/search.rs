@@ -6,15 +6,13 @@
 //! found on the server.
 
 use super::AccountEngine;
-use crate::runtime::error::refused_fresh;
 use crate::runtime::pass::first_stored;
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
 use crate::runtime::{RuntimeError, drive};
-use crate::secrets::tokens::{AfterRefusal, Token};
 use jiff::Timestamp;
-use mail_domain::{Filter, LabelId, MailboxRef, ProtoOp, RemoteRef, Retry, Retryable};
+use mail_domain::{Filter, LabelId, MailboxRef, ProtoOp, RemoteRef};
 use mail_proto::backend::{Found, ImapBackend};
-use mail_proto::search::imap::{ImapCtx, ImapPlan};
+use mail_proto::search::imap::ImapCtx;
 use mail_proto::search::{Asked, imap};
 use mail_proto::{Backend, ProtoOutcome};
 use mail_store::{message, remote};
@@ -51,7 +49,11 @@ impl AccountEngine<ImapBackend> {
             Ok(Asked::Nothing) => return Ok(Searched::Found(ServerHits::default())),
             Ok(Asked::Ask(plan)) => plan,
         };
-        let found = self.imap_search(plan, cancel).await?;
+        let found = self.server.walk(|backend, line| {
+            let (plan, cancel) = (plan.clone(), cancel.clone());
+            Box::pin(async move { drive(&mut backend.searching(plan), line, &cancel).await })
+        });
+        let found = found.await?;
         let mut hits = ServerHits::default();
         let mut room = SERVER_HITS;
         for Found {
@@ -102,41 +104,6 @@ impl AccountEngine<ImapBackend> {
             hits.hold(self.held(&remotes).await?);
         }
         Ok(Searched::Found(hits))
-    }
-
-    /// Run the search walk on a connection of its own, with a fresh token, and once more with a
-    /// new one if the server refuses it — as every operation is run ([`Self::run`]).
-    async fn imap_search(
-        &mut self,
-        plan: ImapPlan,
-        cancel: &CancellationToken,
-    ) -> Result<Vec<Found>, RuntimeError> {
-        if let Some(tokens) = &self.tokens {
-            tokens.ahead(Token::Incoming).await?;
-        }
-        let first = self.imap_search_once(plan.clone(), cancel).await;
-        let refused = matches!(&first, Err(e) if matches!(e.retry(), Retry::NeedsReauth));
-        let Some(tokens) = self.tokens.as_ref().filter(|_| refused) else {
-            return first;
-        };
-        match tokens.after_refusal(Token::Incoming).await? {
-            AfterRefusal::TryAgain => self
-                .imap_search_once(plan, cancel)
-                .await
-                .map_err(refused_fresh),
-            AfterRefusal::StillRefused => first.map_err(refused_fresh),
-            AfterRefusal::NotRenewable => first,
-        }
-    }
-
-    async fn imap_search_once(
-        &mut self,
-        plan: ImapPlan,
-        cancel: &CancellationToken,
-    ) -> Result<Vec<Found>, RuntimeError> {
-        let mut transport = self.connect().await?;
-        let mut walk = self.backend.searching(plan);
-        Ok(drive(&mut walk, &mut transport, cancel).await?)
     }
 }
 
