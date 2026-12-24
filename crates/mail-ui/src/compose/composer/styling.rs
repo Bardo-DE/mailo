@@ -210,7 +210,7 @@ fn font_items(now: Option<&FontFace>, here: &[String]) -> Vec<MenuItem> {
         .map(|name| family(name, copy::headers::FONTS_EVERYWHERE));
     let here = here
         .iter()
-        .map(|name| family(name, copy::headers::FONTS_THIS_MAC));
+        .map(|name| family(name, copy::headers::FONTS_THIS_COMPUTER));
     std::iter::once(own).chain(everywhere).chain(here).collect()
 }
 

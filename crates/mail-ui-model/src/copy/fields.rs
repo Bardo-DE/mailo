@@ -327,3 +327,6 @@ pub const POP3: &str = "POP3";
 pub const JMAP: &str = "JMAP";
 pub const SECURE_FROM_THE_START: &str = "Secure from the start (SSL/TLS)";
 pub const SECURE_AFTER_CONNECTING: &str = "Secure after connecting (STARTTLS)";
+
+/// The field a link is typed into.
+pub const PASTE_A_LINK: &str = "Paste a link, then Enter";

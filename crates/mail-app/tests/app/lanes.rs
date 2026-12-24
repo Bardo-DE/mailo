@@ -84,6 +84,8 @@ mod quick;
 mod panel;
 // 22: Settings' editor pages: where the keyboard goes, and what leaving one loses.
 mod editors;
+// 22: what is typed is kept, whatever takes the page.
+mod parking;
 
 // A window that is dropped takes its client, and the client's threads, with it.
 mod closing;

@@ -294,3 +294,8 @@ pub const GOES_TO: &str = "Goes to ";
 pub fn not_the_shown(shown: &str) -> String {
     format!(", not {shown}")
 }
+
+/// Under the link field: what was typed is not a link a message can carry.
+pub fn not_a_link(typed: &str) -> String {
+    format!("“{typed}” isn’t a web or mail link")
+}

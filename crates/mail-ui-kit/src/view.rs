@@ -632,6 +632,11 @@ pub struct Shell {
     /// sits beside it. A user who opens a reply and then clicks another thread should still
     /// have their half-written reply when they come back, which a mode would have thrown away.
     pub composing: Option<Composing>,
+    /// The replies left under a conversation the reader moved away from, each to open there
+    /// again, and marked on its conversation's row.
+    pub left_replies: Vec<(ThreadId, DraftId)>,
+    /// The draft the keyboard rests on in a list of drafts, before it is opened.
+    pub draft_cursor: Option<DraftId>,
     /// Every account that can send, as `(address, id)`, for the composer's From row.
     ///
     /// Beside `labels` and filled the same way, because it answers the same kind of question:
@@ -868,6 +873,8 @@ impl Default for Shell {
             show_remote_images: false,
             peek: Peek::Side,
             composing: None,
+            left_replies: Vec::new(),
+            draft_cursor: None,
             further: None,
             accounts: Vec::new(),
             labels: Vec::new(),
@@ -1365,7 +1372,30 @@ impl Shell {
 
     /// Open the composer on `draft`.
     pub fn compose(&mut self, draft: &Draft) {
+        self.forget_reply(draft.id);
+        self.draft_cursor = None;
         self.composing = Some(Composing::of(draft));
+    }
+
+    /// The reply `draft` was left under `thread`: one conversation holds one.
+    pub fn leave_reply(&mut self, thread: ThreadId, draft: DraftId) {
+        self.left_replies
+            .retain(|(under, left)| *under != thread && *left != draft);
+        self.left_replies.push((thread, draft));
+    }
+
+    /// The reply left under `thread`.
+    pub fn reply_left(&self, thread: ThreadId) -> Option<DraftId> {
+        self.left_replies
+            .iter()
+            .find(|(under, _)| *under == thread)
+            .map(|(_, draft)| *draft)
+    }
+
+    /// `draft` is open, put aside by choice, sent or gone: it no longer waits under its
+    /// conversation.
+    pub fn forget_reply(&mut self, draft: DraftId) {
+        self.left_replies.retain(|(_, left)| *left != draft);
     }
 
     /// Open the composer on the stored draft `id`, read now. A draft that is gone is the error.

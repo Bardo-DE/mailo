@@ -8,7 +8,7 @@ use crate::compose::css;
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::content::avatar::AvatarSize;
 use ui_components::components::content::label::LabelRole;
-use ui_components::host::measure::MountedRef;
+use ui_components::host::measure::Anchor;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::root::pass_through::ExtraClass;
@@ -24,7 +24,7 @@ use super::life;
 use super::page::{Float, Page, PageKind, Phase, address};
 use mail_logic::editor::{Caret, Node, Op, Range, runs_text};
 use mail_ui_kit::escape::{Escape, escape};
-use mail_ui_kit::menu::{MenuItem, MenuKey, anchor_at, menu_key, narrowed, palette_groups};
+use mail_ui_kit::menu::{MenuItem, MenuKey, menu_key, narrowed, palette_groups};
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
@@ -41,6 +41,9 @@ pub fn page_slash_items(page: &Page) -> Vec<MenuItem> {
     let typed = query(page).unwrap_or_default();
     let wanted = typed.trim().to_lowercase();
     let mut items = slash_items(&typed);
+    if !page.signable {
+        items.retain(|item| item.key != "Signature");
+    }
     // Narrowed as every picker's rows are (`narrowed`: fuzzy, best match first, the matched
     // letters marked); a row also answers to the words it is known by.
     let mut offer = |key: &str, icon: Icon, name: &str, help: &str, words: &[&str]| {
@@ -187,6 +190,7 @@ fn start_here(mut page: Signal<Page>, mut shell: Signal<Shell>, key: &str) {
                 let old = page.peek().draft;
                 page.write().phase = Phase::Closed;
                 if let Some(desk) = try_consume_context::<Desk>() {
+                    desk.release(old);
                     desk::unpark(desk, old);
                 }
                 shell.write().compose(&draft);
@@ -224,6 +228,8 @@ fn save_here(mut page: Signal<Page>) {
             write.float = taken.float;
             write.saved = taken.saved;
         }
+        // The name field goes with the float: the body takes the keys back.
+        mail_ui_kit::host::Host::focus_next_frame(".c-body");
         match saved {
             Ok(said) => tell(said, Follow::Nothing),
             Err(why) => page.write().notice = Some(why),
@@ -276,11 +282,7 @@ pub fn key(page: Signal<Page>, shell: Signal<Shell>, name: &str) -> bool {
 /// At the caret: the name field for "Save as template…", or the list to start from, which
 /// floats against `at`, the caret's box.
 #[component]
-pub(crate) fn TemplateFloat(
-    page: Signal<Page>,
-    shell: Signal<Shell>,
-    at: Option<MountedRef>,
-) -> Element {
+pub(crate) fn TemplateFloat(page: Signal<Page>, shell: Signal<Shell>, at: Anchor) -> Element {
     let float = page.read().float.clone();
     match float {
         Float::SaveTemplate(name) => {
@@ -290,11 +292,14 @@ pub(crate) fn TemplateFloat(
             };
             rsx! {
                 Popover {
-                    anchor: anchor_at(at),
+                    anchor: at,
                     placement: Placement::new(Side::Bottom, Align::Start),
                     gap: Px(4.0),
                     arrow: false,
-                    onclose: move |()| page.write().float = Float::Closed,
+                    onclose: move |()| {
+                        page.write().float = Float::Closed;
+                        mail_ui_kit::host::Host::focus_next_frame(".c-body");
+                    },
                     div {
                         class: css::tpl_save,
                         onkeydown: move |event: KeyboardEvent| match menu_key(&event.key().to_string()) {
@@ -305,6 +310,7 @@ pub(crate) fn TemplateFloat(
                             Some(MenuKey::Escape) => {
                                 event.stop_propagation();
                                 page.write().float = Float::Closed;
+                                mail_ui_kit::host::Host::focus_next_frame(".c-body");
                             }
                             _ => {}
                         },

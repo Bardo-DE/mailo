@@ -22,7 +22,6 @@ fn tile(item: &Item) -> Tile {
         Action::Turn(ParaKind::Code) => Tile::Text("{}"),
         Action::Divider => Tile::Glyph('—'),
         Action::Image | Action::Attachment => Tile::Icon(Icon::Paperclip),
-        Action::Table => Tile::Icon(Icon::Columns),
         Action::Signature => Tile::Text("--"),
         Action::Snippet => Tile::Icon(Icon::Pen),
         Action::Date => Tile::Icon(Icon::Clock),
@@ -115,8 +114,8 @@ pub fn people_rows(people: Vec<&Person>) -> Vec<MenuItem> {
 /// The ⋮⋮ menu for an object.
 pub fn object_items() -> Vec<MenuItem> {
     [
-        ("up", "Move up", Icon::Corner, ""),
-        ("down", "Move down", Icon::Corner, ""),
+        ("up", "Move up", Icon::ChevronUp, ""),
+        ("down", "Move down", Icon::ChevronDown, ""),
         ("dup", "Duplicate", Icon::Square, ""),
         ("del", "Delete", Icon::Trash, "Del"),
     ]

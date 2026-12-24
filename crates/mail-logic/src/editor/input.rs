@@ -7,7 +7,7 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::editor::doc::{Doc, Mark, Marks, Node, Pos, Presence, Range};
+use crate::editor::doc::{Doc, Mark, Marks, Node, ParaKind, Pos, Presence, Range};
 use crate::editor::error::OpError;
 use crate::editor::keys::{self, Caret};
 use crate::editor::op::{Op, apply};
@@ -146,7 +146,20 @@ fn insert_text(doc: &Doc, selection: Range, text: &str, burst: Burst) -> Result<
     if !selection.is_collapsed() {
         ops.push(Op::Delete { range: selection });
     }
-    let start = selection.start;
+    let mut start = selection.start;
+    // The caret may rest on an object (a click on the quoted original, say), which holds no
+    // text: the words go on a line of their own on that side of it.
+    if !text.is_empty()
+        && selection.is_collapsed()
+        && matches!(doc.nodes.get(start.node), Some(Node::Object(_)))
+    {
+        let index = start.node + usize::from(start.offset > 0);
+        start = Pos::new(index, 0);
+        ops.push(Op::InsertNodes {
+            at: start,
+            nodes: vec![Node::plain(ParaKind::Paragraph, "")],
+        });
+    }
     if !text.is_empty() {
         let marks = match doc.nodes.get(start.node) {
             Some(Node::Para { runs, .. }) => marks_at(runs, start.offset.min(para_len(runs))),

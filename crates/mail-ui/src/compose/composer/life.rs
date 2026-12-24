@@ -12,7 +12,7 @@ use mail_domain::*;
 use mail_logic::picture::PictureSize;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::page::{Guard, Page, Phase, Saved, When, Wire};
 use super::protection::Protection;
@@ -20,7 +20,6 @@ use super::recipients::commit_typed;
 use super::seal::SealBar;
 use mail_logic::editor::missing_attachment;
 use mail_ui_kit::lines::List;
-use mail_ui_kit::today::Today;
 use mail_ui_model::settings::{ComposeSettings, MessageFormat};
 
 /// What a window has done with its drafts, kept with its client ([`Client::local`]): two clients
@@ -32,7 +31,10 @@ struct Ledger {
     /// The stamp of the page each draft was last written from. Held while a write is made, so
     /// writes of one draft go one at a time and in the order their pages were taken. Held across
     /// the awaits of that write, so it waits rather than blocks.
-    written: tokio::sync::Mutex<BTreeMap<DraftId, u64>>,
+    written: Arc<tokio::sync::Mutex<BTreeMap<DraftId, u64>>>,
+    /// The window each draft is on screen in, and the view drawing it there ([`claim`]): the
+    /// window's token and the view's, each dead once its owner has gone.
+    shown: Mutex<BTreeMap<DraftId, (Weak<()>, Weak<()>)>>,
     /// The picture size each draft was last queued to send at. The draft keeps its pictures as
     /// attached and the size is the page's choice, so a send taken back and queued again
     /// ([`pictures_queued`]) asks here rather than send at full size. Held as long as the client
@@ -60,18 +62,69 @@ fn ledger(client: &Client) -> Arc<Ledger> {
     client.local()
 }
 
-/// The parked copy of the page for `draft`, taken out of `parked` exactly as it was left, ready
-/// to be written on again; `None` when none was parked.
-pub fn parked_copy(draft: DraftId, parked: &mut Vec<Page>) -> Option<Page> {
-    let at = parked.iter().position(|page| page.draft == draft)?;
-    let mut page = parked.remove(at);
+/// Ready a page that was put aside to be written on again, exactly as it was left.
+pub fn resume(page: &mut Page) {
     page.phase = Phase::Writing;
     // A new body element numbers the surface's input from zero again.
     page.wire = Wire {
         seq: 0,
         composing: None,
     };
-    Some(page)
+}
+
+/// A view's hold on a draft: while one is alive, no other window draws that draft, so two copies
+/// of a page never write over each other.
+#[derive(Debug, Clone)]
+pub struct Claim(Arc<()>);
+
+impl PartialEq for Claim {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Claim `draft` for a view in the window `window` is the token of. `None` while a view in
+/// another window holds it.
+pub fn claim(client: &Client, draft: DraftId, window: &Arc<()>) -> Option<Claim> {
+    let ledger = ledger(client);
+    let mut shown = ledger.shown.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((held_by, view)) = shown.get(&draft)
+        && view.strong_count() > 0
+        && held_by
+            .upgrade()
+            .is_some_and(|other| !Arc::ptr_eq(&other, window))
+    {
+        return None;
+    }
+    let view = Arc::new(());
+    shown.insert(draft, (Arc::downgrade(window), Arc::downgrade(&view)));
+    Some(Claim(view))
+}
+
+/// Write `page` as it stands now, in a task of the client's that neither its view nor its window
+/// can cancel: for a view going away, with the window or without it. Nothing waits for it here;
+/// the client's stop does. A page with nothing unsaved writes nothing, and a draft that has been
+/// queued meanwhile is left as it was sent.
+pub fn flush(client: &Client, page: &Page) {
+    if page.phase != Phase::Writing || page.saved != Saved::Dirty {
+        return;
+    }
+    let ledger = ledger(client);
+    let stamp = ledger.stamp();
+    let (draft, taken) = (page.draft, page.clone());
+    let now = Timestamp::now();
+    let turn = async move {
+        let mut written = Arc::clone(&ledger.written).lock_owned().await;
+        if written.get(&draft).is_some_and(|last| *last > stamp) {
+            return None;
+        }
+        written.insert(draft, stamp);
+        Some(written)
+    };
+    client.compose().save_behind(draft, turn, move |base| {
+        matches!(base.state, SendState::Editing | SendState::Failed { .. })
+            .then(|| taken.apply_to(base, now))
+    });
 }
 
 /// The page for `draft`, built from the stored draft, written as [`format_of`] says under
@@ -270,46 +323,36 @@ async fn put(client: &Client, page: &Page, now: Timestamp) -> Result<Draft, Stri
     Ok(edited)
 }
 
-/// Put the draft aside: saved, kept exactly in `parked`, and listed in Today. A draft nothing was
-/// put in ([`Draft::untouched`]) is thrown away instead: closing a composer opened by mistake
-/// leaves no draft behind. `parked` and `today` are written only between awaits.
-pub async fn park(
+/// What became of a page put aside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aside {
+    /// Its draft is kept, to be listed where drafts put aside are.
+    Kept,
+    /// Nothing was put in it ([`Draft::untouched`]): closing a composer opened by mistake leaves
+    /// no draft behind.
+    Thrown,
+}
+
+/// Save a page its view has left, as it was when `stamp` was taken, and keep a copy of it on the
+/// server, or throw its draft away when nothing was put in it.
+pub async fn set_aside(
     client: &Client,
-    mut page: Page,
-    mut parked: Signal<Vec<Page>>,
-    mut today: Signal<Today>,
-    space: mail_ui_kit::space::SpaceId,
+    page: &Page,
+    stamp: u64,
     now: Timestamp,
-) -> Result<(), String> {
-    let saved = save(client, &mut page, now).await;
-    if saved.as_ref().is_ok_and(Draft::untouched) {
-        parked.write().retain(|kept| kept.draft != page.draft);
-        today.write().unpark(&page.draft);
-        return discard(client, page.draft)
+) -> Result<Aside, String> {
+    let saved = save_stamped(client, page, stamp, now).await?;
+    if saved.as_ref().is_some_and(Draft::untouched) {
+        discard(client, page.draft)
             .await
-            .map(|_| ())
-            .map_err(|e| e.to_string());
+            .map_err(|e| e.to_string())?;
+        return Ok(Aside::Thrown);
     }
     // Leaving the page keeps a copy on the server now, however recently autosave kept one.
-    if saved.is_ok()
-        && let Err(why) = keep_on_server(client, page.draft, now, Keeping::Now).await
-    {
+    if let Err(why) = keep_on_server(client, page.draft, now, Keeping::Now).await {
         log::warn!("the draft's copy on the server was not queued: {why}");
     }
-    let title = if page.subject.trim().is_empty() {
-        "Draft".to_owned()
-    } else {
-        page.subject.clone()
-    };
-    page.float = super::page::Float::Closed;
-    page.selection = None;
-    today
-        .write()
-        .park(space, page.draft, &title, mail_ui_kit::today::at(now));
-    let mut parked = parked.write();
-    parked.retain(|kept| kept.draft != page.draft);
-    parked.push(page);
-    saved.map(|_| ())
+    Ok(Aside::Kept)
 }
 
 /// Whether the warning bar's "Send anyway" was pressed.

@@ -60,11 +60,12 @@
 .reader-empty { flex: 1; display: grid; place-items: center; padding: var(--s-22); }
 /* A header line (`lines`), read or written: its label in one column, its value from the same x. */
 .c-line {
-  display: grid; grid-template-columns: 4.5em minmax(0, 1fr); column-gap: var(--s-8); align-items: center;
+  display: grid; grid-template-columns: 4.5em minmax(0, 1fr); column-gap: var(--s-8); align-items: start;
   min-height: var(--ctl-h-m); min-width: 0;
 }
-.c-line-k { justify-self: start; }
-.c-line-v { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); min-width: 0; }
+/* The label stands on the first line of a value that takes several. */
+.c-line-k { justify-self: start; line-height: var(--ctl-h-m); }
+.c-line-v { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); min-width: 0; min-height: var(--ctl-h-m); }
 /* Send later, snooze's Choose Time and remind: the popover that reads a time. One column the popover's width, so the field and the line under it that says
    what it read fill it rather than shrinking to their longest word. */
 .pick-time { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); width: 260px; padding: var(--s-8); }

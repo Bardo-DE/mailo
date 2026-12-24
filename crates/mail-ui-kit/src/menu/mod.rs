@@ -100,7 +100,14 @@ pub fn menu_items(
             out.push(Line::Header(group.to_owned()));
             last = Some(group);
         }
-        let mut line = Line::new(item.key.clone(), plain(item));
+        // The menu has a picture slot for icons only, so a tile that is a character leads the
+        // row's name.
+        let name = match &item.tile {
+            Tile::Glyph(glyph) => format!("{glyph}\u{2003}{}", plain(item)),
+            Tile::Text(text) => format!("{text}\u{2003}{}", plain(item)),
+            Tile::None | Tile::Icon(_) | Tile::Avatar { .. } => plain(item),
+        };
+        let mut line = Line::new(item.key.clone(), name);
         // The row's second line. A trailing hint, when the item has one, replaces it: the UI kit's
         // menu has one faint word at the end, and that word is the hint.
         if let Some(help) = &item.help {

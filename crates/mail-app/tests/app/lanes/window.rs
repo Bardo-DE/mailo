@@ -354,6 +354,21 @@ impl Window {
         window
     }
 
+    /// Close the window at once, as quitting does. Hands back the lane's own client, which still
+    /// reads the store, and the directory that holds it.
+    pub fn close(self) -> (mail_core::client::Client, tempfile::TempDir) {
+        let Window {
+            harness,
+            client,
+            dir,
+            _left,
+            ..
+        } = self;
+        drop(harness);
+        drop(_left);
+        (client, dir)
+    }
+
     /// Open Settings on `page` beside this window and let `steps` drive it, on a thread of its
     /// own as every window has one (a window's host is per thread). The main window catches up
     /// with what Settings changed once it is advanced again.

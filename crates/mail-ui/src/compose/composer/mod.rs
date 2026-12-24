@@ -51,11 +51,11 @@ use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
 use mail_core::client::Client;
-use mail_domain::{Change, ChangeId, Draft, DraftId, Patch, SendState};
+use mail_domain::{Change, ChangeId, Draft, DraftId, Patch, SendState, ThreadId};
 
 use attach::Attach;
 use foot::{MoreButton, SendButton};
-use life::{Anyway, Sent};
+use life::{Anyway, Claim, Sent};
 use page::{Fold, Guard, Phase, Saved};
 use props::{Attached, Props};
 use seal::{BarAct, SealBar, SealWarn, Sealed, seal_and_queue};
@@ -97,103 +97,251 @@ pub fn composing(shell: &Shell) -> Option<DraftId> {
     shell.composing.as_ref().map(|open| open.draft)
 }
 
+/// Where a page stands in the reader's column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Standing {
+    /// As its draft is: a reply in a reply's layout.
+    #[default]
+    AsDrafted,
+    /// A reply under its own conversation, which is the one open.
+    Under(ThreadId),
+    /// A page of its own, opened while `opened_on` was the open conversation: a new message, a
+    /// forward, or a reply away from the conversation it answers, as from Drafts.
+    Alone { opened_on: Option<ThreadId> },
+}
+
 /// The composer's page for the reader's column to set: drawn here, and whether it answers the open
 /// conversation, or `None` when nothing is being composed.
 ///
-/// Called as the column is drawn, every time: it keeps the kind of the draft read, which is
+/// A page belongs to the conversation it was opened on. Moving to another puts it aside; a reply
+/// left that way opens again when its conversation does.
+///
+/// Called as the column is drawn, every time: it keeps the standing of the draft read, which is
 /// nothing until that read is in.
-pub fn beside(shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Composing> {
-    let kind = use_resource(move || {
-        let draft = composing(&shell.read());
+pub fn beside(mut shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Composing> {
+    let desk = use_context::<Desk>();
+    let draft = use_memo(move || composing(&shell.read()));
+    let read = use_resource(move || {
+        let draft = draft();
+        let open = shell.peek().open;
         async move {
             let draft = draft?;
-            Some((draft, kind_of(draft).await))
+            let standing = match answered(draft).await {
+                Some(thread) if open == Some(thread) => Standing::Under(thread),
+                _ => Standing::Alone { opened_on: open },
+            };
+            Some((draft, standing))
+        }
+    });
+    use_effect(move || {
+        let (open, on_screen) = {
+            let shell = shell.read();
+            (shell.open, composing(&shell))
+        };
+        let stands = (*read.read()).flatten();
+        match on_screen {
+            Some(draft) => {
+                let Some((_, standing)) = stands.filter(|(of, _)| *of == draft) else {
+                    return;
+                };
+                if holds(standing, open) {
+                    return;
+                }
+                let writing = desk
+                    .page(draft)
+                    .is_some_and(|page| page.peek().phase == Phase::Writing);
+                let mut shell = shell.write();
+                if let Standing::Under(thread) = standing
+                    && writing
+                {
+                    shell.leave_reply(thread, draft);
+                }
+                shell.close_composer();
+            }
+            None => {
+                let left = open.and_then(|thread| shell.peek().reply_left(thread));
+                if let Some(draft) = left {
+                    spawn(async move {
+                        if Shell::compose_id(shell, &mail_ui_kit::live::client(), draft)
+                            .await
+                            .is_err()
+                        {
+                            shell.write().forget_reply(draft);
+                        }
+                    });
+                }
+            }
         }
     });
     let draft = composing(&shell.read())?;
     // The answer of the last draft is not this draft's.
-    let (_, kind) = (*kind.read())
-        .flatten()
-        .filter(|(read, _)| *read == draft)?;
+    let (_, standing) = (*read.read()).flatten().filter(|(of, _)| *of == draft)?;
+    // Never drawn under, or in place of, a conversation it does not belong to.
+    if !holds(standing, shell.read().open) {
+        return None;
+    }
     Some(mail_ui_kit::composing::Composing {
-        reply: kind == PageKind::Reply,
-        page: rsx! { ComposerPage { key: "{draft}", draft, shell } },
+        reply: matches!(standing, Standing::Under(_)),
+        page: rsx! { ComposerPage { key: "{draft}", draft, shell, standing } },
     })
 }
 
-/// Whether `draft` answers a message (a reply, under its thread) or stands alone.
-async fn kind_of(draft: DraftId) -> PageKind {
-    let client = mail_ui_kit::live::client();
-    match client.stored().draft(draft).await {
-        Ok(stored) if stored.in_reply_to.is_some() => PageKind::Reply,
-        _ => PageKind::New,
+/// Whether a page standing so is still in its place while `open` is the open conversation.
+fn holds(standing: Standing, open: Option<ThreadId>) -> bool {
+    match standing {
+        Standing::AsDrafted => true,
+        Standing::Under(thread) => open == Some(thread),
+        Standing::Alone { opened_on } => open == opened_on,
     }
 }
 
-/// The page for `draft`: held for its time, or being written.
+/// The conversation `draft` answers, when it is a reply.
+async fn answered(draft: DraftId) -> Option<ThreadId> {
+    let client = mail_ui_kit::live::client();
+    // A draft or a message that cannot be read answers nothing the reader shows.
+    let stored = client.stored().draft(draft).await.ok()?;
+    let message = client.stored().message(stored.in_reply_to?).await.ok()?;
+    Some(message.thread)
+}
+
+/// What a draft is when its page is opened.
+#[derive(Clone)]
+enum Stands {
+    /// Written on the page: a draft being edited, or one the client has no word on.
+    Writable,
+    /// In the outbox or on its way, and read, not written: what leaves is what was queued.
+    Held(Box<Draft>),
+    Sent,
+}
+
+/// The page for `draft`: held in the outbox, or being written.
 #[component]
-pub fn ComposerPage(draft: DraftId, shell: Signal<Shell>) -> Element {
-    // One held to leave at a time when it is opened is read, not written: the outbox has it as
-    // it was sealed. Cancel Sending makes it a draft again, and the page then writes it here.
-    // Asked once: a page scheduled while it is open folds away as it did.
-    let mut cancelled = use_signal(|| false);
+pub fn ComposerPage(
+    draft: DraftId,
+    shell: Signal<Shell>,
+    #[props(default)] standing: Standing,
+) -> Element {
+    // A draft in the outbox when it is opened is read, not written: it was sealed as it stood.
+    // While it is, the read follows the store, so Cancel Sending from anywhere (here, the pill,
+    // another window) turns this into the page being written. A page queued while it is open was
+    // never held, and folds away.
+    let mut follow = use_signal(|| false);
+    let read = use_resource(move || async move {
+        if follow() {
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::DRAFTS);
+        }
+        let client = mail_ui_kit::live::client();
+        let stands = match client.stored().draft(draft).await {
+            Ok(stored) => match stored.state {
+                SendState::Queued | SendState::Scheduled { .. } | SendState::Sending => {
+                    Stands::Held(Box::new(stored))
+                }
+                SendState::Sent { .. } => Stands::Sent,
+                SendState::Editing | SendState::Failed { .. } => Stands::Writable,
+            },
+            // The page then says it is gone.
+            Err(_) => Stands::Writable,
+        };
+        let held = matches!(stands, Stands::Held(_));
+        if *follow.peek() != held {
+            follow.set(held);
+        }
+        stands
+    });
+    // Nothing until the first read is in: neither the held page nor the writing one.
+    let Some(stands) = read.read().clone() else {
+        return rsx! {};
+    };
+    match stands {
+        Stands::Held(stored) => rsx! { held::HeldPage { draft: *stored, shell } },
+        Stands::Sent => rsx! {
+            div { class: shared::reader_empty,
+                EmptyState { title: copy::empty::DRAFT_SENT }
+            }
+        },
+        Stands::Writable => rsx! { Writing { draft, shell, standing } },
+    }
+}
+
+/// What opening a draft to write on it comes to.
+#[derive(Clone)]
+enum Opened {
+    Page(Signal<Page>, Claim),
+    Elsewhere,
+    Gone,
+}
+
+/// The composer on `draft`: the page the desk has in hand, else one loaded from the client.
+#[component]
+fn Writing(draft: DraftId, shell: Signal<Shell>, standing: Standing) -> Element {
+    let desk = use_context::<Desk>();
     let read = use_resource(move || async move {
         let client = mail_ui_kit::live::client();
-        client
+        let window = desk.window.peek().clone();
+        let Some(claim) = life::claim(&client, draft, &window) else {
+            return Opened::Elsewhere;
+        };
+        let held = match desk.page(draft) {
+            Some(page) if still_stands(&client, page).await => Some(page),
+            _ => life::load(&client, draft, &mail_ui_kit::prefs::current().compose)
+                .await
+                .map(|loaded| desk.hold(loaded)),
+        };
+        desk::unpark(desk, draft);
+        let Some(mut page) = held else {
+            return Opened::Gone;
+        };
+        {
+            let mut write = page.write();
+            life::resume(&mut write);
+            match standing {
+                Standing::AsDrafted => {}
+                Standing::Under(_) => write.kind = PageKind::Reply,
+                Standing::Alone { .. } => write.kind = PageKind::New,
+            }
+        }
+        Opened::Page(page, claim)
+    });
+    // Nothing until the read is in.
+    let Some(opened) = read.read().clone() else {
+        return rsx! {};
+    };
+    let gone = |title: &'static str| {
+        rsx! {
+            div { class: shared::reader_empty,
+                EmptyState { title }
+            }
+        }
+    };
+    match opened {
+        Opened::Page(page, claim) => {
+            let under = match standing {
+                Standing::Under(thread) => Some(thread),
+                _ => None,
+            };
+            rsx! { PageView { page, shell, under, claim } }
+        }
+        Opened::Elsewhere => gone(copy::empty::DRAFT_ELSEWHERE),
+        Opened::Gone => gone(copy::empty::DRAFT_GONE),
+    }
+}
+
+/// Whether the page in hand is still the draft: it holds words not yet written, or says what
+/// the stored draft says. One the draft was changed under, from another window or the command
+/// line, is loaded again.
+async fn still_stands(client: &Client, page: Signal<Page>) -> bool {
+    let (draft, saved) = {
+        let page = page.peek();
+        (page.draft, page.saved)
+    };
+    match saved {
+        Saved::Dirty => true,
+        Saved::Opened => false,
+        Saved::Clean => client
             .stored()
             .draft(draft)
             .await
-            // A draft the client cannot read is not held: the page then says it is gone.
-            .ok()
-            .and_then(|stored| match stored.state {
-                SendState::Scheduled { at } => Some((stored, at)),
-                _ => None,
-            })
-    });
-    // Nothing until the first read is in: neither the held page nor the writing one.
-    let Some(held) = read.read().clone() else {
-        return rsx! {};
-    };
-    if let Some((stored, at)) = held.filter(|_| !cancelled()) {
-        return rsx! {
-            held::HeldPage {
-                draft: stored,
-                at,
-                shell,
-                on_cancelled: move |()| cancelled.set(true),
-            }
-        };
-    }
-    rsx! { Writing { draft, shell } }
-}
-
-/// The composer on `draft`, loaded from where it was parked, else from the client.
-#[component]
-fn Writing(draft: DraftId, shell: Signal<Shell>) -> Element {
-    let desk = use_context::<Desk>();
-    // Asked once: the page is the parked copy, else built from the stored draft.
-    let read = use_resource(move || async move {
-        let client = mail_ui_kit::live::client();
-        let mut parked = desk.parked;
-        let copy = life::parked_copy(draft, &mut parked.write());
-        let page = match copy {
-            Some(page) => Some(page),
-            None => life::load(&client, draft, &mail_ui_kit::prefs::current().compose).await,
-        };
-        desk::unpark(desk, draft);
-        page
-    });
-    // Nothing until the read is in.
-    let Some(loaded) = read.read().clone() else {
-        return rsx! {};
-    };
-    match loaded {
-        Some(initial) => rsx! { PageView { initial, shell } },
-        None => rsx! {
-            div { class: shared::reader_empty,
-                EmptyState { title: "That draft is gone." }
-            }
-        },
+            .is_ok_and(|stored| page.peek().apply_to(&stored, stored.updated) == stored),
     }
 }
 
@@ -215,72 +363,27 @@ pub(super) fn opening(page: &Page) -> Opening {
     }
 }
 
+/// A view of the desk's `page`. `under` is the conversation a reply is drawn under; `_claim`
+/// keeps the draft this window's while the view is drawn.
 #[component]
-fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
+fn PageView(
+    page: Signal<Page>,
+    shell: Signal<Shell>,
+    under: Option<ThreadId>,
+    claim: Claim,
+) -> Element {
+    // Held by being a prop: the claim lasts as long as the view is drawn.
+    let _held = &claim;
     let mut desk = use_context::<Desk>();
     let keys = use_keys();
-    let mut page = use_signal(|| initial.clone());
+    let client = mail_ui_kit::live::use_client();
     let folding = Folding {
         timer: use_motion_timer(Anim::Fade),
         then: use_callback(move |()| close(page, shell, desk)),
     };
-    let opened_on = use_hook(|| shell.peek().open);
     use_hook(|| desk.current.set(Some(page)));
-    // Leaving without Esc, say for another draft, still keeps this one.
-    use_drop(move || {
-        let writing = page.try_peek().map(|page| page.phase == Phase::Writing);
-        if writing == Ok(true) {
-            spawn(async move { desk::keep(desk, page).await });
-        }
-        if let Ok(mut current) = desk.current.try_write()
-            && *current == Some(page)
-        {
-            *current = None;
-        }
-    });
-    // Autosave: once the page has been still for a moment, through the draft save path, with a
-    // copy kept on the server now and then.
-    use_future(move || async move {
-        let mut last = u64::MAX;
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-            let (edits, dirty) = {
-                let read = page.peek();
-                (
-                    read.edits,
-                    read.saved == Saved::Dirty && read.phase == Phase::Writing,
-                )
-            };
-            if dirty && edits == last {
-                // Taken here and written as a task, so a slow disk never holds a frame. The next save is not asked for until this one is done, and a save on
-                // close or Send meanwhile is a later page, which this one does not overwrite.
-                let client = mail_ui_kit::live::client();
-                let (taken, stamp) = (page.peek().clone(), life::stamp(&client));
-                let now = jiff::Timestamp::now();
-                let saved = async {
-                    let saved = life::save_stamped(&client, &taken, stamp, now).await?;
-                    // And a copy for the server's Drafts, at most every `KEEP_EVERY`. The save
-                    // stands whatever becomes of it.
-                    if saved.is_some()
-                        && let Err(why) =
-                            life::keep_on_server(&client, taken.draft, now, life::Keeping::WhenDue)
-                                .await
-                    {
-                        log::warn!("the draft's copy on the server was not queued: {why}");
-                    }
-                    Ok(saved)
-                }
-                .await;
-                match saved {
-                    // Clean only when nothing was typed while it was written.
-                    Ok(Some(_)) if page.peek().edits == edits => page.write().saved = Saved::Clean,
-                    Ok(_) => {}
-                    Err(why) => page.write().notice = Some(why),
-                }
-            }
-            last = edits;
-        }
-    });
+    // Whatever takes this view, the words are the desk's and are written at once.
+    use_drop(move || desk::leave(desk, &client, page, shell, under));
     // A reply opens under the thread, which may run past the pane: brought into view, so its
     // bar and Send are not left under the window's edge.
     use_hook(|| {
@@ -292,12 +395,6 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
     let target = attach::use_drop_target(page);
     // What the files come to, against what the account sends.
     sizing::use_weight(page);
-    // Opening another conversation would redraw the reader: park first.
-    if shell.read().open != opened_on && page.peek().phase == Phase::Writing {
-        spawn(async move { desk::park(desk, page, shell).await });
-        return rsx! {};
-    }
-
     let read = page.read();
     let reply = read.kind == PageKind::Reply;
     let root = match (reply, read.phase) {
@@ -350,7 +447,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                 } else if key == "Escape" {
                     event.prevent_default();
                     event.stop_propagation();
-                    escape(page, shell, desk);
+                    escape(page, shell);
                 }
             },
             div { class: css::c_scroll,
@@ -365,9 +462,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                                 Attach { page, label: mail_ui_model::copy::controls::ATTACH, bezel: Bezel::Toolbar }
                                 MoreButton {
                                     page,
-                                    on_keep: move |()| {
-                                        spawn(async move { desk::park(desk, page, shell).await });
-                                    },
+                                    on_keep: move |()| desk::park(page, shell),
                                     on_delete: move |()| {
                                         spawn(async move { delete_draft(page, shell, desk).await });
                                     },
@@ -431,9 +526,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                     Attach { page, label: mail_ui_model::copy::controls::ATTACH, bezel: Bezel::Toolbar }
                     MoreButton {
                         page,
-                        on_keep: move |()| {
-                                        spawn(async move { desk::park(desk, page, shell).await });
-                                    },
+                        on_keep: move |()| desk::park(page, shell),
                         on_delete: move |()| {
                                         spawn(async move { delete_draft(page, shell, desk).await });
                                     },
@@ -597,11 +690,11 @@ fn queued(page: Signal<Page>, mut desk: Desk, folding: Folding, sent: Sent) {
 }
 
 /// Esc: a menu first, then the draft is parked.
-fn escape(mut page: Signal<Page>, shell: Signal<Shell>, desk: Desk) {
+fn escape(mut page: Signal<Page>, shell: Signal<Shell>) {
     if page.peek().float != page::Float::Closed {
         page.write().float = page::Float::Closed;
     } else {
-        spawn(async move { desk::park(desk, page, shell).await });
+        desk::park(page, shell);
     }
 }
 
@@ -666,11 +759,9 @@ async fn deleted(
 /// leaves Today and the parked pages, its composer closes if it is the one open, the lists are
 /// read again, and its undo is kept and offered.
 fn forget(mut shell: Signal<Shell>, desk: Desk, draft: DraftId, undo: mail_logic::undo::Undo) {
-    desk.parked
-        .clone()
-        .write()
-        .retain(|page| page.draft != draft);
+    desk.release(draft);
     desk::unpark(desk, draft);
+    shell.write().forget_reply(draft);
     if shell.peek().composing.as_ref().map(|open| open.draft) == Some(draft) {
         shell.write().close_composer();
     }

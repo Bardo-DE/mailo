@@ -535,3 +535,18 @@ pub const THIS_TAKES_A_MOMENT: &str = "This takes a moment.";
 pub fn finish_in_browser(provider: &str) -> String {
     format!("Finish signing in to {provider} in the window that opened.")
 }
+
+/// Over a message queued to leave at once, and over one on the wire.
+pub const WAITING_TO_LEAVE: &str = "Waiting in the outbox. Cancel sending to change it.";
+pub const BEING_SENT: &str = "This message is being sent.";
+
+/// On the row of a conversation with a reply left under it.
+pub const REPLY_DRAFT: &str = "Draft";
+/// On a draft's row, ahead of its words.
+pub const QUEUED: &str = "Waiting to send";
+/// On a draft's row, ahead of its words.
+pub const SENDING: &str = "Sending";
+/// On a draft's row, ahead of its words.
+pub const NOT_SENT: &str = "Not sent";
+/// On a draft's row, ahead of its words.
+pub const SENT: &str = "Sent";

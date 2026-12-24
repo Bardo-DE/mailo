@@ -42,11 +42,6 @@ const SNOOZE: &[(&str, &str)] = &[
 /// The snooze menu's key for Choose Time…, which no phrase is.
 pub const CHOOSE: &str = "choose";
 
-/// How a resolved snooze time is written on the row, its hour by `clock`.
-pub fn snooze_help(at: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
-    mail_logic::when::stamp(at, zone, mail_logic::when::Stamp::Full, clock)
-}
-
 /// The time a snooze lands on, short enough for the end of a menu row: `19:30` (or `7:30 PM`)
 /// today or tomorrow (the name says which), `Sat 09:00` within the week, `Mon 12 Oct` past it.
 ///

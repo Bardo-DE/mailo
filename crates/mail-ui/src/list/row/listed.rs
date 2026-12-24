@@ -57,6 +57,24 @@ pub enum Opens {
     Draft(DraftId),
 }
 
+/// A draft's line under its subject: its first words, after where it stands in its sending when
+/// it is not just a draft.
+fn preview(draft: &Draft) -> String {
+    let words = mail_domain::message::snippet_of(Some(&draft.text));
+    let stands = match draft.state {
+        SendState::Editing | SendState::Scheduled { .. } => return words,
+        SendState::Queued => copy::status::QUEUED,
+        SendState::Sending => copy::status::SENDING,
+        SendState::Failed { .. } => copy::status::NOT_SENT,
+        SendState::Sent { .. } => copy::status::SENT,
+    };
+    if words.is_empty() {
+        stands.to_owned()
+    } else {
+        format!("{stands} · {words}")
+    }
+}
+
 impl Listed {
     /// The row's key in the list.
     pub fn key(&self) -> String {
@@ -94,7 +112,9 @@ impl Listed {
             Listed::Thread(summary) | Listed::Message(summary, _) => {
                 lines(snippets && !summary.snippet.is_empty())
             }
-            Listed::Draft(_) => lines(snippets && self.held().is_none()),
+            Listed::Draft(draft) => {
+                lines(snippets && self.held().is_none() && !preview(draft).is_empty())
+            }
         }
     }
 
@@ -139,14 +159,22 @@ impl Listed {
                 }
             }
             Listed::Draft(draft) => {
-                let who = mail_core::client::compose::addresses::join_addresses(&draft.to);
+                // Each by name where there is one, as a message's row names its sender.
+                let who = draft
+                    .to
+                    .iter()
+                    .map(|to| to.name.clone().unwrap_or_else(|| to.email.to_string()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 // A held one says when it leaves where the time is; any other, when it was last
-                // touched, and its state on the snippet's line.
+                // touched, and its first words on the snippet's line.
                 let (time, snippet) = match self.held() {
                     Some(at) => (when_words(at, now, zone, clock), None),
                     None => (
                         mail_logic::when::listed(draft.updated, now, zone, clock),
-                        snippets.then(|| TextLine::from(draft.state.word())),
+                        Some(preview(draft))
+                            .filter(|preview| snippets && !preview.is_empty())
+                            .map(TextLine::from),
                     ),
                 };
                 let name = if who.is_empty() {

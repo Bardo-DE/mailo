@@ -9,7 +9,7 @@ use ui_blitz::Extent;
 use ui_components::base::press::PointerButton;
 use ui_harness::Harness;
 
-use super::drive::Key;
+use super::drive::{Drive, Key};
 use super::look::conversation;
 use super::window::{Window, deliver, hours_ago, ms};
 

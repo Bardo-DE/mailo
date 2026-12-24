@@ -32,18 +32,26 @@ pub fn menu_names(harness: &Harness) -> Vec<String> {
         .collect()
 }
 
+/// What a menu row is called: its label, less the character that leads one whose tile is one.
+pub fn item_name(label: &str) -> &str {
+    label
+        .rsplit_once('\u{2003}')
+        .map_or(label, |(_, name)| name)
+        .trim()
+}
+
 /// Click the menu's item named `name` once it is up and stands where it is drawn, and say which
 /// row of the menu it was. What happens next is the caller's to wait for: a pick that opens a further
 /// menu or a sheet leaves the item's row standing.
 pub fn click_menu_item(harness: &mut Harness, name: &str) -> String {
     settle_until(harness, |h| {
-        menu_names(h).iter().any(|label| label.trim() == name)
+        menu_names(h).iter().any(|label| item_name(label) == name)
     });
     let n = (1..=harness.count(".ds-menu-list > *"))
         .find(|n| {
             harness
                 .text_of(&format!("{} .ds-menu-label", child(*n)))
-                .is_some_and(|label| label.trim() == name)
+                .is_some_and(|label| item_name(&label) == name)
         })
         .unwrap_or_else(|| {
             panic!(

@@ -75,7 +75,11 @@ pub const TO_ARCHIVE: &str = "To archive";
 pub const ALIGNMENT: &str = "Alignment";
 pub const LEVELS: &str = "Levels";
 pub const FONTS_EVERYWHERE: &str = "Safe Everywhere";
-pub const FONTS_THIS_MAC: &str = "On This Mac";
+pub const FONTS_THIS_COMPUTER: &str = if cfg!(target_os = "macos") {
+    "On This Mac"
+} else {
+    "On This Computer"
+};
 // Settings › Contacts: its two lists, and a card's postal addresses.
 pub const PEOPLE: &str = "People";
 pub const GROUPS: &str = "Groups";

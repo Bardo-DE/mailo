@@ -1,7 +1,7 @@
-//! Asking for a read receipt from the composer: a toggle under Send ▾, and a Receipt row that is
-//! drawn only while it is on, whose menu turns it Off.
+//! Asking for a read receipt from the composer: a toggle under ⋯, beside the delivery receipt,
+//! and a Receipt row that is drawn only while it is on, whose menu turns it Off.
 //!
-//! Under Send ▾ because it is a choice about how the message goes out; a row of its own only while
+//! A row of its own only while
 //! it is on, because most mail never asks and an always-present "Receipt: no" row would be a
 //! question put to every message.
 
@@ -13,11 +13,8 @@ use ui_components::prelude::*;
 use super::page::{Float, Page};
 use mail_ui_kit::menu::{MenuItem, Right};
 
-/// Send ▾'s key for the receipt item.
+/// ⋯'s key for the receipt item.
 pub const KEY: &str = "receipt";
-
-/// What Send ▾'s item calls it.
-pub const ASK: &str = "Ask for Read Receipt";
 
 /// The Receipt row's menu keys.
 pub(crate) const ON_KEY: &str = "receipt:on";

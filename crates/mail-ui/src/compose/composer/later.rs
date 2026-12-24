@@ -203,8 +203,8 @@ pub fn scheduled_in(drafts: Vec<Draft>) -> Vec<Draft> {
     out.into_iter().map(|(_, draft)| draft).collect()
 }
 
-/// Cancel Sending, from a scheduled message's menu: it goes back to being a draft, in Drafts,
-/// and the toast offers it back. Refused (it has started to leave), the reason is said in the
+/// Cancel Sending, from a queued or scheduled message's menu or page: it goes back to being a
+/// draft, in Drafts, and for one that had a time of its own the toast offers it back. Refused (it has started to leave), the reason is said in the
 /// toast and nothing changes.
 pub async fn cancel_scheduled(shell: Signal<Shell>, draft: DraftId) -> Result<(), String> {
     let client = mail_ui_kit::live::client();
@@ -213,8 +213,10 @@ pub async fn cancel_scheduled(shell: Signal<Shell>, draft: DraftId) -> Result<()
         .draft(draft)
         .await
         .map_err(mail_ui_kit::remedy::told)?;
-    let SendState::Scheduled { at } = held.state else {
-        return Ok(());
+    let at = match held.state {
+        SendState::Scheduled { at } => Some(at),
+        SendState::Queued => None,
+        _ => return Ok(()),
     };
     if let Err(why) = super::life::unsend(&client, draft, Timestamp::now()).await {
         let said = refusal(&why);
@@ -231,6 +233,11 @@ pub async fn cancel_scheduled(shell: Signal<Shell>, draft: DraftId) -> Result<()
     {
         desk.outbox.set(None);
     }
+    // One that was to leave at once has no time to be queued again for.
+    let Some(at) = at else {
+        tell(copy::toasts::SENDING_CANCELLED.to_owned(), Follow::Nothing);
+        return Ok(());
+    };
     let nothing = || Patch {
         id: ChangeId::generate(),
         changes: Vec::new(),

@@ -7,6 +7,7 @@ mod later;
 mod life;
 mod local_from;
 pub(in crate::ui) mod openpgp;
+mod outbox;
 pub(in crate::ui) mod people;
 mod people_groups;
 mod receipt;

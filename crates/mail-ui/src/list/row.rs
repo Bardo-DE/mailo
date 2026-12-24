@@ -36,6 +36,7 @@ use std::ops::Range;
 use ui_components::base::command::holds_primary;
 use ui_components::base::press::{PointerButton, Press};
 use ui_components::base::vocab::RowState;
+use ui_components::components::content::label::{Label, LabelRole};
 use ui_components::components::content::text_runs::{RunTone, TextRun};
 use ui_components::components::controls::chip::{Chip, ChipVariant};
 use ui_components::components::menus::item::item::{MenuImage, MenuItem as DsMenuItem};
@@ -146,6 +147,17 @@ pub fn ListRow(
         ..Common::default()
     };
     let via = via.map(|via| rsx! { ViaChip { via, marks: shell.read().appearance.marks } });
+    // A reply left under this conversation is marked on its row.
+    let replying = thread
+        .as_ref()
+        .is_some_and(|summary| shell.read().reply_left(summary.id).is_some());
+    let via = match (replying, via) {
+        (false, via) => via,
+        (true, via) => Some(rsx! {
+            Label { text: copy::status::REPLY_DRAFT.to_owned(), role: LabelRole::Secondary }
+            {via}
+        }),
+    };
     let via = match (vip, via) {
         (false, via) => via,
         (true, via) => Some(rsx! {

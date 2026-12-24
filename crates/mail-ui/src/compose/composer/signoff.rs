@@ -44,6 +44,7 @@ fn placement() -> Placement {
 /// signature's own formatting in place of its words.
 pub async fn adopt(client: &Client, page: &mut Page) {
     let known = signatures(client, page.identity).await;
+    page.signable = !known.is_empty();
     let Some((id, at)) = signature::recognise(&page.session.doc, &known) else {
         return;
     };
@@ -99,8 +100,10 @@ pub(crate) async fn follow_from(client: &Client, mut page: Signal<Page>, moved: 
         // None, as the comment above says.
         .ok()
         .flatten();
+    let signable = !signatures(client, moved.identity).await.is_empty();
     let mut page = page.write();
     page.identity = moved.identity;
+    page.signable = signable;
     put(&mut page, &known, next.as_ref());
 }
 

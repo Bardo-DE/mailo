@@ -165,7 +165,7 @@ fn a_day_from_now() -> jiff::Timestamp {
 }
 
 /// `draft` held as `state`, as the outbox leaves it after its own moves.
-async fn held_as(client: &Client, store: &Store, draft: DraftId, state: SendState) {
+pub(super) async fn held_as(client: &Client, store: &Store, draft: DraftId, state: SendState) {
     let mut held = client
         .stored()
         .draft(draft)

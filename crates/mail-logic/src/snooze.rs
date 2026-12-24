@@ -102,7 +102,10 @@ pub fn snooze_until(phrase: &str, now: Timestamp, zone: &TimeZone) -> Result<Tim
             return local_instant(zone, naive);
         }
     }
-    Err(TimeError::Unknown { phrase })
+    Err(TimeError::Unknown {
+        phrase,
+        example: example_day(today),
+    })
 }
 
 /// The instant a local time names in `zone`. A time a daylight-saving jump skipped resolves to
@@ -182,6 +185,15 @@ fn next_weekday(from: Date, want: Weekday) -> Date {
     day
 }
 
+/// A date a week on from `today`, for a message to show how one is written: never one that has
+/// passed.
+pub(crate) fn example_day(today: Date) -> Date {
+    // The last week a date can hold has nothing a week on: today says the form as well.
+    today
+        .checked_add(jiff::Span::new().days(7))
+        .unwrap_or(today)
+}
+
 /// A time that was typed and could not be read, or cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TimeError {
@@ -194,23 +206,23 @@ pub enum TimeError {
     NoLocalTime,
     #[error(
         "{phrase:?} is not a time I know. Try: later, tonight, tomorrow, tomorrow 9, weekend, \
-         monday…sunday, fri 17:00, +2h, +3d, 2026-09-25, or \"2026-09-25 14:30\""
+         monday…sunday, fri 17:00, +2h, +3d, {example}, or \"{example} 14:30\""
     )]
-    Unknown { phrase: String },
+    Unknown { phrase: String, example: Date },
     #[error("{rest:?} is not a number of minutes, hours or days")]
     NotACount { rest: String },
-    #[error("a snooze goes forwards")]
+    #[error("That time is not later than now. Pick a later one.")]
     Backwards,
     #[error("{unit:?} is not m, h or d")]
     BadUnit { unit: String },
     #[error("{rest:?} is longer than a mail client can wait")]
     TooLong { rest: String },
     /// A reminder was asked for with no time given.
-    #[error("Type a time: tomorrow 9, fri 17:00, +3d, 2026-10-02")]
-    Blank,
+    #[error("Type a time: tomorrow 9, fri 17:00, +3d, {example}")]
+    Blank { example: Date },
     #[error("{stamp} has already passed. Pick a later time.")]
     Passed { stamp: String },
-    #[error("{text:?} is not a date: write 2026-10-08 or 2026-10-08T09:00")]
+    #[error("{text:?} is not a date: write year-month-day, with Thour:minute after it for a time")]
     NotADate { text: String },
     #[error("{text} does not exist in this time zone")]
     NoSuchInstant { text: String },
@@ -259,6 +271,20 @@ mod snoozing {
         assert_eq!(until("friday"), "Fri 2026-09-25 09:00");
         // Case and surrounding space are not part of what was meant.
         assert_eq!(until("  ToMorrow "), "Wed 2026-09-23 09:00");
+    }
+
+    #[test]
+    fn a_refusal_shows_a_date_that_has_not_passed_and_says_what_was_wrong() {
+        // A week on from the Tuesday it is now.
+        assert!(
+            until("nonsense").contains("2026-09-29, or \"2026-09-29 14:30\""),
+            "{}",
+            until("nonsense")
+        );
+        assert_eq!(
+            until("+0h"),
+            "error: That time is not later than now. Pick a later one."
+        );
     }
 
     #[test]

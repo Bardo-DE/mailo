@@ -714,6 +714,34 @@ pub async fn detach(
     Ok(draft)
 }
 
+/// Take the draft's `nth` file off it, counted as [`attached_to`] lists them: the pictures shown
+/// in its body are not among them.
+pub async fn detach_file(
+    write: &mut Write,
+    draft: DraftId,
+    nth: usize,
+    now: Timestamp,
+) -> Result<Draft, CoreError> {
+    let stored = draft_of(write, draft).await?;
+    if on_its_way(&stored.state) {
+        return Err(CoreError::from(DraftError::OnItsWay));
+    }
+    let files: Vec<usize> = stored
+        .attachments
+        .iter()
+        .enumerate()
+        .filter(|(_, attachment)| attachment.cid.is_none())
+        .map(|(index, _)| index)
+        .collect();
+    let Some(index) = files.get(nth).copied() else {
+        return Err(CoreError::from(AttachError::NoAttachment {
+            have: files.len(),
+            index: nth,
+        }));
+    };
+    detach(write, draft, index, now).await
+}
+
 /// The bytes a draft is already carrying.
 ///
 /// `size` rather than `get`: measuring by reading would load every file already attached each

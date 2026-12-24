@@ -129,7 +129,7 @@ pub(in crate::ui) fn place_icon(place: &Place) -> Icon {
         Source::Drafts => Icon::FilePen,
         Source::Waiting => Icon::Bell,
         Source::History => Icon::RotateLeft,
-        Source::Scheduled => Icon::Send,
+        Source::Scheduled => Icon::Clock,
         Source::Mail(Filter::Starred(Star::Starred)) => Icon::Star,
         Source::Mail(Filter::Pinned) => Icon::Pin,
         Source::Mail(filter) if *filter == pending_snooze() => Icon::Clock,

@@ -247,8 +247,7 @@ fn send_menu_and_more_hold_every_choice_once() {
         )),
         [
             mail_ui_model::copy::menus::SEND_LATER,
-            mail_ui_model::copy::menus::REMIND_IF_NO_REPLY,
-            "Ask for Read Receipt"
+            mail_ui_model::copy::menus::REMIND_IF_NO_REPLY
         ]
     );
     assert_eq!(
@@ -256,6 +255,7 @@ fn send_menu_and_more_hold_every_choice_once() {
         [
             mail_ui_model::copy::menus::SECURITY,
             mail_ui_model::copy::menus::PRIORITY,
+            mail_ui_model::copy::menus::REQUEST_READ_RECEIPT,
             mail_ui_model::copy::menus::REQUEST_DELIVERY_RECEIPT,
             "Show Plain Text",
             mail_ui_model::copy::menus::SAVE_AS_TEMPLATE,

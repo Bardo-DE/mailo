@@ -15,8 +15,6 @@ pub enum Action {
     Divider,
     /// Insert an image.
     Image,
-    /// Insert a table.
-    Table,
     /// Attach a file.
     Attachment,
     /// Insert the signature separator.
@@ -132,14 +130,6 @@ const ITEMS: &[Item] = &[
         icon: "image",
         markdown: "",
         action: Action::Image,
-    },
-    Item {
-        name: "Table",
-        help: "Rows and columns, kept simple.",
-        keywords: &["grid", "columns"],
-        icon: "table",
-        markdown: "",
-        action: Action::Table,
     },
     Item {
         name: "Attachment",

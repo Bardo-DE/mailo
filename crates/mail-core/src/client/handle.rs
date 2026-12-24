@@ -473,6 +473,16 @@ impl Client {
         self.0.shared.store.clone()
     }
 
+    /// Start `work` as a task of the client, on its runtime ([`Shared::task`]). It is handed
+    /// what the client's tasks share and no clone of the client, so it does not keep the client
+    /// going: the last clone to go still stops it, and waits for this.
+    pub(crate) fn task<F>(&self, work: impl FnOnce(Arc<Shared>) -> F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        self.0.shared.task(work);
+    }
+
     /// Whether nothing is waiting to be read or being read.
     pub fn idle(&self) -> bool {
         self.0.shared.busy.load(Ordering::Acquire) == 0

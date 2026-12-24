@@ -161,9 +161,9 @@ pub enum Float {
     Receipt,
     /// The Signature row's menu: "None", then the identity's signatures.
     Signature,
-    /// Send ▾: Send Later, Remind Me If No Reply and Ask for Read Receipt.
+    /// Send ▾: Send Later and Remind Me If No Reply.
     SendMenu,
-    /// The foot's ⋯: Security, Priority, Request Delivery Receipt, Show Plain Text, Save as
+    /// The foot's ⋯: Security, Priority, the two receipts, Show Plain Text, Save as
     /// Template…, Keep for Later, Delete Draft.
     More,
     /// The emoji picker, opened from the `/` menu at the caret.
@@ -299,6 +299,8 @@ pub struct Page {
     pub identity: IdentityId,
     /// Which of the identity's signatures is on the page, when one is and is as it was kept.
     pub signature: Option<SignatureId>,
+    /// Whether the identity has a signature at all: with none, `/` offers no Signature row.
+    pub signable: bool,
     pub subject: String,
     pub to: Vec<Person>,
     pub cc: Vec<Person>,
@@ -398,6 +400,7 @@ impl Page {
             from: draft.account.clone(),
             identity: draft.identity,
             signature: None,
+            signable: false,
             subject: draft.subject.clone(),
             to: draft.to.iter().map(person).collect(),
             cc_row: shown(&cc),
@@ -451,6 +454,10 @@ impl Page {
     pub fn touch(&mut self) {
         self.saved = Saved::Dirty;
         self.edits = self.edits.wrapping_add(1);
+        // The warning is about words that say a file is attached: with them gone, so is it.
+        if self.guard == Guard::Warn && !mail_logic::editor::missing_attachment(&self.session.doc) {
+            self.guard = Guard::Clear;
+        }
     }
 
     /// The draft as this page would client it, over `base` so everything the page does not show

@@ -5,6 +5,7 @@
 use super::float;
 use super::page::Page;
 use mail_logic::editor::{InputEvent, Range};
+use mail_ui_model::copy;
 
 /// An editor event, as the surface hands it to the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,7 +75,8 @@ fn apply(page: &mut Page, event: &InputEvent, at_ms: u64) {
     let before = page.session.doc.clone();
     let keeps_selection = event.input_type.starts_with("format");
     if let Err(why) = page.session.handle(event, at_ms) {
-        page.notice = Some(format!("That edit did not apply: {why}"));
+        log::warn!("composer: an edit was refused: {why}");
+        page.notice = Some(copy::toasts::EDIT_REFUSED.to_owned());
         return;
     }
     if !keeps_selection {

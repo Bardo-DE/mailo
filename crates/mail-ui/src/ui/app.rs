@@ -828,6 +828,21 @@ fn Opened(boot: Booted) -> Element {
         match action {
             Shortcut::Next | Shortcut::Previous => {
                 let forward = action == Shortcut::Next;
+                // In a list of drafts the keys move the cursor among them; Return opens one.
+                let listed_drafts: Vec<mail_domain::DraftId> =
+                    drafts().iter().map(|draft| draft.id).collect();
+                if !listed_drafts.is_empty() {
+                    let here = shell.read().draft_cursor.and_then(|resting| {
+                        listed_drafts.iter().position(|draft| *draft == resting)
+                    });
+                    let next = match here {
+                        Some(at) if forward => (at + 1).min(listed_drafts.len() - 1),
+                        Some(at) => at.saturating_sub(1),
+                        None => 0,
+                    };
+                    shell.write().draft_cursor = listed_drafts.get(next).copied();
+                    return;
+                }
                 let singles = messages();
                 let rows = threads();
                 if !singles.is_empty() && singles.len() == rows.len() {
@@ -925,11 +940,13 @@ fn Opened(boot: Booted) -> Element {
     mail_ui_kit::downloads::unedited::use_remove_unedited();
 
     let peek = shell.read().peek;
-    let frame_class = if side_hidden() {
-        format!("{} {}", shared::app, crate::compose::css::no_side)
-    } else {
-        shared::app.to_owned()
-    };
+    let mut frame_class = shared::app.to_owned();
+    if side_hidden() {
+        frame_class = format!("{frame_class} {}", crate::compose::css::no_side);
+    }
+    if composer::composing(&shell.read()).is_some() {
+        frame_class = format!("{frame_class} {}", crate::compose::css::writing);
+    }
     // The open thread or the composer: a column of the card, or, floating, the UI kit's `Peek` over it.
     let reading = rsx! {
         {reading_column(shell.read().open, shell, ReaderIn::Pane, composer::beside(shell))}

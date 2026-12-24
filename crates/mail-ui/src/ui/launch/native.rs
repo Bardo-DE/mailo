@@ -25,6 +25,9 @@ fn size() -> ui_blitz::WindowSize {
     ui_blitz::WindowSize::new(1200, 800)
 }
 
+/// How long the quit waits for what was typed last to reach the store.
+const WRITTEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Open the window on Blitz.
 ///
 /// The reader's Original frames are sealed documents whose network and links are mailo's
@@ -72,6 +75,8 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         profile,
         resident,
     } = program;
+    // Held past the windows: what they were still writing as they closed is waited for.
+    let quit_client = client.clone();
     // Whose watch the window asks about before it schedules any fetching of its own.
     let lock = WatchLock {
         profile: profile.clone(),
@@ -229,6 +234,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         None => config,
     };
     let ran = ui_blitz::launch(ShellRoot, config);
+    quit_client.shutdown(WRITTEN_WITHIN);
     // The last window closed: the copies Open wrote go now, unedited, when the setting says so,
     // as it says by then.
     clean_up_at_quit(quit_root.as_ref());

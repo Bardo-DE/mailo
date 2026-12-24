@@ -634,3 +634,33 @@ fn quote_levels_and_nested_enter_and_backspace() {
         assert_eq!(levels(&doc), after, "{name}");
     }
 }
+
+#[test]
+fn typing_with_the_caret_on_an_object_writes_a_line_beside_it() {
+    let quote = || {
+        Node::Object(Object::QuotedMessage {
+            who: "Ada".to_owned(),
+            when: "today".to_owned(),
+            body: Vec::new(),
+        })
+    };
+    for (offset, words) in [(1, 1), (0, 0)] {
+        let mut session = Session::with(Doc {
+            nodes: vec![quote()],
+        });
+        session.caret = Caret::at(0, offset);
+        session
+            .handle(
+                &InputEvent::new("insertText", Some("x".to_owned()), Vec::new(), false),
+                0,
+            )
+            .unwrap_or_else(|why| panic!("refused: {why}"));
+        assert_eq!(session.doc.nodes.len(), 2);
+        assert_eq!(
+            session.doc.nodes[words],
+            Node::plain(ParaKind::Paragraph, "x"),
+            "offset {offset}"
+        );
+        assert_eq!(session.caret.pos, Pos::new(words, 1));
+    }
+}

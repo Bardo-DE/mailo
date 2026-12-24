@@ -27,7 +27,7 @@ use super::templates::{self, SAVE_KEY};
 use mail_domain::{DeliveryReport, Priority, ReceiptRequest};
 use mail_ui_kit::actions::{self, Own};
 use mail_ui_kit::menu::{anchor_at, menu_items};
-use mail_ui_kit::menus::{snooze_help, when_words};
+use mail_ui_kit::menus::when_words;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::widgets::pull_down_button::{PullDownButton, PullDownFace};
 
@@ -50,7 +50,7 @@ pub const SEND_OPTIONS: &str = copy::aria::SEND_OPTIONS;
 /// And the foot's ⋯.
 pub const MORE: &str = copy::aria::MORE;
 
-/// Send ▾: Send Later ▸, Remind Me If No Reply ▸, and Ask for Read Receipt, each checked as the
+/// Send ▾: Send Later ▸ and Remind Me If No Reply ▸, each checked as the
 /// page has it.
 pub fn send_items(
     page: &Page,
@@ -70,7 +70,7 @@ pub fn send_items(
         .filter_map(|when| {
             let at = when.due(now, zone)?;
             let item = Line::new(when.key().to_owned(), when.label(clock))
-                .with_hint(snooze_help(at, zone, clock))
+                .with_hint(when_words(at, now, zone, clock))
                 .with_check(if page.when == when {
                     Check::On
                 } else {
@@ -89,11 +89,6 @@ pub fn send_items(
     }
     later.push(pick);
     let remind = menu_items("", &remind_choices(page.remind, now, zone, clock), false);
-    let asked = if page.receipt == ReceiptRequest::Requested {
-        Check::On
-    } else {
-        Check::Off
-    };
     vec![
         Line::Submenu {
             title: copy::menus::SEND_LATER.to_owned(),
@@ -107,7 +102,6 @@ pub fn send_items(
             availability: Availability::Enabled,
             children: prefixed(REMIND, remind),
         },
-        Line::new(receipt::KEY.to_owned(), receipt::ASK).with_check(asked),
     ]
 }
 
@@ -117,9 +111,6 @@ pub fn pick_send(page: &mut Page, key: &str) {
         super::props::pick_sends(page, when);
     } else if let Some(choice) = key.strip_prefix(REMIND) {
         pick_remind(page, choice);
-    } else if key == receipt::KEY {
-        page.toggle_receipt();
-        page.float = Float::Closed;
     } else {
         page.float = Float::Closed;
     }
@@ -144,7 +135,7 @@ fn priority_name(priority: Priority) -> &'static str {
 }
 
 /// The foot's ⋯: Security ▸ (None, OpenPGP ▸, S/MIME ▸), Priority ▸ (High, Normal, Low), Request
-/// Delivery Receipt, Show Plain Text, Save as Template…, then Keep for Later (Esc) and Delete
+/// Read Receipt, Request Delivery Receipt, Show Plain Text, Save as Template…, then Keep for Later (Esc) and Delete
 /// Draft, which has an undo. Request Delivery Receipt is left out where the sending account has no
 /// way to ask (`delivery_offered` is false), so the menu never offers what does nothing.
 pub fn more_items(page: &Page, delivery_offered: bool) -> Vec<Line<String>> {
@@ -190,6 +181,11 @@ pub fn more_items(page: &Page, delivery_offered: bool) -> Vec<Line<String>> {
                 .collect(),
         },
     ];
+    // The two receipts stand together, worded alike.
+    items.push(
+        Line::new(receipt::KEY.to_owned(), copy::menus::REQUEST_READ_RECEIPT)
+            .with_check(check(page.receipt == ReceiptRequest::Requested)),
+    );
     if delivery_offered {
         items.push(
             Line::new(DELIVERY.to_owned(), copy::menus::REQUEST_DELIVERY_RECEIPT)
@@ -241,6 +237,10 @@ pub fn pick_more(page: &mut Page, key: &str) -> More {
         return More::Done;
     }
     match key {
+        receipt::KEY => {
+            page.toggle_receipt();
+            More::Done
+        }
         DELIVERY => {
             page.toggle_delivery();
             More::Done

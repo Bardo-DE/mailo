@@ -8,6 +8,7 @@ use crate::compose::css;
 use dioxus::prelude::*;
 use keymap::StandardAction;
 use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::content::label::{Label, LabelRole};
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::components::controls::segmented::Tracking;
 use ui_components::components::menus::pop_up_button::PopUpButton;
@@ -50,16 +51,19 @@ fn hinted(nodes: &[Node]) -> bool {
 
 #[component]
 pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()>) -> Element {
-    // The float's box: the UI kit's menus float against it when the caret has no rect yet.
-    let mut at_caret = use_signal(|| None::<MountedRef>);
+    // The body's box, there as long as the body is: what a float hangs from while the surface has
+    // no rect for the caret, as after a menu took the keyboard.
+    let mut body_box = use_signal(|| None::<MountedRef>);
     // The surface measures the caret and the selection itself.
     let marks = use_signal(super::surface::Marks::default);
     // Whether the surface has the keyboard: the bubble is drawn only then, so a selection left
     // behind in the body puts no bar over the subject or the header lines while one of them is
     // being typed in.
     let focus = use_signal(|| EditFocus::Out);
+    // What an input method is composing: the hint gives way to it.
+    let preedit = use_signal(|| None::<String>);
     let read = page.read();
-    let only_empty = hinted(&read.session.doc.nodes);
+    let only_empty = hinted(&read.session.doc.nodes) && preedit.read().is_none();
     let float = read.float.clone();
     // Plain text carries no formatting, so there is none to offer.
     let bar = read.selection.is_some()
@@ -70,7 +74,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 Float::Link(_) | Float::Colour | Float::FormatMenu
             ));
     drop(read);
-    let editable = rsx! { super::surface::Surface { page, shell, on_attach, class: css::c_body, marks, focus } };
+    let editable = rsx! { super::surface::Surface { page, shell, on_attach, class: css::c_body, marks, focus, preedit } };
     // Where the `/` and `@` menus float: the caret's own rect, and the float boxes and the bubble
     // are placed from the surface's measures.
     let (at, below, above) = (
@@ -78,13 +82,15 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
             marks
                 .read()
                 .at
-                .map_or_else(|| anchor_at(at_caret()), Anchor::Rect)
+                .map_or_else(|| anchor_at(body_box()), Anchor::Rect)
         },
         marks.read().below_caret(),
         marks.read().above_selection(),
     );
     rsx! {
-        div { class: css::c_edit,
+        div {
+            class: css::c_edit,
+            onmounted: move |event| body_box.set(Some(MountedRef(event.data()))),
             {editable}
             // The surface draws its own text, so the hint is an element laid over where the
             // first paragraph starts, and lets every press through to the page.
@@ -102,7 +108,6 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                         class: css::c_float,
                         "data-anchor": "below",
                         style: below.clone(),
-                        onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
                     }
                     Menu::<String> {
                         placement: MenuPlacement::Popup,
@@ -123,7 +128,6 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                         class: css::c_float,
                         "data-anchor": "below",
                         style: below.clone(),
-                        onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
                     }
                     Menu::<String> {
                         placement: MenuPlacement::Popup,
@@ -144,7 +148,6 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                         class: css::c_float,
                         "data-anchor": "below",
                         style: below.clone(),
-                        onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
                     }
                     Menu::<String> {
                         placement: MenuPlacement::Popup,
@@ -166,7 +169,6 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                         class: css::c_float,
                         "data-anchor": "below",
                         style: below.clone(),
-                        onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
                     }
                     Popover {
                         anchor: at(),
@@ -177,13 +179,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                     }
                 },
                 Float::SaveTemplate(_) | Float::Templates { .. } => rsx! {
-                    div {
-                        class: css::c_float,
-                        "data-anchor": "below",
-                        style: below.clone(),
-                        onmounted: move |event| at_caret.set(Some(MountedRef(event.data()))),
-                        TemplateFloat { page, shell, at: at_caret() }
-                    }
+                    TemplateFloat { page, shell, at: at() }
                 },
                 _ if bar => rsx! { Bubble { page, place: above } },
                 _ => rsx! {},
@@ -422,6 +418,8 @@ pub fn covered(page: &Page, range: Range, mark: Mark) -> bool {
 /// segmented control that holds any number down), inline code and a link.
 #[component]
 fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
+    // Why the typed link was not taken, said under the field until it is typed in again.
+    let mut wrong = use_signal(|| None::<String>);
     let read = page.read();
     let Some(range) = read.selection else {
         return rsx! {};
@@ -480,22 +478,29 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
                             let key = event.key().to_string();
                             if key == "Enter" {
                                 event.prevent_default();
-                                link(page);
+                                wrong.set(link(page));
                             } else if key == "Escape" {
                                 // The field's: it does not go on to park the draft.
                                 event.prevent_default();
                                 event.stop_propagation();
+                                wrong.set(None);
                                 page.write().float = Float::Closed;
                                 mail_ui_kit::host::Host::focus_next_frame(".c-body");
                             }
                         },
                         TextField {
-                            label: "Paste a link, then Enter".to_owned(),
+                            label: copy::fields::PASTE_A_LINK.to_owned(),
                             bezeled: false,
-                            placeholder: "Paste a link, then Enter".to_owned(),
+                            placeholder: copy::fields::PASTE_A_LINK.to_owned(),
                             value: typed,
                             common: classed(css::link_field),
-                            oninput: move |value: String| page.write().float = Float::Link(value),
+                            oninput: move |value: String| {
+                                wrong.set(None);
+                                page.write().float = Float::Link(value);
+                            },
+                        }
+                        if let Some(why) = wrong() {
+                            Label { text: why, role: LabelRole::Secondary }
                         }
                     }
                 },
@@ -539,11 +544,46 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
     }
 }
 
-/// The bubble's link field opens and takes the keyboard, so what is typed goes to it and not over
-/// the selection.
+/// The bubble's link field opens holding the link the selection has, and takes the keyboard, so
+/// what is typed goes to it and not over the selection.
 fn open_link(mut page: Signal<Page>) {
-    page.write().float = Float::Link(String::new());
+    let now = linked(&page.read()).map_or_else(String::new, |url| url.as_str().to_owned());
+    page.write().float = Float::Link(now);
     mail_ui_kit::host::Host::focus_next_frame("[*|data-bubble=link] input");
+}
+
+/// The first link on the selected text.
+fn linked(page: &Page) -> Option<mail_logic::reader::SafeUrl> {
+    let range = page.selection?.ordered();
+    page.session
+        .doc
+        .nodes
+        .iter()
+        .enumerate()
+        .take(range.end.node + 1)
+        .skip(range.start.node)
+        .find_map(|(index, node)| {
+            let Node::Para { runs, .. } = node else {
+                return None;
+            };
+            let from = if index == range.start.node {
+                range.start.offset
+            } else {
+                0
+            };
+            let to = if index == range.end.node {
+                range.end.offset
+            } else {
+                usize::MAX
+            };
+            let mut seen = 0usize;
+            runs.iter().find_map(|run| {
+                let len = mail_logic::editor::grapheme_len(&run.text);
+                let overlaps = seen < to && seen + len > from;
+                seen += len;
+                overlaps.then(|| run.marks.link.clone()).flatten()
+            })
+        })
 }
 
 /// The editor command a mark's segment runs.
@@ -557,30 +597,29 @@ fn mark_command(mark: Mark) -> &'static str {
     }
 }
 
-/// The typed link over the selection. Only `http`, `https` and `mailto` are links.
-fn link(mut page: Signal<Page>) {
+/// The typed link over the selection, or with nothing typed the selection's link taken off. Only
+/// `http`, `https` and `mailto` are links; why a text is not one is returned.
+fn link(mut page: Signal<Page>) -> Option<String> {
     let (range, typed) = {
         let read = page.read();
         match (&read.selection, &read.float) {
             (Some(range), Float::Link(typed)) => (*range, typed.trim().to_owned()),
-            _ => return,
+            _ => return None,
         }
     };
-    let Ok(url) = typed.parse::<mail_logic::reader::SafeUrl>() else {
-        page.write().notice = Some(format!("“{typed}” isn’t a web or mail link"));
-        return;
+    let url = if typed.is_empty() {
+        None
+    } else {
+        match typed.parse::<mail_logic::reader::SafeUrl>() {
+            Ok(url) => Some(url),
+            Err(_) => return Some(copy::errors::not_a_link(&typed)),
+        }
     };
     let caret = page.read().session.caret;
     let mut write = page.write();
-    commit(
-        &mut write,
-        vec![Op::SetLink {
-            range,
-            url: Some(url),
-        }],
-        caret,
-    );
+    commit(&mut write, vec![Op::SetLink { range, url }], caret);
     write.float = Float::Closed;
     // The field goes with the float: the body takes the keyboard back, and the bar with it.
     mail_ui_kit::host::Host::focus_next_frame(".c-body");
+    None
 }

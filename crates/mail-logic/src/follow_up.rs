@@ -41,7 +41,9 @@ pub fn due(
         typed => typed.trim().to_owned(),
     };
     if phrase.is_empty() {
-        return Err(TimeError::Blank);
+        return Err(TimeError::Blank {
+            example: crate::snooze::example_day(from.to_zoned(zone.clone()).date()),
+        });
     }
     let at = crate::snooze::snooze_until(&phrase, from, zone)?;
     if at <= from {

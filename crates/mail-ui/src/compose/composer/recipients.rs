@@ -27,7 +27,10 @@ pub async fn typed(mut page: Signal<Page>, list: List, value: String, client: &C
     let committed = {
         let mut write = page.write();
         unmark(&mut write, list);
-        if let Some(done) = value.strip_suffix(',') {
+        if is_list(&value) {
+            commit_list(&mut write, list, &value);
+            true
+        } else if let Some(done) = value.strip_suffix([',', ';']) {
             *write.typed_mut(list) = done.to_owned();
             commit_typed(&mut write, list);
             true
@@ -61,6 +64,42 @@ pub async fn typed(mut page: Signal<Page>, list: List, value: String, client: &C
     } else {
         Float::People { list, active: 0 }
     };
+}
+
+/// Whether `value` is a list that arrived at once, as a paste does: lines, or several addresses
+/// parted by commas or semicolons.
+fn is_list(value: &str) -> bool {
+    value.contains(['\n', '\r']) || (value.matches('@').count() > 1 && value.contains([',', ';']))
+}
+
+/// Each address in `value` as a chip; what is not one stays in the field, marked with why.
+fn commit_list(page: &mut Page, list: List, value: &str) {
+    use mail_core::client::compose::addresses::parse_addresses;
+    let mut left = Vec::new();
+    for line in value
+        .split(['\n', '\r'])
+        .filter(|line| !line.trim().is_empty())
+    {
+        // A whole line first: a quoted name may hold a comma.
+        let entries: Vec<&str> = if parse_addresses(line).is_ok() {
+            vec![line]
+        } else {
+            line.split([',', ';']).collect()
+        };
+        for entry in entries.into_iter().filter(|entry| !entry.trim().is_empty()) {
+            match parse_addresses(entry) {
+                Ok(addresses) => {
+                    for address in &addresses {
+                        add(page, list, person(address));
+                    }
+                }
+                Err(_) => left.push(entry.trim()),
+            }
+        }
+    }
+    *page.typed_mut(list) = left.join(", ");
+    page.float = Float::Closed;
+    commit_typed(page, list);
 }
 
 /// Give each chip that is only its address's local part the name the book holds for it, so an

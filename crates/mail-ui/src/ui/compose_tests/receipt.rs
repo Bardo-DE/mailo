@@ -1,10 +1,11 @@
-//! Asking for a read receipt: Send ▾'s item, the row it shows while on, and the draft it saves.
+//! Asking for a read receipt: ⋯'s item, the row it shows while on, and the draft it saves.
 
 use super::*;
-use crate::compose::composer::foot::pick_send;
+use crate::compose::composer::foot::pick_more;
 use crate::compose::composer::page::Float;
-use crate::compose::composer::receipt::{ASK, KEY, OFF_KEY};
+use crate::compose::composer::receipt::{KEY, OFF_KEY};
 use crate::ui::fixtures::{click, seeded};
+use mail_ui_model::copy::menus::REQUEST_READ_RECEIPT as ASK;
 
 /// Let the page's autosave run until the stored draft asks as `want`, or give up after ten
 /// seconds of the machine's time, which the store answers on whatever the test's clock says.
@@ -43,16 +44,13 @@ async fn asking_is_autosaved_shown_as_a_row_and_can_be_set_back_to_off() {
     assert!(!markup.contains("data-row=\"receipt\""), "{markup}");
 
     let mut page = window.page();
-    window
-        .dom
-        .in_runtime(|| page.write().float = Float::SendMenu);
+    window.dom.in_runtime(|| page.write().float = Float::More);
     let markup = window.render();
-    assert!(
-        markup.contains(ASK),
-        "Send ▾ has no receipt item:\n{markup}"
-    );
+    assert!(markup.contains(ASK), "⋯ has no receipt item:\n{markup}");
 
-    window.dom.in_runtime(|| pick_send(&mut page.write(), KEY));
+    window.dom.in_runtime(|| {
+        pick_more(&mut page.write(), KEY);
+    });
     let markup = window.render();
     assert!(markup.contains("data-row=\"receipt\""), "{markup}");
     saved_as(&mut window, &client, draft.id, ReceiptRequest::Requested).await;

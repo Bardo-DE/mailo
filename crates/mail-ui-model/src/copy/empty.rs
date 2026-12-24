@@ -92,3 +92,8 @@ pub fn nothing_in(place: &PlaceId) -> &'static str {
         OwnPlace::Vips => "No mail from your VIPs",
     }
 }
+/// In place of a draft's page: it is not there, it has gone out, or it is being written in
+/// another window.
+pub const DRAFT_GONE: &str = "That draft is gone.";
+pub const DRAFT_SENT: &str = "That message has been sent.";
+pub const DRAFT_ELSEWHERE: &str = "That draft is open in another window.";

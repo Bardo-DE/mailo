@@ -129,7 +129,6 @@ fn slash_filter_order() {
         ["Heading 1", "Heading 2", "Heading 3"],
         "he: names first"
     );
-    assert_eq!(names("tab")[0], "Table");
     assert_eq!(names("hr")[0], "Divider", "a keyword finds its row");
     assert_eq!(names("dvdr")[0], "Divider", "fuzzy, last");
     assert!(names("zzzz").is_empty());

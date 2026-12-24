@@ -13,7 +13,7 @@ pub use super::items::{
 };
 use super::page::{Float, Page};
 use mail_logic::editor::{
-    Action, Caret, ImageRef, InputEvent, Node, Object, Op, ParaKind, Pos, Range, Table, apply_all,
+    Action, Caret, ImageRef, InputEvent, Node, Object, Op, ParaKind, Pos, Range, apply_all,
     catalog, joins_cc, node_len, runs_text, settled, turn, turn_into,
 };
 use mail_ui_kit::lines::List;
@@ -248,16 +248,6 @@ pub fn pick_slash(page: &mut Page, key: &str, today: &str) -> Picked {
         Action::Image => {
             commit(page, ops, Caret::at(at.node, at.offset));
             return Picked::Image;
-        }
-        Action::Table => {
-            let table = Table {
-                rows: vec![
-                    vec!["Item".to_owned(), "Detail".to_owned()],
-                    vec![String::new(), String::new()],
-                    vec![String::new(), String::new()],
-                ],
-            };
-            return insert_object(page, ops, at, Object::Table(table));
         }
         Action::Signature => return insert_object(page, ops, at, Object::Signature),
     };

@@ -63,6 +63,53 @@ impl Compose<'_> {
             .await
     }
 
+    /// `crate::compose::detach_file`.
+    pub async fn detach_file(
+        &self,
+        draft: DraftId,
+        nth: usize,
+        now: Timestamp,
+    ) -> Result<Draft, CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let done = crate::compose::detach_file(&mut write, draft, nth, now).await?;
+                write.commit().await?;
+                Ok(done)
+            })
+            .await
+    }
+
+    /// Rewrite the stored draft `draft` as `edit` says, in a task of the client's own: nothing
+    /// waits for it here, the caller going away cannot cancel it, and a stop of the client waits
+    /// for it. `turn` is awaited first and its value held while the draft is written; `None`
+    /// from it, or from `edit`, writes nothing. A draft that is gone is not written back.
+    pub fn save_behind<T: Send + 'static>(
+        &self,
+        draft: DraftId,
+        turn: impl Future<Output = Option<T>> + Send + 'static,
+        edit: impl FnOnce(&Draft) -> Option<Draft> + Send + 'static,
+    ) {
+        self.0.task(move |shared| async move {
+            let Some(_turn) = turn.await else {
+                return;
+            };
+            let wrote: Result<(), CallError> = async {
+                let mut write = shared.store().write().await?;
+                let Some(base) = crate::read::draft(&mut write, draft).await? else {
+                    return Ok(());
+                };
+                if let Some(edited) = edit(&base) {
+                    crate::compose::save(&mut write, &edited).await?;
+                    write.commit().await?;
+                }
+                Ok(())
+            }
+            .await;
+            wrote.or_log("a draft could not be written as its page closed");
+        });
+    }
+
     /// `crate::compose::attached_to`.
     pub async fn attached_to(&self, draft: &Draft) -> Vec<(String, String)> {
         let draft = draft.clone();

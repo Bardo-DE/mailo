@@ -15,7 +15,7 @@ use mail_ui_kit::style as shared;
 use super::page::{Float, Page};
 use super::props::ChoiceRow;
 use mail_ui_kit::menu::{MenuItem, MenuKey, Right, menu_key};
-use mail_ui_kit::menus::{snooze_help, when_in_sentence, when_words};
+use mail_ui_kit::menus::{when_in_sentence, when_words};
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::fields::text_field_model::Invalid;
 use ui_components::host::measure::MountedRef;
@@ -96,7 +96,7 @@ pub(crate) fn remind_choices(
                 key,
                 Icon::Bell,
                 says,
-                Some(snooze_help(at, zone, clock)),
+                Some(when_words(at, now, zone, clock)),
                 remind == Remind::After(key),
             ))
         })

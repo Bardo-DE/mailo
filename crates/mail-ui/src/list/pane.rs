@@ -411,9 +411,10 @@ pub fn ThreadList(
         order.push(slot.clone());
         held.rows.insert(slot, (listed, selection));
     };
-    // A draft is selected while its composer is open.
+    // A draft is selected while its composer is open, or the keyboard rests on it.
+    let resting = shell.read().draft_cursor.or(composing);
     for draft in drafts() {
-        let selection = composing == Some(draft.id);
+        let selection = resting == Some(draft.id);
         let slot = Slot::Draft(draft.id.to_string());
         push_row(slot, Listed::Draft(draft), selection, &mut order);
     }
@@ -469,7 +470,9 @@ pub fn ThreadList(
             mail_row(Slot::Server(summary.id), conversation(summary), &mut order);
         }
     }
+    let draft_at = resting.filter(|resting| drafts().iter().any(|draft| draft.id == *resting));
     let cursor = match (shell.read().open, shell.read().focus) {
+        _ if draft_at.is_some() => draft_at.map(|draft| Slot::Draft(draft.to_string())),
         (Some(_), Some(message)) if order.contains(&Slot::Message(message)) => {
             Some(Slot::Message(message))
         }
@@ -496,6 +499,26 @@ pub fn ThreadList(
         }
         event.prevent_default();
         event.stop_propagation();
+    };
+    // Return on a draft opens it: the arrows only rest there, and keep the keyboard.
+    let pick_slot = move |slot: Slot| {
+        let Slot::Draft(key) = slot else {
+            return;
+        };
+        let found = drafts()
+            .iter()
+            .find(|draft| draft.id.to_string() == key)
+            .map(|draft| draft.id);
+        if let Some(draft) = found {
+            spawn(async move {
+                let client = mail_ui_kit::live::client();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a refusal is the composer's to say (`open_composer` logs it)"
+                )]
+                let _ = open_composer(&client, shell, Writes::Draft(draft)).await;
+            });
+        }
     };
     // Windowed: only the rows near the viewport are mounted, so a folder of ten thousand draws as
     // cheaply as one of twenty. Each item's height is known before it is drawn — a mail or draft
@@ -680,6 +703,9 @@ pub fn ThreadList(
                         overscan: Some(overscan()),
                         page_rows: PAGE_AHEAD,
                         cursor,
+                        // Only drafts are picked by Return here: a conversation's Return is the
+                        // window's.
+                        onpick: (!drafts().is_empty()).then(|| EventHandler::new(pick_slot)),
                         // The next page is asked for as the end of the list comes near.
                         near_end: move |()| {
                             if more() && !paging() {

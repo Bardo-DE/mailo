@@ -164,6 +164,8 @@ pub(super) fn Surface(
     class: &'static str,
     marks: Signal<Marks>,
     focus: Signal<EditFocus>,
+    /// What an input method is composing over the text, shown before it is in the document.
+    preedit: Signal<Option<String>>,
 ) -> Element {
     let handle = use_edit_handle();
     let window_keys = use_keys();
@@ -174,7 +176,6 @@ pub(super) fn Surface(
             handle.focus();
         }
     });
-    let preedit = use_signal(|| None::<String>);
     // Set while the surface hands over a key the menus or a chord took, so the key goes no
     // further (Escape closes the menu, it does not also park the draft).
     let taken = use_hook(|| Rc::new(Cell::new(false)));
@@ -311,6 +312,19 @@ fn scroller_of(page: &Page) -> &'static str {
     }
 }
 
+/// An inline reply's foot, while the caret is in the last of its lines: typing there grows the
+/// reply, and Send is kept under the line being written rather than off the window's edge.
+fn foot_below_caret(page: &Page) -> Option<&'static str> {
+    let last = page
+        .session
+        .doc
+        .nodes
+        .iter()
+        .rposition(|node| matches!(node, mail_logic::editor::Node::Para { .. }))?;
+    (page.kind == PageKind::Reply && page.session.caret.pos.node >= last)
+        .then_some(".inline-reply .c-foot")
+}
+
 /// The view coming to the caret, after what a person does at the keyboard: not after what only
 /// moves the caret's box, as a resize or Select All does, so a view wheeled away stays there.
 #[derive(Clone, Copy)]
@@ -328,12 +342,20 @@ impl Follow {
         let turn = asked() + 1;
         asked.set(turn);
         let view = scroller_of(&page.peek());
+        let foot = foot_below_caret(&page.peek());
         spawn(async move {
             base_machine::time::clock::sleep(base_machine::time::FRAME_TICK * 2).await;
             let Some(item) = mark.peek().clone().filter(|_| asked() == turn) else {
                 return;
             };
-            if let Found::Element(view) = use_document_host().geometry().find(view) {
+            let host = use_document_host();
+            if let Found::Element(view) = host.geometry().find(view) {
+                // The foot first, then the caret, which stays in view whatever the foot needs.
+                if let Some(foot) = foot
+                    && let Found::Element(foot) = host.geometry().find(foot)
+                {
+                    reveal(&view, &foot).await;
+                }
                 reveal(&view, &item).await;
             }
         });

@@ -244,6 +244,32 @@ async fn as_file(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(),
     Ok(())
 }
 
+/// Take the `index`th file of the strip off the draft.
+pub(super) fn remove(mut page: Signal<Page>, index: usize) {
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        let draft = page.peek().draft;
+        let now = jiff::Timestamp::now();
+        let removed = async {
+            life::save_shown(&client, page, now).await?;
+            client
+                .compose()
+                .detach_file(draft, index, now)
+                .await
+                .map_err(mail_ui_kit::remedy::told)
+        };
+        match removed.await {
+            Ok(stored) => {
+                let attached = client.compose().attached_to(&stored).await;
+                let mut write = page.write();
+                write.attached = attached;
+                write.guard = Guard::Clear;
+            }
+            Err(why) => page.write().notice = Some(why),
+        }
+    });
+}
+
 /// Store the picture `bytes`, named `name`, on the draft, and show it in the body at the caret,
 /// as one undo step. The page is saved first, so the client's draft is the page's when the
 /// picture is added to it. A picture the body cannot take is [`BodyRefused::AsFile`].

@@ -42,7 +42,7 @@ use mail_ui_kit::lines::{Line, list_label};
 use mail_ui_kit::menu::{
     Floating, MenuItem, MenuKey, Right, Tile, anchor_at, menu_items, menu_key,
 };
-use mail_ui_kit::menus::snooze_help;
+use mail_ui_kit::menus::when_words;
 use mail_ui_kit::provider_chip::ProvChip;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
@@ -76,7 +76,10 @@ pub fn Props(page: Signal<Page>, shell: Signal<Shell>) -> Element {
             Line {
                 label: list_label(List::To),
                 row: "to",
-                Recipients { page, list: List::To, refused }
+                // The chips wrap among themselves, so "Cc" and "Bcc" keep to the first line.
+                div { class: css::c_to,
+                    Recipients { page, list: List::To, refused }
+                }
                 if !cc {
                     Reveal { page, list: List::Cc }
                 }
@@ -377,7 +380,9 @@ pub fn sends_items(
     let mut items: Vec<MenuItem> = When::ALL
         .into_iter()
         .map(|choice| {
-            let help = choice.due(now, zone).map(|at| snooze_help(at, zone, clock));
+            let help = choice
+                .due(now, zone)
+                .map(|at| when_words(at, now, zone, clock));
             let icon = if choice == When::Now {
                 Icon::Send
             } else {
@@ -457,6 +462,7 @@ pub(super) fn Attached(page: Signal<Page>) -> Element {
                     key: "{index}-{name}",
                     variant: ChipVariant::Neutral,
                     text: format!("{} · {name} · {size}", kind_of(&name)),
+                    onremove: move |()| super::attach::remove(page, index),
                 }
             }
             super::sizing::Sizing { page }
@@ -521,6 +527,7 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                 rsx! {
                     span {
                         key: "{address}",
+                        class: css::c_chip,
                         Chip {
                             variant: ChipVariant::Person(avatar),
                             text: person.name.clone(),
@@ -537,6 +544,19 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                 // Only a key that changes the page writes it: a write is a render, and one under
                 // every key the field types would race the text the field is editing.
                 let key = event.key().to_string();
+                // Tab takes the highlighted person and goes on to the next field; the menu never
+                // stays behind over another one.
+                if key == "Tab"
+                    && let Some(active) = menu
+                {
+                    let mut write = page.write();
+                    let items = people_items(&write, list);
+                    if let Some(item) = items.get(active.min(items.len().saturating_sub(1))) {
+                        pick_person(&mut write, list, &item.key);
+                    }
+                    write.float = Float::Closed;
+                    return;
+                }
                 match (menu_key(&key), menu) {
                     (Some(MenuKey::Down), Some(active)) => {
                         page.write().float = Float::People { list, active: active + 1 };
