@@ -93,6 +93,10 @@ hmac = "0.12"
 # mutation XSS lives). ammonia does not re-export html5ever, so it is named here. If an ammonia
 # bump moves it, move this line in the same commit.
 ammonia = "4"
+# Every kind of file as a page of one of a few shapes, and the card such a page is drawn in. Each
+# format is a feature, asked for where it is needed.
+anyview = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.1.0", default-features = false }
+anyview-card = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.1.0" }
 html5ever = "0.40"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
 mail-parser = { version = "1.0", features = ["full_encoding"] }

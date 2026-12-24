@@ -35,9 +35,9 @@ keyring = [
     "dep:apple-native-keyring-store",
     "dep:windows-native-keyring-store",
 ]
-# A PDF attachment's pages for the preview (`preview.rs`), by pdfrum. Without it a PDF has no
+# A PDF attachment's pages for the preview (`attachment_image.rs`), by anyview. Without it a PDF has no
 # preview ("could not be read") and everything else previews as before.
-pdf = ["dep:pdfrum"]
+pdf = ["anyview/pdf"]
 # The doubles a front end's tests swap in (`mail_core::testing`, the secrets', the wire's and the
 # client's): off in the program.
 testing = ["mail-store/testing", "tokio/test-util", "tokio/rt-multi-thread"]
@@ -70,9 +70,8 @@ reqwest = { workspace = true, features = ["charset", "http2", "json", "rustls-no
 jiff.workspace = true
 # Only the error type: a `re:/pattern/` the search refuses is `CoreError::Regex`. The search is `mail-logic`'s.
 regex.workspace = true
-# Provider icons, and the reader's attachment previews (`preview.rs`): PNG, JPEG, GIF and WebP,
-# decoded under size limits. Already in the lock through blitz-dom and the UI kit, with these codecs;
-# no other format is decoded, and SVG is never drawn.
+# Provider icons, a picture made smaller to send, and the PNG a preview or a logo is written as.
+# Already in the lock through blitz-dom and the UI kit, with these codecs.
 image = { workspace = true, features = ["ico", "jpeg", "gif", "webp"] }
 base64.workspace = true
 thiserror.workspace = true
@@ -90,8 +89,9 @@ zeroize.workspace = true
 # sealing (`smime/`). rPGP's own `rand` generation; already in the tree. For every target: it had
 # been listed under Linux alone, where `pgp/` would not have built anywhere else.
 rand.workspace = true
-# A PDF attachment's pages (`preview.rs`): the UI kit rasterises only a first page.
-pdfrum = { workspace = true, optional = true }
+# Attachments' pictures and PDF pages (`attachment_image.rs`) and brand logos (`bimi/`), read and
+# drawn as pixels. It knows no window, and SVG only where it is asked to.
+anyview = { workspace = true, features = ["image", "svg"] }
 
 # CardDAV's request bodies and `207 Multi-Status` replies, as text.
 dav-proto.workspace = true
@@ -104,10 +104,6 @@ blake3.workspace = true
 tokio-tungstenite.workspace = true
 # The registered domain of a host, for BIMI's organisational domain.
 psl.workspace = true
-# Brand logos (`bimi/`): an SVG drawn to pixels off the thread that draws the window. resvg
-# (Apache-2.0 OR MIT) over the usvg and tiny-skia already in the tree through Blitz. Default
-# features off: no system fonts, no raster images, so a logo can load nothing but itself.
-resvg = { version = "0.50", default-features = false }
 # The logo's cache key. Already here through S/MIME.
 sha2.workspace = true
 hex.workspace = true

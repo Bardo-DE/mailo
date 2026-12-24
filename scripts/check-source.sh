@@ -48,13 +48,13 @@ if window_code '^[[:space:]]*(button|input|select|textarea|svg) \{' | grep -v -E
   fail=1
 fi
 
-# Within the window, anyview is named by the reader's attachment code only
+# Within the window, anyview and its card are named by the reader's attachment code only
 # (`mail-ui`'s `reader::reading`), behind the `anyview` feature: the strip's thumbnail, Peek's card, and the adapter
 # between them.
-if grep -rnE '\banyview_(core|peek)\b' crates --include='*.rs' \
+if grep -rnE '\banyview(_card)?::' crates/mail-ui crates/mail-ui-kit crates/mail-ui-model crates/mail-app --include='*.rs' \
   | grep -vE '^crates/mail-ui/src/reader/reading/(anyview|thumb|peek/part)\.rs:|^crates/mail-app/tests/app/native_anyview\.rs:' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
-  echo "anyview_core and anyview_peek belong to mail-ui's reader/reading/anyview.rs, thumb.rs and peek/part.rs: see scripts/check-source.sh"
+  echo "anyview and anyview_card belong, in the window, to mail-ui's reader/reading/anyview.rs, thumb.rs and peek/part.rs: see scripts/check-source.sh"
   fail=1
 fi
 

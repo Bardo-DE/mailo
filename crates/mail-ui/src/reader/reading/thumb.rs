@@ -8,9 +8,9 @@
 //! at once.
 //!
 //! A picture mailo decodes and a PDF's first page are drawn as they always were. With the
-//! `anyview` feature, a part of any other kind that anyview can show as a picture (a bitmap, an
-//! SVG, a recording's cover) is drawn by anyview's pane, media only; one it has only facts for
-//! keeps the paperclip (`peek/previewer.rs` says who draws which).
+//! `anyview` feature, a part of any other kind that anyview can show as a picture (a bitmap, a
+//! font, a recording's cover) is drawn by anyview's card, without its facts; any other keeps the
+//! paperclip (`peek/previewer.rs` says who draws which).
 
 use crate::reader::css;
 use std::sync::Mutex;
@@ -35,7 +35,7 @@ const KEPT: usize = 64;
 /// How many of anyview's to remember: each holds its decoded pixels (up to a megapixel), not a
 /// small PNG, so fewer.
 #[cfg(feature = "anyview")]
-const KEPT_PEEKED: usize = 8;
+const KEPT_LOOKED: usize = 8;
 
 /// What the strip draws for one part.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,7 +46,7 @@ pub(super) enum Shown {
     Pdf(PdfPage),
     /// A picture anyview made of a part mailo does not decode.
     #[cfg(feature = "anyview")]
-    Peeked(std::sync::Arc<anyview_peek::AnyPeeked>),
+    Looked(super::anyview::Looked),
     /// A picture here that is not drawn, and why.
     Refused(String),
 }
@@ -72,10 +72,10 @@ fn remember(key: (MessageId, usize), shown: &Shown) {
     }
     #[cfg(feature = "anyview")]
     {
-        let peeked = |entry: &((MessageId, usize), Shown)| matches!(entry.1, Shown::Peeked(_));
-        while cache.iter().filter(|entry| peeked(entry)).count() > KEPT_PEEKED {
+        let looked = |entry: &((MessageId, usize), Shown)| matches!(entry.1, Shown::Looked(_));
+        while cache.iter().filter(|entry| looked(entry)).count() > KEPT_LOOKED {
             // The oldest of them: the cache is oldest first.
-            if let Some(oldest) = cache.iter().position(peeked) {
+            if let Some(oldest) = cache.iter().position(looked) {
                 cache.remove(oldest);
             }
         }
@@ -87,7 +87,7 @@ fn remember(key: (MessageId, usize), shown: &Shown) {
 async fn beyond_mailo(client: &Client, message: MessageId, index: usize) -> Shown {
     use super::anyview::{Seen, see};
     match see(client, message, index).await {
-        Seen::Ready(peeked) if peeked.still().is_some() => Shown::Peeked(peeked),
+        Seen::Ready(looked) if looked.is_picture() => Shown::Looked(looked),
         Seen::Ready(_) | Seen::NotHere | Seen::Own | Seen::Failed(_) => Shown::Nothing,
     }
 }
@@ -174,13 +174,11 @@ pub(super) fn Thumb(
             rsx! { PdfThumb { page: page.clone(), size: room, label: Some(name.clone()) } },
         ),
         #[cfg(feature = "anyview")]
-        Shown::Peeked(peeked) => (
+        Shown::Looked(looked) => (
             css::att_thumb,
             rsx! {
-                anyview_peek::Card {
-                    peeked: peeked.clone(),
-                    parts: anyview_peek::Parts::of([anyview_peek::Part::Media]),
-                }
+                // Its picture alone: a tile has no room for facts.
+                anyview_card::Card { name: looked.name.clone(), page: looked.page.clone() }
             },
         ),
     };

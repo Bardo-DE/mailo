@@ -10,11 +10,10 @@
 # --- What may not be reached --------------------------------------------------------------------
 
 # The sans-I/O crates know no runtime, store, network or keyring, nor the UI
-# kit's capability probe, nor anyview (the attachment
-# peek and its card): only `mail-ui`'s reader draws, behind its `anyview` feature.
+# kit's capability probe, nor anyview, which reads and draws files.
 [[forbid]]
 crates = ["mail-domain", "mail-proto", "mail-logic", "mail-discover"]
-reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
+reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "ui-desktop", "zbus", "anyview*"]
 
 # Accounts and settings are mailo's own: the program reaches none of the desktop's packages for
 # either, and the pure crates none of its `base-*` ones.
@@ -32,15 +31,15 @@ crates = ["mail-domain", "mail-proto", "mail-logic"]
 reach_none = ["mail-discover"]
 
 # `mail-core` may use tokio and the network, but nothing that draws: the window's toolkit, the
-# renderer under it, anyview, or `mail-appkit`; the two front-ends sit over one core that knows neither.
+# renderer under it, the card `anyview` pages are drawn in, or `mail-appkit`; the two front-ends sit over one core that knows neither.
 [[forbid]]
 crates = ["mail-core"]
-reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-appkit"]
+reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-card", "mail-appkit"]
 
 # `mail-os` does no drawing: no toolkit, no renderer, no `mail-ui` (which would pull both in).
 [[forbid]]
 crates = ["mail-os"]
-reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
+reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-card", "mail-ui", "mail-ui-kit"]
 
 # `mail-ui-model` draws nothing and reaches neither the window nor what it is drawn from.
 # `settings-types` (the schema a settings page is drawn from, which knows no `dioxus`) is allowed
@@ -48,12 +47,12 @@ reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native
 # `mail-app`, draw nothing either is scripts/check-source.sh's.
 [[forbid]]
 crates = ["mail-ui-model"]
-reach_none = ["dioxus", "ui-components", "ui-motion", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
+reach_none = ["dioxus", "ui-components", "ui-motion", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-card", "mail-ui", "mail-ui-kit"]
 
-# Below the core, and drawing nothing: anyview is `mail-ui`'s reader's alone.
+# Below the core, and drawing nothing.
 [[forbid]]
 crates = ["mail-store"]
-reach_none = ["anyview-core", "anyview-peek"]
+reach_none = ["anyview*"]
 
 # The layers inside `mail-core` (the wire and the secrets beside the store, the drivers under the
 # engines, the client over all of it) are modules of one crate: scripts/check-source.sh holds them.

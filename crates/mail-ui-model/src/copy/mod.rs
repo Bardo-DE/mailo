@@ -23,6 +23,7 @@ pub mod confirm;
 pub mod controls;
 pub mod empty;
 pub mod errors;
+pub mod facts;
 pub mod fields;
 pub mod headers;
 pub mod menus;

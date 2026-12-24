@@ -14,7 +14,7 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 # What `mail-app`'s integration tests drive the window with (`testing`): off in the program.
 testing = ["dep:ui-harness"]
 # anyview's previews in the reader (`mail-ui`'s reader, behind `anyview`), named by `mail-app`.
-anyview = ["dep:anyview-peek", "dep:anyview-core"]
+anyview = ["dep:anyview", "dep:anyview-card"]
 
 # A class keeps the name its sheet gives it: the sheets are drawn as they are written.
 [package.metadata.stylance]
@@ -25,8 +25,10 @@ stylance.workspace = true
 email-headers.workspace = true
 email-quote.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
-anyview-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4", optional = true }
-anyview-peek = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.4", default-features = false, features = ["pane"], optional = true }
+# The attachments mailo does not draw itself: every format but SVG (nothing a sender sends is drawn
+# as one) and PDF (`mail-core` draws those), and the card a page is drawn in.
+anyview = { workspace = true, features = ["archive", "book", "font", "image", "media", "office", "table", "text", "tree"], optional = true }
+anyview-card = { workspace = true, optional = true }
 mime.workspace = true
 settings-types.workspace = true
 toml.workspace = true
@@ -120,7 +122,6 @@ ignored = ["mail-ui"]
 
 [dev-dependencies]
 tempfile.workspace = true
-# The kind anyview reads a peeked part as, which the reader's anyview tests name.
 # The headers and receipts the window's tests read (`reader_tests`).
 email-headers.workspace = true
 # `RemoteImages`, which the cache tests start from.

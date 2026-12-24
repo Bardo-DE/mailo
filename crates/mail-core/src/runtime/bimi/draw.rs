@@ -4,22 +4,24 @@
 //! external reference. Two layers keep that true whatever the file says. First the file is read
 //! as XML (no DTD, so no entity expansion) and refused when it is not that profile's shape:
 //! its root an SVG `svg` with `baseProfile="tiny-ps"`, and no script, foreign object, image,
-//! link or animation anywhere, no reference that is not to itself. Then it is drawn with resvg,
-//! whose parser runs no script, over an empty font database, with every `<image>` reference
-//! refused, so even a file that slipped past the first layer loads nothing. What comes out is a
+//! link or animation anywhere, no reference that is not to itself. Then it is drawn by `anyview`,
+//! which runs no script, sets no words and follows no reference out of the file, so even a file
+//! that slipped past the first layer loads nothing. What comes out is a
 //! [`SIZE`]-pixel PNG; the SVG itself is never handed to the window.
 
 use super::NoLogo;
-use resvg::{tiny_skia, usvg};
+use anyview::{Page, Size, View};
+use image::{ImageFormat, RgbaImage};
+use std::io::Cursor;
+use std::time::Duration;
 
 /// The side of the square a logo is drawn in, in pixels: an avatar at twice its size.
 pub const SIZE: u32 = 96;
 
-const SVG_NS: &str = "http://www.w3.org/2000/svg";
+/// The longest a logo may take to draw.
+const TIME: Duration = Duration::from_secs(10);
 
-/// The deepest one element may lie inside others: past what a logo does, and far below what the
-/// stack of the thread that draws it holds.
-const MAX_DEPTH: u32 = 128;
+const SVG_NS: &str = "http://www.w3.org/2000/svg";
 
 /// Elements the profile leaves out that could run, move, load or link, and `pattern`, which it
 /// leaves out too: patterns painted with patterns go as deep as the file is long, and a stack that
@@ -45,28 +47,25 @@ const REFUSED: &[&str] = &[
 /// `svg` checked and drawn as a PNG of [`SIZE`] × [`SIZE`], the logo centred in it.
 pub fn draw(svg: &[u8]) -> Result<Vec<u8>, NoLogo> {
     tiny_ps(svg)?;
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
-        },
-        max_depth: MAX_DEPTH,
-        ..usvg::Options::default()
+    let logo = View::options()
+        .timeout(TIME)
+        .read(Cursor::new(svg.to_vec()))
+        .and_then(|mut view| view.page(0, Size::new(SIZE, SIZE)))
+        .map_err(|why| refused(why.to_string()))?;
+    let Page::Image(logo) = logo else {
+        return Err(refused("it is not a drawing"));
     };
-    let tree = usvg::Tree::from_data(svg, &options).map_err(|e| refused(e.to_string()))?;
-    let size = tree.size();
-    let side = SIZE as f32;
-    let scale = (side / size.width()).min(side / size.height());
-    if !scale.is_finite() || scale <= 0.0 {
-        return Err(refused("it has no size"));
-    }
-    let transform = tiny_skia::Transform::from_scale(scale, scale).post_translate(
-        (side - size.width() * scale) / 2.0,
-        (side - size.height() * scale) / 2.0,
-    );
-    let mut pixmap = tiny_skia::Pixmap::new(SIZE, SIZE).ok_or_else(|| refused("no canvas"))?;
-    resvg::render(&tree, transform, &mut pixmap.as_mut());
-    pixmap.encode_png().map_err(|e| refused(e.to_string()))
+    let Size { width, height } = logo.size();
+    let logo =
+        RgbaImage::from_raw(width, height, logo.into_rgba()).ok_or_else(|| refused("no pixels"))?;
+    let mut square = RgbaImage::new(SIZE, SIZE);
+    let middle = |side: u32| i64::from(SIZE.saturating_sub(side) / 2);
+    image::imageops::replace(&mut square, &logo, middle(width), middle(height));
+    let mut png = Vec::new();
+    square
+        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+        .map_err(|why| refused(why.to_string()))?;
+    Ok(png)
 }
 
 fn refused(why: impl Into<String>) -> NoLogo {
@@ -144,12 +143,11 @@ mod tests {
         ))
         .unwrap();
         assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
-        let drawn = tiny_skia::Pixmap::decode_png(&png).unwrap();
+        let drawn = image::load_from_memory(&png).unwrap().into_rgba8();
         assert_eq!((drawn.width(), drawn.height()), (SIZE, SIZE));
-        let middle = drawn.pixel(SIZE / 2, SIZE / 2).unwrap();
         assert_eq!(
-            (middle.red(), middle.alpha()),
-            (255, 255),
+            drawn.get_pixel(SIZE / 2, SIZE / 2).0,
+            [255, 0, 0, 255],
             "the red square is drawn"
         );
     }

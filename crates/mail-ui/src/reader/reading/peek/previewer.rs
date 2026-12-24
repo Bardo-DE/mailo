@@ -1,11 +1,10 @@
 //! Who draws an attachment: mailo, or anyview.
 //!
-//! mailo draws what it has always drawn itself: the pictures it decodes under its own size limits
-//! (`mail_core::client::attachment_image`), a PDF a page at a time, and the calendars, contacts and messages it
-//! reads anyway (an invitation, a contact card, a forwarded message). Everything else goes to
-//! anyview, which peeks at the stored bytes and draws what it finds: a picture it can decode, a
-//! few lines, an archive's entries, or just the file's facts. With the `anyview` feature off, that
-//! is "no preview", as it was.
+//! mailo draws the pictures and the PDF pages that `mail_core::client::attachment_image` makes, and
+//! the calendars, contacts and messages it reads anyway (an invitation, a contact card, a forwarded
+//! message). Everything else goes to anyview's card, which draws what anyview finds in the stored
+//! bytes: a picture, a few lines, a table, an archive's entries, or just the file's facts. With the
+//! `anyview` feature off, that is "no preview".
 //!
 //! An SVG is neither's to draw. It is a document with scripts and references of its own, not a
 //! picture, and mailo never draws one from a sender (`mail_core::client::attachment_image`); a part that looks like

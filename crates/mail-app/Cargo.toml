@@ -84,12 +84,13 @@ path = "src/main.rs"
 # gate (`cargo check --workspace --no-default-features`), opens files in the system's app alone.
 default = ["desktop", "anyview"]
 desktop = ["mail-ui-kit/desktop"]
-# anyview's peek and card (github.com/Bardo-DE/anyview) for the attachments mailo does not draw
+# anyview's pages and their card (github.com/Bardo-DE/anyview) for the attachments mailo does not draw
 # itself: a picture in the reader's strip and a card in Peek, both over the stored bytes
 # (`reader/reading/anyview.rs` in `mail-ui`). On by default; off, the strip shows a picture's or a PDF's thumbnail
 # and Peek those, the calendars, contacts and messages mailo reads itself, and "no preview" for the
-# rest. It reaches the reader through the window (`mail-ui`'s `anyview`): `mail-core` and below
-# never reach anyview (`scripts/check-boundary.sh`).
+# rest. It reaches the reader through the window (`mail-ui`'s `anyview`). `mail-core` draws those
+# pictures and pages with anyview whether it is on or off, and never reaches the card
+# (`scripts/check-boundary.sh`).
 anyview = ["mail-ui/anyview"]
 
 [dependencies]

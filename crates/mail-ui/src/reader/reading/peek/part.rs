@@ -15,6 +15,8 @@ use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::MessageId;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+#[cfg(feature = "anyview")]
+use ui_components::components::fields::fact_list::Fact;
 use ui_components::prelude::*;
 use ui_components::style::appearance::peek::PeekMode;
 
@@ -34,7 +36,7 @@ pub(super) enum Drawn {
     Sheet(Sheet),
     /// What anyview made of a part mailo does not draw itself.
     #[cfg(feature = "anyview")]
-    Peeked(std::sync::Arc<anyview_peek::AnyPeeked>),
+    Looked(super::super::anyview::Looked),
     /// Why nothing is drawn.
     Said(String),
 }
@@ -115,7 +117,7 @@ pub(super) async fn picture(client: &Client, message: MessageId, index: usize, p
 async fn beyond_mailo(client: &Client, message: MessageId, index: usize) -> Drawn {
     use super::super::anyview::{Seen, see};
     match see(client, message, index).await {
-        Seen::Ready(peeked) => Drawn::Peeked(peeked),
+        Seen::Ready(looked) => Drawn::Looked(looked),
         Seen::NotHere => Drawn::Said(copy::status::NOT_DOWNLOADED.to_owned()),
         Seen::Own => Drawn::Said(copy::status::NO_PREVIEW.to_owned()),
         Seen::Failed(why) => Drawn::Said(copy::status::no_preview(&why)),
@@ -431,15 +433,16 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
         },
         Some(Drawn::Sheet(sheet)) => rsx! { SheetView { sheet } },
         #[cfg(feature = "anyview")]
-        Some(Drawn::Peeked(peeked)) => rsx! {
+        Some(Drawn::Looked(looked)) => rsx! {
             div { class: css::peek_card,
-                anyview_peek::Card {
-                    peeked,
-                    // The name is in the head already.
-                    parts: anyview_peek::Parts::of([
-                        anyview_peek::Part::Media,
-                        anyview_peek::Part::Facts,
-                    ]),
+                anyview_card::Card {
+                    name: looked.name,
+                    page: looked.page,
+                    facts: looked
+                        .facts
+                        .into_iter()
+                        .map(|(label, value)| Fact::new(label, value))
+                        .collect::<Vec<_>>(),
                 }
             }
         },

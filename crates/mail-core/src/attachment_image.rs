@@ -9,18 +9,20 @@
 //! sender's claim. PNG, JPEG, GIF (its first frame) and WebP are drawn, and a PDF's pages. SVG is
 //! never drawn: it is a document, with scripts and references of its own, not a picture.
 //!
-//! Every image is measured from its header before a pixel is decoded, and one past
-//! [`MAX_SIDE`] or [`MAX_PIXELS`] is refused with a sentence instead: a few hundred bytes can
-//! claim a picture that would take gigabytes to hold. The decoder is given the same limits, so a
-//! header that lies about its size still cannot allocate past [`MAX_ALLOC`].
+//! `anyview` reads and draws them. Every image is measured from its header before a pixel is
+//! decoded, and one past [`MAX_SIDE`] or [`MAX_PIXELS`] is refused with a sentence instead: a few
+//! hundred bytes can claim a picture that would take gigabytes to hold. `anyview` is held to the
+//! same pixels, so a header that lies about its size gains nothing.
 
 use crate::attach::AttachError;
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::Duration;
 
 use mail_logic::attachment_image::{Fit, Kind, Page, Picture, Refusal, Unavailable, sniff};
 
-use image::{ImageFormat, ImageReader, Limits};
+use anyview::{ErrorKind, Fact, Size, View};
+use image::{ImageFormat, Limits};
 use mail_domain::MessageId;
 use mail_store::{Store, blob};
 
@@ -36,22 +38,14 @@ pub const MAX_SIDE: u32 = 12_000;
 /// The most pixels an image decoded to preview it may have: 40 megapixels, 160 MB as RGBA.
 pub const MAX_PIXELS: u64 = 40_000_000;
 
-/// The most the decoder may allocate for one image.
+/// The most a decoder may allocate for one image.
 const MAX_ALLOC: u64 = 256 << 20;
+
+/// The longest one picture or page may take to draw.
+const MAX_TIME: Duration = Duration::from_secs(10);
 
 /// How many bytes decide what a part is.
 const SNIFF: usize = 16;
-
-/// The format an image of `kind` is decoded as: none for a PDF.
-fn format_of(kind: Kind) -> Option<ImageFormat> {
-    match kind {
-        Kind::Png => Some(ImageFormat::Png),
-        Kind::Jpeg => Some(ImageFormat::Jpeg),
-        Kind::Gif => Some(ImageFormat::Gif),
-        Kind::WebP => Some(ImageFormat::WebP),
-        Kind::Pdf => None,
-    }
-}
 
 /// The most bytes of `kind` read to preview it.
 fn max_bytes_of(kind: Kind) -> u64 {
@@ -113,39 +107,20 @@ pub(crate) fn decodable(width: u32, height: u32) -> bool {
 /// `bytes`, an image of `kind`, fitted into `fit` and written as a PNG. The header is read
 /// first, and an image [`decodable`] refuses is never decoded.
 pub fn picture(bytes: &[u8], kind: Kind, fit: Fit) -> Result<Picture, Refusal> {
-    let Some(format) = format_of(kind) else {
+    if kind == Kind::Pdf {
         return Err(Refusal::Unreadable);
-    };
-    // The header alone, under the reader's own default limits: the claim is what is measured,
-    // so the preview's tighter limits would refuse it here without saying what it claimed.
-    let (width, height) = ImageReader::with_format(Cursor::new(bytes), format)
-        .into_dimensions()
-        .map_err(|_| Refusal::Unreadable)?;
-    if !decodable(width, height) {
-        return Err(Refusal::TooLarge { width, height });
     }
-    let decode = || {
-        let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-        reader.limits(limits());
-        reader.decode()
-    };
-    let decoded = catch_unwind(AssertUnwindSafe(decode))
-        .map_err(|_| Refusal::Unreadable)?
-        .map_err(|_| Refusal::Unreadable)?;
-    let shown = if decoded.width() > fit.width || decoded.height() > fit.height {
-        decoded.thumbnail(fit.width, fit.height)
-    } else {
-        decoded
-    };
-    let mut png = Vec::new();
-    shown
-        .to_rgba8()
-        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
-        .map_err(|_| Refusal::Unreadable)?;
-    Ok(Picture {
-        uri: png_uri(&png),
-        width: shown.width(),
-        height: shown.height(),
+    looking_into(bytes.to_vec(), |view| {
+        let claimed = view.facts().iter().find_map(|fact| match fact {
+            Fact::Dimensions(size) => Some(*size),
+            _ => None,
+        });
+        match claimed {
+            Some(Size { width, height }) if !decodable(width, height) => {
+                Err(Refusal::TooLarge { width, height })
+            }
+            _ => drawn(view, 0, fit),
+        }
     })
 }
 
@@ -166,59 +141,65 @@ fn png_uri(png: &[u8]) -> String {
 }
 
 /// Page `number` (from 0) of the PDF `bytes`, fitted into `fit` on white. A number past the end
-/// is the last page. A panic in the reader on hostile bytes reads as unreadable.
+/// is the last page. Without the `pdf` feature there is no reader to ask, and a PDF is one that
+/// could not be read.
 pub fn pdf_page(bytes: Vec<u8>, number: u32, fit: Fit) -> Result<Page, Refusal> {
-    catch_unwind(AssertUnwindSafe(|| render_page(bytes, number, fit)))
-        .unwrap_or(Err(Refusal::Unreadable))
-}
-
-/// Without the `pdf` feature there is no reader to ask: a PDF is one that could not be read.
-#[cfg(not(feature = "pdf"))]
-fn render_page(_bytes: Vec<u8>, _number: u32, _fit: Fit) -> Result<Page, Refusal> {
-    Err(Refusal::Unreadable)
-}
-
-#[cfg(feature = "pdf")]
-fn render_page(bytes: Vec<u8>, number: u32, fit: Fit) -> Result<Page, Refusal> {
-    use pdfrum::{Document, Error, RenderOptions, VelloCpuBackend};
-    let doc = match Document::from_bytes(bytes) {
-        Ok(doc) => doc,
-        Err(Error::WrongPassword) => return Err(Refusal::Locked),
-        Err(_) => return Err(Refusal::Unreadable),
-    };
-    let count = doc.page_count();
-    if count == 0 {
-        return Err(Refusal::Empty);
-    }
-    let number = number.min(count - 1);
-    let page = doc.page(number).map_err(|_| Refusal::Unreadable)?;
-    let (width, height) = (page.width(), page.height());
-    if !(width > 0.0 && height > 0.0) {
-        return Err(Refusal::Unreadable);
-    }
-    let scale = (f64::from(fit.width) / width).min(f64::from(fit.height) / height);
-    let options = RenderOptions::builder()
-        .scale(scale)
-        .background(pdfrum::Color::WHITE)
-        .build();
-    let pixmap = page
-        .render_with(VelloCpuBackend, &options)
-        .map_err(|_| Refusal::Unreadable)?;
-    let (w, h) = (pixmap.width(), pixmap.height());
-    let rgba =
-        image::RgbaImage::from_raw(w, h, pixmap.to_straight_rgba()).ok_or(Refusal::Unreadable)?;
-    let mut png = Vec::new();
-    rgba.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
-        .map_err(|_| Refusal::Unreadable)?;
-    Ok(Page {
-        picture: Picture {
-            uri: png_uri(&png),
-            width: w,
-            height: h,
-        },
-        number,
-        count,
+    looking_into(bytes, |view| {
+        let count = u32::try_from(view.page_count()).unwrap_or(u32::MAX);
+        let last = count.checked_sub(1).ok_or(Refusal::Empty)?;
+        let number = number.min(last);
+        Ok(Page {
+            picture: drawn(view, number, fit)?,
+            number,
+            count,
+        })
     })
+}
+
+/// What `look` makes of `bytes` opened. A panic in a reader on hostile bytes reads as unreadable.
+fn looking_into<T>(
+    bytes: Vec<u8>,
+    look: impl FnOnce(&mut View) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
+    let options = View::options()
+        .max_bytes(MAX_PDF_BYTES)
+        .max_pixels(MAX_PIXELS)
+        .timeout(MAX_TIME)
+        .svg(false);
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut view = options.read(Cursor::new(bytes)).map_err(refusal)?;
+        look(&mut view)
+    }))
+    .unwrap_or(Err(Refusal::Unreadable))
+}
+
+/// Page `number` of `view`, fitted into `fit` and written as a PNG.
+fn drawn(view: &mut View, number: u32, fit: Fit) -> Result<Picture, Refusal> {
+    let fit = Size::new(fit.width, fit.height);
+    let page = view.page(number as usize, fit).map_err(refusal)?;
+    let anyview::Page::Image(image) = page else {
+        return Err(Refusal::Unreadable);
+    };
+    let Size { width, height } = image.size();
+    let pixels =
+        image::RgbaImage::from_raw(width, height, image.into_rgba()).ok_or(Refusal::Unreadable)?;
+    let mut png = Vec::new();
+    pixels
+        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+        .map_err(|_| Refusal::Unreadable)?;
+    Ok(Picture {
+        uri: png_uri(&png),
+        width,
+        height,
+    })
+}
+
+fn refusal(why: anyview::Error) -> Refusal {
+    match why.kind() {
+        ErrorKind::Locked => Refusal::Locked,
+        ErrorKind::TimedOut => Refusal::TooSlow,
+        _ => Refusal::Unreadable,
+    }
 }
 
 #[cfg(test)]

@@ -70,6 +70,8 @@ pub enum Refusal {
     TooLarge { width: u32, height: u32 },
     /// More bytes than are read to preview a part of its kind.
     TooManyBytes(u64),
+    /// Drawing it took longer than is waited for.
+    TooSlow,
     /// A PDF that needs a password.
     Locked,
     /// A PDF with no pages.
@@ -88,6 +90,7 @@ impl Refusal {
             Refusal::TooManyBytes(size) => {
                 format!("Too large to preview ({})", mail_domain::human_size(size))
             }
+            Refusal::TooSlow => "No preview: it took too long".to_owned(),
             Refusal::Locked => "Locked PDF, no preview".to_owned(),
             Refusal::Empty => "A PDF with no pages".to_owned(),
             Refusal::Unreadable => "No preview: the file could not be read".to_owned(),

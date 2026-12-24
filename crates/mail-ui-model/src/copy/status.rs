@@ -125,8 +125,8 @@ pub fn no_preview(why: &str) -> String {
 /// A forwarded message with no plain text to show.
 pub const NO_TEXT: &str = "This message has no plain text";
 /// Why anyview drew no card: what follows "No preview: ".
-pub const TOOK_TOO_LONG: &str = "it took too long";
-pub const TOO_LARGE_TO_PEEK: &str = "it’s too large";
+pub const LOCKED: &str = "it’s locked with a password";
+pub const DAMAGED: &str = "it’s damaged";
 /// A part the store could not read; the reason goes to the log.
 pub const UNREADABLE: &str = "it couldn’t be read here";
 pub fn no_attachment(index: usize) -> String {

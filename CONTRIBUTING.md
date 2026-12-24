@@ -157,7 +157,7 @@ for s in scripts/check-*.sh; do bash "$s"; done
 
 - `check-boundary.sh`: `scripts/boundary.toml` lists what a group of crates may never reach, through
   any chain (`[[forbid]]`), or name in their own `Cargo.toml` (`[[forbid_direct]]`): the pure crates no tokio, rusqlite, dioxus, reqwest, keyring or bus; `mail-core` nothing
-  that draws; the store no anyview; the window's kit nothing above it. The app crates and the
+  that draws a window; the store no anyview; the window's kit nothing above it. The app crates and the
   window's crates name no store crate. The layers inside `mail-core` and `mail-ui`, and what the
   crates over `mail-core` may name of it, are `check-source.sh`'s.
 - `check-source.sh`: the greps over sources that are not dependencies: no part of the window named

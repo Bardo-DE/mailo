@@ -123,7 +123,7 @@ cargo build --release -p mail-app      # produces target/release/mailo
   `--no-default-features`, then `cargo wix --package mail-app` with `packaging/windows/main.wxs`
   makes the MSI (WiX Toolset v3).
 
-The default features (`desktop`, `anyview`) add links to the UI kit desktop's own services;
+The default features (`desktop`, `anyview`) add links to the UI kit desktop's own services and previews of every other kind of attachment;
 the macOS and Windows packages are built without them.
 
 The checks CI runs:
