@@ -461,6 +461,6 @@ pub(in crate::ui) async fn drawn_states() -> String {
     )
     .await;
     let page = dioxus_ssr::render(&dom);
-    assert!(page.contains("ds-alert"), "{page}");
+    assert!(page.contains("class=\"ds-alert"), "{page}");
     page
 }

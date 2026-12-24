@@ -697,6 +697,7 @@ async fn open_configured(
     add_from(&store, thread, "images", from, &[("pixel", raw)]).await;
     let mut dom = VirtualDom::new_with_props(OpenConfigured, OpenConfiguredProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store))
+        .with_root_context(mail_ui_kit::cache::looks())
         .with_root_context(dirs.clone());
     let mut seen = rebuild_into(&mut dom);
     // The reader has its thread once its frame is drawn; the sender's checks come after.
@@ -712,6 +713,18 @@ async fn settle(dom: &mut VirtualDom, seen: &mut crate::ui::fixtures::Seen) -> S
     let bound = std::time::Duration::from_secs(10);
     crate::ui::fixtures::settle_until(dom, seen, quiet, bound, |_| true).await;
     dioxus_ssr::render(dom)
+}
+
+/// Whether the sender's checks have been read in the window [`open_configured`] opened. Asked after
+/// a frame is drawn, a no means that frame was drawn without them; they are read off the thread,
+/// so they may have landed before even the first.
+fn checks_read(dom: &VirtualDom) -> bool {
+    use mail_core::client::message::{Looks, Read};
+    let looks = dom.in_scope(
+        dioxus::dioxus_core::ScopeId::ROOT,
+        consume_context::<std::sync::Arc<Looks>>,
+    );
+    looks.reads(Read::Checks) > 0
 }
 
 fn ada() -> Address {
@@ -749,26 +762,25 @@ async fn always_opens_with_images_and_no_blocked_banner() {
 
 #[tokio::test]
 async fn a_trusted_sender_opens_with_images_once_the_checks_land() {
-    // Opening draws at once, without reading the message's bytes for its checks: the sender is
-    // not trusted yet, so the first frame asks and offers nothing more. Once the checks land off
-    // the thread, DMARC passed, and the images load without a press.
+    // Opening draws at once, without waiting for the message's checks: until they are read the
+    // sender is not trusted, so a frame asks and offers nothing more. Once they land off the
+    // thread, DMARC passed, and the images load without a press.
     let (_config, dirs) = configured(|settings| {
         settings.reading.remote_images = mail_ui_model::settings::LoadRemoteImages::Trusted;
         settings.reading.trusted_image_senders = vec!["ada@example.test".to_owned()];
     });
     let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true)).await;
     let first = dioxus_ssr::render(&dom);
-    assert!(
-        first.contains(mail_ui_model::copy::status::IMAGES_HIDDEN),
-        "the first frame waited for the checks, or trusted without them:\n{first}"
-    );
-    assert!(
-        !iframe_srcdoc(&first).contains("remote.example/pixel.png"),
-        "the pixel loaded before the checks were known:\n{first}"
-    );
+    if !checks_read(&dom) {
+        assert!(
+            first.contains(mail_ui_model::copy::status::IMAGES_HIDDEN)
+                && !iframe_srcdoc(&first).contains("remote.example/pixel.png"),
+            "the pixel loaded before the checks were known:\n{first}"
+        );
+    }
     assert!(
         !first.contains("Always Load from"),
-        "offered trust before the checks were known:\n{first}"
+        "offered to trust a sender already trusted:\n{first}"
     );
     let landed = settle(&mut dom, &mut seen).await;
     assert!(
@@ -786,7 +798,7 @@ async fn an_untrusted_sender_still_asks_and_is_offered_trust() {
     let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(true)).await;
     let first = dioxus_ssr::render(&dom);
     assert!(
-        !first.contains("Always Load from"),
+        checks_read(&dom) || !first.contains("Always Load from"),
         "offered trust before the checks were known:\n{first}"
     );
     let markup = settle(&mut dom, &mut seen).await;

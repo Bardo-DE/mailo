@@ -96,7 +96,7 @@ mod searching_in_the_window {
         loop {
             dom.wait_for_work().await;
             dom.render_immediate(&mut crate::ui::fixtures::Seen::default());
-            if dioxus_ssr::render(&dom).contains("ds-list-item") {
+            if dioxus_ssr::render(&dom).contains("class=\"ds-list-item") {
                 break;
             }
         }
@@ -205,7 +205,7 @@ async fn the_unread_filter_key_waits_for_an_open_menu() {
     let seen = crate::ui::fixtures::rebuild_settled(&mut dom).await;
     let seen = seen.merge(drain_seen(&mut dom));
     let shell = dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize);
-    let page = until(&mut dom, |page| page.contains("ds-list-item")).await;
+    let page = until(&mut dom, |page| page.contains("class=\"ds-list-item")).await;
     assert!(!page.contains(FILTER_ROW), "the row before any key");
 
     let more = seen.one("aria-label", mail_ui_model::copy::aria::MORE);

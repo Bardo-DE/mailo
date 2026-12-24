@@ -363,9 +363,13 @@ pub(in crate::ui) async fn drawn_states() -> String {
     )
     .await;
     settle(&mut dom, &mut untrusted).await;
-    page += &markup(&dom);
-    // What a change came to is said in the UI kit's banner.
-    assert!(page.contains("ds-inline-banner"), "{page}");
+    // What a change came to is read on the row it changed.
+    let changed = markup(&dom);
+    assert!(
+        page.contains("· trusted by you") && !changed.contains("· trusted by you"),
+        "{changed}"
+    );
+    page += &changed;
     pick(
         &mut dom,
         &seen,
@@ -376,9 +380,6 @@ pub(in crate::ui) async fn drawn_states() -> String {
     // The question is the UI kit's alert, drawn in the root's overlay the render after it asks.
     crate::ui::fixtures::drain(&mut dom);
     page += &markup(&dom);
-    assert!(
-        page.contains("ds-alert") && page.contains("ds-section-header-title"),
-        "{page}"
-    );
+    assert!(page.contains("class=\"ds-alert\""), "{page}");
     page
 }

@@ -238,7 +238,7 @@ async fn a_window_started_on_an_archive_archives_it_and_offers_undo() {
     for _ in 0..8 {
         settle_quiet(&mut dom).await;
         page = dioxus_ssr::render(&dom);
-        if !in_inbox().await && page.contains("ds-toast-action") {
+        if !in_inbox().await && page.contains("class=\"ds-toast-action") {
             break;
         }
     }

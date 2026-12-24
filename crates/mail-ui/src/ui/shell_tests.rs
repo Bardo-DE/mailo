@@ -23,7 +23,7 @@ fn row_containing(page: &str, subject: &str) -> String {
         };
         let at = from + rel;
         let window = &page[at.saturating_sub(80)..at];
-        if window.contains("ds-thread-sub") {
+        if window.contains("class=\"ds-thread-sub") {
             break at;
         }
         from = at + subject.len();

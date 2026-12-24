@@ -195,7 +195,11 @@ async fn the_sync_button_is_busy_while_a_pass_runs_and_not_after() {
         tag_with(&page, button)
     );
     assert!(page.contains("Downloading 3 of 10"));
-    assert!(page.contains("ds-progress"), "no bar for a known count");
+    // The bar over the list is the first sync's; after it, a pass is the sync mark's to say.
+    assert!(
+        !page.contains("class=\"list-progress"),
+        "a bar over a list that has its mail"
+    );
 
     script.release.lock().unwrap().send(finished).unwrap();
     settle_quiet(&mut dom).await;

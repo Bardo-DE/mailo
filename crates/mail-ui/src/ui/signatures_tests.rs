@@ -84,7 +84,7 @@ async fn a_deleted_signature_is_said_with_an_undo_that_puts_it_back() {
     for _ in 0..8 {
         settle_quiet(&mut dom).await;
         page = dioxus_ssr::render(&dom);
-        if page.contains("ds-toast-action") {
+        if page.contains("class=\"ds-toast-action") {
             break;
         }
     }

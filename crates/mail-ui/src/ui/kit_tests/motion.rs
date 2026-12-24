@@ -129,7 +129,7 @@ async fn undo_restores_the_mailboxes_exactly() {
     for _ in 0..8 {
         settle_quiet(&mut dom).await;
         page = dioxus_ssr::render(&dom);
-        if page.contains("ds-toast-action") {
+        if page.contains("class=\"ds-toast-action") {
             break;
         }
     }

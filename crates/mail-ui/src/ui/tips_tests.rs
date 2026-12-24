@@ -54,7 +54,7 @@ async fn listed(dom: &mut VirtualDom) {
         &mut crate::ui::fixtures::Seen::default(),
         std::time::Duration::from_millis(20),
         ui_harness::harness::SETTLE_BOUND,
-        |dom| dioxus_ssr::render(dom).contains("ds-list-item"),
+        |dom| dioxus_ssr::render(dom).contains("class=\"ds-list-item"),
     )
     .await;
 }

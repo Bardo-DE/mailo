@@ -500,7 +500,7 @@ pub(in crate::ui) async fn drawn_states() -> String {
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
     let mut markup = window.settled().await;
-    assert!(markup.contains("ds-inline-banner"), "{markup}");
+    assert!(markup.contains("class=\"ds-inline-banner"), "{markup}");
     let mut page = window.page();
     window.dom.in_runtime(|| {
         page.write().seal_bar = SealBar::Locked {
