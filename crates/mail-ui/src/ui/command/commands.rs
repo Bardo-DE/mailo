@@ -6,6 +6,9 @@
 //! command is one place. Only verbs are here. A place is found by its own name
 //! ([`super::sections::places_for`]), and a page of Settings, the theme or the state of the
 //! connections are Settings' own, one row away.
+//!
+//! Whether a command applies now is decided here, from what it [`Needs`]: one that does not is
+//! not listed, so none has to refuse once picked.
 
 use super::close;
 use dioxus::prelude::*;
@@ -16,7 +19,7 @@ use mail_ui_kit::bin::Bin;
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::ops::{Composes, Writes, open_composer};
 use mail_ui_kit::view::{Bar, BarListing, Shell, Source};
-use mail_ui_model::copy::{menus, status, toasts};
+use mail_ui_model::copy::{menus, toasts};
 use ui_components::prelude::Icon;
 
 /// What a command acts on: the window's shell, the list's pages and whether the sidebar is
@@ -26,6 +29,66 @@ pub(in crate::ui) struct Acts {
     pub shell: Signal<Shell>,
     pub pages: Signal<u32>,
     pub side_hidden: Signal<bool>,
+}
+
+/// What there has to be for a command to be offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::ui) enum Needs {
+    /// Nothing: it is always offered.
+    Nothing,
+    /// A conversation open in the reader.
+    Open,
+    /// A conversation picked in the list, or open.
+    Chosen,
+    /// An open conversation whose newest message names its list's address.
+    ListAddress,
+    /// A place that offers Organise by Conversation.
+    Organised,
+    /// Mail in the bin.
+    Mail(Bin),
+}
+
+/// What was read from the client about what commands need.
+#[derive(Debug, Clone, Default)]
+pub(in crate::ui) struct Found {
+    /// The open conversation, when its newest message names its list's address.
+    pub list_address: Option<ThreadId>,
+    /// The bins with mail in them.
+    pub filled: Vec<Bin>,
+}
+
+/// Whether `command` applies to the window as `shell` has it, `found` having been read from it.
+pub(in crate::ui) fn applies(command: &dyn Command, shell: &Shell, found: &Found) -> bool {
+    match command.needs() {
+        Needs::Nothing => true,
+        Needs::Open => shell.open.is_some(),
+        Needs::Chosen => !chosen(shell).is_empty(),
+        Needs::ListAddress => shell.open.is_some() && found.list_address == shell.open,
+        Needs::Organised => organised(shell),
+        Needs::Mail(bin) => found.filled.contains(&bin),
+    }
+}
+
+/// The conversations a command from the card acts on: those picked in the list when the card
+/// came up, else the open one. Not asked of the list as it is now, which shows what is typed.
+fn chosen(shell: &Shell) -> Vec<ThreadId> {
+    match &shell.bar {
+        Bar::Open(open) if !open.picked.is_empty() => open.picked.clone(),
+        Bar::Open(_) | Bar::Closed => shell.open.into_iter().collect(),
+    }
+}
+
+/// Whether the place offers Organise by Conversation once the card's command has run, which is
+/// over the search there was before the command's name was typed.
+fn organised(shell: &Shell) -> bool {
+    match &shell.bar {
+        Bar::Open(open) => {
+            let mut under = shell.clone();
+            under.search = open.before.clone();
+            under.organises()
+        }
+        Bar::Closed => shell.organises(),
+    }
 }
 
 /// A command the window offers.
@@ -42,6 +105,11 @@ pub(in crate::ui) trait Command: Sync + std::fmt::Debug {
     /// The standard action whose chord is drawn beside it.
     fn standard(&self) -> Option<StandardAction> {
         None
+    }
+
+    /// What there has to be for it to be offered.
+    fn needs(&self) -> Needs {
+        Needs::Nothing
     }
 
     /// Whether the panel is closed before [`Command::run`]. A command that closes it itself, at
@@ -90,14 +158,12 @@ pub(in crate::ui) const COMMANDS: &[&dyn Command] = &[
     &Settings,
 ];
 
-/// Run the conversation open behind the menu through `then`, as Reply's `r` takes it; with none
-/// open, say so.
+/// Run the conversation open behind the menu through `then`, as Reply's `r` takes it.
 fn on_open(shell: Signal<Shell>, then: impl FnOnce(ThreadId)) {
-    let Some(open) = shell.peek().open else {
-        tell(toasts::OPEN_ONE_FIRST.to_owned(), Follow::Nothing);
-        return;
-    };
-    then(open);
+    let open = shell.peek().open;
+    if let Some(open) = open {
+        then(open);
+    }
 }
 
 /// Empty the bin: go to it first, so what is being emptied is what the window shows behind the
@@ -232,12 +298,15 @@ impl Command for ForwardAttached {
         Icon::Forward
     }
 
+    fn needs(&self) -> Needs {
+        Needs::Open
+    }
+
     /// The conversation open behind the menu, as Forward's `f` takes it. A refusal (no body yet,
     /// or a message rebuilt from its parts) is said where every other outcome of a command is.
     fn run(&self, acts: Acts) {
         let shell = acts.shell;
         let Some(open) = shell.peek().open else {
-            tell(toasts::OPEN_ONE_TO_FORWARD.to_owned(), Follow::Nothing);
             return;
         };
         let writes = Writes::answering(&shell.peek(), open, Composes::ForwardAttached);
@@ -267,6 +336,10 @@ impl Command for ReplyList {
         Icon::Group
     }
 
+    fn needs(&self) -> Needs {
+        Needs::ListAddress
+    }
+
     fn run(&self, acts: Acts) {
         on_open(acts.shell, |open| {
             crate::reader::reading::compose_on(acts.shell, open, Composes::ReplyList);
@@ -289,6 +362,10 @@ impl Command for Redirect {
 
     fn icon(&self) -> Icon {
         Icon::ArrowUpRight
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::Open
     }
 
     /// Its field hangs from the reader's ⋯, as the ⋯'s own Redirect… does.
@@ -323,6 +400,10 @@ impl Command for EditAsNew {
         Icon::FilePen
     }
 
+    fn needs(&self) -> Needs {
+        Needs::Open
+    }
+
     fn run(&self, acts: Acts) {
         on_open(acts.shell, |open| {
             crate::reader::reading::compose_on(acts.shell, open, Composes::Again);
@@ -347,20 +428,23 @@ impl Command for ApplyRules {
         Icon::Check
     }
 
+    fn needs(&self) -> Needs {
+        Needs::Chosen
+    }
+
+    fn closes_first(&self) -> bool {
+        false
+    }
+
     fn run(&self, acts: Acts) {
         let shell = acts.shell;
-        let targets = shell.peek().acted_on(&mail_ui_kit::motion::drawn_order());
-        if targets.is_empty() {
-            tell(
-                status::NOTHING_TO_APPLY_RULES_TO.to_owned(),
-                Follow::Nothing,
-            );
-            return;
-        }
+        // Read while the card is up, which holds what was picked.
+        let targets = chosen(&shell.peek());
         spawn(async move {
             let client = mail_ui_kit::live::client();
             crate::ui::rules::apply::apply_or_ask(&client, shell, targets).await;
         });
+        close(acts.shell);
     }
 }
 
@@ -378,6 +462,10 @@ impl Command for Print {
 
     fn icon(&self) -> Icon {
         Icon::Printer
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::Open
     }
 
     fn standard(&self) -> Option<StandardAction> {
@@ -434,6 +522,10 @@ impl Command for EmptyTrash {
         Icon::Command
     }
 
+    fn needs(&self) -> Needs {
+        Needs::Mail(Bin::Trash)
+    }
+
     fn run(&self, acts: Acts) {
         empty(acts, Bin::Trash);
     }
@@ -453,6 +545,10 @@ impl Command for EmptySpam {
 
     fn icon(&self) -> Icon {
         Icon::Command
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::Mail(Bin::Spam)
     }
 
     fn run(&self, acts: Acts) {
@@ -527,6 +623,10 @@ impl Command for Conversations {
 
     fn icon(&self) -> Icon {
         Icon::Group
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::Organised
     }
 
     fn run(&self, acts: Acts) {

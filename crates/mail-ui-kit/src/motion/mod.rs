@@ -114,6 +114,7 @@ pub enum Restore {
     Key(PgpKey),
     Cert(SmimeCert),
     Signature(Signature),
+    View(View),
     /// A redirect still in its grace period: Undo withdraws it.
     Redirect(mail_core::client::compose::Redirected),
 }
@@ -130,6 +131,10 @@ impl Restore {
             Restore::Key(key) => client.keys().restore(key).await.map_err(not_put_back),
             Restore::Cert(cert) => client.certs().restore(cert).await.map_err(not_put_back),
             Restore::Signature(had) => client.signing().restore(had).await.map_err(not_put_back),
+            Restore::View(view) => match client.act(Keep::View(view.clone())).await {
+                Some(Acted { done, .. }) => done.map(|_| ()).map_err(not_put_back),
+                None => Err(copy::errors::NOT_KEPT_CLOSING.to_owned()),
+            },
             Restore::Redirect(redirected) => client
                 .compose()
                 .withdraw_redirect(redirected)

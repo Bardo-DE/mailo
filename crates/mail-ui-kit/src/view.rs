@@ -215,6 +215,9 @@ pub struct BarOpen {
     /// bar is a search and a command's name at once; a command runs on the search there was
     /// before its name was typed, so "Export mail…" exports what the list showed, not "export".
     pub before: String,
+    /// The conversations picked in the list when the card came up, as it listed them then. What
+    /// a command acts on: the list meanwhile shows what is typed.
+    pub picked: Vec<ThreadId>,
 }
 
 impl BarOpen {
@@ -226,6 +229,7 @@ impl BarOpen {
             moved: false,
             listing: BarListing::Search,
             before,
+            picked: Vec::new(),
         }
     }
 }

@@ -19,6 +19,9 @@ const SUBJECT: &str = "The quarterly report";
 const FIELD: &str = ".ds-search-card input";
 const SCOPE: &str = ".ds-search-card .ds-text-field-tokens .ds-chip:nth-child(1)";
 const COUNT: &str = ".ds-search-card .ds-text-field-tokens .ds-chip:nth-child(2)";
+/// The chips that step, after the count.
+const PREVIOUS: &str = ".ds-search-card .ds-text-field-tokens .ds-chip:nth-child(3)";
+const NEXT: &str = ".ds-search-card .ds-text-field-tokens .ds-chip:nth-child(4)";
 
 /// A conversation of two: a plain-text message far taller than the window, its second match at
 /// its foot, and a reply in HTML whose word is cut by a `<b>` and which hides a preheader, as
@@ -160,6 +163,15 @@ fn command_f_finds_in_the_open_conversation_through_the_search_card() {
         window.type_text("report");
         window.until("four matches, on the first", |h| {
             count(h).as_deref() == Some("1 of 4")
+        });
+        // The card hangs over the top of the window: the conversation makes room under it.
+        let card = window
+            .harness
+            .rect(".ds-search-card")
+            .expect("the card is drawn");
+        window.until("the first message is clear of the card", |h| {
+            h.rect(".reader-body article.frame:nth-of-type(1) iframe.html")
+                .is_some_and(|frame| frame.origin.y.0 >= card.origin.y.0 + card.size.height.0)
         });
         // The HTML's first match is two marks, either side of the `</b>`.
         window.until("each frame marks its own", |h| {
@@ -310,6 +322,14 @@ fn a_conversation_opened_from_a_search_marks_its_words_and_backspace_returns_to_
         window.until("four matches", |h| count(h).as_deref() == Some("1 of 4"));
         window.press(&[], Key::Enter, 1);
         window.until("Return steps", |h| count(h).as_deref() == Some("2 of 4"));
+
+        // The card's Next and Previous step as Return does, the keyboard staying in the field.
+        window.click(NEXT);
+        window.until("Next steps on", |h| count(h).as_deref() == Some("3 of 4"));
+        window.click(PREVIOUS);
+        window.until("Previous steps back", |h| {
+            count(h).as_deref() == Some("2 of 4") && h.is_focused(FIELD)
+        });
 
         // Typed text replaces the search's words.
         window.type_text("covers");

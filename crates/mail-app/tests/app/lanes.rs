@@ -78,5 +78,8 @@ mod sort;
 // 21: the quick filter.
 mod quick;
 
+// 22: the ⌘K card's commands.
+mod panel;
+
 // A window that is dropped takes its client, and the client's threads, with it.
 mod closing;

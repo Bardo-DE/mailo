@@ -36,6 +36,7 @@ use mail_ui_kit::style as shared;
 use mail_ui_kit::text::{attachment_rows, stamp};
 use mail_ui_kit::view::Raw;
 use mail_ui_kit::view::Shell;
+use mail_ui_kit::view::{Bar, BarListing};
 use mail_ui_model::copy;
 pub use peek::sweep_left_open;
 pub use peek::{PeekView, peek_key};
@@ -243,6 +244,10 @@ pub fn Reader(
     let accounts = mail_ui_kit::data::use_account_rows();
     // The frames a find marks, which every message's frame below joins (`found`).
     let found = found::use_found(shell);
+    // Whether ⌘F's card hangs over the top of the window, which the messages make room for.
+    let finding_card = use_memo(
+        move || matches!(&shell.read().bar, Bar::Open(open) if open.listing == BarListing::Message),
+    );
     // The client may have moved under this conversation, here or in another window.
     let _ = mail_ui_kit::live::moved_for(
         mail_core::client::Watch::THREADS
@@ -668,6 +673,9 @@ pub fn Reader(
             list_post::PostLookout { key: "{leave_key}", thread, bodies: bodies.clone(), tag: leave_key.clone(), found: list_post }
         }
         div { class: css::reader_body,
+            if finding_card() {
+                div { class: css::find_room }
+            }
             for (at, (((message, body, ..), attached), fold)) in shown.into_iter().zip(attached).zip(folds).enumerate() {
                 article { key: "{message.id}", class: css::frame,
                     oncontextmenu: {

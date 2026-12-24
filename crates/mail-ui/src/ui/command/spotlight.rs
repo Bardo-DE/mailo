@@ -18,9 +18,9 @@
 use super::items::{Chips, chips, complete_syntax, take_chip};
 use super::keys::{BarKey, Plain, Step, Typed, bar_key, step};
 use super::message;
-use super::panel::{Drawn, Fetch, Reads, World, panel_rows};
+use super::panel::{Drawn, Fetch, Reads, World, nothing_to_list, panel_rows};
 use super::sections::{completion, lights};
-use super::suggest::suggestions;
+use super::suggest::{nothing, suggestions};
 use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_core::client::search::without_operator;
@@ -100,7 +100,13 @@ pub(in crate::ui) fn Spotlight(
             None,
             Some(EventHandler::new(move |_: usize| back(shell))),
         ),
-        BarListing::Message => (message::chips(&shell.read()), None, None),
+        BarListing::Message => (
+            message::chips(&shell.read()),
+            Some(EventHandler::new(move |at: usize| {
+                message::press_chip(shell, at)
+            })),
+            None,
+        ),
         BarListing::Search => match chips(&text) {
             Chips::Offered(offered) => (
                 offered.iter().map(|chip| (*chip).to_owned()).collect(),
@@ -131,7 +137,8 @@ pub(in crate::ui) fn Spotlight(
     };
     let (label, placeholder) = match &open.listing {
         BarListing::Message => (copy::aria::FIND_IN_MESSAGE, copy::fields::FIND),
-        BarListing::Search | BarListing::Templates(_) => (LABEL, copy::fields::SEARCH_EVERYTHING),
+        BarListing::Search => (LABEL, copy::fields::SEARCH_EVERYTHING),
+        BarListing::Templates(_) => (LABEL, copy::menus::FIND_A_TEMPLATE),
         BarListing::Person { .. } => (LABEL, copy::fields::FIND),
         BarListing::Recipient(_) => (LABEL, copy::fields::ADD_A_PERSON),
     };
@@ -149,7 +156,11 @@ pub(in crate::ui) fn Spotlight(
         .map(|row| row.key.clone());
     let keyed = rows.clone();
     let keyed_on = rows.clone();
-    let items = suggestions(&rows);
+    // A list with nothing in it says why, on a line that cannot be picked.
+    let items = match nothing_to_list(&reads.read(), &open.listing) {
+        Some(said) if rows.is_empty() => vec![nothing(said)],
+        _ => suggestions(&rows),
+    };
     rsx! {
         {line}
         Fetch { shell, drawn, reads, spaces, today }

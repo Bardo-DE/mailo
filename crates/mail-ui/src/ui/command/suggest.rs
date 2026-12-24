@@ -6,7 +6,7 @@
 use mail_ui_kit::common::hex_colour;
 use mail_ui_kit::menu::{MenuItem, Right, Tile};
 use ui_components::components::content::avatar::{AvatarFace, AvatarShape, AvatarSize, AvatarTone};
-use ui_components::prelude::{Marks, MenuImage};
+use ui_components::prelude::{Availability, Marks, MenuImage};
 
 /// A the UI kit menu item whose pick hands back the row's key.
 pub(super) type Line = ui_components::prelude::MenuItem<String>;
@@ -32,6 +32,11 @@ pub(super) fn suggestions(rows: &[MenuItem]) -> Vec<Line> {
         out.push(suggestion(row));
     }
     out
+}
+
+/// The one line of a list with nothing to list: `said`, which cannot be picked.
+pub(super) fn nothing(said: &str) -> Line {
+    Line::new(String::new(), said.to_owned()).with_availability(Availability::Disabled)
 }
 
 /// One row: its name with the matched characters marked, its second line, its picture, and a

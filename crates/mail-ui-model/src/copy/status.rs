@@ -36,9 +36,6 @@ pub fn sort_not_kept(why: &str) -> String {
     format!("The order was not kept: {}.", why.trim_end_matches('.'))
 }
 
-/// Apply Rules with nothing open or picked.
-pub const NOTHING_TO_APPLY_RULES_TO: &str = "Pick or open conversations to apply rules to them.";
-
 /// "1 min ago", "3 min ago".
 pub fn minutes_ago(minutes: i64) -> String {
     format!("{minutes} min ago")

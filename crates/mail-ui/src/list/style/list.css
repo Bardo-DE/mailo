@@ -18,7 +18,7 @@
    a button. */
 .list-title > * { min-width: 0; overflow: hidden; white-space: nowrap; }
 /* The toolbar's search, after its tools, where the Mac keeps it: the magnifier. */
-.list-head .bar { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
+.list-head .bar { display: flex; align-items: center; flex: none; }
 /* While a search narrows the list it is the header: the search as the panel's field shows it
    (the field's face at its weight, the operators as its chips, a leading magnifier), at the
    toolbar's height, across the header; where it looks at its end, quiet, or in the danger ink
@@ -48,7 +48,7 @@
 /* The search header's server part, after where the search looks: what the server said of the
    line, quiet or in the danger ink when it failed, clipped before the button gives way; then the
    button that asks. */
-.search-server { display: flex; align-items: center; gap: var(--s-4); flex: 0 1 auto; min-width: 0; }
+.search-server { display: flex; align-items: center; gap: var(--s-4); flex: 0 1 auto; }
 .search-server-said {
   display: inline-flex; align-items: center; min-width: 0; overflow: hidden;
   white-space: nowrap; text-overflow: ellipsis;

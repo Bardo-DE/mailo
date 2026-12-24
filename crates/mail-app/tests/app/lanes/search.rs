@@ -227,6 +227,47 @@ fn put_away(window: &mut Window) {
 }
 
 #[test]
+fn the_view_sheet_saves_on_return_and_a_deleted_view_comes_back_from_its_toast() {
+    crate::lane(async move {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut window = open(&asked, |_| {}).await;
+        search(&mut window, "in:inbox");
+        window.harness.advance(ms(800));
+        put_away(&mut window);
+        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
+        window.until("the sheet opens with the keyboard in Name", |h| {
+            h.is_focused(".sheet-form input")
+        });
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        window.type_text("Mine");
+        window.press(&[], Key::Enter, 1);
+        let place = "[*|data-place=\"Mine\"]";
+        window.until("Return saves", |h| {
+            h.count(".sheet-form") == 0 && h.count(place) == 1
+        });
+
+        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::EDIT_VIEW));
+        window.until("the editor opens", |h| h.count(".sheet-form") == 1);
+        window.click("[*|data-view=delete]");
+        window.until("the view goes, its toast offering Undo", |h| {
+            h.count(place) == 0 && h.count(".ds-toast-action") == 1
+        });
+        window.click(".ds-toast-action");
+        window.until("Undo brings the view back", |h| h.count(place) == 1);
+        window
+            .until_stored("it is in the store again", async |client| {
+                client
+                    .read(Views)
+                    .await
+                    .expect("the views")
+                    .iter()
+                    .any(|view| view.name == "Mine")
+            })
+            .await;
+    });
+}
+
+#[test]
 fn the_search_panel_filters_the_list_saves_a_view_and_offers_the_server() {
     crate::lane(async move {
         let asked = Arc::new(Mutex::new(Vec::new()));

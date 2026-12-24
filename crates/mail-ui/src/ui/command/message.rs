@@ -3,6 +3,8 @@
 //! the card lists no rows; under the field a chip names the scope and another says where the
 //! find is. The reader marks the matches; the card steps through them.
 //!
+//! Once there is a match, two more chips step through them with the mouse, Previous and Next.
+//!
 //! Its keys are the card's own: Return and ⌘G go to the next match, Shift+Return and ⇧⌘G to the
 //! previous; Backspace on the empty field takes the scope's chip away, and the card is the
 //! ordinary search again. Escape is the card's, as in every mode (`super::keys`): the text, then
@@ -35,11 +37,29 @@ pub(super) fn text(shell: &Shell) -> String {
         .unwrap_or_default()
 }
 
-/// The chips under the field: the scope, and where the find is while there is something to say.
+/// The chips under the field: the scope, where the find is while there is something to say,
+/// and, while there are matches, the steps to the one before and the one after.
 pub(super) fn chips(shell: &Shell) -> Vec<String> {
     let mut chips = vec![copy::fields::IN_THIS_MESSAGE.to_owned()];
     chips.extend(shell.find.as_ref().and_then(count));
+    if shell
+        .find
+        .as_ref()
+        .is_some_and(|finding| finding.at().is_some())
+    {
+        chips.extend([copy::controls::PREVIOUS, copy::controls::NEXT].map(str::to_owned));
+    }
     chips
+}
+
+/// A press on the chip at `at`: a step chip steps; the scope and the count only say.
+pub(super) fn press_chip(mut shell: Signal<Shell>, at: usize) {
+    let step = match chips(&shell.peek()).get(at).map(String::as_str) {
+        Some(copy::controls::PREVIOUS) => Step::Previous,
+        Some(copy::controls::NEXT) => Step::Next,
+        _ => return,
+    };
+    shell.write().step_find(step);
 }
 
 /// What is said of the find: the match it is on, or that there is none; nothing while nothing is

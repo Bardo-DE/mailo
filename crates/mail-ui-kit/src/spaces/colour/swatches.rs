@@ -7,6 +7,7 @@ use mail_ui_model::copy;
 use ui_components::base::geometry::placement::{Align, Placement, Side};
 use ui_components::base::geometry::units::Px;
 use ui_components::components::overlays::popover::Popover;
+use ui_components::focus::soon::focus_soon;
 use ui_components::host::measure::{Anchor, MountedRef};
 use ui_components::root::common::Common;
 use ui_components::style::scope::use_scope;
@@ -108,7 +109,12 @@ pub fn PresetSwatches(
                     shown.set(false);
                     commit();
                 },
-                div { class: css::ds_custom_colour,
+                // The popover takes the keyboard as it comes up, so Escape is its own and not
+                // the page's behind it.
+                div {
+                    class: css::ds_custom_colour,
+                    tabindex: "-1",
+                    onmounted: move |event| focus_soon(event.data()),
                     Field { look: look.clone(), scheme, current, onpick, onchange }
                     Stops { look: look.clone(), scheme, current, onpick, onchange }
                     GrainRow { look, onchange }

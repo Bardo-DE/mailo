@@ -93,6 +93,11 @@ pub fn vacation_saved(subject: &str, runs: &str) -> String {
     format!("Saved: “{subject}”, {runs}.")
 }
 
+/// Delete View, done: its Undo puts it back.
+pub fn view_deleted(name: &str) -> String {
+    format!("View “{name}” deleted")
+}
+
 /// Delete Signature, done: its Undo puts it back.
 pub fn signature_deleted(name: &str) -> String {
     format!("Signature “{name}” deleted")
@@ -123,10 +128,6 @@ pub fn not_opened(why: &str) -> String {
     format!("Couldn\u{2019}t start that message: {why}.")
 }
 
-/// ⌘K's Redirect…, Reply to List or Edit as New with no conversation open behind it.
-pub const OPEN_ONE_FIRST: &str = "Open a conversation first.";
-/// ⌘K's Forward as Attachment with no conversation open behind it.
-pub const OPEN_ONE_TO_FORWARD: &str = "Open a conversation to forward it as an attachment.";
 /// ⌘K's Forward as Attachment, when the message could not be made.
 pub fn not_forwarded_as_attachment(why: &str) -> String {
     format!("Not forwarded as an attachment: {why}.")

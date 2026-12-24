@@ -14,7 +14,7 @@ use ui_components::prelude::{Point, Px};
 use ui_harness::{Harness, Input};
 
 use super::drive::{Drive, Key};
-use super::hands::{centre, click, scroll_to, type_text, until};
+use super::hands::{centre, click, press, scroll_to, type_text, until};
 use super::look::{inbox_at, sizes_hold};
 use super::window::{INBOX, Window, account, ms, row_of};
 
@@ -40,6 +40,51 @@ fn at_accounts(settings: &Harness) -> bool {
 /// The `n`th row (from 1) of the Spaces' own list, the one that can be reordered.
 fn space_row(n: usize) -> String {
     format!("[*|data-reorder=\"grip\"] > .ds-list-item:nth-child({n})")
+}
+
+#[test]
+fn escape_closes_the_custom_colour_and_leaves_the_space_s_page() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let two = space::built(
+            ["Home", "Work"]
+                .into_iter()
+                .map(|name| {
+                    let look = ui_components::prelude::SpaceLook::default();
+                    (name.to_owned(), look, space::Mail::default())
+                })
+                .collect(),
+            0,
+        );
+        space::save(Some(&window.dirs()), &two).expect("the Spaces are written");
+        window.in_settings(copy::titles::SPACES, |settings| {
+            until(settings, "each Space is listed", |h| {
+                h.count(".ds-list-grip") == 2
+            });
+            click(settings, &format!("{} .ds-row", space_row(1)));
+            let custom = format!("button[*|aria-label=\"{}\"]", copy::controls::CUSTOM_COLOUR);
+            until(settings, "the Space's page opens", |h| {
+                h.count(&custom) == 1
+            });
+            settings.advance(ms(400));
+            scroll_to(settings, ".settings-scroll", &custom);
+            click(settings, &custom);
+            until(settings, "the popover opens", |h| {
+                h.count(".ds-popover") == 1
+            });
+            settings.advance(ms(400));
+            press(settings, &[], Key::Escape, 1);
+            until(settings, "Escape closes it", |h| {
+                h.count(".ds-popover") == 0
+            });
+            settings.advance(ms(400));
+            assert_eq!(
+                settings.count(&custom),
+                1,
+                "Escape went back past the Space's page"
+            );
+        });
+    });
 }
 
 /// Press `from`, move to `to` a frame at a time, and release there; `during` looks at the

@@ -108,7 +108,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
     } else {
         Vec::new()
     };
-    let start = move |_| {
+    let start = move |(): ()| {
         let Some((source, count)) = ready.clone() else {
             return;
         };
@@ -131,8 +131,14 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
             || {},
         );
     };
+    // Return anywhere no control took it is Import, while the button is.
+    let on_return = can_run.then(|| {
+        let start = start.clone();
+        EventHandler::new(move |()| start(()))
+    });
     rsx! {
         Sheet {
+            on_return,
             common: in_card(),
             label: "Import mail".to_owned(),
             onclose: move |()| super::close(shell),

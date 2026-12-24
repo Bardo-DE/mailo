@@ -88,6 +88,10 @@ article.frame + article.frame { border-top: var(--hair) solid var(--line-soft); 
 .reader-body > :not(.frame):not(.inline-reply) { margin-left: var(--s-18); margin-right: var(--s-18); margin-bottom: var(--s-18); }
 .reader-body { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; flex: 1; }
 .reader-body p + p { margin-top: var(--s-11); }
+/* Room above the messages while ⌘F's card is up, which hangs over the top of the window (14% down
+   it, `.spotlight-line`): a match at the head of the conversation shows below the card, and the
+   find can scroll any other there. */
+.find-room { flex: none; height: 14vh; }
 .reader-body code { font-family: var(--font-code); font-size: var(--fs-meta); background: var(--surface-2);
   padding: var(--s-1) var(--s-5); border-radius: var(--r-tiny); color: var(--ink); }
 .reader-body .pending {

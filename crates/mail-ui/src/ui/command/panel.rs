@@ -1,19 +1,26 @@
 //! The search bar's panel, as data: the rows it lists for what it lists, and the answer they
 //! are read from, searched for off the thread that draws while the panel is up.
 
-use super::items::{restate_sidebar, rows_of, search_now};
+use super::commands::{COMMANDS, Found, applies};
+use super::items::{action_key, restate_sidebar, rows_of, search_now};
 use super::recent::Held;
 use super::sections::{Destination, TEMPLATES, places_for, sections};
 use dioxus::prelude::*;
 use mail_core::client::Client;
+use mail_core::client::message::{Bodies, Looks};
 use mail_core::client::search::Results;
 use mail_domain::Template;
+use mail_domain::ThreadId;
+use mail_logic::mailbox_filter::for_role;
+use mail_ui_kit::bin::Bin;
+use mail_ui_kit::cache::use_looks;
 use mail_ui_kit::debounce::{Settled, use_debounced};
 use mail_ui_kit::menu::{MenuItem, Right};
-use mail_ui_kit::space::{Scope, SpaceId, Spaces};
+use mail_ui_kit::space::{SpaceId, Spaces};
 use mail_ui_kit::template_list::every;
 use mail_ui_kit::today::Today;
 use mail_ui_kit::view::{Bar, BarListing, PlaceId, Shell, Source};
+use mail_ui_model::copy::empty;
 use std::collections::HashMap;
 
 /// What the panel's rows are read from besides the answer.
@@ -44,6 +51,25 @@ pub(super) struct Reads {
     pub recipients: Vec<mail_logic::editor::Person>,
     /// Whether the book has a card for the person opened.
     pub has_card: bool,
+    /// What the commands need of the client, while the search is open.
+    pub found: Found,
+    /// What these were read for; `None` before anything is, when an empty list says nothing
+    /// yet.
+    pub of: Option<Wanted>,
+}
+
+/// What a listing that has nothing to list says, once it has been read: `None` while it is being
+/// read, and for a listing that is never empty.
+pub(super) fn nothing_to_list(reads: &Reads, listing: &BarListing) -> Option<&'static str> {
+    if reads.of.as_ref() != Some(&Wanted::of(Some(listing))) {
+        return None;
+    }
+    match listing {
+        BarListing::Templates(_) if reads.templates.is_empty() => Some(empty::NO_TEMPLATES),
+        BarListing::Templates(_) => Some(empty::NO_TEMPLATE_MATCHES),
+        BarListing::Recipient(_) => Some(empty::NO_ONE_FOUND),
+        BarListing::Search | BarListing::Message | BarListing::Person { .. } => None,
+    }
 }
 
 /// What a listing needs read, apart from what the typed text names.
@@ -69,17 +95,72 @@ impl Wanted {
     }
 }
 
+/// What the commands need of the client: whether `open`'s newest message names a list's
+/// address, and which bins hold mail.
+async fn found(client: &Client, looks: &Looks, shell: Shell) -> Found {
+    let list_address = match shell.open {
+        Some(open) => names_list(client, looks, open).await.then_some(open),
+        None => None,
+    };
+    let mut filled = Vec::new();
+    for bin in [Bin::Trash, Bin::Spam] {
+        let source = Source::Mail(for_role(bin.role()));
+        let Some(index) = shell.places.iter().position(|one| one.source == source) else {
+            continue;
+        };
+        // The bin as its place lists it, which is what Empty would empty.
+        let mut there = shell.clone();
+        there.search.clear();
+        there.select(index);
+        let query = there.whole_query(1);
+        match client
+            .stored()
+            .threads(&query, jiff::Timestamp::now())
+            .await
+        {
+            Ok(page) if !page.items.is_empty() => filled.push(bin),
+            Ok(_) => {}
+            Err(why) => log::warn!("search panel: a bin could not be read: {why}"),
+        }
+    }
+    Found {
+        list_address,
+        filled,
+    }
+}
+
+/// Whether the newest message of `thread` names its list's address (`List-Post`).
+async fn names_list(client: &Client, looks: &Looks, thread: ThreadId) -> bool {
+    let loaded = match client.stored().thread(thread).await {
+        Ok(loaded) => loaded,
+        Err(why) => {
+            log::warn!("search panel: the open conversation could not be read: {why}");
+            return false;
+        }
+    };
+    let mut bodies: Bodies = Vec::with_capacity(loaded.messages.len());
+    for id in loaded.messages {
+        match client.stored().message(id).await {
+            Ok(message) => bodies.push((id, message.body.raw())),
+            Err(why) => log::warn!("search panel: a message could not be read: {why}"),
+        }
+    }
+    client.looking(looks).post(thread, &bodies).await.is_some()
+}
+
 impl Reads {
     /// Read what `wanted` names: for Search, Recent as `space` has it in `today`, and whether a
     /// send is held for later on the accounts `scope` shows.
     async fn of(
         client: &Client,
+        looks: &Looks,
         wanted: Wanted,
         today: &Today,
         space: SpaceId,
-        scope: &Scope,
+        shell: Shell,
     ) -> Self {
-        match wanted {
+        let of = Some(wanted.clone());
+        let read = match wanted {
             Wanted::Nothing => Self::default(),
             Wanted::Templates => Self {
                 templates: every(client).await,
@@ -87,9 +168,10 @@ impl Reads {
             },
             Wanted::Search => Self {
                 recent: super::recent::held(client, today, space).await,
-                scheduled: !crate::compose::composer::scheduled(client, scope)
+                scheduled: !crate::compose::composer::scheduled(client, &shell.scope)
                     .await
                     .is_empty(),
+                found: found(client, looks, shell).await,
                 ..Self::default()
             },
             Wanted::Recipients(typed) => Self {
@@ -100,7 +182,8 @@ impl Reads {
                 has_card: mail_ui_kit::book::card_of(client, &address).await.is_some(),
                 ..Self::default()
             },
-        }
+        };
+        Self { of, ..read }
     }
 }
 
@@ -139,6 +222,12 @@ pub(super) fn panel_rows(
             let mut rows: Vec<MenuItem> = rows_of(&drawn.results, &drawn.names, query, keymap)
                 .into_iter()
                 .map(|row| restate_sidebar(row, sidebar, query))
+                .filter(|row| {
+                    COMMANDS
+                        .iter()
+                        .find(|command| action_key(**command) == row.key)
+                        .is_none_or(|command| applies(*command, shell, &reads.found))
+                })
                 .collect();
             // Nothing typed: Recent leads, where the person was.
             if query.trim().is_empty() {
@@ -220,6 +309,8 @@ pub(super) fn Fetch(
         })
     });
     let scope = use_memo(move || shell.read().scope.clone());
+    let open = use_memo(move || shell.read().open);
+    let looks = use_looks();
     let _read = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(
             mail_core::client::Watch::THREADS
@@ -227,13 +318,17 @@ pub(super) fn Fetch(
                 | mail_core::client::Watch::CONTACTS,
         );
         let wanted = wanted();
-        let scope = scope();
+        // Read for their moves alone: what is read is of the shell as it is then.
+        let _ = (scope(), open());
+        // A copy, so the read holds no borrow of the window's.
+        let as_it_is = shell.peek().clone();
+        let looks = looks.clone();
         let space = spaces.read().current().id;
         // A window with no Today (a test's) lists nothing it opened.
         let today = today.map(|today| today.read().clone()).unwrap_or_default();
         let client = mail_ui_kit::live::client();
         async move {
-            let read = Reads::of(&client, wanted, &today, space, &scope).await;
+            let read = Reads::of(&client, &looks, wanted, &today, space, as_it_is).await;
             let mut reads = reads;
             reads.set(read);
         }

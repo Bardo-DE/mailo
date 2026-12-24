@@ -31,8 +31,12 @@ pub const NO_LABELS: &str = "No labels";
 pub const NO_LABEL_MATCHES: &str = "No label matches.";
 /// The rule editor's pickers, when nothing typed names a row.
 pub const NOTHING_MATCHES: &str = "Nothing matches.";
-/// The composer's list of templates, with none saved.
+/// A list of templates, with none saved.
 pub const NO_TEMPLATES: &str = "No templates";
+/// ⌘K's New from Template…, when nothing typed names one of the templates.
+pub const NO_TEMPLATE_MATCHES: &str = "No template matches.";
+/// ⌘K's New Message to…, when the book holds nobody the text names.
+pub const NO_ONE_FOUND: &str = "No one found";
 /// The emoji picker, before any emoji has been picked.
 pub const NO_RECENT_EMOJI: &str = "Emoji you pick appear here.";
 /// The emoji picker, when nothing typed names one.

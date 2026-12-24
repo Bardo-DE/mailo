@@ -11,10 +11,11 @@ use dioxus::prelude::*;
 use mail_domain::{Property, SortDir, View};
 use mail_ui_kit::common::{Seg, in_card, refusal};
 use mail_ui_kit::menu::{Floating, MenuItem, Right, Tile};
+use mail_ui_kit::motion::Restore;
 use mail_ui_kit::press::{SheetClose, on_primary};
 use mail_ui_kit::saved::{self, ViewDraft, group_choices, group_name};
 use mail_ui_kit::style as shared;
-use mail_ui_kit::view::Shell;
+use mail_ui_kit::view::{Shell, saved_of};
 use mail_ui_model::copy;
 use ui_components::components::content::label::{Label, LabelStyle};
 use ui_components::components::controls::button_model::Answers;
@@ -76,11 +77,24 @@ fn save(mut shell: Signal<Shell>, mut pages: Signal<u32>) {
     }
 }
 
-/// Forget the view the draft edits.
+/// Forget the view the draft edits, and offer it back.
 fn delete(mut shell: Signal<Shell>, mut pages: Signal<u32>) {
     let Some(id) = shell.peek().view_editor.as_ref().and_then(|draft| draft.id) else {
         return;
     };
+    // The view as it is kept, which Undo puts back: not what the sheet's fields hold.
+    let Some(view) = shell
+        .peek()
+        .places
+        .iter()
+        .filter_map(saved_of)
+        .find(|view| view.id == id)
+        .cloned()
+    else {
+        return;
+    };
+    // Looked up here: the sheet is gone by the time the write is done.
+    let motion = mail_ui_kit::motion::motion();
     mail_ui_kit::motion::keep(
         mail_core::client::act::Keep::ForgetView(id),
         move |result| match result {
@@ -88,6 +102,12 @@ fn delete(mut shell: Signal<Shell>, mut pages: Signal<u32>) {
                 saved::show_forgotten(&mut shell.write(), id);
                 pages.set(1);
                 mail_ui_kit::host::Host::focus_app();
+                let said = copy::toasts::view_deleted(&view.name);
+                if let Err(said) =
+                    mail_ui_kit::motion::offer_restore(motion, said, Restore::View(view))
+                {
+                    log::warn!("{said}: no window to offer it back in");
+                }
             }
             Err(why) => edit(shell, |draft| draft.refused = Some(why)),
         },
@@ -176,6 +196,8 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
             attach: Attach::Window,
             common: in_card(),
             onclose: move |()| close(shell),
+            // Return anywhere no control took it is Save, the default button.
+            on_return: move |()| save(shell, pages),
             div { class: shared::sheet_form,
                 Label { text: title, style: LabelStyle::Title }
                 FieldGroup {
@@ -185,6 +207,7 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
                             value: draft.name.clone(),
                             placeholder: copy::fields::SAVED_VIEW_NAME_EXAMPLE.to_owned(),
                             validity: name_refused,
+                            focus: FieldFocus::OnMount,
                             oninput: move |value: String| edit(shell, |draft| draft.name = value),
                         }
                     }
