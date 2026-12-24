@@ -66,6 +66,19 @@ async fn serve() -> u16 {
     port
 }
 
+/// A POP3 maildrop on `port` of this machine.
+fn on_port(port: u16) -> Incoming {
+    // Plaintext because this is loopback to a server in this process.
+    Incoming::Pop3 {
+        endpoint: Endpoint {
+            host: "127.0.0.1".to_owned(),
+            port,
+            tls: Tls::Plaintext,
+        },
+        leave: LeaveOnServer::Keep,
+    }
+}
+
 /// A store holding one POP3 account on `port` that signs in as `username`, and secrets holding
 /// `password` for it. Keep the folder as long as the store.
 async fn added(
@@ -73,26 +86,11 @@ async fn added(
     username: Username,
     password: &str,
 ) -> (TempDir, Arc<Store>, mail_auth::Vault) {
-    // Plaintext because this is loopback to a server in this process.
-    let incoming = Incoming::Pop3 {
-        endpoint: Endpoint {
-            host: "127.0.0.1".to_owned(),
-            port,
-            tls: Tls::Plaintext,
-        },
-        leave: LeaveOnServer::Keep,
-    };
-    added_on(incoming, username, password).await
+    added_on(on_port(port), username, password).await
 }
 
-/// [`added`], with `incoming` as the account's incoming server.
-async fn added_on(
-    incoming: Incoming,
-    username: Username,
-    password: &str,
-) -> (TempDir, Arc<Store>, mail_auth::Vault) {
-    let (dir, store) = seed::open().await;
-    let store = Arc::new(store);
+/// An account that reads from `incoming` and signs in as `username`.
+fn preset(incoming: Incoming, username: Username) -> presets::Preset {
     let manual = presets::ManualPop3 {
         pop3: mail_domain::Endpoint {
             host: "127.0.0.1".to_owned(),
@@ -112,6 +110,18 @@ async fn added_on(
         username,
         sasl: Vec::new(),
     };
+    preset
+}
+
+/// [`added`], with `incoming` as the account's incoming server.
+async fn added_on(
+    incoming: Incoming,
+    username: Username,
+    password: &str,
+) -> (TempDir, Arc<Store>, mail_auth::Vault) {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    let preset = preset(incoming, username);
     in_write!(store, |write| account::put(
         &mut write,
         &NewAccount {
@@ -323,4 +333,54 @@ async fn a_server_that_will_not_start_tls_never_hears_the_password() {
             "imap {imap}: the upgrade was not the first thing asked: {heard:?}"
         );
     }
+}
+
+/// Adding an account, whoever asks: the command line says what the server said of the password,
+/// and does not leave behind an account that cannot sign in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_is_added_only_with_a_password_its_server_takes() {
+    let port = serve().await;
+    let (_dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    let secrets = mail_auth::Vault::in_memory();
+    let setup = mail_logic::account::Setup::Discovered(Box::new(preset(
+        on_port(port),
+        Username::Literal("ada".to_owned()),
+    )));
+    let add = async |password: &str| {
+        mail_core::Mail::new(store.clone(), tokio::runtime::Handle::current())
+            .with_vault(secrets.clone())
+            .with_environment(mail_core::Environment {
+                password: Some(password.to_owned()),
+                ..Default::default()
+            })
+            .accounts()
+            .add(
+                mail_core::account::Requested {
+                    address: "ada@example.test",
+                    manual: Some(&setup),
+                    microsoft: false,
+                    graph: false,
+                    receive: mail_core::account::Receive::Usual,
+                },
+                &|_| {},
+            )
+            .await
+    };
+    let held = async || crate::support::accounts(&store).await;
+    let refused = add("wrong").await.expect_err("the server refuses it");
+    assert!(
+        refused.to_string().contains("Authentication failed"),
+        "{refused}"
+    );
+    assert!(held().await.by_address("ada@example.test").is_none());
+
+    add("right").await.expect("the server takes it");
+    assert!(held().await.by_address("ada@example.test").is_some());
+
+    add("wrong").await.expect_err("the server refuses it");
+    assert!(
+        held().await.by_address("ada@example.test").is_some(),
+        "one already here stays"
+    );
 }

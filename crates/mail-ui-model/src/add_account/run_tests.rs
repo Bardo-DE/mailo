@@ -425,9 +425,9 @@ async fn a_new_account_whose_first_sign_in_fails_is_not_kept_and_an_old_one_is()
         "it was kept"
     );
 
+    // Added with no password yet, so there is nothing to try.
     let first = client.clone();
     tokio::task::spawn_blocking(move || {
-        let password = Password::new(PASSWORD.to_owned());
         first
             .net()
             .add_with_password(
@@ -437,7 +437,7 @@ async fn a_new_account_whose_first_sign_in_fails_is_not_kept_and_an_old_one_is()
                 false,
                 jiff::Timestamp::now(),
                 mail_core::client::Proof {
-                    password: Some(&password),
+                    password: None,
                     on_url: &|_| {},
                     signed: None,
                 },

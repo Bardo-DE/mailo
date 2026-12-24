@@ -174,7 +174,7 @@ fn watch(
         // A panic in the watch ends this run of it, not the thread: the lock is the process's
         // and stays held, so the same claim is used again and nothing is claimed twice.
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mail = mail_os::process::mail(store, config);
+            let mail = crate::reach::mail(store, config);
             mail_os::process::block_on(mail.sync().watch_until(
                 Some(notifier.clone()),
                 mail_core::sync::watcher::Live {
@@ -184,13 +184,7 @@ fn watch(
                     },
                     junk: {
                         let kept = kept.clone();
-                        Arc::new(move || {
-                            mail_ui_model::settings::junk_policy(
-                                kept.as_deref()
-                                    .map(mail_ui_model::settings::SettingsFile::in_dir)
-                                    .as_ref(),
-                            )
-                        })
+                        Arc::new(move || crate::reach::junk(kept.as_deref()))
                     },
                 },
                 Arc::new(|watched: mail_core::sync::report::Watched| told(&watched)),

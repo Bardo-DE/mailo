@@ -399,7 +399,8 @@ impl Net<'_> {
         Self::wait(&mail, crate::discover::find_jmap(url)).map_err(CallError::from)
     }
 
-    /// Add an account, or set up again one already here.
+    /// Add an account, or set up again one already here. A password its server refuses is an error,
+    /// and an account that is new is then not kept.
     pub fn add_with_password(
         &self,
         address: &str,
@@ -411,9 +412,8 @@ impl Net<'_> {
     ) -> Result<Added, CallError> {
         let mail = self.mail();
         let (saved, secrets) = (mail.oauth_clients().saved(), mail.vault());
-        Self::wait(
-            &mail,
-            crate::account::add_with_password(
+        let adding = async {
+            let added = crate::account::add_with_password(
                 self.0.store(),
                 address,
                 manual,
@@ -421,9 +421,11 @@ impl Net<'_> {
                 graph,
                 now,
                 proof.of(&saved, &secrets, mail.environment()),
-            ),
-        )
-        .map_err(CallError::from)
+            )
+            .await?;
+            mail.accounts().tried(added, now).await
+        };
+        Self::wait(&mail, adding).map_err(CallError::from)
     }
 
     /// Move a Microsoft account onto Graph.
@@ -443,18 +445,6 @@ impl Net<'_> {
                 now,
                 proof.of(&saved, &secrets, mail.environment()),
             ),
-        )
-        .map_err(CallError::from)
-    }
-
-    /// Sign in to `address`'s server once, to see that its password is right.
-    pub fn check_sign_in(&self, address: &str, now: Timestamp) -> Result<(), CallError> {
-        let mail = self.mail();
-        let secrets = mail.vault();
-        let accounts = Self::wait(&mail, mail.roster()).map_err(CallError::from)?;
-        Self::wait(
-            &mail,
-            crate::sync::check_sign_in(&self.0.store_arc(), &accounts, address, secrets, now),
         )
         .map_err(CallError::from)
     }

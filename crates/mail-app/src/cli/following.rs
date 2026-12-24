@@ -66,7 +66,7 @@ pub fn follow_accounts(
 ) -> mail_core::sync::watcher::Asked {
     let (moved, accounts) = tokio::sync::watch::channel(0u64);
     let mut written = store.subscribe();
-    let mail = mail_os::process::mail(store, config.as_deref());
+    let mail = crate::reach::mail(store, config.as_deref());
     let hearing = store.clone();
     mail_os::process::runtime().spawn(async move {
         let _hearing = hearing.hear_others().await;

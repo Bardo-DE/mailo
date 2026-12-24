@@ -179,11 +179,11 @@ fi
 
 # The program's front-ends that draw nothing, each once a crate of its own: the command line
 # (`mail_app::cli`) and the intents provider (`mail_app::intents`) name no other module of
-# `mail-app` (the window, the background watch, each other) and nothing of the window's crates
-# or the toolkit. `main.rs` is where they meet the window, and `intents/process.rs` where the
+# `mail-app` (the window, the background watch, each other) but `crate::reach`, the one way all of
+# them reach mail, and nothing of the window's crates or the toolkit. `main.rs` is where they meet the window, and `intents/process.rs` where the
 # intents meet the process. Tests of the crate are not under these directories.
 for part in cli intents; do
-  if reaches_only "crates/mail-app/src/$part" "$part"; then
+  if reaches_only "crates/mail-app/src/$part" "$part|reach"; then
     echo "mail-app's $part names another module of mail-app: it stands alone, and main.rs is where the front-ends meet"
     fail=1
   fi

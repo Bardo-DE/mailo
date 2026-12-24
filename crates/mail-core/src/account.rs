@@ -91,7 +91,7 @@ impl crate::mail::AccountOps<'_> {
         on_url: &dyn Fn(&str),
     ) -> Result<Added, CoreError> {
         let mail = self.0;
-        add(
+        let added = add(
             mail.store(),
             account,
             mail.environment(),
@@ -100,7 +100,36 @@ impl crate::mail::AccountOps<'_> {
             on_url,
             mail.now(),
         )
-        .await
+        .await?;
+        self.tried(added, mail.now()).await
+    }
+
+    /// `added` once its server has taken the password it was given, tried now, while the person is
+    /// still there to correct it: an add only files a password.
+    ///
+    /// An account that is new and cannot sign in is not kept, so nobody is left with one that says
+    /// "sign in again" and can only be removed. One that was already here stays, with its mail.
+    pub(crate) async fn tried(
+        &self,
+        added: Added,
+        now: jiff::Timestamp,
+    ) -> Result<Added, CoreError> {
+        if !matches!(added.outcome, Outcome::PasswordStored { bearer: false, .. }) {
+            return Ok(added);
+        }
+        let mail = self.0;
+        let accounts = mail.roster().await?;
+        let tried =
+            crate::sync::check_sign_in(mail.store(), &accounts, &added.address, mail.vault(), now);
+        if let Err(refused) = tried.await {
+            if !added.updated {
+                self.remove(added.account)
+                    .await
+                    .or_log("the account that could not sign in is still here");
+            }
+            return Err(refused);
+        }
+        Ok(added)
     }
 
     /// Every account, with what each one still needs. See [`list`].

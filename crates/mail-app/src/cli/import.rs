@@ -29,7 +29,7 @@ pub async fn run(
             Ok(said(&total, into))
         }
         Destination::Mailbox { account, folder } => {
-            let mail = mail_os::process::mail(store, config);
+            let mail = crate::reach::mail(store, config);
             let accounts = mail.roster().await.map_err(super::remedy::error)?;
             let (id, total) =
                 import::queue_uploads(store, &accounts, account, folder, &source, now, &mut tell)

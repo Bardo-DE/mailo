@@ -227,7 +227,7 @@ pub async fn execute(
     // Sync needs the store by Arc, so it is dispatched here rather than inside super::run, which
     // is tested without a network.
     if matches!(command, Command::Sync) {
-        let mail = mail_os::process::mail(&store, config);
+        let mail = crate::reach::mail(&store, config);
         let ends = mail
             .sync()
             .run(Default::default())
@@ -252,7 +252,7 @@ pub async fn execute(
         dir,
     } = &command
     {
-        let mail = mail_os::process::mail(&store, config);
+        let mail = crate::reach::mail(&store, config);
         let download =
             async |section: &mail_domain::Section| mail.sync().fetch_part(*message, section).await;
         let path = mail_core::attach::fetch_and_save(&store, *message, *index, dir, download)
@@ -264,7 +264,7 @@ pub async fn execute(
     // A Web Key Directory lookup needs the network: dispatched here with the other commands that
     // do, so `super::run` stays something a test can call without one.
     if let Command::Pgp(super::pgp::PgpCommand::Lookup { address }) = &command {
-        let found = mail_os::process::mail(&store, config)
+        let found = crate::reach::mail(&store, config)
             .crypto()
             .lookup_address(address)
             .await
@@ -280,7 +280,7 @@ pub async fn execute(
         && openpgp.is_some_and(mail_domain::Mode::encrypts)
     {
         let addresses: Vec<String> = to.iter().chain(cc).map(|a| a.email.to_string()).collect();
-        let found = mail_os::process::mail(&store, config)
+        let found = crate::reach::mail(&store, config)
             .crypto()
             .discover(&addresses)
             .await;
@@ -312,7 +312,7 @@ pub async fn execute(
         return Ok(());
     }
     if let Command::Offline { address, set } = &command {
-        let accounts = mail_os::process::mail(&store, config)
+        let accounts = crate::reach::mail(&store, config)
             .roster()
             .await
             .map_err(super::remedy::error)?
@@ -360,7 +360,7 @@ pub async fn execute(
         crate::cli::session::keep_the_launchers_badge(store.clone());
         println!("watching. Ctrl-C to stop.");
         // Said as it happens, and flushed: a watch is read by someone waiting on it.
-        let mail = mail_os::process::mail(&store, config);
+        let mail = crate::reach::mail(&store, config);
         let roster = mail.clone();
         let say = move |watched: mail_core::sync::report::Watched| {
             print!("{}", super::sync::watched_text(&watched));
@@ -418,13 +418,7 @@ pub async fn execute(
                 notifier,
                 mail_core::sync::watcher::Live {
                     whom: std::sync::Arc::new(whom),
-                    junk: std::sync::Arc::new(move || {
-                        mail_ui_model::settings::junk_policy(
-                            kept.as_deref()
-                                .map(mail_ui_model::settings::SettingsFile::in_dir)
-                                .as_ref(),
-                        )
-                    }),
+                    junk: std::sync::Arc::new(move || crate::reach::junk(kept.as_deref())),
                 },
                 std::sync::Arc::new(say),
                 asked,
@@ -442,7 +436,7 @@ pub async fn execute(
 
     print!(
         "{}",
-        super::run(&mail_os::process::mail(&store, config), &command).await?
+        super::run(&crate::reach::mail(&store, config), &command).await?
     );
     Ok(())
 }

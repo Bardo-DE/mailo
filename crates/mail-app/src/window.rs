@@ -42,13 +42,7 @@ pub fn open(
     }
     let kept = config.clone();
     client.reach(mail_core::client::Reach::new(move |store| {
-        mail_os::process::mail(&store, kept.as_deref()).with_junk(
-            mail_ui_model::settings::junk_policy(
-                kept.as_deref()
-                    .map(mail_ui_model::settings::SettingsFile::in_dir)
-                    .as_ref(),
-            ),
-        )
+        crate::reach::mail(&store, kept.as_deref())
     }));
     let resident = mail_ui::ui::Resident {
         stays,

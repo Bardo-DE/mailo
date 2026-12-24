@@ -2151,7 +2151,7 @@ pub async fn sync_folder(
     config: Option<&std::path::Path>,
 ) -> Result<String, String> {
     let id = account_named(&store, account).await?;
-    let mail = mail_os::process::mail(&store, config);
+    let mail = crate::reach::mail(&store, config);
     let end = mail
         .sync()
         .folder_now(id, path, Default::default())

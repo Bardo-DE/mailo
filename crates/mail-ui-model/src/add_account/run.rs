@@ -8,7 +8,7 @@ use super::flow::{Auth, Event, Failure, Fault, Job, Looked, Request, SignIn};
 use mail_core::client::Client;
 use mail_core::client::Credential;
 use mail_core::client::Fault as Refusal;
-use mail_core::client::account::{Outcome, Setup};
+use mail_core::client::account::Setup;
 use mail_core::client::discover::{Failed, Found, Looked as Resolved};
 use mail_domain::OAuthIssuer;
 use mail_domain::presets::{self, Preset};
@@ -92,7 +92,7 @@ impl Seams {
                     password,
                     signed,
                 } = request;
-                let added = client
+                client
                     .net()
                     .add_with_password(
                         &address,
@@ -108,41 +108,13 @@ impl Seams {
                         },
                     )
                     .map_err(|why| Failure {
-                        fault: Fault::Unsaved,
-                        detail: Some(why.to_string()),
-                    })?;
-                // A password is only filed by the add, so the server has not seen it yet. Try it
-                // now, while the form is still up: a wrong user name or password is said here in
-                // the server's words, not found at the first sync as "sign in again".
-                if matches!(added.outcome, Outcome::PasswordStored { bearer: false, .. }) {
-                    let checked = client
-                        .net()
-                        .check_sign_in(&added.address, jiff::Timestamp::now());
-                    if let Err(why) = checked {
-                        // An account that is new and cannot sign in is not kept, so the person
-                        // is not left with one that says "sign in again" and can only be
-                        // removed. One that was already here keeps what it had.
-                        let removed = if added.updated {
-                            Ok(None)
-                        } else {
-                            client.net().remove_account(added.account.clone()).map(Some)
-                        };
-                        if let Err(trouble) = removed {
-                            log::warn!(
-                                "could not remove the account that could not sign in: {trouble}"
-                            );
-                        }
-                        let fault = match why.fault() {
+                        fault: match why.fault() {
                             Refusal::SignInRefused => Fault::Refused,
                             Refusal::ServerUnreachable => Fault::Unreachable,
                             _ => Fault::Unsaved,
-                        };
-                        return Err(Failure {
-                            fault,
-                            detail: Some(why.to_string()),
-                        });
-                    }
-                }
+                        },
+                        detail: Some(why.to_string()),
+                    })?;
                 Ok(())
             }),
         }
