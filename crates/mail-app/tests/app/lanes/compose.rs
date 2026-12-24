@@ -1,6 +1,7 @@
 //! Lane 1: writing. Find a person in the search panel, write to them, attach two files (one
 //! through the Attach button's dialog, one dragged in from a file manager, which lights the
-//! composer and is refused anywhere else, and refused as a folder), copy the body, and send.
+//! composer and is refused anywhere else, and refused as a folder), copy the body, send, take it
+//! back with the pill's Undo and send again.
 //! A new message opens in the reader column every way it is asked for and a reply under its
 //! thread; what is not an address marks To and keeps Send put; Esc parks a written draft, which
 //! ⌘K's Recent brings back, and a draft in Drafts opens in place and is deleted from its menu. A
@@ -179,6 +180,19 @@ fn a_person_found_in_search_is_written_to_with_two_files_and_sent() {
             .await
             .expect("the sent draft");
         assert_eq!(draft.account, account());
+
+        // Undo, pressed where the pill draws it: nothing is queued, and the draft is back as it
+        // was, to be sent again.
+        window.click(UNDO);
+        window.until("the draft comes back with its files", |h| {
+            h.count(UNDO) == 0 && h.count(".cpage .c-body") == 1 && h.count(ATTACHED) == 2
+        });
+        assert!(queued(&window.client).await.is_empty(), "left it queued");
+        window.click(&send());
+        window.until("the pill is back", |h| h.count(UNDO) == 1);
+        let again = queued(&window.client).await;
+        assert_eq!(again.len(), 1, "not one submission");
+        assert_eq!(again[0].draft, sent[0].draft, "another draft was sent");
     });
 }
 
