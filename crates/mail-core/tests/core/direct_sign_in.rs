@@ -414,6 +414,52 @@ async fn cancelling_ends_the_wait_and_frees_the_listener() {
 }
 
 #[tokio::test]
+async fn letting_go_of_a_clients_sign_in_frees_the_listener() {
+    let (_dir, store) = seed::open().await;
+    let client = mail_core::client::Client::open(
+        Arc::new(store),
+        mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
+    );
+    client.reach(mail_core::client::Reach::new(|store| {
+        mail_core::Mail::new(store, tokio::runtime::Handle::current())
+            .with_vault(mail_auth::Vault::in_memory())
+            .with_clients(mail_auth::clients::registry_of(vec![self::client(
+                OAuthIssuer::Google,
+                9,
+            )]))
+    }));
+    let (said, mut page) = tokio::sync::mpsc::unbounded_channel();
+    let net = client.net();
+    let signing = net.sign_in(
+        OAuthIssuer::Google,
+        Mode::Add,
+        mail_core::client::SignIn {
+            browse: Arc::new(move |url: &str| {
+                said.send(url.to_owned()).map_err(std::io::Error::other)
+            }),
+            wait: WAIT,
+            now: jiff::Timestamp::now(),
+        },
+    );
+    let page = tokio::select! {
+        ended = signing => panic!("nobody came back, and it ended: {ended:?}"),
+        page = page.recv() => page.unwrap(),
+    };
+    // The future is gone; the task it left lets the port go when it next runs.
+    let port = url::Url::parse(&param(&page, "redirect_uri"))
+        .unwrap()
+        .port()
+        .unwrap();
+    for _ in 0..200 {
+        if TcpStream::connect(("127.0.0.1", port)).is_err() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("still listening for the browser");
+}
+
+#[tokio::test]
 async fn signing_in_again_as_someone_else_keeps_nothing() {
     let (port, _) = issuer("someone-else@example.test").await;
     let (_dir, store) = seed::open().await;

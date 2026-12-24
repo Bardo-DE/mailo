@@ -868,15 +868,7 @@ impl Courier {
                 break;
             }
         }
-        let mut read = self.store.read().await?;
-        report.still_queued = outbox::due(
-            &mut read,
-            &self.account,
-            now + jiff::SignedDuration::from_hours(24 * 365),
-        )
-        .await
-        .or_log("the entries still queued could not be counted")
-        .map_or(0, |due| due.len());
+        report.still_queued = still_queued(&self.store, &self.account, now).await;
         Ok(again)
     }
 
@@ -1281,6 +1273,26 @@ impl Courier {
         .await?;
         Ok(())
     }
+}
+
+/// How many entries of `account` wait in the outbox, those held for later included.
+pub(crate) async fn still_queued(
+    store: &Store,
+    account: &AccountId,
+    now: jiff::Timestamp,
+) -> usize {
+    async {
+        let mut read = store.read().await?;
+        outbox::due(
+            &mut read,
+            account,
+            now + jiff::SignedDuration::from_hours(24 * 365),
+        )
+        .await
+    }
+    .await
+    .or_log("the entries still queued could not be counted")
+    .map_or(0, |due| due.len())
 }
 
 #[cfg(test)]

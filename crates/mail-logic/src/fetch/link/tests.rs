@@ -295,6 +295,10 @@ fn rejection_and_fatal_stop_without_a_wake() {
     );
     assert!(matches!(to, Link::NeedsAllow { .. }), "{to:?}");
     assert!(fx.is_empty());
+    assert_eq!(
+        go(&to, Event::Start(Trigger::Poll), t(0, 1)),
+        (to.clone(), vec![])
+    );
     let (again, _) = go(&to, Event::SignedIn, t(0, 1));
     assert!(again.is_busy(), "{again:?}");
     let (to, fx) = go(&running, failed(Retry::Fatal, Pause::Unreachable), t(0, 0));

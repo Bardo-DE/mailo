@@ -144,8 +144,6 @@ impl From<CredentialError> for RuntimeError {
     }
 }
 
-impl RuntimeError {}
-
 /// A server's refusal of a token the issuer has just issued, said as what it is.
 ///
 /// The rule every engine follows after `TokenSource::after_refusal`: a refusal of the token it

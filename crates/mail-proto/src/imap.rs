@@ -1623,6 +1623,13 @@ fn classify(text: &str, refused: Option<&ImapCommand>) -> ProtoError {
             retry_after: None,
         };
     }
+    // RFC 5530: what the server cannot do now, a sign-in included, is no word on the credential.
+    if upper.contains("[UNAVAILABLE]") || upper.contains("[INUSE]") {
+        return ProtoError::Refused {
+            kind: Refusal::Transient,
+            text: text.to_owned(),
+        };
+    }
     let signing_in = matches!(
         refused,
         Some(ImapCommand::Login | ImapCommand::AuthenticateXoauth2)

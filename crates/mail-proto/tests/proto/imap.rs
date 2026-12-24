@@ -492,6 +492,26 @@ mod a_refused_login {
         }
     }
 
+    #[test]
+    fn a_server_that_cannot_sign_anyone_in_now_says_nothing_of_the_credential() {
+        for text in [
+            "a001 NO [UNAVAILABLE] User's backend is down",
+            "a001 NO [INUSE] Mailbox in use",
+        ] {
+            let err = refusing_with(text);
+            assert!(
+                matches!(
+                    err,
+                    ProtoError::Refused {
+                        kind: mail_proto::Refusal::Transient,
+                        ..
+                    }
+                ),
+                "{text:?}: {err:?}"
+            );
+        }
+    }
+
     /// The other direction, which is what keeps the rule honest: a refusal that is not about the
     /// credential must not be reported as one, or every ordinary rejection sends the user off to
     /// re-run `account add` for nothing.

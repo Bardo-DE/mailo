@@ -10,8 +10,8 @@
 //! What the window drops is what a timer or the server would have started: a poll, a push and a
 //! wake. A poll or wake is not forgotten: it is asked again one interval later, so that a watch
 //! that stops hands fetching back to the window within an interval. And an account that has never
-//! fetched anything is still the window's to fetch, because the watch reads its accounts when it
-//! starts and does not know one made since.
+//! fetched anything is still the window's to fetch: the person has just added it and is looking,
+//! and the watch may not have noticed it yet.
 
 use crate::runtime::fetch::{Event, Link, Trigger};
 use mail_logic::schedule::Schedule;

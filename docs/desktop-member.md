@@ -178,8 +178,8 @@ a window is open) the window leaves scheduled fetching to it and keeps only what
 | Sync, a folder opened, a send that came due, signing in again | run | run |
 | an account that has never fetched anything | run | run |
 
-The last row is the watch's blind spot: it reads its accounts when it starts, so an account made
-since is the window's to fetch the first time. A watch that stops hands fetching back within one
+The last row is for an account just added: the person is looking at it, and the watch, which looks
+at the accounts again after each write and every 30 seconds, may not have noticed it yet. A watch that stops hands fetching back within one
 interval, because the deferred poll is asked again and then runs.
 
 The mail the watch stores is not the window's doing. The store hears what another connection

@@ -886,6 +886,8 @@ async fn pass_on<E: Driven>(
 
     // And the outbox waits for the person, after what had arrived was acted on.
     if report::needs_person(&done.trouble) {
+        done.counts.still_queued =
+            crate::runtime::courier::still_queued(engine.store(), &account.id, now).await;
         return Ok(done);
     }
 

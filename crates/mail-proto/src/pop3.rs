@@ -780,7 +780,19 @@ fn utf8(bytes: &[u8]) -> Result<String, ProtoError> {
 
 fn refused(cmd: &Pop3Command, text: String) -> ProtoError {
     let text = bounded(&text);
+    let upper = text.to_ascii_uppercase();
     match cmd {
+        // The maildrop is locked, visited too soon, or out of order for now (RFC 2449, RFC 3206):
+        // no word on the credential.
+        _ if ["[IN-USE]", "[LOGIN-DELAY]", "[SYS/TEMP]"]
+            .iter()
+            .any(|code| upper.starts_with(code)) =>
+        {
+            ProtoError::Refused {
+                kind: Refusal::Transient,
+                text,
+            }
+        }
         Pop3Command::User | Pop3Command::Pass | Pop3Command::AuthPlain => {
             ProtoError::AuthRejected(text)
         }
@@ -1004,6 +1016,27 @@ mod tests {
                 text: _
             })
         ));
+    }
+
+    #[test]
+    fn a_locked_maildrop_is_no_word_on_the_password() {
+        for line in [
+            "-ERR [IN-USE] locked",
+            "-ERR [LOGIN-DELAY] wait",
+            "-ERR [SYS/TEMP] later",
+        ] {
+            let (_, action) = decide(Phase::Single(Pop3Command::Pass), line.as_bytes());
+            assert!(
+                matches!(
+                    action,
+                    Action::Fail(ProtoError::Refused {
+                        kind: Refusal::Transient,
+                        ..
+                    })
+                ),
+                "{line}"
+            );
+        }
     }
 
     #[test]

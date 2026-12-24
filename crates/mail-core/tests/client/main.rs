@@ -842,6 +842,8 @@ fn stopping_ends_a_pass_in_flight_and_waits_for_it() {
         let finished = finished.clone();
         Box::pin(async move {
             cancel.cancelled().await;
+            // Ending takes a moment, which a stop that does not wait would not give it.
+            tokio::time::sleep(Duration::from_millis(50)).await;
             finished.store(true, Ordering::SeqCst);
             Err("ended".to_owned())
         })
