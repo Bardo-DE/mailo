@@ -8,7 +8,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "mailo's window without the drawing: the settings files, the words, and the state the window moves through"
 repository = "https://github.com/Bardo-DE/mailo"
-authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+authors.workspace = true
 
 # The window's view-models, state machines and words, and the settings files the command line reads
 # too. It must reach no dioxus, ds, blitz or the UI kit: it draws nothing, and a crate that lacks the

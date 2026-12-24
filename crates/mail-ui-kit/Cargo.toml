@@ -10,7 +10,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "mailo's window below its parts: the shell state, the hooks and the shared controls"
 repository = "https://github.com/Bardo-DE/mailo"
-authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+authors.workspace = true
 
 [features]
 # Desktop extras (design/36 rule 3): what only our desktop has. Here: a saved file opens in

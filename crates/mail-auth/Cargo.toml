@@ -8,7 +8,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "The credentials of mailo: the keyring vault, the OAuth clients, the browser sign-in and token renewal"
 repository = "https://github.com/Bardo-DE/mailo"
-authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+authors.workspace = true
 # Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
 autotests = false
 

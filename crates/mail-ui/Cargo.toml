@@ -8,7 +8,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "mailo's window, drawn with the UI kit over a mail client"
 repository = "https://github.com/Bardo-DE/mailo"
-authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+authors.workspace = true
 
 [features]
 # What `mail-app`'s integration tests drive the window with (`testing`): off in the program.

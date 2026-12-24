@@ -31,8 +31,8 @@ OLD_INTENTS_DESTS=(
   "$OLD_SKILL_DIR/SKILL.md"
   "$OLD_SKILL_DIR/skill.toml"
 )
-# The binary to install: a release build unless MAILO_BIN says otherwise (the scenarios install a debug
-# build, which is what carries their test seams).
+# The binary to install: a release build unless MAILO_BIN says otherwise (a debug
+# build carries the test seams).
 BUILT="${MAILO_BIN:-${CARGO_TARGET_DIR:-$ROOT/target}/release/mailo}"
 icon_src() { echo "$ROOT/packaging/icons/hicolor/$1x$1/apps/mailo.png"; }
 # What the person asked to escalate with, if anything (SUDO=doas ./install.sh), read before SUDO is
@@ -67,7 +67,7 @@ run() {
 }
 
 # asroot CMD...: run CMD as root through the program need_sudo chose, or as ourselves when
-# MAILO_PREFIX points somewhere we own (the scenario scripts install into a scratch prefix and never
+# MAILO_PREFIX points somewhere we own (a trial install into a scratch prefix, which must not
 # need root).
 asroot() { run ${SUDO:+"$SUDO"} "$@"; }
 

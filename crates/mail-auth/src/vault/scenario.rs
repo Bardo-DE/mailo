@@ -1,9 +1,8 @@
 //! A directory of plain files standing in for the keyring, in debug builds only.
 //!
-//! `dev/scenarios` runs the real `mailo watch` on a private bus with no Secret Service on it, and
-//! must never reach the person's keyring; `MAILO_TEST_SECRETS_DIR` names a scratch directory and
-//! each secret is a file in it. Compiled out of a release build, like the shell's `--fake-ddc`: a
-//! binary a person installs has no way to keep a password in a file.
+//! The real program run over made-up mail must never reach the person's keyring:
+//! `MAILO_TEST_SECRETS_DIR` names a scratch directory and each secret is a file in it. Compiled out
+//! of a release build: a binary a person installs has no way to keep a password in a file.
 
 use std::path::{Path, PathBuf};
 

@@ -79,5 +79,5 @@ pub mod window;
 
 /// The log target of the window's few traces of what it was asked from outside (a banner's
 /// click, a second launch's hand-off). They go to stderr beside the warnings: a window has no
-/// other way to say what a click did, and the desktop scenarios (`dev/scenarios`) read them there.
+/// other way to say what a click did.
 pub const TRACE: &str = "mailo::trace";

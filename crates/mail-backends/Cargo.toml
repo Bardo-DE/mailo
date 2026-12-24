@@ -8,7 +8,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "What a mail server is asked, over IMAP, POP3, SMTP, JMAP, Microsoft Graph and CardDAV, as small traits with no store in them"
 repository = "https://github.com/Bardo-DE/mailo"
-authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+authors.workspace = true
 # Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
 autotests = false
 

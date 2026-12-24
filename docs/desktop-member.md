@@ -73,22 +73,6 @@ ui-blitz = { path = "../ui/crates/ui/ui-blitz" }
 ui-harness = { path = "../ui/crates/ui/ui-harness" }
 ```
 
-## The scenarios
-
-`dev/scenarios/` runs the real binaries against the real shell (`bardo-shell`) on a headless compositor (bardo's compositor in
-the jail, or the layer-shell host's headless KWin), with a private bus, a scratch HOME and a fake IMAP server (`scripts/live-imapd.py`, which pushes a
-message dropped into `$MAILO_EXTRA_MAIL` to whoever is idling). Credentials in a scenario are
-plain files in the scratch tree: a debug build reads `MAILO_TEST_SECRETS_DIR` instead of the
-keyring (`mail-auth/src/vault/scenario.rs`, compiled out of release builds).
-
-- `a-dark-mode.sh`: mailo's settings file changes, a running window turns dark.
-- `b-new-mail.sh`: a message arrives; a banner and a badge.
-- `c-click-opens.sh`: the banner's click opens the message, with and without a window running.
-- `d-daemon-survives.sh`: the window closes; the daemon and the badge carry on.
-- `all.sh` runs them in turn: `dev/scenarios/all.sh --build` builds everything outside the jail
-  (nothing in it calls cargo or the network), then runs each scenario in its own jail on bardo's compositor;
-  `--compositor kwin` runs them directly on the headless KWin instead.
-
 ## Who fetches when a watch runs
 
 The window and the watch would be two writers on one SQLite file, and two writers sometimes end a

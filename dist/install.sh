@@ -12,8 +12,8 @@
 # `systemctl --user start mailo-watch`), then add an account with `mailo account add you@example.org`.
 #
 # MAILO_BIN names the binary to install instead of the release build. MAILO_PREFIX and
-# MAILO_UNIT_DIR redirect the destinations (the scenario scripts install into a scratch directory
-# this way, and never need sudo or a systemd manager).
+# MAILO_UNIT_DIR redirect the destinations (a trial install into a scratch directory
+# needs no sudo and no systemd manager).
 set -euo pipefail
 # shellcheck source=install-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/install-lib.sh"

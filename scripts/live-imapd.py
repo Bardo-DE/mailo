@@ -112,7 +112,7 @@ def _extra():
 
 
 # Who is waiting in IDLE, so a message dropped into $MAILO_EXTRA_MAIL while they wait is pushed to
-# them as `* N EXISTS` instead of found on their next poll (`dev/scenarios` waits on that push).
+# them as `* N EXISTS` instead of found on their next poll.
 LISTENERS = []
 
 

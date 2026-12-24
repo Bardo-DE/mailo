@@ -1,4 +1,4 @@
-# Maintainer: Po Hsuan Lai <pohsuanlai0208@gmail.com>
+# Maintainer: Po Hsuan Lai
 #
 # An Arch package of mailo built from this checkout, the way package.sh builds the .deb and the
 # .rpm: one release build, and the same files in the same places. Run it from this directory:
