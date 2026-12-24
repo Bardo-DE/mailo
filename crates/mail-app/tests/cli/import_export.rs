@@ -632,18 +632,14 @@ async fn sync_never_touches_the_local_account() {
     let before = every_message(&store, local_account(&store).await).await;
 
     // A vault with no keyring: asking it for a credential would end the pass in an error.
-    let ends = sync::run_with(
-        store.clone(),
-        mail_core::Vault::unavailable(),
-        &ClientRegistry::default(),
-        &mail_core::gather::accounts(&store, &Default::default())
-            .await
-            .unwrap(),
-        now(),
-        Default::default(),
-    )
-    .await
-    .unwrap();
+    let ends = mail_core::Mail::new(store.clone(), tokio::runtime::Handle::current())
+        .with_vault(mail_core::Vault::unavailable())
+        .with_clients(ClientRegistry::default())
+        .with_clock(mail_core::mail::Clock::following(now))
+        .sync()
+        .run(Default::default())
+        .await
+        .unwrap();
     assert!(ends.is_empty(), "an account with no server was passed over");
     let said = cli::sync::run_text(
         &mail_core::gather::accounts(&store, &Default::default())
@@ -711,10 +707,16 @@ async fn sync_never_touches_the_local_account() {
     )
     .await
     .unwrap());
-    let refused = compose::send(&store, draft.id, now())
-        .await
-        .unwrap_err()
-        .to_string();
+    let refused = compose::send(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        now(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
     assert!(refused.contains("no server to send from"), "{refused}");
 }
 

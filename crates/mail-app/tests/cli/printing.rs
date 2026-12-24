@@ -268,18 +268,22 @@ async fn out_writes_the_file_it_names() {
 #[test]
 fn a_subject_cannot_choose_where_its_file_goes() {
     use mail_core::html_document::file_name;
-    assert_eq!(file_name("Lunch"), "Lunch.html");
+    assert_eq!(file_name("Lunch", "html"), "Lunch.html");
     assert_eq!(
-        file_name("../../.ssh/authorized_keys"),
+        file_name("../../.ssh/authorized_keys", "html"),
         "-..-.ssh-authorized_keys.html"
     );
-    assert_eq!(file_name("..\\..\\evil"), "-..-evil.html");
-    assert_eq!(file_name(""), "message.html");
-    assert_eq!(file_name("  ..  "), "message.html");
-    assert_eq!(file_name("line\nbreak\u{0}"), "linebreak.html");
-    let long = file_name(&"é".repeat(400));
+    assert_eq!(file_name("..\\..\\evil", "html"), "-..-evil.html");
+    assert_eq!(file_name("", "html"), "message.html");
+    assert_eq!(file_name("  ..  ", "html"), "message.html");
+    assert_eq!(file_name("line\nbreak\u{0}", "html"), "linebreak.html");
+    let long = file_name(&"é".repeat(400), "html");
     assert!(long.len() <= 255 && long.ends_with(".html"), "{long}");
-    for name in [file_name("../../x"), file_name("/etc/passwd"), long] {
+    for name in [
+        file_name("../../x", "html"),
+        file_name("/etc/passwd", "html"),
+        long,
+    ] {
         assert!(!name.contains('/') && !name.contains('\\'), "{name}");
         assert_ne!(name, "..");
     }

@@ -4,7 +4,7 @@
 
 use crate::reader::reading::Reader;
 use crate::reader::unsubscribe::head::{Confirm, Phase};
-use crate::reader::unsubscribe::{Offer, archive_from, ask, leave};
+use crate::reader::unsubscribe::{Offer, ask, leave};
 use crate::ui::app::App;
 use crate::ui::fixtures::settle_for;
 use crate::ui::fixtures::{
@@ -318,22 +318,6 @@ async fn a_web_page_is_never_given_a_client() {
     );
 }
 
-#[tokio::test]
-async fn archive_all_takes_the_senders_inbox_and_nothing_else() {
-    let (store, _dir) = seeded().await;
-    let first = put(&store, "weekly@rust.test", ONE_CLICK, Held::Body).await;
-    let second = put(&store, "weekly@rust.test", ONE_CLICK, Held::Body).await;
-    let other = put(&store, "quiet@example.test", NO_WAY_OUT, Held::Body).await;
-
-    let undone = archive_from(&crate::ui::fixtures::client(&store), "weekly@rust.test").await;
-    let archived: Vec<ThreadId> = undone.iter().filter_map(|undo| undo.thread).collect();
-    assert!(
-        archived.contains(&first) && archived.contains(&second),
-        "{archived:?}"
-    );
-    assert!(!archived.contains(&other));
-}
-
 thread_local! {
     /// The shell the archiving page was drawn with, which the test reads the undo from.
     static ARCHIVER_SHELL: std::cell::Cell<Option<Signal<Shell>>> = const { std::cell::Cell::new(None) };
@@ -363,9 +347,10 @@ fn Archiver() -> Element {
 }
 
 #[tokio::test]
-async fn archive_all_is_one_undo_for_the_whole_list() {
+async fn archive_all_is_one_undo_for_the_senders_inbox_and_nothing_else() {
     dispatching();
     let (store, _dir) = seeded().await;
+    let other = put(&store, "quiet@example.test", NO_WAY_OUT, Held::Body).await;
     let mut listed = Vec::new();
     for _ in 0..2 {
         listed.push(put(&store, "weekly@rust.test", ONE_CLICK, Held::Body).await);
@@ -397,6 +382,8 @@ async fn archive_all_is_one_undo_for_the_whole_list() {
         let loaded = client.stored().thread(thread).await.unwrap();
         assert!(!loaded.summary.mailboxes.contains(MailboxRole::Inbox));
     }
+    let loaded = client.stored().thread(other).await.unwrap();
+    assert!(loaded.summary.mailboxes.contains(MailboxRole::Inbox));
 }
 
 #[tokio::test]

@@ -1,7 +1,13 @@
-//! Keeping a watch told when the accounts it fetches have changed, for the watch in this
-//! process (`mailo watch`) and for the one the app runs.
+//! The watch, set up the one way, for `mailo watch` and for the one the app runs: what announces
+//! new mail, what tells it that the accounts have changed, and the run itself.
 
-use mail_core::{Store, Topics};
+use mail_core::client::notify::desktop::Desktop;
+use mail_core::sync::report::{PassEnd, Watched};
+use mail_core::sync::watcher::{Asked, Live};
+use mail_core::wanted::Wanted;
+use mail_core::{CoreError, Mail, Store, Topics};
+use mail_ui_model::settings::{Notices, SettingsFile};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::{self, error::TryRecvError};
@@ -60,13 +66,10 @@ async fn intervals(
 /// A receiver that moves whenever the accounts that have a server, how often each is fetched,
 /// or when each last finished a pass have changed: read again after each commit, this process's
 /// or another's, and every [`ACCOUNTS_EVERY`], by a task of its own.
-pub fn follow_accounts(
-    store: &Arc<Store>,
-    config: Option<std::path::PathBuf>,
-) -> mail_core::sync::watcher::Asked {
+pub fn follow_accounts(store: &Arc<Store>, config: Option<&Path>) -> Asked {
     let (moved, accounts) = tokio::sync::watch::channel(0u64);
     let mut written = store.subscribe();
-    let mail = crate::reach::mail(store, config.as_deref());
+    let mail = crate::reach::mail(store, config);
     let hearing = store.clone();
     mail_os::process::runtime().spawn(async move {
         let _hearing = hearing.hear_others().await;
@@ -83,6 +86,56 @@ pub fn follow_accounts(
         }
     });
     accounts
+}
+
+/// What says new mail on `desktop`. What is said, whose mail, in which mailboxes and with which
+/// sound are read from `config`'s settings as each is said, so a watch that has run for days
+/// follows Settings from the next pass.
+pub fn notices(desktop: Desktop, config: Option<&Path>) -> Arc<Notices> {
+    Arc::new(Notices::new(
+        Box::new(move |notification, sound| desktop.show_with(notification, sound)),
+        config.map(SettingsFile::in_dir),
+    ))
+}
+
+/// Watch over `mail` for as long as the process runs, saying new mail through `notices` (`None`
+/// says nothing) and each other thing to `tell`. `asked` is the watch's door, `accounts` moves
+/// when the accounts have ([`follow_accounts`]), and `wanted` is what a window of this process is
+/// fetching itself. How the junk filter behaves is read from `config`'s settings as each pass
+/// starts.
+pub async fn run(
+    mail: &Mail,
+    config: Option<&Path>,
+    notices: Option<Arc<Notices>>,
+    tell: Arc<dyn Fn(Watched) + Send + Sync>,
+    asked: Asked,
+    accounts: Asked,
+    wanted: Wanted,
+) -> Result<Vec<PassEnd>, CoreError> {
+    let notifier = notices
+        .clone()
+        .map(|notices| notices as Arc<dyn mail_logic::notify::Notifier>);
+    let whom = move || {
+        notices
+            .as_ref()
+            .map_or(mail_logic::notify::Whom::Everyone, |notices| notices.whom())
+    };
+    let kept = config.map(Path::to_path_buf);
+    let live = Live {
+        whom: Arc::new(whom),
+        junk: Arc::new(move || crate::reach::junk(kept.as_deref())),
+    };
+    mail.sync()
+        .watch_until(
+            notifier,
+            live,
+            tell,
+            Some(asked),
+            Some(accounts),
+            mail_core::schedule::End::Never,
+            wanted,
+        )
+        .await
 }
 
 #[cfg(test)]

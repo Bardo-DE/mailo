@@ -300,7 +300,7 @@ fn listing() -> Vec<Folder> {
 }
 
 async fn pass(store: &Arc<Store>, secrets: &mail_auth::Vault) -> AccountReport {
-    let ends = crate::blocking::run_with(
+    let ends = crate::blocking::run(
         store.clone(),
         secrets.clone(),
         &ClientRegistry::default(),
@@ -576,7 +576,7 @@ async fn a_folder_nobody_follows_is_fetched_when_asked_for() {
     let (_dir, store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing()).await;
     assert!(listed(&store, Filter::InFolder(at(OLD))).await.is_empty());
 
-    let end = crate::blocking::folder_now_with(
+    let end = crate::blocking::folder_now(
         store.clone(),
         secrets.clone(),
         &ClientRegistry::default(),
@@ -606,7 +606,7 @@ async fn a_folder_nobody_follows_is_fetched_when_asked_for() {
 async fn a_folder_the_server_does_not_have_is_said_not_thrown() {
     let (port, _seen) = serve(mailboxes(1));
     let (_dir, store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing()).await;
-    let end = crate::blocking::folder_now_with(
+    let end = crate::blocking::folder_now(
         store,
         secrets,
         &ClientRegistry::default(),
@@ -624,7 +624,7 @@ async fn a_folder_the_server_does_not_have_is_said_not_thrown() {
 async fn an_account_whose_folders_are_labels_is_not_fetched_by_folder() {
     // Nothing listens on port 1: both refusals come before anything is sent.
     let (_dir, store, secrets) = configured(1, caps(ServerLabels::Supported), listing()).await;
-    let refused = crate::blocking::folder_now_with(
+    let refused = crate::blocking::folder_now(
         store.clone(),
         secrets,
         &ClientRegistry::default(),
@@ -916,7 +916,7 @@ mod sending_apart {
         let (_dir, store, secrets) = configured(port).await;
         let draft = queue_a_message(&store).await;
 
-        let ends = crate::blocking::run_with(
+        let ends = crate::blocking::run(
             store.clone(),
             secrets.clone(),
             &registry(refusing_issuer()),

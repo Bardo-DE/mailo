@@ -157,17 +157,6 @@ async fn inbox_from(client: &Client, sender: &str) -> Vec<ThreadId> {
     page.items.iter().map(|thread| thread.id).collect()
 }
 
-/// Archive every conversation in the inbox from `sender`, here, as ordinary ops with their
-/// undos.
-#[cfg(any(test, feature = "testing"))]
-pub async fn archive_from(client: &Client, sender: &str) -> Vec<Undo> {
-    let mut undone = Vec::new();
-    for thread in inbox_from(client, sender).await {
-        undone.extend(client.acting().perform(thread, Op::Archive).await);
-    }
-    undone
-}
-
 /// The toast's "Archive all from this list": every conversation in the inbox from `sender`
 /// archived as one gesture, kept as one undo for ⌘Z and the toast, and said.
 pub async fn archive_list(client: &Client, shell: Signal<Shell>, sender: &str, list: &str) {

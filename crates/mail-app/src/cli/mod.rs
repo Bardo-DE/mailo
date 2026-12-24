@@ -35,7 +35,6 @@ pub mod discover;
 pub mod exec;
 pub mod export;
 mod folder;
-pub mod following;
 mod icons;
 pub mod import;
 pub mod invite;
@@ -1685,7 +1684,7 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         }
         // The terminal is asked for a passphrase only if the draft is signed or encrypted with a
         // protected key.
-        Command::Send { draft, at: None } => mail_core::compose::send_with(
+        Command::Send { draft, at: None } => mail_core::compose::send(
             store,
             &signing,
             &|fingerprint| pgp::terminal_passphrase(&env, fingerprint),
@@ -1698,13 +1697,14 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         Command::Send {
             draft,
             at: Some(when),
-        } => mail_core::compose::send_later_with(
+        } => mail_core::compose::send_later(
             store,
             &signing,
             &|fingerprint| pgp::terminal_passphrase(&env, fingerprint),
             *draft,
             when,
             now,
+            &TimeZone::system(),
         )
         .await
         .map(|held| compose::scheduled(&held, now, &TimeZone::system(), clock))

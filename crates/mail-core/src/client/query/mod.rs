@@ -4,6 +4,9 @@
 //! it calls the result, is the caller's: a list of places is the accounts' folders and labels and
 //! the saved views, and a number beside one is a [`Counts`] of the filter it lists.
 
+mod unread;
+pub use unread::unread;
+
 use crate::client::{Changed, ClientError, Query, Watch};
 use jiff::Timestamp;
 use mail_domain::AccountId;

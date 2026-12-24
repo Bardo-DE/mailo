@@ -149,7 +149,7 @@ impl Provider {
         )
         .await
         .map_err(failed)?;
-        let queued = compose::send_with(
+        let queued = compose::send(
             &self.store,
             &self.secrets,
             &mail_logic::protection::no_passphrase,
@@ -262,7 +262,7 @@ impl Provider {
         let draft = forward_kept(&self.store, message, to, self.clock.now())
             .await
             .map_err(|why| why.to_string())?;
-        let sent = compose::send_with(
+        let sent = compose::send(
             &self.store,
             &self.secrets,
             &mail_logic::protection::no_passphrase,

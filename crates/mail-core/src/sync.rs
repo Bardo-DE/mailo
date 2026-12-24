@@ -22,14 +22,13 @@ pub use error::{PassError, SyncError};
 mod access;
 mod body;
 mod driven;
-pub use body::fetch_body_with;
-mod jmap;
 mod quota;
 mod run;
 mod search;
 
 use crate::error::{CoreError, Logged};
 use crate::runtime::ImapEngine;
+use crate::runtime::RuntimeError;
 use crate::runtime::SyncReport;
 use crate::runtime::courier::PartBudget;
 use access::{Pass, access};
@@ -45,7 +44,6 @@ use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_store::{Reads, Store, StoreError, account};
 use report::{Done, Emit, Hooks, PassEnd, PassFailure, Progress};
 use run::Run;
-pub use search::search_server_with;
 use std::sync::Arc;
 
 /// What the server was last observed to support, for one account.
@@ -171,16 +169,37 @@ impl crate::mail::SyncOps<'_> {
         let mail = self.0;
         let registry = mail.clients()?;
         let accounts = mail.roster().await?;
-        fetch_part_with(
-            mail.store(),
-            mail.vault(),
-            &registry,
-            &accounts,
-            message,
-            section,
-            mail.now(),
-        )
-        .await
+        let (store, secrets, now) = (mail.store(), mail.vault(), mail.now());
+        let mut read = store.read().await?;
+        let owner = mail_store::message::get(&mut read, message)
+            .await?
+            .ok_or(StoreError::NotFound { what: "message" })?
+            .record
+            .account;
+        drop(read);
+        let Some(account) = connected_one(&accounts, &owner) else {
+            return Err(gone(store, &owner, CoreError::from(AccountError::Gone)).await);
+        };
+        if !account.plan.incoming.caps().writes_mailboxes {
+            return Err(CoreError::from(AccountError::OnlyImapLeavesAttachments));
+        }
+        let cancel = CancellationToken::new();
+        let run = Run {
+            store,
+            secrets,
+            registry: &registry,
+            now,
+            account: &account,
+            wanted: Default::default(),
+        };
+        let mut engine = access::imap::signed_engine(&run, Mode::Once)
+            .await
+            .map_err(pass_error)?;
+        engine
+            .fetch_part(message, section, &cancel)
+            .await
+            .map(|_| ())
+            .map_err(CoreError::from)
     }
 
     /// Run one IMAP account's outbox now, and nothing else: no fetch, no flag sweep.
@@ -191,15 +210,28 @@ impl crate::mail::SyncOps<'_> {
         let mail = self.0;
         let registry = mail.clients()?;
         let accounts = mail.roster().await?;
-        drain_with(
-            mail.store(),
-            mail.vault(),
-            &registry,
-            &accounts,
-            account,
-            mail.now(),
-        )
-        .await
+        let (store, secrets, now) = (mail.store(), mail.vault(), mail.now());
+        let Some(account) = connected_one(&accounts, &account) else {
+            return Err(gone(store, &account, CoreError::from(AccountError::Gone)).await);
+        };
+        if !account.plan.incoming.caps().writes_mailboxes {
+            return Err(CoreError::from(AccountError::NotImap {
+                address: account.address.clone(),
+            }));
+        }
+        let cancel = CancellationToken::new();
+        let run = Run {
+            store,
+            secrets,
+            registry: &registry,
+            now,
+            account: &account,
+            wanted: Default::default(),
+        };
+        let mut engine = access::imap::signed_engine(&run, Mode::Once)
+            .await
+            .map_err(pass_error)?;
+        Ok(engine.drain_outbox(&cancel, now).await?)
     }
 
     /// Fetch one folder now.
@@ -216,58 +248,38 @@ impl crate::mail::SyncOps<'_> {
     /// arrives with it.
     pub async fn folder_now(
         &self,
-        account: AccountId,
+        id: AccountId,
         path: &str,
         wanted: crate::runtime::wanted::Wanted,
     ) -> Result<PassEnd, CoreError> {
         let mail = self.0;
         let registry = mail.clients()?;
         let accounts = mail.roster().await?;
-        let mailbox = MailboxRef {
-            account,
-            path: path.to_owned(),
+        let (store, secrets, now) = (mail.store(), mail.vault(), mail.now());
+        let Some(account) = connected_one(&accounts, &id) else {
+            return Err(gone(store, &id, CoreError::from(AccountError::Gone)).await);
         };
-        folder_now_with(
-            mail.store().clone(),
-            mail.vault(),
-            &registry,
-            &accounts,
-            &mailbox,
-            mail.now(),
+        let access = access(&account.plan.incoming);
+        let run = Run {
+            store,
+            secrets,
+            registry: &registry,
+            now,
+            account: &account,
             wanted,
-        )
-        .await
+        };
+        if !account.plan.incoming.caps().folder_tree {
+            // Not a pass that failed: a request there is nothing to fetch for.
+            return Err(pass_error(access::refusal(&run, "fetch one folder")));
+        }
+        if account.caps.labels == ServerLabels::Supported {
+            return Err(CoreError::from(AccountError::FoldersAreLabels {
+                address: account.address,
+            }));
+        }
+        let done = access.folder_now(&run, path).await;
+        Ok(ended(&account, done, None))
     }
-}
-
-/// [`SyncOps::run`](crate::SyncOps), with the secret store named.
-///
-/// The keyring is the only thing in this function that cannot exist in a test, and it was
-/// reached for directly — so the one function that ties configuration, credentials, the backend,
-/// the engine and the store together was the one function nothing could run. Every piece below
-/// it had tests; the assembly had none.
-///
-/// Injected rather than faked at a lower level, because what is worth testing here *is* the
-/// assembly: which credential is fetched for which purpose, what happens to an account that has
-/// none, and that a failure in one account does not stop the next.
-pub async fn run_with(
-    store: Arc<Store>,
-    secrets: mail_auth::Vault,
-    registry: &ClientRegistry,
-    accounts: &Accounts,
-    now: jiff::Timestamp,
-    hooks: Hooks,
-) -> Result<Vec<PassEnd>, CoreError> {
-    pass_over(
-        &store,
-        secrets,
-        registry,
-        now,
-        Mode::Once,
-        pick(accounts, &|_| true),
-        hooks,
-    )
-    .await
 }
 
 /// The accounts a run is to sync, each as the person syncs it.
@@ -761,80 +773,6 @@ fn imap_engine(
     )
 }
 
-/// [`SyncOps::fetch_part`](crate::SyncOps), with the secret store named, so a test can run it.
-pub async fn fetch_part_with(
-    store: &Arc<Store>,
-    secrets: mail_auth::Vault,
-    registry: &ClientRegistry,
-    accounts: &Accounts,
-    message: mail_domain::MessageId,
-    section: &mail_domain::Section,
-    now: jiff::Timestamp,
-) -> Result<(), CoreError> {
-    let mut read = store.read().await?;
-    let owner = mail_store::message::get(&mut read, message)
-        .await?
-        .ok_or(StoreError::NotFound { what: "message" })?
-        .record
-        .account;
-    drop(read);
-    let Some(account) = connected_one(accounts, &owner) else {
-        return Err(gone(store, &owner, CoreError::from(AccountError::Gone)).await);
-    };
-    if !account.plan.incoming.caps().writes_mailboxes {
-        return Err(CoreError::from(AccountError::OnlyImapLeavesAttachments));
-    }
-    let cancel = CancellationToken::new();
-    let run = Run {
-        store,
-        secrets,
-        registry,
-        now,
-        account: &account,
-        wanted: Default::default(),
-    };
-    let mut engine = access::imap::signed_engine(&run, Mode::Once)
-        .await
-        .map_err(pass_error)?;
-    engine
-        .fetch_part(message, section, &cancel)
-        .await
-        .map(|_| ())
-        .map_err(CoreError::from)
-}
-
-/// [`SyncOps::drain`](crate::SyncOps), with the secret store named, so a test can run it.
-pub async fn drain_with(
-    store: &Arc<Store>,
-    secrets: mail_auth::Vault,
-    registry: &ClientRegistry,
-    accounts: &Accounts,
-    account: AccountId,
-    now: jiff::Timestamp,
-) -> Result<SyncReport, CoreError> {
-    let Some(account) = connected_one(accounts, &account) else {
-        return Err(gone(store, &account, CoreError::from(AccountError::Gone)).await);
-    };
-    if !account.plan.incoming.caps().writes_mailboxes {
-        return Err(CoreError::from(AccountError::NotImap {
-            address: account.address.clone(),
-        }));
-    }
-    let cancel = CancellationToken::new();
-    let run = Run {
-        store,
-        secrets,
-        registry,
-        now,
-        account: &account,
-        wanted: Default::default(),
-    };
-    let mut engine = access::imap::signed_engine(&run, Mode::Once)
-        .await
-        .map_err(pass_error)?;
-    Ok(engine.drain_outbox(&cancel, now).await?)
-}
-
 /// How long the caller's `now` is good for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
@@ -850,8 +788,8 @@ pub enum Mode {
 /// How the pass ended is the return. Passes over time are the scheduler's
 /// (`crate::schedule`), which `mailo watch` and the window share; what a watch says
 /// between them is [`watcher::told`].
-pub async fn drive(
-    engine: &mut ImapEngine,
+pub async fn drive<E: Driven>(
+    engine: &mut E,
     account: &Configured,
     mailboxes: &[MailboxRef],
     cancel: &CancellationToken,
@@ -905,30 +843,21 @@ async fn pass_on<E: Driven>(
     // Reachability first, so an unreachable server reports once rather than three times as each
     // pass opens its own connection.
     say(emit, Progress::Connecting);
-    engine
-        .reachable()
-        .await
-        .map_err(|e| PassFailure::of("", e))?;
+    if let Err(e) = engine.reachable().await {
+        return unopened("", e);
+    }
 
     // Ask what the server supports before deciding how to talk to it. Stored capabilities start
     // as the preset's expectation, and an expectation that is never checked is a guess the
     // client acts on for ever — CONDSTORE, MOVE and the special-use folder roles were all
     // undiscoverable until this call existed.
-    if engine.caps_are_stale(now).await {
-        match engine.refresh_caps(cancel, now).await {
-            Ok(_) => {}
-            // A refused sign-in is reported as one, so the watch stops and says so. As prose it
-            // read as an ordinary failure, and a watch retries those every minute — against a
-            // credential already refused.
-            Err(e) if e.retry().needs_person() => {
-                let mut done = Done::default();
-                done.trouble(None, e.retry(), e.to_string());
-                return Ok(done);
-            }
-            // Not fatal. A server that refuses CAPABILITY still delivers mail, and the stored
-            // expectation is a worse answer than the truth but a better one than stopping.
-            Err(e) => return Err(PassFailure::of("could not read capabilities: ", e)),
-        }
+    if engine.caps_are_stale(now).await
+        && let Err(e) = engine.refresh_caps(cancel, now).await
+    {
+        // A refusal that is not the sign-in's is still fatal to the pass: a server that refuses
+        // CAPABILITY still delivers mail, but the stored expectation is all there would be to
+        // talk to it by.
+        return unopened("could not read capabilities: ", e);
     }
 
     // The inbox first and in full, then the other folders: a first sync of a large Archive must
@@ -941,6 +870,10 @@ async fn pass_on<E: Driven>(
     let mut done = Done::default();
     for mailbox in mailboxes {
         one_mailbox(engine, mailbox, account.keep, cancel, now, &mut done, emit).await?;
+        // A refused sign-in ends the fetching: every other folder would be one more failed login.
+        if report::needs_person(&done.trouble) {
+            break;
+        }
     }
 
     // The junk filter and the rules, over what arrived in any folder this pass, before the drain
@@ -949,6 +882,11 @@ async fn pass_on<E: Driven>(
     let arrived = done.counts.arrived.clone();
     if let Some(caps) = engine.caps() {
         arrival(engine.store(), account, caps, &arrived, now, &mut done).await;
+    }
+
+    // And the outbox waits for the person, after what had arrived was acted on.
+    if report::needs_person(&done.trouble) {
+        return Ok(done);
     }
 
     say(emit, Progress::Sending);
@@ -981,6 +919,26 @@ async fn pass_on<E: Driven>(
         }
     }
     Ok(done)
+}
+
+/// How a pass ends when its server could not be opened. A refused sign-in is the pass's trouble,
+/// so the watch stops and says so: as a plain failure it would be retried every minute, against
+/// a credential already refused. Anything else is the pass's failure to run, `prefix` before it.
+fn unopened(prefix: &'static str, e: RuntimeError) -> Result<Done, PassFailure> {
+    if !e.retry().needs_person() {
+        return Err(PassFailure::of(prefix, e));
+    }
+    let mut done = Done::default();
+    done.trouble(None, e.retry(), e.to_string());
+    Ok(done)
+}
+
+/// What `e` says, naming the folder it happened in where the engine has folders.
+fn said(folder: Option<&str>, e: &RuntimeError) -> String {
+    match folder {
+        Some(path) => format!("{path}: {e}"),
+        None => e.to_string(),
+    }
 }
 
 /// Act on what a pass brought, as the person's settings say: the junk filter, their rules and the
@@ -1068,6 +1026,7 @@ async fn one_mailbox<E: Driven>(
     emit: Emit<'_>,
 ) -> Result<(), PassFailure> {
     let path = mailbox.path.as_str();
+    let folder = engine.folder(mailbox);
     let headers = |done: u32| Progress::Headers {
         mailbox: path.to_owned(),
         done,
@@ -1080,19 +1039,19 @@ async fn one_mailbox<E: Driven>(
         .await;
     done.counts.headers_fetched += one.headers_fetched;
     done.counts.arrived.extend(one.arrived);
-    done.notes(Some(path), one.needs_attention);
+    done.notes(folder, one.needs_attention);
     say(emit, headers(done_count(one.headers_fetched)));
     // Named, because "cannot select" on a folder the server listed is worth seeing and is not a
     // reason to abandon the mail already in hand.
     if let Err(e) = ended {
         // Classified while the error is still typed. By the time it reaches the user it is
         // prose, and prose is not something a loop can safely decide on.
-        let (retry, said) = (e.retry(), format!("{path}: {e}"));
+        let (retry, why) = (e.retry(), said(folder, &e));
         let failure = PassFailure::of("", e);
         if failure.refused.is_some() {
             return Err(failure);
         }
-        done.trouble(Some(path), retry, said);
+        done.trouble(folder, retry, why);
         return Ok(());
     }
 
@@ -1111,8 +1070,8 @@ async fn one_mailbox<E: Driven>(
         },
     );
     match engine.sweep(mailbox, cancel, now).await {
-        Ok(swept) => done.notes(Some(path), swept.needs_attention),
-        Err(e) => done.trouble(Some(path), e.retry(), format!("{path}: {e}")),
+        Ok(swept) => done.notes(folder, swept.needs_attention),
+        Err(e) => done.trouble(folder, e.retry(), said(folder, &e)),
     }
 
     // Headers first, then bodies smallest-band-first behind them, so the inbox is usable
@@ -1123,9 +1082,9 @@ async fn one_mailbox<E: Driven>(
         .bodies(mailbox, cancel, now, BODIES_PER_PASS, &mut bodies)
         .await;
     done.counts.bodies_fetched += bodies.bodies_fetched;
-    done.notes(Some(path), bodies.needs_attention);
+    done.notes(folder, bodies.needs_attention);
     if let Err(e) = ended {
-        done.trouble(Some(path), e.retry(), format!("{path}: {e}"));
+        done.trouble(folder, e.retry(), said(folder, &e));
         return Ok(());
     }
     say(
@@ -1156,60 +1115,19 @@ async fn remote_parts<E: Driven>(
     cancel: &CancellationToken,
     done: &mut Done,
 ) {
-    let path = mailbox.path.as_str();
+    let folder = engine.folder(mailbox);
     match engine.parts(mailbox, cancel, PARTS_PER_PASS).await {
         Ok(parts) => {
             done.counts.parts_fetched += parts.parts_fetched;
             done.flags(&parts);
-            done.notes(Some(path), parts.needs_attention);
+            done.notes(folder, parts.needs_attention);
         }
-        Err(e) => done.trouble(Some(path), e.retry(), format!("{path}: {e}")),
+        Err(e) => done.trouble(folder, e.retry(), said(folder, &e)),
     }
-}
-
-/// Fetch one folder now ([`SyncOps::folder_now`](crate::SyncOps)): its first page of headers, what
-/// the server says of them, and bodies. The secret store is named, so a test can run it.
-pub async fn folder_now_with(
-    store: Arc<Store>,
-    secrets: mail_auth::Vault,
-    registry: &ClientRegistry,
-    accounts: &Accounts,
-    mailbox: &MailboxRef,
-    now: jiff::Timestamp,
-    wanted: crate::runtime::wanted::Wanted,
-) -> Result<PassEnd, CoreError> {
-    let Some(account) = connected_one(accounts, &mailbox.account) else {
-        return Err(gone(
-            &store,
-            &mailbox.account,
-            CoreError::from(AccountError::Gone),
-        )
-        .await);
-    };
-    let access = access(&account.plan.incoming);
-    let run = Run {
-        store: &store,
-        secrets,
-        registry,
-        now,
-        account: &account,
-        wanted,
-    };
-    if !account.plan.incoming.caps().folder_tree {
-        // Not a pass that failed: a request there is nothing to fetch for.
-        return Err(pass_error(access::refusal(&run, "fetch one folder")));
-    }
-    if account.caps.labels == ServerLabels::Supported {
-        return Err(CoreError::from(AccountError::FoldersAreLabels {
-            address: account.address,
-        }));
-    }
-    let done = access.folder_now(&run, &mailbox.path).await;
-    Ok(ended(&account, done, None))
 }
 
 /// Fetch `path` on `engine`, which is signed in and reachable: the part of
-/// [`folder_now_with`] every protocol that can fetch one folder shares.
+/// [`SyncOps::folder_now`](crate::SyncOps) every protocol that can fetch one folder shares.
 async fn fetch_folder<E: Driven>(
     engine: &mut E,
     run: &Run<'_>,

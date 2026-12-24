@@ -17,8 +17,7 @@
 //! - Windows: a value under `HKCU\…\CurrentVersion\Run`, through `reg.exe`, run by a headless
 //!   console host so no window opens at login.
 //! - Linux and the BSDs: none. `dist/install.sh` enables the systemd user unit for every user, so
-//!   mail is checked with no window open there whatever a switch would say; Settings shows none
-//!   ([`KEEPS`]).
+//!   mail is checked with no window open there whatever a switch would say; Settings shows none.
 
 use std::sync::Arc;
 
@@ -65,10 +64,7 @@ pub fn apply(item: &dyn LoginItem, wanted: bool) -> Result<Option<Registered>, S
     }
 }
 
-/// Whether this platform has a login item for the switch to keep: macOS and Windows.
-pub const KEEPS: bool = cfg!(any(target_os = "macos", windows));
-
-/// This platform's login items, or `None` where there are none ([`KEEPS`]) or mailo cannot name
+/// This platform's login items, or `None` where there are none (Linux and the BSDs) or mailo cannot name
 /// the program to start.
 pub fn platform() -> Option<LoginItems> {
     #[cfg(target_os = "macos")]

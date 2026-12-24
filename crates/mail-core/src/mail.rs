@@ -15,10 +15,6 @@
 //! Every operation that waits on a network is `async`. This crate starts no runtime: the
 //! front-end awaits the call on the one it owns, and the [`Handle`] it gave `Mail` is where the
 //! secret store keeps its connection.
-//!
-//! The pieces of the old free functions that a test wants to vary (the secret store, the OAuth
-//! registry, the time) are still parameters of their `_with` forms, for tests that run one
-//! function without a `Mail`.
 
 use crate::environment::Environment;
 use crate::error::Logged;

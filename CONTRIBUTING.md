@@ -7,13 +7,13 @@ so in the pull request rather than working around it.
 
 Effects live at the edges, and the layering encodes that:
 
-- `mail-domain` (its messages, vCards, invitations and archives included), `email-headers`, `bimi`, `email-crypto`, `mail-proto`, `email-sanitize`, `email-quote` and `mail-logic` are pure. They reach no socket, clock,
-  disk, runtime or window. When one seems to need an effect, the effect belongs to the caller:
+- `mail-domain` (its messages, vCards, invitations and archives included), `mail-proto` and
+  `mail-logic` are pure. They reach no socket, clock, disk, runtime or window. When one seems to need an effect, the effect belongs to the caller:
   `Op::apply` returns a `RemoteIntent` rather than performing one, and `Machine::feed` returns an
   `IoNeed` rather than satisfying it.
 - `mail-discover` is pure too: which servers an address's mail is on. It names the questions to ask
   (documents, SRV and MX records) and reads the answers; `mail-core` asks them.
-- `mail-store` may touch the disk, and is the only crate that speaks SQL.
+- `mail-store` may touch the disk, and is the only crate that speaks SQL (through sqlx).
 - `mail-net`, `mail-auth` and `mail-backends` are the I/O under `mail-core`, each a crate over the
   one before: the wire (connections, TLS, DNS, HTTP), the credentials, and what a server is asked, a
   protocol at a time. None names a store or draws, and `mail-backends` cannot touch what is kept
@@ -22,8 +22,11 @@ Effects live at the edges, and the layering encodes that:
   `scripts/check-source.sh`: `runtime` the engines over those three crates, and `schedule` the
   scheduler over the engines; `agent` the background watch; `client` the one door to mail, logic
   only, over all of it and named by none.
-- `mail-ui` draws the window over `mail_core::client`; it names no `mail-store`, and nothing of
-  `mail-core` but the client.
+- `mail-os` is the process's side of the platform: the one runtime, the environment, the desktop's
+  hand-offs. It draws nothing.
+- The window is `mail-ui` over `mail-ui-kit` over `mail-ui-model`, drawn over `mail_core::client`;
+  it names no `mail-store`, and nothing of `mail-core` but the client. `mail-appkit` is the macOS
+  delegate, the one place with `unsafe`.
 - `mail-app` is the program: it makes the client, hands it to the window, and holds the terminal
   (`cli`). The window and the terminal never name each other: a helper both want belongs in
   `mail-core`.
@@ -92,8 +95,7 @@ between backing off, asking for reauthentication and giving up.
 ## Time
 
 `now: jiff::Timestamp` is an argument. There is no `Clock` trait and no `Timestamp::now()` in the
-pure crates (`mail-domain`, `email-headers`, `bimi`, `email-crypto`, `mail-proto`,
-`email-sanitize`, `email-quote`, `mail-logic` and `mail-discover`), and
+pure crates (`mail-domain`, `mail-proto`, `mail-logic` and `mail-discover`), and
 `mail-logic` and `mail-discover` hold it with clippy's `disallowed-methods` (their `clippy.toml`),
 tests included: tests use fixed instants. `std::time::Duration` is for configured intervals,
 `jiff::Span` for arithmetic on a `Timestamp` or `Zoned`.
@@ -128,7 +130,7 @@ cargo test --doc --workspace
 - No test touches the network. Live tests are `#[ignore]`d and run by `./scripts/live-tests.sh`,
   which starts the servers they need from committed scripts.
 - A conclusion about what the user sees is checked in the real window: `ui_harness::Harness`
-  drives Blitz headlessly (`crates/mail-app/tests/app/native_harness.rs`).
+  drives Blitz headlessly (the `native_*.rs` files of `crates/mail-app/tests/app/`).
 
 ### An assertion that was already true proves nothing
 
@@ -159,14 +161,15 @@ for s in scripts/check-*.sh; do bash "$s"; done
 ```
 
 - `check-boundary.sh`: `scripts/boundary.toml` lists what a group of crates may never reach, through
-  any chain (`[[forbid]]`), or name in their own `Cargo.toml` (`[[forbid_direct]]`): the pure crates no tokio, rusqlite, dioxus, reqwest, keyring or bus; `mail-net`, `mail-auth` and
+  any chain (`[[forbid]]`), or name in their own `Cargo.toml` (`[[forbid_direct]]`): the pure crates no tokio, sqlx, dioxus, reqwest, keyring or bus; `mail-net`, `mail-auth` and
   `mail-backends` no store, nothing that draws and nothing above themselves; `mail-core` nothing
   that draws a window; the store no anyview; the window's kit nothing above it. The app crates and the
   window's crates name no store crate. The layers inside `mail-core` and `mail-ui`, and what the
   crates over `mail-core` may name of it, are `check-source.sh`'s.
 - `check-source.sh`: the greps over sources that are not dependencies: no part of the window named
   in the lower crates, anyview's paths, no runtime, environment read or terminal in `mail-core` and
-  the libraries under it, no `Result<_, String>` in `mail-core` or `mail-backends`, no SQL above `mail-store`, and the
+  the libraries under it, no `Result<_, String>` in `mail-core` or `mail-backends`, no SQL above `mail-store`, the
+  command line and the intents naming no other module of `mail-app` but `reach` and `watch`, and the
   word lists that live in data. What `mail-logic` and `mail-discover` may call (a clock, a fresh
   id, the environment, the terminal) is clippy's: their `clippy.toml` and `[lints]`.
 - Test binaries are named in each crate's `Cargo.toml` (`autotests = false` and a `[[test]]` for
@@ -176,10 +179,10 @@ for s in scripts/check-*.sh; do bash "$s"; done
   `Logged::or_log`, or ignored with a reason. A discarded `let _ =` or `.ok();` statement is
   clippy's (`let_underscore_must_use`, `unused_result_ok`): the `#[expect]` that allows one carries
   its `reason`, as every `#[allow]` does (`allow_attributes_without_reason`).
-- `check-copy.sh`: visible string literals under `crates/mail-ui/src/ui` outside `crates/mail-ui-model/src/copy/` are
+- `check-copy.sh`: visible string literals in the window's crates outside `crates/mail-ui-model/src/copy/` are
   counted against `scripts/copy-literals.txt`.
-- `check-fork-patches.sh`: the `[patch.crates-io]` block follows bardo's root block at the pinned tag: every
-  entry for a package mailo builds is identical, and an extra entry is a fork crate at the rev bardo pins.
+- `check-fork-patches.sh`: the `[patch.crates-io]` block follows the UI kit's root block at the pinned tag: every
+  entry for a package mailo builds is identical, and an extra entry is a fork crate at a rev the kit pins.
 - `check-nodef.sh`: every library crate builds with no default features.
 - `check-deps.sh`: a third-party dependency that two or more crates name is declared once in the root
   `[workspace.dependencies]` and used with `workspace = true`; one named by a single crate stays inline.
@@ -203,8 +206,8 @@ Ellipsis is `…` and the apostrophe `’`. `docs/design-language.md` has the re
 
 mailo's stylesheets (each part's own, beside its code; `crates/mail-ui-kit/src/style/parts.css` is
 what they share) say where things go, never how they
-look: every colour, size, radius, weight, shadow and duration is a the UI kit token, every control a
-the UI kit component. The style tests hold four coherence rules:
+look: every colour, size, radius, weight, shadow and duration is a UI kit token, every control a
+UI kit component. The style tests hold four coherence rules:
 
 1. A class is a constant `stylance` makes of the sheet (`class: css::reader_head`), never a quoted
    name: one with no rule does not compile, and a rule nothing draws is an unused constant.

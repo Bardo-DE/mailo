@@ -388,32 +388,10 @@ pub async fn appended(
         .await
 }
 
-/// Headers only, for the pass that must not mark anything read.
+/// Headers only, for the pass that must not mark anything read, counting what was not a message.
 ///
 /// Identical to [`assemble`] except the body is [`Body::Absent`] — which is why that variant
 /// exists. A message listed from its headers is a real message, not a broken one.
-pub async fn assemble_headers(
-    store: &Store,
-    account: AccountId,
-    mailbox: MailboxRef,
-    role: MailboxRole,
-    cursor: Option<SyncCursor>,
-    arrivals: Vec<Arrival>,
-    fallback_date: Timestamp,
-) -> Result<Assembly, RuntimeError> {
-    assemble_headers_counted(
-        store,
-        account,
-        Destination { mailbox, role },
-        cursor,
-        arrivals,
-        fallback_date,
-    )
-    .await
-    .map(|assembled| assembled.assembly)
-}
-
-/// [`assemble_headers`], counting what was not a message.
 async fn assemble_headers_counted(
     store: &Store,
     account: AccountId,

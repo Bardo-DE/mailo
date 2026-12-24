@@ -653,7 +653,7 @@ mod sending {
             pgp_refused,
             Err(mail_core::pgp::PgpError::BothProtections)
         ));
-        let refused = compose::send_with(
+        let refused = compose::send(
             &store,
             &secrets,
             &mail_logic::protection::no_passphrase,

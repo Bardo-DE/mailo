@@ -34,7 +34,7 @@ pub use assemble::{Absorbed, Arrival, Destination, absorb, absorb_counted, absor
 pub use error::{Logged, RuntimeError};
 pub use graph::GraphEngine;
 pub use imap::ImapEngine;
-pub use jmap::{JmapEngine, Midway};
+pub use jmap::JmapEngine;
 pub use mail_logic::fetch;
 pub use mail_logic::fetch::IDLE_REARM;
 pub use pass::{SyncReport, Woke};

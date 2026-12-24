@@ -173,7 +173,7 @@ fn listening_with_grace(
     let heard = Arc::new(Mutex::new(Vec::new()));
     let said = heard.clone();
     let handle = tokio::spawn(async move {
-        crate::blocking::listen_with(
+        crate::blocking::listen(
             store,
             secrets(),
             &ClientRegistry::default(),

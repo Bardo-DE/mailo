@@ -20,15 +20,15 @@ Nothing older exists. Fixes land on the latest 0.1.x.
 ## Security model
 
 mailo reads mail from servers it does not control, so anything in a message is untrusted. What the
-code does about that, as of 0.1.0:
+code does about that:
 
 - **Remote content is blocked by default.** A message's remote images are not fetched until you
-  allow them for that message or for a trusted sender (`RemoteImages::Blocked` is the default in
-  `mail_domain::mime`). When allowed, mailo fetches them itself, with no cookies and no `Referer`, a size
+  allow them for that message or for a trusted sender (blocked is the default of the sanitizer
+  policy in `mail_logic::reader`). When allowed, mailo fetches them itself, with no cookies and no `Referer`, a size
   cap and a timeout; documents do not reach the network on their own. Read receipts are never sent
   unless you answer one or set Settings › Reading to ask or always.
-- **HTML is sanitised.** Message HTML goes through an allow-list sanitiser (ammonia) in
-  `mail_domain::mime`. Links are limited to `http`, `https`, `mailto` and `cid` (a part of the same
+- **HTML is sanitised.** Message HTML goes through an allow-list sanitiser (ammonia, in the
+  `email-sanitize` crate, under the policy in `mail_logic::reader`). Links are limited to `http`, `https`, `mailto` and `cid` (a part of the same
   message), and CSS that could reach the
   network is scrubbed before a sender's styles are kept for the reader's frame.
 - **mailo's own fetches are HTTPS-only, with certificates checked:** server discovery, WKD key

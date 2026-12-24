@@ -21,11 +21,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-/// Most headers one pass fetches; the rest wait for the next, like an IMAP folder's.
-pub const HEADERS_PER_PASS: usize = 200;
-/// Most bodies one pass fetches.
-pub const BODIES_PER_PASS: usize = 100;
-
 /// Drives one JMAP account.
 pub struct JmapEngine {
     server: Jmap,
@@ -112,11 +107,6 @@ impl JmapEngine {
             .await
     }
 
-    /// The one mailbox every address of this account is held under.
-    pub fn mailbox(&self) -> MailboxRef {
-        self.courier.mailbox.clone()
-    }
-
     /// The store the account's mail is kept in.
     pub fn store(&self) -> &Arc<Store> {
         &self.courier.store
@@ -132,24 +122,6 @@ impl JmapEngine {
     /// Whether the session names an event source, so [`Self::wait`] is woken by the server.
     pub fn pushes(&self) -> bool {
         self.pushes
-    }
-
-    async fn drain_into(
-        &mut self,
-        cancel: &CancellationToken,
-        now: Timestamp,
-        report: &mut SyncReport,
-    ) -> Result<(), RuntimeError> {
-        self.courier
-            .drain(
-                &self.server,
-                &self.server,
-                &self.server,
-                cancel,
-                now,
-                report,
-            )
-            .await
     }
 
     /// Search the server for `filter`, and keep what it finds here.
@@ -218,127 +190,65 @@ impl JmapEngine {
         }
     }
 
-    /// The first half of a pass: the mailbox list, what changed, headers and bodies.
-    ///
-    /// It stops short of the outbox so that the caller can act on what arrived, with what the
-    /// server was seen to support, before the outbox drains: what that queues leaves in the same
-    /// pass ([`Midway`]), as an IMAP pass's rules do. [`JmapEngine::outbox`] is the second half.
-    ///
-    /// Failures after the session is fetched are folded into the report rather than returned,
-    /// like an IMAP pass's: a body that will not download is worth seeing and is no reason to
-    /// abandon the headers already in hand. A refused credential ends the pass at once and says
-    /// so, so a watch stops instead of retrying it every minute.
-    pub async fn pass_until_outbox(
-        &mut self,
-        cancel: &CancellationToken,
-        now: Timestamp,
-    ) -> Result<Midway, RuntimeError> {
-        let mut report = SyncReport::default();
-        if let Err(e) = self.connect().await {
-            let retry = e.retry();
-            if retry.needs_person() {
-                report.saw(&retry);
-                report.needs_attention.push(e.to_string());
-                return Ok(Midway {
-                    report,
-                    caps: None,
-                    stopped: true,
-                });
-            }
-            return Err(e);
-        }
-        let mut stopped = false;
-        for step in [Step::Mail, Step::Bodies] {
-            if cancel.is_cancelled() {
-                stopped = true;
-                break;
-            }
-            let done = match step {
-                Step::Mail => match self.courier.folders(&self.server, cancel, now).await {
-                    Ok(()) => {
-                        self.courier
-                            .sync(&self.server, cancel, now, HEADERS_PER_PASS, &mut report)
-                            .await
-                    }
-                    Err(e) => Err(e),
-                },
-                Step::Bodies => {
-                    self.courier
-                        .bodies(&self.server, cancel, now, BODIES_PER_PASS, &mut report)
-                        .await
-                }
-            };
-            // Closed or switched away from: not a failure to tell anyone of.
-            if matches!(done, Err(RuntimeError::Cancelled)) {
-                stopped = true;
-                break;
-            }
-            if let Err(e) = done {
-                let retry = e.retry();
-                report.saw(&retry);
-                report.needs_attention.push(e.to_string());
-                if retry.needs_person() {
-                    stopped = true;
-                    break;
-                }
-            }
-        }
-        let caps = self.courier.caps.clone();
-        Ok(Midway {
-            report,
-            caps,
-            stopped,
-        })
+    /// What the server was seen to support, once its mailboxes are known.
+    pub fn caps(&self) -> Option<&AccountCaps> {
+        self.courier.caps.as_ref()
     }
 
-    /// The second half of a pass: the outbox drains, with whatever the caller queued since
-    /// [`JmapEngine::pass_until_outbox`]. Not at all when that stopped, or `cancel` has fired.
-    pub async fn outbox(
+    /// The mailbox list, what changed since the last pass, and the headers of what is new, at most
+    /// `budget` of them.
+    pub async fn sync(
         &mut self,
         cancel: &CancellationToken,
         now: Timestamp,
-        midway: Midway,
-    ) -> SyncReport {
-        let Midway {
-            mut report,
-            stopped,
-            ..
-        } = midway;
-        if stopped || cancel.is_cancelled() {
-            return report;
+        budget: usize,
+        report: &mut SyncReport,
+    ) -> Result<(), RuntimeError> {
+        self.courier.folders(&self.server, cancel, now).await?;
+        self.courier
+            .sync(&self.server, cancel, now, budget, report)
+            .await
+    }
+
+    /// Download the bodies still wanted, at most `budget`.
+    pub async fn fetch_bodies(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+        budget: usize,
+        report: &mut SyncReport,
+    ) -> Result<(), RuntimeError> {
+        self.courier
+            .bodies(&self.server, cancel, now, budget, report)
+            .await
+    }
+
+    /// Send what the outbox holds, and nothing once `cancel` has fired. What stops it part way is
+    /// in the report beside what had gone, not an error.
+    pub async fn drain_outbox(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<SyncReport, RuntimeError> {
+        let mut report = SyncReport::default();
+        if cancel.is_cancelled() {
+            return Ok(report);
         }
-        if let Err(e) = self.drain_into(cancel, now, &mut report).await {
-            let retry = e.retry();
-            report.saw(&retry);
+        let drained = self
+            .courier
+            .drain(
+                &self.server,
+                &self.server,
+                &self.server,
+                cancel,
+                now,
+                &mut report,
+            )
+            .await;
+        if let Err(e) = drained {
+            report.saw(&e.retry());
             report.needs_attention.push(e.to_string());
         }
-        report
-    }
-
-    /// The outbox alone, as `mailo import --to-mailbox` wants it after queueing uploads.
-    pub async fn drain_outbox(&mut self, now: Timestamp) -> Result<SyncReport, RuntimeError> {
-        let mut report = SyncReport::default();
-        self.drain_into(&CancellationToken::new(), now, &mut report)
-            .await?;
         Ok(report)
     }
-}
-
-/// What a pass has done before its outbox drains: its report so far and what the server was seen to
-/// support, for the caller to act on what arrived in between.
-#[derive(Debug)]
-pub struct Midway {
-    pub report: SyncReport,
-    /// What the server was seen to support, once its mailboxes are known.
-    pub caps: Option<AccountCaps>,
-    /// Whether the pass ended early (a credential refused, or the pass cancelled): the outbox
-    /// is then left for the next one.
-    pub stopped: bool,
-}
-
-/// The parts of a pass before its outbox.
-#[derive(Debug, Clone, Copy)]
-enum Step {
-    Mail,
-    Bodies,
 }

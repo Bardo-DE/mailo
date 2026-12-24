@@ -381,58 +381,35 @@ pub async fn execute(
                 });
             }
         };
-        // The desktop's notification service unless the watch was told to say nothing. What it
-        // says, whose mail, in which mailboxes, with which sound, and how the junk filter
-        // behaves are read as each pass ends or starts (`Notices`, `junk_policy`), so a change
-        // in Settings reaches a watch that has been running for days. With no service to reach
-        // it says nothing, and the watch goes on fetching.
+        // The desktop's notification service unless the watch was told to say nothing. With no
+        // service to reach it says nothing, and the watch goes on fetching.
         let notices = match notify {
             super::WatchNotify::Never => None,
-            super::WatchNotify::AsSet => {
-                let desktop = mail_os::desktop::connect(mail_os::process::runtime().handle());
-                Some(std::sync::Arc::new(mail_ui_model::settings::Notices::new(
-                    Box::new(move |notification, sound| desktop.show_with(notification, sound)),
-                    config.map(mail_ui_model::settings::SettingsFile::in_dir),
-                )))
-            }
+            super::WatchNotify::AsSet => Some(crate::watch::notices(
+                mail_os::desktop::connect(mail_os::process::runtime().handle()),
+                config,
+            )),
         };
-        let notifier = notices
-            .clone()
-            .map(|notices| notices as std::sync::Arc<dyn mail_logic::notify::Notifier>);
-        let whom = move || {
-            notices
-                .as_ref()
-                .map_or(mail_logic::notify::Whom::Everyone, |notices| notices.whom())
-        };
-        let kept = config.map(std::path::Path::to_path_buf);
         // A Sync asked for at the watch's door (`ipc::watching`) is a pass now, here.
-        let asked = Some(watching.asked());
+        let asked = watching.asked();
         // The accounts as they change: one added, or one signed in by a window, is fetched
         // from then on.
-        let accounts = crate::cli::following::follow_accounts(
-            &store,
-            config.map(std::path::Path::to_path_buf),
-        );
+        let accounts = crate::watch::follow_accounts(&store, config);
         // Never ends for an account that cannot sync (none signed in yet, a credential the
         // server refused): that is said once, and the watch idles until the accounts change.
         // Ended by its unit, by Ctrl-C, or by an error the watch itself cannot run past.
-        let ends = mail
-            .sync()
-            .watch_until(
-                notifier,
-                mail_core::sync::watcher::Live {
-                    whom: std::sync::Arc::new(whom),
-                    junk: std::sync::Arc::new(move || crate::reach::junk(kept.as_deref())),
-                },
-                std::sync::Arc::new(say),
-                asked,
-                Some(accounts),
-                mail_core::schedule::End::Never,
-                // No window here to say what is about to be read.
-                Default::default(),
-            )
-            .await
-            .map_err(super::remedy::error)?;
+        let ends = crate::watch::run(
+            &mail,
+            config,
+            notices,
+            std::sync::Arc::new(say),
+            asked,
+            accounts,
+            // No window here to say what is about to be read.
+            Default::default(),
+        )
+        .await
+        .map_err(super::remedy::error)?;
         let accounts = mail.roster().await.map_err(super::remedy::error)?;
         print!("{}", super::sync::run_text(&accounts, &ends));
         return Err("stopped watching; nothing left to watch".to_owned());

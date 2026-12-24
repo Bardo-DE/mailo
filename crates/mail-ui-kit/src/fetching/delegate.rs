@@ -4,8 +4,8 @@
 //! fetching to it and keeps the requests a person makes (`mail_core::client::schedule::Schedule` has
 //! the rule and why). Asking whether one runs is the window's: [`Delegate`].
 //!
-//! The mail the watch stores is not the window's doing: [`super::external`] tells the window that
-//! something it did not write has landed.
+//! The mail the watch stores is not the window's doing: the client hears that another process has
+//! committed (`mail_store::Store::hear_others`) and reads again.
 
 use mail_core::client::ipc::Environment;
 use mail_core::client::profile::ProfileId;

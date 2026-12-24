@@ -65,7 +65,6 @@ fn what_the_system_refused_comes_back_in_its_words() {
 #[test]
 fn linux_and_the_bsds_have_no_login_item_for_the_switch_to_keep() {
     // The unit `dist/install.sh` enables for every user checks mail whatever a switch says.
-    const { assert!(!KEEPS) };
     assert!(platform().is_none());
 }
 

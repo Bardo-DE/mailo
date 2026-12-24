@@ -194,11 +194,6 @@ pub fn removed_from_calendar(calendar: &str) -> String {
 pub const NOT_IN_CALENDAR: &str = "It wasn’t in your calendar.";
 pub const PROPOSAL_SENT: &str = "Proposal queued for the organiser.";
 
-/// An answer queued, and the calendar kept in step.
-pub fn answered_and_calendar(said: &str, calendar: &str) -> String {
-    format!("{said}. {calendar}")
-}
-
 pub fn updated_in_calendar(calendar: &str) -> String {
     format!("Updated in {calendar}.")
 }

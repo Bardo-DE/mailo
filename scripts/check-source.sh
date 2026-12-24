@@ -180,10 +180,11 @@ fi
 # The program's front-ends that draw nothing, each once a crate of its own: the command line
 # (`mail_app::cli`) and the intents provider (`mail_app::intents`) name no other module of
 # `mail-app` (the window, the background watch, each other) but `crate::reach`, the one way all of
-# them reach mail, and nothing of the window's crates or the toolkit. `main.rs` is where they meet the window, and `intents/process.rs` where the
+# them reach mail, and `crate::watch`, the one way a watch is set up, and nothing of the window's
+# crates or the toolkit. `main.rs` is where they meet the window, and `intents/process.rs` where the
 # intents meet the process. Tests of the crate are not under these directories.
 for part in cli intents; do
-  if reaches_only "crates/mail-app/src/$part" "$part|reach"; then
+  if reaches_only "crates/mail-app/src/$part" "$part|reach|watch"; then
     echo "mail-app's $part names another module of mail-app: it stands alone, and main.rs is where the front-ends meet"
     fail=1
   fi
@@ -216,14 +217,13 @@ fi
 
 # `mail-store` is the only crate that speaks SQL. Above it the store is a typed API (accounts,
 # identities, labels, blobs, lookups by `Message-ID`, ...), and a test that needs a row no path of
-# the program writes asks `mail_store::testing`. So `rusqlite` is not a dependency of `mail-core`,
+# the program writes asks `mail_store::testing`. So `sqlx` is not a dependency of `mail-core`,
 # or any app-side crate (dev-dependencies included: `forbid_direct` in
-# `scripts/boundary.toml`), and the store's connection, which is
-# private to it, is not reached for by name: `.connection()`, `.reader()`, and the testing
-# `raw_connection` that only `mail-store`'s own tests use. Comment lines are not
-# code and are not counted.
-if grep -rnE '\brusqlite\b|\.connection\(\)|\.reader\(\)|\braw_connection\b' \
+# `scripts/boundary.toml`), and no code above the store names it or the connection, which is
+# private to the store. Comment lines are not code and are not counted.
+if grep -rnE '\bsqlx(::|_)|\bSqlite(Pool|Connection)\b|\.connection\(\)' \
   crates/mail-core crates/mail-net crates/mail-auth crates/mail-backends crates/mail-app crates/mail-os \
+  crates/mail-ui-model crates/mail-ui-kit crates/mail-ui \
   --include='*.rs' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
   echo "SQL above mail-store: add the typed call to mail_store (or a seeding helper to mail_store::testing) instead"

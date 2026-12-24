@@ -322,28 +322,6 @@ impl Done {
         }
     }
 
-    /// An engine's whole report, as data.
-    pub fn from_report(report: SyncReport) -> Self {
-        let mut done = Done {
-            counts: Counts {
-                headers_fetched: report.headers_fetched,
-                bodies_fetched: report.bodies_fetched,
-                parts_fetched: report.parts_fetched,
-                outbox_settled: report.outbox_settled,
-                submitted: report.submitted,
-                appended: report.appended,
-                still_queued: report.still_queued,
-                arrived: report.arrived.clone(),
-                ruled: report.ruled.clone(),
-                noted: Vec::new(),
-            },
-            trouble: Vec::new(),
-        };
-        done.flags(&report);
-        done.notes(None, report.needs_attention);
-        done
-    }
-
     pub fn of(self, account: &super::Configured) -> AccountReport {
         AccountReport {
             account: account.id.clone(),

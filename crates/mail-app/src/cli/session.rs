@@ -1,7 +1,7 @@
 //! What `mailo watch` does as the session's member, beyond fetching: it keeps the unread count on
 //! the launcher, with the window open or closed.
 //!
-//! The count is every account's unread conversations (`launcher::unread` over no scope, in the
+//! The count is every account's unread conversations ([`mail_core::client::query::unread`] over every account, in the
 //! places `notifications.badge` says), the same question the window asks for the Space it shows.
 //! The window, where there is a watch running, leaves the launcher to this task
 //! (`ui::launch::native`), because a dock forgets a count when its sender leaves the bus: a
@@ -16,8 +16,7 @@
 //! after mailo, or restarted, learns it within that time.
 
 use jiff::Timestamp;
-use mail_core::client::query::Counts;
-use mail_core::client::{ClientError, Query as _};
+use mail_core::client::ClientError;
 use mail_core::{Store, Topics};
 use mail_logic::scope::Scope;
 use mail_os::launcher::{Badge, Unread};
@@ -119,52 +118,16 @@ pub fn keep_the_badge_over(store: Arc<Store>, badge: Arc<dyn Badge>) {
     drop(keep_the_badge(store, badge, EVERY));
 }
 
-/// The filter the launcher counts with: [`mail_os::launcher::filter_over`] over the mailboxes
-/// the accounts' servers list as followed, when `places` counts them.
-pub async fn filter(
-    store: &Store,
-    scope: &Scope,
-    now: Timestamp,
-    places: mail_logic::notify::Places,
-) -> Result<mail_domain::Filter, ClientError> {
-    let followed = match places {
-        mail_logic::notify::Places::Inbox => Vec::new(),
-        mail_logic::notify::Places::Followed => followed_folders(store, now).await?,
-    };
-    Ok(mail_os::launcher::filter_over(&followed, scope, places))
-}
-
-/// The mailboxes the accounts' servers list as followed ([`mail_logic::accounts::followed`]).
-async fn followed_folders(
-    store: &Store,
-    now: Timestamp,
-) -> Result<Vec<mail_domain::MailboxRef>, ClientError> {
-    use mail_core::client::query::{Accounts, Mailboxes};
-    let mut read = store.read().await?;
-    let accounts = Accounts.run(&mut read, now).await?;
-    let folders: Vec<mail_domain::Folder> = accounts
-        .into_iter()
-        .flat_map(|account| match account.mailboxes {
-            Mailboxes::Many { folders, .. } => folders,
-            Mailboxes::One { .. } => Vec::new(),
-        })
-        .collect();
-    Ok(mail_logic::accounts::followed(&folders))
-}
-
-/// Count them, as `places` says. One indexed query, made off the thread that draws.
+/// Count them, as `places` says ([`mail_core::client::query::unread`]), off the thread that draws.
 pub async fn unread(
     store: &Store,
     scope: &Scope,
     now: Timestamp,
     places: mail_logic::notify::Places,
 ) -> Result<Unread, ClientError> {
-    let wanted = filter(store, scope, now, places).await?;
     let mut read = store.read().await?;
-    let counted = Counts(vec![wanted.clone()]).run(&mut read, now).await?;
-    Counts::of(&counted, &wanted).map(Unread).ok_or_else(|| {
-        ClientError::Store("the unread conversations could not be counted".to_owned())
-    })
+    let counted = mail_core::client::query::unread(&mut read, scope, places, now).await?;
+    Ok(Unread(counted))
 }
 
 #[cfg(test)]

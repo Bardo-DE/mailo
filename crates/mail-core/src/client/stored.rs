@@ -136,25 +136,6 @@ impl Stored<'_> {
             .await
     }
 
-    /// The mailboxes a background watch follows, on every account ([`mail_logic::accounts::followed`]).
-    pub async fn followed_folders(&self) -> Result<Vec<mail_domain::MailboxRef>, CallError> {
-        self.0
-            .on_runtime(async move |client| {
-                let mut read = client.store().read().await?;
-                let mut folders = Vec::new();
-                for account in mail_store::account::list(&mut read).await? {
-                    folders.extend(
-                        mail_store::folder::list(&mut read, &account.id)
-                            .await?
-                            .into_iter()
-                            .map(|stored| stored.folder),
-                    );
-                }
-                Ok(mail_logic::accounts::followed(&folders))
-            })
-            .await
-    }
-
     pub async fn card(&self, id: &CardId) -> Result<Option<Card>, CallError> {
         let id = id.clone();
         self.0
@@ -301,6 +282,22 @@ impl Stored<'_> {
                 };
                 let mut read = client.store().read().await?;
                 Ok(mail_store::filter::count(&mut read, &filter, &everywhere, now).await?)
+            })
+            .await
+    }
+
+    /// The launcher's unread count ([`crate::client::query::unread`]).
+    pub async fn unread(
+        &self,
+        scope: &mail_logic::scope::Scope,
+        places: mail_logic::notify::Places,
+        now: Timestamp,
+    ) -> Result<u64, CallError> {
+        let scope = scope.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::client::query::unread(&mut read, &scope, places, now).await?)
             })
             .await
     }

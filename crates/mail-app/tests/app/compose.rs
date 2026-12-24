@@ -574,9 +574,15 @@ fn sending_queues_the_draft_without_touching_the_network() {
         .unwrap();
         let draft = only_draft(&store).await;
 
-        let (queued, post) = compose::send(&store, draft.id, at(20))
-            .await
-            .expect("send queues");
+        let (queued, post) = compose::send(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            at(20),
+        )
+        .await
+        .expect("send queues");
         let out = words::queued(&queued, &post);
         assert!(out.contains("mailo sync"), "{out}");
 
@@ -616,7 +622,15 @@ fn the_queued_bytes_are_frozen_against_a_later_edit() {
         .await)
         .unwrap();
         let mut draft = only_draft(&store).await;
-        compose::send(&store, draft.id, at(20)).await.unwrap();
+        compose::send(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            at(20),
+        )
+        .await
+        .unwrap();
 
         draft.subject = "something else entirely".to_owned();
         draft.updated = at(25);
@@ -650,7 +664,15 @@ fn sending_the_same_draft_twice_is_refused() {
         .await)
         .unwrap();
         let draft = only_draft(&store).await;
-        compose::send(&store, draft.id, at(20)).await.unwrap();
+        compose::send(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            at(20),
+        )
+        .await
+        .unwrap();
         let mut sent = draft_of(&store, draft.id).await;
         sent.state = SendState::Sent {
             at: at(21),
@@ -658,10 +680,16 @@ fn sending_the_same_draft_twice_is_refused() {
         };
         writing!(store, |write| compose::save(&mut write, &sent).await).unwrap();
 
-        let err = compose::send(&store, draft.id, at(22))
-            .await
-            .expect_err("already sent")
-            .to_string();
+        let err = compose::send(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            at(22),
+        )
+        .await
+        .expect_err("already sent")
+        .to_string();
         assert!(err.contains("already sent"), "{err}");
     });
 }
@@ -724,7 +752,15 @@ fn drafts_reports_what_is_waiting() {
         assert!(listed.contains("Re: lunch on friday"), "{listed}");
 
         let draft = only_draft(&store).await;
-        compose::send(&store, draft.id, at(20)).await.unwrap();
+        compose::send(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            at(20),
+        )
+        .await
+        .unwrap();
         assert!(
             words::drafts(
                 &in_read!(store, |read| compose::drafts(&mut read).await).unwrap(),
@@ -801,7 +837,15 @@ mod composer {
             let base = draft_of(&store, editing.draft).await;
             let edited = editing.apply_to(&base, at(11)).unwrap();
             writing!(store, |write| compose::save(&mut write, &edited).await).unwrap();
-            compose::send(&store, edited.id, at(12)).await.unwrap();
+            compose::send(
+                &store,
+                &mail_core::Vault::unavailable(),
+                &mail_logic::protection::no_passphrase,
+                edited.id,
+                at(12),
+            )
+            .await
+            .unwrap();
 
             let due = outbox(&store).await;
             assert_eq!(due.len(), 1);
@@ -999,7 +1043,15 @@ mod discarding {
             // message anyway the next day.
             let (store, _dir) = seeded().await;
             let id = a_draft(&store).await;
-            compose::send(&store, id, at(20)).await.unwrap();
+            compose::send(
+                &store,
+                &mail_core::Vault::unavailable(),
+                &mail_logic::protection::no_passphrase,
+                id,
+                at(20),
+            )
+            .await
+            .unwrap();
             let mut draft = draft_of(&store, id).await;
             draft.state = SendState::Failed {
                 reason: "535 5.7.139".to_owned(),
@@ -1344,9 +1396,15 @@ mod forwarding_as_an_attachment {
                 draft.text
             );
 
-            compose::send(&store, draft.id, at(30))
-                .await
-                .expect("send queues");
+            compose::send(
+                &store,
+                &mail_core::Vault::unavailable(),
+                &mail_logic::protection::no_passphrase,
+                draft.id,
+                at(30),
+            )
+            .await
+            .expect("send queues");
             let out = queued(&store).await;
             let parsed = mail_domain::mime::parse(&out).unwrap();
             assert_eq!(
@@ -1633,9 +1691,15 @@ mod writing_to_someone_new {
             .await)
             .expect("a new message needs no original");
 
-            compose::send(&store, draft.id, at(20))
-                .await
-                .expect("send queues");
+            compose::send(
+                &store,
+                &mail_core::Vault::unavailable(),
+                &mail_logic::protection::no_passphrase,
+                draft.id,
+                at(20),
+            )
+            .await
+            .expect("send queues");
             let due = outbox(&store).await;
             assert_eq!(due.len(), 1, "nothing was queued");
             match &due[0] {
@@ -1670,7 +1734,15 @@ mod writing_to_someone_new {
             assert_eq!(draft.in_reply_to, None);
             assert_eq!(draft.forward_of, None);
 
-            compose::send(&store, draft.id, at(20)).await.unwrap();
+            compose::send(
+                &store,
+                &mail_core::Vault::unavailable(),
+                &mail_logic::protection::no_passphrase,
+                draft.id,
+                at(20),
+            )
+            .await
+            .unwrap();
             let due = outbox(&store).await;
             let ProtoOp::Submit { raw, .. } = &due[0] else {
                 panic!("expected a submission");
@@ -1706,13 +1778,13 @@ mod writing_to_someone_new {
             // A command that leaves a draft behind has to say what will finish it.
             let (store, _dir) = seeded().await;
             let out = words::composed(
-                &writing!(store, |write| compose::new_message(
+                &writing!(store, |write| compose::new_sealed_message(
                     &mut write,
                     None,
                     [&stranger(), &[], &[]],
                     "dinner on saturday",
                     "are you free?",
-                    ReceiptRequest::Unrequested,
+                    (ReceiptRequest::Unrequested, None, None),
                     at(10),
                 )
                 .await)
@@ -1735,13 +1807,13 @@ mod writing_to_someone_new {
                 email: "lee@elsewhere.test".parse().unwrap(),
             }];
             let out = words::composed(
-                &writing!(store, |write| compose::new_message(
+                &writing!(store, |write| compose::new_sealed_message(
                     &mut write,
                     None,
                     [&stranger(), &[], &blind],
                     "s",
                     "",
-                    ReceiptRequest::Unrequested,
+                    (ReceiptRequest::Unrequested, None, None),
                     at(10),
                 )
                 .await)
@@ -1757,13 +1829,13 @@ mod writing_to_someone_new {
         crate::lane(async move {
             let (store, _dir) = seeded().await;
             let out = words::composed(
-                &writing!(store, |write| compose::new_message(
+                &writing!(store, |write| compose::new_sealed_message(
                     &mut write,
                     None,
                     [&stranger(), &[], &[]],
                     "figures",
                     "",
-                    ReceiptRequest::Requested,
+                    (ReceiptRequest::Requested, None, None),
                     at(10),
                 )
                 .await)
@@ -2054,9 +2126,15 @@ mod carrying_a_file {
             )
             .await)
             .expect("a draft can carry a file");
-            compose::send(&store, draft, at(30))
-                .await
-                .expect("send queues");
+            compose::send(
+                &store,
+                &mail_core::Vault::unavailable(),
+                &mail_logic::protection::no_passphrase,
+                draft,
+                at(30),
+            )
+            .await
+            .expect("send queues");
 
             let text = queued_bytes(&store).await;
             assert!(
@@ -2097,7 +2175,15 @@ mod carrying_a_file {
             )
             .await)
             .unwrap();
-            compose::send(&store, draft, at(30)).await.unwrap();
+            compose::send(
+                &store,
+                &mail_core::Vault::unavailable(),
+                &mail_logic::protection::no_passphrase,
+                draft,
+                at(30),
+            )
+            .await
+            .unwrap();
 
             let text = queued_bytes(&store).await;
             assert!(text.contains("filename=\"tiny.bin\""), "{text}");
@@ -2207,7 +2293,15 @@ mod carrying_a_file {
             // is not what is going to be delivered, which is worse than refusing.
             let (store, _dir) = seeded().await;
             let draft = a_draft(&store).await;
-            compose::send(&store, draft, at(30)).await.unwrap();
+            compose::send(
+                &store,
+                &mail_core::Vault::unavailable(),
+                &mail_logic::protection::no_passphrase,
+                draft,
+                at(30),
+            )
+            .await
+            .unwrap();
             let refused = writing!(store, |write| compose::attach_bytes(
                 &mut write,
                 draft,
@@ -2411,13 +2505,12 @@ mod carrying_a_file {
                     < weight.against(mail_logic::picture::PictureSize::Actual, limit)
             );
 
-            compose::queue_sized(
+            compose::queue_reminding(
                 &store,
                 &mail_core::Vault::in_memory(),
                 &mail_logic::protection::no_passphrase,
-                draft,
-                mail_logic::compose::Leaves::Now,
-                mail_logic::picture::PictureSize::Small,
+                (draft, mail_logic::picture::PictureSize::Small),
+                (mail_logic::compose::Leaves::Now, None),
                 at(30),
             )
             .await
@@ -2571,9 +2664,15 @@ mod inline_images {
             assert_eq!(parts[0].bytes, PNG);
             assert_eq!(parts[0].inline, Inline::Embedded { cid: cid.clone() });
 
-            compose::send(&store, draft.id, at(20))
-                .await
-                .expect("send queues");
+            compose::send(
+                &store,
+                &mail_core::Vault::unavailable(),
+                &mail_logic::protection::no_passphrase,
+                draft.id,
+                at(20),
+            )
+            .await
+            .expect("send queues");
             let due = outbox(&store).await;
             let ProtoOp::Submit { raw, .. } = &due[0] else {
                 panic!("expected a submission");

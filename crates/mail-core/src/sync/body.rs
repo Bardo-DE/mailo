@@ -1,7 +1,7 @@
 //! Fetching one message's body on demand, for a reader that opened a message no sync had
 //! reached yet.
 //!
-//! Modelled on [`super::fetch_part_with`]. It differs in what it returns. A part download reports
+//! Modelled on [`SyncOps::fetch_part`](crate::SyncOps). It differs in what it returns. A part download reports
 //! prose; this reports a [`Retry`] beside the prose, so the reader can offer "try again" for a
 //! dropped connection and "sign in again" for a rejected credential, which are different
 //! choices.
@@ -25,56 +25,39 @@ impl crate::mail::SyncOps<'_> {
             .roster()
             .await
             .map_err(|e| (Retry::Fatal, e.to_string()))?;
-        fetch_body_with(
-            mail.store().clone(),
-            mail.vault(),
-            &registry,
-            &accounts,
-            message,
-            mail.now(),
-        )
+        let (store, secrets, now) = (mail.store(), mail.vault(), mail.now());
+        let fatal = |why: String| (Retry::Fatal, why);
+        let owner = async {
+            let mut read = store.read().await?;
+            mail_store::message::get(&mut read, message)
+                .await?
+                .ok_or(StoreError::NotFound { what: "message" })
+        }
         .await
+        .map_err(|e| fatal(e.to_string()))?
+        .record
+        .account;
+        let Some(account) = connected_one(&accounts, &owner) else {
+            return Err(fatal(
+                match crate::gather::unreadable(store, &owner).await {
+                    Some(why) => why.to_string(),
+                    None => {
+                        "the account this message belongs to is no longer configured".to_owned()
+                    }
+                },
+            ));
+        };
+        let run = Run {
+            store,
+            secrets,
+            registry: &registry,
+            now,
+            account: &account,
+            wanted: Default::default(),
+        };
+        access(&account.plan.incoming)
+            .body(&run, message)
+            .await
+            .map_err(|f| (f.retry, f.error.to_string()))
     }
-}
-
-/// [`SyncOps::fetch_body`](crate::SyncOps), with the secret store named, so a test can run it.
-pub async fn fetch_body_with(
-    store: Arc<Store>,
-    secrets: mail_auth::Vault,
-    registry: &ClientRegistry,
-    accounts: &Accounts,
-    message: mail_domain::MessageId,
-    now: jiff::Timestamp,
-) -> Result<(), (Retry, String)> {
-    let fatal = |why: String| (Retry::Fatal, why);
-    let owner = async {
-        let mut read = store.read().await?;
-        mail_store::message::get(&mut read, message)
-            .await?
-            .ok_or(StoreError::NotFound { what: "message" })
-    }
-    .await
-    .map_err(|e| fatal(e.to_string()))?
-    .record
-    .account;
-    let Some(account) = connected_one(accounts, &owner) else {
-        return Err(fatal(
-            match crate::gather::unreadable(&store, &owner).await {
-                Some(why) => why.to_string(),
-                None => "the account this message belongs to is no longer configured".to_owned(),
-            },
-        ));
-    };
-    let run = Run {
-        store: &store,
-        secrets,
-        registry,
-        now,
-        account: &account,
-        wanted: Default::default(),
-    };
-    access(&account.plan.incoming)
-        .body(&run, message)
-        .await
-        .map_err(|f| (f.retry, f.error.to_string()))
 }

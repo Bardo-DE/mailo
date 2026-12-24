@@ -1,6 +1,6 @@
 //! `SendPill`: undo send, a countdown ring and an Undo, then "Sent".
 //!
-//! The consumer owns the countdown ([`SEND_COUNTDOWN`] in [`SEND_TICK`] steps) and passes the
+//! The consumer owns the countdown and passes the
 //! elapsed share as `progress`; the ring is a `ProgressIndicator { style: Ring }` showing what is
 //! left of it, so the arc drains as the share grows. The send is an [`Operation`]: `Running`
 //! while it counts (Undo is offered), `Idle` once it is done (Undo goes, and after `ToastHold`
@@ -24,7 +24,6 @@ use crate::widgets::send_mood::SendMood;
 use base_machine::time::FRAME_SLACK;
 use dioxus::prelude::*;
 use mail_ui_model::copy::controls;
-use std::time::Duration;
 use ui_components::base::vocab::shown_word;
 use ui_components::components::controls::progress::model::{Progress, ProgressStyle};
 use ui_components::components::controls::progress::view::ProgressIndicator;
@@ -33,12 +32,6 @@ use ui_components::motion::detail::operation::Operation;
 use ui_components::root::common::Common;
 use ui_components::style::tokens::control_size::ControlSize;
 use ui_components::style::tokens::delay::DelayToken;
-
-/// How long an undo-send countdown runs (proposed), the consumer's to count.
-pub const SEND_COUNTDOWN: Duration = Duration::from_secs(5);
-
-/// One step of that countdown (proposed).
-pub const SEND_TICK: Duration = Duration::from_secs(1);
 
 /// What is left of the countdown, for the ring: the whole ring at the start, none at the end.
 fn remaining(progress: Fraction) -> Fraction {

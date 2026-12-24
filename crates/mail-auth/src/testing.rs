@@ -13,7 +13,7 @@ use mail_domain::OAuthIssuer;
 /// `test-microsoft-client`), whose sign-in and token endpoints are at `example.test`, so a test
 /// that goes as far as a sign-in reaches neither Google nor Microsoft.
 ///
-/// The program's registry is [`crate::clients::load_default`], which no test reads. A test about
+/// The program's registry is [`crate::clients::load`] of this machine's files, which no test reads. A test about
 /// a client that is missing hands an empty registry (`ClientRegistry::default()`) and says so.
 pub fn fake_clients() -> ClientRegistry {
     fake_clients_for(&[OAuthIssuer::Google, OAuthIssuer::Microsoft])

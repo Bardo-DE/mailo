@@ -1,9 +1,7 @@
 //! The search panel drawn alone for a test: open over a text, with the signals a test reads
-//! back, and beside a label menu for the stylesheet test.
+//! back.
 
 use super::*;
-use mail_core::client::search::Source as _;
-use mail_domain::Filter;
 use mail_ui_kit::view::Shell;
 use std::cell::Cell;
 use ui_components::prelude::*;
@@ -47,57 +45,6 @@ pub(in crate::ui) fn BarAlone(typed: String) -> Element {
             material: Material::Window,
             stylesheet: ui_components::assembly::ds::Inject::Host,
             Spotlight { shell, pages, in_a_field, side_hidden, spaces }
-        }
-    }
-}
-
-/// The search panel open on `dana`, and a label menu, so the stylesheet test sees those
-/// classes.
-#[component]
-pub(in crate::ui) fn OpenMenus() -> Element {
-    let client = mail_ui_kit::live::use_client();
-    // Read off the frame, as the window reads: the first draw has neither labels nor a
-    // conversation.
-    let loaded = use_resource(move || {
-        let client = client.clone();
-        async move {
-            let known = client.query().known_labels().await;
-            let summary = match client.source().read().await {
-                Ok(mut read) => mail_core::client::search::StoreSource(&mut read)
-                    .listed(
-                        &Filter::All,
-                        mail_core::client::search::first(1),
-                        jiff::Timestamp::now(),
-                    )
-                    .await
-                    .into_iter()
-                    .next(),
-                Err(why) => panic!("the store could not be read: {why}"),
-            };
-            (known, summary)
-        }
-    });
-    let mut shell = use_signal(Shell::default);
-    use_effect(move || {
-        if let Some((known, _)) = &*loaded.read() {
-            shell.write().labels = known.clone();
-        }
-    });
-    // Nothing is read yet on the first draw: no menu, until there is a conversation to be its.
-    let summary = loaded.read().clone().and_then(|(_, summary)| summary);
-    rsx! {
-        BarAlone { typed: "dana".to_owned() }
-        Ds {
-            appearance: Appearance::default(),
-            material: Material::Window,
-            stylesheet: ui_components::assembly::ds::Inject::Host,
-            // the UI kit's menu, floating in the root's overlay.
-            if let Some(summary) = summary {
-                {
-                    let id = summary.id;
-                    rsx! { mail_ui_kit::menus::LabelMenu { id, summary, shell, anchor: None } }
-                }
-            }
         }
     }
 }

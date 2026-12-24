@@ -114,9 +114,8 @@ impl std::fmt::Debug for Announce {
     }
 }
 
-/// Say what each finished pass in `ends` stored, as `mailo watch` does
-/// (`crate::sync::watcher::told`). A message is an arrival only on the pass that first stores
-/// it, so a watch and a window running side by side seldom both announce one.
+/// Say what each finished pass in `ends` stored, as `mailo watch` does. A message is an arrival
+/// only on the pass that first stores it, so a watch and a window running side by side seldom both announce one.
 async fn announce(store: &Store, ends: &[PassEnd], on: &Announce, at: Timestamp) {
     let speaks = *on
         .speaking
@@ -129,16 +128,9 @@ async fn announce(store: &Store, ends: &[PassEnd], on: &Announce, at: Timestamp)
         let PassEnd::Finished(report) = end else {
             continue;
         };
-        if let Err(why) = crate::notify::announce(
-            store,
-            report.account.clone(),
-            &report.counts.arrived,
-            &report.counts.noted,
-            on.notifier.as_ref(),
-            speaks.whom,
-            at,
-        )
-        .await
+        if let Err(why) =
+            crate::sync::watcher::announce_new(store, report, on.notifier.as_ref(), speaks.whom, at)
+                .await
         {
             log::warn!(
                 "new mail for {} could not be announced: {why}",

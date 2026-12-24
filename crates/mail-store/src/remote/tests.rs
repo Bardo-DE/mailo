@@ -656,12 +656,6 @@ async fn pop3_and_jmap_addresses_are_held_under_inbox_and_the_jmap_mailbox() {
             .unwrap(),
         vec![(two, jmap("j"))]
     );
-    assert_eq!(
-        first_addresses(&mut read, &[one, two, MessageId::generate()])
-            .await
-            .unwrap(),
-        vec![(one, pop("p")), (two, jmap("j"))]
-    );
 }
 
 #[tokio::test]

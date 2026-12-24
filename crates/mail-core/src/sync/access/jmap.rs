@@ -39,8 +39,15 @@ impl Access for Jmap {
     fn pass<'a>(&'a self, run: &'a Run<'a>, pass: Pass<'a>) -> Answer<'a, Done> {
         Box::pin(async move {
             let mut engine = engine(run, pass.mode).await?;
-            crate::sync::jmap::drive(&mut engine, run.account, pass.cancel, run.now, pass.emit)
-                .await
+            crate::sync::pass(
+                &mut engine,
+                &pass.mailboxes,
+                run.account,
+                pass.cancel,
+                run.now,
+                pass.emit,
+            )
+            .await
         })
     }
 

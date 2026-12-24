@@ -98,7 +98,15 @@ async fn send(
     let mut write = store.write().await?;
     crate::compose::save(&mut write, &draft).await?;
     write.commit().await?;
-    crate::compose::queue(store, draft.id, Leaves::Now, now).await?;
+    crate::compose::queue(
+        store,
+        &mail_auth::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::Now,
+        now,
+    )
+    .await?;
     Ok(())
 }
 

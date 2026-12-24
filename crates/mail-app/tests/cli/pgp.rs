@@ -788,7 +788,7 @@ mod sending {
 
         let refused = send(&store, &secrets, draft.id).await.unwrap_err();
         assert!(refused.contains("needs its passphrase"), "{refused}");
-        let wrong = compose::send_with(
+        let wrong = compose::send(
             &store,
             &secrets,
             &|_| Some("nope".to_owned()),
@@ -810,7 +810,7 @@ mod sending {
             asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             (fingerprint == locked.fingerprint()).then(|| "pw".to_owned())
         };
-        compose::send_with(&store, &secrets, &ask, draft.id, now())
+        compose::send(&store, &secrets, &ask, draft.id, now())
             .await
             .unwrap();
         assert_eq!(

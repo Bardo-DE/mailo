@@ -14,4 +14,5 @@ pub mod cli;
 pub mod edge;
 pub mod intents;
 pub mod reach;
+pub mod watch;
 pub mod window;

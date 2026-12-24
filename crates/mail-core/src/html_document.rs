@@ -59,7 +59,7 @@ pub async fn document(
     clock: HourCycle,
 ) -> Result<Printed, CoreError> {
     let messages = messages(&mut store.read().await?, id).await?;
-    Ok(of_messages(store, &messages, zone, now, pages, clock).await)
+    Ok(of_messages(store, &messages, zone, now, &options(pages, clock), None).await)
 }
 
 /// The document's options for `pages`, with the hours as `clock` writes them: the rest as
@@ -71,24 +71,10 @@ pub fn options(pages: Pages, clock: HourCycle) -> Options<'static> {
     }
 }
 
-/// [`document`] for messages already in hand, in the order given.
-///
-/// For the window, which holds the open thread's messages already.
-pub async fn of_messages(
-    store: &Store,
-    messages: &[Message],
-    zone: &jiff::tz::TimeZone,
-    now: Timestamp,
-    pages: Pages,
-    clock: HourCycle,
-) -> Printed {
-    of_messages_with(store, messages, zone, now, &options(pages, clock), None).await
-}
-
-/// [`of_messages`], made as `options` say, with the consented messages' remote images drawn
-/// when `pictures` fetches them. Without `pictures` nothing is fetched and every remote image
-/// is named, as [`of_messages`] does. Reads the stored mail, and fetches.
-pub async fn of_messages_with(
+/// `messages` as one document, in the order given, made as `options` say, with the consented
+/// messages' remote images drawn when `pictures` fetches them. Without `pictures` nothing is
+/// fetched and every remote image is named. Reads the stored mail, and fetches.
+async fn of_messages(
     store: &Store,
     messages: &[Message],
     zone: &jiff::tz::TimeZone,
@@ -167,7 +153,8 @@ fn documents<'a>(
         .collect()
 }
 
-/// [`document`], made as [`of_messages_with`] makes it.
+/// [`document`], made as `options` say, with the consented messages' remote images drawn when
+/// `pictures` fetches them.
 pub async fn document_with(
     store: &Store,
     id: uuid::Uuid,
@@ -177,7 +164,7 @@ pub async fn document_with(
     pictures: Option<&Pictures<'_>>,
 ) -> Result<Printed, CoreError> {
     let messages = messages(&mut store.read().await?, id).await?;
-    Ok(of_messages_with(store, &messages, zone, now, options, pictures).await)
+    Ok(of_messages(store, &messages, zone, now, options, pictures).await)
 }
 
 /// The message's stored bytes, parsed; `None` for the cases the reader also falls back on.
@@ -194,16 +181,11 @@ async fn parse_body(reads: &mut impl Reads, message: &Message) -> Option<Parsed>
 const MAX_STEM: usize = 200;
 
 /// The file name a printout of `subject` gets: the subject, made safe the way an attachment's
-/// name is, with `.html` on the end.
+/// name is, with `.{extension}` (`html`, `pdf`) on the end.
 ///
 /// A slash in a subject is punctuation (`Q1/Q2 figures`), not a directory, so it becomes a
 /// dash before [`mail_logic::attach::safe_name`] would otherwise keep only what follows it.
-pub fn file_name(subject: &str) -> String {
-    file_name_with(subject, "html")
-}
-
-/// [`file_name`] with `extension` (`html`, `pdf`) on the end instead.
-pub fn file_name_with(subject: &str, extension: &str) -> String {
+pub fn file_name(subject: &str, extension: &str) -> String {
     let flat: String = subject
         .trim()
         .chars()
@@ -238,5 +220,5 @@ pub fn write_file_into(
     extension: &str,
     bytes: &[u8],
 ) -> Result<PathBuf, CoreError> {
-    crate::attach::create_unique(dir, &file_name_with(subject, extension), bytes)
+    crate::attach::create_unique(dir, &file_name(subject, extension), bytes)
 }

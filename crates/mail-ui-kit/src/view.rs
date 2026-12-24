@@ -789,13 +789,6 @@ pub struct Composing {
     pub attachments: Vec<(String, String)>,
     /// What went wrong with the last save or send, shown inline.
     pub notice: Option<String>,
-    /// Discard has been asked for once and is waiting to be meant.
-    ///
-    /// The button sits beside Close, and it now deletes the draft rather than merely closing
-    /// the pane, so a mis-aimed click would destroy something that no longer exists anywhere
-    /// else. One extra click is the whole of the protection, which is what every client that
-    /// cannot offer undo does.
-    pub confirming_discard: bool,
 }
 
 impl Composing {
@@ -810,7 +803,6 @@ impl Composing {
             body: draft.text.clone(),
             attachments: Vec::new(),
             notice: None,
-            confirming_discard: false,
         }
     }
 
@@ -1577,20 +1569,8 @@ pub fn shifted(key: &str) -> &str {
     }
 }
 
-/// The operation a shortcut performs on this conversation, if it is one the conversation allows.
-///
-/// Resolved through [`mail_core::client::conversation::allowed_actions`] rather than by a second table, so the keyboard can reach
-/// exactly what the row's own buttons offer and nothing else — no un-archiving something that
-/// was never in the inbox, and no starring something that is already starred.
-///
-/// `None` for [`Shortcut::Reply`] and [`Shortcut::ReplyAll`], which open a composer rather than
-/// performing an operation, and for the movement keys.
-pub fn op_for_shortcut(shortcut: Shortcut, summary: &ThreadSummary) -> Option<OpKind> {
-    op_for_selection(shortcut, std::slice::from_ref(summary))
-}
-
 /// The operation a shortcut performs on several picked conversations at once, if any of them
-/// allows it. [`op_for_shortcut`] is this for one.
+/// allows it.
 ///
 /// One operation for all of them, never a toggle each: star with a selection that is half
 /// starred stars the rest, as unread-first and unstarred-first is what every mail list does, and
@@ -2085,32 +2065,6 @@ impl Nothing {
     }
 }
 
-/// What a click on Discard means, given what the composer is currently showing.
-///
-/// A value rather than a branch inside the button, for the same reason `op_for` and
-/// `allowed_actions` are: the decision is the part that can be wrong, and a decision that only
-/// exists inside a closure attached to a DOM node cannot be tested without a DOM.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Discarding {
-    /// Ask first. Discard deletes the draft now, and the button sits beside Close.
-    Confirm,
-    /// Asked and meant.
-    Delete(DraftId),
-}
-
-/// Decide what a click on Discard should do.
-///
-/// `None` when there is no composer open, which the button cannot reach but the caller should
-/// not have to assume.
-pub fn discard_click(composing: Option<&Composing>) -> Option<Discarding> {
-    let composing = composing?;
-    Some(if composing.confirming_discard {
-        Discarding::Delete(composing.draft)
-    } else {
-        Discarding::Confirm
-    })
-}
-
 /// The keyboard, which the shell did not have.
 #[cfg(test)]
 mod keyboard {
@@ -2226,7 +2180,7 @@ mod keyboard {
         assert_eq!(shortcut("f", true), None, "fired while typing");
         let inbox = summary(ReadState::Read, Star::Unstarred, MailboxRole::Inbox);
         assert_eq!(
-            op_for_shortcut(Shortcut::Forward, &inbox),
+            op_for_selection(Shortcut::Forward, std::slice::from_ref(&inbox)),
             None,
             "a forward opens a composer rather than performing an operation"
         );
@@ -2252,7 +2206,10 @@ mod keyboard {
         assert_eq!(pin_op(&pinned, now), Op::SetPin(Pin::Unpinned));
         // Not an operation `op_for` can produce: the payload comes from the state and the clock.
         assert_eq!(op_for(OpKind::Pin), None);
-        assert_eq!(op_for_shortcut(Shortcut::TogglePin, &unpinned), None);
+        assert_eq!(
+            op_for_selection(Shortcut::TogglePin, std::slice::from_ref(&unpinned)),
+            None
+        );
     }
 
     #[test]
@@ -2263,7 +2220,10 @@ mod keyboard {
         let unmuted = summary(ReadState::Read, Star::Unstarred, MailboxRole::Inbox);
         // Which way a mute turns is core's `view::mute_op`. Not an operation `op_for` can produce: the direction comes from the state.
         assert_eq!(op_for(OpKind::Mute), None);
-        assert_eq!(op_for_shortcut(Shortcut::ToggleMute, &unmuted), None);
+        assert_eq!(
+            op_for_selection(Shortcut::ToggleMute, std::slice::from_ref(&unmuted)),
+            None
+        );
 
         // A selection is named for the one mute it takes: unmute only when every one is muted.
         use mail_ui_model::copy::menus::{MUTE, UNMUTE};
@@ -2291,15 +2251,21 @@ mod keyboard {
         // Archiving something that is not in the inbox. The buttons do not offer it, so neither
         // does the key — one table, not two.
         let archived = summary(ReadState::Read, Star::Unstarred, MailboxRole::Archive);
-        assert_eq!(op_for_shortcut(Shortcut::Archive, &archived), None);
+        assert_eq!(
+            op_for_selection(Shortcut::Archive, std::slice::from_ref(&archived)),
+            None
+        );
         let inbox = summary(ReadState::Read, Star::Unstarred, MailboxRole::Inbox);
         assert_eq!(
-            op_for_shortcut(Shortcut::Archive, &inbox),
+            op_for_selection(Shortcut::Archive, std::slice::from_ref(&inbox)),
             Some(OpKind::Archive)
         );
         // And the ones that are not operations at all.
         for shortcut in [Shortcut::Next, Shortcut::Back, Shortcut::Reply] {
-            assert_eq!(op_for_shortcut(shortcut, &inbox), None);
+            assert_eq!(
+                op_for_selection(shortcut, std::slice::from_ref(&inbox)),
+                None
+            );
         }
     }
 
@@ -2482,77 +2448,6 @@ mod nothing_tests {
         assert_eq!(
             Nothing::Filtered.message(),
             mail_ui_model::copy::empty::NOTHING_MATCHES_FILTER
-        );
-    }
-}
-
-#[cfg(test)]
-mod discarding {
-    use super::*;
-    use mail_domain::id::new_account_id;
-
-    fn composing() -> Composing {
-        Composing {
-            draft: DraftId::generate(),
-            from: new_account_id(),
-            to: "ada@example.test".to_owned(),
-            cc: String::new(),
-            subject: "Re: lunch".to_owned(),
-            body: "never mind".to_owned(),
-            attachments: Vec::new(),
-            notice: None,
-            confirming_discard: false,
-        }
-    }
-
-    #[test]
-    fn discard_click_asks_first_then_deletes() {
-        // Discard now removes the draft rather than closing the pane, and it sits beside Close.
-        // One click must not be enough. A closed composer has nothing to discard.
-        let open = composing();
-        let asked = Composing {
-            confirming_discard: true,
-            ..open.clone()
-        };
-        let cases = [
-            ("the first click", Some(&open), Some(Discarding::Confirm)),
-            (
-                "the second click",
-                Some(&asked),
-                Some(Discarding::Delete(open.draft)),
-            ),
-            ("no composer", None, None),
-        ];
-        for (name, composing, want) in cases {
-            assert_eq!(discard_click(composing), want, "{name}");
-        }
-    }
-
-    #[test]
-    fn reopening_the_composer_asks_again() {
-        // The flag lives on the composer, so closing and reopening resets it. A confirmation
-        // that survives the pane being closed is a trap set for the next draft.
-        let draft = Draft {
-            subject: "Re: lunch".to_owned(),
-            ..Draft::blank(
-                &mail_domain::testing::identity(),
-                jiff::civil::date(2026, 9, 22)
-                    .at(0, 0, 0, 0)
-                    .to_zoned(jiff::tz::TimeZone::UTC)
-                    .unwrap()
-                    .timestamp(),
-            )
-        };
-        let mut shell = Shell::default();
-        shell.compose(&draft);
-        if let Some(c) = shell.composing.as_mut() {
-            c.confirming_discard = true;
-        }
-        shell.close_composer();
-        shell.compose(&draft);
-        assert_eq!(
-            discard_click(shell.composing.as_ref()),
-            Some(Discarding::Confirm)
         );
     }
 }

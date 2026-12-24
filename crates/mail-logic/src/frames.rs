@@ -51,11 +51,6 @@ impl Sent {
         self.going.contains(key)
     }
 
-    /// Whether `key` was rendered off the thread and is still not in the cache.
-    pub fn has_landed(&self, key: &Key) -> bool {
-        self.landed.contains(key)
-    }
-
     /// `keys` have been rendered.
     pub fn finish(&mut self, keys: Vec<Key>) {
         self.going.retain(|key| !keys.contains(key));

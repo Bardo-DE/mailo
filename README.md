@@ -23,7 +23,9 @@ the least exercised.
   Passwords and PLAIN/LOGIN-style SASL for the rest. Server settings are discovered from the
   address where possible.
 - Offline use: actions are queued in an outbox and replayed when the server is reachable.
-- `mailo watch` fetches continuously without a window, waiting on IMAP IDLE or JMAP's event stream where the server offers one and polling otherwise.
+- `mailo watch` fetches continuously without a window. It waits on IMAP IDLE, JMAP's event stream
+  or, through a relay you deploy (`relay/`), Microsoft Graph's change notifications, and polls
+  otherwise.
 
 **Reading and writing**
 
@@ -104,10 +106,10 @@ must be running.
 
 ## Build from source
 
-The minimum supported Rust is 1.92 (`rust-version` in `Cargo.toml`). The repository has no
-`rust-toolchain.toml`; CI uses current stable. There is no `.cargo/config.toml`: a plain clone
-builds, with the UI kit and anyview fetched from GitHub at the revisions `Cargo.toml`
-pins.
+The minimum supported Rust is 1.98 (`rust-version` in `Cargo.toml`). `rust-toolchain.toml` pins
+the compiler mailo is built and tested with, here and in CI (1.100.1); rustup takes it by itself.
+There is no `.cargo/config.toml`: a plain clone builds, with the UI kit, anyview and the forks
+`Cargo.toml` patches in fetched from GitHub at the revisions it pins.
 
 ```sh
 cargo build --release -p mail-app      # produces target/release/mailo
@@ -137,6 +139,9 @@ cargo nextest run --workspace          # or cargo test --workspace; no network n
 ./scripts/check-copy.sh                # the window's words live in crates/mail-ui-model/src/copy
 cargo deny check licenses
 ```
+
+`scripts/` holds more checks (dependencies, discarded errors, fork patches, builds without default
+features); [CONTRIBUTING.md](CONTRIBUTING.md) says what each holds.
 
 Tests that need sockets are `#[ignore]`d and run by `./scripts/live-tests.sh` against local
 servers.
@@ -223,25 +228,30 @@ window (`docs/desktop-member.md`).
 
 ## Crates
 
-The workspace is 31 crates under `crates/`. The sans-I/O crates never open a socket, read a
-clock or spawn a task, and `scripts/check-boundary.sh` fails CI if one of them reaches tokio,
-rusqlite, dioxus, reqwest or keyring (the rules are in `scripts/boundary.toml`).
+The workspace is 15 crates under `crates/`, none of them published. `scripts/check-boundary.sh`
+holds what each may reach (the rules are in `scripts/boundary.toml`), and fails CI if a sans-I/O
+crate reaches tokio, sqlx, dioxus, reqwest or keyring.
 
-Libraries for crates.io, each usable on its own:
+| Layer | Crate | For |
+| --- | --- | --- |
+| Pure: no socket, clock, disk or task | `mail-domain` | The vocabulary of accounts, messages, folders, rules, drafts and identifiers, and the formats read and written as bytes in, values out: MIME, iMIP and read receipts, vCard and iCalendar, mbox, Maildir, `.emlx`, Thunderbird and Takeout archives. |
+| | `mail-proto` | Sans-I/O protocol machines for IMAP, POP3, SMTP and ManageSieve, and JMAP's requests and responses: bytes in, "what I need next" out. |
+| | `mail-logic` | Decisions that need no I/O: how an instant is written, what an undo reverses, how a search line is read and ranked, what a filter means, and how a received message becomes what is read (untrusted HTML sanitised, the reply fold, the printed page). A clock or a store is passed in. |
+| | `mail-discover` | Which servers an address's mail is on: the questions a lookup asks, and what the answers come to. |
+| I/O | `mail-store` | SQLite through sqlx, FTS5, the outbox. The only crate that speaks SQL. |
+| | `mail-net` | Sockets, TLS, DNS and HTTP clients. |
+| | `mail-auth` | Keyrings, OAuth clients, sign-in and token renewal. |
+| | `mail-backends` | What a server is asked, a protocol at a time, with no store. |
+| | `mail-core` | Everything else the application does, with no window or terminal: `runtime` (the engines over those), `schedule` (the scheduler over the engines), `agent` (the per-user watch and desktop notifications) and `client` (the one door to mail for a front end). |
+| The program | `mail-os` | The process: the one tokio runtime, the environment and the platform's hand-offs. |
+| | `mail-ui-model`, `mail-ui-kit`, `mail-ui` | The window, with no store in its dependencies. |
+| | `mail-appkit` | macOS only: the one place that needs `unsafe`, for the AppKit delegate. |
+| | `mail-app` | The `mailo` binary: the window's process, the command line (`cli`) and what the desktop's intent router asks of mailo over D-Bus (`intents`). |
 
-| Crate | For |
-| --- | --- |
-| `email-headers` (`crates/email-headers`) | What a message's header block says: its fields as bytes, legacy 8-bit charsets, `List-Unsubscribe`, `Authentication-Results`, read-receipt requests and `mailto:` links, with limits on what it reads. |
-| `bimi` (`crates/bimi`) | The BIMI DNS record, and the rule that says whether a message may show its sender's logo. |
-| `email-crypto` (`crates/email-crypto`) | OpenPGP and S/MIME (behind features), and the mark-certificate check behind BIMI logos: bytes in, values out. |
-| `email-sanitize` (`crates/email-sanitize`) | Untrusted email HTML made safe to show: an allowlist sanitizer on ammonia, a CSS scrub that removes everything that fetches or runs, and limits on what it reads. |
-| `email-quote` (`crates/email-quote`) | Where the quoted tail of a reply starts, in plain text and HTML, and the line that introduces it ("On Monday, Ada wrote:") in many languages. No dependencies. |
-
-Not published, mailo's own, pure (no socket, clock, disk or task): `mail-domain` (the vocabulary of accounts, messages, folders, rules, drafts, identifiers, as pure data and functions; and the formats read and written as bytes in, values out: MIME parsing and building, iMIP and read-receipt answers in `mime`, vCard and iCalendar invitations in `pim`, and mbox, Maildir, `.emlx`, Thunderbird and Takeout archives in `archive`, read and written without touching a file), `mail-proto` (Sans-I/O protocol machines for IMAP, POP3, SMTP, ManageSieve, and JMAP's requests and responses: bytes in, "what I need next" out), `mail-logic` (The decisions that need no I/O: how an instant is written for a reader, what an undo reverses, how a typed time and a typed search line are read, ranked and marked, what the junk filter's words say, when a rule may send on its own, what a filter means, and how a received message becomes what is read (`mail_logic::reader`: untrusted HTML sanitized over `email-sanitize` and lowered to blocks, the reply fold over `email-quote`, the reader's frame and the printed page). A clock or a store is passed in, never reached for) and `mail-discover` (which servers an address's mail is on: the questions a lookup asks, and what the answers come to).
-
-Not published, with effects: `mail-store` (SQLite, FTS5, the outbox), `mail-net` (the sockets, TLS, DNS and HTTP clients), `mail-auth` (the keyrings, OAuth clients, sign-in and token renewal), `mail-backends` (what a server is asked, a protocol at a time, with no store), and `mail-core` (everything else the application does, with no window or terminal, in layers: `runtime` the engines over those; `agent` the per-user watch and the desktop notifications; and `client`, the window's one door to mail: values already read, kept read as the store changes, and the calls the window makes).
-
-Not published, the program: `mail-os` (the process: the one tokio runtime, the environment, and the platform's hand-offs), `mail-ui-model`, `mail-ui-kit` and `mail-ui` (the window, with no store in its dependencies), `mail-appkit` (macOS only: the one place that needs `unsafe`, for the AppKit delegate), and `mail-app` (the `mailo` binary: the window's process, the command line (`cli`) and what the desktop's intent router asks of mailo over D-Bus (`intents`)).
+Five libraries mailo is built on are published on crates.io and usable on their own:
+`email-headers` (a message's header block), `email-crypto` (OpenPGP and S/MIME), `email-sanitize`
+(untrusted email HTML made safe to show), `email-quote` (where a reply's quoted tail starts) and
+`bimi` (the BIMI DNS record).
 
 ## Contributing
 

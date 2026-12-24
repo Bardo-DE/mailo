@@ -1,6 +1,6 @@
 //! Runtime failures.
 
-use mail_auth::{CredentialError, SecretTrouble, UnusableCredential, VaultError};
+use mail_auth::{CredentialError, UnusableCredential, VaultError};
 use mail_backends::proto_retry;
 use mail_domain::{Retry, Retryable};
 use mail_net::NetError;
@@ -27,7 +27,7 @@ pub enum RuntimeError {
     #[error("cryptography: {0}")]
     Crypto(#[from] email_crypto::Error),
     /// A credential could not be read, kept, renewed or minted. What it asks of the person is
-    /// [`SecretTrouble::of`]'s to say.
+    /// [`mail_auth::SecretTrouble::of`]'s to say.
     #[error(transparent)]
     Credential(CredentialError),
     /// The credential kept for the account is not the kind this needs.
@@ -144,16 +144,7 @@ impl From<CredentialError> for RuntimeError {
     }
 }
 
-impl RuntimeError {
-    /// What this failure, from reading a secret, asks of the person: [`SecretTrouble::of`] for
-    /// the failures that are the store's, a sign-in for anything else.
-    pub fn secret_trouble(&self) -> SecretTrouble {
-        match self {
-            RuntimeError::Credential(error) => SecretTrouble::of(error),
-            _ => SecretTrouble::Absent,
-        }
-    }
-}
+impl RuntimeError {}
 
 /// A server's refusal of a token the issuer has just issued, said as what it is.
 ///

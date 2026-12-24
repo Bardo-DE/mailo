@@ -1,8 +1,6 @@
 use super::*;
 use crate::support_tests::{account, caps, now, with_password};
 use crate::sync::error::PassError;
-use crate::sync::run_with;
-use mail_auth::ClientRegistry;
 use mail_domain::*;
 use mail_net::NetError;
 use mail_store::Store;
@@ -47,21 +45,21 @@ async fn store_at(port: u16) -> (tempfile::TempDir, Arc<Store>) {
     (dir, store)
 }
 
+/// A handle over `store` with `secrets`, at `at`.
+fn mail(store: &Arc<Store>, secrets: mail_auth::Vault, at: jiff::Timestamp) -> crate::Mail {
+    crate::Mail::new(store.clone(), tokio::runtime::Handle::current())
+        .with_vault(secrets)
+        .with_clock(crate::mail::Clock::following(move || at))
+}
+
 #[tokio::test]
 async fn a_missing_credential_fails_the_account_as_needing_a_sign_in() {
     let (_dir, store) = store_at(1).await;
-    let ends = run_with(
-        store.clone(),
-        mail_auth::Vault::in_memory(),
-        &ClientRegistry::default(),
-        &crate::gather::accounts(&store, &Default::default())
-            .await
-            .unwrap(),
-        now(),
-        Hooks::default(),
-    )
-    .await
-    .unwrap();
+    let ends = mail(&store, mail_auth::Vault::in_memory(), now())
+        .sync()
+        .run(Hooks::default())
+        .await
+        .unwrap();
     let [PassEnd::Failed { retry, error, .. }] = ends.as_slice() else {
         panic!("one failed account expected: {ends:?}");
     };
@@ -74,18 +72,11 @@ async fn an_unreachable_server_fails_the_account_with_a_wait() {
     let (_dir, store) = store_at(1).await;
     let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
-    let ends = run_with(
-        store.clone(),
-        secrets.clone(),
-        &ClientRegistry::default(),
-        &crate::gather::accounts(&store, &Default::default())
-            .await
-            .unwrap(),
-        now(),
-        Hooks::default(),
-    )
-    .await
-    .unwrap();
+    let ends = mail(&store, secrets.clone(), now())
+        .sync()
+        .run(Hooks::default())
+        .await
+        .unwrap();
     let [PassEnd::Failed { retry, pause, .. }] = ends.as_slice() else {
         panic!("one failed account expected: {ends:?}");
     };
@@ -110,18 +101,11 @@ async fn how_a_pass_ended_is_kept_in_the_store() {
         .unwrap();
     write.commit().await.unwrap();
     let later = now() + jiff::SignedDuration::from_mins(40);
-    let ends = run_with(
-        store.clone(),
-        secrets,
-        &ClientRegistry::default(),
-        &crate::gather::accounts(&store, &Default::default())
-            .await
-            .unwrap(),
-        later,
-        Hooks::default(),
-    )
-    .await
-    .unwrap();
+    let ends = mail(&store, secrets, later)
+        .sync()
+        .run(Hooks::default())
+        .await
+        .unwrap();
     assert!(
         matches!(ends.as_slice(), [PassEnd::Failed { .. }]),
         "{ends:?}"
@@ -149,18 +133,11 @@ async fn a_mailbox_that_fails_lands_in_trouble_with_its_decision() {
     let (_dir, store) = store_at(port).await;
     let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
-    let ends = run_with(
-        store.clone(),
-        secrets.clone(),
-        &ClientRegistry::default(),
-        &crate::gather::accounts(&store, &Default::default())
-            .await
-            .unwrap(),
-        now(),
-        Hooks::default(),
-    )
-    .await
-    .unwrap();
+    let ends = mail(&store, secrets.clone(), now())
+        .sync()
+        .run(Hooks::default())
+        .await
+        .unwrap();
     // Reachable, so the pass ran; the inbox failed in it, and said which mailbox and what to do.
     let [PassEnd::Finished(report)] = ends.as_slice() else {
         panic!("a finished pass with trouble expected: {ends:?}");
@@ -385,7 +362,8 @@ fn what_a_pass_asks_is_the_same_whichever_way_it_is_read() {
         for retry in &seen {
             report.saw(retry);
         }
-        let done = Done::from_report(report);
+        let mut done = Done::default();
+        done.flags(&report);
         assert_eq!(
             person_asked(&done.trouble).map(|t| t.retry.clone()),
             asked,

@@ -158,12 +158,14 @@ impl crate::mail::SyncOps<'_> {
             .roster()
             .await
             .map_err(|e| unsupported(&e.to_string()))?;
-        listen_with(
+        let account = connected_one(&accounts, &account)
+            .ok_or_else(|| unsupported("that account is no longer configured"))?;
+        listen_at(
             mail.store().clone(),
             mail.vault(),
             &registry,
-            &accounts,
-            account,
+            &subscriptions(),
+            &account,
             Watch {
                 cancel,
                 hold,
@@ -187,32 +189,8 @@ pub struct Watch {
     pub clock: Clock,
 }
 
-/// [`SyncOps::listen`](crate::SyncOps), with the secret store named, so a test can run it.
-pub async fn listen_with(
-    store: Arc<Store>,
-    secrets: mail_auth::Vault,
-    registry: &ClientRegistry,
-    accounts: &Accounts,
-    account: AccountId,
-    watch: Watch,
-    heard: &(dyn Fn(Heard) + Sync),
-) -> Result<(), Lost> {
-    let account = connected_one(accounts, &account)
-        .ok_or_else(|| unsupported("that account is no longer configured"))?;
-    listen_at(
-        store,
-        secrets,
-        registry,
-        &subscriptions(),
-        &account,
-        watch,
-        heard,
-    )
-    .await
-}
-
-/// [`listen_with`], with Graph's subscriptions at `subscriptions` rather than Microsoft's: a
-/// test's own listener.
+/// [`SyncOps::listen`](crate::SyncOps) on an account already read, with the secret store named and
+/// Graph's subscriptions at `subscriptions` rather than Microsoft's: a test's own listener.
 pub async fn listen_at(
     store: Arc<Store>,
     secrets: mail_auth::Vault,

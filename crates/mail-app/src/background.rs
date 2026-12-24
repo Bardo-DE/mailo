@@ -33,7 +33,6 @@ use crate::cli::exec::AGAIN;
 use futures_util::FutureExt as _;
 use mail_core::Store;
 use mail_core::agent::ipc::watching::{Refused, Watching};
-use mail_core::schedule::End;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -154,17 +153,11 @@ async fn watch(
     if let Some(why) = held.doorless() {
         log::warn!("Sync in another process will not reach mailo: {why}");
     }
-    let accounts =
-        crate::cli::following::follow_accounts(store, config.map(std::path::Path::to_path_buf));
-    // The app runs for days: what is said, whose mail, in which mailboxes, with which sound, and
-    // how the junk filter behaves are each read as they are used, so Settings is followed from
-    // the next pass and not from the next start.
-    let desktop = mail_os::desktop::connect_in_window(mail_os::process::runtime().handle());
-    let notifier = Arc::new(mail_ui_model::settings::Notices::new(
-        Box::new(move |notification, sound| desktop.show_with(notification, sound)),
-        config.map(mail_ui_model::settings::SettingsFile::in_dir),
-    ));
-    let kept = config.map(std::path::Path::to_path_buf);
+    let accounts = crate::watch::follow_accounts(store, config);
+    let notices = crate::watch::notices(
+        mail_os::desktop::connect_in_window(mail_os::process::runtime().handle()),
+        config,
+    );
     let mut down = Duration::ZERO;
     loop {
         let began = std::time::Instant::now();
@@ -172,26 +165,16 @@ async fn watch(
         // and stays held, so the same claim is used again and nothing is claimed twice.
         let ran = std::panic::AssertUnwindSafe(async {
             let mail = crate::reach::mail(store, config);
-            mail.sync()
-                .watch_until(
-                    Some(notifier.clone()),
-                    mail_core::sync::watcher::Live {
-                        whom: {
-                            let notifier = notifier.clone();
-                            Arc::new(move || notifier.whom())
-                        },
-                        junk: {
-                            let kept = kept.clone();
-                            Arc::new(move || crate::reach::junk(kept.as_deref()))
-                        },
-                    },
-                    Arc::new(|watched: mail_core::sync::report::Watched| told(&watched)),
-                    Some(held.asked()),
-                    Some(accounts.clone()),
-                    End::Never,
-                    wanted.clone(),
-                )
-                .await
+            crate::watch::run(
+                &mail,
+                config,
+                Some(notices.clone()),
+                Arc::new(|watched: mail_core::sync::report::Watched| told(&watched)),
+                held.asked(),
+                accounts.clone(),
+                wanted.clone(),
+            )
+            .await
         })
         .catch_unwind()
         .await;

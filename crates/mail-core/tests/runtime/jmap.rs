@@ -14,10 +14,13 @@ use mail_auth::Credential;
 use mail_auth::SecretText;
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::runtime::pass::Verdict;
 use mail_core::runtime::{JmapEngine, Searched, SyncReport, Woke};
+use mail_core::sync::{self, report::PassEnd};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
+use mail_logic::accounts::Configured;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -89,42 +92,49 @@ async fn pass(setup: &mut Setup) -> SyncReport {
     report
 }
 
-/// A whole pass, with nothing done to what arrived before the outbox drains.
+/// A whole pass, as the program drives it, with how it ended read back as a report: what was
+/// fetched and sent, what was said about it, and what the refusals ask.
 async fn whole(engine: &mut JmapEngine, cancel: &CancellationToken) -> SyncReport {
-    let midway = engine.pass_until_outbox(cancel, now()).await.unwrap();
-    engine.outbox(cancel, now(), midway).await
-}
-
-/// A pass whose arrivals are all called junk, as the junk filter would: each is sent to Spam
-/// before the outbox drains.
-async fn pass_calling_arrivals_junk(setup: &mut Setup) -> SyncReport {
-    let cancel = CancellationToken::new();
-    let midway = setup
-        .engine
-        .pass_until_outbox(&cancel, now())
-        .await
-        .unwrap();
-    let caps = midway.caps.clone().expect("the mailboxes are known by now");
-    for id in &midway.report.arrived {
-        let message = message(&setup.store, *id).await;
-        let (thread, messages) = conversation(&setup.store, message.thread).await;
-        let applied = Op::Spam.apply(
-            &Target::Messages(vec![message.id]),
-            &thread,
-            &messages,
-            &caps,
-            now(),
-        );
-        in_write!(setup.store, |write| mail_core::write::commit(
-            &mut write,
-            &applied.into_commit(message.account.clone(), now(), true)
-        )
-        .await
-        .unwrap());
+    let preset = presets::jmap(
+        USER,
+        "https://jmap.example.test/".parse().unwrap(),
+        HttpAuth::Basic,
+    );
+    let account = Configured {
+        id: acct_account(),
+        address: USER.to_owned(),
+        plan: preset.plan,
+        caps: preset.expected_caps,
+        keep: mail_logic::offline::Keep::Bodies,
+        every: mail_logic::offline::Every::default(),
+        window: mail_logic::offline::Window::default(),
+        remove: mail_logic::offline::Remove::default(),
+        junk: mail_logic::junk::Policy::default(),
+    };
+    match sync::drive(engine, &account, &[all()], cancel, now()).await {
+        PassEnd::Finished(end) => {
+            let counts = end.counts;
+            SyncReport {
+                headers_fetched: counts.headers_fetched,
+                bodies_fetched: counts.bodies_fetched,
+                parts_fetched: counts.parts_fetched,
+                outbox_settled: counts.outbox_settled,
+                submitted: counts.submitted,
+                appended: counts.appended,
+                still_queued: counts.still_queued,
+                arrived: counts.arrived,
+                ruled: counts.ruled,
+                verdict: Verdict::of(end.trouble.iter().map(|t| &t.retry)),
+                needs_attention: end.trouble.into_iter().filter_map(|t| t.why).collect(),
+            }
+        }
+        PassEnd::Failed { retry, error, .. } => SyncReport {
+            needs_attention: vec![error.to_string()],
+            verdict: Verdict::of([&retry]),
+            ..SyncReport::default()
+        },
+        PassEnd::Cancelled { .. } => panic!("the pass was cancelled"),
     }
-    let report = setup.engine.outbox(&cancel, now(), midway).await;
-    assert!(report.needs_attention.is_empty(), "{report:?}");
-    report
 }
 
 /// The message `id`, as the store holds it.
@@ -320,12 +330,9 @@ async fn a_first_sync_fetches_headers_then_bodies_and_files_by_mailbox() {
             .iter()
             .all(|a| a["ids"].as_array().is_none_or(|ids| ids.len() <= 2))
     );
-    let cursor = in_read!(s.store, |read| mail_store::sync::cursor(
-        &mut read,
-        &s.engine.mailbox()
-    )
-    .await
-    .unwrap());
+    let cursor = in_read!(s.store, |read| mail_store::sync::cursor(&mut read, &all())
+        .await
+        .unwrap());
     assert_eq!(
         cursor,
         Some(SyncCursor::Jmap {
@@ -356,16 +363,33 @@ async fn mail_older_than_the_window_is_fetched_when_it_is_opened() {
 }
 
 #[tokio::test]
-async fn what_the_pass_is_told_arrived_can_be_acted_on_before_the_outbox_drains() {
+async fn what_a_rule_does_to_arrivals_leaves_in_the_same_pass() {
     let mut s = setup().await;
     let ids = seed(&s.fake);
-    let report = pass_calling_arrivals_junk(&mut s).await;
+    in_write!(s.store, |write| mail_store::rule::put(
+        &mut write,
+        &Rule {
+            id: RuleId::generate(),
+            account: acct_account(),
+            name: "Everything from Ada is junk".to_owned(),
+            position: 1,
+            state: RuleState::Enabled,
+            filter: Filter::From(TextMatch::Contains("ada@example.test".to_owned())),
+            actions: vec![RuleAction::Spam],
+            after: AfterMatch::Continue,
+            made: now() - jiff::SignedDuration::from_hours(24 * 30),
+            reply_days: 4,
+        }
+    )
+    .await
+    .unwrap());
+    let report = pass(&mut s).await;
     assert_eq!(
         report.arrived.len(),
         3,
         "told of every email the pass stored"
     );
-    assert_eq!(report.outbox_settled, 3, "the moves left in the same pass");
+    assert_eq!(report.outbox_settled, 2, "the moves left in the same pass");
     for (n, id) in [(1, &ids[0]), (2, &ids[1])] {
         assert_eq!(held(&s.store, n).await.unwrap().mailbox, MailboxRole::Spam);
         let in_boxes = s

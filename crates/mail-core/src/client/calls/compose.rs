@@ -218,25 +218,6 @@ impl Compose<'_> {
             .await
     }
 
-    /// `crate::compose::queue_with`.
-    pub async fn queue_with(
-        &self,
-        secrets: &mail_auth::Vault,
-        ask: impl Fn(Fingerprint) -> Option<String> + Send + Sync + 'static,
-        draft: DraftId,
-        leaves: Leaves,
-        now: Timestamp,
-    ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError> {
-        let secrets = secrets.clone();
-        self.0
-            .on_runtime(async move |client| {
-                crate::compose::queue_with(client.store(), &secrets, &ask, draft, leaves, now)
-                    .await
-                    .map_err(crate::client::protect::SendError::from)
-            })
-            .await
-    }
-
     /// `crate::compose::save`.
     pub async fn save(&self, draft: &Draft) -> Result<(), CallError> {
         let draft = draft.clone();
@@ -374,34 +355,6 @@ impl Compose<'_> {
                     .await?;
                 write.commit().await?;
                 Ok(done)
-            })
-            .await
-    }
-
-    /// `crate::compose::queue_sized`.
-    pub async fn queue_sized(
-        &self,
-        secrets: &mail_auth::Vault,
-        ask: impl Fn(Fingerprint) -> Option<String> + Send + Sync + 'static,
-        draft: DraftId,
-        leaves: Leaves,
-        pictures: mail_logic::picture::PictureSize,
-        now: Timestamp,
-    ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError> {
-        let secrets = secrets.clone();
-        self.0
-            .on_runtime(async move |client| {
-                crate::compose::queue_sized(
-                    client.store(),
-                    &secrets,
-                    &ask,
-                    draft,
-                    leaves,
-                    pictures,
-                    now,
-                )
-                .await
-                .map_err(crate::client::protect::SendError::from)
             })
             .await
     }

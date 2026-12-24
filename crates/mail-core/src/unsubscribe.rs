@@ -134,7 +134,14 @@ pub async fn queue_mailto(
         write.commit().await?;
         draft
     };
-    crate::compose::send(store, draft.id, now).await?;
+    crate::compose::send(
+        store,
+        &mail_auth::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        now,
+    )
+    .await?;
     let mut read = store.read().await?;
     Ok(draft_of(&mut read, draft.id).await?)
 }

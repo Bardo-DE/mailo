@@ -1,4 +1,4 @@
-//! `sync::fetch_body_with`: one message's body, on demand, for a reader that opened it before a
+//! `SyncOps::fetch_body`: one message's body, on demand, for a reader that opened it before a
 //! sync reached it.
 //!
 //! The IMAP server is a scripted one on loopback, in this process, so the test is fast and needs
@@ -130,7 +130,7 @@ async fn a_body_fetched_on_demand_is_stored_for_the_reader() {
     let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
-    crate::blocking::fetch_body_with(
+    crate::blocking::fetch_body(
         store.clone(),
         secrets.clone(),
         &ClientRegistry::default(),
@@ -147,7 +147,7 @@ async fn a_body_fetched_on_demand_is_stored_for_the_reader() {
 #[tokio::test]
 async fn a_missing_credential_asks_for_a_new_sign_in() {
     let (_dir, store, id) = account_with_header_only_message(1).await;
-    let (retry, why) = crate::blocking::fetch_body_with(
+    let (retry, why) = crate::blocking::fetch_body(
         store,
         mail_auth::Vault::in_memory(),
         &ClientRegistry::default(),
@@ -167,7 +167,7 @@ async fn an_unreachable_server_can_be_tried_again_later() {
     let (_dir, store, id) = account_with_header_only_message(1).await;
     let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
-    let (retry, why) = crate::blocking::fetch_body_with(
+    let (retry, why) = crate::blocking::fetch_body(
         store.clone(),
         secrets.clone(),
         &ClientRegistry::default(),

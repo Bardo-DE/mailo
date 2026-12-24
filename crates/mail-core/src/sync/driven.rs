@@ -1,20 +1,30 @@
 //! What a pass asks of the engine it drives, so that there is one pass whatever the protocol
-//! underneath: IMAP and POP3 on a session, Graph over HTTPS.
+//! underneath: IMAP and POP3 on a session, JMAP and Graph over HTTPS.
 
 use crate::runtime::ImapEngine;
 use crate::runtime::courier::PartBudget;
-use crate::runtime::{GraphEngine, Pop3Engine, RuntimeError, SyncReport};
+use crate::runtime::{GraphEngine, JmapEngine, Pop3Engine, RuntimeError, SyncReport};
 use jiff::Timestamp;
 use mail_domain::{AccountCaps, MailboxRef};
 use mail_store::Store;
 use tokio_util::sync::CancellationToken;
 
-/// An engine for an account of folders.
+/// An engine a pass can drive. Named only by [`super::drive`]'s bound.
 ///
 /// A step that keeps mail reports into the caller's [`SyncReport`], so what arrived before it
 /// failed is still acted on.
-pub(super) trait Driven {
+#[allow(
+    async_fn_in_trait,
+    reason = "implemented by this crate's engines alone, whose futures the pass awaits where it is"
+)]
+pub trait Driven {
     fn store(&self) -> &Store;
+
+    /// The folder trouble met in `mailbox` is said of. `None` for an account that is fetched as
+    /// one mailbox holding everything, whose name is not a folder's.
+    fn folder<'a>(&self, mailbox: &'a MailboxRef) -> Option<&'a str> {
+        Some(&mailbox.path)
+    }
 
     /// What the server is believed to support.
     fn caps(&self) -> Option<&AccountCaps>;
@@ -285,6 +295,81 @@ impl Driven for Pop3Engine {
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
         self.refresh_caps(cancel, now).await
+    }
+
+    async fn folders_unlisted(&self) -> bool {
+        false
+    }
+
+    async fn refresh_folders(
+        &mut self,
+        _: &CancellationToken,
+        _: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        Ok(())
+    }
+
+    async fn headers(
+        &mut self,
+        _: &MailboxRef,
+        cancel: &CancellationToken,
+        now: Timestamp,
+        budget: usize,
+        report: &mut SyncReport,
+    ) -> Result<(), RuntimeError> {
+        unless_stopped(self.sync(cancel, now, budget, report).await)
+    }
+
+    async fn bodies(
+        &mut self,
+        _: &MailboxRef,
+        cancel: &CancellationToken,
+        now: Timestamp,
+        budget: usize,
+        report: &mut SyncReport,
+    ) -> Result<(), RuntimeError> {
+        unless_stopped(self.fetch_bodies(cancel, now, budget, report).await)
+    }
+
+    async fn drain(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<SyncReport, RuntimeError> {
+        self.drain_outbox(cancel, now).await
+    }
+}
+
+/// One mailbox holds the whole account. Its mailbox list comes with what is new, every pass, and
+/// so do flags and removals, so there is nothing to ask ahead or to sweep.
+impl Driven for JmapEngine {
+    fn store(&self) -> &Store {
+        self.store()
+    }
+
+    fn folder<'a>(&self, _: &'a MailboxRef) -> Option<&'a str> {
+        None
+    }
+
+    fn caps(&self) -> Option<&AccountCaps> {
+        self.caps()
+    }
+
+    /// Fetching the session is what reaches the server, and what a refused credential meets.
+    async fn reachable(&mut self) -> Result<(), RuntimeError> {
+        self.connect().await
+    }
+
+    async fn caps_are_stale(&self, _: Timestamp) -> bool {
+        false
+    }
+
+    async fn refresh_caps(
+        &mut self,
+        _: &CancellationToken,
+        _: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        Ok(())
     }
 
     async fn folders_unlisted(&self) -> bool {

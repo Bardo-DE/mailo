@@ -7,7 +7,7 @@
 //! ([`Watched`]), what it fetched is announced ([`told`]), and the run ends once every account
 //! has stopped for a reason only a person can clear.
 
-use super::report::{Hooks, PassEnd, Progress, Watched, outcome};
+use super::report::{AccountReport, Hooks, PassEnd, Progress, Watched, outcome};
 use super::{Announce, live};
 use crate::error::{CoreError, Logged};
 use crate::fetch::{Event, Trigger};
@@ -19,6 +19,7 @@ use mail_domain::AccountId;
 use mail_logic::junk::Policy;
 use mail_logic::notify::{Notifier, Whom};
 use mail_logic::schedule::{Daemon, Lost, Schedule};
+use mail_store::Store;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::UnboundedSender;
@@ -27,6 +28,28 @@ use tokio::sync::watch;
 /// What a watch's scheduler listens on for a pass someone asked for at the watch's door
 /// (`crate::agent::ipc::watching::Watching::asked`): it moves once for each request.
 pub type Asked = watch::Receiver<u64>;
+
+/// Announce what `report`'s pass stored for the first time, to whom `whom` says: the one way new
+/// mail is said, by a watch and by a window.
+pub(crate) async fn announce_new(
+    store: &Store,
+    report: &AccountReport,
+    notifier: &dyn Notifier,
+    whom: Whom,
+    at: Timestamp,
+) -> Result<(), CoreError> {
+    crate::notify::announce(
+        store,
+        report.account.clone(),
+        &report.counts.arrived,
+        &report.counts.noted,
+        notifier,
+        whom,
+        at,
+    )
+    .await
+    .map(drop)
+}
 
 /// What a watch says of a pass that has ended, and what it announces of it.
 ///
@@ -55,17 +78,7 @@ pub async fn told(
     else {
         return;
     };
-    if let Err(why) = crate::notify::announce(
-        store,
-        report.account.clone(),
-        &report.counts.arrived,
-        &report.counts.noted,
-        notifier,
-        whom(),
-        at,
-    )
-    .await
-    {
+    if let Err(why) = announce_new(store, report, notifier, whom(), at).await {
         tell(Watched::AnnounceFailed {
             address: report.address.clone(),
             why: why.to_string(),

@@ -133,9 +133,16 @@ async fn a_draft_sent_is_one_submission_held_for_the_grace_and_the_draft_says_qu
     let (_dir, store) = seeded().await;
     let draft = written(&store).await;
     let due = at(10) + jiff::SignedDuration::from_secs(5);
-    let (queued, post) = compose::queue(&store, draft.id, Leaves::Now, due)
-        .await
-        .unwrap();
+    let (queued, post) = compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::Now,
+        due,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(queued.state, SendState::Queued);
     assert_eq!(stored(&store, draft.id).await.state, SendState::Queued);
@@ -156,18 +163,39 @@ async fn a_draft_sent_is_one_submission_held_for_the_grace_and_the_draft_says_qu
 async fn pressing_send_again_or_changing_its_time_leaves_one_submission() {
     let (_dir, store) = seeded().await;
     let draft = written(&store).await;
-    compose::queue(&store, draft.id, Leaves::Now, at(10))
-        .await
-        .unwrap();
-    compose::queue(&store, draft.id, Leaves::Now, at(12))
-        .await
-        .unwrap();
+    compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::Now,
+        at(10),
+    )
+    .await
+    .unwrap();
+    compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::Now,
+        at(12),
+    )
+    .await
+    .unwrap();
     assert_eq!(submissions(&store).await.len(), 1, "once, not twice");
 
     let later = at(3_600);
-    let (scheduled, _) = compose::queue(&store, draft.id, Leaves::At(later), at(20))
-        .await
-        .unwrap();
+    let (scheduled, _) = compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::At(later),
+        at(20),
+    )
+    .await
+    .unwrap();
     assert_eq!(scheduled.state, SendState::Scheduled { at: later });
     let held = submissions(&store).await;
     assert_eq!(held.len(), 1);
@@ -183,13 +211,30 @@ async fn a_time_that_has_gone_leaves_an_existing_schedule_alone() {
     let (_dir, store) = seeded().await;
     let draft = written(&store).await;
     let later = at(3_600);
-    compose::queue(&store, draft.id, Leaves::At(later), at(10))
-        .await
-        .unwrap();
-    let refused = compose::queue(&store, draft.id, Leaves::At(at(5)), at(20)).await;
+    compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::At(later),
+        at(10),
+    )
+    .await
+    .unwrap();
+    let refused = compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::At(at(5)),
+        at(20),
+    )
+    .await;
     assert!(matches!(
         refused,
-        Err(CoreError::Draft(DraftError::SendTimePassed { .. }))
+        Err(compose::SendError::Other(CoreError::Draft(
+            DraftError::SendTimePassed { .. }
+        )))
     ));
     assert_eq!(submissions(&store).await.len(), 1);
     assert_eq!(
@@ -202,9 +247,16 @@ async fn a_time_that_has_gone_leaves_an_existing_schedule_alone() {
 async fn an_unsent_draft_is_editable_and_has_no_submission() {
     let (_dir, store) = seeded().await;
     let draft = written(&store).await;
-    compose::queue(&store, draft.id, Leaves::Now, at(10))
-        .await
-        .unwrap();
+    compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::Now,
+        at(10),
+    )
+    .await
+    .unwrap();
     let back = in_write!(store, |write| compose::unsend(&mut write, draft.id, at(11))
         .await
         .unwrap());
@@ -217,9 +269,16 @@ async fn an_unsent_draft_is_editable_and_has_no_submission() {
 async fn a_sent_draft_cannot_be_sent_again() {
     let (_dir, store) = seeded().await;
     let draft = written(&store).await;
-    compose::queue(&store, draft.id, Leaves::Now, at(10))
-        .await
-        .unwrap();
+    compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::Now,
+        at(10),
+    )
+    .await
+    .unwrap();
     in_write!(store, |write| mail_store::draft::set_state(
         &mut write,
         draft.id,
@@ -229,8 +288,18 @@ async fn a_sent_draft_cannot_be_sent_again() {
     .await
     .unwrap());
     assert!(matches!(
-        compose::queue(&store, draft.id, Leaves::Now, at(12)).await,
-        Err(CoreError::Draft(DraftError::AlreadySending))
+        compose::queue(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            Leaves::Now,
+            at(12)
+        )
+        .await,
+        Err(compose::SendError::Other(CoreError::Draft(
+            DraftError::AlreadySending
+        )))
     ));
     assert_eq!(submissions(&store).await.len(), 1);
 }
@@ -259,17 +328,31 @@ async fn asked_to_encrypt(store: &Store, draft: DraftId) {
 async fn a_send_refused_leaves_the_queued_one_where_it_was() {
     let (_dir, store) = seeded().await;
     let draft = written(&store).await;
-    compose::queue(&store, draft.id, Leaves::Now, at(10))
-        .await
-        .unwrap();
+    compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::Now,
+        at(10),
+    )
+    .await
+    .unwrap();
     let before = submissions(&store).await;
     asked_to_encrypt(&store, draft.id).await;
     let queued_draft = stored(&store, draft.id).await;
 
     assert!(
-        compose::queue(&store, draft.id, Leaves::Now, at(20))
-            .await
-            .is_err()
+        compose::queue(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            Leaves::Now,
+            at(20)
+        )
+        .await
+        .is_err()
     );
     assert_eq!(submissions(&store).await, before);
     assert_eq!(stored(&store, draft.id).await, queued_draft);
@@ -390,9 +473,16 @@ async fn a_draft_edited_while_its_send_was_made_is_frozen_again() {
     assert!(submissions(&store).await.is_empty(), "nothing was queued");
     assert_eq!(stored(&store, draft.id).await.state, SendState::Editing);
 
-    let (_, post) = compose::queue(&store, draft.id, Leaves::Now, at(20))
-        .await
-        .unwrap();
+    let (_, post) = compose::queue(
+        &store,
+        &mail_core::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        draft.id,
+        Leaves::Now,
+        at(20),
+    )
+    .await
+    .unwrap();
     let text = String::from_utf8(post.message).unwrap();
     assert!(text.contains("Subject: lunch on thursday"), "{text}");
     assert_eq!(submissions(&store).await.len(), 1);

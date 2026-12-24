@@ -411,20 +411,6 @@ pub async fn addresses_of_each(
     Ok(found)
 }
 
-/// One address of each of `messages` that has any: where to fetch it from, any one will do.
-pub async fn first_addresses(
-    reads: &mut impl Reads,
-    messages: &[MessageId],
-) -> Result<Vec<(MessageId, RemoteRef)>, StoreError> {
-    let mut found = Vec::new();
-    for message in messages {
-        if let Some(remote) = addresses_of(reads, *message).await?.into_iter().next() {
-            found.push((*message, remote));
-        }
-    }
-    Ok(found)
-}
-
 /// The addresses in `mailbox` of those of `messages` that have one there, each with its message.
 pub async fn addresses_in(
     reads: &mut impl Reads,

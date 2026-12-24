@@ -222,18 +222,6 @@ pub enum Effect {
 }
 
 impl Link {
-    /// Whether a request from `trigger` would start a pass.
-    ///
-    /// A broken account lets a person try again and nothing else: a timer must not keep knocking
-    /// on a server that said no, but pressing sync is a decision.
-    pub fn may_start(&self, trigger: Trigger) -> bool {
-        match self {
-            Link::Fresh | Link::Current { .. } | Link::Waiting { .. } => true,
-            Link::Broken { .. } => trigger == Trigger::Manual,
-            Link::Syncing { .. } | Link::NeedsSignIn { .. } | Link::NeedsAllow { .. } => false,
-        }
-    }
-
     /// Whether a pass begun from here is the one that fills an account that has never been
     /// fetched: true from the start until some pass finishes, however many fail on the way.
     pub fn first(&self) -> First {

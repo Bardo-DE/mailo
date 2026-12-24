@@ -128,7 +128,7 @@ async fn an_account_with_no_credential_is_skipped_with_a_reason() {
     // to say what is missing — this is the first thing a new user sees. The command that fixes it
     // is the front end's to word (`Remedy::SignIn`).
     let (_dir, store) = configured(1, caps()).await;
-    let out = crate::blocking::run_with(
+    let out = crate::blocking::run(
         store,
         mail_auth::Vault::in_memory(),
         &ClientRegistry::default(),
@@ -151,7 +151,7 @@ async fn an_unreachable_server_is_reported_per_account_not_thrown() {
     let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
-    let out = crate::blocking::run_with(
+    let out = crate::blocking::run(
         store,
         secrets.clone(),
         &ClientRegistry::default(),
@@ -172,7 +172,7 @@ async fn an_unreachable_server_is_reported_per_account_not_thrown() {
 async fn no_accounts_is_a_run_with_no_account_in_it() {
     // What to say about that is the command line's: see `mail_app::cli::sync`.
     let (_dir, store) = seed::open().await;
-    let ends = crate::blocking::run_with(
+    let ends = crate::blocking::run(
         Arc::new(store),
         mail_auth::Vault::in_memory(),
         &ClientRegistry::default(),
@@ -193,7 +193,7 @@ async fn a_whole_pass_against_a_real_server_lands_mail_and_reports_what_it_fetch
     let secrets = mail_auth::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
-    let ends = crate::blocking::run_with(
+    let ends = crate::blocking::run(
         store.clone(),
         secrets.clone(),
         &ClientRegistry::default(),
@@ -388,7 +388,7 @@ mod renewing_an_expired_sign_in {
             clippy::let_underscore_must_use,
             reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
         )]
-        let _ = crate::blocking::run_with(
+        let _ = crate::blocking::run(
             store,
             secrets.clone(),
             &registry(ends),
@@ -441,7 +441,7 @@ mod renewing_an_expired_sign_in {
             clippy::let_underscore_must_use,
             reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
         )]
-        let _ = crate::blocking::run_with(
+        let _ = crate::blocking::run(
             store,
             secrets.clone(),
             &registry(ends),
@@ -496,7 +496,7 @@ mod renewing_an_expired_sign_in {
             clippy::let_underscore_must_use,
             reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
         )]
-        let _ = crate::blocking::run_with(
+        let _ = crate::blocking::run(
             store,
             secrets,
             &registry,
@@ -552,7 +552,7 @@ mod renewing_an_expired_sign_in {
         }
         let (ends, seen) = token_endpoint(RENEWED);
 
-        let ended = crate::blocking::run_with(
+        let ended = crate::blocking::run(
             store,
             secrets,
             &registry_at(OAuthIssuer::Microsoft, ends),
@@ -596,7 +596,7 @@ mod renewing_an_expired_sign_in {
             clippy::let_underscore_must_use,
             reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
         )]
-        let _ = crate::blocking::run_with(
+        let _ = crate::blocking::run(
             store,
             secrets,
             &registry(ends),
@@ -617,7 +617,7 @@ mod renewing_an_expired_sign_in {
         let secrets: mail_auth::Vault = mail_auth::Vault::in_memory();
         secrets.blocking_set(&key(), &token(-120)).unwrap();
 
-        let out = crate::blocking::run_with(
+        let out = crate::blocking::run(
             store,
             secrets,
             &ClientRegistry::default(),
@@ -651,7 +651,7 @@ mod renewing_an_expired_sign_in {
             }
         });
         let (_dir, store) = oauth_account().await;
-        let out = crate::blocking::run_with(
+        let out = crate::blocking::run(
             store,
             secrets,
             &ClientRegistry::default(),
@@ -781,7 +781,7 @@ mod a_refused_sign_in {
         let secrets = mail_auth::Vault::in_memory();
         with_password(&secrets, "definitely-not-the-password");
 
-        let ends = crate::blocking::run_with(
+        let ends = crate::blocking::run(
             store,
             secrets.clone(),
             &ClientRegistry::default(),
@@ -819,7 +819,7 @@ mod a_refused_sign_in {
         let secrets = mail_auth::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
-        let ends = crate::blocking::run_with(
+        let ends = crate::blocking::run(
             store,
             secrets.clone(),
             &ClientRegistry::default(),
@@ -868,7 +868,7 @@ mod a_refused_sign_in {
         let secrets = mail_auth::Vault::in_memory();
         with_password(&secrets, "wrong");
 
-        let ends = crate::blocking::run_with(
+        let ends = crate::blocking::run(
             store,
             secrets.clone(),
             &ClientRegistry::default(),
@@ -945,7 +945,7 @@ mod a_server_asking_to_be_left_alone {
         let secrets = mail_auth::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
-        let ends = crate::blocking::run_with(
+        let ends = crate::blocking::run(
             store,
             secrets.clone(),
             &ClientRegistry::default(),
@@ -988,7 +988,7 @@ mod an_account_with_nothing_stored {
 
     async fn told(auth: AuthPlan) -> String {
         let (_dir, store) = configured_with(1, caps(), auth).await;
-        crate::blocking::run_with(
+        crate::blocking::run(
             store,
             mail_auth::Vault::in_memory(),
             &ClientRegistry::default(),
@@ -1262,7 +1262,7 @@ mod both_accounts_at_once {
             clippy::let_underscore_must_use,
             reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
         )]
-        let _ = crate::blocking::run_with(
+        let _ = crate::blocking::run(
             store,
             secrets.clone(),
             &ClientRegistry::default(),
@@ -1334,7 +1334,7 @@ async fn fetching_a_part_of_a_pop3_message_is_refused_before_anything_is_sent() 
     .unwrap();
     let id = seed::message_ids(&store, &account()).await.remove(0);
 
-    let err = crate::blocking::fetch_part_with(
+    let err = crate::blocking::fetch_part(
         &store,
         mail_auth::Vault::in_memory(),
         &ClientRegistry::default(),

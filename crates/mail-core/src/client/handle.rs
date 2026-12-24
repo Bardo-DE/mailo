@@ -20,7 +20,8 @@
 //! Once a caller asks for mail to be fetched ([`Client::fetch`]), the scheduler that fetches it
 //! is one more task (`fetch`), and a stop ends it and waits for the passes it started.
 //!
-//! The store has one owner process, so no commit is made that this client does not hear.
+//! Other processes' commits (a `mailo watch`'s, the command line's) are heard on the same channel
+//! ([`mail_store::Store::hear_others`]), so no commit goes unheard.
 
 use crate::client::act::{Act, Ticket};
 use crate::client::fetch::{Fetched, Fetcher, Seams};

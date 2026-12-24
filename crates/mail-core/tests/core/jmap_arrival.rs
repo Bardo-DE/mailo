@@ -100,7 +100,7 @@ impl Setup {
     /// One pass over the account, as the program runs it.
     async fn pass(&self) -> mail_core::sync::report::AccountReport {
         let secrets: mail_auth::Vault = self.secrets.clone();
-        let ends = crate::blocking::run_with(
+        let ends = crate::blocking::run(
             self.store.clone(),
             secrets,
             &ClientRegistry::default(),

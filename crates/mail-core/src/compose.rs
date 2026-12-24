@@ -11,7 +11,6 @@ use crate::error::{CoreError, Logged};
 use crate::write::CommitError;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
-use mail_auth::Vault;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::editor::{FORWARDED, plain_to_flowed};
@@ -131,28 +130,6 @@ pub async fn draft_reply(
     .await
 }
 
-/// [`draft_reply`], its signature where `placement` puts it: the window's, which follows the
-/// setting that moves it above the quoted original.
-pub async fn draft_reply_placed(
-    write: &mut Write,
-    message: MessageId,
-    scope: ReplyScope,
-    body: &str,
-    now: Timestamp,
-    placement: Placement,
-) -> Result<Draft, CoreError> {
-    reply_in(
-        write,
-        message,
-        scope,
-        body,
-        now,
-        &jiff::tz::TimeZone::system(),
-        placement,
-    )
-    .await
-}
-
 /// The same, with the zone the attribution line is written in named.
 ///
 /// Named rather than read from the machine, because the attribution line leaves this machine:
@@ -166,22 +143,6 @@ pub async fn draft_reply_in(
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Result<Draft, CoreError> {
-    reply_in(write, message, scope, body, now, zone, Placement::default()).await
-}
-
-/// A reply, its attribution written in `zone` and its signature where `placement` puts it.
-///
-/// The signature is the identity's default for replies, as text: the composer that opens the
-/// draft puts the signature's own formatting back (`mail_logic::signature::recognise`).
-async fn reply_in(
-    write: &mut Write,
-    message: MessageId,
-    scope: ReplyScope,
-    body: &str,
-    now: Timestamp,
-    zone: &jiff::tz::TimeZone,
-    placement: Placement,
-) -> Result<Draft, CoreError> {
     draft_answer_in(
         write,
         message,
@@ -192,7 +153,7 @@ async fn reply_in(
         },
         now,
         zone,
-        placement,
+        Placement::default(),
     )
     .await
 }
@@ -878,31 +839,8 @@ pub struct Composed {
     pub refused: Option<CoreError>,
 }
 
-/// Start a new message to `[to, cc, bcc]`.
-///
-/// `receipt` is whether it asks its recipients for a read receipt.
-pub async fn new_message(
-    write: &mut Write,
-    from: Option<&str>,
-    recipients: [&[Address]; 3],
-    subject: &str,
-    body: &str,
-    receipt: ReceiptRequest,
-    now: Timestamp,
-) -> Result<Composed, CoreError> {
-    new_sealed_message(
-        write,
-        from,
-        recipients,
-        subject,
-        body,
-        (receipt, None, None),
-        now,
-    )
-    .await
-}
-
-/// [`new_message`], asking OpenPGP or S/MIME to sign, encrypt, or both when it is sent.
+/// Start a new message to `[to, cc, bcc]`, asking OpenPGP or S/MIME to sign, encrypt, or both when
+/// it is sent. `receipt` is whether it asks its recipients for a read receipt.
 ///
 /// Says straight away what would stop an OpenPGP or S/MIME send, in [`Composed::refused`],
 /// rather than leaving it to be found at Send.
@@ -1265,28 +1203,15 @@ fn on_its_way(state: &SendState) -> bool {
     )
 }
 
-/// Queue a draft for delivery, returning it and what was queued.
-///
-/// Builds the bytes and the envelope together, freezes the bytes in the blob store, and puts a
-/// submission in the outbox. Nothing here touches the network: the next sync delivers it, and
-/// until it does the message is safe across a restart.
-///
-/// For a draft that is neither signed nor encrypted: a draft that asks to be has no keys here
-/// and is refused (see [`send_with`], over the [`Mail::vault`](crate::Mail::vault),
-/// for one that may be).
+/// Queue a draft to go now, which drains on the next sync: [`queue`] with [`Leaves::Now`].
 pub async fn send(
     store: &Store,
+    secrets: &mail_auth::Vault,
+    ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     now: Timestamp,
-) -> Result<(Draft, mail_domain::mime::Posting), CoreError> {
-    Ok(send_with(
-        store,
-        &Vault::unavailable(),
-        &mail_logic::protection::no_passphrase,
-        draft,
-        now,
-    )
-    .await?)
+) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
+    queue(store, secrets, ask, draft, Leaves::Now, now).await
 }
 
 /// Why a send was refused, typed so a caller can act on it: an OpenPGP key that needs its
@@ -1347,18 +1272,6 @@ impl SendError {
     }
 }
 
-/// [`send`], with the keyring an OpenPGP draft's secret key is read from and whoever is asked
-/// for its passphrase named.
-pub async fn send_with(
-    store: &Store,
-    secrets: &mail_auth::Vault,
-    ask: mail_logic::protection::Ask<'_>,
-    draft: DraftId,
-    now: Timestamp,
-) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
-    queue_with(store, secrets, ask, draft, Leaves::Now, now).await
-}
-
 /// A send held for later: what was queued, and when it may leave.
 #[derive(Debug)]
 pub struct Scheduled {
@@ -1367,61 +1280,47 @@ pub struct Scheduled {
     pub at: Timestamp,
 }
 
-/// Queue a draft to leave at `phrase`, in the words [`mail_logic::snooze::snooze_until`] takes:
-/// `tomorrow`, `tonight`, `+2h`, `2026-09-25 09:00`.
+/// Queue a draft to leave at `phrase`, in the words [`mail_logic::snooze::snooze_until`] takes,
+/// read in `zone`: `tomorrow`, `tonight`, `+2h`, `2026-09-25 09:00`. `secrets` and `ask` are
+/// [`queue`]'s.
 pub async fn send_later(
-    store: &Store,
-    draft: DraftId,
-    phrase: &str,
-    now: Timestamp,
-) -> Result<Scheduled, CoreError> {
-    send_later_in(store, draft, phrase, now, &jiff::tz::TimeZone::system()).await
-}
-
-/// [`send_later`], with the keyring and the passphrase prompt named, as [`send_with`] has them.
-pub async fn send_later_with(
     store: &Store,
     secrets: &mail_auth::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     phrase: &str,
     now: Timestamp,
-) -> Result<Scheduled, SendError> {
-    let at = mail_logic::snooze::snooze_until(phrase, now, &jiff::tz::TimeZone::system())?;
-    let (draft, post) = queue_with(store, secrets, ask, draft, Leaves::At(at), now).await?;
-    Ok(Scheduled { draft, post, at })
-}
-
-/// The same, with the zone `phrase` is read in named.
-pub async fn send_later_in(
-    store: &Store,
-    draft: DraftId,
-    phrase: &str,
-    now: Timestamp,
     zone: &jiff::tz::TimeZone,
-) -> Result<Scheduled, CoreError> {
+) -> Result<Scheduled, SendError> {
     let at = mail_logic::snooze::snooze_until(phrase, now, zone)?;
-    let (draft, post) = queue(store, draft, Leaves::At(at), now).await?;
+    let (draft, post) = queue(store, secrets, ask, draft, Leaves::At(at), now).await?;
     Ok(Scheduled { draft, post, at })
 }
 
 /// Freeze a draft's bytes and put its submission in the outbox, to leave as `leaves` says.
 ///
-/// For a draft that is neither signed nor encrypted, as [`send`] is. Returns the draft and what
-/// was queued. A draft that is already queued, held or failing is
+/// Returns the draft and what was queued. A draft that is already queued, held or failing is
 /// taken back first and queued afresh, so pressing Send twice — or changing the time of a
 /// scheduled one — leaves one submission in the outbox rather than two, which the recipient
 /// would have received twice.
+///
+/// The keyring (`secrets`) is read only for a draft that asks to be signed or encrypted; `ask` is
+/// asked only when that key is passphrase-protected. A caller with neither gives
+/// [`mail_auth::Vault::unavailable`] and [`mail_logic::protection::no_passphrase`], and such a draft is
+/// refused. The OpenPGP work happens here, as the bytes are frozen, so what the outbox holds is
+/// already signed and encrypted — see `protect::Seal`.
 pub async fn queue(
     store: &Store,
+    secrets: &mail_auth::Vault,
+    ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
     now: Timestamp,
-) -> Result<(Draft, mail_domain::mime::Posting), CoreError> {
-    queue_inner(
+) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
+    queue_reminding(
         store,
-        &Vault::unavailable(),
-        &mail_logic::protection::no_passphrase,
+        secrets,
+        ask,
         (draft, PictureSize::Actual),
         (leaves, None),
         now,
@@ -1429,41 +1328,17 @@ pub async fn queue(
     .await
 }
 
-/// [`queue`], with the keyring and the passphrase prompt named.
+/// [`queue`], its pictures sent at `pictures` and a reminder held for the message until it has
+/// left.
 ///
-/// The keyring is read only for a draft that asks to be signed or encrypted; `ask` is asked only
-/// when that key is passphrase-protected. The OpenPGP work happens here, as the bytes are
-/// frozen, so what the outbox holds is already signed and encrypted — see `protect::Seal`.
-pub async fn queue_with(
-    store: &Store,
-    secrets: &mail_auth::Vault,
-    ask: mail_logic::protection::Ask<'_>,
-    draft: DraftId,
-    leaves: Leaves,
-    now: Timestamp,
-) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
-    queue_sized(store, secrets, ask, draft, leaves, PictureSize::Actual, now).await
-}
-
-/// [`queue_with`], its pictures sent at `pictures`: each JPEG or PNG it carries made smaller as
-/// the bytes are frozen (`pictures::sized`). The draft keeps the originals, so the choice can be
-/// made again; only what goes is smaller. Decodes every picture, so it is for a thread that does
-/// not draw, unless `pictures` is [`PictureSize::Actual`].
-pub async fn queue_sized(
-    store: &Store,
-    secrets: &mail_auth::Vault,
-    ask: mail_logic::protection::Ask<'_>,
-    draft: DraftId,
-    leaves: Leaves,
-    pictures: PictureSize,
-    now: Timestamp,
-) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
-    queue_reminding(store, secrets, ask, (draft, pictures), (leaves, None), now).await
-}
-
-/// [`queue_sized`], with a reminder held for the message until it has left: due at `remind`, and
-/// with none, one an earlier send of the draft held goes. Held in the commit that queues the
-/// send, so a send is never queued without the reminder the person asked for or the reverse.
+/// Each JPEG or PNG the draft carries is made smaller as the bytes are frozen (`pictures::sized`).
+/// The draft keeps the originals, so the choice can be made again; only what goes is smaller.
+/// Decodes every picture, so it is for a thread that does not draw, unless `pictures` is
+/// [`PictureSize::Actual`].
+///
+/// The reminder is due at `remind`, and with none, one an earlier send of the draft held goes.
+/// Held in the commit that queues the send, so a send is never queued without the reminder the
+/// person asked for or the reverse.
 pub async fn queue_reminding(
     store: &Store,
     secrets: &mail_auth::Vault,

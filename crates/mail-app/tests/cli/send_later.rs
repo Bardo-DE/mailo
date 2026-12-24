@@ -308,9 +308,17 @@ mod sending_later {
     async fn a_send_at_a_time_is_held_until_then_and_the_draft_says_when() {
         let (store, _dir) = seeded().await;
         let draft = a_draft(&store).await;
-        let held = compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc())
-            .await
-            .unwrap();
+        let held = compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "2026-09-25 09:00",
+            now(),
+            &utc(),
+        )
+        .await
+        .unwrap();
         let out = cli::compose::scheduled(&held, now(), &utc(), mail_logic::when::HourCycle::H23);
         assert!(out.contains("Tomorrow 09:00"), "{out}");
         assert!(out.contains(&format!("mailo unsend {}", draft.id)), "{out}");
@@ -370,9 +378,17 @@ mod sending_later {
     async fn drafts_lists_it_as_scheduled_with_its_time() {
         let (store, _dir) = seeded().await;
         let draft = a_draft(&store).await;
-        compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc())
-            .await
-            .unwrap();
+        compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "2026-09-25 09:00",
+            now(),
+            &utc(),
+        )
+        .await
+        .unwrap();
         let listed = cli::compose::drafts_in(
             &all_drafts(&store).await,
             now(),
@@ -387,13 +403,29 @@ mod sending_later {
     async fn a_time_that_has_passed_is_refused_and_an_existing_schedule_kept() {
         let (store, _dir) = seeded().await;
         let draft = a_draft(&store).await;
-        compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc())
-            .await
-            .unwrap();
-        let err = compose::send_later_in(&store, draft.id, "2026-09-01", now(), &utc())
-            .await
-            .expect_err("the past")
-            .to_string();
+        compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "2026-09-25 09:00",
+            now(),
+            &utc(),
+        )
+        .await
+        .unwrap();
+        let err = compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "2026-09-01",
+            now(),
+            &utc(),
+        )
+        .await
+        .expect_err("the past")
+        .to_string();
         assert!(err.contains("already passed"), "{err}");
         assert!(matches!(
             stored_draft(&store, draft.id)
@@ -409,12 +441,28 @@ mod sending_later {
     async fn scheduling_again_moves_it_rather_than_sending_it_twice() {
         let (store, _dir) = seeded().await;
         let draft = a_draft(&store).await;
-        compose::send_later_in(&store, draft.id, "2026-09-25 09:00", now(), &utc())
-            .await
-            .unwrap();
-        compose::send_later_in(&store, draft.id, "2026-09-26 09:00", now(), &utc())
-            .await
-            .unwrap();
+        compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "2026-09-25 09:00",
+            now(),
+            &utc(),
+        )
+        .await
+        .unwrap();
+        compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "2026-09-26 09:00",
+            now(),
+            &utc(),
+        )
+        .await
+        .unwrap();
         let queued = submissions(&store).await;
         assert_eq!(queued.len(), 1, "two submissions of one message");
         assert_eq!(
@@ -433,14 +481,46 @@ mod sending_later {
         // recipient got the message twice.
         let (store, _dir) = seeded().await;
         let draft = a_draft(&store).await;
-        compose::send(&store, draft.id, now()).await.unwrap();
-        compose::send(&store, draft.id, now()).await.unwrap();
+        compose::send(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            now(),
+        )
+        .await
+        .unwrap();
+        compose::send(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            now(),
+        )
+        .await
+        .unwrap();
         assert_eq!(submissions(&store).await.len(), 1);
         // And sending now a message that was scheduled sends it now.
-        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc())
-            .await
-            .unwrap();
-        compose::send(&store, draft.id, now()).await.unwrap();
+        compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "tomorrow",
+            now(),
+            &utc(),
+        )
+        .await
+        .unwrap();
+        compose::send(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            now(),
+        )
+        .await
+        .unwrap();
         let queued = submissions(&store).await;
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].next_attempt, now());
@@ -457,9 +537,17 @@ mod sending_later {
     async fn unsend_takes_a_scheduled_send_back_to_an_editable_draft() {
         let (store, _dir) = seeded().await;
         let draft = a_draft(&store).await;
-        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc())
-            .await
-            .unwrap();
+        compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "tomorrow",
+            now(),
+            &utc(),
+        )
+        .await
+        .unwrap();
         let out = exercise(&store, &cli::Command::Unsend { draft: draft.id })
             .await
             .unwrap();
@@ -482,9 +570,17 @@ mod sending_later {
     async fn a_scheduled_send_cannot_be_edited_or_discarded_underneath_the_outbox() {
         let (store, _dir) = seeded().await;
         let draft = a_draft(&store).await;
-        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc())
-            .await
-            .unwrap();
+        compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "tomorrow",
+            now(),
+            &utc(),
+        )
+        .await
+        .unwrap();
         let mut write = store.write().await.unwrap();
         assert!(
             compose::attach_bytes(&mut write, draft.id, "late.txt", b"x", now())
@@ -500,9 +596,17 @@ mod sending_later {
     async fn once_it_is_on_the_wire_it_cannot_be_taken_back() {
         let (store, _dir) = seeded().await;
         let draft = a_draft(&store).await;
-        compose::send_later_in(&store, draft.id, "tomorrow", now(), &utc())
-            .await
-            .unwrap();
+        compose::send_later(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            draft.id,
+            "tomorrow",
+            now(),
+            &utc(),
+        )
+        .await
+        .unwrap();
         // What the engine writes as it hands the message over.
         let sending = Draft {
             state: SendState::Sending,
@@ -584,7 +688,15 @@ mod templates {
         let (store, _dir) = seeded().await;
         let kept = save_template(&store, a_draft(&store).await.id, "").await;
         let started = start_template(&store, kept.id, &[]).await;
-        compose::send(&store, started.id, now()).await.unwrap();
+        compose::send(
+            &store,
+            &mail_core::Vault::unavailable(),
+            &mail_logic::protection::no_passphrase,
+            started.id,
+            now(),
+        )
+        .await
+        .unwrap();
         assert_eq!(submissions(&store).await.len(), 1);
     }
 

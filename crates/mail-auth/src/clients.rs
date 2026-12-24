@@ -86,11 +86,6 @@ pub fn recorded_path() -> Option<PathBuf> {
     Some(crate::places::dir(crate::places::Place::Config)?.join("oauth.json"))
 }
 
-/// The registry of this installation.
-pub fn load_default() -> Result<ClientRegistry, CredentialError> {
-    load(&Files::here())
-}
-
 /// The registry from `files`. One that does not exist is empty; one that is damaged is an error,
 /// never read as empty (that would report a configured client as missing). Nothing is written.
 pub fn load(files: &Files) -> Result<ClientRegistry, CredentialError> {

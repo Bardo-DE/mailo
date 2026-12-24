@@ -1,6 +1,7 @@
 use super::*;
-use crate::compose::{draft_new, draft_reply_placed, move_draft_to};
+use crate::compose::{Saying, draft_answer_in, draft_new, move_draft_to};
 use mail_domain::{MessageId, ReplyScope};
+use mail_logic::compose::{Answer, Quote};
 use mail_logic::editor::{Node, ParaKind};
 use mail_logic::signature::{recognise, region};
 use mail_store::testing::{self, at};
@@ -201,12 +202,16 @@ async fn a_reply_takes_the_default_for_replies_where_it_is_placed() {
         (Placement::BelowQuote, false),
         (Placement::AboveQuote, true),
     ] {
-        let draft = mail_store::in_write!(store, |write| draft_reply_placed(
+        let draft = mail_store::in_write!(store, |write| draft_answer_in(
             &mut write,
             first_message,
-            ReplyScope::Sender,
-            "Yes please",
+            Saying {
+                to: Answer::Scope(ReplyScope::Sender),
+                quote: Quote::Whole,
+                body: "Yes please",
+            },
             at(1),
+            &jiff::tz::TimeZone::system(),
             placement,
         )
         .await

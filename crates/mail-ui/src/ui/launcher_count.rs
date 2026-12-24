@@ -26,20 +26,12 @@ pub(super) fn use_launcher_count(shell: Signal<Shell>) {
                 return None;
             }
             let places = mail_ui_model::settings::badge_places();
-            let stored = client.stored();
-            let followed = match places {
-                mail_core::client::notify::Places::Inbox => Vec::new(),
-                // A list the store cannot give is no count: the launcher keeps what it shows.
-                mail_core::client::notify::Places::Followed => {
-                    stored.followed_folders().await.ok()?
-                }
-            };
-            let filter = launcher::filter_over(&followed, &scope, places);
-            stored
-                .count(&filter, jiff::Timestamp::now())
+            client
+                .stored()
+                .unread(&scope, places, jiff::Timestamp::now())
                 .await
                 .map(launcher::Unread)
-                // The same: a count that failed leaves the badge as it is.
+                // A count that failed is no count: the launcher keeps what it shows.
                 .ok()
         }
     });

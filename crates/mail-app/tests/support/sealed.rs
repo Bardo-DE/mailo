@@ -85,7 +85,7 @@ pub async fn send(
     draft: DraftId,
     now: Timestamp,
 ) -> Result<String, String> {
-    compose::send_with(
+    compose::send(
         store,
         secrets,
         &mail_logic::protection::no_passphrase,

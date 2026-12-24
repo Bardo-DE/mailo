@@ -11,7 +11,7 @@ emits, and where each part is tested. Nothing here needs the shell to know anyth
 a window. `dist/install.sh` installs it into `/etc/systemd/user` and enables it for every user's
 graphical session (`systemctl --global enable`); `dist/uninstall.sh` reverses it.
 
-`mailo watch` takes a per-user lock (`mail_agent::ipc::watching`, an advisory file lock under the
+`mailo watch` takes a per-user lock (`mail_core::agent::ipc::watching`, an advisory file lock under the
 name `mailo-watch`), and a second one exits 0 saying so: a person typing it in a terminal while the
 unit runs must not make every message announce twice, and a unit that starts while one runs by
 hand must not restart in a loop.
@@ -21,9 +21,9 @@ hand must not restart in a loop.
 | To | How | Where |
 | --- | --- | --- |
 | The notification server | `org.freedesktop.Notifications.Notify`: app name `mailo`, icon `mailo`, summary the sender, body the subject, action `default`, hints `category=email.arrived`, `desktop-entry=org.bardo.Mail`, `x-mailo-thread`, `x-mailo-account` | `mail-core/src/agent/notify/desktop.rs` |
-| The dock | `com.canonical.Unity.LauncherEntry.Update("application://org.bardo.Mail.desktop", {count, count-visible})`, every account's unread inbox conversations, polled every 2 s and said again every minute | `mail-app/src/cli/session.rs`, `mail-os/src/launcher/` |
+| The dock | `com.canonical.Unity.LauncherEntry.Update("application://org.bardo.Mail.desktop", {count, count-visible})`, every account's unread conversations (the inbox, or the followed folders too, as Settings says), read when the store is written to, at most every 2 s, and said again every minute | `mail-app/src/cli/session.rs`, `mail-os/src/launcher/` |
 
-With a watch running, the window leaves the launcher count to it (`mail_agent::ipc::watching::running`):
+With a watch running, the window leaves the launcher count to it (`mail_core::agent::ipc::watching::running`):
 a dock forgets a count when its sender leaves the bus, so a count sent by a window would vanish when
 it closed. With no watch, the window shows the count of its own Space, as before.
 
@@ -101,7 +101,7 @@ Decisions:
   one process).
 - **Only the router calls.** Every member but `Summon` is refused for a caller that does not own
   `org.bardo.Intents1`, so a process that knows mailo's bus name gets no way round the gate.
-- **The window hears what the provider writes** through its look at the store's data version (above).
+- **The window hears what the provider writes**, as it hears every other process's commit (below).
 
 ### What the launcher finds without asking
 
@@ -116,7 +116,7 @@ over `mail_core::findable`); `mailo intents` pushes nothing, being started for o
   Mail's own search box stays the way to search what the mail says.
 - **When.** `Reset` with a fresh epoch and everything, in batches of 500, once the window's store is
   open and whenever `org.bardo.Intents1` comes onto the bus; then, when the store is written to
-  (`ui::on_write`), what moved since the last push, at most once every two seconds. A push the
+  (`Store::subscribe`), what moved since the last push, at most once every two seconds. A push the
   router refuses as `Malformed` (it restarted, or forgot mail) is a `Reset` and everything again.
 - **Without a router** nothing is read or pushed, and a debug line says so; the window shows nothing.
 - **Who is pushing.** The router knows the window by its scope, which carries the desktop entry's id
@@ -133,20 +133,17 @@ app. Until the first start with a look of its own mailo followed `bardo/appearan
 `mailo --write-schema <dir>` writes the schema of `settings.toml`, which the package installs so the
 desktop's Settings app can draw a Mail page. It writes the same file mailo's own Settings does.
 
-## Building against a bardo checkout
+## Building against a UI kit checkout
 
-`Cargo.toml` names bardo by tag. To build against a checkout, put this in an
-uncommitted `.cargo/config.toml`:
+`Cargo.toml` names the UI kit (`Bardo-DE/ui`) by tag. To build against a checkout, patch that git
+source in an uncommitted `.cargo/config.toml`, one line for each of its crates that is being changed:
 
 ```toml
-[patch."https://github.com/Bardo-DE/bardo"]
-ui-components = { path = "../bardo/crates/ui/ui-components" }
-ui-blitz = { path = "../bardo/crates/ui/ui-blitz" }
-ui-harness = { path = "../bardo/crates/ui/ui-harness" }
+[patch."https://github.com/Bardo-DE/ui"]
+ui-components = { path = "../ui/crates/ui/ui-components" }
+ui-blitz = { path = "../ui/crates/ui/ui-blitz" }
+ui-harness = { path = "../ui/crates/ui/ui-harness" }
 ```
-
-Against the UI kit master the one source change was `Toolbar::onpick`, which now hands the pick and
-its anchor over (`Picked<T>`), and pdfrum moved to the rev the UI kit's pinned block names.
 
 ## The scenarios
 
@@ -170,9 +167,9 @@ keyring (`mail-auth/src/vault/scenario.rs`, compiled out of release builds).
 
 The window and the watch would be two writers on one SQLite file, and two writers sometimes end a
 pass with `database is locked` (`busy_timeout` is five seconds). So where a watch runs
-(`mail_agent::ipc::watching::running`, asked each time, since a watch may start or stop while a window
-is open) the window leaves scheduled fetching to it and keeps only what a person asks for
-(`mail-ui/src/ui/fetching/delegate.rs`):
+(`mail_core::agent::ipc::watching::running`, asked each time, since a watch may start or stop while
+a window is open) the window leaves scheduled fetching to it and keeps only what a person asks for
+(`mail-core/src/schedule/delegate.rs`):
 
 | Event | With a watch | Without |
 | --- | --- | --- |
@@ -185,8 +182,7 @@ The last row is the watch's blind spot: it reads its accounts when it starts, so
 since is the window's to fetch the first time. A watch that stops hands fetching back within one
 interval, because the deferred poll is asked again and then runs.
 
-The mail the watch stores is not the window's doing. The client looks every two seconds at whether
-another connection has committed to the store (`SqliteStore::data_version`, SQLite's
-`PRAGMA data_version`, which its own writes do not move) and says the store moved when one has, so
-a list redraws when the watch wrote.
-
+The mail the watch stores is not the window's doing. The store hears what another connection
+commits (`mail_store::Store::hear_others`: it looks at SQLite's `PRAGMA data_version`, which its
+own writes do not move, when the database's files are written to and every few seconds besides)
+and says the store moved, so a list redraws when the watch wrote.

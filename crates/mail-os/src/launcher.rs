@@ -1,6 +1,6 @@
 //! The unread count on the app's launcher: the Dash or dock on Linux, the Dock on macOS (item 20).
 //!
-//! Two questions, kept apart. *What* is counted is [`filter_over`], a filter the program counts with: the
+//! Two questions, kept apart. *What* is counted is [`mail_core::client::query::unread`]: the
 //! conversations in the inbox that are unread and not snoozed away, in the accounts of the Space
 //! the window shows. *Where* it goes is a seam ([`Badge`]): the platform's launcher in the window
 //! ([`platform`]), a recorder in the tests, which must never reach a real desktop.
@@ -31,42 +31,11 @@ mod session;
 #[cfg(target_os = "macos")]
 mod dock;
 
-use mail_core::client::notify::Places;
-use mail_domain::{Filter, MailboxRole};
-use mail_logic::mailbox_filter::{for_role, unread_in};
-use mail_logic::scope::Scope;
 use std::sync::Arc;
 
 /// How many unread conversations the inbox holds, in the accounts being counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Unread(pub u64);
-
-/// The conversations the launcher counts, in the accounts of `scope`, given the mailboxes the
-/// accounts' servers list as followed (none, for [`Places::Inbox`]).
-///
-/// The inbox's own badge filter (`place::unread_in` of the inbox place, which the sidebar's badge
-/// uses too), so the launcher and the sidebar's Inbox badge cannot disagree about what "unread in
-/// the inbox" means: snoozed conversations are away, and read ones are read. For
-/// [`Places::Followed`] the unread conversations held in a mailbox the accounts' servers list as
-/// followed count too.
-pub fn filter_over(followed: &[mail_domain::MailboxRef], scope: &Scope, places: Places) -> Filter {
-    let inbox = unread_in(for_role(MailboxRole::Inbox));
-    let followed: Vec<Filter> = match places {
-        Places::Inbox => Vec::new(),
-        Places::Followed => followed
-            .iter()
-            .filter(|mailbox| scope.shows(mailbox.account.clone()))
-            .map(|mailbox| unread_in(Filter::InFolder(mailbox.clone())))
-            .collect(),
-    };
-    if followed.is_empty() {
-        scope.over(inbox)
-    } else {
-        let mut any = vec![inbox];
-        any.extend(followed);
-        scope.over(Filter::Or(any))
-    }
-}
 
 /// The text of a badge that draws its own label (the macOS Dock's): the number, or nothing for
 /// zero, since an empty inbox is not news.

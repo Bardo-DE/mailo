@@ -13,7 +13,7 @@
 # kit's capability probe, nor anyview, which reads and draws files.
 [[forbid]]
 crates = ["mail-domain", "mail-proto", "mail-logic", "mail-discover"]
-reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "ui-desktop", "zbus", "anyview*"]
+reach_none = ["tokio", "sqlx*", "libsqlite3-sys", "dioxus", "reqwest", "keyring-core", "ui-desktop", "zbus", "anyview*"]
 
 # Accounts and settings are mailo's own: the program reaches none of the desktop's packages for
 # either, and the pure crates none of its `base-*` ones.
@@ -59,7 +59,7 @@ reach_none = ["anyview*", "mail-net", "mail-auth", "mail-backends"]
 # nothing above it, and reaches no store: a backend cannot touch what is kept.
 [[forbid]]
 crates = ["mail-net", "mail-auth", "mail-backends"]
-reach_none = ["mail-store", "rusqlite", "mail-core", "dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview*", "mail-appkit"]
+reach_none = ["mail-store", "sqlx*", "libsqlite3-sys", "mail-core", "dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview*", "mail-appkit"]
 
 [[forbid]]
 crates = ["mail-net"]
@@ -109,7 +109,7 @@ names = ["mail-app"]
 # that needs a row asks `mail_store::testing`.
 [[forbid_direct]]
 crates = ["mail-net", "mail-auth", "mail-backends", "mail-core", "mail-app", "mail-os"]
-names = ["rusqlite"]
+names = ["sqlx*", "libsqlite3-sys"]
 
 # Prompting a person is the command line's (`mail_app::cli`).
 [[forbid_direct]]
