@@ -32,10 +32,13 @@ pub fn menu_names(harness: &Harness) -> Vec<String> {
         .collect()
 }
 
-/// Click the open menu's item named `name` once it stands where it is drawn, and say which row
-/// of the menu it was. What happens next is the caller's to wait for: a pick that opens a further
+/// Click the menu's item named `name` once it is up and stands where it is drawn, and say which
+/// row of the menu it was. What happens next is the caller's to wait for: a pick that opens a further
 /// menu or a sheet leaves the item's row standing.
 pub fn click_menu_item(harness: &mut Harness, name: &str) -> String {
+    settle_until(harness, |h| {
+        menu_names(h).iter().any(|label| label.trim() == name)
+    });
     let n = (1..=harness.count(".ds-menu-list > *"))
         .find(|n| {
             harness

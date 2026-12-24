@@ -28,8 +28,17 @@ use std::path::Path;
 /// releases the lock and lets the next one in.
 #[derive(Debug)]
 pub struct Held {
-    /// Open because dropping it releases the lock, which is the entire point.
-    _file: std::fs::File,
+    file: std::fs::File,
+}
+
+impl Drop for Held {
+    /// Unlocked by name, not left to the file closing: the lock belongs to the open file, and a
+    /// child process being started at this moment holds a copy of it until its own program runs.
+    fn drop(&mut self) {
+        if let Err(why) = self.file.unlock() {
+            log::warn!("the agent's lock was not released: {why}");
+        }
+    }
 }
 
 /// Take the lock, or report who has it.
@@ -49,7 +58,7 @@ pub fn take(path: &Path) -> Result<Held, Error> {
     }
     let file = open(path)?;
     match file.try_lock() {
-        Ok(()) => Ok(Held { _file: file }),
+        Ok(()) => Ok(Held { file }),
         Err(std::fs::TryLockError::WouldBlock) => Err(Error::AlreadyRunning),
         Err(std::fs::TryLockError::Error(e)) => Err(Error::at(path, e)),
     }
@@ -134,3 +143,20 @@ pub(super) fn owner_only(path: &Path) {
 
 #[cfg(not(unix))]
 pub(super) fn owner_only(_path: &Path) {}
+
+#[cfg(test)]
+mod tests {
+    use super::take;
+
+    #[test]
+    fn a_copy_of_the_file_does_not_hold_the_lock_past_its_holder() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let path = dir.path().join("agent").join("lock");
+        let held = take(&path).expect("the lock is free");
+        // What a child process has from the moment it is made until its program runs.
+        let copy = held.file.try_clone().expect("a copy");
+        drop(held);
+        take(&path).expect("the lock went with its holder");
+        drop(copy);
+    }
+}
