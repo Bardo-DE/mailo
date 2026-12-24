@@ -751,8 +751,10 @@ fn a_send_that_comes_due_while_its_account_is_fetching_is_asked_for_when_the_pas
     client.advance(Duration::from_millis(600));
     assert!(passes.lock().unwrap().is_empty(), "the pass is still held");
     gate.store(true, Ordering::SeqCst);
-    until("the first pass", || passes.lock().unwrap().len() == 1);
-    // The outbox looks again a second after it found the account busy.
+    // At least one: the outbox may still have been reading when the pass was let go, and then it
+    // finds the account free and asks at once.
+    until("the first pass", || !passes.lock().unwrap().is_empty());
+    // Otherwise it looks again a second after it found the account busy.
     until("the send's own pass", || {
         client.advance(Duration::from_secs(1));
         passes.lock().unwrap().len() == 2
