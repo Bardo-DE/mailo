@@ -112,6 +112,22 @@ impl Held {
     }
 }
 
+/// A credential nothing renews: a password, a pasted token, or a sign-in this installation has no
+/// client id for.
+impl TokenSource for Held {
+    fn ahead<'a>(&'a self, _: Token) -> Answer<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn after_refusal<'a>(&'a self, _: Token) -> Answer<'a, AfterRefusal> {
+        Box::pin(async { Ok(AfterRefusal::NotRenewable) })
+    }
+
+    fn current<'a>(&'a self, _: Token) -> Answer<'a, Credential> {
+        Box::pin(async { Ok(Held::current(self)) })
+    }
+}
+
 /// How long before an access token expires it counts as due, in seconds: renewed, and not presented
 /// again, so none expires on its way to a server.
 const RENEW_MARGIN: i64 = 60;

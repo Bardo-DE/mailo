@@ -9,5 +9,7 @@ pub async fn find(url: &str) -> Result<String, CoreError> {
     let http = crate::net::lookup::client_builder().build().map_err(|e| {
         crate::runtime::RuntimeError::Net(crate::net::NetError::connect("an HTTP client", e))
     })?;
-    Ok(crate::runtime::jmap::find_session(&http, url).await?)
+    crate::backend::jmap::find_session(&http, url)
+        .await
+        .map_err(|e| crate::runtime::RuntimeError::from(e).into())
 }

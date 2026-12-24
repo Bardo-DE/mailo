@@ -25,12 +25,12 @@
 //! that closes or goes silent is an error, and the scheduler reconnects with its backoff while the
 //! account polls as before.
 
+use crate::net::refusal::retry_after;
 use crate::net::time::Clock;
 use crate::net::{NetError, within};
 use crate::runtime::error::Logged;
 use crate::runtime::graph::{Asked, GraphError, refusal_text, segment};
 use crate::runtime::pass::due_alarm;
-use crate::runtime::refusal::retry_after;
 use crate::runtime::{IDLE_REARM, RuntimeError, Woke};
 use crate::secrets::OAuthClient;
 use crate::secrets::tokens::{self, GraphReach};

@@ -4,13 +4,17 @@
 //! requests and HTTP answers back into its values, and classifies what went wrong the one way
 //! the outbox can act on — `Retryable`.
 
+use crate::backend::Error;
+use crate::net::refusal::{Class, classify, retry_after};
 use crate::net::{NetError, TlsError};
-use crate::runtime::RuntimeError;
-use crate::runtime::refusal::{Class, classify, retry_after};
-use mail_domain::JmapBlobId;
+use crate::secrets::Credential;
+use crate::secrets::UnusableCredential;
+use crate::secrets::tokens::{AfterRefusal, Token, TokenSource};
+use mail_domain::{HttpAuth, JmapBlobId};
 use mail_proto::jmap::{self, Call, Responses, Session};
 use mail_proto::{ProtoError, Refusal};
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The most a JMAP answer or download is read to: a message's bytes, with room to spare, and far
@@ -18,7 +22,7 @@ use std::time::Duration;
 const MAX_ANSWER: usize = 256 * 1024 * 1024;
 
 /// How requests prove who is asking. The secret is never printed.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Auth {
     Basic { username: String, password: String },
     Bearer(String),
@@ -51,8 +55,91 @@ impl Auth {
 #[derive(Debug, Clone)]
 pub struct Client {
     http: reqwest::Client,
-    auth: Auth,
+    login: Arc<Login>,
     pub session: Session,
+}
+
+/// How a session signs in: whose tokens it presents, and in which header.
+pub struct Login {
+    tokens: Arc<dyn TokenSource>,
+    how: HttpAuth,
+    username: String,
+}
+
+impl fmt::Debug for Login {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Login")
+            .field("username", &self.username)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Login {
+    pub fn new(tokens: Arc<dyn TokenSource>, how: HttpAuth, username: String) -> Self {
+        Self {
+            tokens,
+            how,
+            username,
+        }
+    }
+
+    /// The credential to present now, as the header the plan says it travels in.
+    async fn auth(&self) -> Result<Auth, Error> {
+        Ok(
+            match (self.tokens.current(Token::Incoming).await?, self.how) {
+                (Credential::Password(password), HttpAuth::Basic) => Auth::Basic {
+                    username: self.username.clone(),
+                    password: password.expose().to_owned(),
+                },
+                (Credential::Password(token), HttpAuth::Bearer) => {
+                    Auth::Bearer(token.expose().to_owned())
+                }
+                (Credential::OAuth { access, .. }, _) => Auth::Bearer(access.expose().to_owned()),
+                // A pasted JMAP API token is a bearer whatever the plan's header says: there is
+                // no username to pair it with for Basic.
+                (Credential::Bearer(token), _) => Auth::Bearer(token.expose().to_owned()),
+                // Not a sign-in: an API key or key pair is never kept under this purpose.
+                (Credential::ApiKey(_), _) => {
+                    return Err(UnusableCredential::NotAPasswordOrToken.into());
+                }
+            },
+        )
+    }
+
+    /// Send what `request` builds, and once more if its credential is refused and there is
+    /// another. A `401` is refused before it is acted on, so sending it again does nothing twice.
+    async fn send(
+        &self,
+        what: &'static str,
+        request: impl Fn() -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, Error> {
+        let once = async |auth: &Auth| {
+            auth.apply(request())
+                .send()
+                .await
+                .map_err(|e| Error::Net(NetError::connect(what, e)))
+        };
+        self.tokens.ahead(Token::Incoming).await?;
+        let presented = self.auth().await?;
+        let first = once(&presented).await?;
+        if first.status() != reqwest::StatusCode::UNAUTHORIZED {
+            return Ok(first);
+        }
+        // Renewed already by a request that ran beside this one, or to be renewed now.
+        let last = if self.auth().await? != presented {
+            once(&self.auth().await?).await?
+        } else {
+            match self.tokens.after_refusal(Token::Incoming).await? {
+                AfterRefusal::TryAgain => once(&self.auth().await?).await?,
+                AfterRefusal::StillRefused => first,
+                AfterRefusal::NotRenewable => return Ok(first),
+            }
+        };
+        if last.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(Error::RefusedFresh(what.to_owned()));
+        }
+        Ok(last)
+    }
 }
 
 /// Whether `url` may carry a credential: HTTPS, or plain HTTP to this machine alone.
@@ -60,7 +147,7 @@ pub struct Client {
 /// A session resource names four more URLs, and a password sent to any of them in the clear is
 /// a password given away — so every one is checked, not only the one the user typed. Loopback
 /// is allowed because nothing crosses a network to reach it, and it is how the tests run.
-pub fn safe_url(url: &url::Url) -> Result<(), RuntimeError> {
+pub fn safe_url(url: &url::Url) -> Result<(), Error> {
     let loopback = match url.host() {
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
@@ -70,14 +157,14 @@ pub fn safe_url(url: &url::Url) -> Result<(), RuntimeError> {
     if url.scheme() == "https" || (url.scheme() == "http" && loopback) {
         Ok(())
     } else {
-        Err(RuntimeError::Net(NetError::Tls(TlsError::Cleartext {
+        Err(Error::Net(NetError::Tls(TlsError::Cleartext {
             url: url.to_string(),
         })))
     }
 }
 
 /// `relative` against `base`, and checked by [`safe_url`].
-fn resolve(base: &url::Url, relative: &str) -> Result<String, RuntimeError> {
+fn resolve(base: &url::Url, relative: &str) -> Result<String, Error> {
     // A template's `{…}` survive `join`: they are ordinary characters until expanded.
     let url = base
         .join(relative)
@@ -92,21 +179,21 @@ impl Client {
     pub async fn connect(
         http: &reqwest::Client,
         session_url: &str,
-        auth: Auth,
-    ) -> Result<Client, RuntimeError> {
+        login: Arc<Login>,
+    ) -> Result<Client, Error> {
         let url = url::Url::parse(session_url).map_err(|source| {
-            RuntimeError::Net(NetError::NotAUrl {
+            Error::Net(NetError::NotAUrl {
                 text: session_url.to_owned(),
                 source,
             })
         })?;
         safe_url(&url)?;
-        let response = auth
-            .apply(http.get(url))
-            .header(reqwest::header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|e| RuntimeError::Net(NetError::connect("JMAP session", e)))?;
+        let response = login
+            .send("JMAP session", || {
+                http.get(url.clone())
+                    .header(reqwest::header::ACCEPT, "application/json")
+            })
+            .await?;
         // Relative URLs in the session are relative to where it was finally found.
         let base = response.url().clone();
         let body = checked(response, "the session").await?;
@@ -121,27 +208,24 @@ impl Client {
             .transpose()?;
         Ok(Client {
             http: http.clone(),
-            auth,
+            login,
             session,
         })
     }
 
     /// Post `calls` in one request.
-    pub async fn call(&self, using: &[&str], calls: &[Call]) -> Result<Responses, RuntimeError> {
+    pub async fn call(&self, using: &[&str], calls: &[Call]) -> Result<Responses, Error> {
         let body = jmap::request(using, calls);
         let response = self
-            .auth
-            .apply(self.http.post(&self.session.api_url))
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| RuntimeError::Net(NetError::connect("JMAP", e)))?;
+            .login
+            .send("JMAP", || self.http.post(&self.session.api_url).json(&body))
+            .await?;
         let bytes = checked(response, "a request").await?;
         Ok(Responses::parse(&bytes)?)
     }
 
     /// Download a blob: a message's raw RFC 5322 bytes.
-    pub async fn download(&self, blob: &JmapBlobId) -> Result<Vec<u8>, RuntimeError> {
+    pub async fn download(&self, blob: &JmapBlobId) -> Result<Vec<u8>, Error> {
         let url = jmap::expand(
             &self.session.download_url,
             &[
@@ -152,19 +236,17 @@ impl Client {
             ],
         );
         let response = self
-            .auth
-            .apply(self.http.get(url))
-            .send()
-            .await
-            .map_err(|e| RuntimeError::Net(NetError::connect("JMAP download", e)))?;
+            .login
+            .send("JMAP download", || self.http.get(&url))
+            .await?;
         checked(response, "a download").await
     }
 
     /// Upload `bytes` as a message; returns the blob id to import it by.
-    pub async fn upload(&self, bytes: Vec<u8>) -> Result<JmapBlobId, RuntimeError> {
+    pub async fn upload(&self, bytes: Vec<u8>) -> Result<JmapBlobId, Error> {
         let limit = self.session.limits.max_size_upload;
         if limit > 0 && bytes.len() as u64 > limit {
-            return Err(RuntimeError::Proto(ProtoError::Refused {
+            return Err(Error::Proto(ProtoError::Refused {
                 kind: Refusal::Permanent,
                 text: format!(
                     "the message is {} MB and the server accepts at most {} MB",
@@ -178,13 +260,14 @@ impl Client {
             &[("accountId", self.session.account.as_str())],
         );
         let response = self
-            .auth
-            .apply(self.http.post(url))
-            .header(reqwest::header::CONTENT_TYPE, "message/rfc822")
-            .body(bytes)
-            .send()
-            .await
-            .map_err(|e| RuntimeError::Net(NetError::connect("JMAP upload", e)))?;
+            .login
+            .send("JMAP upload", || {
+                self.http
+                    .post(&url)
+                    .header(reqwest::header::CONTENT_TYPE, "message/rfc822")
+                    .body(bytes.clone())
+            })
+            .await?;
         let body = checked(response, "an upload").await?;
         let value: serde_json::Value = serde_json::from_slice(&body)
             .map_err(|e| ProtoError::Malformed(format!("JMAP upload answer: {e}")))?;
@@ -193,7 +276,7 @@ impl Client {
             .and_then(|b| b.as_str())
             .map(JmapBlobId::from)
             .ok_or_else(|| {
-                RuntimeError::Proto(ProtoError::Malformed(
+                Error::Proto(ProtoError::Malformed(
                     "JMAP upload answer has no blobId".to_owned(),
                 ))
             })
@@ -207,7 +290,7 @@ impl Client {
         &self,
         http: &reqwest::Client,
         ping: Duration,
-    ) -> Result<Option<reqwest::Response>, RuntimeError> {
+    ) -> Result<Option<reqwest::Response>, Error> {
         let Some(template) = &self.session.event_source_url else {
             return Ok(None);
         };
@@ -220,12 +303,12 @@ impl Client {
             ],
         );
         let response = self
-            .auth
-            .apply(http.get(url))
-            .header(reqwest::header::ACCEPT, "text/event-stream")
-            .send()
-            .await
-            .map_err(|e| RuntimeError::Net(NetError::connect("JMAP push", e)))?;
+            .login
+            .send("JMAP push", || {
+                http.get(&url)
+                    .header(reqwest::header::ACCEPT, "text/event-stream")
+            })
+            .await?;
         if response.status().is_success() {
             return Ok(Some(response));
         }
@@ -234,24 +317,24 @@ impl Client {
 }
 
 /// The body of a successful response, or the refusal an unsuccessful one means.
-async fn checked(response: reqwest::Response, what: &str) -> Result<Vec<u8>, RuntimeError> {
+async fn checked(response: reqwest::Response, what: &str) -> Result<Vec<u8>, Error> {
     if response.status().is_success() {
         return crate::net::http::body_up_to(response, MAX_ANSWER)
             .await
-            .map_err(|e| RuntimeError::Net(NetError::connect(format!("JMAP {what}"), e)));
+            .map_err(|e| Error::Net(NetError::connect(format!("JMAP {what}"), e)));
     }
     Err(refusal(response, what).await)
 }
 
 /// What an unsuccessful status means, classified by the status and, for a request-level error,
 /// by the problem type RFC 8620 §3.6.1 fixes — never by prose.
-async fn refusal(response: reqwest::Response, what: &str) -> RuntimeError {
+async fn refusal(response: reqwest::Response, what: &str) -> Error {
     let status = response.status().as_u16();
     let after = retry_after(&response);
     let body = crate::net::http::text_up_to(response, crate::net::http::MAX_REFUSAL).await;
     // A refusal's body is only its words: one that does not arrive leaves the status to speak.
     let body = body.unwrap_or_default();
-    RuntimeError::Proto(proto_error(status, &body, after, what))
+    Error::Proto(proto_error(status, &body, after, what))
 }
 
 /// [`refusal`] without the network, so it can be tested.
@@ -297,22 +380,20 @@ pub(crate) fn proto_error(
 /// there. A session resource refuses a stranger, so `401` is the answer that says one exists;
 /// `200` says so too. Anything else — `404`, a redirect to plain HTTP (refused by `http`), no
 /// server at all — is "not found".
-pub async fn find_session(http: &reqwest::Client, url: &str) -> Result<String, RuntimeError> {
+pub async fn find_session(http: &reqwest::Client, url: &str) -> Result<String, Error> {
     let response = http
         .get(url)
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|e| {
-            RuntimeError::Net(NetError::connect(format!("no JMAP session at {url}"), e))
-        })?;
+        .map_err(|e| Error::Net(NetError::connect(format!("no JMAP session at {url}"), e)))?;
     let found = response.url().clone();
     match response.status().as_u16() {
         200 | 401 => {
             safe_url(&found)?;
             Ok(found.to_string())
         }
-        status => Err(RuntimeError::Net(NetError::Status {
+        status => Err(Error::Net(NetError::Status {
             at: format!("no JMAP session at {url}"),
             status,
         })),
@@ -334,7 +415,7 @@ mod tests {
             (404, "fatal"),
         ];
         for (status, want) in CASES {
-            let got = match crate::runtime::error::proto_retry(&proto_error(
+            let got = match crate::backend::proto_retry(&proto_error(
                 *status,
                 r#"{"type":"urn:ietf:params:jmap:error:limit"}"#,
                 None,

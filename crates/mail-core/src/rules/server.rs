@@ -382,11 +382,13 @@ async fn set_jmap(
     account: &mail_logic::accounts::Configured,
 ) -> Result<(), CoreError> {
     let vacation = vacation_of(store, &account.id).await?;
+    let entry = crate::secrets::Entry::new(&account.id, crate::secrets::Slot::IncomingPassword);
+    let credential = secrets.get(&entry).await.map_err(RuntimeError::from)?;
     let mut engine = crate::runtime::JmapEngine::new(
         account.id.clone(),
         account.plan.clone(),
         store.clone(),
-        secrets,
+        Arc::new(crate::secrets::Held::new(credential)),
     )?;
     engine
         .set_vacation(vacation.as_ref())

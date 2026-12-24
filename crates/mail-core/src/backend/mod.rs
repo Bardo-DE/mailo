@@ -1,0 +1,388 @@
+//! What a mail server is asked, as small traits a protocol implements, with no store in them.
+//!
+//! [`Pull`] reads: the folders, a page of what changed, the messages named. [`Remote`] does: one
+//! [`Action`] at a time. The rest ([`Search`], [`Push`], [`Quota`], [`AutoReply`]) are what only
+//! some servers offer. Nothing here keeps anything: the caller ([`crate::runtime::courier`])
+//! decides what is wanted, saves what comes, and saves the cursor last.
+//!
+//! Every method takes `&self`, so one session serves them all and a wait can sit beside a pass.
+
+pub(crate) mod jmap;
+
+use crate::net::NetError;
+use crate::secrets::CredentialError;
+use crate::secrets::UnusableCredential;
+use jiff::Timestamp;
+use mail_domain::{
+    AccountCaps, DeliveryReport, Filter, Folder, FolderWork, Hue, LabelId, MailboxRole, ReadState,
+    RemoteRef, Retry, Retryable, Star, SyncCursor, SystemFlag, Vacation,
+};
+use mail_proto::{ProtoError, Refusal, Storage};
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+/// A boxed future: which protocol an account speaks is known only when it runs.
+pub type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Why a server did not do what was asked.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    #[error(transparent)]
+    Net(#[from] NetError),
+    #[error("protocol: {0}")]
+    Proto(#[from] ProtoError),
+    #[error(transparent)]
+    Credential(#[from] CredentialError),
+    #[error(transparent)]
+    Unusable(#[from] UnusableCredential),
+    /// The server refused a token the issuer had just renewed: signing in again would not help.
+    #[error("{0}: the server refused a sign-in the issuer has just renewed")]
+    RefusedFresh(String),
+    #[error("cancelled")]
+    Cancelled,
+}
+
+impl From<mail_proto::jmap::MethodError> for Error {
+    fn from(error: mail_proto::jmap::MethodError) -> Self {
+        Error::Proto(error.into())
+    }
+}
+
+impl Retryable for Error {
+    fn retry(&self) -> Retry {
+        match self {
+            Error::Net(e) => e.retry(),
+            Error::Proto(e) => proto_retry(e),
+            Error::Credential(e) => e.retry(),
+            Error::Unusable(_) => Retry::NeedsReauth,
+            Error::RefusedFresh(_) | Error::Cancelled => Retry::Fatal,
+        }
+    }
+}
+
+/// How a protocol failure is handled: mailo's policy over the facts [`ProtoError`] carries.
+pub fn proto_retry(error: &ProtoError) -> Retry {
+    match error {
+        // A dropped connection is the common case and costs one reconnect.
+        ProtoError::UnexpectedEof => Retry::Now,
+        // Retrying cannot help; the user has to reauthenticate.
+        ProtoError::AuthRejected(_) => Retry::NeedsReauth,
+        // 4xx and its equivalents mean "not now". Greylisting is the common case and many
+        // servers do it deliberately on first contact, so treating a transient refusal as fatal
+        // would apply the undo patch and DISCARD the user's outgoing message.
+        ProtoError::Refused {
+            kind: Refusal::Transient,
+            ..
+        } => Retry::After(Duration::from_secs(60)),
+        // The message is gone, or the server will refuse this forever. Undo the local change
+        // rather than retrying into a loop.
+        ProtoError::Refused {
+            kind: Refusal::Permanent,
+            ..
+        }
+        | ProtoError::Unsupported(_) => Retry::Fatal,
+        // Backing off is the entire remedy, and hammering makes the lockout longer. An hour is
+        // the floor when the server offers no hint, because Gmail's own lockouts are measured in
+        // hours.
+        ProtoError::Throttled { retry_after, .. } => {
+            Retry::After(retry_after.unwrap_or(Duration::from_secs(3600)))
+        }
+        // Possibly our parser, possibly a transient truncation. Back off rather than hammering,
+        // and keep the operation so a fix ships without data loss.
+        ProtoError::Malformed(_) => Retry::After(Duration::from_secs(60)),
+        // A failure this build does not know is not a reason to drop the user's change.
+        _ => Retry::After(Duration::from_secs(60)),
+    }
+}
+
+/// How far something got before it ended, and how it ended: what was done is told even when the
+/// rest failed.
+#[derive(Debug)]
+pub struct Got<T> {
+    pub got: Vec<T>,
+    pub end: Result<(), Error>,
+}
+
+impl<T> Got<T> {
+    pub fn none(error: Error) -> Self {
+        Self {
+            got: Vec::new(),
+            end: Err(error),
+        }
+    }
+}
+
+/// The account's folders, as the server lists them.
+#[derive(Debug, Clone)]
+pub struct Listing {
+    pub folders: Vec<Folder>,
+    pub caps: AccountCaps,
+    /// The largest message the server takes, where it says.
+    pub send_limit: Option<u64>,
+    /// Names this listing, to ask later whether it still stands. `None` where the server has no
+    /// such name.
+    pub version: Option<String>,
+}
+
+/// Where a page starts.
+#[derive(Debug, Clone, Copy)]
+pub enum Start<'a> {
+    /// List everything the server holds, from the first.
+    Beginning,
+    /// What changed since a cursor this backend gave.
+    Since(&'a SyncCursor),
+    /// The listing under way, from where its last page ended.
+    Onward(&'a str),
+}
+
+/// What the server says of one message now.
+#[derive(Debug, Clone)]
+pub struct Seen {
+    pub remote: RemoteRef,
+    pub read: ReadState,
+    pub star: Star,
+    pub hue: Hue,
+    /// Every label it has, not only those added.
+    pub labels: Vec<String>,
+    /// Where it is filed.
+    pub role: MailboxRole,
+}
+
+/// How much of a message is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+    /// Its flags, labels and filing alone.
+    State,
+    /// Its headers. `or_whole` lets the backend answer with all of it where the server gives no
+    /// headers apart; without it such a message is left out.
+    Headers { or_whole: bool },
+    /// The whole message.
+    Whole,
+}
+
+/// A message's bytes.
+#[derive(Debug, Clone)]
+pub enum Bytes {
+    None,
+    Headers(Vec<u8>),
+    Whole(Vec<u8>),
+}
+
+/// One message, as deep as was asked.
+#[derive(Debug, Clone)]
+pub struct Message {
+    pub remote: RemoteRef,
+    pub bytes: Bytes,
+    /// Its state, unless the server was asked for its bytes alone.
+    pub seen: Option<Seen>,
+}
+
+/// One page of what the server says. Good on its own: it is saved before the next is asked for.
+#[derive(Debug)]
+pub struct Page {
+    /// Messages, held here or not, whose state the server gave.
+    pub seen: Vec<Seen>,
+    /// Messages the server holds, by address: the caller asks for those it lacks.
+    pub named: Vec<RemoteRef>,
+    pub gone: Vec<RemoteRef>,
+    pub next: Next,
+}
+
+impl Page {
+    /// Nothing but what follows.
+    pub fn only(next: Next) -> Self {
+        Self {
+            seen: Vec::new(),
+            named: Vec::new(),
+            gone: Vec::new(),
+            next,
+        }
+    }
+}
+
+/// What follows a page.
+#[derive(Debug)]
+pub enum Next {
+    /// More changes. The cursor is good to keep as it is.
+    Since(SyncCursor),
+    /// More of a listing, which means nothing until its last page.
+    Onward(String),
+    /// Nothing more. `holds` is how many messages the server has, where it says.
+    End {
+        cursor: SyncCursor,
+        holds: Option<u64>,
+    },
+    /// The cursor asked from is one the server no longer knows: list from the beginning.
+    Expired,
+}
+
+/// Reading an account.
+pub trait Pull: Send + Sync {
+    /// The folders, or `None` when `known` still names them.
+    fn folders<'a>(
+        &'a self,
+        known: Option<&'a str>,
+        now: Timestamp,
+    ) -> Answer<'a, Result<Option<Listing>, Error>>;
+
+    /// One page of `mailbox`.
+    fn page<'a>(
+        &'a self,
+        mailbox: &'a str,
+        start: Start<'a>,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Page, Error>>;
+
+    /// The messages at `wanted`, in no set order. One the server no longer has is left out.
+    fn fetch<'a>(
+        &'a self,
+        wanted: &'a [RemoteRef],
+        depth: Depth,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Got<Message>>;
+}
+
+/// One thing to do on the server, whole: bytes and not a name for them.
+#[derive(Debug, Clone)]
+pub enum Action {
+    Flags {
+        remotes: Vec<RemoteRef>,
+        read: Option<ReadState>,
+        star: Option<Star>,
+    },
+    Hue {
+        remotes: Vec<RemoteRef>,
+        hue: Hue,
+    },
+    Keyword {
+        remotes: Vec<RemoteRef>,
+        keyword: mail_domain::receipt::Keyword,
+    },
+    /// File under a role.
+    Role {
+        remotes: Vec<RemoteRef>,
+        role: MailboxRole,
+    },
+    Labels {
+        remotes: Vec<RemoteRef>,
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
+    File {
+        remotes: Vec<RemoteRef>,
+        folder: String,
+    },
+    Copy {
+        remotes: Vec<RemoteRef>,
+        folder: String,
+    },
+    /// Destroy those in the Trash alone; leave the rest.
+    Expunge {
+        remotes: Vec<RemoteRef>,
+    },
+    /// Destroy all of them, or refuse when one is outside Trash and Junk.
+    Destroy {
+        remotes: Vec<RemoteRef>,
+    },
+    Append {
+        folder: String,
+        flags: Vec<SystemFlag>,
+        date: Option<Timestamp>,
+        raw: Vec<u8>,
+    },
+    /// Put `raw` in `folder` in place of the copies of the draft `message_id` names there, or
+    /// with no `raw` only remove them.
+    Draft {
+        folder: String,
+        message_id: String,
+        raw: Option<Vec<u8>>,
+    },
+    Folder(FolderWork),
+}
+
+/// One thing the server did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Did {
+    /// The change is on the server, or the message is gone and nothing is left to change.
+    Changed(RemoteRef),
+    /// An upload is on the server, here if it said where.
+    Kept(Option<RemoteRef>),
+}
+
+/// Changing an account.
+pub trait Remote: Send + Sync {
+    /// Do `action`. [`Got::got`] is what the server did, whole or not.
+    ///
+    /// Never dropped part way by the caller: `cancel` is how it is stopped, so that what it had
+    /// done is still told.
+    fn carry_out<'a>(
+        &'a self,
+        action: Action,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Got<Did>>;
+}
+
+/// One message to send, and its envelope.
+#[derive(Debug, Clone)]
+pub struct Letter {
+    pub raw: Vec<u8>,
+    pub mail_from: String,
+    pub rcpt_to: Vec<String>,
+    pub delivery: DeliveryReport,
+}
+
+/// Sending. Apart from [`Remote`], because an account may send through another server than the
+/// one it reads: SMTP or Graph beside IMAP.
+pub trait Submit: Send + Sync {
+    /// Hand `letter` over. Answers where the server filed its copy, if it filed one and said.
+    fn submit<'a>(
+        &'a self,
+        letter: Letter,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Option<RemoteRef>, Error>>;
+}
+
+/// What a search of the server found.
+#[derive(Debug)]
+pub enum Hits {
+    /// It cannot be asked faithfully, and was not sent.
+    Unsaid(mail_proto::search::Unsaid),
+    /// The newest, and how many there are in all.
+    Found { newest: Vec<RemoteRef>, total: u64 },
+}
+
+pub trait Search: Send + Sync {
+    /// `filter` holds no date counted back from today: the caller has fixed those.
+    fn search<'a>(
+        &'a self,
+        filter: &'a Filter,
+        labels: &'a [(LabelId, String)],
+        most: usize,
+    ) -> Answer<'a, Result<Hits, Error>>;
+}
+
+/// What ended a wait on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heard {
+    News,
+    /// It ended with nothing said; ask again at the interval.
+    Nothing,
+}
+
+pub trait Push: Send + Sync {
+    /// Wait for a change since `since`. Dropping it stops it.
+    fn hear<'a>(&'a self, since: Option<&'a SyncCursor>) -> Answer<'a, Result<Heard, Error>>;
+}
+
+pub trait Quota: Send + Sync {
+    /// `None` when the server keeps no quota for the account.
+    fn quota(&self) -> Answer<'_, Result<Option<Storage>, Error>>;
+}
+
+pub trait AutoReply: Send + Sync {
+    /// Make the reply `vacation`, or switch it off for `None`.
+    fn reply<'a>(&'a self, vacation: Option<&'a Vacation>) -> Answer<'a, Result<(), Error>>;
+}

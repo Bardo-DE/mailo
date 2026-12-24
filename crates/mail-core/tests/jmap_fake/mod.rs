@@ -60,6 +60,14 @@ pub struct State {
     /// The `type` and `description` of the refusal `EmailSubmission/set` answers with, in place
     /// of accepting the submission; `None` accepts it.
     pub refuse_submission: Option<(String, String)>,
+    /// The one bearer token accepted, in place of the password.
+    pub token: Option<String>,
+    /// An email `Email/set` refuses to change or destroy, with `forbidden`.
+    pub refuse_update: Option<String>,
+    /// The oldest state `Email/changes` can still report from.
+    pub oldest: u64,
+    /// Most ids `Email/changes` answers in one call; no limit when `None`.
+    pub changes_per_call: Option<usize>,
     next: u64,
 }
 
@@ -231,10 +239,12 @@ async fn connection(fake: Fake, sock: tokio::net::TcpStream) {
     let mut sock = reader.into_inner();
 
     use base64::Engine as _;
-    let expected = format!(
+    let basic = format!(
         "Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!("{USER}:{PASSWORD}"))
     );
+    let token = fake.state.lock().unwrap().token.clone();
+    let expected = token.map_or(basic, |token| format!("Bearer {token}"));
     if authorization != expected {
         return respond(&mut sock, "401 Unauthorized", "application/json", b"{}").await;
     }
@@ -479,16 +489,23 @@ fn method(
         }
         "Email/changes" => {
             let since: u64 = args["sinceState"].as_str().unwrap()[1..].parse().unwrap();
-            if since > state.state {
+            if since > state.state || since < state.oldest {
                 return error("cannotCalculateChanges");
             }
             let mut created_ids = Vec::new();
             let mut updated = Vec::new();
             let mut destroyed = Vec::new();
+            let mut reached = state.state;
+            let mut taken = 0;
             for (at, id, kind) in &state.log {
                 if *at <= since {
                     continue;
                 }
+                if state.changes_per_call.is_some_and(|most| taken == most) {
+                    reached = at - 1;
+                    break;
+                }
+                taken += 1;
                 match kind {
                     Kind::Created => created_ids.push(id.clone()),
                     Kind::Updated if !created_ids.contains(id) && !updated.contains(id) => {
@@ -504,7 +521,7 @@ fn method(
             }
             one(json!({
                 "accountId": ACCOUNT_ID, "oldState": args["sinceState"],
-                "newState": state.email_state(), "hasMoreChanges": false,
+                "newState": format!("e{reached}"), "hasMoreChanges": reached < state.state,
                 "created": created_ids, "updated": updated, "destroyed": destroyed
             }))
         }
@@ -514,6 +531,10 @@ fn method(
             for (id, patch) in args["update"].as_object().cloned().unwrap_or_default() {
                 if state.email(&id).is_none() {
                     not_updated.insert(id, json!({ "type": "notFound" }));
+                    continue;
+                }
+                if state.refuse_update.as_ref() == Some(&id) {
+                    not_updated.insert(id, json!({ "type": "forbidden" }));
                     continue;
                 }
                 state.touch(&id, |email| apply_patch(email, &patch));

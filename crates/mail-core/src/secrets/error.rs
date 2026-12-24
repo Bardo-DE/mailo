@@ -21,6 +21,43 @@ pub enum ExchangeFault {
     Unreadable,
 }
 
+/// The credential an account keeps is not what an operation needs. Signing in again replaces it.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum UnusableCredential {
+    /// Graph is the account's route, and nothing Graph can use is stored for it.
+    #[error("no Microsoft Graph sign-in is stored for {address}")]
+    NoGraphSignIn { address: String },
+    /// Sending through Graph needs a token, and the account keeps a password.
+    #[error("sending through Graph needs a Microsoft sign-in, not a password")]
+    GraphNeedsToken,
+    /// An account that reads through Graph signs in with Microsoft, and this one does not.
+    #[error("an account that reads through Microsoft Graph signs in with Microsoft")]
+    GraphNeedsMicrosoft,
+    /// No OAuth client is configured for Microsoft, so there is no way to sign in to Graph.
+    #[error("no OAuth client id is configured, so Microsoft Graph cannot be signed in to")]
+    NoOAuthClient,
+    /// What is kept for Graph is not a token.
+    #[error("the Microsoft Graph credential kept for this account is not a token")]
+    GraphNotAToken,
+    /// What is kept is an API key or a key pair, which is never kept as a sign-in.
+    #[error("the credential kept for this account is not a password or token")]
+    NotAPasswordOrToken,
+    /// The keyring's entry for a key or certificate holds another kind of secret.
+    #[error("the keyring entry for {kind} {fingerprint} holds something else")]
+    HoldsSomethingElse { kind: KeyKind, fingerprint: String },
+}
+
+/// What a keyring entry was meant to hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum KeyKind {
+    #[error("S/MIME certificate")]
+    Smime,
+    #[error("OpenPGP key")]
+    OpenPgp,
+}
+
 /// A credential could not be read, kept, renewed or minted.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

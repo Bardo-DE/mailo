@@ -42,9 +42,9 @@ pub use error::{Asked, GraphError, Refused};
 
 use crate::net::NetError;
 use crate::net::clients::Redirects;
+use crate::net::refusal::retry_after;
 use crate::runtime::RuntimeError;
 use crate::runtime::error::Logged;
-use crate::runtime::refusal::retry_after;
 use base64::Engine as _;
 use mail_domain::mime::{GraphBody, GraphDraft, GraphImportance, ParsedPart};
 use mail_domain::{Address, Inline, ReceiptRequest};

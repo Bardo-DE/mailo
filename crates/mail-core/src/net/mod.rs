@@ -11,6 +11,7 @@ pub mod error;
 pub mod http;
 pub mod lookup;
 pub mod public;
+pub mod refusal;
 pub mod remote_image;
 pub mod roots;
 #[cfg(feature = "testing")]

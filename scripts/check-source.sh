@@ -135,8 +135,9 @@ if library_code "${CORE_OWN[@]}" | grep -vE '^crates/mail-core/src/agent/notify/
 fi
 # The layers inside `mail-core`, each once a crate of its own. The drivers sit under the engines:
 # the wire (`net`) names no other module of the crate, the secrets (`secrets`) only the wire, and the
-# protocol drivers (`runtime`) only those two and the store's own reads and writes (`read`, `write`,
-# `file`), which name nothing else of the crate; neither the wire nor the secrets names the store. The
+# what a server is asked (`backend`) only those two, and the protocol drivers (`runtime`) only those
+# three and the store's own reads and writes (`read`, `write`, `file`), which name nothing else of
+# the crate; the wire, the secrets and the backends do not name the store. The
 # background watch (`agent`) sits over the rest and is named by the client alone, and the client
 # (`client`), over everything, is named by nothing in the crate. Tests included: a test of a layer
 # uses what the layer may.
@@ -144,16 +145,17 @@ reaches_only() { # <dir> <allowed module alternation>: the lines naming a crate:
   grep -rnE '(^|[^$])crate::' "$1" --include='*.rs' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' \
     | sed -E "s/crate::($2)\b//g" | grep -E '(^|[^$])crate::'
 }
-for layer in "net:net" "secrets:secrets|net" "runtime:runtime|net|secrets|read|write|file" \
+for layer in "net:net" "secrets:secrets|net" "backend:backend|net|secrets" \
+  "runtime:runtime|backend|net|secrets|read|write|file" \
   "write:write|read|file" "read.rs:read" "file.rs:file"; do
   if reaches_only "crates/mail-core/src/${layer%%:*}" "${layer#*:}"; then
     echo "mail-core's ${layer%%:*} names a module above it (it may name ${layer#*:}): the drivers sit under the engines (scripts/check-source.sh)"
     fail=1
   fi
 done
-if grep -rnE '\bmail_store\b' crates/mail-core/src/net crates/mail-core/src/secrets --include='*.rs' \
+if grep -rnE '\bmail_store\b' crates/mail-core/src/net crates/mail-core/src/secrets crates/mail-core/src/backend --include='*.rs' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
-  echo "mail-core's net or secrets names the store: the wire and the secrets sit beside it, not over it"
+  echo "mail-core's net, secrets or backend names the store: they sit beside it, not over it"
   fail=1
 fi
 if grep -rnE 'crate::client\b' crates/mail-core/src --include='*.rs' | grep -vE '^crates/mail-core/src/client/' \

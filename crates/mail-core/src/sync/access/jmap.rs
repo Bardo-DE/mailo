@@ -5,27 +5,27 @@ use crate::net::time::Clock;
 use crate::runtime::{JmapEngine, RuntimeError, Searched, Woke};
 use crate::sync::live::{lost, pushes, unsupported};
 use crate::sync::report::{Done, PassFailure};
-use crate::sync::run::{Run, signed_in};
+use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, poll_floor};
 use mail_domain::{Filter, Folder, JMAP_ALL, LabelId, MailboxRef};
 use mail_logic::accounts::Configured;
 use mail_logic::schedule::Lost;
 use mail_proto::Storage;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 /// JMAP.
 pub(crate) struct Jmap;
 
-/// An engine for `run`'s account.
-///
-/// It reads its credential itself, so it asks for nothing signed in: that is [`Jmap::pass`]'s.
-pub(super) fn engine(run: &Run<'_>) -> Result<JmapEngine, PassFailure> {
+/// An engine for `run`'s account, signed in, with its tokens kept good for as long as it runs.
+async fn engine(run: &Run<'_>, mode: Mode) -> Result<JmapEngine, PassFailure> {
+    let Signed { held, renewal } = signed_in(run, mode).await?;
     JmapEngine::new(
         run.account.id.clone(),
         run.account.plan.clone(),
         run.store.clone(),
-        run.secrets.clone(),
+        renewal.unwrap_or_else(|| Arc::new(held)),
     )
     .map(|engine| engine.with_wanted(run.wanted.clone()))
     .map_err(|e| PassFailure::of("", e))
@@ -34,9 +34,7 @@ pub(super) fn engine(run: &Run<'_>) -> Result<JmapEngine, PassFailure> {
 impl Access for Jmap {
     fn pass<'a>(&'a self, run: &'a Run<'a>, pass: Pass<'a>) -> Answer<'a, Done> {
         Box::pin(async move {
-            // For its side effect: an expired token is renewed and kept where the engine reads it.
-            signed_in(run, pass.mode).await?;
-            let mut engine = engine(run)?;
+            let mut engine = engine(run, pass.mode).await?;
             crate::sync::jmap::drive(&mut engine, run.account, pass.cancel, run.now, pass.emit)
                 .await
         })
@@ -49,7 +47,8 @@ impl Access for Jmap {
         labels: &'a [(LabelId, String)],
     ) -> Answer<'a, Searched> {
         Box::pin(async move {
-            engine(run)?
+            engine(run, Mode::Once)
+                .await?
                 .search_jmap(filter, labels, run.now)
                 .await
                 .map_err(|e| PassFailure::of("the server was not searched: ", e))
@@ -58,9 +57,13 @@ impl Access for Jmap {
 
     fn quota<'a>(&'a self, run: &'a Run<'a>) -> Answer<'a, Option<Storage>> {
         Box::pin(async move {
-            engine(run)?.quota_jmap().await.map_err(|e| {
-                PassFailure::of("the server did not say how much storage is used: ", e)
-            })
+            engine(run, Mode::Once)
+                .await?
+                .quota_jmap()
+                .await
+                .map_err(|e| {
+                    PassFailure::of("the server did not say how much storage is used: ", e)
+                })
         })
     }
 
@@ -74,9 +77,7 @@ impl Access for Jmap {
             if !pushes(run.account) {
                 return Err(unsupported("this account has no push to wait on"));
             }
-            // For its side effect, as a pass's is.
-            signed_in(run, Mode::Watch).await?;
-            let mut engine = engine(run)?.with_clock(clock.clone());
+            let mut engine = engine(run, Mode::Watch).await?.with_clock(clock.clone());
             engine.connect().await.map_err(|e| lost(&e))?;
             // The stored capabilities said push; the server's own session is the authority.
             if !engine.pushes() {

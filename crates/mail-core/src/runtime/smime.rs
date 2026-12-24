@@ -8,9 +8,10 @@
 
 use crate::runtime::RuntimeError;
 use crate::runtime::crypto::{instant, to_domain};
-use crate::runtime::error::{KeyKind, Logged, UnusableCredential};
+use crate::runtime::error::Logged;
 use crate::runtime::reading;
 use crate::secrets::Vault;
+use crate::secrets::{KeyKind, UnusableCredential};
 use email_crypto::smime::{self, Certificate, Keys, PrivateKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;

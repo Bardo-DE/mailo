@@ -24,8 +24,8 @@ pub use group::{Unwritten, group_card};
 pub use sync::{How, Synced, sync};
 
 use crate::net::clients::Redirects;
+use crate::net::refusal::classify;
 use crate::runtime::RuntimeError;
-use crate::runtime::refusal::classify;
 use dav_proto::{ETag, Multistatus, WriteResponse, WriteStatus};
 use mail_domain::{Retry, Retryable};
 use reqwest::{Method, StatusCode};

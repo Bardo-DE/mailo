@@ -9,6 +9,7 @@
 pub mod assemble;
 pub mod bimi;
 pub mod carddav;
+pub(crate) mod courier;
 pub mod crypto;
 pub mod drive;
 pub mod epoch;
@@ -19,7 +20,6 @@ pub mod pass;
 pub mod pgp;
 pub mod quarantine;
 pub(crate) mod reading;
-pub mod refusal;
 pub mod search;
 pub mod sending;
 pub mod server_drafts;

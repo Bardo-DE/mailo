@@ -47,10 +47,10 @@ mod search;
 pub use search::{GraphFound, GraphHit};
 
 use crate::net::NetError;
+use crate::net::refusal::retry_after;
 use crate::runtime::RuntimeError;
 use crate::runtime::error::Logged;
 use crate::runtime::graph::{Asked, GraphError, refusal_text, segment};
-use crate::runtime::refusal::retry_after;
 use base64::Engine as _;
 use jiff::Timestamp;
 use mail_domain::AccountId;

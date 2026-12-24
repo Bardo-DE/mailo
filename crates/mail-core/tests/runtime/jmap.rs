@@ -45,6 +45,12 @@ struct Setup {
     _dir: tempfile::TempDir,
 }
 
+fn password(text: &str) -> Arc<mail_core::secrets::Held> {
+    Arc::new(mail_core::secrets::Held::new(Credential::Password(
+        SecretText::new(text.to_owned()),
+    )))
+}
+
 async fn setup() -> Setup {
     let fake = jmap_fake::start().await;
     let (dir, store) = seed::open().await;
@@ -61,19 +67,13 @@ async fn setup() -> Setup {
     )
     .await
     .unwrap());
-    let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
-    for purpose in [
-        mail_core::secrets::Slot::IncomingPassword,
-        mail_core::secrets::Slot::OutgoingPassword,
-    ] {
-        secrets
-            .blocking_set(
-                &mail_core::secrets::Entry::new(&acct_account(), purpose),
-                &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-            )
-            .unwrap();
-    }
-    let engine = JmapEngine::new(acct_account(), preset.plan, store.clone(), secrets).unwrap();
+    let engine = JmapEngine::new(
+        acct_account(),
+        preset.plan,
+        store.clone(),
+        password(PASSWORD),
+    )
+    .unwrap();
     Setup {
         fake,
         store,
@@ -644,18 +644,8 @@ async fn a_push_with_a_new_state_wakes_the_watch() {
 #[tokio::test]
 async fn a_refused_password_stops_the_pass_and_says_so() {
     let mut s = setup().await;
-    let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
-    secrets
-        .blocking_set(
-            &mail_core::secrets::Entry::new(
-                &acct_account(),
-                mail_core::secrets::Slot::IncomingPassword,
-            ),
-            &Credential::Password(SecretText::new("wrong".to_owned())),
-        )
-        .unwrap();
     let plan = presets::jmap(USER, s.fake.session_url().parse().unwrap(), HttpAuth::Basic).plan;
-    s.engine = JmapEngine::new(acct_account(), plan, s.store.clone(), secrets).unwrap();
+    s.engine = JmapEngine::new(acct_account(), plan, s.store.clone(), password("wrong")).unwrap();
     let cancel = CancellationToken::new();
     let report = whole(&mut s.engine, &cancel).await;
     assert!(report.verdict.reauth, "{report:?}");
@@ -1390,4 +1380,157 @@ async fn a_jmap_send_refused_for_good_is_dropped_with_its_reason() {
     }
     assert_eq!(second, SendState::Queued);
     assert_eq!(tried, 1);
+}
+
+/// The change is refused for one email of two: the other has it on the server, and keeps it here.
+#[tokio::test]
+async fn a_change_refused_for_one_email_is_undone_for_that_one_alone() {
+    let mut s = setup().await;
+    let ids = seed(&s.fake);
+    pass(&mut s).await;
+    let took = held(&s.store, 1).await.unwrap();
+    let refused = held(&s.store, 2).await.unwrap();
+    s.fake.state.lock().unwrap().refuse_update = Some(ids[1].clone());
+    let both = |star| Patch {
+        id: ChangeId::generate(),
+        changes: vec![
+            Change::MessageStar(took.id, star),
+            Change::MessageStar(refused.id, star),
+        ],
+    };
+    apply(&s.store, &both(Star::Starred)).await;
+    enqueue(
+        &s.store,
+        RemoteIntent::SetFlags {
+            messages: vec![took.id, refused.id],
+            read: None,
+            star: Some(Star::Starred),
+        },
+        &both(Star::Unstarred),
+    )
+    .await;
+    whole(&mut s.engine, &CancellationToken::new()).await;
+    assert_eq!(held(&s.store, 1).await.unwrap().star, Star::Starred);
+    assert_eq!(held(&s.store, 2).await.unwrap().star, Star::Unstarred);
+}
+
+/// The server forgot the state this client last synced to: what changed meanwhile on a message
+/// already held is still learned.
+#[tokio::test]
+async fn a_state_the_server_forgot_still_brings_the_flags_changed_since() {
+    let mut s = setup().await;
+    let ids = seed(&s.fake);
+    pass(&mut s).await;
+    assert_eq!(held(&s.store, 1).await.unwrap().read, ReadState::Unread);
+    {
+        let mut state = s.fake.state.lock().unwrap();
+        state.touch(&ids[0], |e| e.keywords.push("$seen".to_owned()));
+        state.oldest = state.state;
+    }
+    pass(&mut s).await;
+    assert_eq!(held(&s.store, 1).await.unwrap().read, ReadState::Read);
+}
+
+/// Changes answered a few at a time are all followed in one pass.
+#[tokio::test]
+async fn changes_that_come_in_several_pages_all_arrive_in_one_pass() {
+    let mut s = setup().await;
+    seed(&s.fake);
+    pass(&mut s).await;
+    {
+        let mut state = s.fake.state.lock().unwrap();
+        state.changes_per_call = Some(1);
+        for n in 10..15 {
+            state.deliver(
+                &raw(n, "More", "about herons"),
+                &["mbI"],
+                &[],
+                "2026-09-02T09:00:00Z",
+            );
+        }
+    }
+    let report = pass(&mut s).await;
+    assert_eq!((report.headers_fetched, report.bodies_fetched), (5, 5));
+    assert_eq!(s.fake.calls("Email/changes").len(), 5);
+}
+
+/// A source of tokens that has one more to give after the first is refused.
+struct Renewing {
+    renewed: std::sync::atomic::AtomicUsize,
+    /// Whether the token it renews to is one the server takes.
+    good: bool,
+}
+
+type TokenAnswer<'a, T> = std::pin::Pin<
+    Box<dyn Future<Output = Result<T, mail_core::secrets::CredentialError>> + Send + 'a>,
+>;
+
+impl mail_core::secrets::TokenSource for Renewing {
+    fn ahead<'a>(&'a self, _: mail_core::secrets::Token) -> TokenAnswer<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn after_refusal<'a>(
+        &'a self,
+        _: mail_core::secrets::Token,
+    ) -> TokenAnswer<'a, mail_core::secrets::AfterRefusal> {
+        Box::pin(async {
+            self.renewed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(mail_core::secrets::AfterRefusal::TryAgain)
+        })
+    }
+
+    fn current<'a>(&'a self, _: mail_core::secrets::Token) -> TokenAnswer<'a, Credential> {
+        Box::pin(async {
+            let renewed = self.renewed.load(std::sync::atomic::Ordering::SeqCst);
+            let token = match (renewed, self.good) {
+                (0, _) => "first",
+                (_, true) => "second",
+                (_, false) => "wrong",
+            };
+            Ok(Credential::Bearer(SecretText::new(token.to_owned())))
+        })
+    }
+}
+
+async fn signed_in_by(s: &mut Setup, good: bool) -> Arc<Renewing> {
+    let tokens = Arc::new(Renewing {
+        renewed: 0.into(),
+        good,
+    });
+    s.fake.state.lock().unwrap().token = Some("first".to_owned());
+    let plan = presets::jmap(
+        USER,
+        s.fake.session_url().parse().unwrap(),
+        HttpAuth::Bearer,
+    )
+    .plan;
+    s.engine = JmapEngine::new(acct_account(), plan, s.store.clone(), tokens.clone()).unwrap();
+    tokens
+}
+
+/// A token refused between two requests is renewed once, and the pass does not notice.
+#[tokio::test]
+async fn a_token_refused_part_way_is_renewed_once_and_the_pass_goes_on() {
+    let mut s = setup().await;
+    seed(&s.fake);
+    let tokens = signed_in_by(&mut s, true).await;
+    s.engine.connect().await.unwrap();
+    s.fake.state.lock().unwrap().token = Some("second".to_owned());
+    pass(&mut s).await;
+    assert!(held(&s.store, 1).await.is_some());
+    assert_eq!(tokens.renewed.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// A server that refuses the renewed token too does not send the person to sign in again.
+#[tokio::test]
+async fn a_renewed_token_refused_as_well_does_not_ask_for_a_sign_in() {
+    let mut s = setup().await;
+    let _tokens = signed_in_by(&mut s, false).await;
+    s.engine.connect().await.unwrap();
+    s.fake.state.lock().unwrap().token = Some("second".to_owned());
+    let report = whole(&mut s.engine, &CancellationToken::new()).await;
+    assert!(!report.verdict.reauth, "{report:?}");
+    assert!(!report.needs_attention.is_empty());
 }

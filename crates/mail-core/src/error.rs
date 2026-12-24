@@ -163,7 +163,7 @@ impl Retryable for CoreError {
             CoreError::Store(e) => e.retry(),
             CoreError::Runtime(e) => e.retry(),
             CoreError::Mime(e) => e.retry(),
-            CoreError::Proto(e) => crate::runtime::error::proto_retry(e),
+            CoreError::Proto(e) => crate::backend::proto_retry(e),
             CoreError::Vault(e) => crate::secrets::SecretTrouble::of_vault(e).retry(),
             CoreError::Account(AccountError::KeyringUnreachable { why, .. }) => {
                 crate::secrets::SecretTrouble::Unreachable(why).retry()

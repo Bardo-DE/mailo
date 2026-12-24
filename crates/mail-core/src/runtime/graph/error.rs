@@ -4,7 +4,7 @@
 //! from the variant what is done about it. The words are the `Display`, for a log or a window to
 //! show; nothing is decided from them.
 
-use crate::runtime::refusal::{Class, WAIT, classify};
+use crate::net::refusal::{Class, WAIT, classify};
 use mail_domain::{Retry, Retryable};
 use std::fmt;
 use std::time::Duration;

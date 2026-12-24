@@ -11,8 +11,8 @@
 //! A redirect to `http:` is refused outright: the request would leave in the clear.
 
 use crate::net::clients::Redirects;
+use crate::net::refusal::{Class, WAIT, classify};
 use crate::runtime::RuntimeError;
-use crate::runtime::refusal::{Class, WAIT, classify};
 use email_headers::{HttpsUrl, ONE_CLICK};
 use mail_domain::{Retry, Retryable};
 use reqwest::redirect::{Attempt, Policy};

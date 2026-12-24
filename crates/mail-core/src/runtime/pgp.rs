@@ -6,9 +6,9 @@
 
 use crate::runtime::RuntimeError;
 use crate::runtime::crypto::{timestamp, to_domain};
-use crate::runtime::error::{KeyKind, UnusableCredential};
 use crate::runtime::reading;
 use crate::secrets::Vault;
+use crate::secrets::{KeyKind, UnusableCredential};
 use email_crypto::openpgp::{Fingerprint, SecretKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;

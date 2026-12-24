@@ -20,12 +20,13 @@ use crate::net::NetError;
 use crate::net::Transport;
 use crate::net::time::Clock;
 use crate::runtime::error::Logged;
-use crate::runtime::error::{UnusableCredential, refused_fresh};
+use crate::runtime::error::refused_fresh;
 use crate::runtime::pass::{
     OUTBOX_LOOK, dispatched, first_stored, given_up, hold_folder, note_state, settle,
 };
 use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
 use crate::runtime::{RuntimeError, SyncReport, drive, drive_within};
+use crate::secrets::UnusableCredential;
 use crate::secrets::tokens::{AfterRefusal, Token, TokenSource};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;

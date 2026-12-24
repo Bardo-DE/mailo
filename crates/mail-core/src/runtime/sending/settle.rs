@@ -1,7 +1,7 @@
 //! How an attempt on a queued operation settles: the row, the draft, the pass, and what is
 //! left to do, as one value.
 //!
-//! The drain of every protocol (SMTP and Graph in `crate::engine`, JMAP in [`crate::runtime::jmap`]) makes
+//! The drain of every protocol (SMTP and Graph in `crate::engine`, JMAP in [`crate::runtime::courier`]) makes
 //! the attempt, then asks here what it came to. The answer is a [`Settled`], a function of the
 //! operation, whose credential it used and what the server said, with no store, clock or
 //! network in it; each drain carries it out in the order it lists, with its own means of keeping
