@@ -54,7 +54,8 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time"]
 zbus.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# The login item's `SMAppService` call, which needs `unsafe`: the one crate allowed it.
+# What needs `unsafe`, in the one crate allowed it: the login item's `SMAppService` call, and the
+# URL and Dock events the handoff hears.
 mail-appkit.workspace = true
 objc2.workspace = true
 # `NSWorkspace`'s mailto: handler and the request to change it (`mail_handler`), which hears its

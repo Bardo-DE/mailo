@@ -156,7 +156,10 @@ macro_rules! wait_on {
         // Past the bound the notification is still shown; only its click opens nothing.
         if let Some(_place) = $waiting.enter() {
             let mut clicked = None;
-            // A notification closed without an answer is a click nobody made.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a notification closed without an answer is a click nobody made"
+            )]
             let _ = $shown.wait_for_response(|response: &NotificationResponse| {
                 clicked = answer(response, &$notification.opens, $notification.reply);
             });

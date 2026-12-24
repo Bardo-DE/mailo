@@ -178,6 +178,32 @@ mod tests {
     use super::*;
     use ui_components::words::Word;
 
+    /// What the system says in `mundy`'s words, in the kit's: only "more" contrast is more, and
+    /// one that says nothing has the first run's look.
+    #[test]
+    fn what_the_system_prefers_is_the_kits_look() {
+        assert_eq!(
+            system_settings(Preferences::default()),
+            SystemSettings::default()
+        );
+        let mut said = Preferences::default();
+        said.color_scheme = ColorScheme::Dark;
+        said.reduced_motion = ReducedMotion::Reduce;
+        said.contrast = mundy::Contrast::More;
+        assert_eq!(
+            system_settings(said),
+            SystemSettings::default()
+                .with_scheme(Scheme::Dark)
+                .with_reduced_motion(true)
+                .with_contrast(Contrast::High)
+        );
+        for other in [mundy::Contrast::Less, mundy::Contrast::Custom] {
+            said.contrast = other;
+            let look = system_settings(said);
+            assert_eq!(look, look.with_contrast(Contrast::Normal), "{other:?}");
+        }
+    }
+
     /// The words mailo stores are the kit's own, so a look brought over keeps its meaning.
     #[test]
     fn every_stored_word_is_the_kits_of_the_same_name() {

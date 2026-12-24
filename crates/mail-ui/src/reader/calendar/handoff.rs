@@ -113,9 +113,12 @@ impl CalendarStore for Handoff {
         let path = self.dir.join(file_name(&event.uid));
         write_new(&path, event.ics.as_bytes())
             .map_err(|e| CalendarError::service(errors::EVENT_FILE_NOT_WRITTEN, e))?;
-        self.opens.open(&path).map_err(|why| {
-            CalendarError::service_failed(errors::event_file_not_opened(&why.to_string()))
-        })?;
+        // The system may take its time to answer, and this is polled on the window's own thread.
+        let (opens, file) = (self.opens.clone(), path.clone());
+        tokio::task::spawn_blocking(move || opens.open(&file))
+            .await
+            .unwrap_or_else(|stopped| Err(stopped.to_string()))
+            .map_err(|why| CalendarError::service_failed(errors::event_file_not_opened(&why)))?;
         Ok(Stored {
             calendar: calendar.to_owned(),
             uid: event.uid.clone(),
