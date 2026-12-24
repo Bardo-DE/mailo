@@ -59,6 +59,7 @@ impl Pop3Engine {
                 login: Login::Apart,
                 caps: Some(caps),
                 listed: None,
+                sizes: Default::default(),
                 since: None,
                 plan,
             },

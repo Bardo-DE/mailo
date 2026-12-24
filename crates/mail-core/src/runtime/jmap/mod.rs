@@ -66,6 +66,7 @@ impl JmapEngine {
                 login: Login::Shared,
                 caps: None,
                 listed: None,
+                sizes: Default::default(),
                 since: None,
                 plan,
             },

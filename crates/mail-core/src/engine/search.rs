@@ -2,19 +2,19 @@
 //!
 //! It ends as every search does: the addresses the server named, newest first and at most
 //! [`SERVER_HITS`]; those not held here fetched as headers and absorbed by
-//! [`AccountEngine::absorb_headers`], the path a sync keeps headers by; the new ones marked as
+//! [`Courier::headers`](crate::runtime::courier::Courier), the path a sync keeps headers by; the new ones marked as
 //! found on the server.
 
 use super::AccountEngine;
-use crate::runtime::pass::first_stored;
+use crate::backend::Depth;
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
-use crate::runtime::{RuntimeError, drive};
+use crate::runtime::{RuntimeError, SyncReport, drive};
 use jiff::Timestamp;
-use mail_domain::{Filter, LabelId, MailboxRef, ProtoOp, RemoteRef};
+use mail_domain::{Filter, LabelId, MailboxRef, RemoteRef};
+use mail_proto::Backend;
 use mail_proto::backend::{Found, ImapBackend};
 use mail_proto::search::imap::ImapCtx;
 use mail_proto::search::{Asked, imap};
-use mail_proto::{Backend, ProtoOutcome};
 use mail_store::{message, remote};
 use tokio_util::sync::CancellationToken;
 
@@ -38,7 +38,7 @@ impl AccountEngine<ImapBackend> {
             .collect();
         let caps = self.caps().clone();
         let ctx = ImapCtx {
-            account: self.account.clone(),
+            account: self.courier.account.clone(),
             folders: &folders,
             roles: &caps.folders,
             labels: caps.labels,
@@ -77,29 +77,13 @@ impl AccountEngine<ImapBackend> {
             room -= remotes.len();
             hits.more += count.saturating_sub(remotes.len() as u64);
             let mailbox = MailboxRef {
-                account: self.account.clone(),
+                account: self.courier.account.clone(),
                 path: mailbox,
             };
             let wanted = self.not_held(&remotes).await?;
             if !wanted.is_empty() {
-                let outcome = self
-                    .run(ProtoOp::FetchHeaders { remotes: wanted }, cancel)
+                self.keep_found(&mailbox, &wanted, cancel, now, &mut hits)
                     .await?;
-                if let ProtoOutcome::Fetched {
-                    items,
-                    flags,
-                    flag_colors,
-                    label_names,
-                } = outcome
-                {
-                    let said = super::Said {
-                        flags,
-                        flag_colors,
-                        label_names,
-                    };
-                    self.keep_found(&mailbox, items, said, now, &mut hits)
-                        .await?;
-                }
             }
             hits.hold(self.held(&remotes).await?);
         }
@@ -107,11 +91,11 @@ impl AccountEngine<ImapBackend> {
     }
 }
 
-impl<B: Backend> AccountEngine<B> {
+impl<B: Backend + Send> AccountEngine<B> {
     /// Of `remotes`, those that name nothing held here.
     async fn not_held(&self, remotes: &[RemoteRef]) -> Result<Vec<RemoteRef>, RuntimeError> {
-        let mut read = self.store.read().await?;
-        let held = remote::held_at(&mut read, &self.account, remotes).await?;
+        let mut read = self.courier.store.read().await?;
+        let held = remote::held_at(&mut read, &self.courier.account, remotes).await?;
         drop(read);
         Ok(remotes
             .iter()
@@ -125,31 +109,36 @@ impl<B: Backend> AccountEngine<B> {
         &self,
         remotes: &[RemoteRef],
     ) -> Result<Vec<mail_domain::MessageId>, RuntimeError> {
-        let mut read = self.store.read().await?;
-        Ok(remote::held_at(&mut read, &self.account, remotes)
+        let mut read = self.courier.store.read().await?;
+        Ok(remote::held_at(&mut read, &self.courier.account, remotes)
             .await?
             .into_iter()
             .map(|(_, id)| id)
             .collect())
     }
 
-    /// Keep headers a search fetched, and mark what is new to this computer as found there.
+    /// Fetch and keep the headers at `wanted`, and mark what is new to this computer as found
+    /// there.
     async fn keep_found(
-        &self,
+        &mut self,
         mailbox: &MailboxRef,
-        items: Vec<(RemoteRef, Vec<u8>)>,
-        said: super::Said,
+        wanted: &[RemoteRef],
+        cancel: &CancellationToken,
         now: Timestamp,
         hits: &mut ServerHits,
     ) -> Result<(), RuntimeError> {
-        // What a search could not read is logged where it was skipped; a search has no pass to
-        // report it to.
-        let stored = self.absorb_headers(mailbox, items, said, now).await?;
-        let new: Vec<_> = first_stored(&stored.patch).collect();
-        let mut write = self.store.write().await?;
-        message::mark_found(&mut write, &self.account, &new, now).await?;
+        self.courier.mailbox = mailbox.clone();
+        // What could not be read is logged where it was skipped; a search has no pass to report
+        // it to.
+        let mut report = SyncReport::default();
+        let depth = Depth::Headers { or_whole: false };
+        self.courier
+            .headers(&self.server, cancel, wanted, depth, now, &mut report)
+            .await?;
+        let mut write = self.courier.store.write().await?;
+        message::mark_found(&mut write, &self.courier.account, &report.arrived, now).await?;
         write.commit().await?;
-        hits.fetched += new.len();
+        hits.fetched += report.arrived.len();
         Ok(())
     }
 }

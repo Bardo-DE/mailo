@@ -51,6 +51,7 @@ pub(super) fn message(remote: RemoteRef, item: &Value) -> Message {
             hue: None,
             labels: None,
             role: None,
+            thread: None,
         }),
         remote,
         size,

@@ -3,6 +3,11 @@
 //! It knows [`crate::backend`]'s traits and no protocol. A page is saved before the next is asked
 //! for, and the cursor last; an action's reply is settled by what the server did, whole or not.
 
+mod decide;
+mod looks;
+
+pub use looks::PartBudget;
+
 use crate::backend::{
     self, Action, Bytes, Depth, Did, Got, Hits, Letter, Named, Next, Pull, Remote, Search, Seen,
     Start, Submit,
@@ -26,7 +31,7 @@ use mail_logic::dispatch::Dispatch;
 use mail_proto::{ProtoError, Refusal};
 use mail_store::outbox::Settle;
 use mail_store::{Store, account, folder, message, outbox, remote};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -47,6 +52,8 @@ pub(crate) struct Courier {
     pub caps: Option<AccountCaps>,
     /// Which listing of the folders is stored.
     pub listed: Option<String>,
+    /// How large the last listing said each message it named is.
+    pub sizes: HashMap<RemoteRef, u64>,
     /// How far back bodies are fetched by themselves. `None` for all the way.
     pub since: Option<Timestamp>,
     /// How the account receives and sends, which say who files the copy of a message sent and
@@ -113,7 +120,7 @@ impl Courier {
 
     /// Where a message in this mailbox is filed when the server says nothing but the folder it is
     /// in. For one the store knows no folder for that is `Archive`, which moves nothing.
-    fn filed(&self, mailbox: &MailboxRef) -> MailboxRole {
+    pub fn filed(&self, mailbox: &MailboxRef) -> MailboxRole {
         self.caps.as_ref().map_or(MailboxRole::Archive, |caps| {
             caps.folders.filed_as(&mailbox.path)
         })
@@ -342,7 +349,7 @@ impl Courier {
     }
 
     /// Fetch and store the headers of `wanted`, with their flags, labels and filing.
-    async fn headers(
+    pub async fn headers(
         &self,
         pull: &dyn Pull,
         cancel: &CancellationToken,
@@ -410,7 +417,11 @@ impl Courier {
             report.arrived.extend(first_stored(&stored.patch));
         }
         keep_server_sizes(&self.store, &self.account, sizes).await?;
-        self.write(seen, Vec::new(), None, now).await
+        self.write(seen, Vec::new(), None, now)
+            .await
+            .inspect_err(|e| {
+                report.stopped_by(e);
+            })
     }
 
     async fn keep(
@@ -443,16 +454,18 @@ impl Courier {
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
         let mut read = self.store.read().await?;
-        let backlog = crate::runtime::wanted::backlog(
+        let (backlog, _) = crate::runtime::wanted::backlog(
             &self.wanted,
             &mut read,
             &self.mailbox,
+            &self.sizes,
             self.since,
             now,
             budget as u32,
         )
         .await?;
         drop(read);
+        let backlog: Vec<RemoteRef> = backlog.into_iter().map(|(remote, _)| remote).collect();
         for batch in backlog.chunks(WHOLE_AT_ONCE) {
             let Got { got, end } = pull.fetch(batch, Depth::Whole, cancel).await;
             report.bodies_fetched += self.keep_bodies(got, now, report).await?;
@@ -615,10 +628,25 @@ impl Courier {
         cursor: Option<SyncCursor>,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
+        self.write_as(UidValidity::Same, seen, gone, cursor, now)
+            .await
+    }
+
+    /// [`Courier::write`], in a mailbox whose addresses stand as `validity` says. One write: with
+    /// the addresses dropped and not yet given again, a message would have none.
+    async fn write_as(
+        &self,
+        validity: UidValidity,
+        seen: Vec<Seen>,
+        gone: Vec<RemoteRef>,
+        cursor: Option<SyncCursor>,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
         if seen.is_empty() && gone.is_empty() && cursor.is_none() {
             return Ok(());
         }
         let mut ingest = Ingest {
+            validity,
             gone,
             cursor,
             ..self.nothing()
@@ -631,6 +659,7 @@ impl Courier {
             hue,
             labels,
             role,
+            thread,
         } in seen
         {
             ingest
@@ -639,6 +668,9 @@ impl Courier {
             ingest
                 .label_names
                 .extend(labels.map(|labels| (remote.clone(), labels)));
+            ingest
+                .provider_threads
+                .extend(thread.map(|thread| (remote.clone(), thread)));
             filed.extend(role.map(|role| (remote.clone(), role)));
             ingest.flags.push((remote, read, star));
         }

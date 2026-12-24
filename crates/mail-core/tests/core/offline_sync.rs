@@ -133,10 +133,16 @@ struct Scripted {
 impl Backend for Scripted {
     fn begin(&mut self, op: ProtoOp) -> Progress<ProtoOutcome> {
         Progress::Done(match op {
-            ProtoOp::FetchEnvelopes { mailbox, .. } => ProtoOutcome::Ingested(Box::new(Ingest {
+            ProtoOp::FetchEnvelopes { mailbox, .. }
+            | ProtoOp::FetchFlags { mailbox, .. }
+            | ProtoOp::ListRemote { mailbox, .. } => ProtoOutcome::Ingested(Box::new(Ingest {
                 mailbox,
                 validity: UidValidity::Same,
-                cursor: None,
+                cursor: Some(SyncCursor::Imap {
+                    uidvalidity: 1,
+                    uidnext: 9,
+                    modseq: None,
+                }),
                 messages: Vec::new(),
                 flags: Vec::new(),
                 flag_colors: Vec::new(),

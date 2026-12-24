@@ -57,6 +57,7 @@ impl GraphEngine {
                 login: Login::Apart,
                 caps: Some(caps),
                 listed: None,
+                sizes: Default::default(),
                 since: None,
                 plan: plan.clone(),
             },

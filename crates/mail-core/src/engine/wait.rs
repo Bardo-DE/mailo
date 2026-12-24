@@ -26,7 +26,7 @@ enum Ended {
     Cancelled,
 }
 
-impl<B: Backend> AccountEngine<B> {
+impl<B: Backend + Send> AccountEngine<B> {
     /// Wait for new mail, the way the server prefers, or until the outbox has something due.
     ///
     /// IDLE where the server offers it, raced against the outbox and held for at most
@@ -46,8 +46,8 @@ impl<B: Backend> AccountEngine<B> {
         let started = self.clock.now();
         let (clock, store, account, every) = (
             self.clock.clone(),
-            self.store.clone(),
-            self.account.clone(),
+            self.courier.store.clone(),
+            self.courier.account.clone(),
             self.cadence.outbox,
         );
         let alarm = || {
@@ -63,7 +63,7 @@ impl<B: Backend> AccountEngine<B> {
 
         // An account that keeps its mail here has no server to park in IDLE on, whatever its
         // stored capabilities say: it only ever sleeps.
-        let server = self.plan.incoming.caps().has_server;
+        let server = self.courier.plan.incoming.caps().has_server;
         if server && matches!(self.caps().watch, WatchMode::Idle) {
             let alarm = alarm();
             // IDLE is not held for ever: past `IDLE_REARM` it is ended in protocol and the wait

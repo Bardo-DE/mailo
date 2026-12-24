@@ -131,7 +131,10 @@ impl Drop for Claim {
 /// What a body pass over `mailbox` fetches, in order, at most `limit`: [`ahead`] over the store's
 /// backlog, less what the window is fetching for itself and what could not be read when it was
 /// last asked for. The wanted conversations' messages stay in front whatever their size; the rest
-/// go smallest band first ([`by_band`]), where the store knows a size.
+/// go smallest band first ([`by_band`]), by the size in `listed` or the one the store knows.
+///
+/// Each comes with its size, `u64::MAX` for unknown, and beside them is how many at the front are
+/// of the wanted conversations.
 ///
 /// The backlog holds only messages dated at `since` or later, where it is given: an account
 /// downloaded only so far back. The conversations on the screen are wanted whatever their age,
@@ -140,10 +143,11 @@ pub async fn backlog(
     wanted: &Wanted,
     reads: &mut impl Reads,
     mailbox: &MailboxRef,
+    listed: &HashMap<RemoteRef, u64>,
     since: Option<Timestamp>,
     now: Timestamp,
     limit: u32,
-) -> Result<Vec<RemoteRef>, StoreError> {
+) -> Result<(Vec<(RemoteRef, u64)>, usize), StoreError> {
     let resting = remote::unreadable::since(reads, mailbox, now - UNREADABLE_RETRY).await?;
     let claimed = wanted.claimed();
     // A claim is the window's, made in whatever store it reads: one this store does not hold —
@@ -172,7 +176,12 @@ pub async fn backlog(
     let mut rest = remote::unfetched_in(reads, mailbox, since, asked).await?;
     rest.retain(|remote| !left_out.contains(remote));
     let (order, first) = ahead(&threads, hinted, rest, limit as usize);
-    let sizes: HashMap<RemoteRef, u64> = remote::server_sizes_at(reads, &mailbox.account, &order)
+    let unlisted: Vec<RemoteRef> = order
+        .iter()
+        .filter(|remote| !listed.contains_key(*remote))
+        .cloned()
+        .collect();
+    let held: HashMap<RemoteRef, u64> = remote::server_sizes_at(reads, &mailbox.account, &unlisted)
         .await?
         .into_iter()
         .collect();
@@ -181,12 +190,16 @@ pub async fn backlog(
         .map(|remote| {
             // An unknown size goes last: fetching something of unknown length ahead of a
             // known-small one is the wrong bet.
-            let size = sizes.get(&remote).copied().unwrap_or(u64::MAX);
+            let size = listed
+                .get(&remote)
+                .or(held.get(&remote))
+                .copied()
+                .unwrap_or(u64::MAX);
             (remote, size)
         })
         .collect();
     by_band(&mut order[first..]);
-    Ok(order.into_iter().map(|(remote, _)| remote).collect())
+    Ok((order, first))
 }
 
 /// The order a body pass fetches in: the wanted conversations' messages first, in the order the
@@ -308,5 +321,21 @@ mod tests {
         assert_eq!(header_slice(175, 25), 25);
         assert_eq!(header_slice(0, 5), 5);
         assert_eq!(header_slice(200, 0), 0);
+    }
+
+    #[test]
+    fn a_smaller_band_comes_first_and_a_band_keeps_its_order() {
+        let sized = |uidl: &str, size: u64| {
+            let uidl = uidl.to_owned();
+            (RemoteRef::Pop { uidl }, size)
+        };
+        let huge = sized("huge", 5 * 1024 * 1024);
+        let medium = sized("medium", 200 * 1024);
+        let newer = sized("small, newer and larger", 4_000);
+        let older = sized("small, older", 3_000);
+        let unknown = sized("unknown", u64::MAX);
+        let mut wanted = [&huge, &unknown, &medium, &newer, &older].map(Clone::clone);
+        by_band(&mut wanted);
+        assert_eq!(wanted, [newer, older, medium, huge, unknown]);
     }
 }

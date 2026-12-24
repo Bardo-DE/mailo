@@ -2,7 +2,7 @@
 //!
 //! [`Pull`] reads: the folders, a page of what changed, the messages named. [`Remote`] does: one
 //! [`Action`] at a time. The rest ([`Search`], [`Push`], [`Quota`], [`AutoReply`]) are what only
-//! some servers offer. [`Books`] is an address book server's. Nothing here keeps anything: the caller ([`crate::runtime::courier`])
+//! some servers offer, as are [`Recheck`] and [`Parts`]. [`Books`] is an address book server's. Nothing here keeps anything: the caller ([`crate::runtime::courier`])
 //! decides what is wanted, saves what comes, and saves the cursor last.
 //!
 //! Every method takes `&self`, so one session serves them all and a wait can sit beside a pass.
@@ -21,10 +21,11 @@ use crate::secrets::UnusableCredential;
 use jiff::Timestamp;
 use mail_domain::mime::MimeError;
 use mail_domain::{
-    AccountCaps, DeliveryReport, Filter, Folder, FolderWork, Hue, LabelId, MailboxRole, ReadState,
-    RemoteRef, Retry, Retryable, Star, SyncCursor, SystemFlag, Vacation,
+    AccountCaps, DeliveryReport, Filter, Folder, FolderWork, Hue, LabelId, MailboxRole, PartTree,
+    ReadState, RemoteRef, Retry, Retryable, Section, Star, SyncCursor, SystemFlag, Vacation,
 };
 use mail_proto::{ProtoError, Refusal, SizeLimit, Storage};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
@@ -181,6 +182,8 @@ pub struct Seen {
     pub labels: Option<Vec<String>>,
     /// Where it is filed. `None` where only the folder it is in says so.
     pub role: Option<MailboxRole>,
+    /// The server's own name for its conversation, where it says one apart from the headers.
+    pub thread: Option<String>,
 }
 
 /// How much of a message is asked for.
@@ -294,6 +297,55 @@ pub trait Pull: Send + Sync {
         depth: Depth,
         cancel: &'a CancellationToken,
     ) -> Answer<'a, Got<Message>>;
+}
+
+/// What left a folder.
+#[derive(Debug)]
+pub struct Gone {
+    pub gone: Vec<RemoteRef>,
+    /// What changed on those still there, where the server said that too.
+    pub seen: Vec<Seen>,
+    /// Where the folder stands now, where the server said.
+    pub cursor: Option<SyncCursor>,
+}
+
+/// Asking again about mail held here, for a server whose pages say only what is new.
+pub trait Recheck: Send + Sync {
+    /// The state of the messages of `mailbox`: of those changed since `since` where the server
+    /// can say which did, of all of them where it cannot.
+    fn states<'a>(
+        &'a self,
+        mailbox: &'a str,
+        since: Option<&'a SyncCursor>,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Page, Error>>;
+
+    /// Which of `held` are no longer in `mailbox`, last looked at when it stood at `since`.
+    fn gone<'a>(
+        &'a self,
+        mailbox: &'a str,
+        held: &'a [RemoteRef],
+        since: Option<&'a SyncCursor>,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Gone, Error>>;
+}
+
+/// Fetching a message a part at a time.
+pub trait Parts: Send + Sync {
+    /// How each message is made up. One the server cannot describe is left out.
+    fn trees<'a>(
+        &'a self,
+        remotes: &'a [RemoteRef],
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Vec<(RemoteRef, PartTree)>, Error>>;
+
+    /// `sections` of one message, by name and as the server sent them: still encoded.
+    fn sections<'a>(
+        &'a self,
+        remote: &'a RemoteRef,
+        sections: Vec<Section>,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<HashMap<String, Vec<u8>>, Error>>;
 }
 
 /// One thing to do on the server, whole: bytes and not a name for them.

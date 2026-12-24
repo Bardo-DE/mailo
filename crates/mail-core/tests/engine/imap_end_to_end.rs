@@ -2108,7 +2108,7 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
 
     let e = it
         .engine
-        .refresh_folders(&cancel)
+        .refresh_folders()
         .await
         .expect_err("the same listing, asked for on its own");
     assert!(

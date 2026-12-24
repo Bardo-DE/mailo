@@ -10,7 +10,7 @@
 
 use crate::fixture::{acct_account, inbox, now};
 use mail_core::engine::AccountEngine;
-use mail_core::fixtures::{in_read, seed};
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::Arrival;
 use mail_core::{Store, read};
 use mail_domain::*;
@@ -128,11 +128,6 @@ impl Backend for Scripted {
     fn caps(&self) -> &AccountCaps {
         &self.caps
     }
-
-    /// The envelope walk's answer: the message, and its size on the server.
-    fn surveyed(&self) -> Vec<(RemoteRef, u64)> {
-        vec![(remote(), 9_000_500)]
-    }
 }
 
 /// Somewhere for the engine to connect before it asks the backend anything. Nothing is read or
@@ -160,7 +155,7 @@ async fn fixture(structure_fails: bool) -> Fixture {
     let (dir, store) = seed::open().await;
     let store = Arc::new(store);
     seed::add(&store, &acct_account(), "me@example.test").await;
-    // What the header pass left: the message listed, with no body yet.
+    // What the header pass left: the message listed and its size, with no body yet.
     mail_core::runtime::absorb(
         &store,
         acct_account(),
@@ -175,6 +170,13 @@ async fn fixture(structure_fails: bool) -> Fixture {
     )
     .await
     .unwrap();
+    let held = the_message(&store).await.id;
+    in_write!(store, |write| mail_store::message::hold_server_sizes(
+        &mut write,
+        &[(held, 9_000_500)]
+    )
+    .await
+    .unwrap());
 
     let caps = AccountCaps {
         labels: ServerLabels::LocalOnly,
@@ -318,4 +320,57 @@ async fn a_server_that_cannot_describe_the_message_sends_it_whole() {
     let message = the_message(&it.store).await;
     assert_eq!(message.attachments[0].name, "report.pdf");
     assert!(message.attachments[0].is_here(), "held, as before");
+}
+
+/// One that could not be read is left alone for a day, and does not use up the pass's allowance:
+/// a mailbox that begins with such messages would otherwise fetch nothing, pass after pass.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_could_not_be_read_rests_without_taking_anothers_place() {
+    let mut it = fixture(false).await;
+    let newer = RemoteRef::Imap {
+        mailbox: "INBOX".to_owned(),
+        uidvalidity: 1,
+        uid: 8,
+    };
+    let raw = HEADER
+        .replace("report@", "newer@")
+        .replace("14 Nov", "15 Nov");
+    mail_core::runtime::absorb(
+        &it.store,
+        acct_account(),
+        inbox(),
+        None,
+        vec![Arrival {
+            remote: newer.clone(),
+            raw: raw.into_bytes(),
+        }],
+        true,
+        now(),
+    )
+    .await
+    .unwrap();
+    in_write!(it.store, |write| mail_store::remote::unreadable::mark(
+        &mut write,
+        &acct_account(),
+        &[newer],
+        now()
+    )
+    .await
+    .unwrap());
+    let cancel = CancellationToken::new();
+    let day = jiff::SignedDuration::from_hours(25);
+    for (at, asked) in [
+        (now(), "the older, by its parts"),
+        (now() + day, "the newer, whole"),
+    ] {
+        it.asked.lock().unwrap().clear();
+        let report = it
+            .engine
+            .fetch_bodies(&inbox(), &cancel, at, 1)
+            .await
+            .unwrap();
+        assert_eq!(report.bodies_fetched, 1, "{asked}");
+        let parted = it.asked.lock().unwrap()[0] == "structure";
+        assert_eq!(parted, asked.starts_with("the older"), "{asked}");
+    }
 }

@@ -4,6 +4,8 @@
 //! So the one an operation finished on is kept for the next, which begins with its first command
 //! and not with a greeting.
 
+mod read;
+
 use super::Line;
 use super::drive::{QUIET, drive_within};
 use crate::backend::{Answer, Error};
@@ -11,7 +13,7 @@ use crate::net::time::Clock;
 use crate::net::{NetError, Transport};
 use crate::secrets::TokenSource;
 use crate::secrets::tokens::{AfterRefusal, Token};
-use mail_domain::{Endpoint, ProtoOp, RemoteRef, Retry, Retryable};
+use mail_domain::{AccountCaps, AccountId, Endpoint, ProtoOp, RemoteRef, Retry, Retryable};
 use mail_logic::fetch::IDLE_REARM;
 use mail_proto::{Backend, IoReady, Machine, Progress, ProtoError, ProtoOutcome};
 use std::pin::Pin;
@@ -27,6 +29,7 @@ pub type Dial = Arc<
 
 /// One account's connection to its server.
 pub(crate) struct Imap<B> {
+    account: AccountId,
     /// `None` for an account that keeps its mail here.
     server: Option<Endpoint>,
     dial: Option<Dial>,
@@ -45,8 +48,9 @@ struct Wire<B> {
 }
 
 impl<B: Backend> Imap<B> {
-    pub fn new(server: Option<Endpoint>, backend: B) -> Self {
+    pub fn new(account: AccountId, server: Option<Endpoint>, backend: B) -> Self {
         Self {
+            account,
             server,
             dial: None,
             tokens: None,
@@ -98,6 +102,11 @@ impl<B: Backend> Imap<B> {
     /// Every address the last listing found, with its size where one is known.
     pub async fn surveyed(&self) -> Vec<(RemoteRef, u64)> {
         self.wire.lock().await.backend.surveyed()
+    }
+
+    /// What the server was last seen to support.
+    pub async fn believed(&self) -> AccountCaps {
+        self.wire.lock().await.backend.caps().clone()
     }
 
     /// Do `op`, with the bytes it uploads if it uploads any: with a token that is fresh, and once

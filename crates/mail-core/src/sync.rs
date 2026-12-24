@@ -28,9 +28,10 @@ mod quota;
 mod run;
 mod search;
 
-use crate::engine::{AccountEngine, PartBudget};
+use crate::engine::AccountEngine;
 use crate::error::{CoreError, Logged};
 use crate::runtime::SyncReport;
+use crate::runtime::courier::PartBudget;
 use crate::secrets::Credential;
 use crate::secrets::tokens::{self, Now};
 use crate::secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
@@ -853,7 +854,7 @@ pub enum Mode {
 /// How the pass ended is the return. Passes over time are the scheduler's
 /// (`crate::engine::schedule`), which `mailo watch` and the window share; what a watch says
 /// between them is [`watcher::told`].
-pub async fn drive<B: mail_proto::Backend>(
+pub async fn drive<B: mail_proto::Backend + Send>(
     engine: &mut AccountEngine<B>,
     account: &Configured,
     mailboxes: &[MailboxRef],

@@ -35,6 +35,7 @@ fn seen(email: &EmailSummary, mailboxes: &Mailboxes) -> Option<Seen> {
             hue: Some(email.hue()),
             labels: Some(labels),
             role: Some(role),
+            thread: None,
         }),
     }
 }
