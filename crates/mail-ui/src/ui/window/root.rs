@@ -216,7 +216,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
         Frame { spaces,
             style { {*STYLE} }
             div { class: "{css::app} {css::message_window}",
-                tabindex: "0",
+                tabindex: "-1",
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,
                 if shell.read().preview.is_some() {

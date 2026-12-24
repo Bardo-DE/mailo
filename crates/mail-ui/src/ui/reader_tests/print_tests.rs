@@ -245,10 +245,8 @@ async fn ctrl_p_with_nothing_open_does_nothing_and_with_a_thread_starts_printing
         "⌘P with nothing open changed the window"
     );
 
-    let row = seen.one(
-        "aria-label",
-        "Open Re: UIDL stability across a UIDVALIDITY change",
-    );
+    let row =
+        crate::ui::fixtures::row_named(&seen, "Re: UIDL stability across a UIDVALIDITY change");
     click(&mut dom, row);
     chord(&mut dom, "p", crate::ui::fixtures::PRIMARY, shell);
     assert_eq!(

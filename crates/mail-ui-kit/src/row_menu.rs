@@ -293,7 +293,8 @@ pub fn rows(groups: &[Vec<Pick>], summary: &ThreadSummary, now: Timestamp) -> Ve
             if *pick == Pick::Flags {
                 out.push(MenuItem::Submenu {
                     title: menus::FLAG.to_owned(),
-                    image: Some(MenuImage::Icon(icon(*pick))),
+                    // The colour it wears, red while it wears none: Star's glyph is Star's.
+                    image: Some(MenuImage::Swatch(swatch(summary.flag))),
                     availability: Availability::Enabled,
                     children: flag_rows(summary),
                 });

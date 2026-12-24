@@ -7,7 +7,7 @@
 //! leaves — and each has its menu on a right click, built here from its own state.
 
 use super::runs;
-use mail_domain::{Draft, DraftId, MessageId, ReadState, SendState, ThreadId, ThreadSummary};
+use mail_domain::{Draft, DraftId, MessageId, ReadState, SendState, Star, ThreadId, ThreadSummary};
 use mail_ui_kit::list_search::RowHit;
 use mail_ui_kit::menus::when_words;
 use mail_ui_kit::row_menu::{self as menu, Pick};
@@ -109,7 +109,6 @@ impl Listed {
         clock: mail_logic::when::HourCycle,
     ) -> RowModel {
         let subject = self.subject();
-        let label = copy::aria::open_row(&subject);
         match self {
             Listed::Thread(summary) | Listed::Message(summary, _) => {
                 // While a search is active the snippet is cut around its first match, and both
@@ -120,14 +119,23 @@ impl Listed {
                 };
                 let snippet =
                     (snippets && !snippet.is_empty()).then(|| runs(snippet, snippet_marks));
+                let name = sender(summary);
+                let time = mail_logic::when::listed(summary.last_date, now, zone, clock);
+                let unread = summary.read == ReadState::Unread;
+                let starred = summary.star == Star::Starred;
                 RowModel {
-                    name: sender(summary),
-                    subject: runs(&summary.subject, subject_marks),
+                    label: copy::aria::row(&name, unread, starred, &subject, &time),
+                    name,
+                    // With none, the words a draft with none says.
+                    subject: if summary.subject.trim().is_empty() {
+                        TextLine::from(subject)
+                    } else {
+                        runs(&summary.subject, subject_marks)
+                    },
                     lines: lines(snippet.is_some()),
                     snippet,
-                    time: mail_logic::when::listed(summary.last_date, now, zone, clock),
-                    emphasis: summary.read == ReadState::Unread,
-                    label,
+                    time,
+                    emphasis: unread,
                 }
             }
             Listed::Draft(draft) => {
@@ -141,18 +149,19 @@ impl Listed {
                         snippets.then(|| TextLine::from(draft.state.word())),
                     ),
                 };
+                let name = if who.is_empty() {
+                    copy::empty::NO_RECIPIENT.to_owned()
+                } else {
+                    who
+                };
                 RowModel {
-                    name: if who.is_empty() {
-                        copy::empty::NO_RECIPIENT.to_owned()
-                    } else {
-                        who
-                    },
+                    label: copy::aria::row(&name, false, false, &subject, &time),
+                    name,
                     subject: TextLine::from(subject),
                     lines: lines(snippet.is_some()),
                     snippet,
                     time,
                     emphasis: false,
-                    label,
                 }
             }
         }

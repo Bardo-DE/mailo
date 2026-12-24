@@ -105,7 +105,7 @@ fn a_space_left_on_an_account_tile_comes_back_whole() {
 }
 
 fn rows(page: &str) -> usize {
-    page.matches("aria-label=\"Open ").count()
+    crate::ui::fixtures::listed_subjects(page).len()
 }
 
 /// Render `dom` as work lands until `done` holds of the page, for at most the UI kit's settle bound

@@ -29,7 +29,7 @@ async fn a_new_account_with_no_mail_shows_placeholder_rows_and_no_caption() {
     settle_quiet(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     assert!(
-        page.matches("ds-skeleton-row").count() >= 8,
+        page.matches("data-outline=\"row\"").count() >= 8,
         "no placeholder rows: {page}"
     );
     // The rows alone: the window opens with no words over the list.

@@ -559,6 +559,25 @@ pub struct RawAsked {
     pub raw: Raw,
 }
 
+/// What waits for the whole list to be read before it is done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whole {
+    /// Pick every conversation the list holds.
+    SelectAll,
+    /// Open the last one.
+    OpenLast,
+}
+
+/// A [`Whole`] asked for, with what was listed when it was: asked of one list, it is not done
+/// to another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    what: Whole,
+    selected: usize,
+    account: Option<AccountId>,
+    search: String,
+}
+
 /// Everything the shell is currently showing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shell {
@@ -587,6 +606,9 @@ pub struct Shell {
     /// ([`Self::open`]). Always read through the list's ids, so a pick that has left the list
     /// is never acted on.
     pub picked: Picked,
+    /// What waits for the whole list ([`Self::want_whole`]). Opening, picking or choosing a
+    /// place drops it.
+    pub wanted: Option<Wanted>,
     /// Whether "Show images" was pressed for the thread currently open: the reader may fetch
     /// every one of its messages' remote images.
     ///
@@ -842,6 +864,7 @@ impl Default for Shell {
             single: Vec::new(),
             from_side: None,
             picked: Picked::none(),
+            wanted: None,
             show_remote_images: false,
             peek: Peek::Side,
             composing: None,
@@ -1174,6 +1197,7 @@ impl Shell {
             self.from_side = None;
             // What was picked was picked in the old list.
             self.picked = Picked::none();
+            self.wanted = None;
             // Consent is per thread, so changing what is shown revokes it.
             self.show_remote_images = false;
             self.preview = None;
@@ -1190,6 +1214,7 @@ impl Shell {
         self.focus = None;
         self.from_side = None;
         self.picked = Picked::clicked(thread);
+        self.wanted = None;
         self.show_remote_images = false;
         self.preview = None;
         self.raw = None;
@@ -1242,6 +1267,7 @@ impl Shell {
     /// A click on a conversation's row, among the listed `ids`: a plain one opens it, Ctrl
     /// picks it or puts it back, Shift picks the range from the anchor to it.
     pub fn click(&mut self, thread: ThreadId, click: Click, ids: &[ThreadId]) {
+        self.wanted = None;
         match click {
             Click::Plain => self.open(thread),
             Click::Toggle => self.picked = self.picked.toggle(thread, self.open, ids),
@@ -1252,27 +1278,52 @@ impl Shell {
     /// A Shift-click on the row `at` of a list of single messages, whose `ids` name a
     /// conversation once for each of its messages: the range is of rows.
     pub fn click_row(&mut self, at: usize, ids: &[ThreadId]) {
+        self.wanted = None;
         self.picked = self.picked.range_rows(at, self.open, ids);
     }
 
     /// Shift+j or Shift+k among the rows of a list of single messages.
     pub fn extend_rows(&mut self, toward: Toward, ids: &[ThreadId]) {
+        self.wanted = None;
         self.picked = self.picked.extend_rows(toward, self.open, ids);
     }
 
     /// Shift+j or Shift+k among the listed `ids`.
     pub fn extend(&mut self, toward: Toward, ids: &[ThreadId]) {
+        self.wanted = None;
         self.picked = self.picked.extend(toward, self.open, ids);
     }
 
     /// Select all: every listed conversation.
     pub fn pick_all(&mut self, ids: &[ThreadId]) {
+        self.wanted = None;
         self.picked = Picked::all(ids);
+    }
+
+    /// Do `what` once the whole list is read, unless what is listed changes first.
+    pub fn want_whole(&mut self, what: Whole) {
+        self.wanted = Some(Wanted {
+            what,
+            selected: self.selected,
+            account: self.account.clone(),
+            search: self.search.clone(),
+        });
+    }
+
+    /// What waited for the whole list, taken: `None` when nothing did, or the list asked for is
+    /// no longer the one listed.
+    pub fn take_wanted(&mut self) -> Option<Whole> {
+        let wanted = self.wanted.take()?;
+        (wanted.selected == self.selected
+            && wanted.account == self.account
+            && wanted.search == self.search)
+            .then_some(wanted.what)
     }
 
     /// Drop the selection, leaving the reader as it is. Returns whether anything listed was
     /// picked, so Esc can mean this before it means closing the reader.
     pub fn unpick(&mut self, ids: &[ThreadId]) -> bool {
+        self.wanted = None;
         let had = self.picked.any(ids);
         self.picked = Picked::none();
         had
@@ -2058,12 +2109,12 @@ pub fn nothing_to_show(accounts: usize, search: &str) -> Nothing {
 }
 
 impl Nothing {
-    /// What to say.
-    pub fn message(&self) -> String {
+    /// What to say, in the list of `place`.
+    pub fn message(&self, place: &PlaceId) -> String {
         match self {
-            Nothing::NoAccount => "No account".to_owned(),
-            Nothing::NoMatch(needle) => format!("No results for \u{201c}{needle}\u{201d}"),
-            Nothing::EmptyFolder => "Empty".to_owned(),
+            Nothing::NoAccount => copy::empty::NO_ACCOUNT.to_owned(),
+            Nothing::NoMatch(needle) => copy::empty::no_results(needle),
+            Nothing::EmptyFolder => copy::empty::nothing_in(place).to_owned(),
             Nothing::Filtered => mail_ui_model::copy::empty::NOTHING_MATCHES_FILTER.to_owned(),
         }
     }
@@ -2391,6 +2442,7 @@ mod nothing_tests {
         // instead of doing the setup step. A search that matched nothing names its words,
         // trimmed, since they are the thing most likely to be mistyped. An empty folder is
         // ordinary and says so briefly.
+        let inbox = PlaceId::Own(OwnPlace::Inbox);
         let invoice = || Nothing::NoMatch("invoice".to_owned());
         let cases = [
             ("no account", 0, "", Nothing::NoAccount, "No account"),
@@ -2415,19 +2467,25 @@ mod nothing_tests {
                 invoice(),
                 "No results for \u{201c}invoice\u{201d}",
             ),
-            ("an empty folder", 2, "", Nothing::EmptyFolder, "Empty"),
+            (
+                "an empty folder",
+                2,
+                "",
+                Nothing::EmptyFolder,
+                "No mail in the Inbox",
+            ),
             (
                 "a blank search box",
                 2,
                 "   ",
                 Nothing::EmptyFolder,
-                "Empty",
+                "No mail in the Inbox",
             ),
         ];
         for (name, accounts, search, want, says) in cases {
             let got = nothing_to_show(accounts, search);
             assert_eq!(got, want, "{name}");
-            assert_eq!(got.message(), says, "{name}");
+            assert_eq!(got.message(&inbox), says, "{name}");
         }
         // A toggle of the quick filter on: the list says the filter left nothing, with or
         // without a search, and no account still comes first.
@@ -2450,7 +2508,7 @@ mod nothing_tests {
             assert_eq!(nothing_to_show(accounts, search), want, "{name}");
         }
         assert_eq!(
-            Nothing::Filtered.message(),
+            Nothing::Filtered.message(&PlaceId::Own(OwnPlace::Inbox)),
             mail_ui_model::copy::empty::NOTHING_MATCHES_FILTER
         );
     }

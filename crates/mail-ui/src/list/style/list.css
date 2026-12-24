@@ -70,7 +70,9 @@
 .no-reply { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
 /* Why the list is empty, laid over the empty list rather than after it, where it would be past
    the pane's end. */
-.list-empty { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; }
+/* It reaches up by the toolbar's 52 px, so its title stands level with the empty reader's, whose
+   column has no toolbar over it. */
+.list-empty { position: absolute; top: -52px; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; }
 /* The quick filter's row under the toolbar: its toggles in a line, set in as the list's progress
    bar is, and Clear Filter after them. It wraps rather than run past the list's edge. */
 .quick-filter {
@@ -82,6 +84,17 @@
    mail. Layout only. */
 .list-progress { display: flex; flex: none; padding: 0 var(--s-10); }
 .list-progress > * { width: 100%; }
+/* A row of mail in outline: the card's margins, gap and inset (`ds-thread`, past its dot's
+   column), its lines as bars. */
+.outline-rows { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.outline-row {
+  display: flex; flex: none; flex-direction: column; justify-content: center; gap: var(--s-6);
+  box-sizing: border-box; margin: 0 var(--s-4) var(--s-5); font-size: var(--fs-meta);
+  padding: 0 var(--s-11) 0 calc(var(--s-11) + 10px + var(--s-10));
+}
+.outline-name { width: 42%; }
+.outline-subject { width: 70%; }
+.outline-snippet { width: 88%; }
 /* A flag's colour: the row's star (the UI kit draws it in --warn) and the reader's mark before the
    subject wear the tag colour of the flag's name, which has its own dark value; so does a label's
    tag in the sidebar. */

@@ -197,10 +197,15 @@ pub fn more_items(
         })
         .into_iter()
         .collect();
-    rows.extend(
-        [MenuItem::new(More::GroupByDate, copy::menus::GROUP_BY_DATE)
-            .with_image(MenuImage::Icon(Icon::Group))
-            .with_check(check(group.is_on()))],
+    // Bands of dates are bands of the date order: under another order there is nothing to group.
+    let dated = match sort {
+        Some(sort) if sort.property != Property::Date => Availability::Disabled,
+        _ => Availability::Enabled,
+    };
+    rows.push(
+        MenuItem::new(More::GroupByDate, copy::menus::GROUP_BY_DATE)
+            .with_check(check(group.is_on()))
+            .with_availability(dated),
     );
     if let Some(threading) = organise {
         rows.push(
@@ -224,8 +229,7 @@ pub fn more_items(
         ),
     ]);
     if let Some(said) = sync {
-        let item = MenuItem::new(More::Sync, copy::menus::SYNC_NOW)
-            .with_image(MenuImage::Icon(Icon::Refresh));
+        let item = MenuItem::new(More::Sync, copy::menus::SYNC_NOW);
         rows.push(MenuItem::Separator);
         rows.push(match said.is_empty() {
             true => item,
@@ -579,16 +583,26 @@ mod tests {
             ),
         ];
         for (sort, want) in cases {
-            let rows = read(&more_items(
+            let items = more_items(
                 GroupByDate::Off,
                 Some(sort),
                 None,
                 snippets,
                 label_chips,
                 None,
-            ));
+            );
+            let rows = read(&items);
             assert_eq!(rows[0], want, "{sort:?}");
             assert_eq!(rows[1], mail_ui_model::copy::menus::GROUP_BY_DATE);
+            // Bands of dates are offered only under the date order.
+            let offered = matches!(
+                &items[1],
+                MenuItem::Item {
+                    availability: ui_components::prelude::Availability::Enabled,
+                    ..
+                }
+            );
+            assert_eq!(offered, sort.property == Property::Date, "{sort:?}");
         }
     }
 

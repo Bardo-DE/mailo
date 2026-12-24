@@ -1,0 +1,186 @@
+//! Lane 16: the message list's own keys and ends, and what stays listed while it is read. The
+//! arrows move as j and k do, and pick with Shift; Home, End and Select All mean the whole list,
+//! however much of it is read; j goes on from a row that has left; under the Unread filter the
+//! open row stays until another is opened; and a label made from a row's menu is made.
+
+use mail_core::Store;
+use mail_ui_model::copy;
+
+use super::drive::{Drive, Key, PRIMARY};
+use super::look::conversation;
+use super::row_menu::{open_row_menu, press_menu_item};
+use super::seed::deliver;
+use super::triage::{item, picked, reading};
+use super::window::{INBOX, Window, account, hours_ago, row_of};
+
+/// How many older conversations [`older`] adds: more than a page of the list.
+const OLDER: usize = 120;
+
+/// `Report 001` to `Report 120` under the seeded inbox, newest first.
+async fn older(store: &Store) {
+    for n in 1..=OLDER {
+        let date = hours_ago(100 + i64::try_from(n).expect("a small number"));
+        let raw = format!(
+            "From: Reports <reports@example.test>\r\nTo: me@example.test\r\n\
+             Subject: Report {n:03}\r\nMessage-ID: <report-{n}@example.test>\r\n\
+             Date: {date}\r\n\r\nFigures.\r\n"
+        );
+        deliver(store, &format!("report-{n}"), &raw).await;
+    }
+}
+
+/// Whether the list's header counts `count` picked rows.
+fn counts(harness: &ui_harness::Harness, count: usize) -> bool {
+    harness
+        .text_of(".list-col")
+        .is_some_and(|text| text.contains(&copy::status::selected(count)))
+}
+
+#[test]
+fn an_arrow_moves_one_row_and_with_shift_picks_as_shift_j_does() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let [first, second, third, _] = INBOX.map(|(_, subject)| subject);
+        window.open_subject(first);
+
+        window.press(&[], Key::Down, 1);
+        window.until("Down opens the second", |h| reading(h, second));
+        window.press(&[], Key::Down, 1);
+        window.until("Down opens the third", |h| reading(h, third));
+        window.press(&[], Key::Up, 1);
+        window.until("Up opens the second", |h| reading(h, second));
+
+        window.press(&[Key::Shift], Key::Down, 2);
+        window.until("three rows are picked", |h| counts(h, 3));
+        assert_eq!(picked(&window), [2, 3, 4]);
+    });
+}
+
+#[test]
+fn end_opens_the_last_of_the_whole_list_and_home_the_first() {
+    crate::lane(async move {
+        let mut window = Window::open(older).await;
+        let first = INBOX[0].1;
+        window.open_subject(first);
+
+        window.press(&[], Key::End, 1);
+        window.until("End opens the oldest", |h| reading(h, "Report 120"));
+        window.press(&[], Key::Home, 1);
+        window.until("Home opens the newest", |h| reading(h, first));
+    });
+}
+
+#[test]
+fn select_all_picks_the_whole_list_and_not_only_the_page_read() {
+    crate::lane(async move {
+        let mut window = Window::open(older).await;
+        window.open_subject(INBOX[0].1);
+
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        window.until("every conversation is picked", |h| {
+            counts(h, INBOX.len() + OLDER)
+        });
+    });
+}
+
+#[test]
+fn a_list_sorted_anew_starts_at_its_top() {
+    crate::lane(async move {
+        let mut window = Window::open(older).await;
+        let at = window.centre(".list");
+        for _ in 0..20 {
+            window.harness.wheel(
+                at,
+                ui_components::prelude::Px(0.0),
+                ui_components::prelude::Px(-400.0),
+            );
+            window.harness.advance(super::window::ms(20));
+        }
+        window.until("the list has scrolled from its top", |h| {
+            h.count(&item(1)) == 0
+        });
+
+        let more = format!(".list-head button[*|aria-label=\"{}\"]", copy::aria::MORE);
+        window.click(&more);
+        window.until("the ⋯ opens", |h| h.count(".ds-menu") >= 1);
+        window.submenu_item(
+            copy::menus::SORT_BY,
+            copy::menus::sort_key(mail_domain::Property::Subject),
+        );
+        window.until("the new order is drawn from its first row", |h| {
+            h.count(&item(1)) == 1
+        });
+    });
+}
+
+#[test]
+fn j_goes_on_from_a_conversation_that_was_archived() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let [_, second, third, _] = INBOX.map(|(_, subject)| subject);
+        window.open_subject(second);
+
+        window.press(&[], Key::Char('e'), 1);
+        window.until("the second leaves", |h| row_of(h, second).is_none());
+        window.press(&[], Key::Char('j'), 1);
+        window.until("j opens the one that was after it", |h| reading(h, third));
+    });
+}
+
+#[test]
+fn under_the_unread_filter_the_open_row_stays_until_another_is_opened() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let [_, second, third, _] = INBOX.map(|(_, subject)| subject);
+        window.press(&[PRIMARY, Key::Alt], Key::Char('u'), 1);
+        window.open_subject(second);
+
+        // Read, and still listed where it was.
+        let row = format!("{} .ds-row", item(2));
+        window.until("its row stays, read", |h| {
+            h.attr(&row, "data-emphasis").as_deref() == Some("plain")
+                && row_of(h, second) == Some(2)
+        });
+
+        window.press(&[], Key::Char('j'), 1);
+        window.until("j opens the next unread", |h| reading(h, third));
+        window.until("the one left behind goes", |h| row_of(h, second).is_none());
+    });
+}
+
+#[test]
+fn a_label_made_from_a_row_s_menu_is_made_and_put_on_it() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let subject = INBOX[0].1;
+        open_row_menu(&mut window.harness, &item(1));
+        press_menu_item(&mut window.harness, copy::menus::LABEL);
+        window.until("the labels are offered", |h| h.count(".ds-pick-list") == 1);
+        window.type_text("Receipts\n");
+
+        window
+            .until_stored("the label is on the conversation", async |client| {
+                let labels = client.stored().labels(account()).await.expect("the labels");
+                let Some(made) = labels.iter().find(|label| label.name == "Receipts") else {
+                    return false;
+                };
+                conversation(client.source(), subject)
+                    .await
+                    .labels
+                    .contains(&made.id)
+            })
+            .await;
+    });
+}
+
+#[test]
+fn drafts_keeps_the_filter_button_and_disables_it() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let filter = format!(".list-head [*|aria-label=\"{}\"]", copy::aria::FILTER);
+        window.click("[*|data-place=\"Drafts\"]");
+        window.until("the button is there, and disabled", |h| {
+            h.attr(&filter, "aria-disabled").as_deref() == Some("true")
+        });
+    });
+}

@@ -50,7 +50,7 @@ async fn three_accounts_show_an_all_tile_and_the_microsoft_tile_filters() {
         })
         .count();
     assert_eq!(pressed, 1, "more than one tile is pressed:\n{page}");
-    assert!(page.contains("aria-label=\"All accounts\""), "{page}");
+    assert!(page.contains("aria-label=\"All accounts"), "{page}");
     assert!(
         page.contains(&format!(
             "aria-label=\"{}\"",
@@ -67,9 +67,9 @@ async fn three_accounts_show_an_all_tile_and_the_microsoft_tile_filters() {
     // The list's query answers off the render, so one render after the click can still show the
     // rows from before it. Draw as work arrives until only Microsoft's rows are left, or give up.
     let only_microsoft = |page: &str| {
-        page.contains("Open Unusual sign-in attempt blocked")
-            && !page.contains("Open This Week in Rust 566")
-            && !page.contains("Open Notes from the sync review")
+        page.contains(", Unusual sign-in attempt blocked, ")
+            && !page.contains(", This Week in Rust 566, ")
+            && !page.contains(", Notes from the sync review, ")
     };
     let give_up = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut filtered = dioxus_ssr::render(&dom);
@@ -165,13 +165,11 @@ async fn opening_conversations_keeps_shortcuts_for_recent() {
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
     let seen = rebuild_settled(&mut dom).await;
-    let first = seen.one(
-        "aria-label",
-        "Open Re: UIDL stability across a UIDVALIDITY change",
-    );
-    let second = seen.one("aria-label", "Open Notes from the sync review");
+    let first =
+        crate::ui::fixtures::row_named(&seen, "Re: UIDL stability across a UIDVALIDITY change");
+    let second = crate::ui::fixtures::row_named(&seen, "Notes from the sync review");
     let opened = super::fixtures::click(&mut dom, first);
-    let (second, _) = follow(&mut dom, opened, "Open Notes from the sync review", second).await;
+    let (second, _) = follow(&mut dom, opened, "Notes from the sync review", second).await;
     let _ = super::fixtures::click(&mut dom, second);
     loop {
         if !crate::ui::fixtures::work_within(&mut dom, std::time::Duration::from_millis(200)).await
@@ -194,8 +192,8 @@ fn paint(dom: &mut VirtualDom) -> super::fixtures::Seen {
     seen
 }
 
-/// Draw until no background work is left, and return the newest element carrying
-/// `aria-label=label`, else `was`.
+/// Draw until no background work is left, and return the newest row about `subject`, else
+/// `was`.
 ///
 /// Opening a thread starts work whose results redraw the list, and a redrawn row is a new
 /// element: clicking the id from an earlier paint lands on a node that is gone. `latest` is what
@@ -203,12 +201,12 @@ fn paint(dom: &mut VirtualDom) -> super::fixtures::Seen {
 async fn follow(
     dom: &mut VirtualDom,
     mut latest: super::fixtures::Seen,
-    label: &str,
+    subject: &str,
     mut was: dioxus::core::ElementId,
 ) -> (dioxus::core::ElementId, super::fixtures::Seen) {
     let mut all = super::fixtures::Seen::default();
     loop {
-        if let Some(id) = latest.get("aria-label", label) {
+        if let [id] = latest.rows_about(subject)[..] {
             was = id;
         }
         all = all.merge(latest);

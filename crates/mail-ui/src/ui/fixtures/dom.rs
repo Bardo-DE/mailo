@@ -403,6 +403,18 @@ impl Seen {
         ids
     }
 
+    /// The list rows about `subject`, by their names (`copy::aria::row`), in paint order.
+    pub(in crate::ui) fn rows_about(&self, subject: &str) -> Vec<dioxus::core::ElementId> {
+        let about = format!(", {subject}, ");
+        let mut ids = Vec::new();
+        for got in &self.attrs {
+            if got.name == "aria-label" && got.value.contains(&about) && !ids.contains(&got.id) {
+                ids.push(got.id);
+            }
+        }
+        ids
+    }
+
     /// The element whose dynamic `name` attribute equals `value`, when this render set it.
     pub(in crate::ui) fn get(&self, name: &str, value: &str) -> Option<dioxus::core::ElementId> {
         let ids = self.ids(name, value);
@@ -457,8 +469,8 @@ impl Seen {
         self.one("data-place", path)
     }
 
-    /// The one element whose dynamic `name` attribute equals `value` and whose `also` attribute
-    /// equals `also_value`: an account tile (`data-face="account"`) rather than a list row's mark
+    /// The one element whose dynamic `name` attribute is `value`, alone or followed by ", " and
+    /// more, and whose `also` attribute equals `also_value`: an account tile (`data-face="account"`) rather than a list row's mark
     /// that names the same account.
     pub(in crate::ui) fn one_with(
         &self,
@@ -466,11 +478,17 @@ impl Seen {
         (also, also_value): (&str, &str),
     ) -> dioxus::core::ElementId {
         let marked = self.ids(also, also_value);
-        let both: Vec<dioxus::core::ElementId> = self
-            .ids(name, value)
-            .into_iter()
+        let counted = format!("{value}, ");
+        let mut both: Vec<dioxus::core::ElementId> = self
+            .attrs
+            .iter()
+            .filter(|got| {
+                got.name == name && (got.value == value || got.value.starts_with(&counted))
+            })
+            .map(|got| got.id)
             .filter(|id| marked.contains(id))
             .collect();
+        both.dedup();
         assert_eq!(
             both.len(),
             1,

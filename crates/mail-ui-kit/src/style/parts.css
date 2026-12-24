@@ -38,13 +38,12 @@
 /* A line of what the list is doing or why it is not: faint.
    The header's takes the room left of the title (`list.css`). */
 .status { font-size: var(--fs-help); color: var(--ink-faint); }
-/* The selection's actions are toolbar-sized buttons, set close as a toolbar's icon group is.
-   They take the room they need before the count does, so the usual set stays on one line in the
-   list column and the count gives way first. */
-.pick-tools {
-  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
-  gap: var(--s-4); flex: 0 1 auto; min-width: 0;
-}
+/* The selection's bar fills its header: the count, never squeezed out, then its actions,
+   toolbar-sized buttons set close as a toolbar's icon group is. It shows as many as fit
+   (`picks::standing`) and holds the rest in a menu. */
+.pick-bar { display: flex; flex: 1 1 0; align-items: center; gap: var(--s-8); min-width: 0; }
+.pick-bar > span.status { flex: 1 0 auto; white-space: nowrap; }
+.pick-tools { display: flex; flex: none; justify-content: flex-end; align-items: center; gap: var(--s-4); }
 /* A toolbar's icon group at its end. The list's and the reader's are set at different gaps. */
 .bar-tools { display: flex; align-items: center; margin-left: auto; position: relative; flex: none; }
 /* A sheet hangs from the card's top edge, which is the window's: the window is flush. */

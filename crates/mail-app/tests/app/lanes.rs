@@ -46,6 +46,7 @@ mod reply;
 // 7–11: triage, send later and remind, contacts, rules, print.
 mod contacts;
 mod later;
+mod list;
 mod print;
 mod rules;
 mod triage;

@@ -622,7 +622,7 @@ impl Command for Conversations {
     }
 
     fn icon(&self) -> Icon {
-        Icon::Group
+        Icon::ListTree
     }
 
     fn needs(&self) -> Needs {
@@ -735,7 +735,7 @@ impl Command for ImportContacts {
     }
 
     fn icon(&self) -> Icon {
-        Icon::Group
+        Icon::Download
     }
 
     fn run(&self, _acts: Acts) {
@@ -757,7 +757,7 @@ impl Command for ExportContacts {
     }
 
     fn icon(&self) -> Icon {
-        Icon::Group
+        Icon::Upload
     }
 
     fn run(&self, _acts: Acts) {

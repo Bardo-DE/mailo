@@ -107,7 +107,7 @@ impl PinFace {
     }
 }
 
-/// The tile's `aria-label`: an account's is its address.
+/// What names the tile, before its unread count: an account's is its address.
 fn label(face: &PinFace) -> String {
     match face {
         PinFace::All => aria::ALL_ACCOUNTS.to_owned(),
@@ -136,7 +136,10 @@ pub fn PinTile(
     onclick: EventHandler<Press>,
     #[props(default)] common: Common,
 ) -> Element {
-    let name = common.aria_label.clone().unwrap_or_else(|| label(&face));
+    let mut name = common.aria_label.clone().unwrap_or_else(|| label(&face));
+    if unread > 0 && !matches!(face, PinFace::Add { .. }) {
+        name = aria::with_unread(&name, u64::from(unread));
+    }
     let listen = PressListeners::new(onclick);
     let pressing = use_pressing();
     let class = common.class(css::ds_pin_tile);

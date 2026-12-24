@@ -27,16 +27,28 @@ pub(in crate::ui) fn open_row_menu(dom: &mut VirtualDom, seen: &Seen, subject: &
 /// The row whose subject is `subject`, as the last render that drew it gave it out.
 pub(in crate::ui) fn row_named(seen: &Seen, subject: &str) -> dioxus::core::ElementId {
     *seen
-        .all("aria-label", &format!("Open {subject}"))
+        .rows_about(subject)
         .last()
         .unwrap_or_else(|| panic!("no row is about {subject:?}"))
 }
 
 /// The subjects of the rows the document lists, in order.
 pub(in crate::ui) fn listed_subjects(page: &str) -> Vec<String> {
-    page.split("aria-label=\"Open ")
-        .skip(1)
-        .filter_map(|rest| Some(rest.split('"').next()?.to_owned()))
+    page.split("<div ")
+        .filter_map(|element| {
+            let tag = element.split('>').next()?;
+            if !tag.contains("data-density=\"card\"") {
+                return None;
+            }
+            let label = tag.split("aria-label=\"").nth(1)?.split('"').next()?;
+            // Who, the marks, the subject (which may hold a comma of its own), the date.
+            let (said, _date) = label.rsplit_once(", ")?;
+            let (_who, mut subject) = said.split_once(", ")?;
+            for mark in ["unread, ", "starred, "] {
+                subject = subject.strip_prefix(mark).unwrap_or(subject);
+            }
+            Some(subject.to_owned())
+        })
         .collect()
 }
 

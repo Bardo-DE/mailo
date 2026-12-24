@@ -110,7 +110,7 @@ fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
 
         // The account's tile: its own menu, and not the Space's around it as well.
         let tile = format!(
-            "[*|role=\"group\"][*|aria-label=\"{}\"] [*|aria-label=\"{ME}\"]",
+            "[*|role=\"group\"][*|aria-label=\"{}\"] [*|aria-label^=\"{ME}\"]",
             copy::aria::ACCOUNTS_IN_SPACE
         );
         right_click(&mut window, &tile);

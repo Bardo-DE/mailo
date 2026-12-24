@@ -24,12 +24,12 @@ fn row_for(window: &Window, subject: &str) -> String {
 }
 
 /// The `n`th item of the list.
-fn item(n: usize) -> String {
+pub(super) fn item(n: usize) -> String {
     format!(".list .ds-list-item[*|aria-posinset=\"{n}\"]")
 }
 
 /// Whether the reader shows `subject`.
-fn reading(harness: &ui_harness::Harness, subject: &str) -> bool {
+pub(super) fn reading(harness: &ui_harness::Harness, subject: &str) -> bool {
     harness
         .text_of(".reader-head")
         .is_some_and(|head| head.contains(subject))
@@ -72,7 +72,7 @@ fn click_row(window: &mut Window, n: usize, held: &[Key]) {
 }
 
 /// Which rows (1-based) are drawn selected, top to bottom.
-fn picked(window: &Window) -> Vec<usize> {
+pub(super) fn picked(window: &Window) -> Vec<usize> {
     (1..=window.harness.count(".list .ds-thread"))
         .filter(|n| {
             window

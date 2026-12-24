@@ -16,7 +16,7 @@ use mail_core::client::provider::provider;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_ui_kit::common::classed;
-use mail_ui_kit::data::{AccountRow, syncs_nothing};
+use mail_ui_kit::data::{AccountRow, PAGE, syncs_nothing};
 use mail_ui_kit::fetching::{Fetching, HasRows, ListFace, list_face};
 use mail_ui_kit::list_search::{Marking, RowHit, Scope, row_hit};
 use mail_ui_kit::motion::{Ghost, Toast};
@@ -26,7 +26,7 @@ use mail_ui_kit::picks::PickBar;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 use mail_ui_kit::style as shared;
-use mail_ui_kit::view::{Nothing, Shell};
+use mail_ui_kit::view::{Nothing, OwnPlace, PlaceId, Shell, Whole};
 use mail_ui_kit::widgets::thread_height::{ThreadLines, thread_card_gap, thread_card_height};
 use mail_ui_model::copy;
 use std::collections::BTreeMap;
@@ -157,6 +157,58 @@ fn rows_of(threads: Vec<ThreadSummary>, messages: &[MessageId]) -> Vec<Row> {
         .collect()
 }
 
+/// The page depth that reads a whole list: no list holds more rows than it asks for.
+const WHOLE: u32 = u32::MAX / PAGE;
+
+/// Do `what` to the whole list, not only the pages read: now if every row of it is, else once
+/// it is read to its end.
+pub(crate) fn on_whole_list(
+    mut shell: Signal<Shell>,
+    mut pages: Signal<u32>,
+    more: Memo<bool>,
+    paging: Memo<bool>,
+    threads: Memo<Vec<ThreadSummary>>,
+    messages: Memo<Vec<MessageId>>,
+    what: Whole,
+) {
+    if more() || paging() {
+        shell.write().want_whole(what);
+        pages.set(WHOLE);
+    } else {
+        on_listed(shell, &threads.peek(), &messages.peek(), what);
+    }
+}
+
+/// `what`, done to `threads`, the whole list, each row its message of `messages` where the
+/// place lists a message to a row.
+fn on_listed(
+    mut shell: Signal<Shell>,
+    threads: &[ThreadSummary],
+    messages: &[MessageId],
+    what: Whole,
+) {
+    match what {
+        Whole::SelectAll => {
+            let ids: Vec<ThreadId> = threads.iter().map(|row| row.id).collect();
+            shell.write().pick_all(&ids);
+        }
+        Whole::OpenLast => open_at(shell, threads, messages, threads.len().saturating_sub(1)),
+    }
+}
+
+/// Open row `at` of `threads`, as a plain click on it does.
+fn open_at(mut shell: Signal<Shell>, threads: &[ThreadSummary], messages: &[MessageId], at: usize) {
+    let Some(row) = threads.get(at) else {
+        return;
+    };
+    match messages.get(at) {
+        Some(message) if messages.len() == threads.len() => {
+            shell.write().open_message(row.id, *message, at);
+        }
+        _ => shell.write().open(row.id),
+    }
+}
+
 /// The conversations and drafts for wherever the shell is looking.
 #[component]
 pub fn ThreadList(
@@ -173,6 +225,8 @@ pub fn ThreadList(
     top: Memo<Vec<ThreadSummary>>,
     /// Whether the next page has been asked for and is on its way.
     paging: Memo<bool>,
+    /// Whether the rows answer the question asked now (`list_query::ListView::current`).
+    current: Memo<bool>,
     /// Whether the sidebar is folded away; while it is, the header offers the way back.
     side_hidden: Signal<bool>,
     /// Which question the rows answer (`list_query::ListView::asked`).
@@ -187,6 +241,16 @@ pub fn ThreadList(
             .value()
             .map(|accounts| mail_ui_kit::data::rows_of(accounts))
             .unwrap_or_default()
+    });
+    // What waited for the whole list is done once it is read to its end.
+    use_effect(move || {
+        if shell.read().wanted.is_none() || paging() || more() {
+            return;
+        }
+        let what = shell.write().take_wanted();
+        if let Some(what) = what {
+            on_listed(shell, &threads.peek(), &messages.peek(), what);
+        }
     });
     // Each account's server asked for a searched line, and what it answered.
     let asked = use_signal(Vec::<Asked>::new);
@@ -225,6 +289,12 @@ pub fn ThreadList(
         .get(shell.read().selected)
         .map(|place| mail_ui_kit::view::place_name(place).to_owned())
         .unwrap_or_else(|| copy::titles::INBOX.to_owned());
+    // Which place is listed, for what its empty list says. The Inbox's when nothing is chosen.
+    let place_id = shell
+        .read()
+        .places
+        .get(shell.read().selected)
+        .map_or(PlaceId::Own(OwnPlace::Inbox), |place| place.id.clone());
     let names: BTreeMap<LabelId, String> = shell
         .read()
         .labels
@@ -316,12 +386,6 @@ pub fn ThreadList(
             _ => current.is_selected(id, &keys),
         }
     };
-    // Which conversation each listed message is of, for the keyboard's cursor to open one.
-    let of_message: std::collections::HashMap<MessageId, (ThreadId, usize)> = shown
-        .iter()
-        .enumerate()
-        .filter_map(|(at, row)| row.message.map(|message| (message, (row.summary.id, at))))
-        .collect();
     if let Some(state) = state {
         let mut order = state.order;
         order.set(keys.clone());
@@ -406,19 +470,32 @@ pub fn ThreadList(
         }
     }
     let cursor = match (shell.read().open, shell.read().focus) {
-        (Some(_), Some(message)) if of_message.contains_key(&message) => {
+        (Some(_), Some(message)) if order.contains(&Slot::Message(message)) => {
             Some(Slot::Message(message))
         }
         (open, _) => open.map(Slot::Thread),
     };
-    let open_slot = move |slot: Slot| match slot {
-        Slot::Thread(id) | Slot::Top(id) | Slot::Server(id) => shell.write().open(id),
-        Slot::Message(message) => {
-            if let Some((id, at)) = of_message.get(&message) {
-                shell.write().open_message(*id, message, *at);
-            }
+    // Home and End are the list's ends, loaded or not. The arrows are the window's
+    // (`ui::app`), so the list is given no `onselect` to move by.
+    let onkeydown = move |event: KeyboardEvent| {
+        if !event.modifiers().is_empty() || !event.default_action_enabled() {
+            return;
         }
-        Slot::Draft(_) | Slot::Band(_) | Slot::TopHeading | Slot::ServerHeading => {}
+        match event.key().to_string().as_str() {
+            "Home" => open_at(shell, &threads.peek(), &messages.peek(), 0),
+            "End" => on_whole_list(
+                shell,
+                pages,
+                more,
+                paging,
+                threads,
+                messages,
+                Whole::OpenLast,
+            ),
+            _ => return,
+        }
+        event.prevent_default();
+        event.stop_propagation();
     };
     // Windowed: only the rows near the viewport are mounted, so a folder of ten thousand draws as
     // cheaply as one of twenty. Each item's height is known before it is drawn — a mail or draft
@@ -584,10 +661,14 @@ pub fn ThreadList(
             // rows, which fade in when they arrive. Keyed by the question, so another place or
             // another search is a new list, from its top, not this one losing every row through
             // its exit.
-            div { class: css::list,
+            div { class: css::list, onkeydown,
                 Loadable {
                     phase,
-                    placeholder: rsx! { FirstSyncRows {} },
+                    placeholder: rsx! {
+                        FirstSyncRows {
+                            lines: if snippets { ThreadLines::Three } else { ThreadLines::Two },
+                        }
+                    },
                     onretry: if sign_in.is_some() { None } else { Some(retry) },
                     action: sign_in_action,
                     VirtualList::<Slot> {
@@ -599,7 +680,6 @@ pub fn ThreadList(
                         overscan: Some(overscan()),
                         page_rows: PAGE_AHEAD,
                         cursor,
-                        onselect: open_slot,
                         // The next page is asked for as the end of the list comes near.
                         near_end: move |()| {
                             if more() && !paging() {
@@ -609,11 +689,13 @@ pub fn ThreadList(
                     }
                     // Over the empty list, not under it: the list fills the pane, and what the
                     // pane says (and Clear Filter, Add Account) would be drawn past its end.
-                    if nothing_here && !unread {
+                    // Not while the rows drawn are the last question's: an empty one of those
+                    // says nothing of the place just chosen.
+                    if nothing_here && !unread && current() {
                         div { class: css::list_empty,
                             EmptyState {
                                 form: empty_form,
-                                title: nothing().message(),
+                                title: nothing().message(&place_id),
                                 action: empty_action,
                             }
                         }

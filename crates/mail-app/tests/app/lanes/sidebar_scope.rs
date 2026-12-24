@@ -333,7 +333,7 @@ async fn draws_for(window: &mut Window, what: &str, scope: &[AccountId]) -> Side
 /// The tile of the account at `address`.
 fn tile(address: &str) -> String {
     format!(
-        "[*|role=\"group\"][*|aria-label=\"{}\"] [*|aria-label=\"{address}\"]",
+        "[*|role=\"group\"][*|aria-label=\"{}\"] [*|aria-label^=\"{address}\"]",
         copy::aria::ACCOUNTS_IN_SPACE
     )
 }

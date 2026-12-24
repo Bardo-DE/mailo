@@ -1,8 +1,10 @@
 /* A window beside the frame reads the same line heights (`.app`, `parts.css`). */
 .add-account-window { --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25; }
-/* The window is the UI kit's `SplitView`: the sidebar pane, then the card. Hidden, the sidebar's edge
-   and its peek live in a zero-width host at the window's left edge, which the peek floats from. */
-.edge-host { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
+/* Hidden, the sidebar stays drawn while its pane folds, so it slides away with all it holds; the
+   UI kit's `EdgePeek` alone would hide it at once. */
+[*|data-folded="peeks"]:not([*|data-away="true"]) .side[*|data-side="hidden"] {
+  visibility: visible; height: 100%; box-sizing: border-box;
+}
 /* The frame's two gradient layers are the `Ds` root's (`.ds-layer`): it cross-fades them itself
    when the Space changes. The sidebar covers them flat, in the Space's first colour: no tint
    gradient (docs/design-language.md, 0.5). */
@@ -16,7 +18,12 @@
   padding: var(--s-10) var(--s-10) var(--s-8); min-height: 0; color: var(--f-ink); overflow: hidden;
   background: var(--f-solid);
 }
-.slide { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: var(--s-4); }
+/* The scroller clips what is drawn past it, so it reaches past its column and pads back: a focus
+   ring at an edge stays whole. */
+.slide {
+  flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: var(--s-4);
+  margin: calc(-1 * var(--s-4)) calc(-1 * var(--s-4)) 0; padding: var(--s-4) var(--s-4) 0;
+}
 /* A sideways swipe over the sidebar carries the Space's name and its lists with the fingers, and
    springs them home from where they were left (`sidebar::pager`, which sets `--space-dx` on each
    while it is off its place). A switch plays the UI kit's Space slide on them instead. */

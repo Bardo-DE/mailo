@@ -12,8 +12,9 @@ use crate::list_search::{Listed, Request};
 use crate::live::use_live_as_read;
 use crate::view::Shell;
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_core::client::{Generation, Snapshot};
-use mail_domain::{Filter, MessageId, Op, ThreadId, ThreadSummary};
+use mail_domain::{Filter, MessageId, Op, OpPreview, ReadState, ThreadId, ThreadSummary};
 
 /// The list's answer, split into what each part of the pane reads.
 #[derive(Debug, Clone, Copy)]
@@ -26,6 +27,9 @@ pub struct ListView {
     /// A search's "Top results" strip.
     pub top: Memo<Vec<ThreadSummary>>,
     pub marking: Memo<crate::list_search::Marking>,
+    /// Whether the rows answer the question asked now, rather than the last one while this one
+    /// is read.
+    pub current: Memo<bool>,
     /// Whether a deeper page has been asked for and has not been drawn yet.
     pub paging: Memo<bool>,
     /// Which question the rows answer, counted: it moves when rows for another place or another
@@ -44,6 +48,9 @@ pub struct ListView {
 /// touches what it lists, off the thread that draws.
 ///
 /// The pane shows what it last drew until the answer for a new question lands, never a blank.
+///
+/// Under a filter that lists unread mail, the open conversation's row stays while it is open,
+/// read though opening made it, unless a write of the window's own takes it elsewhere.
 pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
     let debounced = use_debounced(shell, |shell| shell.search.clone());
     let settled = debounced.settled;
@@ -71,11 +78,16 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
     let mut read_at = use_signal(Generation::default);
     let mut hides = use_signal(Vec::<Hide>::new);
     let listed = use_memo(move || request().0.filter());
+    let open = use_memo(move || shell.read().open);
+    // The open row a write of the window's own took away, which is not held.
+    let mut released = use_signal(|| None::<ThreadId>);
     use_context_provider(|| Hidden {
         hides,
         filter: listed,
         drawn,
         read_at,
+        open,
+        released,
     });
     let mut answered = use_signal(|| request.peek().1.clone());
     let mut asked = use_signal(|| 0u64);
@@ -83,7 +95,11 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
     // is drawn. The question is followed as well as the answer: a new question can have the
     // same answer, and it is still the one the rows answer from then on.
     use_effect(move || {
-        let (_, question, depth) = request();
+        let (asking, question, depth) = request();
+        let open = open();
+        if released.peek().is_some() && *released.peek() != open {
+            released.set(None);
+        }
         let Snapshot::Ready { value, as_of } = &*found.read() else {
             return;
         };
@@ -95,12 +111,20 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
                 hides.write().retain(|hide| !past(hide));
             }
         }
-        let done = Listed::from(value.as_ref());
+        let mut done = Listed::from(value.as_ref());
+        if *answered.peek() == question
+            && asking.filter().is_some_and(|filter| lists_unread(&filter))
+            && let Some(held) = open.filter(|id| *released.peek() != Some(*id))
+        {
+            hold(&drawn.peek(), &mut done, held);
+        }
         if *answered.peek() != question {
             // Another question. A new list only when it would lose rows: the same rows under a
             // reworded filter are the same list, and redrawing it whole would cost a frame for
             // nothing.
-            if drops_rows(&drawn.peek(), &done) {
+            // The same rows in another order are a new list too: a row moving must not be
+            // drawn as one leaving and arriving.
+            if answered.peek().sort() != question.sort() || drops_rows(&drawn.peek(), &done) {
                 asked += 1;
             }
             answered.set(question);
@@ -142,6 +166,7 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
         marking: use_memo(move || drawn.read().marking.clone()),
         paging: use_memo(move || pages() > reached()),
         asked: asked.into(),
+        current: use_memo(move || *answered.read() == request().1),
         failed: use_memo(move || matches!(*found.read(), Snapshot::Failed { .. })),
     }
 }
@@ -165,6 +190,8 @@ pub struct Hidden {
     filter: Memo<Option<Filter>>,
     drawn: Signal<Listed>,
     read_at: Signal<Generation>,
+    open: Memo<Option<ThreadId>>,
+    released: Signal<Option<ThreadId>>,
 }
 
 /// The rows a write takes out of the list, once it is under way: [`Hidden::settle`] it when
@@ -182,6 +209,7 @@ pub fn hide(ops: &[(ThreadId, Op)]) -> Hiding {
         return Hiding(None);
     };
     let now = crate::clock::now();
+    release(hidden, &filter, ops, now);
     let threads: Vec<ThreadId> = {
         let drawn = hidden.drawn.peek();
         ops.iter()
@@ -212,6 +240,71 @@ pub fn hide(ops: &[(ThreadId, Op)]) -> Hiding {
         until: None,
     });
     Hiding(Some((hidden, serial)))
+}
+
+/// What `ops` do to the open row held under a filter of unread mail ([`hold`]): one that would
+/// take it out of the list were it still unread drops it, and any other is drawn on it, as no
+/// reading of the list will show it again.
+fn release(hidden: Hidden, filter: &Filter, ops: &[(ThreadId, Op)], now: Timestamp) {
+    if !lists_unread(filter) {
+        return;
+    }
+    let Some(open) = *hidden.open.peek() else {
+        return;
+    };
+    let mut drawn = hidden.drawn;
+    let mut released = hidden.released;
+    for (_, op) in ops.iter().filter(|(thread, _)| *thread == open) {
+        // Marking it read or unread is what the row is held through.
+        if matches!(op, Op::SetRead(_)) {
+            continue;
+        }
+        let Some(at) = drawn.peek().threads.iter().position(|row| row.id == open) else {
+            return;
+        };
+        let row = drawn.peek().threads[at].clone();
+        if row.read != ReadState::Read {
+            continue;
+        }
+        let unread = ThreadSummary {
+            read: ReadState::Unread,
+            ..row.clone()
+        };
+        if mail_core::client::act::leaves(filter, &unread, op, now) {
+            drawn.write().threads.remove(at);
+            released.set(Some(open));
+        } else if let OpPreview::Becomes(next) = mail_core::client::act::after(&row, op) {
+            drawn.write().threads[at] = *next;
+        }
+    }
+}
+
+/// Whether `filter` lists only unread mail, so that opening a row takes it out of the answer.
+fn lists_unread(filter: &Filter) -> bool {
+    match filter {
+        Filter::Read(ReadState::Unread) => true,
+        Filter::And(all) => all.iter().any(lists_unread),
+        _ => false,
+    }
+}
+
+/// Keep `held`'s row of `was` in `next`, which no longer lists it: after the nearest row before
+/// it that is still listed, and marked read.
+fn hold(was: &Listed, next: &mut Listed, held: ThreadId) {
+    let listed = |id: ThreadId| next.threads.iter().any(|row| row.id == id);
+    if listed(held) {
+        return;
+    }
+    let Some(at) = was.threads.iter().position(|row| row.id == held) else {
+        return;
+    };
+    let before = was.threads[..at].iter().rev().find(|row| listed(row.id));
+    let insert = before
+        .and_then(|before| next.threads.iter().position(|row| row.id == before.id))
+        .map_or(0, |found| found + 1);
+    let mut row = was.threads[at].clone();
+    row.read = ReadState::Read;
+    next.threads.insert(insert, row);
 }
 
 impl Hiding {

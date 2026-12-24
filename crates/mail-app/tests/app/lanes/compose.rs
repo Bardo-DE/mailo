@@ -422,7 +422,7 @@ fn a_new_message_opens_here_every_way_and_a_draft_is_parked_brought_back_and_del
 
         // In Drafts it opens here with its row selected, and its menu deletes it, offering it back.
         window.click("[*|data-place=\"Drafts\"]");
-        let row = format!("[*|aria-label=\"{}\"]", copy::aria::open_row("Lunch plans"));
+        let row = "[*|role=option][*|aria-label*=\", Lunch plans, \"]".to_owned();
         window.until("Drafts lists it", |h| h.count(&row) == 1);
         window.click(&row);
         window.until("it opens here, selected", |h| {

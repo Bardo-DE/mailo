@@ -66,6 +66,8 @@ pub const EDIT_VIEW: &str = "Edit View";
 pub const DELETE_VIEW: &str = "Delete View";
 pub const NEW_MESSAGE: &str = "New Message";
 pub const MORE: &str = "More";
+/// The selection bar's button for the actions it has no room for, and their menu.
+pub const MORE_ON_SELECTED: &str = "More actions on the selection";
 /// The menu the ⋯ opens.
 pub const LIST_OPTIONS: &str = "List options";
 /// The button that shows or hides the quick filter's row.
@@ -164,9 +166,23 @@ pub const REMOVE_CONDITION: &str = "Remove condition";
 pub const ADD_ACTION: &str = "Add an action";
 /// An account tile's right-click menu.
 pub const ACCOUNT_MENU: &str = "Account";
-/// A row of the list, which opens it: "Open Offsite plans".
-pub fn open_row(subject: &str) -> String {
-    format!("Open {subject}")
+/// What a list row is called, as it is drawn: who, whether it is unread or starred, its subject
+/// and its date.
+pub fn row(who: &str, unread: bool, starred: bool, subject: &str, date: &str) -> String {
+    let marks = [(unread, "unread"), (starred, "starred")]
+        .into_iter()
+        .filter_map(|(is, word)| is.then_some(word));
+    [who]
+        .into_iter()
+        .chain(marks)
+        .chain([subject, date])
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A sidebar row or account tile named with the unread count it shows: "Inbox, 65 unread".
+pub fn with_unread(name: &str, unread: u64) -> String {
+    format!("{name}, {unread} unread")
 }
 
 /// A failed attachment's Try Again, naming the file.

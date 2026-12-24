@@ -6,7 +6,6 @@ use ui_components::base::geometry::units::{Point, Px};
 use ui_components::components::content::label::{Label, LabelRole, LabelStyle};
 use ui_components::host::narrow;
 use ui_components::root::common::Common;
-use ui_components::root::pass_through::ExtraClass;
 
 /// The current Space's name heading the sidebar, as a browser's does. A right click on it opens
 /// the Space's menu; a plain press does nothing.
@@ -29,10 +28,10 @@ pub fn SpaceHead(handle: SpacesHandle) -> Element {
                 text: name.clone(),
                 style: LabelStyle::Headline,
                 role: LabelRole::Secondary,
+                // A long name is one line, cut short with an ellipsis.
                 common: Common {
                     aria_label: Some(mail_ui_model::copy::aria::the_space(&name)),
-                    extra_class: ExtraClass::parse(crate::style::worn::TRUNCATE).ok(),
-                    ..Common::default()
+                    ..crate::common::classed(crate::style::truncate)
                 },
             }
         }

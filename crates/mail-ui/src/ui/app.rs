@@ -21,7 +21,7 @@ use mail_ui_kit::space::Handle;
 use mail_ui_kit::spaces::{Showing, Switched, space_pressed, use_spaces};
 use mail_ui_kit::style as shared;
 use mail_ui_kit::view::{
-    Appearance, Listing, PageMenu, Peek, Shell, Shortcut, nothing_to_show, places_with,
+    Appearance, Listing, PageMenu, Peek, Shell, Shortcut, Whole, nothing_to_show, places_with,
     scoped_unread_filter,
 };
 use mail_ui_model::ask::{Ask, Open};
@@ -488,10 +488,32 @@ fn Opened(boot: Booted) -> Element {
         messages,
         top,
         marking,
+        current,
         paging,
         asked,
         failed,
     } = use_list(shell, pages);
+    // The order the list last stood in with the open row in it, conversations and messages:
+    // once that row has left, `j` and `k` go on from where it was.
+    let mut stood = use_hook(|| CopyValue::new((Vec::<ThreadId>::new(), Vec::<MessageId>::new())));
+    let at = use_memo(move || {
+        let shell = shell.read();
+        (shell.open, shell.focus)
+    });
+    use_effect(move || {
+        let (Some(open), focus) = at() else {
+            return;
+        };
+        let ids: Vec<ThreadId> = threads.read().iter().map(|row| row.id).collect();
+        let singles = messages();
+        let listed = match focus {
+            Some(message) if !singles.is_empty() => singles.contains(&message),
+            _ => ids.contains(&open),
+        };
+        if listed {
+            stood.set((ids, singles));
+        }
+    });
     // Render what the person is about to open before they open it — the top of the list, and
     // the neighbours of the open conversation — so that opening it is a lookup.
     mail_ui_kit::cache::use_warming(shell, threads);
@@ -748,7 +770,15 @@ fn Opened(boot: Booted) -> Element {
         let listed = || -> Vec<ThreadId> { threads().iter().map(|t| t.id).collect() };
         // ⌘A picks every listed conversation. In a field it is the field's select-all.
         if intent == Some(Intent::SelectAll) {
-            shell.write().pick_all(&listed());
+            crate::list::pane::on_whole_list(
+                shell,
+                pages,
+                more,
+                paging,
+                threads,
+                messages,
+                Whole::SelectAll,
+            );
             return;
         }
         // Esc lets go of a selection before it closes anything behind it.
@@ -784,6 +814,17 @@ fn Opened(boot: Booted) -> Element {
         };
         let client = mail_ui_kit::live::client();
         let open = shell.read().open;
+        // A list with the focus that moves by these keys itself has moved already.
+        if matches!(
+            action,
+            Shortcut::Next | Shortcut::Previous | Shortcut::ExtendNext | Shortcut::ExtendPrevious
+        ) {
+            if !event.default_action_enabled() {
+                return;
+            }
+            // Nor does the key scroll what holds the focus as well.
+            event.prevent_default();
+        }
         match action {
             Shortcut::Next | Shortcut::Previous => {
                 let forward = action == Shortcut::Next;
@@ -792,15 +833,14 @@ fn Opened(boot: Booted) -> Element {
                 if !singles.is_empty() && singles.len() == rows.len() {
                     // A message to a row: the cursor moves by message, and opens each alone.
                     let here = shell.read().focus.filter(|_| open.is_some());
-                    if let Some(next) =
-                        mail_core::client::conversation::step(here, &singles, forward)
+                    if let Some(next) = neighbour(here, &singles, &stood.peek().1, forward)
                         && let Some(at) = singles.iter().position(|m| *m == next)
                     {
                         shell.write().open_message(rows[at].id, next, at);
                     }
                 } else {
                     let ids: Vec<ThreadId> = rows.iter().map(|t| t.id).collect();
-                    if let Some(id) = mail_core::client::conversation::step(open, &ids, forward) {
+                    if let Some(id) = neighbour(open, &ids, &stood.peek().0, forward) {
                         shell.write().open(id);
                     }
                 }
@@ -896,16 +936,6 @@ fn Opened(boot: Booted) -> Element {
     };
     let floating = shell.read().open.is_some() || composer::composing(&shell.read()).is_some();
     let pinned = !side_hidden();
-    let side_body = if side_hidden() {
-        rsx! {}
-    } else {
-        rsx! {
-            Places {
-                shell, pages, badges, handle,
-                side_hidden,
-            }
-        }
-    };
     // The card: the list in a pane of its own (resizable, with a hairline between it and the
     // reader), then the reader, which takes what is left.
     let card = rsx! {
@@ -915,7 +945,7 @@ fn Opened(boot: Booted) -> Element {
                 panes: vec![SplitPane::new(LIST, rsx! {
                     ThreadList {
                         shell, pages, threads, messages, drafts, nothing, more,
-                        marking, top, paging, side_hidden, question: asked, failed,
+                        marking, top, paging, current, side_hidden, question: asked, failed,
                     }
                 })],
                 section { class: crate::reader::css::reader,
@@ -941,7 +971,8 @@ fn Opened(boot: Booted) -> Element {
         AppStyle { css: *STYLE }
         div { class: frame_class,
             style: "--side-w: {SIDEBAR_WIDTH}px",
-            tabindex: "0",
+            // Focusable, so its keys are heard, and no stop of Tab's.
+            tabindex: "-1",
             onmounted: mail_ui_kit::host::Host::app_mounted,
             onkeydown: on_key,
             onpointermove: move |event| {
@@ -954,22 +985,20 @@ fn Opened(boot: Booted) -> Element {
             },
             "data-peek": peek.slug(),
             // The window is the UI kit's `SplitView`: the sidebar pane, resizable and folding away past
-            // half its least, then the card. Pinned, the sidebar is the pane's body; hidden, its
-            // `EdgePeek` moves out of the pane (which clips what floats over it) into a
-            // zero-width host at the window's edge.
+            // half its least, then the card. The sidebar is an `EdgePeek`, which the pane slides
+            // away with all it holds and then lets stand over the card from the window's edge.
             SplitView {
                 label: "Mail",
-                panes: vec![SplitPane::new(SIDEBAR, side_body).shown(pinned)],
-                on_shown: move |(_, shown): (usize, bool)| side_hidden.set(!shown),
-                {card}
-            }
-            if side_hidden() {
-                div { class: css::edge_host,
+                panes: vec![SplitPane::new(SIDEBAR, rsx! {
                     Places {
                         shell, pages, badges, handle,
                         side_hidden,
                     }
-                }
+                })
+                .shown(pinned)
+                .peeking()],
+                on_shown: move |(_, shown): (usize, bool)| side_hidden.set(!shown),
+                {card}
             }
             super::space_menu::MailSpaceMenu { handle, today: today_list }
             // A sign-in straight in the browser: run here, and said here when it ends.
@@ -1032,6 +1061,34 @@ const LIST: PaneSpec = PaneSpec {
 /// The ids of `spaces`, in order.
 fn space_ids(spaces: &mail_ui_kit::space::Spaces) -> Vec<mail_ui_kit::space::SpaceId> {
     spaces.list().iter().map(|space| space.id).collect()
+}
+
+/// The row `j` or `k` goes to from `here` among `ids`. When `here` has left the list, the
+/// nearest still listed of those that came after it (going forward) or before it, in the order
+/// it last stood in (`stood`), else of those on its other side.
+fn neighbour<T: Copy + PartialEq>(
+    here: Option<T>,
+    ids: &[T],
+    stood: &[T],
+    forward: bool,
+) -> Option<T> {
+    let left = here
+        .filter(|here| !ids.contains(here))
+        .and_then(|here| stood.iter().position(|row| *row == here));
+    if let Some(at) = left {
+        let listed = |row: &&T| ids.contains(row);
+        let after = stood[at + 1..].iter().find(listed);
+        let before = stood[..at].iter().rev().find(listed);
+        let found = if forward {
+            after.or(before)
+        } else {
+            before.or(after)
+        };
+        if let Some(found) = found {
+            return Some(*found);
+        }
+    }
+    mail_core::client::conversation::step(here, ids, forward)
 }
 
 #[cfg(test)]
@@ -1282,7 +1339,7 @@ mod tests {
         let root = shell_markup(&markup);
         let tag = &root[..root.find('>').unwrap_or(root.len())];
         assert!(
-            tag.contains(r#"tabindex="0""#),
+            tag.contains(r#"tabindex="-1""#),
             "the app root is not focusable:\n{tag}"
         );
     }

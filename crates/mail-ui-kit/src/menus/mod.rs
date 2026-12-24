@@ -306,6 +306,9 @@ pub fn LabelMenu(
     placed: Option<Rect>,
 ) -> Element {
     let mut done = move || shell.write().further = None;
+    // A pick that makes a label closes the menu before the label is made, so what follows a pick
+    // runs in the scope that holds the menus, which stays.
+    let home = use_hook(|| dioxus::core::parent_scope().unwrap_or(ScopeId::ROOT));
     // The labels are in memory, so the list narrows on every keystroke. Escape closes the list
     // whatever the field holds, as in Move to (the UI kit's `PickList` owns the field's keys).
     let mut typed = use_signal(String::new);
@@ -339,24 +342,28 @@ pub fn LabelMenu(
                 if key.starts_with("create:") {
                     done();
                 }
-                spawn(async move {
-                    let mut targets: Vec<ThreadId> = Vec::with_capacity(picked.len());
-                    for thread in picked {
-                        if thread == id
-                            || crate::move_to::account_of(&client, thread).await
-                                == Some(account.clone())
-                        {
-                            targets.push(thread);
+                dioxus::core::Runtime::current().in_scope(home, || {
+                    spawn(async move {
+                        let mut targets: Vec<ThreadId> = Vec::with_capacity(picked.len());
+                        for thread in picked {
+                            if thread == id
+                                || crate::move_to::account_of(&client, thread).await
+                                    == Some(account.clone())
+                            {
+                                targets.push(thread);
+                            }
                         }
-                    }
-                    if let Some(name) = key.strip_prefix("create:") {
-                        // Made off the thread that draws, and put on the conversations once it is.
-                        let keep = mail_core::client::act::Keep::Label {
-                            account: account.clone(),
-                            name: name.to_owned(),
-                        };
-                        crate::motion::keep(keep, move |made| {
-                            let Ok(Some(created)) = made else {
+                        if let Some(name) = key.strip_prefix("create:") {
+                            // Made off the thread that draws, and put on the conversations once it is.
+                            let keep = mail_core::client::act::Keep::Label {
+                                account: account.clone(),
+                                name: name.to_owned(),
+                            };
+                            let Some(mail_core::client::Acted {
+                                done: Ok(Some(created)),
+                                ..
+                            }) = client.act(keep).await
+                            else {
                                 crate::motion::tell(
                                     copy::errors::LABEL_NOT_MADE.to_owned(),
                                     crate::motion::Follow::Nothing,
@@ -367,26 +374,26 @@ pub fn LabelMenu(
                                 .into_iter()
                                 .map(|thread| (thread, Op::Label(created, Membership::In)))
                                 .collect();
-                            act_all(&crate::live::client(), shell, ops);
-                        });
-                        return;
-                    }
-                    let Some(which) = shell
-                        .read()
-                        .labels
-                        .iter()
-                        .find(|(_, id)| id.to_string() == key)
-                        .map(|(_, id)| *id)
-                    else {
-                        return;
-                    };
-                    if targets.len() > 1 {
-                        label_all(&client, shell, &targets, which).await;
-                        return;
-                    }
-                    let on = summary.labels.contains(&which);
-                    let wanted = if on { Membership::Out } else { Membership::In };
-                    act(&client, shell, id, Op::Label(which, wanted));
+                            act_all(&client, shell, ops);
+                            return;
+                        }
+                        let Some(which) = shell
+                            .read()
+                            .labels
+                            .iter()
+                            .find(|(_, id)| id.to_string() == key)
+                            .map(|(_, id)| *id)
+                        else {
+                            return;
+                        };
+                        if targets.len() > 1 {
+                            label_all(&client, shell, &targets, which).await;
+                            return;
+                        }
+                        let on = summary.labels.contains(&which);
+                        let wanted = if on { Membership::Out } else { Membership::In };
+                        act(&client, shell, id, Op::Label(which, wanted));
+                    });
                 });
             },
             onclose: move |()| done(),

@@ -146,7 +146,10 @@ fn each_row_draws_the_lines_it_has() {
             mail_logic::when::HourCycle::H23
         )
     );
-    assert_eq!(row.label, copy::aria::open_row(copy::empty::NO_SUBJECT));
+    assert_eq!(
+        row.label,
+        copy::aria::row(&row.name, false, false, copy::empty::NO_SUBJECT, &row.time)
+    );
     assert_eq!(held.held(), Some(at));
 }
 

@@ -363,7 +363,10 @@ fn PlaceRow(
         Row {
             leading,
             title: name.clone(),
-            common: tagged("place", name),
+            common: Common {
+                aria_label: count.map(|count| copy::aria::with_unread(&name, count)),
+                ..tagged("place", name.clone())
+            },
             accessory,
             onmounted: RowMounted::new(move |event: MountedEvent| { let mut at = row_ref; at.set(Some(MountedRef(event.data()))); }),
             state: RowState {

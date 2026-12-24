@@ -15,7 +15,7 @@ use crate::view::{Listing, Shell};
 use mail_core::client::query::{Conversations, Found, How};
 use mail_core::client::search::{self, Highlight};
 use mail_domain::AccountId;
-use mail_domain::{Filter, LabelId, MessageId, Query, ThreadSummary};
+use mail_domain::{Filter, LabelId, MessageId, Query, Sort, ThreadSummary};
 use std::ops::Range;
 
 /// What the list pane was asked for, taken out of the shell.
@@ -125,6 +125,17 @@ impl Request {
             Request::Place(Listing::Threads(query) | Listing::Inbox { query, .. }) => {
                 Some(query.filter.clone())
             }
+            _ => None,
+        }
+    }
+
+    /// The order the place's rows are asked in; `None` for a search and for the lists a query
+    /// does not make.
+    pub fn sort(&self) -> Option<Sort> {
+        match self {
+            Request::Place(
+                Listing::Threads(query) | Listing::Messages(query) | Listing::Inbox { query, .. },
+            ) => Some(query.sort),
             _ => None,
         }
     }

@@ -232,6 +232,7 @@ pub(super) fn FolderRow(
     // `data-folder` as well, which a place's row has not.
     let place_tag = tagged("place", node.path.clone());
     let common = Common {
+        aria_label: count.map(|count| mail_ui_model::copy::aria::with_unread(&name, count)),
         data: [place_tag.data, tagged("folder", node.path.clone()).data].concat(),
         ..place_tag
     };

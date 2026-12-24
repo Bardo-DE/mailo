@@ -40,13 +40,15 @@ pub fn clear(mut shell: Signal<Shell>, mut pages: Signal<u32>) {
 }
 
 /// The toolbar's Filter button: shows the row of toggles, or hides it and takes the toggles out
-/// of the search. Pressed in while a toggle narrows the list. Not drawn where the list holds no
-/// conversations.
+/// of the search. Pressed in while a toggle narrows the list. Disabled where the list holds no
+/// conversations, keeping its place among the toolbar's buttons.
 #[component]
 pub fn FilterButton(shell: Signal<Shell>, mut pages: Signal<u32>) -> Element {
-    if !shell.read().filterable() {
-        return rsx! {};
-    }
+    let availability = if shell.read().filterable() {
+        Availability::Enabled
+    } else {
+        Availability::Disabled
+    };
     let (row, active) = {
         let current = shell.read();
         (current.filter_row, quick::is_active(&current.search))
@@ -59,6 +61,7 @@ pub fn FilterButton(shell: Signal<Shell>, mut pages: Signal<u32>) -> Element {
             label: copy::aria::FILTER,
             icon: Some(IconSource::Glyph(Icon::Switches)),
             title: Some(copy::tooltips::FILTER.to_owned()),
+            availability,
             value: Some(if active { Check::On } else { Check::Off }),
             shown: Some(row == Row::Shown),
             onclick: on_primary(move || {

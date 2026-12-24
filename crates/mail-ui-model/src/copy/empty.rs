@@ -2,6 +2,8 @@
 //!
 //! Case: Sentence case.
 
+use mail_logic::place_id::{OwnPlace, PlaceId};
+
 /// A conversation or a draft with no subject, where its subject would be.
 pub use mail_domain::NO_SUBJECT;
 /// A conversation or a message that names no sender, where its sender would be.
@@ -59,3 +61,34 @@ pub const NO_NAME: &str = "(no name)";
 
 /// A signature's page once the signature is gone, after a change to it was refused.
 pub const SIGNATURE_GONE: &str = "This signature was deleted, so the change wasn’t kept.";
+
+/// The list with no account to show mail of.
+pub const NO_ACCOUNT: &str = "No account";
+
+/// The list of a search that matched nothing, naming what was searched for.
+pub fn no_results(needle: &str) -> String {
+    format!("No results for \u{201c}{needle}\u{201d}")
+}
+
+/// The list of a place that holds nothing: what would be there. A label, a folder and a saved
+/// view are named by the header above, so they say the same.
+pub fn nothing_in(place: &PlaceId) -> &'static str {
+    let PlaceId::Own(own) = place else {
+        return "No messages here";
+    };
+    match own {
+        OwnPlace::Inbox => "No mail in the Inbox",
+        OwnPlace::Starred => "No starred messages",
+        OwnPlace::Snoozed => "Nothing is snoozed",
+        OwnPlace::Archive => "No archived mail",
+        OwnPlace::Sent => "No sent mail",
+        OwnPlace::Drafts => "No drafts",
+        OwnPlace::Scheduled => "Nothing is waiting to be sent",
+        OwnPlace::Spam => "No spam",
+        OwnPlace::Trash => "The Trash is empty",
+        OwnPlace::Pinned => "No pinned messages",
+        OwnPlace::Waiting => "Nothing is waiting for a reply",
+        OwnPlace::History => "Messages you open show here",
+        OwnPlace::Vips => "No mail from your VIPs",
+    }
+}
