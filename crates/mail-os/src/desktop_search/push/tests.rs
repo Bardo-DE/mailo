@@ -4,6 +4,7 @@
 //! mail: what is pushed is made in the test.
 
 use super::*;
+use crate::process::block_on;
 use crate::testing::Bus;
 use mail_core::findable::{Findable, Kind};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -113,22 +114,35 @@ impl Index {
 }
 
 fn connect(bus: &Bus) -> Connection {
-    zbus::blocking::connection::Builder::address(bus.address.as_str())
-        .expect("an address")
-        .build()
-        .expect("a connection")
+    block_on(bus.connect())
 }
 
 /// The router, on `bus`, under its name.
 fn router_on(bus: &Bus, index: &Index) -> Connection {
-    zbus::blocking::connection::Builder::address(bus.address.as_str())
-        .expect("an address")
-        .serve_at(PATH, index.clone())
-        .expect("served")
-        .name(ROUTER)
-        .expect("the router's name")
-        .build()
-        .expect("the router")
+    block_on(async {
+        zbus::connection::Builder::address(bus.address.as_str())
+            .expect("an address")
+            .serve_at(PATH, index.clone())
+            .expect("served")
+            .name(ROUTER)
+            .expect("the router's name")
+            .build()
+            .await
+            .expect("the router")
+    })
+}
+
+/// [`push_on`] over a connection of its own to `bus`, on the process's runtime.
+fn pushing_on(
+    bus: &Bus,
+    mut read: impl FnMut() -> Option<Findables> + Send + 'static,
+) -> zbus::Result<Changed> {
+    block_on(push_on(
+        connect(bus),
+        move || std::future::ready(read()),
+        SOON,
+        Clock::system(),
+    ))
 }
 
 fn contact(n: usize) -> Findable {
@@ -199,13 +213,7 @@ fn at_the_start_a_reset_then_everything_in_batches() {
     let bus = Bus::start();
     let index = Index::default();
     let _router = router_on(&bus, &index);
-    let _changed = push_on(
-        connect(&bus),
-        Mail::of(1_203).source(),
-        SOON,
-        Clock::system(),
-    )
-    .expect("pushing");
+    let _changed = pushing_on(&bus, Mail::of(1_203).source()).expect("pushing");
     let heard = index.until("everything", |heard| pushed(heard) == 1_203);
     let Some(Heard::Reset(epoch)) = heard.first().cloned() else {
         panic!("no reset first: {heard:?}");
@@ -236,7 +244,7 @@ fn a_change_pushes_only_what_changed() {
         counted.fetch_add(1, Ordering::SeqCst);
         source()
     };
-    let changed = push_on(connect(&bus), counting, SOON, Clock::system()).expect("pushing");
+    let changed = pushing_on(&bus, counting).expect("pushing");
     index.until("everything", |heard| pushed(heard) == 3);
     mail.change(|all| {
         all.remove(&contact(0).id());
@@ -275,7 +283,7 @@ fn a_push_refused_as_malformed_resets_and_pushes_everything_again() {
     let index = Index::default();
     let _router = router_on(&bus, &index);
     let mail = Mail::of(2);
-    let changed = push_on(connect(&bus), mail.source(), SOON, Clock::system()).expect("pushing");
+    let changed = pushing_on(&bus, mail.source()).expect("pushing");
     index.until("everything", |heard| pushed(heard) == 2);
     index.forget();
     mail.change(|all| {
@@ -317,8 +325,7 @@ fn with_no_router_nothing_breaks_and_one_that_comes_gets_everything() {
         *counted.lock().unwrap_or_else(PoisonError::into_inner) += 1;
         read()
     };
-    let changed =
-        push_on(connect(&bus), reader, SOON, Clock::system()).expect("pushing with no router");
+    let changed = pushing_on(&bus, reader).expect("pushing with no router");
     changed.said();
     let index = Index::default();
     let _router = router_on(&bus, &index);

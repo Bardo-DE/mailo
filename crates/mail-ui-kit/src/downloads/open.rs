@@ -104,17 +104,23 @@ fn in_anyview(path: &Path) -> Result<(), String> {
     let full = full
         .to_str()
         .ok_or_else(|| format!("{} is not a path anyview can be given", full.display()))?;
-    let connection = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
-    connection
-        .call_method(
-            Some("org.bardo.Anyview1"),
-            "/org/bardo/Anyview1",
-            Some("org.bardo.Anyview1"),
-            "Open",
-            &(vec![full],),
-        )
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    // Opening is done on a thread that may wait, which waits on the runtime it belongs to.
+    tokio::runtime::Handle::current().block_on(async {
+        let connection = zbus::Connection::session()
+            .await
+            .map_err(|e| e.to_string())?;
+        connection
+            .call_method(
+                Some("org.bardo.Anyview1"),
+                "/org/bardo/Anyview1",
+                Some("org.bardo.Anyview1"),
+                "Open",
+                &(vec![full],),
+            )
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
 }
 
 #[cfg(test)]

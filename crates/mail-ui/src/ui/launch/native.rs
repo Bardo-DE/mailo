@@ -10,6 +10,8 @@
 use super::{Opening, Shell, ShellRoot};
 use dioxus::prelude::*;
 use mail_ui_kit::appearance::WindowDirs;
+use mail_ui_kit::fetching::delegate::{Delegate, WatchLock};
+use mail_ui_kit::fetching::live::Listener;
 use mail_ui_kit::original::Original;
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::Appearance;
@@ -49,12 +51,14 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         .as_ref()
         .map(mail_ui_kit::prefs::file_in)
         .or_else(mail_ui_model::settings::SettingsFile::person);
+    // The program's one runtime: the window's tasks run on it, and so does everything else.
+    let runtime = program.client.net().runtime();
     // Whether they are on is asked as each is said (`follow_up::speaking`), so Settings' switch
     // takes effect without a restart.
     // Which mailboxes, which sound and which accounts are muted are read as well, for the same
     // reason (`settings::Notices`).
     let notices = dirs.as_ref().map(|dirs| {
-        let desktop = mail_os::desktop::connect_in_window();
+        let desktop = mail_os::desktop::connect_in_window(&runtime);
         mail_ui_kit::notices::Notices(std::sync::Arc::new(mail_ui_model::settings::Notices::new(
             Box::new(move |notification, sound| desktop.show_with(notification, sound)),
             Some(mail_ui_kit::prefs::file_in(dirs)),
@@ -71,8 +75,12 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         profile,
         resident,
     } = program;
-    // The program's one runtime: the window's tasks run on it, and so does everything else.
-    let runtime = client.net().runtime();
+    // Whose watch the window asks about before it schedules any fetching of its own.
+    let lock = WatchLock {
+        profile: profile.clone(),
+        environment: client.net().environment(),
+        watching_here: resident.watching_here,
+    };
     let original = Original::window(runtime.clone());
     // How the window reaches the world for a sign-in, for keys and for a removal's keyring: the
     // real ones, here and only here. A test's root (`contexts`) has none of them, and a window
@@ -91,7 +99,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     let app = ui_blitz::AppHandle::new();
     let stays = resident.stays;
     let config = AppConfig::new(TITLE, size())
-        .with_runtime(runtime)
+        .with_runtime(runtime.clone())
         .with_last_window(resident.last_window())
         .with_handle(app.clone())
         .with_app_id(AppId(mail_domain::app::DESKTOP_ID.to_owned()))
@@ -115,6 +123,8 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         .with_context(original.clicked_images())
         .with_context(original.images())
         .with_context(sign_ins)
+        .with_context(Delegate::server(lock.clone()))
+        .with_context(Listener::server(&client, lock.clone()))
         .with_context(keys)
         .with_context(removals)
         .with_context(icons)
@@ -137,9 +147,9 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // its own recorder or none. With a `mailo watch` running (the session's sync daemon) the
     // watch is the one voice: it counts every account, and it keeps the count when this window
     // closes, which a dock would otherwise forget along with this window's connection. On macOS
-    // the Dock tile is the app's, and the app is the one voice, on a thread of its own, whether
+    // the Dock tile is the app's, and the app is the one voice, in a task of its own, whether
     // a window is open or not and whoever watches: no other process can badge it.
-    let config = match mail_os::launcher::platform() {
+    let config = match mail_os::launcher::platform(&runtime) {
         Some(launcher) if stays => {
             if let Some(keep) = &resident.keep_badge {
                 keep(launcher.0);
@@ -147,10 +157,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
             config
         }
         Some(launcher)
-            if !mail_core::client::ipc::watching::running(
-                &profile,
-                &mail_ui_kit::program::environment(),
-            ) =>
+            if !mail_core::client::ipc::watching::running(&profile, &lock.environment) =>
         {
             config.with_context(launcher)
         }
@@ -195,7 +202,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // Another program's ask to open a conversation here (a banner's click, `mailo open`). Where
     // the app stays with no window open, one that comes with no main window opens one again, as
     // the Dock icon does.
-    let config = match crate::handoff::serve(&profile) {
+    let config = match crate::handoff::serve(&profile, &runtime) {
         Some(requests) => {
             if stays {
                 requests.open_with(move || {

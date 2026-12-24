@@ -5132,6 +5132,7 @@ dependencies = [
  "dispatch2",
  "ed25519-dalek",
  "fontique",
+ "futures-util",
  "hex",
  "jiff",
  "log",

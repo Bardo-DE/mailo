@@ -83,7 +83,7 @@ pub use crate::runtime::{
 pub use environment::{Environment, Program};
 pub use error::CoreError;
 pub use mail::{AccountOps, Clock, ContactOps, CryptoOps, Mail, OAuthClients, RuleOps, SyncOps};
-pub use mail_auth::{ClientRegistry, Vault, off_runtime};
+pub use mail_auth::{ClientRegistry, Vault};
 /// The store a front end opens and hands to mail-core, what its commits say changed, and what
 /// its calls fail with.
 pub use mail_store::{Areas, Generation, Store, StoreError, Topics, Touched};

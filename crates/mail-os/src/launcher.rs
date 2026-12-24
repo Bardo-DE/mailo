@@ -79,7 +79,7 @@ pub fn label(unread: Unread) -> Option<String> {
 /// A seam with two sides: the platform's launcher, and a recorder in the tests. Infallible on
 /// purpose, like `notify::Notifier`: a dock that cannot be reached is not the window's problem,
 /// and there is nobody to tell but the terminal. Called on the thread that draws, so an
-/// implementation that does I/O hands it to a thread of its own.
+/// implementation that does I/O hands it to a task of its own.
 pub trait Badge: Send + Sync {
     fn show(&self, unread: Unread);
 }
@@ -97,25 +97,27 @@ impl std::fmt::Debug for Launcher {
 
 /// This platform's launcher, or `None` where mailo cannot show a count.
 ///
-/// Starts nothing that can fail: on Linux the session bus is reached on a thread of its own when
+/// Starts nothing that can fail: on Linux the session bus is reached by a task on `runtime` when
 /// there is first something to say, and a desktop with no bus, or no dock listening, costs one
 /// line on the terminal.
-pub fn platform() -> Option<Launcher> {
+pub fn platform(runtime: &tokio::runtime::Handle) -> Option<Launcher> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let id = std::env::var("FLATPAK_ID").ok();
         let desktop = unity::desktop_id(id.as_deref()).to_owned();
         Some(Launcher(Arc::new(unity::Unity::new(
             desktop,
-            session::Session::start(),
+            session::Session::start(runtime),
         ))))
     }
     #[cfg(target_os = "macos")]
     {
+        let _ = runtime;
         Some(Launcher(Arc::new(dock::Dock)))
     }
     #[cfg(windows)]
     {
+        let _ = runtime;
         None
     }
 }

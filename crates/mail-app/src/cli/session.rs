@@ -61,7 +61,7 @@ pub fn keep_the_launchers_badge(store: Arc<Store>) -> Option<tokio::task::JoinHa
     if cfg!(target_os = "macos") {
         return None;
     }
-    let launcher = mail_os::launcher::platform()?;
+    let launcher = mail_os::launcher::platform(mail_os::process::runtime().handle())?;
     Some(keep_the_badge(store, launcher.0, EVERY))
 }
 

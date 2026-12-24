@@ -1,18 +1,19 @@
 //! Hearing what the notification server says about our notifications: which one was clicked, and
 //! the activation token the server minted for the click.
 //!
-//! One listener for the whole process, on a session-bus connection of its own, instead of a
-//! thread parked on each notification shown. The server (the shell's, or any that speaks version 1.2 of
+//! One listener for the whole process, a task with a session-bus connection of its own, instead of
+//! one waiter for each notification shown. The server (the shell's, or any that speaks version 1.2 of
 //! the specification) emits `ActivationToken(id, token)` and then `ActionInvoked(id, action)`
 //! when the bubble is clicked, and `NotificationClosed(id, reason)` when it goes. `notify-rust`
 //! does not surface the first, and a window opened without the token may open behind the one in
 //! focus, so the token is the reason this is here.
 //!
 //! What each signal means is [`Held::hear`], a pure function over what was shown; the bus is the
-//! seam around it ([`Clicks::start`]). Bounded by [`REMEMBERED`]: a server that never says closed
+//! seam around it ([`Clicks`]). Bounded by [`REMEMBERED`]: a server that never says closed
 //! must not make a week-long watch grow without end, so the oldest notification is forgotten
 //! first and a click on it opens nothing.
 
+use futures_util::StreamExt as _;
 use mail_logic::notify::{Act, Opens, act_for};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -139,57 +140,57 @@ impl Clicks {
             .hear(signal)
     }
 
-    /// Listen on the session bus, on a thread of its own, calling `on_click` for each press.
-    /// A desktop with no bus listens to nothing and says so once, as every notification does.
-    pub fn start(on_click: impl Fn(Clicked) + Send + 'static) -> Clicks {
+    /// Listen on `connection` for what the server says, on a task of the current runtime, calling
+    /// `on_click` for each press. Subscribed by the time this returns, so a notification shown
+    /// after it is heard. A bus that refuses the subscription is said once, and no click is heard.
+    pub(super) async fn listening(
+        connection: &zbus::Connection,
+        on_click: impl Fn(Clicked) + Send + 'static,
+    ) -> Clicks {
         let clicks = Clicks::default();
         let heard = clicks.clone();
-        let spawned = std::thread::Builder::new()
-            .name("mailo-notify-clicks".to_owned())
-            .spawn(move || {
-                if let Err(e) = bus::listen(|signal| {
-                    if let Some(click) = heard.hear(signal) {
-                        on_click(click);
+        match bus::signals(connection).await {
+            Ok(mut messages) => {
+                tokio::spawn(async move {
+                    // Ends when the bus goes away.
+                    while let Some(message) = messages.next().await {
+                        if let Some(click) = message
+                            // a message the bus could not read is not a signal
+                            .ok()
+                            .and_then(|m| bus::decode(&m))
+                            .and_then(|signal| heard.hear(signal))
+                        {
+                            on_click(click);
+                        }
                     }
-                }) {
-                    log::warn!("notification clicks are not heard: {e}");
-                }
-            });
-        if let Err(e) = spawned {
-            log::warn!("notification clicks are not heard: {e}");
+                });
+            }
+            Err(e) => log::warn!("notification clicks are not heard: {e}"),
         }
         clicks
     }
 }
 
-/// The session bus half: match the three signals, decode them, hand them over.
+/// The session bus half: match the three signals and decode them.
 mod bus {
     use super::Signal;
-    use zbus::blocking::{Connection, MessageIterator};
     use zbus::message::Type;
-    use zbus::{MatchRule, Message};
+    use zbus::{Connection, MatchRule, Message, MessageStream};
 
     const INTERFACE: &str = "org.freedesktop.Notifications";
     const PATH: &str = "/org/freedesktop/Notifications";
 
-    /// Block, handing each of our three signals to `each`, until the bus goes away.
-    pub(super) fn listen(mut each: impl FnMut(Signal)) -> zbus::Result<()> {
-        let connection = Connection::session()?;
+    /// The notification server's signals on `connection`, from now on.
+    pub(super) async fn signals(connection: &Connection) -> zbus::Result<MessageStream> {
         let rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .interface(INTERFACE)?
             .path(PATH)?
             .build();
-        for message in MessageIterator::for_match_rule(rule, &connection, Some(64))? {
-            // a message the bus could not read is not a signal
-            if let Some(signal) = message.ok().and_then(|m| decode(&m)) {
-                each(signal);
-            }
-        }
-        Ok(())
+        MessageStream::for_match_rule(rule, connection, Some(64)).await
     }
 
-    fn decode(message: &Message) -> Option<Signal> {
+    pub(super) fn decode(message: &Message) -> Option<Signal> {
         let header = message.header();
         let member = header.member()?;
         let body = message.body();

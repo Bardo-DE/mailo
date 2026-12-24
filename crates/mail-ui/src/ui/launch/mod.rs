@@ -47,7 +47,7 @@ pub struct Resident {
     pub stays: bool,
     /// Whether this process is the one watching, which a window leaves scheduled fetching to.
     pub watching_here: fn() -> bool,
-    /// Keeps the Dock's count with the launcher's badge, on a thread of its own, for as long as
+    /// Keeps the Dock's count with the launcher's badge, in a task of its own, for as long as
     /// the process runs. Only where the app [`stays`](Resident::stays).
     pub keep_badge: Option<KeepBadge>,
 }
@@ -111,11 +111,6 @@ pub fn run(
     start: mail_ui_model::ask::Open,
 ) -> Result<(), ui_blitz::LaunchError> {
     mail_ui_kit::add_account::record_opener(super::add_account::open_window);
-    mail_ui_kit::program::record(
-        program.profile.clone(),
-        program.client.net().environment(),
-        program.resident.watching_here,
-    );
     let cache = mail_core::client::config::cache_dir();
     let icons = cache
         .as_ref()

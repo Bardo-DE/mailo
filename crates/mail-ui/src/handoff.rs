@@ -179,12 +179,12 @@ impl Drop for Reading {
     }
 }
 
-/// Start answering from outside, or `None` where there is nothing to answer on or another window
-/// already does (this one then simply is not handed to).
-pub fn serve(profile: &ProfileId) -> Option<Requests> {
+/// Start answering from outside, on `runtime` where that is a task, or `None` where there is
+/// nothing to answer on. Where another window already answers, this one simply is not handed to.
+pub fn serve(profile: &ProfileId, runtime: &tokio::runtime::Handle) -> Option<Requests> {
     let (mut requests, _sender) = Requests::local();
     let heard = requests.clone();
-    let serving = mail_os::handoff::serve(profile, move |asked| heard.hear(asked))
+    let serving = mail_os::handoff::serve(profile, runtime, move |asked| heard.hear(asked))
         .map_err(|e| eprintln!("opening a conversation from outside is off: {e}"))
         // Said above; the window runs without it.
         .ok()??;

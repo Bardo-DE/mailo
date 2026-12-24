@@ -4,14 +4,21 @@
 use super::{Asked, name_of, path_of};
 use mail_core::client::profile::ProfileId;
 use std::collections::HashMap;
-use zbus::blocking::{Connection, connection::Builder};
+use tokio::runtime::Handle;
+use tokio::task::JoinHandle;
 use zbus::zvariant::{OwnedValue, Value};
+use zbus::{Connection, connection::Builder};
 
-/// The bus connection a window answers on: the name is owned for as long as this is held.
+/// A window's answering: the task that holds the bus connection, and so the name, for as long as
+/// this is held.
 #[derive(Debug)]
-pub struct Serving(
-    #[expect(dead_code, reason = "held for the name it owns, never read")] Connection,
-);
+pub struct Serving(JoinHandle<()>);
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 
 /// The token a call's `platform_data` carries: `activation-token`, a string (the key is
 /// `desktop-startup-id` on X11, which no compositor here consumes).
@@ -55,36 +62,54 @@ impl Application {
     }
 }
 
-/// Claim `profile`'s name and start answering, `heard` hearing each call on zbus's thread. An
-/// error when the bus is out of reach or another window already owns the name; this one then
-/// simply is not handed to.
+/// Claim `profile`'s name and start answering on `runtime`, `heard` hearing each call there. The
+/// claim is made by a task, so this returns before it is: when the bus is out of reach or another
+/// window already owns the name, that is logged, and this window simply is not handed to.
 pub fn serve(
     profile: &ProfileId,
+    runtime: &Handle,
     heard: impl Fn(Asked) + Send + Sync + 'static,
 ) -> std::io::Result<Option<Serving>> {
     let (name, path) = (name_of(profile), path_of(profile));
-    let connection = Builder::session()
-        .and_then(|builder| builder.name(name))
-        .and_then(|builder| {
-            builder
-                .allow_name_replacements(false)
-                .replace_existing_names(false)
-                .serve_at(path, Application(Box::new(heard)))
-        })
-        .and_then(Builder::build)
-        .map_err(std::io::Error::other)?;
-    Ok(Some(Serving(connection)))
+    let application = Application(Box::new(heard));
+    Ok(Some(Serving(runtime.spawn(async move {
+        match claim(name, path, application).await {
+            Ok(_owned) => std::future::pending::<()>().await,
+            Err(why) => log::warn!("opening a conversation from outside is off: {why}"),
+        }
+    }))))
 }
 
-/// Hand the ask written as `uri` to `profile`'s running window, with the activation `token` of the click. True when
-/// a window took it; false when none is running (or there is no bus), and then the caller opens
-/// a window of its own.
-pub fn deliver(profile: &ProfileId, uri: &str, token: Option<&str>) -> bool {
-    call(
-        profile,
-        "Open",
-        &(vec![uri.to_owned()], platform_data(token)),
-    )
+/// The connection that owns `name` and answers at `path` with `application`.
+async fn claim(name: String, path: String, application: Application) -> zbus::Result<Connection> {
+    Builder::session()?
+        .name(name)?
+        .allow_name_replacements(false)
+        .replace_existing_names(false)
+        .serve_at(path, application)?
+        .build()
+        .await
+}
+
+/// Hand the ask written as `uri` to `profile`'s running window, with the activation `token` of the
+/// click, as `Open` of `org.freedesktop.Application`. True when a window took it; false when none
+/// is running (or there is no bus), and then the caller opens a window of its own.
+pub async fn deliver(profile: &ProfileId, uri: &str, token: Option<&str>) -> bool {
+    let Ok(connection) = Connection::session().await else {
+        return false;
+    };
+    let (name, path) = (name_of(profile), path_of(profile));
+    let body = (vec![uri.to_owned()], platform_data(token));
+    connection
+        .call_method(
+            Some(name.as_str()),
+            path.as_str(),
+            Some("org.freedesktop.Application"),
+            "Open",
+            &body,
+        )
+        .await
+        .is_ok()
 }
 
 /// The `platform_data` a call carries: the activation `token`, when there is one.
@@ -94,26 +119,6 @@ fn platform_data(token: Option<&str>) -> HashMap<&str, Value<'_>> {
         data.insert("activation-token", Value::from(token));
     }
     data
-}
-
-/// Call `method` of `org.freedesktop.Application` on `profile`'s running window. False when there
-/// is no bus or no window owns the name.
-fn call<B>(profile: &ProfileId, method: &str, body: &B) -> bool
-where
-    B: serde::Serialize + zbus::zvariant::DynamicType,
-{
-    let Ok(connection) = Connection::session() else {
-        return false;
-    };
-    connection
-        .call_method(
-            Some(name_of(profile).as_str()),
-            path_of(profile).as_str(),
-            Some("org.freedesktop.Application"),
-            method,
-            body,
-        )
-        .is_ok()
 }
 
 #[cfg(test)]

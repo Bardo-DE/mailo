@@ -126,6 +126,9 @@ uuid.workspace = true
 # The channel the watch is told of changed accounts by (`following.rs`), and the tasks and timers
 # the badge and the watch run on.
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
+# A panic in the app's own watch is caught where it is awaited (`background.rs`), and the stream of
+# the bus's messages the provider is served over (`intents/serve.rs`). MIT OR Apache-2.0.
+futures-util.workspace = true
 # A passphrase asked on the terminal with echo off (`pgp.rs`, `ask_tty`). Apache-2.0.
 rpassword = "7"
 serde.workspace = true
@@ -184,8 +187,6 @@ toml.workspace = true
 # The session bus the provider answers on. Already in the lock
 # through notify-rust and the keyring's Secret Service store. MIT.
 zbus.workspace = true
-# The stream of the bus's signals the provider is served over (`serve.rs`).
-futures-util.workspace = true
 
 [[test]]
 name = "app"

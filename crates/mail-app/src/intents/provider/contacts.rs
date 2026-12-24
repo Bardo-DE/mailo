@@ -59,11 +59,11 @@ impl Provider {
             return Err(AppRefusal::Unsupported);
         };
         let address = self.contact_address(id).await?;
-        (self.opener.0)(
+        let showing = (self.opener.0)(
             &ask::Mailto::to(&address.email),
             invocation.activation.as_deref(),
-        )
-        .map_err(AppRefusal::Failed)?;
+        );
+        showing.await.map_err(AppRefusal::Failed)?;
         Ok(outcome(None, None, None))
     }
 

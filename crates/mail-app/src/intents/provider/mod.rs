@@ -20,6 +20,8 @@ use mail_core::Store;
 use mail_domain::app::DESKTOP_ID;
 use mail_logic::undo::UndoStack;
 use mail_ui_model::ask::Ask;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use token::Token;
 
@@ -49,7 +51,10 @@ pub struct Provider {
 pub struct Opener(Arc<Open>);
 
 /// Showing an ask, with the activation token the call carried.
-type Open = dyn Fn(&dyn Ask, Option<&str>) -> Result<(), String> + Send + Sync;
+type Open = dyn Fn(&dyn Ask, Option<&str>) -> Showing + Send + Sync;
+
+/// An ask on its way to a window.
+type Showing = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
 
 impl std::fmt::Debug for Opener {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -58,11 +63,15 @@ impl std::fmt::Debug for Opener {
 }
 
 impl Opener {
-    /// An opener that does `open`.
-    pub fn new(
-        open: impl Fn(&dyn Ask, Option<&str>) -> Result<(), String> + Send + Sync + 'static,
-    ) -> Opener {
-        Opener(Arc::new(open))
+    /// An opener that does `open`: it reads the ask at once, and answers with the work of showing
+    /// it.
+    pub fn new<F>(open: impl Fn(&dyn Ask, Option<&str>) -> F + Send + Sync + 'static) -> Opener
+    where
+        F: Future<Output = Result<(), String>> + Send + 'static,
+    {
+        Opener(Arc::new(
+            move |ask: &dyn Ask, token: Option<&str>| -> Showing { Box::pin(open(ask, token)) },
+        ))
     }
 
     /// The window's: hand the conversation or the link to the window that is running, as
@@ -70,35 +79,31 @@ impl Opener {
     /// one on it when none is.
     pub fn window() -> Opener {
         Opener::new(|ask, token| {
-            if handed_to_window(ask, token) {
-                return Ok(());
+            let (uri, args) = (ask.uri(), ask.args());
+            let token = token.map(str::to_owned);
+            async move {
+                let profile = mail_os::process::profile();
+                if mail_os::handoff::deliver(profile.id(), &uri, token.as_deref()).await {
+                    return Ok(());
+                }
+                let me = std::env::current_exe().map_err(|why| why.to_string())?;
+                let mut started = std::process::Command::new(me);
+                if let Some(token) = token {
+                    started.env("XDG_ACTIVATION_TOKEN", token);
+                }
+                let mut child = started
+                    .args(args)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .map_err(|why| format!("could not start a window: {why}"))?;
+                // Waited for off this thread, so the window is not left a zombie when it closes.
+                std::thread::spawn(move || child.wait());
+                Ok(())
             }
-            let me = std::env::current_exe().map_err(|why| why.to_string())?;
-            let mut started = std::process::Command::new(me);
-            if let Some(token) = token {
-                started.env("XDG_ACTIVATION_TOKEN", token);
-            }
-            let mut child = started
-                .args(ask.args())
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .map_err(|why| format!("could not start a window: {why}"))?;
-            // Waited for off this thread, so the window is not left a zombie when it closes.
-            std::thread::spawn(move || child.wait());
-            Ok(())
         })
     }
-}
-
-/// Whether the running window took the ask. The handoff is zbus's blocking API, and
-/// the provider is called on zbus's executor, which is a tokio runtime once zbus's `tokio`
-/// feature is on (the keyring's Secret Service store turns it on): blocking there panics "Cannot start a runtime
-/// from within a runtime". So the call is made off the runtime.
-fn handed_to_window(ask: &dyn Ask, token: Option<&str>) -> bool {
-    let profile = mail_os::process::profile();
-    mail_core::off_runtime(|| mail_os::handoff::deliver(profile.id(), &ask.uri(), token))
 }
 
 impl std::fmt::Debug for Provider {

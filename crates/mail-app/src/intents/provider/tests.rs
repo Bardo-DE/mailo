@@ -70,7 +70,7 @@ fn caps() -> AccountCaps {
 
 /// A store with one account that can send, and three conversations in its inbox.
 pub(crate) async fn world() -> (Provider, Arc<Store>, tempfile::TempDir) {
-    world_opening(Opener::new(|_, _| Ok(()))).await
+    world_opening(Opener::new(|_, _| std::future::ready(Ok(())))).await
 }
 
 /// The same, opening conversations with `opener`.
@@ -549,7 +549,7 @@ fn recording() -> (Opened, Opener) {
         seen.lock()
             .expect("opened")
             .push((ask.uri(), token.map(str::to_owned)));
-        Ok(())
+        std::future::ready(Ok(()))
     });
     (opened, opener)
 }
@@ -655,8 +655,10 @@ async fn opening_hands_the_conversation_to_the_window_and_answers_nothing() {
         ))
     );
 
-    let (failing, _store, _dir) =
-        world_opening(Opener::new(|_, _| Err("no window here".to_owned()))).await;
+    let (failing, _store, _dir) = world_opening(Opener::new(|_, _| {
+        std::future::ready(Err("no window here".to_owned()))
+    }))
+    .await;
     let failed = failing
         .perform(&call("mail.thread.open", threads(&[1]), &[]))
         .await;
@@ -1091,17 +1093,6 @@ async fn a_window_less_provider_is_looking_at_nothing() {
     assert_eq!(json["app"], DESKTOP_ID);
     assert_eq!(json["here"], serde_json::json!({ "kind": "nowhere" }));
     assert_eq!(json["privacy"], "private");
-}
-
-/// The window's opener hands the conversation over from inside the provider's executor, which is
-/// a tokio runtime under zbus's `tokio` feature: the blocking handoff must not panic there. No
-/// window is running in a test, so whether it was taken does not matter: that it answers does.
-/// zbus is a dependency only where the session bus is (not macOS or Windows), as is the handoff.
-#[cfg(not(any(target_os = "macos", windows)))]
-#[test]
-fn the_window_handoff_answers_from_inside_zbus_executor() {
-    let thread = ask::Thread(thread_of(1));
-    let _taken: bool = zbus::block_on(async { super::handed_to_window(&thread, Some("token")) });
 }
 
 /// What mail hands the desktop's index is keyed as the intents key the same kinds: a conversation

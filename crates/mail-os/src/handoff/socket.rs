@@ -59,8 +59,14 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// Hand the ask written as `uri` to the running window. True when a window took it; false when none is running, and
 /// then the caller opens a window of its own. macOS has no activation token to hand over, so there
 /// is none to take.
-pub fn deliver(profile: &ProfileId, uri: &str, _token: Option<&str>) -> bool {
-    socket_path(profile).is_some_and(|path| send(&path, uri))
+pub async fn deliver(profile: &ProfileId, uri: &str, _token: Option<&str>) -> bool {
+    let Some(path) = socket_path(profile) else {
+        return false;
+    };
+    let uri = uri.to_owned();
+    // The socket is a blocking one, with a second's patience at each end.
+    let sent = tokio::task::spawn_blocking(move || send(&path, &uri)).await;
+    matches!(sent, Ok(true))
 }
 
 /// Write `uri` as a line to the socket at `path` and wait for the window's `ok`: true when it
@@ -99,9 +105,11 @@ pub struct Serving;
 /// Start answering on the socket and hearing the URLs the system opens with mailo, or `None` when
 /// there is no place for a socket or another window already holds it (this one then simply is not
 /// handed to). Call it on the main thread, before the event loop: the URL a cold launch carries
-/// is delivered when the loop first runs.
+/// is delivered when the loop first runs. The socket is answered on a thread of its own, so the
+/// application's runtime is not used.
 pub fn serve(
     profile: &ProfileId,
+    _runtime: &tokio::runtime::Handle,
     heard: impl Fn(Asked) + Send + Sync + 'static,
 ) -> std::io::Result<Option<Serving>> {
     let Some(path) = socket_path(profile) else {

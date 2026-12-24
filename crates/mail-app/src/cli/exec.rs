@@ -25,8 +25,18 @@ pub enum Prepared {
     Run(Option<Command>),
 }
 
+/// What [`prepare`] asks of the network. `main` hands it in, since waiting on the network is
+/// its own to do; a test's stand-ins reach nothing.
+#[derive(Debug, Clone, Copy)]
+pub struct Network {
+    /// The servers of an address: [`super::discover::lookup`], waited for.
+    pub lookup: fn(&str) -> Result<mail_discover::Found, String>,
+    /// The JMAP session of a domain: `mail_core::discover::find_jmap`, waited for.
+    pub find_jmap: fn(&str) -> Result<String, String>,
+}
+
 /// The steps that come before the store is opened.
-pub fn prepare(command: Option<Command>) -> Result<Prepared, String> {
+pub fn prepare(command: Option<Command>, network: Network) -> Result<Prepared, String> {
     // Help and the version need nothing at all.
     match &command {
         Some(Command::Help) => {
@@ -50,17 +60,14 @@ pub fn prepare(command: Option<Command>) -> Result<Prepared, String> {
     // tested without either. Nothing is stored and nothing is sent to a found server before
     // the yes.
     if let Some(Command::AccountDiscover { address }) = &command {
-        print!(
-            "{}",
-            super::discover::show(address, super::discover::lookup)?
-        );
+        print!("{}", super::discover::show(address, network.lookup)?);
         return Ok(Prepared::Finished);
     }
     let command = command
         .map(|command| {
             super::discover::before_add(
                 command,
-                super::discover::lookup,
+                network.lookup,
                 super::discover::Terminal::of_stdin(),
                 say,
                 ask,
@@ -72,10 +79,7 @@ pub fn prepare(command: Option<Command>) -> Result<Prepared, String> {
         .map(|command| {
             super::discover::before_add_jmap(
                 command,
-                |domain: &str| {
-                    mail_os::process::block_on(mail_core::discover::find_jmap(domain))
-                        .map_err(crate::cli::remedy::error)
-                },
+                network.find_jmap,
                 super::discover::Terminal::of_stdin(),
                 say,
                 ask,
@@ -385,7 +389,7 @@ pub async fn execute(
         let notices = match notify {
             super::WatchNotify::Never => None,
             super::WatchNotify::AsSet => {
-                let desktop = mail_os::desktop::connect();
+                let desktop = mail_os::desktop::connect(mail_os::process::runtime().handle());
                 Some(std::sync::Arc::new(mail_ui_model::settings::Notices::new(
                     Box::new(move |notification, sound| desktop.show_with(notification, sound)),
                     config.map(mail_ui_model::settings::SettingsFile::in_dir),
@@ -457,8 +461,15 @@ mod tests {
 
     #[test]
     fn help_and_the_version_are_answered_before_any_store() {
+        let no_network = Network {
+            lookup: |_| Err("no network in a test".to_owned()),
+            find_jmap: |_| Err("no network in a test".to_owned()),
+        };
         for command in [Command::Help, Command::Version] {
-            assert!(matches!(prepare(Some(command)), Ok(Prepared::Finished)));
+            assert!(matches!(
+                prepare(Some(command), no_network),
+                Ok(Prepared::Finished)
+            ));
         }
     }
 }

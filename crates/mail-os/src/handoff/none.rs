@@ -7,12 +7,13 @@ use mail_core::client::profile::ProfileId;
 #[derive(Debug)]
 pub struct Serving;
 
-pub fn deliver(_profile: &ProfileId, _uri: &str, _token: Option<&str>) -> bool {
+pub async fn deliver(_profile: &ProfileId, _uri: &str, _token: Option<&str>) -> bool {
     false
 }
 
 pub fn serve(
     _profile: &ProfileId,
+    _runtime: &tokio::runtime::Handle,
     _heard: impl Fn(Asked) + Send + Sync + 'static,
 ) -> std::io::Result<Option<Serving>> {
     Ok(None)

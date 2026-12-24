@@ -9,8 +9,8 @@
 //! `mail-core` is a library. They start no runtime, read no environment
 //! variable and keep no process-wide state; their I/O is `async`, and every piece they need
 //! (the environment, the clock) is handed to a [`Mail`]. This module is
-//! where the binary records those pieces, once, in `main`, and the one place a
-//! synchronous caller (the command line) waits on `async` work.
+//! where the binary records those pieces, once, in `main`, and where `main` waits on `async`
+//! work.
 //!
 //! - [`block_on`] waits for a future on the application's runtime. It is for threads that are
 //!   not async: calling it from a task of that same runtime panics, as `block_on` always does.

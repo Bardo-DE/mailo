@@ -156,8 +156,8 @@ impl Provider {
             return Err(AppRefusal::Unsupported);
         };
         let (_, thread) = self.loaded(id).await?;
-        (self.opener.0)(&ask::Thread(thread), invocation.activation.as_deref())
-            .map_err(AppRefusal::Failed)?;
+        let showing = (self.opener.0)(&ask::Thread(thread), invocation.activation.as_deref());
+        showing.await.map_err(AppRefusal::Failed)?;
         Ok(outcome(None, None, None))
     }
 

@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 /// Answer the router over `store` until the bus lets go. A second one finds the name taken and ends
 /// quietly (exit 0), so a start that races another is not a failure.
-pub fn serve(store: Arc<Store>) -> Result<(), String> {
+pub async fn serve(store: Arc<Store>) -> Result<(), String> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         use super::{Opener, Provider, ServeError};
         let provider = Provider::new(store, mail_os::process::vault(), Opener::window())
             .with_hours(mail_os::process::environment().hours);
-        match super::serve(provider) {
+        match super::serve(provider).await {
             Ok(()) | Err(ServeError::Taken) => Ok(()),
             Err(why) => Err(why.to_string()),
         }

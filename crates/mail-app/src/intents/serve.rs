@@ -200,15 +200,13 @@ pub async fn serve_on(connection: &zbus::Connection, provider: Provider) -> Resu
     }
 }
 
-/// Serve on the session bus until the bus goes away, which is when the session ends. The one wait:
-/// the provider answers on the process's runtime, where the store is.
-pub fn serve(provider: Provider) -> Result<(), ServeError> {
+/// Serve on the session bus until the bus goes away, which is when the session ends. The provider
+/// answers on the runtime this is awaited on.
+pub async fn serve(provider: Provider) -> Result<(), ServeError> {
     use futures_util::StreamExt as _;
-    mail_os::process::block_on(async {
-        let connection = zbus::connection::Builder::session()?.build().await?;
-        serve_on(&connection, provider).await?;
-        let mut messages = zbus::MessageStream::from(&connection);
-        while messages.next().await.is_some() {}
-        Ok(())
-    })
+    let connection = zbus::connection::Builder::session()?.build().await?;
+    serve_on(&connection, provider).await?;
+    let mut messages = zbus::MessageStream::from(&connection);
+    while messages.next().await.is_some() {}
+    Ok(())
 }

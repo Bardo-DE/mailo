@@ -5,7 +5,7 @@
 //! # One scheduler, in the app
 //!
 //! What fetches with no window open is the scheduler `mailo watch` runs (`SyncOps::watch_until`),
-//! on a thread of the app's own, holding the watch's lock for the app's Profile
+//! as a task on the application's runtime, holding the watch's lock for the app's Profile
 //! (`ipc::watching`). So the app is, to every window, exactly what a `mailo watch` would be: a
 //! window leaves its scheduled fetching to it ([`Schedule::Watch`]) and opens no connection of its
 //! own to hear the server push ([`Daemon::Holding`]), as it does beside a watch started by hand.
@@ -17,7 +17,7 @@
 //! and then, so that the app takes over when that one stops. A window opened meanwhile asks the
 //! lock itself each time, and so follows.
 //!
-//! The Dock's count is the app's alone, kept on a thread of its own whether or not a window is
+//! The Dock's count is the app's alone, kept by a task of its own whether or not a window is
 //! open (`ui::launch::native`): no other process can badge mailo.app's tile, so a `mailo watch`
 //! does not try (`session::keep_the_launchers_badge`), and no window keeps one of its own.
 //!
@@ -30,6 +30,7 @@
 //! [`Daemon::Holding`]: mail_logic::schedule::Daemon::Holding
 
 use crate::cli::exec::AGAIN;
+use futures_util::FutureExt as _;
 use mail_core::Store;
 use mail_core::agent::ipc::watching::{Refused, Watching};
 use mail_core::schedule::End;
@@ -101,7 +102,7 @@ pub fn watching_here() -> bool {
     WATCHING_HERE.load(Ordering::Acquire)
 }
 
-/// Start the app's own watch over `store`, the Profile `profile`'s, on a thread of its own: take
+/// Start the app's own watch over `store`, the Profile `profile`'s, on the application's runtime: take
 /// the lock when it is free, and watch for as long as the process runs. Once, from the launched
 /// window, and only where [`stays_open`].
 ///
@@ -117,21 +118,17 @@ pub fn start(
     if first.is_some() {
         WATCHING_HERE.store(true, Ordering::Release);
     }
-    let started = std::thread::Builder::new()
-        .name("mailo-background".to_owned())
-        .spawn(move || {
-            let mut next = first;
-            loop {
-                match next.take() {
-                    Some(held) => watch(&store, held, config.as_deref(), &wanted),
-                    None => std::thread::sleep(AGAIN),
-                }
-                next = claimed(&profile);
+    // The runtime ends with the process, so quitting ends the watch wherever it is.
+    mail_os::process::runtime().spawn(async move {
+        let mut next = first;
+        loop {
+            match next.take() {
+                Some(held) => watch(&store, held, config.as_deref(), &wanted).await,
+                None => tokio::time::sleep(AGAIN).await,
             }
-        });
-    if let Err(why) = started {
-        log::warn!("mail is not checked with no window open: {why}");
-    }
+            next = claimed(&profile);
+        }
+    });
 }
 
 /// The lock for `profile`'s watch, when this process may have it now.
@@ -147,12 +144,12 @@ fn claimed(profile: &mail_logic::profile::ProfileId) -> Option<Watching> {
 
 /// Watch `store` while holding the lock, for as long as the process runs. The lock stays with
 /// the process once taken, so a watch that ended on an error is started again after [`AGAIN`].
-fn watch(
+async fn watch(
     store: &Arc<Store>,
     held: Watching,
     config: Option<&std::path::Path>,
     wanted: &mail_core::wanted::Wanted,
-) -> ! {
+) {
     WATCHING_HERE.store(true, Ordering::Release);
     if let Some(why) = held.doorless() {
         log::warn!("Sync in another process will not reach mailo: {why}");
@@ -162,7 +159,7 @@ fn watch(
     // The app runs for days: what is said, whose mail, in which mailboxes, with which sound, and
     // how the junk filter behaves are each read as they are used, so Settings is followed from
     // the next pass and not from the next start.
-    let desktop = mail_os::desktop::connect_in_window();
+    let desktop = mail_os::desktop::connect_in_window(mail_os::process::runtime().handle());
     let notifier = Arc::new(mail_ui_model::settings::Notices::new(
         Box::new(move |notification, sound| desktop.show_with(notification, sound)),
         config.map(mail_ui_model::settings::SettingsFile::in_dir),
@@ -171,37 +168,41 @@ fn watch(
     let mut down = Duration::ZERO;
     loop {
         let began = std::time::Instant::now();
-        // A panic in the watch ends this run of it, not the thread: the lock is the process's
+        // A panic in the watch ends this run of it, not the task: the lock is the process's
         // and stays held, so the same claim is used again and nothing is claimed twice.
-        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let ran = std::panic::AssertUnwindSafe(async {
             let mail = crate::reach::mail(store, config);
-            mail_os::process::block_on(mail.sync().watch_until(
-                Some(notifier.clone()),
-                mail_core::sync::watcher::Live {
-                    whom: {
-                        let notifier = notifier.clone();
-                        Arc::new(move || notifier.whom())
+            mail.sync()
+                .watch_until(
+                    Some(notifier.clone()),
+                    mail_core::sync::watcher::Live {
+                        whom: {
+                            let notifier = notifier.clone();
+                            Arc::new(move || notifier.whom())
+                        },
+                        junk: {
+                            let kept = kept.clone();
+                            Arc::new(move || crate::reach::junk(kept.as_deref()))
+                        },
                     },
-                    junk: {
-                        let kept = kept.clone();
-                        Arc::new(move || crate::reach::junk(kept.as_deref()))
-                    },
-                },
-                Arc::new(|watched: mail_core::sync::report::Watched| told(&watched)),
-                Some(held.asked()),
-                Some(accounts.clone()),
-                End::Never,
-                wanted.clone(),
-            ))
-        }));
+                    Arc::new(|watched: mail_core::sync::report::Watched| told(&watched)),
+                    Some(held.asked()),
+                    Some(accounts.clone()),
+                    End::Never,
+                    wanted.clone(),
+                )
+                .await
+        })
+        .catch_unwind()
+        .await;
         match ran {
-            Ok(Ok(_)) => std::thread::sleep(AGAIN),
+            Ok(Ok(_)) => tokio::time::sleep(AGAIN).await,
             Ok(Err(why)) => {
                 log::warn!(
                     "checking for mail stopped: {}",
                     crate::cli::remedy::error(why)
                 );
-                std::thread::sleep(AGAIN);
+                tokio::time::sleep(AGAIN).await;
             }
             Err(panicked) => {
                 let what = panicked
@@ -219,7 +220,7 @@ fn watch(
                 log::error!("checking for mail panicked, trying again in {down:?}: {what}");
                 // While it is down the window schedules for itself, as it does with no watch.
                 WATCHING_HERE.store(false, Ordering::Release);
-                std::thread::sleep(down);
+                tokio::time::sleep(down).await;
                 WATCHING_HERE.store(true, Ordering::Release);
             }
         }

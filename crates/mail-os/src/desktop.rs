@@ -5,13 +5,20 @@
 use mail_core::client::notify::desktop::Desktop;
 
 /// The notification service for a process with no run loop to hear a click on: `mailo watch`.
-pub fn connect() -> Desktop {
+/// On Linux it is reached on `runtime`, the application's.
+pub fn connect(runtime: &tokio::runtime::Handle) -> Desktop {
     #[cfg(target_os = "macos")]
     {
+        let _ = runtime;
         Desktop::connect(std::sync::Arc::new(macos::Centre))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
+        Desktop::connect(runtime.clone())
+    }
+    #[cfg(windows)]
+    {
+        let _ = runtime;
         Desktop::connect()
     }
 }
@@ -19,14 +26,14 @@ pub fn connect() -> Desktop {
 /// As [`connect`], for the window: the process that runs the application's main run loop. On
 /// macOS that is what lets a click on a banner be heard, by the one delegate this installs (the
 /// first time; later calls leave it be); everywhere else it is the same as `connect`.
-pub fn connect_in_window() -> Desktop {
+pub fn connect_in_window(runtime: &tokio::runtime::Handle) -> Desktop {
     #[cfg(target_os = "macos")]
     {
         // False when a delegate is installed already, or there is no centre: either way there is
         // nothing more to do.
         let _ = mail_appkit::banner::hear_banners(macos::heard);
     }
-    connect()
+    connect(runtime)
 }
 
 #[cfg(target_os = "macos")]

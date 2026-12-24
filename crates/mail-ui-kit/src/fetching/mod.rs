@@ -296,9 +296,8 @@ fn announce_added() {
 /// says so through the window's notices, as `speaking` has them.
 fn seams(client: &Client, speaking: Arc<std::sync::Mutex<Speaking>>) -> Seams {
     let pass = try_consume_context::<Passer>().unwrap_or_else(|| Passer::server(client));
-    let listener =
-        try_consume_context::<live::Listener>().unwrap_or_else(|| live::Listener::server(client));
-    let delegate = try_consume_context::<Delegate>().unwrap_or_else(Delegate::server);
+    let listener = try_consume_context::<live::Listener>().unwrap_or_default();
+    let delegate = try_consume_context::<Delegate>().unwrap_or_default();
     let folder = try_consume_context::<folder_open::Fetcher>()
         .unwrap_or_else(|| folder_open::Fetcher::server(client));
     Seams {

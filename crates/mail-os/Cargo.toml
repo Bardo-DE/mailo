@@ -54,6 +54,8 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time"]
 # and with these (its default) features. MIT.
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
 zbus.workspace = true
+# The stream of the router coming onto the bus (`desktop_search/push.rs`). MIT OR Apache-2.0.
+futures-util.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # What needs `unsafe`, in the one crate allowed it: the login item's `SMAppService` call, and the

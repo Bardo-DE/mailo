@@ -82,7 +82,16 @@ fn main() {
         }
     };
 
-    let command = match mail_app::cli::exec::prepare(command) {
+    // Discovery waits on the network between the questions it puts to a person, so the waiting
+    // is handed to it from here.
+    let network = mail_app::cli::exec::Network {
+        lookup: |address| mail_os::process::block_on(mail_app::cli::discover::lookup(address)),
+        find_jmap: |domain| {
+            mail_os::process::block_on(mail_core::discover::find_jmap(domain))
+                .map_err(mail_app::cli::remedy::error)
+        },
+    };
+    let command = match mail_app::cli::exec::prepare(command, network) {
         Ok(mail_app::cli::exec::Prepared::Finished) => return,
         Ok(mail_app::cli::exec::Prepared::Run(command)) => command,
         Err(message) => {
@@ -133,11 +142,11 @@ fn main() {
     // is never handed to. No window running (or no bus) is the ordinary start below.
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
     if let Some(start) = &start
-        && mail_os::handoff::deliver(
+        && mail_os::process::block_on(mail_os::handoff::deliver(
             chosen.id(),
             &mail_ui_model::ask::Ask::uri(&*start.ask),
             token.as_deref(),
-        )
+        ))
     {
         return;
     }
@@ -168,7 +177,9 @@ fn main() {
         let done = match command {
             // The one command that is the intents' and not the cli's: the process is where the
             // two meet.
-            mail_app::cli::Command::Intents => mail_app::intents::process::serve(store),
+            mail_app::cli::Command::Intents => {
+                mail_os::process::block_on(mail_app::intents::process::serve(store))
+            }
             command => mail_os::process::block_on(mail_app::cli::exec::execute(
                 store,
                 command,

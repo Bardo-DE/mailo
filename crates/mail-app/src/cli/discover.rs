@@ -110,15 +110,17 @@ pub fn failed(failure: &Failed) -> String {
 }
 
 /// The servers of `address`, looked up over the network, or what to tell the person when there are
-/// none. The `lookup` of [`show`] and [`before_add`].
-pub fn lookup(address: &str) -> Result<Found, String> {
+/// none. The `lookup` of [`show`] and [`before_add`], once `main` has waited for it.
+pub async fn lookup(address: &str) -> Result<Found, String> {
     use mail_discover::Looked;
-    match mail_os::process::block_on(mail_core::discover::resolve(
+    match mail_core::discover::resolve(
         address,
         &mail_os::process::providers(),
         &mail_os::process::clients(),
         jiff::Timestamp::now(),
-    )) {
+    )
+    .await
+    {
         Looked::Found(found) => Ok(*found),
         Looked::Jmap(session) => Err(format!(
             "could not find IMAP or POP3 servers for {address}, but there is a JMAP server at \

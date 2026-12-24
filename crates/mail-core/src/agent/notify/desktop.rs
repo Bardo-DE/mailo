@@ -48,38 +48,40 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(all(unix, not(target_os = "macos")))]
 use super::click::{Clicked, Clicks};
 
-/// What hears a click: on Linux the one listener, on Windows a bound on the threads that wait. On
-/// macOS the delegate the app holds, which nothing here keeps a handle to.
-#[cfg(all(unix, not(target_os = "macos")))]
-type Hearing = Clicks;
-#[cfg(windows)]
-type Hearing = Arc<Waiting>;
-
-/// The platform's notification service, if there is one to reach.
+/// The platform's notification service.
 #[derive(Debug, Clone)]
 pub struct Desktop {
-    reach: Reach,
-    #[cfg(not(target_os = "macos"))]
-    hearing: Hearing,
+    /// Linux: the runtime the service is asked and told on.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    runtime: tokio::runtime::Handle,
+    /// Linux: what hears the clicks, once the first notification has found a server; `None` once
+    /// it has found none.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    service: std::sync::Arc<tokio::sync::OnceCell<Option<Clicks>>>,
+    /// Windows: a bound on the threads that wait for a click.
+    #[cfg(windows)]
+    waiting: Arc<Waiting>,
     /// macOS: what posts the banners, which is the app's.
     #[cfg(target_os = "macos")]
     banners: std::sync::Arc<dyn super::banner::Posts>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reach {
-    Service,
-    Nowhere,
-}
-
 impl Desktop {
-    /// Find the notification service, or remember that there is none.
-    #[cfg(not(target_os = "macos"))]
-    pub fn connect() -> Self {
-        let reach = reach();
+    /// The session's notification service, reached on `runtime`. Whether there is one is asked
+    /// when the first notification is shown, and that answer stands.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub fn connect(runtime: tokio::runtime::Handle) -> Self {
         Desktop {
-            reach,
-            hearing: hearing(reach),
+            runtime,
+            service: std::sync::Arc::default(),
+        }
+    }
+
+    /// The toast service.
+    #[cfg(windows)]
+    pub fn connect() -> Self {
+        Desktop {
+            waiting: Arc::default(),
         }
     }
 
@@ -88,27 +90,33 @@ impl Desktop {
     /// them on (`mailo watch`) posts all the same.
     #[cfg(target_os = "macos")]
     pub fn connect(banners: std::sync::Arc<dyn super::banner::Posts>) -> Self {
-        Desktop {
-            reach: reach(),
-            banners,
-        }
+        Desktop { banners }
     }
 }
 
-/// Listen for clicks when there is a server to click on.
+/// The notification server on the session bus, listened to for clicks, or `None` where there is
+/// no bus or no server answers on it.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn hearing(reach: Reach) -> Hearing {
-    match reach {
-        Reach::Service => Clicks::start(|Clicked { opens, act, token }| {
+async fn service() -> Option<Clicks> {
+    // no bus is a headless machine: nothing to say anything on
+    let connection = zbus::Connection::session().await.ok()?;
+    connection
+        .call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "GetServerInformation",
+            &(),
+        )
+        .await
+        // no server answering is nowhere to show a bubble
+        .ok()?;
+    Some(
+        Clicks::listening(&connection, |Clicked { opens, act, token }| {
             start(Launch { opens, act }, token.as_deref());
-        }),
-        Reach::Nowhere => Clicks::default(),
-    }
-}
-
-#[cfg(windows)]
-fn hearing(_: Reach) -> Hearing {
-    Arc::default()
+        })
+        .await,
+    )
 }
 
 /// A click on a banner, from the one delegate: start what it asks for.
@@ -123,27 +131,6 @@ pub fn heard(click: super::banner::Click) {
     if let Some(launch) = super::banner::launch(action, &click.info) {
         start(launch, None);
     }
-}
-
-/// On Linux, whether a notification server answers on the session bus. Asked once, off any
-/// runtime the caller is driving, like every blocking zbus call (`mail_auth::off_runtime`).
-#[cfg(all(unix, not(target_os = "macos")))]
-fn reach() -> Reach {
-    match mail_auth::off_runtime(notify_rust::get_server_information) {
-        Ok(_) => Reach::Service,
-        Err(_) => Reach::Nowhere,
-    }
-}
-
-/// On macOS, the notification centre is always there.
-#[cfg(target_os = "macos")]
-fn reach() -> Reach {
-    Reach::Service
-}
-
-#[cfg(windows)]
-fn reach() -> Reach {
-    Reach::Service
 }
 
 /// Wait for what the user does with `$shown`, and start the window if they clicked it.
@@ -170,6 +157,10 @@ macro_rules! wait_on {
     }};
 }
 
+/// How long the desktop has to show a notification.
+#[cfg(all(unix, not(target_os = "macos")))]
+const ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_secs(25);
+
 impl Notifier for Desktop {
     fn show(&self, notification: &Notification) {
         self.show_with(notification, Sound::default());
@@ -179,25 +170,42 @@ impl Notifier for Desktop {
 impl Desktop {
     /// [`show`](Notifier::show) with `sound`: what a notifier that reads the person's settings as
     /// each is said ([`mail_logic::notify::Interest`]) chooses.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
     pub fn show_with(&self, notification: &Notification, sound: Sound) {
-        if self.reach == Reach::Nowhere {
-            return;
-        }
         let notification = notification.clone();
-        let hearing = self.hearing.clone();
-        // On a thread of its own, because a notification service that is slow to answer — or
-        // registered and wedged — holds the call for its whole timeout, and this is called
-        // between passes of a loop that fetches mail for every account on one thread. On Windows
-        // the same thread then waits for the click.
+        let cell = self.service.clone();
+        // A task of its own, because a notification service may be slow to answer, and this is
+        // called between passes of a loop that fetches mail for every account. One that is
+        // registered and wedged never answers, so it is not waited for past `ANSWERS_WITHIN`.
+        self.runtime.spawn(async move {
+            let showing = async {
+                let Some(clicks) = cell.get_or_init(service).await else {
+                    return;
+                };
+                let Ok(shown) = built(&notification, sound).show_async().await else {
+                    return;
+                };
+                clicks.show(shown.id(), notification.opens.clone(), notification.reply);
+            };
+            if tokio::time::timeout(ANSWERS_WITHIN, showing).await.is_err() {
+                log::warn!("a notification was not shown: the desktop did not answer");
+            }
+        });
+    }
+
+    /// [`show`](Notifier::show) with `sound`: what a notifier that reads the person's settings as
+    /// each is said ([`mail_logic::notify::Interest`]) chooses.
+    #[cfg(windows)]
+    pub fn show_with(&self, notification: &Notification, sound: Sound) {
+        let notification = notification.clone();
+        let waiting = self.waiting.clone();
+        // On a thread of its own: showing may be slow, and the same thread then waits for the
+        // click.
         std::thread::spawn(move || {
             let Ok(shown) = built(&notification, sound).show() else {
                 return;
             };
-            #[cfg(all(unix, not(target_os = "macos")))]
-            hearing.show(shown.id(), notification.opens.clone(), notification.reply);
-            #[cfg(windows)]
-            wait_on!(shown, notification, hearing);
+            wait_on!(shown, notification, waiting);
         });
     }
 
@@ -205,9 +213,6 @@ impl Desktop {
     /// each is said ([`mail_logic::notify::Interest`]) chooses.
     #[cfg(target_os = "macos")]
     pub fn show_with(&self, notification: &Notification, sound: Sound) {
-        if self.reach == Reach::Nowhere {
-            return;
-        }
         // Posted, not waited on: the click is heard by the delegate, from what the banner carries.
         // No bundle identifier means no centre to post to, and nothing to say about that.
         self.banners.post(&banner(notification, sound));
