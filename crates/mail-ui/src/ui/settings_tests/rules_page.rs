@@ -32,15 +32,24 @@ use mail_ui_model::copy;
 async fn landed(dom: &mut VirtualDom, mut seen: Seen) -> Seen {
     for _ in 0..40 {
         let quiet = std::time::Duration::from_millis(150);
-        if tokio::time::timeout(quiet, dom.wait_for_work())
-            .await
-            .is_err()
-        {
+        if !crate::ui::fixtures::work_within(dom, quiet).await {
             break;
         }
         dom.render_immediate(&mut seen);
     }
     seen.merge(drain_seen(dom))
+}
+
+/// Render until the page is back at the list of rules, which is after a save has landed.
+async fn saved(dom: &mut VirtualDom) {
+    crate::ui::fixtures::settle_until(
+        dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        |dom| dioxus_ssr::render(dom).contains(copy::controls::NEW_RULE),
+    )
+    .await;
 }
 
 /// The page with its pane at `at`, a rule's page over its account's rules over the accounts;
@@ -318,7 +327,7 @@ async fn saving_a_rule_puts_the_rules_on_the_server_and_goes_back_to_the_list() 
     assert_eq!(calls.load(Ordering::SeqCst), 0, "pushed before a save");
 
     click(&mut dom, seen.one("aria-label", copy::aria::SAVE_RULE));
-    landed(&mut dom, Seen::default()).await;
+    saved(&mut dom).await;
     assert_eq!(
         names(&store, row.id.clone()).await,
         ["Bank"],
@@ -387,7 +396,7 @@ async fn a_rule_can_match_any_of_its_conditions_and_notify() {
     crate::ui::fixtures::pick_named(&mut dom, &opened, copy::menus::RULE_NOTIFY).await;
 
     click(&mut dom, seen.one("aria-label", copy::aria::SAVE_RULE));
-    landed(&mut dom, Seen::default()).await;
+    saved(&mut dom).await;
     let listed = work::listed(&crate::ui::fixtures::client(&store), row.id)
         .await
         .unwrap();

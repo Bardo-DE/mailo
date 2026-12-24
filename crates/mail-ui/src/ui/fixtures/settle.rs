@@ -24,17 +24,9 @@ pub(in crate::ui) async fn settle_quiet(dom: &mut VirtualDom) {
 
 /// [`settle_quiet`], handing back what the renders drew.
 pub(in crate::ui) async fn settle_quiet_seen(dom: &mut VirtualDom) -> Seen {
-    let client = dom.in_scope(dioxus::dioxus_core::ScopeId::ROOT, || {
-        dioxus::prelude::try_consume_context::<mail_core::client::Client>()
-    });
-    let reading = || {
-        client
-            .as_ref()
-            .is_some_and(|client| !client.source().quiet())
-    };
     let mut seen = Seen::default();
     for _ in 0..12 {
-        if !work_within(dom, QUIET, &reading).await {
+        if !work_within(dom, QUIET).await {
             break;
         }
         let mut more = Seen::default();
@@ -52,11 +44,19 @@ const QUIET: Duration = Duration::from_millis(80);
 const STORE_BOUND: Duration = Duration::from_secs(10);
 
 /// Whether the dom has work within `span` of the machine's time, not counting the time
-/// `reading` holds: what the client reads arrives from SQLite's own threads, later on a loaded
-/// machine, and a quiet spell is only one once nothing is being read. The dom's tasks are polled
-/// without parking the runtime, which on a paused clock would move the clock on: a settle waits
-/// for what was asked, and leaves the test's time where it was.
-async fn work_within(dom: &mut VirtualDom, span: Duration, reading: &impl Fn() -> bool) -> bool {
+/// its client is reading or writing: that is answered from SQLite's own threads, later on a loaded
+/// machine, and a quiet spell is only one once nothing is. The dom's tasks are polled without
+/// parking the runtime, which on a paused clock would move the clock on: a settle waits for what
+/// was asked, and leaves the test's time where it was.
+pub(in crate::ui) async fn work_within(dom: &mut VirtualDom, span: Duration) -> bool {
+    let client = dom.in_scope(dioxus::dioxus_core::ScopeId::ROOT, || {
+        dioxus::prelude::try_consume_context::<mail_core::client::Client>()
+    });
+    let reading = || {
+        client
+            .as_ref()
+            .is_some_and(|client| !client.source().quiet())
+    };
     let bound = std::time::Instant::now() + STORE_BOUND;
     let mut until = std::time::Instant::now() + span;
     loop {

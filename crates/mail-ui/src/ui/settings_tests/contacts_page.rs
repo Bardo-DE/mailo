@@ -2,10 +2,24 @@
 //! row and deleted after asking; a group made from New Group and given a member.
 
 use crate::settings::contacts::page::key_of;
-use crate::ui::fixtures::{click, type_into, work};
+use crate::ui::fixtures::{Seen, click, type_into, work};
 use crate::ui::settings_tests::window::{opened_on, settled};
+use dioxus::dioxus_core::VirtualDom;
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
+
+/// Render until `holds` of the store, which a page writes from a task: quiet frames can pass
+/// before a save lands. Fails when it never does.
+async fn until(dom: &mut VirtualDom, seen: &mut Seen, holds: impl AsyncFn() -> bool) {
+    crate::ui::fixtures::settle_until_read(
+        dom,
+        seen,
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        async |_| holds().await,
+    )
+    .await;
+}
 
 #[tokio::test]
 async fn a_contact_is_made_edited_and_deleted_from_its_page() {
@@ -17,21 +31,27 @@ async fn a_contact_is_made_edited_and_deleted_from_its_page() {
         seen.one("id", crate::settings::contacts::page::NEW_ROW),
     )
     .merge(settled(&mut dom).await);
-    let seen = type_into(&mut dom, seen.one("id", "contact-name"), "Grace Hopper").merge(seen);
-    let seen = type_into(
+    let typed = type_into(&mut dom, seen.one("id", "contact-name"), "Grace Hopper");
+    let seen = seen.merge(typed);
+    let typed = type_into(
         &mut dom,
         seen.one("id", "contact-email-0"),
         "grace@example.test",
-    )
-    .merge(seen);
+    );
+    let seen = seen.merge(typed);
     assert_eq!(
         client.stored().card_of("grace@example.test").await.unwrap(),
         None,
         "kept before Add Contact"
     );
-    let seen = click(&mut dom, seen.one("id", "contact-save"))
-        .merge(settled(&mut dom).await)
-        .merge(seen);
+    let clicked = click(&mut dom, seen.one("id", "contact-save"));
+    let mut seen = seen.merge(clicked);
+    until(&mut dom, &mut seen, async || {
+        let kept = client.stored().card_of("grace@example.test").await;
+        kept.unwrap().is_some()
+    })
+    .await;
+    let seen = seen.merge(settled(&mut dom).await);
     let card = client
         .stored()
         .card_of("grace@example.test")
@@ -41,24 +61,29 @@ async fn a_contact_is_made_edited_and_deleted_from_its_page() {
     assert_eq!(card.name, "Grace Hopper");
 
     let row = format!("contacts-pane-card-{}", key_of(&card.id.0));
-    let seen = click(&mut dom, seen.one("id", &row))
-        .merge(settled(&mut dom).await)
-        .merge(seen);
+    let clicked = click(&mut dom, seen.one("id", &row));
+    let seen = seen.merge(clicked).merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("value=\"Grace Hopper\""), "its page: {page}");
     let phone = *seen
         .all("id", "contact-phone-0")
         .last()
         .expect("the phone field");
-    let seen = type_into(&mut dom, phone, "+1 555 0100").merge(seen);
+    let typed = type_into(&mut dom, phone, "+1 555 0100");
+    let seen = seen.merge(typed);
     let save = *seen.all("id", "contact-save").last().expect("Save");
-    let seen = click(&mut dom, save)
-        .merge(settled(&mut dom).await)
-        .merge(seen);
-    let kept = mail_core::client::testing::core::contacts::people::details(
-        &client.stored().card(&card.id).await.unwrap().unwrap(),
-    );
-    assert_eq!(kept.phones, ["+1 555 0100"]);
+    let clicked = click(&mut dom, save);
+    let mut seen = seen.merge(clicked);
+    let details = async || {
+        let kept = client.stored().card(&card.id).await.unwrap().unwrap();
+        mail_core::client::testing::core::contacts::people::details(&kept)
+    };
+    until(&mut dom, &mut seen, async || {
+        details().await.phones == ["+1 555 0100"]
+    })
+    .await;
+    let seen = seen.merge(settled(&mut dom).await);
+    let kept = details().await;
     assert_eq!(
         kept.emails,
         ["grace@example.test"],
@@ -75,13 +100,11 @@ async fn a_contact_is_made_edited_and_deleted_from_its_page() {
         .all("data-role", "destructive")
         .last()
         .expect("the alert's Delete");
-    click(&mut dom, confirm);
-    settled(&mut dom).await;
-    assert_eq!(
-        client.stored().card(&card.id).await.unwrap(),
-        None,
-        "the card stayed"
-    );
+    let mut seen = click(&mut dom, confirm);
+    until(&mut dom, &mut seen, async || {
+        client.stored().card(&card.id).await.unwrap().is_none()
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -90,10 +113,13 @@ async fn a_group_is_made_and_given_members_from_its_page() {
     let client = crate::ui::fixtures::client(&built.store);
     let (mut dom, seen) = opened_on(&built, PageId::CONTACTS).await;
     let before = mail_ui_kit::book::every_group(&client).await.len();
-    let seen =
-        click(&mut dom, seen.one("id", "contacts-pane-new-group")).merge(settled(&mut dom).await);
+    let mut seen = click(&mut dom, seen.one("id", "contacts-pane-new-group"));
+    until(&mut dom, &mut seen, async || {
+        mail_ui_kit::book::every_group(&client).await.len() == before + 1
+    })
+    .await;
+    let seen = seen.merge(settled(&mut dom).await);
     let groups = mail_ui_kit::book::every_group(&client).await;
-    assert_eq!(groups.len(), before + 1, "New Group made no group");
     let made = groups
         .iter()
         .find(|group| group.members.is_empty())
@@ -106,13 +132,12 @@ async fn a_group_is_made_and_given_members_from_its_page() {
         "ada@example.test, bob@example.test",
     )
     .merge(seen);
-    click(&mut dom, seen.one("id", "group-add-button"));
-    settled(&mut dom).await;
-    let group = client.stored().group(&made.id).await.unwrap().unwrap();
-    assert_eq!(
-        group.members,
-        ["mailto:ada@example.test", "mailto:bob@example.test"]
-    );
+    let mut seen = click(&mut dom, seen.one("id", "group-add-button"));
+    until(&mut dom, &mut seen, async || {
+        let group = client.stored().group(&made.id).await.unwrap().unwrap();
+        group.members == ["mailto:ada@example.test", "mailto:bob@example.test"]
+    })
+    .await;
 }
 
 /// A card called `name` at `email`, made before the window opens.
