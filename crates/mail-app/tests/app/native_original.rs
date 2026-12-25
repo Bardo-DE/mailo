@@ -316,8 +316,12 @@ fn hover_rows(harness: &mut Harness, rows: std::ops::RangeInclusive<usize>) {
 
 /// What the browser was asked to open.
 fn opened(window: &Window) -> Vec<String> {
-    window
-        .opened
+    asked(&window.opened)
+}
+
+/// What the browser was asked for.
+fn asked(browser: &Opened) -> Vec<String> {
+    browser
         .0
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -385,13 +389,15 @@ fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_fo
         let truth = |h: &Harness| h.attr(".ds-link-pill", "data-truth");
         assert_eq!(window.harness.count(".ds-link-pill"), 0);
         window.harness.pointer_move(honest);
-        window.harness.advance(ms(100));
-        assert_eq!(truth(&window.harness).as_deref(), Some("honest"));
+        until(&mut window.harness, "the honest link's pill", |h| {
+            truth(h).as_deref() == Some("honest")
+        });
         let said = window.harness.text_of(".ds-link-pill").unwrap_or_default();
         assert!(said.contains("example.test"), "{said}");
         window.harness.pointer_move(liar);
-        window.harness.advance(ms(100));
-        assert_eq!(truth(&window.harness).as_deref(), Some("lying"));
+        until(&mut window.harness, "the lying link's pill", |h| {
+            truth(h).as_deref() == Some("lying")
+        });
         let said = window.harness.text_of(".ds-link-pill").unwrap_or_default();
         assert!(said.contains("g00gle-security.xyz"), "{said}");
         let off = window
@@ -399,11 +405,16 @@ fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_fo
             .centre(".images-hidden")
             .expect("the images line");
         window.harness.pointer_move(off);
-        window.harness.advance(ms(100));
-        assert_eq!(window.harness.count(".ds-link-pill"), 0, "the pill stayed");
+        until(&mut window.harness, "the pill to go", |h| {
+            h.count(".ds-link-pill") == 0
+        });
         assert!(opened(&window).is_empty(), "hovering opened a link");
         window.harness.click(honest);
-        window.harness.advance(ms(300));
+        // The browser is asked off the thread that draws.
+        let browser = &window.opened;
+        until(&mut window.harness, "the browser to be asked", |_| {
+            !asked(browser).is_empty()
+        });
         assert_eq!(opened(&window), [OFFER], "the click opened");
         let frame = window.harness.frame(FRAME).expect("still a frame document");
         assert_eq!(frame.id(), before, "the frame navigated");
