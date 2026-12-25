@@ -867,7 +867,9 @@ mod reading {
             SmimeEncryption::CannotDecrypt { .. }
         ));
         assert!(opened.shown.is_none());
-        let command = cli::smime::parse(&["show".into(), message.id.to_string()]).unwrap();
+        let command = cli::smime::SmimeCommand::Show {
+            message: message.id,
+        };
         let said = cli::smime::run(&store, &secrets, &|| None, &command, now())
             .await
             .unwrap();
@@ -877,6 +879,17 @@ mod reading {
 
 mod command_line {
     use super::*;
+
+    fn typed(words: &[&str]) -> Result<cli::smime::SmimeCommand, String> {
+        let args: Vec<String> = std::iter::once("smime")
+            .chain(words.iter().copied())
+            .map(str::to_owned)
+            .collect();
+        match crate::cli_mail::parse(&args)? {
+            cli::Command::Smime(command) => Ok(command),
+            other => panic!("{words:?}: {other:?}"),
+        }
+    }
 
     #[tokio::test]
     async fn the_smime_verbs_parse_as_the_usage_says() {
@@ -905,23 +918,15 @@ mod command_line {
             ),
         ];
         for (args, expected) in cases {
-            let owned: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-            assert_eq!(cli::smime::parse(&owned).unwrap(), expected, "{args:?}");
+            assert_eq!(typed(&args), Ok(expected), "{args:?}");
         }
-        let trust = cli::smime::parse(&["untrust".into(), fp.to_string()]).unwrap();
+        let fingerprint = fp.to_string();
         assert_eq!(
-            trust,
-            cli::smime::SmimeCommand::Trust {
-                fingerprint: fp,
-                trust: KeyTrust::Unverified
-            }
+            typed(&["untrust", &fingerprint]),
+            Ok(cli::smime::SmimeCommand::Untrust { fingerprint: fp })
         );
-        assert!(cli::smime::parse(&["trust".into(), "abc".into()]).is_err());
-        assert!(cli::smime::parse(&["delete".into(), ME.into(), "--force".into()]).is_err());
-        assert!(matches!(
-            cli::parse(&["smime".into(), "list".into()]).unwrap(),
-            cli::Command::Smime(cli::smime::SmimeCommand::List)
-        ));
+        assert!(typed(&["trust", "abc"]).is_err());
+        assert!(typed(&["delete", ME, "--force"]).is_err());
     }
 
     #[tokio::test]

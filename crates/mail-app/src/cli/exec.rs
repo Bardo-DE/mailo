@@ -6,7 +6,7 @@
 //! that wait on the network). `main` waits for [`execute`] once, on the process's runtime. Both return what went
 //! wrong rather than ending the process: `main` prints it, once, and exits with a failing status.
 
-use super::Command;
+use super::{AccountCommand, Command, Compose, Export, PrintTo};
 use mail_core::Store;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,21 +40,9 @@ pub struct Network {
 
 /// The steps that come before the store is opened.
 pub fn prepare(command: Option<Command>, network: Network) -> Result<Prepared, String> {
-    // Help and the version need nothing at all.
-    match &command {
-        Some(Command::Help) => {
-            print!("{}", super::usage());
-            return Ok(Prepared::Finished);
-        }
-        Some(Command::Version) => {
-            print!("{}", super::version());
-            return Ok(Prepared::Finished);
-        }
-        _ => {}
-    }
-    // The schema needs nothing but somewhere to write it: no store, no config directory.
-    if let Some(Command::WriteSchema { dir }) = &command {
-        print!("{}", mail_ui_model::settings::write_schema(dir)?);
+    // The script a shell completes from needs nothing at all.
+    if let Some(Command::Completions { shell }) = &command {
+        print!("{}", super::completions(*shell));
         return Ok(Prepared::Finished);
     }
 
@@ -62,108 +50,58 @@ pub fn prepare(command: Option<Command>, network: Network) -> Result<Prepared, S
     // yes to what it found; both are here rather than in `cli::run`, which is synchronous and
     // tested without either. Nothing is stored and nothing is sent to a found server before
     // the yes.
-    if let Some(Command::AccountDiscover { address }) = &command {
+    if let Some(Command::Account {
+        verb: Some(AccountCommand::Discover { address }),
+    }) = &command
+    {
         print!("{}", super::discover::show(address, network.lookup)?);
         return Ok(Prepared::Finished);
     }
-    let command = command
-        .map(|command| {
-            super::discover::before_add(
-                command,
-                network.lookup,
-                super::discover::Terminal::of_stdin(),
-                say,
-                ask,
-            )
-        })
-        .transpose()?;
-    // `--jmap` with no URL: the domain's well-known session, found and confirmed the same way.
-    let command = command
-        .map(|command| {
-            super::discover::before_add_jmap(
-                command,
-                network.find_jmap,
-                super::discover::Terminal::of_stdin(),
-                say,
-                ask,
-            )
-        })
-        .transpose()?;
+    let mut command = command;
+    if let Some(Command::Account {
+        verb: Some(AccountCommand::Add(add)),
+    }) = &mut command
+    {
+        super::discover::before_add(
+            add,
+            network.lookup,
+            super::discover::Terminal::of_stdin(),
+            say,
+            ask,
+        )?;
+        // `--jmap` with no URL: the domain's well-known session, found and confirmed the same way.
+        super::discover::before_add_jmap(
+            add,
+            network.find_jmap,
+            super::discover::Terminal::of_stdin(),
+            say,
+            ask,
+        )?;
+    }
 
-    // `reply` takes its body from stdin, which is I/O and so does not belong in the parser.
-    // Read here, once, before anything opens the database.
-    let command = match command {
-        Some(Command::Reply {
-            message,
-            scope,
-            body: _,
-        }) => Some(Command::Reply {
-            message,
-            scope,
-            body: stdin("the message body")?,
-        }),
-        Some(Command::Compose {
-            from,
-            to,
-            cc,
-            bcc,
-            subject,
-            body: _,
-            receipt,
-            openpgp,
-            smime,
-        }) => Some(Command::Compose {
-            from,
-            to,
-            cc,
-            bcc,
-            subject,
-            body: stdin("the message body")?,
-            receipt,
-            openpgp,
-            smime,
-        }),
-        Some(Command::Forward {
-            message,
-            to,
-            body: _,
-            carry,
-        }) => Some(Command::Forward {
-            message,
-            to,
-            body: stdin("the covering note")?,
-            carry,
-        }),
-        // `signature` takes its text from stdin too, unless it is being cleared.
+    // What a command is given on stdin is read here, once, before anything opens the database.
+    match &mut command {
+        Some(Command::Reply { body, .. } | Command::Compose(Compose { body, .. })) => {
+            *body = stdin("the message body")?;
+        }
+        Some(Command::Forward { body, .. }) => *body = stdin("the covering note")?,
         Some(Command::Signature {
-            address,
-            clear: false,
-            text: _,
-        }) => Some(Command::Signature {
-            address,
-            clear: false,
-            text: stdin("the signature")?,
-        }),
-        other => other,
-    };
-    // `print` with no `--out` goes to stdout when that is a pipe or a file, and to a file
-    // when it is a terminal. Only here can that be asked.
-    let command = match command {
+            clear: false, text, ..
+        }) => *text = stdin("the signature")?,
+        // `print` with no `--out` goes to stdout when that is a pipe or a file, and to a new file
+        // here when it is a terminal, where a page of HTML would only scroll past.
         Some(Command::Print {
-            target,
-            out: super::PrintTo::Unsaid,
-            pages,
+            out: out @ None, ..
         }) => {
             use std::io::IsTerminal as _;
-            let out = if std::io::stdout().is_terminal() {
-                super::PrintTo::Into(std::path::PathBuf::from("."))
+            *out = Some(if std::io::stdout().is_terminal() {
+                PrintTo::Into(".".into())
             } else {
-                super::PrintTo::Stdout
-            };
-            Some(Command::Print { target, out, pages })
+                PrintTo::Stdout
+            });
         }
-        other => other,
-    };
+        _ => {}
+    }
     Ok(Prepared::Run(command))
 }
 
@@ -203,12 +141,12 @@ fn ask(question: &str) -> Option<String> {
 fn reads_settings(command: &Command) -> bool {
     matches!(
         command,
-        Command::Sync
-            | Command::SyncFolder { .. }
+        Command::Sync { .. }
             | Command::Watch { .. }
             | Command::Notify { .. }
-            | Command::AccountAdd { .. }
-            | Command::AccountRemove { .. }
+            | Command::Account {
+                verb: Some(AccountCommand::Add(_) | AccountCommand::Remove { .. })
+            }
     )
 }
 
@@ -233,7 +171,15 @@ pub async fn execute(
     }
     // Sync needs the store by Arc, so it is dispatched here rather than inside super::run, which
     // is tested without a network.
-    if matches!(command, Command::Sync) {
+    if let Command::Sync { folder } = &command {
+        // clap reads two words after `--folder` or none.
+        if let Some([account, path]) = folder.as_deref() {
+            print!(
+                "{}",
+                super::sync_folder(store, account, path, config).await?
+            );
+            return Ok(());
+        }
         let mail = crate::reach::mail(&store, config);
         let ends = mail
             .sync()
@@ -253,13 +199,6 @@ pub async fn execute(
         {
             log::warn!("the words of attached files could not be read: {why}");
         }
-        return Ok(());
-    }
-    if let Command::SyncFolder { account, path } = &command {
-        print!(
-            "{}",
-            super::sync_folder(store, account, path, config).await?
-        );
         return Ok(());
     }
     // Saving an attachment may have to download it first — a large IMAP message's attachments
@@ -292,9 +231,9 @@ pub async fn execute(
     }
     // An encrypted message to someone with no key yet: their domain is asked, once, as the
     // draft is made, the one moment besides an explicit lookup that asks.
-    if let Command::Compose {
+    if let Command::Compose(Compose {
         to, cc, openpgp, ..
-    } = &command
+    }) = &command
         && openpgp.is_some_and(mail_domain::Mode::encrypts)
     {
         let addresses: Vec<String> = to.iter().chain(cc).map(|a| a.email.to_string()).collect();
@@ -307,11 +246,19 @@ pub async fn execute(
 
     // Import and export print progress as they go, to stderr, and an upload needs the network:
     // dispatched here for the same reasons as `sync`.
-    if let Command::Import { path, into } = &command {
-        print!("{}", super::import::run(&store, path, into, config).await?);
+    if let Command::Import { path, to_mailbox } = &command {
+        // clap reads two words after `--to-mailbox` or none.
+        let into = match to_mailbox.as_deref() {
+            Some([account, folder]) => mail_logic::transfer::Destination::Mailbox {
+                account: account.clone(),
+                folder: folder.clone(),
+            },
+            _ => mail_logic::transfer::Destination::Local,
+        };
+        print!("{}", super::import::run(&store, path, &into, config).await?);
         return Ok(());
     }
-    if let Command::Export { query, target } = &command {
+    if let Command::Export(Export { query, target }) = &command {
         let said = super::export::run(&store, query, target)
             .await
             .map_err(super::remedy::error)?;
@@ -324,21 +271,26 @@ pub async fn execute(
             config
                 .map(mail_ui_model::settings::SettingsFile::in_dir)
                 .as_ref(),
-            *set,
+            set.map(Into::into),
         )?;
         print!("{said}");
         return Ok(());
     }
-    if let Command::Offline { address, set } = &command {
+    if let Command::Offline { account, set } = &command {
         let accounts = crate::reach::mail(&store, config)
             .roster()
             .await
             .map_err(super::remedy::error)?
             .addresses();
-        let said =
-            super::offline::command(config, store.as_ref(), &accounts, address.as_deref(), *set)
-                .await
-                .map_err(super::remedy::error)?;
+        let said = super::offline::command(
+            config,
+            store.as_ref(),
+            &accounts,
+            account.as_deref(),
+            set.map(Into::into),
+        )
+        .await
+        .map_err(super::remedy::error)?;
         print!("{said}");
         return Ok(());
     }
@@ -440,23 +392,4 @@ fn flush() {
         reason = "a terminal that cannot be flushed shows the words late; the watch carries on"
     )]
     let _ = std::io::stdout().flush();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn help_and_the_version_are_answered_before_any_store() {
-        let no_network = Network {
-            lookup: |_| Err("no network in a test".to_owned()),
-            find_jmap: |_| Err("no network in a test".to_owned()),
-        };
-        for command in [Command::Help, Command::Version] {
-            assert!(matches!(
-                prepare(Some(command), no_network),
-                Ok(Prepared::Finished)
-            ));
-        }
-    }
 }

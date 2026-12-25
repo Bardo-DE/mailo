@@ -17,6 +17,9 @@ First public release.
 - Report a Problem: see exactly what would be shared, copy it, and open the issue page. mailo
   sends nothing itself.
 
+- A command line that does the app's work from a terminal: `mailo --help` lists its commands,
+  `mailo <command> --help` says what each takes, and `mailo completions <shell>` completes them.
+
 ### Accounts and protocols
 
 - IMAP, POP3 (leave-on-server is a choice), JMAP, Microsoft Graph, and local-only accounts.

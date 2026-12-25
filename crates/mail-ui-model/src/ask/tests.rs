@@ -52,7 +52,10 @@ fn the_window_reads_no_arguments_open_and_a_lone_mailto_link_and_leaves_the_rest
         ),
         // A link beside other words is no desktop's command line.
         (&["mailto:someone@example.org", "list"], None),
-        (&["open", "mailto:someone@example.org"], Some(Err(()))),
+        (
+            &["open", "mailto:someone@example.org"],
+            Some(Ok("mailto:someone@example.org".to_owned())),
+        ),
         (&["show", &id], None),
         (&["list"], None),
         (&["compose"], None),

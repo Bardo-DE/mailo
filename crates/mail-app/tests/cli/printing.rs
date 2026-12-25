@@ -135,7 +135,7 @@ async fn stored(
     (id, thread)
 }
 
-fn print(target: uuid::Uuid, out: PrintTo) -> Command {
+fn print(target: uuid::Uuid, out: Option<PrintTo>) -> Command {
     Command::Print {
         target,
         out,
@@ -148,25 +148,25 @@ fn print_parses_its_id_and_options_in_any_order() {
     let id = "00000000-0000-4000-8000-000000000001";
     let target: uuid::Uuid = id.parse().unwrap();
     assert_eq!(
-        cli::parse(&args(&["print", id])).unwrap(),
-        print(target, PrintTo::Unsaid)
+        crate::cli_mail::parse(&args(&["print", id])).unwrap(),
+        print(target, None)
     );
     assert_eq!(
-        cli::parse(&args(&["print", id, "--page-per-message", "--out", "-"])).unwrap(),
+        crate::cli_mail::parse(&args(&["print", id, "--page-per-message", "--out", "-"])).unwrap(),
         Command::Print {
             target,
-            out: PrintTo::Stdout,
+            out: Some(PrintTo::Stdout),
             pages: Pages::PerMessage,
         }
     );
     assert_eq!(
-        cli::parse(&args(&["print", id, "--out", "lunch.html"])).unwrap(),
-        print(target, PrintTo::File("lunch.html".into()))
+        crate::cli_mail::parse(&args(&["print", id, "--out", "lunch.html"])).unwrap(),
+        print(target, Some(PrintTo::File("lunch.html".into())))
     );
-    assert!(cli::parse(&args(&["print"])).is_err());
-    assert!(cli::parse(&args(&["print", "nope"])).is_err());
-    assert!(cli::parse(&args(&["print", id, "--out"])).is_err());
-    assert!(cli::parse(&args(&["print", id, "--landscape"])).is_err());
+    assert!(crate::cli_mail::parse(&args(&["print"])).is_err());
+    assert!(crate::cli_mail::parse(&args(&["print", "nope"])).is_err());
+    assert!(crate::cli_mail::parse(&args(&["print", id, "--out"])).is_err());
+    assert!(crate::cli_mail::parse(&args(&["print", id, "--landscape"])).is_err());
 }
 
 #[tokio::test]
@@ -185,7 +185,7 @@ async fn a_thread_id_prints_every_message_oldest_first() {
             .len());
     assert_eq!(messages, 3, "the three share a thread");
 
-    let html = exercise(&store, &print(*thread.as_uuid(), PrintTo::Stdout))
+    let html = exercise(&store, &print(*thread.as_uuid(), Some(PrintTo::Stdout)))
         .await
         .unwrap();
     assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
@@ -202,7 +202,7 @@ async fn a_message_id_prints_that_message_alone() {
     let (message, thread) = stored(&store, 10, "Plan", "the first word", None).await;
     stored(&store, 20, "Re: Plan", "a reply", Some(thread)).await;
 
-    let html = exercise(&store, &print(*message.as_uuid(), PrintTo::Unsaid))
+    let html = exercise(&store, &print(*message.as_uuid(), None))
         .await
         .unwrap();
     assert_eq!(html.matches("<article").count(), 1);
@@ -212,7 +212,7 @@ async fn a_message_id_prints_that_message_alone() {
 #[tokio::test]
 async fn an_unknown_id_is_an_error_that_says_so() {
     let (store, _dir) = seeded().await;
-    let err = exercise(&store, &print(uuid::Uuid::new_v4(), PrintTo::Stdout))
+    let err = exercise(&store, &print(uuid::Uuid::new_v4(), Some(PrintTo::Stdout)))
         .await
         .unwrap_err();
     assert!(err.contains("neither a message nor a thread"), "{err}");
@@ -225,7 +225,7 @@ async fn printing_into_a_directory_names_the_file_from_the_subject_and_never_ove
     let out = tempfile::tempdir().unwrap();
     let into = PrintTo::Into(out.path().to_owned());
 
-    let said = exercise(&store, &print(*message.as_uuid(), into.clone()))
+    let said = exercise(&store, &print(*message.as_uuid(), Some(into.clone())))
         .await
         .unwrap();
     let first = out.path().join("Q3-Q4 figures.html");
@@ -233,7 +233,7 @@ async fn printing_into_a_directory_names_the_file_from_the_subject_and_never_ove
     assert!(std::fs::read_to_string(&first).unwrap().contains("numbers"));
 
     std::fs::write(&first, "mine").unwrap();
-    let said = exercise(&store, &print(*message.as_uuid(), into))
+    let said = exercise(&store, &print(*message.as_uuid(), Some(into)))
         .await
         .unwrap();
     let second = out.path().join("Q3-Q4 figures (2).html");
@@ -255,7 +255,7 @@ async fn out_writes_the_file_it_names() {
 
     let said = exercise(
         &store,
-        &print(*message.as_uuid(), PrintTo::File(path.clone())),
+        &print(*message.as_uuid(), Some(PrintTo::File(path.clone()))),
     )
     .await
     .unwrap();

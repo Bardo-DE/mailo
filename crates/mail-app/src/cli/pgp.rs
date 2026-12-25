@@ -1,10 +1,11 @@
 //! `mailo pgp`: OpenPGP keys at the terminal, and the words for what reading a protected message
 //! found.
 //!
-//! The keys, the lookups and the opening are [`mail_core::pgp`]'s; this is the part that reads
-//! the arguments, asks for a passphrase on the terminal, and says what happened.
+//! The keys, the lookups and the opening are [`mail_core::pgp`]'s; this is the part that says what
+//! may be typed, asks for a passphrase on the terminal, and says what happened.
 
-use super::usage::UsageError;
+use super::command::flag;
+use clap::ArgAction;
 use email_crypto::Coverage;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
@@ -42,26 +43,41 @@ pub(crate) fn ask_tty(prompt: &str) -> Option<String> {
 }
 
 /// `mailo pgp …`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
 pub enum PgpCommand {
-    /// Every key held.
+    /// The keys held, yours and your correspondents'
+    #[command(visible_alias = "list")]
     Keys,
-    /// Make a key for one of the user's identities.
+    /// Make a key for one of your identities
     Generate { address: String },
-    /// Import every key in a file.
+    /// Import keys, public or secret, armored or binary
     Import { path: std::path::PathBuf },
-    /// Print a key, armored; with `secret`, its secret half.
-    Export { named: String, secret: Secret },
-    /// Forget a key.
-    Delete {
+    /// Print a key, armored
+    Export {
+        #[arg(value_name = "FINGERPRINT-OR-ADDRESS")]
         named: String,
+        /// Print its secret half, with a warning
+        #[arg(long = "secret", action = ArgAction::SetTrue,
+              value_parser = flag(Secret::Public, Secret::Included))]
+        secret: Secret,
+    },
+    /// Forget a key
+    Delete {
+        #[arg(value_name = "FINGERPRINT-OR-ADDRESS")]
+        named: String,
+        /// Forget its secret half too
+        #[arg(long = "with-secret", action = ArgAction::SetTrue,
+              value_parser = flag(WithSecret::Refuse, WithSecret::Confirmed))]
         with_secret: WithSecret,
     },
-    /// Ask the address's domain for its key (Web Key Directory). Needs the network, so the
-    /// binary dispatches it; see [`lookup`].
+    /// Ask the address's domain for its key (Web Key Directory)
+    // Needs the network, so the binary dispatches it; see [`lookup`].
     Lookup { address: String },
-    /// Mark a key as verified by the user.
-    Verify { fingerprint: Fingerprint },
+    /// Mark a key as checked with its owner; `mailo pgp keys` lists the fingerprints
+    Verify {
+        #[arg(value_parser = parse_fingerprint)]
+        fingerprint: Fingerprint,
+    },
 }
 
 /// Whether `export` prints the secret key.
@@ -70,90 +86,6 @@ pub enum Secret {
     Public,
     /// `--secret`, asked for explicitly.
     Included,
-}
-
-/// Parse `mailo pgp …`'s arguments.
-pub fn parse(args: &[String]) -> Result<PgpCommand, UsageError> {
-    let usage = "usage: mailo pgp keys | generate <address> | import <file> | \
-                 export <fingerprint|address> [--secret] | delete <fingerprint|address> \
-                 [--with-secret] | lookup <address> | verify <fingerprint>";
-    let arg = |i: usize, what: &'static str| {
-        args.get(i).cloned().ok_or_else(|| UsageError::Missing {
-            command: "pgp",
-            verb: args[0].clone(),
-            what,
-            usage,
-        })
-    };
-    let Some(verb) = args.first() else {
-        return Err(UsageError::Synopsis(usage));
-    };
-    let extra = |from: usize, allowed: &[&str]| -> Result<Vec<String>, UsageError> {
-        let rest: Vec<String> = args.get(from..).unwrap_or_default().to_vec();
-        match rest.iter().find(|a| !allowed.contains(&a.as_str())) {
-            Some(bad) => Err(UsageError::UnknownOption {
-                option: bad.clone(),
-                usage,
-            }),
-            None => Ok(rest),
-        }
-    };
-    match verb.as_str() {
-        "keys" | "list" => {
-            extra(1, &[])?;
-            Ok(PgpCommand::Keys)
-        }
-        "generate" => {
-            let address = arg(1, "an identity's address")?;
-            extra(2, &[])?;
-            Ok(PgpCommand::Generate { address })
-        }
-        "import" => {
-            let path = arg(1, "a file")?;
-            extra(2, &[])?;
-            Ok(PgpCommand::Import { path: path.into() })
-        }
-        "export" => {
-            let named = arg(1, "a fingerprint or an address")?;
-            let rest = extra(2, &["--secret"])?;
-            Ok(PgpCommand::Export {
-                named,
-                secret: if rest.is_empty() {
-                    Secret::Public
-                } else {
-                    Secret::Included
-                },
-            })
-        }
-        "delete" => {
-            let named = arg(1, "a fingerprint or an address")?;
-            let rest = extra(2, &["--with-secret"])?;
-            Ok(PgpCommand::Delete {
-                named,
-                with_secret: if rest.is_empty() {
-                    WithSecret::Refuse
-                } else {
-                    WithSecret::Confirmed
-                },
-            })
-        }
-        "lookup" => {
-            let address = arg(1, "an address")?;
-            extra(2, &[])?;
-            Ok(PgpCommand::Lookup { address })
-        }
-        "verify" => {
-            let raw = arg(1, "a fingerprint")?;
-            extra(2, &[])?;
-            let fingerprint = parse_fingerprint(&raw).map_err(UsageError::PgpFingerprint)?;
-            Ok(PgpCommand::Verify { fingerprint })
-        }
-        other => Err(UsageError::UnknownCommand {
-            command: "pgp",
-            verb: other.to_owned(),
-            usage,
-        }),
-    }
 }
 
 /// Run a `mailo pgp` command that needs no network, as the CLI reports it.

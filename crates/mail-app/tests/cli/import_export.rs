@@ -658,7 +658,7 @@ async fn sync_never_touches_the_local_account() {
     // No folder work, and no sending.
     let listed = cli::run(
         &crate::cli_mail::mail_at(&store, now()),
-        &cli::Command::FolderList { account: None },
+        &cli::Command::Folder { verb: None },
     )
     .await
     .unwrap();
@@ -726,14 +726,14 @@ async fn sync_never_touches_the_local_account() {
 fn the_commands_parse() {
     let args = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
     assert_eq!(
-        cli::parse(&args(&["import", "a.mbox"])).unwrap(),
+        crate::cli_mail::parse(&args(&["import", "a.mbox"])).unwrap(),
         cli::Command::Import {
             path: "a.mbox".into(),
-            into: mail_logic::transfer::Destination::Local,
+            to_mailbox: None,
         }
     );
     assert_eq!(
-        cli::parse(&args(&[
+        crate::cli_mail::parse(&args(&[
             "import",
             "Mail",
             "--to-mailbox",
@@ -743,14 +743,11 @@ fn the_commands_parse() {
         .unwrap(),
         cli::Command::Import {
             path: "Mail".into(),
-            into: mail_logic::transfer::Destination::Mailbox {
-                account: "ada@example.test".into(),
-                folder: "Old".into(),
-            },
+            to_mailbox: Some(vec!["ada@example.test".into(), "Old".into()]),
         }
     );
     assert_eq!(
-        cli::parse(&args(&[
+        crate::cli_mail::parse(&args(&[
             "export",
             "from:ada",
             "is:unread",
@@ -758,11 +755,11 @@ fn the_commands_parse() {
             "out.mbox"
         ]))
         .unwrap(),
-        cli::Command::Export {
+        cli::Command::Export(cli::Export {
             query: "from:ada is:unread".into(),
             target: export::Target::new(&export::MboxWriter, "out.mbox".into()),
-        }
+        })
     );
-    assert!(cli::parse(&args(&["export", "--mbox", "out.mbox"])).is_err());
-    assert!(cli::parse(&args(&["export", "inbox"])).is_err());
+    assert!(crate::cli_mail::parse(&args(&["export", "--mbox", "out.mbox"])).is_err());
+    assert!(crate::cli_mail::parse(&args(&["export", "inbox"])).is_err());
 }

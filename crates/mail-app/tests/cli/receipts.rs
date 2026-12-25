@@ -305,11 +305,11 @@ async fn headers_alone_cannot_say_whether_a_message_asks() {
 fn the_receipt_command_parses() {
     let args = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
     assert_eq!(
-        cli::parse(&args(&["receipt", &ASKING.to_string()])),
+        crate::cli_mail::parse(&args(&["receipt", &ASKING.to_string()])),
         Ok(answer(ASKING, ReceiptAnswer::Sent))
     );
     assert_eq!(
-        cli::parse(&args(&["receipt", &ASKING.to_string(), "--decline"])),
+        crate::cli_mail::parse(&args(&["receipt", &ASKING.to_string(), "--decline"])),
         Ok(answer(ASKING, ReceiptAnswer::Declined))
     );
     for bad in [
@@ -318,6 +318,6 @@ fn the_receipt_command_parses() {
         args(&["receipt", &ASKING.to_string(), "--deny"]),
         args(&["receipt", &ASKING.to_string(), "--decline", "extra"]),
     ] {
-        assert!(cli::parse(&bad).is_err(), "{bad:?}");
+        assert!(crate::cli_mail::parse(&bad).is_err(), "{bad:?}");
     }
 }

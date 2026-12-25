@@ -12,112 +12,59 @@ use mail_os::said::contacts::imported;
 use std::path::PathBuf;
 
 /// What `mailo contacts …` asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Contacts {
-    /// Autocomplete: the best matches for what was typed, or the top of the book.
-    Find {
-        typed: String,
-        limit: usize,
-    },
-    /// Add or rename a contact by hand.
-    Add {
-        address: String,
-        name: Option<String>,
-    },
-    Remove {
-        address: String,
-    },
-    /// Read a `.vcf` file of any version into the book.
-    Import {
-        path: PathBuf,
-    },
-    /// Write the book as vCard 4.0, to a file or to standard output.
-    Export {
-        path: Option<PathBuf>,
-    },
-    /// Sync a CardDAV address book, or every one synced before when no URL is given.
+#[derive(Debug, Clone, PartialEq, Eq, clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct Contacts {
+    #[command(subcommand)]
+    pub verb: Option<ContactsCommand>,
+    /// Part of a name or an address; the top of the book without any
+    pub words: Vec<String>,
+}
+
+/// `mailo contacts …`, when it is not a search.
+#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
+pub enum ContactsCommand {
+    /// Add or rename a contact
+    Add { address: String, name: Vec<String> },
+    /// Remove a contact
+    Remove { address: String },
+    /// Read a .vcf file into the book: vCard 2.1, 3.0 or 4.0, as phones and webmail export them
+    Import { path: PathBuf },
+    /// Write the book as vCard 4.0, to standard output when no file is named
+    Export { path: Option<PathBuf> },
+    /// Sync a CardDAV address book, or every one synced before when no address is given
     Sync {
         url: Option<String>,
-        /// The account it belongs to, by address. The only one, when there is only one.
+        /// The account it belongs to, when there is more than one
+        #[arg(long, value_name = "ADDRESS")]
         account: Option<String>,
-        /// The address book's own login; its password comes from `MAILO_PASSWORD` and is kept
-        /// in the keyring. Without one, the account's own sign-in is presented.
+        /// The address book's own login, with its password in MAILO_PASSWORD; without it the
+        /// account's own sign-in is presented
+        #[arg(long, value_name = "LOGIN")]
         user: Option<String>,
     },
 }
 
-/// Parse what follows `contacts`.
-pub fn parse(args: &[String]) -> Result<Contacts, String> {
-    let rest = |from: usize| args.get(from..).unwrap_or_default().join(" ");
-    match args.first().map(String::as_str) {
-        Some("add") => {
-            let address = args
-                .get(1)
-                .ok_or("contacts add needs an address: mailo contacts add ada@example.com Ada")?;
-            let name = rest(2);
-            Ok(Contacts::Add {
-                address: address.clone(),
-                name: (!name.trim().is_empty()).then(|| name.trim().to_owned()),
-            })
-        }
-        Some("remove") => Ok(Contacts::Remove {
-            address: args
-                .get(1)
-                .ok_or("contacts remove needs an address")?
-                .clone(),
-        }),
-        Some("import") => Ok(Contacts::Import {
-            path: args
-                .get(1)
-                .map(PathBuf::from)
-                .ok_or("contacts import needs a .vcf file")?,
-        }),
-        Some("export") => Ok(Contacts::Export {
-            path: args.get(1).map(PathBuf::from),
-        }),
-        Some("sync") => {
-            let (mut url, mut account, mut user) = (None, None, None);
-            let mut words = args[1..].iter();
-            while let Some(word) = words.next() {
-                match word.as_str() {
-                    "--account" => {
-                        account = Some(words.next().ok_or("--account needs an address")?.clone());
-                    }
-                    "--user" => {
-                        user = Some(words.next().ok_or("--user needs a login")?.clone());
-                    }
-                    flag if flag.starts_with("--") => {
-                        return Err(format!("unknown option {flag:?}"));
-                    }
-                    _ if url.is_none() => url = Some(word.clone()),
-                    other => return Err(format!("unexpected {other:?}")),
-                }
-            }
-            Ok(Contacts::Sync { url, account, user })
-        }
-        _ => Ok(Contacts::Find {
-            typed: rest(0),
-            limit: 20,
-        }),
-    }
-}
+/// How many contacts a search prints.
+const MATCHES: usize = 20;
 
 /// Run a contacts command over `mail`, returning what to print.
 pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
     let store = mail.store();
-    match command {
-        Contacts::Find { typed, limit } => {
-            let mut read = store.read().await?;
-            let found = contacts::find(&mut read, typed, *limit).await?;
-            if found.is_empty() {
-                return Ok("no contacts match\n".to_owned());
-            }
-            Ok(found
-                .iter()
-                .map(|c| format!("{}\n", shown(c.name.as_deref(), &c.address)))
-                .collect())
+    let Some(verb) = &command.verb else {
+        let mut read = store.read().await?;
+        let found = contacts::find(&mut read, &command.words.join(" "), MATCHES).await?;
+        if found.is_empty() {
+            return Ok("no contacts match\n".to_owned());
         }
-        Contacts::Add { address, name } => {
+        return Ok(found
+            .iter()
+            .map(|c| format!("{}\n", shown(c.name.as_deref(), &c.address)))
+            .collect());
+    };
+    match verb {
+        ContactsCommand::Add { address, name } => {
+            let name = Some(name.join(" ")).filter(|name| !name.trim().is_empty());
             let mut write = store.write().await?;
             let contact = contacts::add(&mut write, address, name.as_deref()).await?;
             write.commit().await?;
@@ -126,20 +73,20 @@ pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
                 shown(contact.name.as_deref(), &contact.address)
             ))
         }
-        Contacts::Remove { address } => {
+        ContactsCommand::Remove { address } => {
             let mut write = store.write().await?;
             contacts::remove(&mut write, address).await?;
             write.commit().await?;
             Ok(format!("removed {address}\n"))
         }
-        Contacts::Import { path } => {
+        ContactsCommand::Import { path } => {
             let bytes = std::fs::read(path).map_err(CoreError::at(path))?;
             let mut write = store.write().await?;
             let done = contacts::import(&mut write, &bytes).await?;
             write.commit().await?;
             Ok(imported(&done))
         }
-        Contacts::Export { path } => {
+        ContactsCommand::Export { path } => {
             let mut read = store.read().await?;
             let text = contacts::export(&mut read).await?;
             drop(read);
@@ -151,7 +98,7 @@ pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
                 }
             }
         }
-        Contacts::Sync { url, account, user } => {
+        ContactsCommand::Sync { url, account, user } => {
             let done = mail
                 .contacts()
                 .sync(url.as_deref(), account.as_deref(), user.as_deref())
@@ -214,79 +161,79 @@ mod tests {
     use super::*;
     use mail_logic::contacts::Imported;
 
-    fn args(line: &str) -> Vec<String> {
+    use crate::cli::Command;
+    use crate::cli::command::tests::typed;
+
+    fn parse(line: &str) -> Result<Contacts, String> {
+        match typed(&format!("contacts {line}"))? {
+            Command::Contacts(contacts) => Ok(contacts),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn words(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
     }
 
     #[test]
     fn every_form_parses_to_what_it_says() {
+        let find = |line| Contacts {
+            verb: None,
+            words: words(line),
+        };
+        let verb = |verb| Contacts {
+            verb: Some(verb),
+            words: Vec::new(),
+        };
+        let add = |name| {
+            verb(ContactsCommand::Add {
+                address: "ada@example.test".into(),
+                name: words(name),
+            })
+        };
+        let export = |path: Option<&str>| {
+            verb(ContactsCommand::Export {
+                path: path.map(PathBuf::from),
+            })
+        };
         let cases: Vec<(&str, Contacts)> = vec![
-            (
-                "",
-                Contacts::Find {
-                    typed: String::new(),
-                    limit: 20,
-                },
-            ),
-            (
-                "ada love",
-                Contacts::Find {
-                    typed: "ada love".into(),
-                    limit: 20,
-                },
-            ),
-            (
-                "add ada@example.test Ada Lovelace",
-                Contacts::Add {
-                    address: "ada@example.test".into(),
-                    name: Some("Ada Lovelace".into()),
-                },
-            ),
-            (
-                "add ada@example.test",
-                Contacts::Add {
-                    address: "ada@example.test".into(),
-                    name: None,
-                },
-            ),
+            ("", find("")),
+            ("ada love", find("ada love")),
+            ("add ada@example.test Ada Lovelace", add("Ada Lovelace")),
+            ("add ada@example.test", add("")),
             (
                 "remove ada@example.test",
-                Contacts::Remove {
+                verb(ContactsCommand::Remove {
                     address: "ada@example.test".into(),
-                },
+                }),
             ),
             (
                 "import cards.vcf",
-                Contacts::Import {
+                verb(ContactsCommand::Import {
                     path: "cards.vcf".into(),
-                },
+                }),
             ),
-            ("export", Contacts::Export { path: None }),
-            (
-                "export out.vcf",
-                Contacts::Export {
-                    path: Some("out.vcf".into()),
-                },
-            ),
+            ("export", export(None)),
+            ("export out.vcf", export(Some("out.vcf"))),
             (
                 "sync",
-                Contacts::Sync {
+                verb(ContactsCommand::Sync {
                     url: None,
                     account: None,
                     user: None,
-                },
+                }),
             ),
             (
                 "sync https://dav.example.test/ --user ada --account me@example.test",
-                Contacts::Sync {
+                verb(ContactsCommand::Sync {
                     url: Some("https://dav.example.test/".into()),
                     account: Some("me@example.test".into()),
                     user: Some("ada".into()),
-                },
+                }),
             ),
         ];
         for (line, expected) in cases {
-            assert_eq!(parse(&args(line)).unwrap(), expected, "{line:?}");
+            assert_eq!(parse(line), Ok(expected), "{line:?}");
         }
     }
 
@@ -300,12 +247,8 @@ mod tests {
             "sync a b",
             "sync --bogus",
         ] {
-            assert!(parse(&args(line)).is_err(), "{line:?}");
+            assert!(parse(line).is_err(), "{line:?}");
         }
-        assert_eq!(
-            parse(&args("sync --user")).unwrap_err(),
-            "--user needs a login"
-        );
     }
 
     #[test]

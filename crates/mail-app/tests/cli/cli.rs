@@ -7,7 +7,7 @@
 
 use crate::store::acct_account;
 use jiff::Timestamp;
-use mail_app::cli;
+use mail_app::cli::{self, AccountAdd};
 use mail_core::Store;
 use mail_domain::*;
 use std::sync::Arc;
@@ -96,13 +96,24 @@ fn now() -> jiff::Timestamp {
     Timestamp::from_second(1_800_000_000).unwrap()
 }
 
+/// The account that `line`, an `account add`, asks for, or why it is refused.
+fn added(line: &str) -> Result<AccountAdd, String> {
+    let args: Vec<String> = line.split(' ').map(str::to_owned).collect();
+    match crate::cli_mail::parse(&args)? {
+        cli::Command::Account {
+            verb: Some(cli::AccountCommand::Add(add)),
+        } => Ok(add),
+        other => panic!("{line}: {other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn list_shows_threads_newest_first_and_marks_unread() {
     let (store, _dir, _) = seeded().await;
     let out = exercise(
         &store,
         &cli::Command::List {
-            mailbox: MailboxRole::Inbox,
+            place: cli::Place::Inbox,
             limit: 20,
         },
         now(),
@@ -124,7 +135,7 @@ async fn an_empty_mailbox_says_so_instead_of_printing_nothing() {
     let out = exercise(
         &store,
         &cli::Command::List {
-            mailbox: MailboxRole::Trash,
+            place: cli::Place::Trash,
             limit: 20,
         },
         now(),
@@ -176,7 +187,7 @@ async fn search_goes_through_full_text_and_reports_a_miss() {
     let hit = exercise(
         &store,
         &cli::Command::Search {
-            needle: "outage".to_owned(),
+            words: vec!["outage".to_owned()],
             limit: 20,
         },
         now(),
@@ -188,7 +199,7 @@ async fn search_goes_through_full_text_and_reports_a_miss() {
     let miss = exercise(
         &store,
         &cli::Command::Search {
-            needle: "nothingmatchesthis".to_owned(),
+            words: vec!["nothingmatchesthis".to_owned()],
             limit: 20,
         },
         now(),
@@ -217,7 +228,7 @@ fn the_parser_understands_the_composing_verbs() {
     let id = MessageId::generate().to_string();
 
     assert!(matches!(
-        cli::parse(&args(&format!("reply {id}"))).unwrap(),
+        crate::cli_mail::parse(&args(&format!("reply {id}"))).unwrap(),
         cli::Command::Reply {
             scope: ReplyScope::Sender,
             ..
@@ -225,20 +236,20 @@ fn the_parser_understands_the_composing_verbs() {
     ));
     // `--all` rather than a second verb: one operation, a wider audience.
     assert!(matches!(
-        cli::parse(&args(&format!("reply {id} --all"))).unwrap(),
+        crate::cli_mail::parse(&args(&format!("reply {id} --all"))).unwrap(),
         cli::Command::Reply {
             scope: ReplyScope::All,
             ..
         }
     ));
     assert!(matches!(
-        cli::parse(&args("drafts")).unwrap(),
+        crate::cli_mail::parse(&args("drafts")).unwrap(),
         cli::Command::Drafts
     ));
     // Mistyped input is explained, never panicked on.
-    assert!(cli::parse(&args("send not-a-uuid")).is_err());
-    assert!(cli::parse(&args("reply")).is_err());
-    assert!(cli::parse(&args(&format!("reply {id} --everyone"))).is_err());
+    assert!(crate::cli_mail::parse(&args("send not-a-uuid")).is_err());
+    assert!(crate::cli_mail::parse(&args("reply")).is_err());
+    assert!(crate::cli_mail::parse(&args(&format!("reply {id} --everyone"))).is_err());
 }
 
 /// Manual server configuration: the only way to reach a host the preset table never heard of.
@@ -344,7 +355,7 @@ mod manual_setup {
                     login,
                 })
             };
-            let want = cli::Command::AccountAdd {
+            let want = AccountAdd {
                 address: row.line.split(' ').nth(2).unwrap().to_owned(),
                 manual: Some(manual),
                 microsoft: false,
@@ -356,13 +367,12 @@ mod manual_setup {
                     cli::Consent::Ask
                 },
             };
-            assert_eq!(cli::parse(&args(row.line)), Ok(want), "{}", row.name);
+            assert_eq!(added(row.line), Ok(want), "{}", row.name);
         }
     }
 
     /// A configuration that is half there, contradicts itself, or carries a flag nobody knows is
-    /// refused with the sentence that says why. Every parse error ends with the whole usage text,
-    /// so checking for a flag name alone would pass whatever the sentence said.
+    /// refused, naming what is in the way.
     #[test]
     fn account_add_refuses_and_says_why() {
         const CASES: &[(&str, &str, &str)] = &[
@@ -371,7 +381,17 @@ mod manual_setup {
             (
                 "half a configuration",
                 "account add me@example.test --imap imap.example.test",
-                "manual setup needs --smtp and one of --imap or --pop3",
+                "--smtp <HOST[:PORT]>",
+            ),
+            (
+                "only a server to send through",
+                "account add me@example.test --smtp smtp.example.test",
+                "--imap <HOST[:PORT]>|--pop3 <HOST[:PORT]>",
+            ),
+            (
+                "a login and no server to use it on",
+                "account add me@example.test --login me",
+                "--imap <HOST[:PORT]>|--pop3 <HOST[:PORT]>",
             ),
             (
                 "a port that is not a number",
@@ -381,29 +401,29 @@ mod manual_setup {
             (
                 "an unknown option",
                 "account add me@example.test --imap i.example.test --smtp s.example.test --tls no",
-                "unknown option \"--tls\"",
+                "unexpected argument '--tls'",
             ),
             // Two incoming servers is two sources of truth for one mailbox.
             (
                 "IMAP and POP3 together",
                 "account add me@example.test --imap i.example.test --pop3 p.example.test --smtp s.example.test",
-                "an account reads mail over IMAP or over POP3, not both; pick one",
+                "'--imap <HOST[:PORT]>' cannot be used with '--pop3 <HOST[:PORT]>'",
             ),
             // Graph is Microsoft's.
             (
                 "--send graph without --microsoft",
                 "account add me@gmail.com --send graph",
-                "--send is for a Microsoft 365 account; add --microsoft",
+                "--microsoft",
             ),
             (
                 "a third way to send",
                 "account add me@x.example --microsoft --send carrier-pigeon",
-                "--send takes smtp or graph, not Some(\"carrier-pigeon\")",
+                "[possible values: smtp, graph]",
             ),
             (
                 "--receive graph without --microsoft",
                 "account add me@gmail.com --receive graph",
-                "--receive is for a Microsoft 365 account; add --microsoft",
+                "--microsoft",
             ),
             // The one token is Graph's; SMTP would have nothing to sign in with.
             (
@@ -416,23 +436,23 @@ mod manual_setup {
             (
                 "--microsoft beside manual servers",
                 "account add me@x.example --microsoft --imap i.example --smtp s.example",
-                "--microsoft already knows the servers; drop the other options",
+                "'--microsoft' cannot be used with",
             ),
             // One JMAP server does both jobs; naming another is a mistake, not a preference.
             (
                 "--jmap beside --smtp",
                 "account add me@example.test --jmap https://j.example.test/ --smtp s.example.test",
-                "--jmap names the one server that both receives and sends; \"--smtp\" does",
+                "'--jmap [<URL>]' cannot be used with",
             ),
             (
                 "--jmap with a host instead of a URL",
                 "account add me@example.test --jmap jmap.example.test",
-                "--jmap takes the session URL, e.g. https://jmap.example.com/.well-known/jmap,",
+                "it takes the session URL, e.g. https://jmap.example.com/.well-known/jmap",
             ),
         ];
         for (name, line, said) in CASES {
-            let err = cli::parse(&args(line)).expect_err(name);
-            assert!(err.starts_with(said), "{name}: {err}");
+            let err = added(line).expect_err(name);
+            assert!(err.contains(said), "{name}: {err}");
         }
     }
 
@@ -440,7 +460,7 @@ mod manual_setup {
     async fn a_domain_with_no_preset_says_how_to_configure_it() {
         // Parsing succeeds; the explanation comes from `account::add`, which needs a store.
         let (store, _dir, _thread) = seeded().await;
-        let command = cli::parse(&args("account add me@nowhere.example")).unwrap();
+        let command = crate::cli_mail::parse(&args("account add me@nowhere.example")).unwrap();
         let err = exercise(&store, &command, now())
             .await
             .expect_err("no preset");
@@ -454,7 +474,7 @@ mod manual_setup {
     #[tokio::test]
     async fn a_pop3_account_is_stored_keeping_mail_on_the_server() {
         let (store, _dir, _thread) = seeded().await;
-        let command = cli::parse(&args(
+        let command = crate::cli_mail::parse(&args(
             "account add someone@example.edu --pop3 pop.example.edu:1995 --smtp smtp.example.edu",
         ))
         .unwrap();
@@ -484,7 +504,7 @@ mod manual_setup {
     #[tokio::test]
     async fn a_manual_account_is_stored_as_imap_with_implicit_tls() {
         let (store, _dir, _thread) = seeded().await;
-        let command = cli::parse(&args(
+        let command = crate::cli_mail::parse(&args(
             "account add someone@nowhere.example --imap imap.nowhere.example --smtp smtp.nowhere.example",
         ))
         .unwrap();
@@ -538,28 +558,21 @@ mod microsoft {
         ];
         for (case, flags, want_graph, want_receive) in cases {
             let line = format!("account add me@yourcompany.example --microsoft{flags}");
-            match cli::parse(&args(&line)).unwrap() {
-                cli::Command::AccountAdd {
-                    microsoft,
-                    graph,
-                    receive,
-                    manual,
-                    ..
-                } => {
-                    assert!(microsoft, "{case}");
-                    assert!(manual.is_none(), "{case}: --microsoft supplies the servers");
-                    assert_eq!(graph, want_graph, "{case}");
-                    assert_eq!(receive, want_receive, "{case}");
-                }
-                other => panic!("{case}: {other:?}"),
-            }
+            let add = added(&line).unwrap();
+            assert!(add.microsoft, "{case}");
+            assert!(
+                add.manual.is_none(),
+                "{case}: --microsoft supplies the servers"
+            );
+            assert_eq!(add.graph, want_graph, "{case}");
+            assert_eq!(add.receive, want_receive, "{case}");
         }
     }
 
     #[tokio::test]
     async fn a_graph_account_is_stored_sending_through_graph() {
         let (store, _dir, _thread) = seeded().await;
-        let command = cli::parse(&args(
+        let command = crate::cli_mail::parse(&args(
             "account add me@yourcompany.example --microsoft --send graph",
         ))
         .unwrap();
@@ -610,7 +623,7 @@ async fn the_suggested_rerun_reproduces_the_account_it_describes() {
     // identify a Microsoft tenant on a custom domain — `--microsoft` is exactly the information
     // the preset table lacks — so a re-run without it finds no preset at all.
     let (store, _dir, _thread) = seeded().await;
-    let command = cli::parse(
+    let command = crate::cli_mail::parse(
         &"account add me@yourcompany.example --microsoft"
             .split(' ')
             .map(str::to_owned)
@@ -631,27 +644,21 @@ async fn the_suggested_rerun_reproduces_the_account_it_describes() {
     );
 
     // And what it suggests actually parses back to the same account.
-    let suggested: Vec<String> = line
+    let suggested: Vec<&str> = line
         .split_whitespace()
         .skip_while(|w| !w.starts_with("mailo"))
         .skip(1)
-        .map(str::to_owned)
         .collect();
-    match cli::parse(&suggested).expect("the suggestion parses") {
-        cli::Command::AccountAdd {
-            address, microsoft, ..
-        } => {
-            assert_eq!(address, "me@yourcompany.example");
-            assert!(microsoft);
-        }
-        other => panic!("{other:?}"),
-    }
+    let add = added(&suggested.join(" ")).expect("the suggestion parses");
+    assert_eq!(add.address, "me@yourcompany.example");
+    assert!(add.microsoft);
 }
 
 #[test]
 fn discard_is_parsed_and_needs_an_id() {
-    let parse =
-        |args: &[&str]| cli::parse(&args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+    let parse = |args: &[&str]| {
+        crate::cli_mail::parse(&args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>())
+    };
     let id = uuid::Uuid::new_v4();
     assert_eq!(
         parse(&["discard", &id.to_string()]).unwrap(),
@@ -668,7 +675,7 @@ mod forwarding {
     use super::*;
 
     fn parse(args: &[&str]) -> Result<cli::Command, String> {
-        cli::parse(&args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>())
+        crate::cli_mail::parse(&args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>())
     }
 
     #[test]
@@ -677,14 +684,8 @@ mod forwarding {
         // existing draft — so a forward without `--to` would leave a draft that cannot be sent
         // and cannot be repaired.
         let id = uuid::Uuid::new_v4().to_string();
-        // The message it names is the one asked for.
         let err = parse(&["forward", &id]).unwrap_err();
-        assert!(
-            err.starts_with(&format!(
-                "forward needs recipients: mailo forward {id} --to someone@example.com"
-            )),
-            "{err}"
-        );
+        assert!(err.contains("--to <ADDRESSES>"), "{err}");
         assert!(
             parse(&["forward", &id, "--to"]).is_err(),
             "no address after --to"
@@ -723,6 +724,9 @@ mod forwarding {
                     mail_core::compose::Carry::Inline,
                     "inline unless asked"
                 );
+                let [cli::Recipients(to)] = to.as_slice() else {
+                    panic!("one --to: {to:?}");
+                };
                 assert_eq!(
                     to.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(),
                     vec!["bea@example.test", "cara@example.test"]
@@ -766,7 +770,7 @@ mod composing {
     use super::*;
 
     fn parse(args: &[&str]) -> Result<cli::Command, String> {
-        cli::parse(&args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>())
+        crate::cli_mail::parse(&args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>())
     }
 
     #[test]
@@ -774,10 +778,7 @@ mod composing {
         // The same dead end `forward` has: no command adds a recipient to an existing draft,
         // so a `compose` without `--to` would leave one that can never be sent.
         let err = parse(&["compose"]).unwrap_err();
-        assert!(
-            err.starts_with("compose needs recipients: mailo compose --to someone@example.com"),
-            "{err}"
-        );
+        assert!(err.contains("--to <ADDRESSES>"), "{err}");
         assert!(
             parse(&["compose", "--to"]).is_err(),
             "no address after --to"
@@ -812,13 +813,13 @@ mod composing {
         assert_eq!(one, other);
 
         match one {
-            cli::Command::Compose {
+            cli::Command::Compose(cli::Compose {
                 from,
                 to,
                 subject,
                 body,
                 ..
-            } => {
+            }) => {
                 assert_eq!(from.as_deref(), Some("me@example.test"));
                 assert_eq!(to.len(), 1);
                 assert_eq!(to[0].email, "kim@elsewhere.test");
@@ -834,7 +835,7 @@ mod composing {
     fn the_sender_and_the_subject_are_both_optional() {
         let parsed = parse(&["compose", "--to", "kim@elsewhere.test"]).expect("just recipients");
         match parsed {
-            cli::Command::Compose { from, subject, .. } => {
+            cli::Command::Compose(cli::Compose { from, subject, .. }) => {
                 // `None`, not a guess: with one account `compose` picks it, and with several it
                 // asks rather than sending from the wrong address.
                 assert_eq!(from, None);
@@ -854,7 +855,7 @@ mod composing {
             "high",
         ])
         .unwrap_err();
-        assert!(err.starts_with("unknown option \"--priority\""), "{err}");
+        assert!(err.contains("unexpected argument '--priority'"), "{err}");
     }
 
     /// The flags that ask for a receipt, OpenPGP or S/MIME. A receipt can be asked for in either
@@ -926,12 +927,12 @@ mod composing {
             let mut words = vec!["compose", "--to", "bea@example.test"];
             words.extend_from_slice(flags);
             match parse(&words).unwrap() {
-                cli::Command::Compose {
+                cli::Command::Compose(cli::Compose {
                     receipt,
                     openpgp,
                     smime,
                     ..
-                } => assert_eq!(
+                }) => assert_eq!(
                     (receipt, openpgp, smime),
                     (*want_receipt, *want_openpgp, *want_smime),
                     "{name}"
@@ -941,10 +942,7 @@ mod composing {
         }
         // S/MIME says how to sign or encrypt; on its own it asks for nothing.
         let alone = parse(&["compose", "--to", "bea@example.test", "--smime"]).unwrap_err();
-        assert!(
-            alone.starts_with("--smime says how to --sign or --encrypt; give one of them too"),
-            "{alone}"
-        );
+        assert!(alone.contains("--sign|--encrypt"), "{alone}");
     }
 }
 
@@ -958,31 +956,27 @@ mod jmap_setup {
 
     #[test]
     fn a_session_url_names_a_jmap_server_and_none_asks_for_discovery() {
-        let named = cli::parse(&args(
-            "account add me@example.test --jmap https://jmap.example.test/.well-known/jmap --login me",
-        ))
-        .unwrap();
-        assert!(matches!(
-            named,
-            cli::Command::AccountAdd {
-                manual: Some(mail_logic::account::Setup::Jmap { session: Some(ref s), login: Some(ref l), auth: HttpAuth::Basic }),
-                ..
-            } if s == "https://jmap.example.test/.well-known/jmap" && l == "me"
+        use mail_logic::account::Setup;
+        let jmap = |session: Option<&str>, login: Option<&str>| {
+            Some(Setup::Jmap {
+                session: session.map(str::to_owned),
+                login: login.map(str::to_owned),
+                auth: HttpAuth::Basic,
+            })
+        };
+        let url = "https://jmap.example.test/.well-known/jmap";
+        let named = added(&format!(
+            "account add me@example.test --jmap {url} --login me"
         ));
-        let bare = cli::parse(&args("account add me@example.test --jmap --yes")).unwrap();
-        assert!(matches!(
-            bare,
-            cli::Command::AccountAdd {
-                manual: Some(mail_logic::account::Setup::Jmap { session: None, .. }),
-                ..
-            }
-        ));
+        assert_eq!(named.unwrap().manual, jmap(Some(url), Some("me")));
+        let bare = added("account add me@example.test --jmap --yes").unwrap();
+        assert_eq!(bare.manual, jmap(None, None));
     }
 
     #[tokio::test]
     async fn a_jmap_account_is_stored_reading_and_sending_through_its_session() {
         let (store, _dir, _thread) = seeded().await;
-        let command = cli::parse(&args(
+        let command = crate::cli_mail::parse(&args(
             "account add someone@example.test --jmap https://jmap.example.test/.well-known/jmap",
         ))
         .unwrap();

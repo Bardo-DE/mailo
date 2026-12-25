@@ -387,11 +387,11 @@ fn the_command_line_reads_the_id_and_show() {
     let id = "00000000-0000-4000-8000-0000000000c1";
     let words = |w: &[&str]| w.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
     assert_eq!(
-        cli::parse(&words(&["unsubscribe", id])).unwrap(),
+        crate::cli_mail::parse(&words(&["unsubscribe", id])).unwrap(),
         unsubscribe(id.parse().unwrap(), UnsubscribeStep::Act)
     );
     assert_eq!(
-        cli::parse(&words(&["unsubscribe", id, "--show"])).unwrap(),
+        crate::cli_mail::parse(&words(&["unsubscribe", id, "--show"])).unwrap(),
         unsubscribe(id.parse().unwrap(), UnsubscribeStep::Show)
     );
     for bad in [
@@ -399,6 +399,6 @@ fn the_command_line_reads_the_id_and_show() {
         words(&["unsubscribe", "nope"]),
         words(&["unsubscribe", id, "--now"]),
     ] {
-        assert!(cli::parse(&bad).is_err(), "{bad:?}");
+        assert!(crate::cli_mail::parse(&bad).is_err(), "{bad:?}");
     }
 }

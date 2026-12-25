@@ -256,7 +256,10 @@ mod keys {
         let public = cli::pgp::run(
             &store,
             &secrets,
-            &cli::pgp::parse(&["export".to_owned(), ME.to_owned()]).unwrap(),
+            &cli::pgp::PgpCommand::Export {
+                named: ME.to_owned(),
+                secret: cli::pgp::Secret::Public,
+            },
             now(),
         )
         .await
@@ -265,12 +268,10 @@ mod keys {
         let secret = cli::pgp::run(
             &store,
             &secrets,
-            &cli::pgp::parse(&[
-                "export".to_owned(),
-                key.fingerprint.to_string(),
-                "--secret".to_owned(),
-            ])
-            .unwrap(),
+            &cli::pgp::PgpCommand::Export {
+                named: key.fingerprint.to_string(),
+                secret: cli::pgp::Secret::Included,
+            },
             now(),
         )
         .await
@@ -411,7 +412,9 @@ mod keys {
         let said = cli::pgp::run(
             &store,
             &secrets,
-            &cli::pgp::parse(&["verify".to_owned(), bea.fingerprint().to_string()]).unwrap(),
+            &cli::pgp::PgpCommand::Verify {
+                fingerprint: bea.fingerprint(),
+            },
             now(),
         )
         .await
@@ -1130,14 +1133,14 @@ mod parsing {
             "pgp export x --public",
             "pgp verify zz",
         ] {
-            assert!(cli::parse(&args(bad)).is_err(), "{bad}");
+            assert!(crate::cli_mail::parse(&args(bad)).is_err(), "{bad}");
         }
     }
 
     fn const_cases(cases: &[(&str, cli::pgp::PgpCommand)]) {
         for (line, expected) in cases {
             assert_eq!(
-                cli::parse(&args(line)).unwrap(),
+                crate::cli_mail::parse(&args(line)).unwrap(),
                 cli::Command::Pgp(expected.clone()),
                 "{line}"
             );

@@ -133,6 +133,10 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 futures-util.workspace = true
 # A passphrase asked on the terminal with echo off (`pgp.rs`, `ask_tty`). Apache-2.0.
 rpassword = "7"
+# The words of the command line, its help, and the shells' completion of it (`cli/command.rs`).
+# MIT OR Apache-2.0.
+clap = { version = "4.6", features = ["derive", "wrap_help"] }
+clap_complete = "4.6"
 
 [dev-dependencies]
 # The words `settings.toml` holds, as the test that walks every setting reads them.

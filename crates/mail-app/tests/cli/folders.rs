@@ -15,7 +15,7 @@ fn now() -> Timestamp {
 
 async fn run(store: &Arc<Store>, words: &str) -> Result<String, String> {
     let args: Vec<String> = words.split(' ').map(str::to_owned).collect();
-    let command = cli::parse(&args)?;
+    let command = crate::cli_mail::parse(&args)?;
     cli::run(&crate::cli_mail::mail_at(store, now()), &command).await
 }
 

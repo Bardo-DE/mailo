@@ -1,6 +1,9 @@
-//! `mailo rules`, `mailo sieve` and `mailo vacation`: the words typed after them, as the commands
+//! `mailo rules`, `mailo sieve` and `mailo vacation`: what may be typed after them, as the commands
 //! [`mail_core::rules`] runs.
 
+use super::command::{flag, word};
+use clap::builder::NonEmptyStringValueParser;
+use clap::{ArgAction, ArgGroup, Args, Subcommand};
 use jiff::Timestamp;
 use mail_core::Mail;
 use mail_core::Store;
@@ -16,226 +19,298 @@ use mail_os::said::rules::said;
 use mail_proto::sieve::Takeover;
 use std::path::PathBuf;
 
-/// How many conversations `rules run` takes at a time.
-const BATCH: u32 = 200;
+/// `mailo rules …`.
+#[derive(Debug, Clone, PartialEq, Eq, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct Rules {
+    #[command(subcommand)]
+    pub verb: Option<RulesCommand>,
+    /// Only the rules of this account
+    #[arg(long, value_name = "ADDRESS")]
+    pub account: Option<String>,
+}
 
-/// Parse what follows `rules`.
-pub fn parse(args: &[String]) -> Result<RulesCmd, String> {
-    let verb = args.first().map(String::as_str);
-    let rest = args.get(1..).unwrap_or_default();
-    match verb {
-        None | Some("list") => {
-            let mut account = None;
-            let mut words = rest.iter();
-            while let Some(word) = words.next() {
-                match word.as_str() {
-                    "--account" => account = Some(value(&mut words, "--account", "an address")?),
-                    other => {
-                        return Err(format!("unexpected {other:?}\n\n{}", super::usage()));
-                    }
-                }
-            }
-            Ok(RulesCmd::List { account })
-        }
-        Some("add") => parse_add(rest),
-        Some(verb @ ("remove" | "enable" | "disable" | "run")) => {
-            let mut name = None;
-            let mut account = None;
-            let mut batch = BATCH;
-            let mut folder = None;
-            let mut words = rest.iter();
-            while let Some(word) = words.next() {
-                match word.as_str() {
-                    "--account" => account = Some(value(&mut words, "--account", "an address")?),
-                    "--batch" if verb == "run" => {
-                        batch = value(&mut words, "--batch", "a number")?
-                            .parse()
-                            .ok()
-                            .filter(|n| *n > 0)
-                            .ok_or("--batch needs a number above nought")?;
-                    }
-                    "--in" if verb == "run" => {
-                        folder = Some(value(&mut words, "--in", "a folder's path")?);
-                    }
-                    flag if flag.starts_with("--") => {
-                        return Err(format!("unknown option {flag:?}\n\n{}", super::usage()));
-                    }
-                    _ if name.is_none() => name = Some(word.clone()),
-                    other => return Err(format!("unexpected {other:?}: one rule at a time")),
-                }
-            }
-            let name = name.ok_or_else(|| format!("rules {verb} needs a rule's name"))?;
-            Ok(match verb {
-                "remove" => RulesCmd::Remove { name, account },
-                "enable" => RulesCmd::Set {
-                    name,
-                    account,
-                    state: RuleState::Enabled,
-                },
-                "disable" => RulesCmd::Set {
-                    name,
-                    account,
-                    state: RuleState::Disabled,
-                },
-                _ => RulesCmd::Run {
-                    name,
-                    account,
-                    folder,
-                    batch,
-                },
-            })
-        }
-        Some(other) => Err(format!(
-            "rules does not know {other:?}\n\n{}",
-            super::usage()
-        )),
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum RulesCommand {
+    /// Every rule, in the order it runs
+    List {
+        /// Only the rules of this account
+        #[arg(long, value_name = "ADDRESS")]
+        account: Option<String>,
+    },
+    /// Run a rule on each sync, over the new inbox mail that a search matches
+    #[command(override_usage = "mailo rules add [OPTIONS] <NAME> <SEARCH>...")]
+    Add(RuleWords),
+    /// Delete a rule
+    Remove(Named),
+    /// Switch a rule on
+    Enable(Named),
+    /// Switch a rule off
+    Disable(Named),
+    /// Run a rule now over the mail already here
+    ///
+    /// It forwards, replies and notifies only as mail arrives.
+    Run {
+        #[command(flatten)]
+        rule: Named,
+        /// Only in the folder at this path
+        #[arg(long = "in", value_name = "FOLDER")]
+        folder: Option<String>,
+        /// How many conversations to take at a time
+        #[arg(long, default_value_t = 200, value_parser = clap::value_parser!(u32).range(1..))]
+        batch: u32,
+    },
+}
+
+/// One rule, by its name.
+#[derive(Debug, Clone, PartialEq, Eq, Args)]
+pub struct Named {
+    #[arg(value_parser = word)]
+    name: String,
+    /// The account it is on, when there is more than one
+    #[arg(long, value_name = "ADDRESS")]
+    account: Option<String>,
+}
+
+/// A rule to add. With no condition it would file every message the account receives, and with
+/// nothing to do it would do nothing: both are asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Args)]
+#[command(group(
+    ArgGroup::new("does").required(true).multiple(true).args([
+        "read", "unread", "star", "label", "folder", "archive", "spam", "trash", "notify",
+        "forward", "reply", "stop",
+    ])
+))]
+pub struct RuleWords {
+    #[command(flatten)]
+    rule: Named,
+    /// The condition, in the words `search` takes; join conditions with OR for any of them
+    #[arg(required = true, value_name = "SEARCH", value_parser = word)]
+    query: Vec<String>,
+    /// Mark it read
+    #[arg(long)]
+    read: bool,
+    /// Mark it unread
+    #[arg(long)]
+    unread: bool,
+    /// Star it
+    #[arg(long)]
+    star: bool,
+    /// Give it this label
+    #[arg(long, value_name = "NAME", value_parser = word)]
+    label: Vec<String>,
+    /// Move it to the folder at this path
+    #[arg(long, value_name = "PATH", value_parser = word)]
+    folder: Vec<String>,
+    /// File it in Archive
+    #[arg(long)]
+    archive: bool,
+    /// Move it to Spam
+    #[arg(long)]
+    spam: bool,
+    /// Move it to Trash
+    #[arg(long)]
+    trash: bool,
+    /// Notify of it
+    #[arg(long)]
+    notify: bool,
+    /// Forward it to this address
+    #[arg(long, value_name = "ADDRESS", value_parser = RuleAction::forward)]
+    forward: Vec<RuleAction>,
+    /// Answer it with this template
+    #[arg(long, value_name = "TEMPLATE", value_parser = word)]
+    reply: Vec<String>,
+    /// Keep later rules from seeing it
+    #[arg(long = "stop", action = ArgAction::SetTrue,
+          value_parser = flag(AfterMatch::Continue, AfterMatch::Stop))]
+    stop: AfterMatch,
+}
+
+impl RuleWords {
+    /// What the rule does, in the order it does it.
+    fn actions(&self) -> Vec<RuleAction> {
+        let when = |asked: bool, action: RuleAction| asked.then_some(action);
+        let mut actions: Vec<RuleAction> = Vec::new();
+        actions.extend(when(self.read, RuleAction::MarkRead));
+        actions.extend(when(self.unread, RuleAction::MarkUnread));
+        actions.extend(when(self.star, RuleAction::Star));
+        actions.extend(self.label.iter().cloned().map(RuleAction::Label));
+        actions.extend(self.folder.iter().cloned().map(RuleAction::File));
+        actions.extend(when(self.archive, RuleAction::Archive));
+        actions.extend(when(self.spam, RuleAction::Spam));
+        actions.extend(when(self.trash, RuleAction::Trash));
+        actions.extend(when(self.notify, RuleAction::Notify));
+        actions.extend(self.forward.iter().cloned());
+        actions.extend(self.reply.iter().cloned().map(RuleAction::Reply));
+        actions
     }
 }
 
-/// `rules add NAME <search words…> [actions]`: every word that is not a flag or a flag's value
-/// is part of the condition, in the order typed.
-fn parse_add(args: &[String]) -> Result<RulesCmd, String> {
-    let name = args
-        .first()
-        .filter(|n| !n.starts_with("--"))
-        .ok_or_else(|| format!("rules add needs a name first\n\n{}", super::usage()))?
-        .clone();
-    let mut account = None;
-    let mut actions = Vec::new();
-    let mut after = AfterMatch::Continue;
-    let mut query: Vec<String> = Vec::new();
-    let mut words = args[1..].iter();
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "--account" => account = Some(value(&mut words, "--account", "an address")?),
-            "--label" => actions.push(RuleAction::Label(value(&mut words, "--label", "a name")?)),
-            "--folder" => actions.push(RuleAction::File(value(&mut words, "--folder", "a path")?)),
-            "--archive" => actions.push(RuleAction::Archive),
-            "--trash" => actions.push(RuleAction::Trash),
-            "--spam" => actions.push(RuleAction::Spam),
-            "--read" => actions.push(RuleAction::MarkRead),
-            "--star" => actions.push(RuleAction::Star),
-            "--unread" => actions.push(RuleAction::MarkUnread),
-            "--notify" => actions.push(RuleAction::Notify),
-            "--forward" => {
-                let typed = value(&mut words, "--forward", "an address")?;
-                actions.push(RuleAction::forward(&typed)?);
-            }
-            "--reply" => actions.push(RuleAction::Reply(value(
-                &mut words,
-                "--reply",
-                "a template's name",
-            )?)),
-            "--stop" => after = AfterMatch::Stop,
-            flag if flag.starts_with("--") => {
-                return Err(format!("unknown option {flag:?}\n\n{}", super::usage()));
-            }
-            _ => query.push(word.clone()),
+impl From<&Rules> for RulesCmd {
+    fn from(rules: &Rules) -> Self {
+        let set = |rule: &Named, state| RulesCmd::Set {
+            name: rule.name.clone(),
+            account: rule.account.clone(),
+            state,
+        };
+        match &rules.verb {
+            None => RulesCmd::List {
+                account: rules.account.clone(),
+            },
+            Some(RulesCommand::List { account }) => RulesCmd::List {
+                account: account.clone(),
+            },
+            Some(RulesCommand::Add(words)) => RulesCmd::Add {
+                name: words.rule.name.clone(),
+                account: words.rule.account.clone(),
+                query: words.query.join(" "),
+                actions: words.actions(),
+                after: words.stop,
+            },
+            Some(RulesCommand::Remove(rule)) => RulesCmd::Remove {
+                name: rule.name.clone(),
+                account: rule.account.clone(),
+            },
+            Some(RulesCommand::Enable(rule)) => set(rule, RuleState::Enabled),
+            Some(RulesCommand::Disable(rule)) => set(rule, RuleState::Disabled),
+            Some(RulesCommand::Run {
+                rule,
+                folder,
+                batch,
+            }) => RulesCmd::Run {
+                name: rule.name.clone(),
+                account: rule.account.clone(),
+                folder: folder.clone(),
+                batch: *batch,
+            },
         }
-    }
-    let query = query.join(" ");
-    if query.trim().is_empty() {
-        // A rule with no condition files every message the account receives. Asked for
-        // explicitly or not at all.
-        return Err(format!(
-            "rules add needs a condition, in the words search takes: \
-             mailo rules add {name} from:news@example.com --archive"
-        ));
-    }
-    if actions.is_empty() && after == AfterMatch::Continue {
-        return Err(format!(
-            "rules add needs something to do: --label NAME, --folder PATH, --archive, --trash, \
-             --spam, --read, --unread, --star, --notify, --forward ADDRESS, --reply TEMPLATE \
-             or --stop\n\n{}",
-            super::usage()
-        ));
-    }
-    Ok(RulesCmd::Add {
-        name,
-        account,
-        query,
-        actions,
-        after,
-    })
-}
-
-fn value(
-    words: &mut std::slice::Iter<'_, String>,
-    flag: &str,
-    what: &str,
-) -> Result<String, String> {
-    words
-        .next()
-        .filter(|v| !v.starts_with("--"))
-        .cloned()
-        .ok_or_else(|| format!("{flag} needs {what}"))
-}
-
-pub fn parse_sieve(args: &[String]) -> Result<SieveCmd, String> {
-    let mut account = None;
-    let mut takeover = Takeover::Refuse;
-    let mut words = args.get(1..).unwrap_or_default().iter();
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "--account" => {
-                account = Some(words.next().ok_or("--account needs an address")?.clone());
-            }
-            "--replace-active" => takeover = Takeover::Replace,
-            other => return Err(format!("unexpected {other:?}\n\n{}", super::usage())),
-        }
-    }
-    match args.first().map(String::as_str) {
-        None | Some("status") if takeover == Takeover::Refuse => Ok(SieveCmd::Status { account }),
-        Some("push") => Ok(SieveCmd::Push { account, takeover }),
-        _ => Err(super::usage()),
     }
 }
 
-pub fn parse_vacation(args: &[String]) -> Result<VacationCmd, String> {
-    let mut account = None;
-    let mut subject = None;
-    let mut body_file = None;
-    let mut days = Vacation::DEFAULT_DAYS;
-    let (mut from, mut until) = (None, None);
-    let mut words = args.get(1..).unwrap_or_default().iter();
-    let value = |flag: &str, words: &mut std::slice::Iter<'_, String>| {
-        words
-            .next()
-            .cloned()
-            .ok_or_else(|| format!("{flag} needs a value"))
-    };
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "--account" => account = Some(value("--account", &mut words)?),
-            "--subject" => subject = Some(value("--subject", &mut words)?),
-            "--body-file" => body_file = Some(PathBuf::from(value("--body-file", &mut words)?)),
-            "--days" => {
-                days = value("--days", &mut words)?
-                    .parse()
-                    .ok()
-                    .filter(|d| *d > 0)
-                    .ok_or("--days needs a whole number of days, at least one")?;
-            }
-            "--from" => from = Some(value("--from", &mut words)?),
-            "--until" => until = Some(value("--until", &mut words)?),
-            other => return Err(format!("unexpected {other:?}\n\n{}", super::usage())),
+/// `mailo sieve …`.
+#[derive(Debug, Clone, PartialEq, Eq, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct Sieve {
+    #[command(subcommand)]
+    pub verb: Option<SieveCommand>,
+    /// The account, when there is more than one
+    #[arg(long, value_name = "ADDRESS")]
+    pub account: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum SieveCommand {
+    /// What the server runs, and whether it is what mailo would put there
+    Status {
+        /// The account, when there is more than one
+        #[arg(long, value_name = "ADDRESS")]
+        account: Option<String>,
+    },
+    /// Install the rules the server can run, and the vacation reply, as the active script
+    Push {
+        /// The account, when there is more than one
+        #[arg(long, value_name = "ADDRESS")]
+        account: Option<String>,
+        /// Switch off a script made elsewhere
+        #[arg(long = "replace-active", action = ArgAction::SetTrue,
+              value_parser = flag(Takeover::Refuse, Takeover::Replace))]
+        takeover: Takeover,
+    },
+}
+
+impl From<&Sieve> for SieveCmd {
+    fn from(sieve: &Sieve) -> Self {
+        match &sieve.verb {
+            None => SieveCmd::Status {
+                account: sieve.account.clone(),
+            },
+            Some(SieveCommand::Status { account }) => SieveCmd::Status {
+                account: account.clone(),
+            },
+            Some(SieveCommand::Push { account, takeover }) => SieveCmd::Push {
+                account: account.clone(),
+                takeover: *takeover,
+            },
         }
     }
-    match args.first().map(String::as_str) {
-        None | Some("show") => Ok(VacationCmd::Show { account }),
-        Some("off") => Ok(VacationCmd::Off { account }),
-        Some("on") => Ok(VacationCmd::On {
-            account,
-            subject: subject.ok_or("vacation on needs --subject")?,
-            body_file: body_file.ok_or("vacation on needs --body-file with the reply's text")?,
-            days,
-            from,
-            until,
-        }),
-        Some(other) => Err(format!(
-            "vacation does not know {other:?}\n\n{}",
-            super::usage()
-        )),
+}
+
+/// `mailo vacation …`.
+#[derive(Debug, Clone, PartialEq, Eq, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct Away {
+    #[command(subcommand)]
+    pub verb: Option<AwayCommand>,
+    /// The account, when there is more than one
+    #[arg(long, value_name = "ADDRESS")]
+    pub account: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum AwayCommand {
+    /// The away reply, and whether it is being sent
+    Show {
+        /// The account, when there is more than one
+        #[arg(long, value_name = "ADDRESS")]
+        account: Option<String>,
+    },
+    /// Answer mail with an away reply
+    On {
+        /// The account, when there is more than one
+        #[arg(long, value_name = "ADDRESS")]
+        account: Option<String>,
+        #[arg(long, value_parser = NonEmptyStringValueParser::new())]
+        subject: String,
+        /// The file that holds the reply's text
+        #[arg(long, value_name = "FILE")]
+        body_file: PathBuf,
+        /// Answer each sender once in this many days
+        #[arg(long, default_value_t = Vacation::DEFAULT_DAYS,
+              value_parser = clap::value_parser!(u16).range(1..))]
+        days: u16,
+        /// When it starts: 2026-10-08, or 2026-10-08T09:00
+        #[arg(long, value_name = "DATE")]
+        from: Option<String>,
+        /// The day you are back
+        #[arg(long, value_name = "DATE")]
+        until: Option<String>,
+    },
+    /// Stop answering
+    Off {
+        /// The account, when there is more than one
+        #[arg(long, value_name = "ADDRESS")]
+        account: Option<String>,
+    },
+}
+
+impl From<&Away> for VacationCmd {
+    fn from(away: &Away) -> Self {
+        match &away.verb {
+            None => VacationCmd::Show {
+                account: away.account.clone(),
+            },
+            Some(AwayCommand::Show { account }) => VacationCmd::Show {
+                account: account.clone(),
+            },
+            Some(AwayCommand::Off { account }) => VacationCmd::Off {
+                account: account.clone(),
+            },
+            Some(AwayCommand::On {
+                account,
+                subject,
+                body_file,
+                days,
+                from,
+                until,
+            }) => VacationCmd::On {
+                account: account.clone(),
+                subject: subject.clone(),
+                body_file: body_file.clone(),
+                days: *days,
+                from: from.clone(),
+                until: until.clone(),
+            },
+        }
     }
 }
 
@@ -243,12 +318,18 @@ pub fn parse_vacation(args: &[String]) -> Result<VacationCmd, String> {
 pub async fn run(
     store: &Store,
     accounts: &mail_logic::accounts::Accounts,
-    command: &RulesCmd,
+    command: &Rules,
     now: Timestamp,
 ) -> Result<String, CoreError> {
-    let done = mail_core::rules::run(store, accounts, command, now, &mut |batch: RunProgress| {
-        eprintln!("  {} looked at, {} matched", batch.examined, batch.matched);
-    })
+    let done = mail_core::rules::run(
+        store,
+        accounts,
+        &command.into(),
+        now,
+        &mut |batch: RunProgress| {
+            eprintln!("  {} looked at, {} matched", batch.examined, batch.matched);
+        },
+    )
     .await?;
     Ok(rules_text(&done))
 }
@@ -346,17 +427,17 @@ fn action(action: &RuleAction) -> String {
 }
 
 /// `vacation …`: run it, and say what it did.
-pub async fn run_vacation(mail: &Mail, command: &VacationCmd) -> Result<String, CoreError> {
+pub async fn run_vacation(mail: &Mail, command: &Away) -> Result<String, CoreError> {
     mail.rules()
-        .run_vacation(command)
+        .run_vacation(&command.into())
         .await
         .map(|done| vacation_text(&done, mail.environment().hours))
 }
 
 /// `sieve …`: run it, and say what it did.
-pub async fn run_sieve(mail: &Mail, command: &SieveCmd) -> Result<String, CoreError> {
+pub async fn run_sieve(mail: &Mail, command: &Sieve) -> Result<String, CoreError> {
     mail.rules()
-        .run_sieve(command)
+        .run_sieve(&command.into())
         .await
         .map(|done| sieve_text(&done))
 }
@@ -478,8 +559,28 @@ mod tests {
     use super::*;
     use mail_domain::{AfterMatch, RuleAction, RuleState};
 
-    fn args(line: &str) -> Vec<String> {
-        line.split_whitespace().map(str::to_owned).collect()
+    use crate::cli::Command;
+    use crate::cli::command::tests::typed;
+
+    fn rules(line: &str) -> Result<RulesCmd, String> {
+        match typed(&format!("rules {line}"))? {
+            Command::Rules(rules) => Ok((&rules).into()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn sieve(line: &str) -> Result<SieveCmd, String> {
+        match typed(&format!("sieve {line}"))? {
+            Command::Sieve(sieve) => Ok((&sieve).into()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn vacation(line: &str) -> Result<VacationCmd, String> {
+        match typed(&format!("vacation {line}"))? {
+            Command::Vacation(away) => Ok((&away).into()),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -513,7 +614,7 @@ mod tests {
                     name: "News".into(),
                     account: Some("me@example.test".into()),
                     query: "from:lists.example -is:starred".into(),
-                    actions: vec![RuleAction::Archive, RuleAction::Star],
+                    actions: vec![RuleAction::Star, RuleAction::Archive],
                     after: AfterMatch::Continue,
                 },
             ),
@@ -579,7 +680,7 @@ mod tests {
             ),
         ];
         for (line, want) in cases {
-            assert_eq!(parse(&args(line)), Ok(want), "rules {line}");
+            assert_eq!(rules(line), Ok(want), "rules {line}");
         }
     }
 
@@ -601,37 +702,34 @@ mod tests {
             "enable a b",
             "frobnicate",
         ] {
-            assert!(parse(&args(line)).is_err(), "rules {line}");
+            assert!(rules(line).is_err(), "rules {line}");
         }
     }
 
     #[test]
     fn sieve_and_vacation_parse_to_what_they_say() {
+        assert_eq!(sieve(""), Ok(SieveCmd::Status { account: None }));
         assert_eq!(
-            parse_sieve(&args("")),
-            Ok(SieveCmd::Status { account: None })
-        );
-        assert_eq!(
-            parse_sieve(&args("push --replace-active --account me@example.test")),
+            sieve("push --replace-active --account me@example.test"),
             Ok(SieveCmd::Push {
                 account: Some("me@example.test".into()),
                 takeover: Takeover::Replace,
             })
         );
         assert_eq!(
-            parse_sieve(&args("push")),
+            sieve("push"),
             Ok(SieveCmd::Push {
                 account: None,
                 takeover: Takeover::Refuse,
             })
         );
-        assert!(parse_sieve(&args("status --replace-active")).is_err());
-        assert!(parse_sieve(&args("frobnicate")).is_err());
+        assert!(sieve("status --replace-active").is_err());
+        assert!(sieve("frobnicate").is_err());
 
         assert_eq!(
-            parse_vacation(&args(
+            vacation(
                 "on --subject Away --body-file away.txt --days 3 --from 2026-10-01 --until 2026-10-08T09:00"
-            )),
+            ),
             Ok(VacationCmd::On {
                 account: None,
                 subject: "Away".into(),
@@ -642,7 +740,7 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_vacation(&args("on --subject Away --body-file away.txt")),
+            vacation("on --subject Away --body-file away.txt"),
             Ok(VacationCmd::On {
                 account: None,
                 subject: "Away".into(),
@@ -653,15 +751,12 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_vacation(&args("off --account me@example.test")),
+            vacation("off --account me@example.test"),
             Ok(VacationCmd::Off {
                 account: Some("me@example.test".into())
             })
         );
-        assert_eq!(
-            parse_vacation(&args("")),
-            Ok(VacationCmd::Show { account: None })
-        );
+        assert_eq!(vacation(""), Ok(VacationCmd::Show { account: None }));
         for line in [
             "on --body-file away.txt",
             "on --subject Away",
@@ -669,7 +764,7 @@ mod tests {
             "on --subject Away --body-file a --days many",
             "maybe",
         ] {
-            assert!(parse_vacation(&args(line)).is_err(), "vacation {line}");
+            assert!(vacation(line).is_err(), "vacation {line}");
         }
     }
 }

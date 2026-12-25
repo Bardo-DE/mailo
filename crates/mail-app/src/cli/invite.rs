@@ -1,4 +1,4 @@
-//! `mailo invite`: the words typed after it, as the command [`mail_core::invite`] runs.
+//! `mailo invite`: what may be typed after it, as the command [`mail_core::invite`] runs.
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -36,48 +36,46 @@ pub enum InviteAction {
     Ics(PathBuf),
 }
 
-/// The words after `invite`.
-pub fn parse(args: &[String]) -> Result<InviteCommand, String> {
-    let usage = || super::usage();
-    let raw = args
-        .first()
-        .ok_or_else(|| format!("invite needs a message id\n\n{}", usage()))?;
-    let uuid = raw
-        .parse()
-        .map_err(|_| format!("{raw:?} is not a message id"))?;
-    let message = MessageId::from_uuid(uuid);
-    let rest = args.get(1..).unwrap_or_default();
-    let action = match rest.first().map(String::as_str) {
-        None => InviteAction::Show,
-        Some("--ics") => match rest {
-            [_, path] => InviteAction::Ics(PathBuf::from(path)),
-            [_] => return Err(format!("--ics needs a file to write\n\n{}", usage())),
-            [_, _, extra, ..] => return Err(format!("unexpected {extra:?}\n\n{}", usage())),
-            [] => return Err(usage()),
-        },
-        Some(word) => {
-            let attendance = match word {
-                "accept" => Attendance::Accepted,
-                "tentative" => Attendance::Tentative,
-                "decline" => Attendance::Declined,
-                other => return Err(format!("unknown answer {other:?}\n\n{}", usage())),
-            };
-            let comment = match &rest[1..] {
-                [] => None,
-                [flag, text] if flag == "--comment" => Some(text.clone()),
-                [flag] if flag == "--comment" => {
-                    return Err(format!("--comment needs the text to send\n\n{}", usage()));
-                }
-                [extra, ..] => return Err(format!("unexpected {extra:?}\n\n{}", usage())),
-            };
-            InviteAction::Answer {
-                attendance,
-                comment,
-            }
-        }
-    };
-    Ok(InviteCommand { message, action })
+#[derive(Debug, clap::Args)]
+struct InviteWords {
+    /// The message's id, as `show` prints it
+    message: MessageId,
+    /// Answer it; the reply goes to the organiser at the next sync
+    #[arg(value_enum)]
+    answer: Option<Answer>,
+    /// What to say with the answer
+    #[arg(long, value_name = "TEXT", requires = "answer")]
+    comment: Option<String>,
+    /// Save the event as an .ics file, for any calendar
+    #[arg(long, value_name = "FILE", conflicts_with = "answer")]
+    ics: Option<PathBuf>,
 }
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum Answer {
+    Accept,
+    Tentative,
+    Decline,
+}
+
+super::command::read_as!(InviteWords => InviteCommand, |words| {
+    let action = match (words.answer, words.ics) {
+        (Some(answer), _) => InviteAction::Answer {
+            attendance: match answer {
+                Answer::Accept => Attendance::Accepted,
+                Answer::Tentative => Attendance::Tentative,
+                Answer::Decline => Attendance::Declined,
+            },
+            comment: words.comment,
+        },
+        (None, Some(path)) => InviteAction::Ics(path),
+        (None, None) => InviteAction::Show,
+    };
+    Ok(InviteCommand {
+        message: words.message,
+        action,
+    })
+});
 
 /// The lines `mailo show` prints under a message that carries an invitation, or nothing.
 pub fn describe(state: &InviteState, message: MessageId, clock: HourCycle) -> String {

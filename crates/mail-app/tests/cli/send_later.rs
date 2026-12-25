@@ -139,164 +139,86 @@ mod parsing {
 
     #[test]
     fn send_and_unsend_parse() {
-        enum Want {
-            Send(Option<&'static str>),
-            Unsend,
-            Refused(&'static str),
-        }
-        // `--at` takes the rest of the line, in the words snooze takes. `{id}` is a draft id.
-        const CASES: &[(&str, &str, Want)] = &[
-            ("send now", "send {id}", Want::Send(None)),
-            (
-                "send at a word",
-                "send {id} --at tomorrow",
-                Want::Send(Some("tomorrow")),
-            ),
-            (
-                "send at an offset",
-                "send {id} --at +2h",
-                Want::Send(Some("+2h")),
-            ),
-            (
-                "send at a date and time",
-                "send {id} --at 2026-09-25 09:00",
-                Want::Send(Some("2026-09-25 09:00")),
-            ),
-            (
-                "no time after --at",
-                "send {id} --at",
-                Want::Refused("--at needs a time: mailo send {id} --at tomorrow"),
-            ),
-            (
-                "a stray option",
-                "send {id} --later",
-                Want::Refused("unknown option \"--later\""),
-            ),
-            ("unsend", "unsend {id}", Want::Unsend),
-            (
-                "unsend with no draft",
-                "unsend",
-                Want::Refused("unsend needs a draft id"),
-            ),
-            (
-                "unsend a bad id",
-                "unsend not-an-id",
-                Want::Refused("\"not-an-id\" is not a draft id"),
-            ),
-        ];
         let id = DraftId::generate();
-        let fill = |text: &str| text.replace("{id}", &id.to_string());
-        for (name, line, want) in CASES {
-            let parsed = cli::parse(&args(&fill(line)));
-            match want {
-                Want::Send(at) => assert_eq!(
-                    parsed,
-                    Ok(cli::Command::Send {
-                        draft: id,
-                        at: at.map(str::to_owned),
-                    }),
-                    "{name}"
-                ),
-                Want::Unsend => {
-                    assert_eq!(parsed, Ok(cli::Command::Unsend { draft: id }), "{name}")
-                }
-                Want::Refused(said) => {
-                    let err = parsed.expect_err(name);
-                    assert!(err.starts_with(&fill(said)), "{name}: {err}");
-                }
-            }
+        // `--at` takes the rest of the line, in the words snooze takes.
+        let send = |at: &[&str]| cli::Command::Send {
+            draft: id,
+            at: at.iter().map(|w| (*w).to_owned()).collect(),
+        };
+        let cases = [
+            (format!("send {id}"), send(&[])),
+            (format!("send {id} --at tomorrow"), send(&["tomorrow"])),
+            (format!("send {id} --at +2h"), send(&["+2h"])),
+            (
+                format!("send {id} --at 2026-09-25 09:00"),
+                send(&["2026-09-25", "09:00"]),
+            ),
+            (format!("unsend {id}"), cli::Command::Unsend { draft: id }),
+        ];
+        for (line, want) in cases {
+            assert_eq!(crate::cli_mail::parse(&args(&line)), Ok(want), "{line}");
+        }
+        for line in [
+            &format!("send {id} --at"),
+            &format!("send {id} --later"),
+            "unsend",
+            "unsend not-an-id",
+        ] {
+            assert!(crate::cli_mail::parse(&args(line)).is_err(), "{line}");
         }
     }
 
     #[test]
     fn the_template_verbs_parse() {
+        use cli::TemplateCommand::{Delete, List, Save, Use};
         let draft = DraftId::generate();
-        let kept = TemplateId::generate();
-        let refused = |said: &str| Err::<cli::Command, _>(said.to_owned());
-        let cases: Vec<(&str, String, Result<cli::Command, String>)> = vec![
+        let template = TemplateId::generate();
+        let name = |words: &str| words.split_whitespace().map(str::to_owned).collect();
+        let cases = [
+            ("template list".to_owned(), List),
             (
-                "list, bare",
-                "template".to_owned(),
-                Ok(cli::Command::TemplateList),
-            ),
-            (
-                "list",
-                "template list".to_owned(),
-                Ok(cli::Command::TemplateList),
-            ),
-            (
-                "save with no name",
                 format!("template save {draft}"),
-                Ok(cli::Command::TemplateSave {
+                Save {
                     draft,
-                    name: String::new(),
-                }),
+                    name: Vec::new(),
+                },
             ),
             (
-                "save with a name of several words",
                 format!("template save {draft} weekly report"),
-                Ok(cli::Command::TemplateSave {
+                Save {
                     draft,
-                    name: "weekly report".to_owned(),
-                }),
+                    name: name("weekly report"),
+                },
             ),
             (
-                "use",
-                format!("template use {kept}"),
-                Ok(cli::Command::TemplateUse {
-                    template: kept,
+                format!("template use {template}"),
+                Use {
+                    template,
                     to: Vec::new(),
-                }),
+                },
             ),
             (
-                "use with recipients",
-                format!("template use {kept} --to you@example.test"),
-                Ok(cli::Command::TemplateUse {
-                    template: kept,
-                    to: someone(),
-                }),
+                format!("template use {template} --to you@example.test"),
+                Use {
+                    template,
+                    to: vec![cli::Recipients(someone())],
+                },
             ),
-            (
-                "delete",
-                format!("template delete {kept}"),
-                Ok(cli::Command::TemplateDelete { template: kept }),
-            ),
-            (
-                "save with no draft",
-                "template save".to_owned(),
-                refused("usage: mailo template save <draft-id> [name]"),
-            ),
-            (
-                "save a bad id",
-                "template save not-an-id".to_owned(),
-                refused("\"not-an-id\" is not a draft id"),
-            ),
-            (
-                "use with no address after --to",
-                format!("template use {kept} --to"),
-                refused("usage: mailo template use <template-id> [--to a@b[,c@d]]"),
-            ),
-            (
-                "use with --cc",
-                format!("template use {kept} --cc you@example.test"),
-                refused("usage: mailo template use <template-id> [--to a@b[,c@d]]"),
-            ),
-            (
-                "delete with no template",
-                "template delete".to_owned(),
-                refused("usage: mailo template delete <template-id>"),
-            ),
-            (
-                "an unknown verb",
-                "template rename".to_owned(),
-                refused("unknown template command \"rename\""),
-            ),
+            (format!("template delete {template}"), Delete { template }),
         ];
-        for (name, line, want) in cases {
-            match (cli::parse(&args(&line)), want) {
-                (Err(err), Err(said)) => assert!(err.starts_with(&said), "{name}: {err}"),
-                (got, want) => assert_eq!(got, want, "{name}"),
-            }
+        for (line, verb) in cases {
+            let want = cli::Command::Template { verb: Some(verb) };
+            assert_eq!(crate::cli_mail::parse(&args(&line)), Ok(want), "{line}");
+        }
+        for line in [
+            "template save",
+            "template save not-an-id",
+            &format!("template use {template} --to"),
+            &format!("template use {template} --cc you@example.test"),
+            "template delete",
+            "template rename",
+        ] {
+            assert!(crate::cli_mail::parse(&args(line)).is_err(), "{line}");
         }
     }
 }
@@ -358,7 +280,7 @@ mod sending_later {
             &store,
             &cli::Command::Send {
                 draft: draft.id,
-                at: Some("+2h".to_owned()),
+                at: vec!["+2h".to_owned()],
             },
         )
         .await
@@ -697,15 +619,17 @@ mod templates {
 
     #[tokio::test]
     async fn through_the_command_line() {
+        use cli::TemplateCommand::{Delete, List, Save, Use};
+        let template = |verb| cli::Command::Template { verb: Some(verb) };
         let (store, _dir) = seeded().await;
         let draft = a_draft(&store).await;
 
         let saved = exercise(
             &store,
-            &cli::Command::TemplateSave {
+            &template(Save {
                 draft: draft.id,
-                name: "weekly report".to_owned(),
-            },
+                name: vec!["weekly".to_owned(), "report".to_owned()],
+            }),
         )
         .await
         .unwrap();
@@ -717,16 +641,16 @@ mod templates {
         assert_eq!(kept.len(), 1);
         assert!(saved.contains(&kept[0].id.to_string()), "{saved}");
 
-        let listed = exercise(&store, &cli::Command::TemplateList).await.unwrap();
+        let listed = exercise(&store, &template(List)).await.unwrap();
         assert!(listed.contains("weekly report"), "{listed}");
         assert!(listed.contains(&kept[0].id.to_string()), "{listed}");
 
         let used = exercise(
             &store,
-            &cli::Command::TemplateUse {
+            &template(Use {
                 template: kept[0].id,
                 to: Vec::new(),
-            },
+            }),
         )
         .await
         .unwrap();
@@ -740,15 +664,15 @@ mod templates {
 
         let deleted = exercise(
             &store,
-            &cli::Command::TemplateDelete {
+            &template(Delete {
                 template: kept[0].id,
-            },
+            }),
         )
         .await
         .unwrap();
         assert!(deleted.contains("weekly report"), "{deleted}");
         assert!(
-            exercise(&store, &cli::Command::TemplateList)
+            exercise(&store, &template(List))
                 .await
                 .unwrap()
                 .contains("no templates")
@@ -756,9 +680,9 @@ mod templates {
         assert!(
             exercise(
                 &store,
-                &cli::Command::TemplateDelete {
+                &template(Delete {
                     template: kept[0].id,
-                },
+                }),
             )
             .await
             .is_err(),

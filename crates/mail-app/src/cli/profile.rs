@@ -3,57 +3,37 @@
 //! Run before any store is opened: none of it is over this run's mail. As with `account remove`,
 //! `profile remove` without `--yes` only says what would go, and fails.
 
-use super::{Consent, remedy, usage};
+use super::command::flag;
+use super::{Consent, remedy};
+use clap::ArgAction;
 use mail_core::profile::remove::{self, Leaving, Stage};
 use mail_core::profile::{Registry, label};
 use mail_logic::profile::{Profile, ProfileId, Roots};
 
 /// What `mailo profile` was asked.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
 pub enum ProfileCommand {
+    /// Every profile
     List,
-    Add {
-        name: String,
-    },
-    /// `profile` is an id or a name, as `--profile` takes.
+    /// Make a profile
+    Add { name: String },
+    /// Rename a profile
     Rename {
+        /// Its id or its name
         profile: String,
         name: String,
     },
+    /// What removing a profile deletes; --yes removes it
+    ///
+    /// Its accounts and private keys are removed first.
     Remove {
+        /// Its id or its name
         profile: String,
+        /// Remove it
+        #[arg(long = "yes", action = ArgAction::SetTrue,
+              value_parser = flag(Consent::Ask, Consent::Given))]
         consent: Consent,
     },
-}
-
-/// The words after `profile`.
-pub(super) fn parse(args: &[String]) -> Result<ProfileCommand, String> {
-    let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    let wrong = |shape: &str| format!("usage: mailo profile {shape}\n\n{}", usage());
-    match words.as_slice() {
-        [] | ["list"] => Ok(ProfileCommand::List),
-        ["add", name] => Ok(ProfileCommand::Add {
-            name: (*name).to_owned(),
-        }),
-        ["add", ..] => Err(wrong("add <name>")),
-        ["rename", profile, name] => Ok(ProfileCommand::Rename {
-            profile: (*profile).to_owned(),
-            name: (*name).to_owned(),
-        }),
-        ["rename", ..] => Err(wrong("rename <id-or-name> <name>")),
-        ["remove", profile] if *profile != "--yes" => Ok(ProfileCommand::Remove {
-            profile: (*profile).to_owned(),
-            consent: Consent::Ask,
-        }),
-        ["remove", profile, "--yes"] | ["remove", "--yes", profile] if *profile != "--yes" => {
-            Ok(ProfileCommand::Remove {
-                profile: (*profile).to_owned(),
-                consent: Consent::Given,
-            })
-        }
-        ["remove", ..] => Err(wrong("remove <id-or-name> [--yes]")),
-        [other, ..] => Err(format!("unknown profile command {other:?}\n\n{}", usage())),
-    }
 }
 
 /// Do `command` over the Profiles under `roots`, returning what to print. `current` is the

@@ -1,48 +1,12 @@
-//! What only the program decides from its command line and its desktop: the profile flag, the
-//! look and the hours the person keeps, and which log records reach stderr. The runtime, the environment and
-//! the Profile `main` records are `mail_os::process`'s, below the command line
-//! as well as `main`.
+//! What only the program decides from its desktop: the look and the hours the person keeps, and
+//! which log records reach stderr. The runtime, the environment and the Profile `main` records are
+//! `mail_os::process`'s, below the command line as well as `main`.
 
 use mail_logic::when::HourCycle;
 use mail_ui_kit::TRACE;
 use mail_ui_model::settings::{self, SettingsFile, bring_look as bring};
 use std::ffi::OsString;
 use std::path::PathBuf;
-
-/// The profile named by a leading `--profile <x>` or `--profile=<x>`, and the arguments without
-/// it, so everything that reads the command line afterwards reads what it always read.
-///
-/// The flag is the program's own and goes ahead of the verb (`mailo --profile work open <thread>`,
-/// `mailo --profile work mailto:…`, `mailo --profile work`); after the verb the words are the
-/// verb's. A flag with no value is an error, and given twice the last one counts.
-pub fn take_profile_flag(
-    args: impl IntoIterator<Item = String>,
-) -> Result<(Vec<String>, Option<String>), String> {
-    let mut rest = args.into_iter().peekable();
-    let mut profile = None;
-    loop {
-        let value = match rest.peek().map(String::as_str) {
-            Some("--profile") => {
-                rest.next();
-                rest.next()
-            }
-            Some(arg) if arg.starts_with("--profile=") => rest
-                .next()
-                .and_then(|arg| arg.strip_prefix("--profile=").map(str::to_owned)),
-            _ => break,
-        };
-        match value.filter(|value| !value.is_empty()) {
-            Some(value) => profile = Some(value),
-            None => {
-                return Err(
-                    "--profile needs a profile id or name: mailo --profile <id-or-name> <command>"
-                        .to_owned(),
-                );
-            }
-        }
-    }
-    Ok((rest.collect(), profile))
-}
 
 /// Bring the look mailo had from the bardo desktop into `file`, once
 /// (`mail_ui_model::settings::bring_look`). `var` is the environment: the desktop keeps its files in
@@ -123,10 +87,6 @@ mod tests {
         assert!(!kept(log::Level::Warn, "html5ever::tree_builder"));
     }
 
-    fn taken(words: &[&str]) -> Result<(Vec<String>, Option<String>), String> {
-        take_profile_flag(words.iter().map(|word| (*word).to_owned()))
-    }
-
     #[test]
     fn the_window_traces_reach_stderr_and_other_info_does_not() {
         assert!(logged(log::Level::Info, TRACE));
@@ -134,63 +94,6 @@ mod tests {
         assert!(!logged(log::Level::Info, "mail_ui::ui::handoff"));
         assert!(logged(log::Level::Warn, "mail_ui::ui::handoff"));
         assert!(!logged(log::Level::Warn, "html5ever::tree_builder"));
-    }
-
-    #[test]
-    fn the_profile_flag_is_taken_ahead_of_the_verb_and_nothing_else_moves() {
-        const CASES: &[(&[&str], &[&str], Option<&str>)] = &[
-            (&[], &[], None),
-            (&["list"], &["list"], None),
-            (&["--profile", "work"], &[], Some("work")),
-            (&["--profile=work"], &[], Some("work")),
-            (
-                &["--profile", "work", "list", "inbox"],
-                &["list", "inbox"],
-                Some("work"),
-            ),
-            (
-                &["--profile=work", "open", "t1"],
-                &["open", "t1"],
-                Some("work"),
-            ),
-            (
-                &["--profile", "work", "mailto:a@example.test"],
-                &["mailto:a@example.test"],
-                Some("work"),
-            ),
-            // Twice: the last one.
-            (
-                &["--profile", "a", "--profile=b", "sync"],
-                &["sync"],
-                Some("b"),
-            ),
-            // After the verb it is the verb's, which says what it makes of it.
-            (
-                &["list", "--profile", "work"],
-                &["list", "--profile", "work"],
-                None,
-            ),
-            (&["search", "--profile=x"], &["search", "--profile=x"], None),
-            // A word that merely starts like it is not it.
-            (&["--profiles", "x"], &["--profiles", "x"], None),
-        ];
-        for (words, rest, profile) in CASES {
-            let (got_rest, got) = taken(words).unwrap();
-            assert_eq!(&got_rest, rest, "{words:?}");
-            assert_eq!(got.as_deref(), *profile, "{words:?}");
-        }
-    }
-
-    #[test]
-    fn a_profile_flag_with_no_value_is_refused() {
-        for words in [
-            &["--profile"][..],
-            &["--profile="],
-            &["--profile", "", "list"],
-        ] {
-            let error = taken(words).unwrap_err();
-            assert!(error.contains("--profile needs"), "{words:?}: {error}");
-        }
     }
 
     #[test]

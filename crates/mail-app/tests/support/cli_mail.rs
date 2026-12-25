@@ -12,6 +12,13 @@ use jiff::Timestamp;
 use mail_core::{ClientRegistry, Clock, Mail, Store};
 use std::sync::Arc;
 
+/// The command `args` types, as `main` reads it, or what it is told is wrong.
+pub fn parse(args: &[String]) -> Result<mail_app::cli::Command, String> {
+    mail_app::cli::read(args)
+        .map(|cli| cli.command.expect("a command was typed"))
+        .map_err(|e| e.to_string())
+}
+
 /// The handle over `store`, at `now`, with no OAuth client at hand.
 pub fn mail_at(store: &Arc<Store>, now: Timestamp) -> Mail {
     mail_os::process::mail(store, None)

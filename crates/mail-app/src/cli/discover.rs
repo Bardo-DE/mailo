@@ -10,7 +10,7 @@
 //! yes is a no; anywhere else — a script, a pipe — the finding is printed and the command fails,
 //! since there is nobody to ask and silence is not consent.
 
-use super::{Command, Consent};
+use super::{AccountAdd, Consent};
 use mail_discover::{Failed, Found, Gap};
 use mail_domain::presets::Preset;
 use mail_domain::providers::issuer_label;
@@ -178,56 +178,39 @@ pub fn accepted(answer: &str) -> bool {
     matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
-/// The address to look up, when `command` is an `account add` that needs discovery: no servers
-/// named, not `--microsoft`, and a domain the preset table does not cover.
-pub fn needed(command: &Command) -> Option<String> {
-    let Command::AccountAdd {
-        address,
-        manual: None,
-        microsoft: false,
-        ..
-    } = command
-    else {
+/// The address to look up, when `add` needs discovery: no servers named, not `--microsoft`, and a
+/// domain the preset table does not cover.
+pub fn needed(add: &AccountAdd) -> Option<String> {
+    if add.manual.is_some() || add.microsoft {
         return None;
-    };
+    }
     // Lowercased the way `account::add` stores it, so what is shown is what is saved.
-    let address = address.to_lowercase();
+    let address = add.address.to_lowercase();
     mail_discover::known(&address, jiff::Timestamp::now())
         .is_none()
         .then_some(address)
 }
 
-/// `account add` with discovery in front of it.
+/// `account add` with discovery in front of it: fills in the servers of `add` when it needs them.
 ///
 /// `lookup` finds the servers and `ask` puts a question to the person and returns their answer
 /// (`None` when there is none to read); both are parameters so the rule can be tested without a
 /// network or a terminal. `say` prints as it goes, because the finding must be on screen before
-/// the question is. Returns the command to run: the same `account add`, with the servers
-/// filled in.
+/// the question is.
 pub fn before_add(
-    command: Command,
+    add: &mut AccountAdd,
     lookup: impl FnOnce(&str) -> Result<Found, String>,
     terminal: Terminal,
     mut say: impl FnMut(&str),
     ask: impl FnOnce(&str) -> Option<String>,
-) -> Result<Command, String> {
-    let Some(address) = needed(&command) else {
-        return Ok(command);
-    };
-    let Command::AccountAdd {
-        microsoft,
-        graph,
-        receive,
-        consent,
-        ..
-    } = command
-    else {
-        return Ok(command);
+) -> Result<(), String> {
+    let Some(address) = needed(add) else {
+        return Ok(());
     };
     say(&format!("looking up the servers for {address}…\n"));
     let found = lookup(&address)?;
     let shown = describe(&address, &found.source.to_string(), &found.preset);
-    match next(consent, terminal) {
+    match next(add.consent, terminal) {
         Next::Proceed => say(&shown),
         Next::Ask => {
             say(&shown);
@@ -243,14 +226,9 @@ pub fn before_add(
             ));
         }
     }
-    Ok(Command::AccountAdd {
-        address,
-        manual: Some(Setup::Discovered(Box::new(found.preset))),
-        microsoft,
-        graph,
-        receive,
-        consent,
-    })
+    add.address = address;
+    add.manual = Some(Setup::Discovered(Box::new(found.preset)));
+    Ok(())
 }
 
 /// `account discover`: what would be used, and from where. Adds nothing.
@@ -270,31 +248,23 @@ pub fn show(
 ///
 /// `find` follows `https://<domain>/.well-known/jmap` to wherever it leads, sending nothing but
 /// the request; the answer is shown, and a password goes there only after a yes (or `--yes`).
-/// Any other command passes through untouched.
+/// Any other account is left as it is.
 pub fn before_add_jmap(
-    command: Command,
+    add: &mut AccountAdd,
     find: impl FnOnce(&str) -> Result<String, String>,
     terminal: Terminal,
     mut say: impl FnMut(&str),
     ask: impl FnOnce(&str) -> Option<String>,
-) -> Result<Command, String> {
-    let Command::AccountAdd {
-        address,
-        manual:
-            Some(Setup::Jmap {
-                session: None,
-                login,
-                auth,
-            }),
-        microsoft,
-        graph,
-        receive,
-        consent,
-    } = command
+) -> Result<(), String> {
+    let Some(Setup::Jmap {
+        session: session @ None,
+        auth,
+        ..
+    }) = &mut add.manual
     else {
-        return Ok(command);
+        return Ok(());
     };
-    let address = address.to_lowercase();
+    let address = add.address.to_lowercase();
     let url = mail_domain::presets::well_known(&address)
         .ok_or_else(|| format!("{address:?} has no domain to look for a JMAP server on"))?;
     say(&format!("looking for a JMAP session at {url}…\n"));
@@ -314,7 +284,7 @@ pub fn before_add_jmap(
             }
         }
     );
-    match next(consent, terminal) {
+    match next(add.consent, terminal) {
         Next::Proceed => say(&shown),
         Next::Ask => {
             say(&shown);
@@ -331,18 +301,9 @@ pub fn before_add_jmap(
             ));
         }
     }
-    Ok(Command::AccountAdd {
-        address,
-        manual: Some(Setup::Jmap {
-            session: Some(found),
-            login,
-            auth,
-        }),
-        microsoft,
-        graph,
-        receive,
-        consent,
-    })
+    *session = Some(found);
+    add.address = address;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -354,8 +315,8 @@ mod tests {
         "2026-09-24T12:00:00Z".parse().unwrap()
     }
 
-    fn add(address: &str, consent: Consent) -> Command {
-        Command::AccountAdd {
+    fn add(address: &str, consent: Consent) -> AccountAdd {
+        AccountAdd {
             address: address.to_owned(),
             manual: None,
             microsoft: false,
@@ -390,14 +351,14 @@ mod tests {
 
     /// Runs `before_add` with a lookup that answers `found` and a person who answers `answer`.
     fn run(
-        command: Command,
+        mut add: AccountAdd,
         terminal: Terminal,
         answer: Option<&str>,
-    ) -> (Result<Command, String>, String, bool) {
+    ) -> (Result<AccountAdd, String>, String, bool) {
         let mut said = String::new();
         let mut asked = false;
         let result = before_add(
-            command,
+            &mut add,
             |address| Ok(found(address)),
             terminal,
             |text| said.push_str(text),
@@ -406,34 +367,7 @@ mod tests {
                 answer.map(str::to_owned)
             },
         );
-        (result, said, asked)
-    }
-
-    #[test]
-    fn yes_and_discover_parse() {
-        let args = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
-        assert!(matches!(
-            crate::cli::parse(&args("account add me@example.test --yes")).unwrap(),
-            Command::AccountAdd {
-                consent: Consent::Given,
-                manual: None,
-                ..
-            }
-        ));
-        assert!(matches!(
-            crate::cli::parse(&args("account add me@example.test")).unwrap(),
-            Command::AccountAdd {
-                consent: Consent::Ask,
-                ..
-            }
-        ));
-        assert_eq!(
-            crate::cli::parse(&args("account discover me@example.test")).unwrap(),
-            Command::AccountDiscover {
-                address: "me@example.test".to_owned()
-            }
-        );
-        assert!(crate::cli::parse(&args("account discover")).is_err());
+        (result.map(|()| add), said, asked)
     }
 
     #[test]
@@ -462,7 +396,7 @@ mod tests {
             run(add("Me@Example.test", Consent::Given), Terminal::Not, None);
         assert!(!asked);
         assert!(said.contains("smtp.example.test:465"), "{said}");
-        let Command::AccountAdd {
+        let AccountAdd {
             address,
             manual: Some(Setup::Discovered(preset)),
             ..
@@ -503,7 +437,7 @@ mod tests {
         );
         assert!(matches!(
             result.unwrap(),
-            Command::AccountAdd {
+            AccountAdd {
                 manual: Some(Setup::Discovered(_)),
                 ..
             }
@@ -513,9 +447,9 @@ mod tests {
     #[test]
     fn named_servers_and_known_domains_are_not_looked_up() {
         let looked = std::cell::Cell::new(false);
-        for command in [
+        for mut account in [
             add("me@gmail.com", Consent::Ask),
-            Command::AccountAdd {
+            AccountAdd {
                 address: "me@firm.example".to_owned(),
                 manual: None,
                 microsoft: true,
@@ -524,9 +458,9 @@ mod tests {
                 consent: Consent::Ask,
             },
         ] {
-            let same = command.clone();
-            let out = before_add(
-                command,
+            let same = account.clone();
+            before_add(
+                &mut account,
                 |_| {
                     looked.set(true);
                     Err("looked".to_owned())
@@ -536,7 +470,7 @@ mod tests {
                 |_| None,
             )
             .unwrap();
-            assert_eq!(out, same);
+            assert_eq!(account, same);
         }
         assert!(!looked.get());
     }
@@ -547,8 +481,8 @@ mod jmap_tests {
     use super::*;
     use mail_discover::Source;
 
-    fn add(consent: Consent) -> Command {
-        Command::AccountAdd {
+    fn add(consent: Consent) -> AccountAdd {
+        AccountAdd {
             address: "Me@Example.com".to_owned(),
             manual: Some(Setup::Jmap {
                 session: None,
@@ -562,12 +496,9 @@ mod jmap_tests {
         }
     }
 
-    fn session_of(command: &Command) -> Option<String> {
-        match command {
-            Command::AccountAdd {
-                manual: Some(Setup::Jmap { session, .. }),
-                ..
-            } => session.clone(),
+    fn session_of(add: &AccountAdd) -> Option<String> {
+        match &add.manual {
+            Some(Setup::Jmap { session, .. }) => session.clone(),
             _ => None,
         }
     }
@@ -575,8 +506,9 @@ mod jmap_tests {
     #[test]
     fn the_well_known_url_is_followed_and_what_it_found_is_used_after_a_yes() {
         let mut asked_about = String::new();
-        let command = before_add_jmap(
-            add(Consent::Ask),
+        let mut account = add(Consent::Ask);
+        before_add_jmap(
+            &mut account,
             |url| {
                 assert_eq!(url, "https://example.com/.well-known/jmap");
                 Ok("https://jmap.example.net/session".to_owned())
@@ -591,7 +523,7 @@ mod jmap_tests {
             "{asked_about}"
         );
         assert_eq!(
-            session_of(&command).as_deref(),
+            session_of(&account).as_deref(),
             Some("https://jmap.example.net/session")
         );
     }
@@ -600,22 +532,29 @@ mod jmap_tests {
     fn anything_but_a_yes_adds_nothing_and_nobody_to_ask_is_a_no() {
         let found = |_: &str| Ok("https://jmap.example.net/session".to_owned());
         let no = before_add_jmap(
-            add(Consent::Ask),
+            &mut add(Consent::Ask),
             found,
             Terminal::Interactive,
             |_| {},
             |_| Some("\n".to_owned()),
         );
         assert!(no.is_err());
-        let script = before_add_jmap(add(Consent::Ask), found, Terminal::Not, |_| {}, |_| None);
+        let script = before_add_jmap(
+            &mut add(Consent::Ask),
+            found,
+            Terminal::Not,
+            |_| {},
+            |_| None,
+        );
         assert!(script.unwrap_err().contains("--yes"));
-        let given = before_add_jmap(add(Consent::Given), found, Terminal::Not, |_| {}, |_| None);
-        assert!(session_of(&given.unwrap()).is_some());
+        let mut given = add(Consent::Given);
+        before_add_jmap(&mut given, found, Terminal::Not, |_| {}, |_| None).unwrap();
+        assert!(session_of(&given).is_some());
     }
 
     #[test]
     fn a_named_url_is_not_looked_up() {
-        let named = Command::AccountAdd {
+        let mut named = AccountAdd {
             address: "me@example.com".to_owned(),
             manual: Some(Setup::Jmap {
                 session: Some("https://jmap.example.com/s".to_owned()),
@@ -627,15 +566,16 @@ mod jmap_tests {
             receive: mail_core::account::Receive::Imap,
             consent: Consent::Ask,
         };
-        let out = before_add_jmap(
-            named.clone(),
+        let same = named.clone();
+        before_add_jmap(
+            &mut named,
             |_| panic!("looked up a URL the user named"),
             Terminal::Not,
             |_| {},
             |_| None,
         )
         .unwrap();
-        assert_eq!(out, named);
+        assert_eq!(named, same);
     }
 
     #[test]

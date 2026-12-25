@@ -1,12 +1,11 @@
 //! The words typed after `watch`, `notify` and `offline`, as the commands they run. What the
 //! commands do is `mail-core`'s (`notifications.rs`, `offline_sync.rs`, `sync_path.rs`).
 
-use mail_logic::notify;
-use mail_logic::offline::Keep;
+use crate::cli_mail::parse;
 
 #[test]
 fn the_command_line_can_silence_a_watch_and_change_the_setting() {
-    use mail_app::cli::{Command, WatchNotify, parse};
+    use mail_app::cli::{Command, Switch, WatchNotify};
     let args = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(
         parse(&args("watch")),
@@ -41,13 +40,13 @@ fn the_command_line_can_silence_a_watch_and_change_the_setting() {
     assert_eq!(
         parse(&args("notify off")),
         Ok(Command::Notify {
-            set: Some(notify::Setting::Off)
+            set: Some(Switch::Off)
         })
     );
     assert_eq!(
         parse(&args("notify on")),
         Ok(Command::Notify {
-            set: Some(notify::Setting::On)
+            set: Some(Switch::On)
         })
     );
     assert_eq!(parse(&args("notify")), Ok(Command::Notify { set: None }));
@@ -56,26 +55,26 @@ fn the_command_line_can_silence_a_watch_and_change_the_setting() {
 
 #[test]
 fn the_command_line_sets_one_account_and_says_where_each_stands() {
-    use mail_app::cli::{Command, parse};
+    use mail_app::cli::{Command, Switch};
     let args = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(
         parse(&args("offline me@example.test on")),
         Ok(Command::Offline {
-            address: Some("me@example.test".to_owned()),
-            set: Some(Keep::Everything),
+            account: Some("me@example.test".to_owned()),
+            set: Some(Switch::On),
         })
     );
     assert_eq!(
         parse(&args("offline me@example.test off")),
         Ok(Command::Offline {
-            address: Some("me@example.test".to_owned()),
-            set: Some(Keep::Bodies),
+            account: Some("me@example.test".to_owned()),
+            set: Some(Switch::Off),
         })
     );
     assert_eq!(
         parse(&args("offline")),
         Ok(Command::Offline {
-            address: None,
+            account: None,
             set: None
         })
     );

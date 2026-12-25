@@ -4,7 +4,8 @@
 //! The certificates and the opening are [`mail_core::smime`]'s; this is the part that reads the
 //! arguments, asks for a PKCS#12 password on the terminal, and says what happened.
 
-use super::usage::UsageError;
+use super::command::flag;
+use clap::ArgAction;
 use email_crypto::Coverage;
 use email_crypto::smime::Fingerprint;
 use jiff::Timestamp;
@@ -29,115 +30,42 @@ pub fn terminal_password(env: &Environment) -> Option<String> {
 }
 
 /// `mailo smime …`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
 pub enum SmimeCommand {
-    /// Every certificate held.
+    /// The certificates held, yours and your correspondents'
+    #[command(visible_alias = "certs")]
     List,
-    /// Import a PKCS#12 identity (asking its password) or a certificate file.
+    /// Import your identity (.p12 or .pfx, asks its password) or a certificate (PEM or DER)
     Import { path: std::path::PathBuf },
-    /// Print a certificate, PEM.
-    Export { named: String },
-    /// Forget a certificate.
-    Delete {
+    /// Print a certificate, PEM
+    Export {
+        #[arg(value_name = "FINGERPRINT-OR-ADDRESS")]
         named: String,
+    },
+    /// Forget a certificate
+    Delete {
+        #[arg(value_name = "FINGERPRINT-OR-ADDRESS")]
+        named: String,
+        /// Forget its private key too
+        #[arg(long = "with-secret", action = ArgAction::SetTrue,
+              value_parser = flag(WithSecret::Refuse, WithSecret::Confirmed))]
         with_secret: WithSecret,
     },
-    /// Trust a certificate as an anchor, or take that back.
+    /// Trust a certificate, and what it issued; `mailo smime list` lists the fingerprints
     Trust {
+        #[arg(value_parser = parse_cert_fingerprint)]
         fingerprint: Fingerprint,
-        trust: KeyTrust,
     },
-    /// Open one message and say what its S/MIME protection is.
-    Show { message: MessageId },
-}
-
-/// Parse `mailo smime …`'s arguments.
-pub fn parse(args: &[String]) -> Result<SmimeCommand, UsageError> {
-    let usage = "usage: mailo smime list | import <file> | export <fingerprint|address> | \
-                 delete <fingerprint|address> [--with-secret] | trust <fingerprint> | \
-                 untrust <fingerprint> | show <message-id>";
-    let Some(verb) = args.first() else {
-        return Err(UsageError::Synopsis(usage));
-    };
-    let arg = |i: usize, what: &'static str| {
-        args.get(i).cloned().ok_or_else(|| UsageError::Missing {
-            command: "smime",
-            verb: verb.clone(),
-            what,
-            usage,
-        })
-    };
-    let extra = |from: usize, allowed: &[&str]| -> Result<Vec<String>, UsageError> {
-        let rest: Vec<String> = args.get(from..).unwrap_or_default().to_vec();
-        match rest.iter().find(|a| !allowed.contains(&a.as_str())) {
-            Some(bad) => Err(UsageError::UnknownOption {
-                option: bad.clone(),
-                usage,
-            }),
-            None => Ok(rest),
-        }
-    };
-    let fingerprint = |raw: String| -> Result<Fingerprint, UsageError> {
-        parse_cert_fingerprint(&raw).map_err(UsageError::SmimeFingerprint)
-    };
-    match verb.as_str() {
-        "list" | "certs" => {
-            extra(1, &[])?;
-            Ok(SmimeCommand::List)
-        }
-        "import" => {
-            let path = arg(1, "a file")?;
-            extra(2, &[])?;
-            Ok(SmimeCommand::Import { path: path.into() })
-        }
-        "export" => {
-            let named = arg(1, "a fingerprint or an address")?;
-            extra(2, &[])?;
-            Ok(SmimeCommand::Export { named })
-        }
-        "delete" => {
-            let named = arg(1, "a fingerprint or an address")?;
-            let rest = extra(2, &["--with-secret"])?;
-            Ok(SmimeCommand::Delete {
-                named,
-                with_secret: if rest.is_empty() {
-                    WithSecret::Refuse
-                } else {
-                    WithSecret::Confirmed
-                },
-            })
-        }
-        "trust" | "untrust" => {
-            let raw = arg(1, "a fingerprint")?;
-            extra(2, &[])?;
-            Ok(SmimeCommand::Trust {
-                fingerprint: fingerprint(raw)?,
-                trust: if verb == "trust" {
-                    KeyTrust::Verified
-                } else {
-                    KeyTrust::Unverified
-                },
-            })
-        }
-        "show" => {
-            let raw = arg(1, "a message id")?;
-            extra(2, &[])?;
-            let id = raw
-                .parse::<uuid::Uuid>()
-                .map_err(|_| UsageError::NotAMessageId {
-                    raw: raw.clone(),
-                    usage,
-                })?;
-            Ok(SmimeCommand::Show {
-                message: MessageId::from_uuid(id),
-            })
-        }
-        other => Err(UsageError::UnknownCommand {
-            command: "smime",
-            verb: other.to_owned(),
-            usage,
-        }),
-    }
+    /// Stop trusting a certificate
+    Untrust {
+        #[arg(value_parser = parse_cert_fingerprint)]
+        fingerprint: Fingerprint,
+    },
+    /// What a message's S/MIME signature and encryption say
+    Show {
+        /// The message's id, as `show` prints it
+        message: MessageId,
+    },
 }
 
 /// Run a `mailo smime` command, as the CLI reports it. `password` is asked only for a PKCS#12
@@ -193,15 +121,16 @@ async fn run_typed(
             certs::delete(store, secrets, &cert, *with_secret).await?;
             Ok(format!("deleted {}\n", cert.fingerprint))
         }
-        SmimeCommand::Trust { fingerprint, trust } => {
-            certs::trust(store, *fingerprint, *trust).await?;
-            Ok(match trust {
-                KeyTrust::Verified => format!(
-                    "{fingerprint} is now trusted: signatures by it, and by certificates it \
-                     issued, are believed\n"
-                ),
-                KeyTrust::Unverified => format!("{fingerprint} is no longer trusted\n"),
-            })
+        SmimeCommand::Trust { fingerprint } => {
+            certs::trust(store, *fingerprint, KeyTrust::Verified).await?;
+            Ok(format!(
+                "{fingerprint} is now trusted: signatures by it, and by certificates it \
+                 issued, are believed\n"
+            ))
+        }
+        SmimeCommand::Untrust { fingerprint } => {
+            certs::trust(store, *fingerprint, KeyTrust::Unverified).await?;
+            Ok(format!("{fingerprint} is no longer trusted\n"))
         }
         SmimeCommand::Show { message } => {
             let message = super::stored_message(store, *message).await?;

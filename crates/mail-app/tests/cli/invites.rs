@@ -565,12 +565,12 @@ fn the_invite_command_parses() {
     for (rest, expected) in CASES {
         let mut words = vec!["invite", id.as_str()];
         words.extend_from_slice(rest);
-        let parsed = cli::parse(&args(&words));
+        let parsed = crate::cli_mail::parse(&args(&words));
         match expected {
             Some(action) => assert_eq!(parsed, Ok(invite(action())), "{rest:?}"),
             None => assert!(parsed.is_err(), "{rest:?}: {parsed:?}"),
         }
     }
-    assert!(cli::parse(&args(&["invite"])).is_err());
-    assert!(cli::parse(&args(&["invite", "not-a-uuid"])).is_err());
+    assert!(crate::cli_mail::parse(&args(&["invite"])).is_err());
+    assert!(crate::cli_mail::parse(&args(&["invite", "not-a-uuid"])).is_err());
 }

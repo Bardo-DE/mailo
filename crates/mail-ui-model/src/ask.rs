@@ -129,6 +129,7 @@ pub fn parse_args(args: &[String]) -> Option<Result<Arc<dyn Ask>, String>> {
             [archive, thread] if archive == "--archive" => {
                 thread_arg(thread).map(|thread| shared(Archive(thread)))
             }
+            [link] if let Some(link) = Mailto::parse(link) => Ok(shared(link)),
             [thread] => thread_arg(thread).map(|thread| shared(Thread(thread))),
             [] => Err(errors::OPEN_NEEDS_THREAD.to_owned()),
             _ => Err(errors::OPEN_TAKES_ONE_THREAD.to_owned()),

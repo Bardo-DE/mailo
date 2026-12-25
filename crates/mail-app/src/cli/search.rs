@@ -184,7 +184,7 @@ mod tests {
         let out = crate::cli::run(
             &mail,
             &crate::cli::Command::Search {
-                needle: "compose".to_owned(),
+                words: vec!["compose".to_owned()],
                 limit: 20,
             },
         )

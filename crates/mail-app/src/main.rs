@@ -45,15 +45,24 @@ fn main() {
     if log::set_logger(&Stderr).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
     }
-    // `--profile` is the program's own, ahead of the verb: what follows is read as if it had not
-    // been there.
-    let (args, profile) = match mail_app::edge::take_profile_flag(std::env::args().skip(1)) {
-        Ok(taken) => taken,
-        Err(message) => {
-            eprintln!("{message}");
-            std::process::exit(2);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Prints what was wrong, or the help or the version that was asked for, and ends.
+    let mail_app::cli::Cli {
+        profile,
+        write_schema,
+        command,
+    } = mail_app::cli::read(&args).unwrap_or_else(|said| said.exit());
+    // The schema needs nothing but somewhere to write it: no store, no config directory.
+    if let Some(dir) = write_schema {
+        match mail_ui_model::settings::write_schema(&dir) {
+            Ok(said) => print!("{said}"),
+            Err(message) => {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
         }
-    };
+        return;
+    }
     // What the process was started with, read here and nowhere in the libraries: they are handed
     // it (`mail_app::edge`).
     let mut environment = mail_core::Environment::from_lookup(|name| std::env::var_os(name));
@@ -70,14 +79,22 @@ fn main() {
     let clients = mail_core::OAuthClients::here(&mail_os::process::providers());
     mail_os::process::install_clients(clients);
 
-    // No arguments opens the window, and `open <thread>` opens it on a conversation; anything
-    // else is the CLI. One binary because they are one application over one store, and a
-    // separate CLI would drift from what the UI does.
-    // `mailo mailto:…`, as the desktop runs the scheme's handler: the window, on a composer
-    // holding what the link asks for. The window makes the draft once it is open.
+    // No command opens the window, and `open` opens it on what follows; anything else is the CLI.
+    // One binary because they are one application over one store, and a separate CLI would drift
+    // from what the UI does.
     // What the window is asked, which a second `mailo` would hand the window of its Profile that
-    // is running, once the Profile is known (below).
-    let start = match mail_ui_model::ask::parse_args(&args) {
+    // is running, once the Profile is known (below). The window makes the draft a `mailto:` link
+    // asks for once it is open.
+    let words: Option<Vec<String>> = match &command {
+        None => Some(Vec::new()),
+        Some(mail_app::cli::Command::Open { what }) => Some(
+            std::iter::once("open".to_owned())
+                .chain(what.iter().cloned())
+                .collect(),
+        ),
+        Some(_) => None,
+    };
+    let start = match words.and_then(|words| mail_ui_model::ask::parse_args(&words)) {
         Some(Ok(ask)) => Some(mail_ui_model::ask::Open { ask, token: None }),
         Some(Err(message)) => {
             eprintln!("{message}");
@@ -85,17 +102,7 @@ fn main() {
         }
         None => None,
     };
-    let command = if start.is_some() {
-        None
-    } else {
-        match mail_app::cli::parse(&args) {
-            Ok(command) => Some(command),
-            Err(message) => {
-                eprintln!("{message}");
-                std::process::exit(2);
-            }
-        }
-    };
+    let command = if start.is_some() { None } else { command };
 
     // Discovery waits on the network between the questions it puts to a person, so the waiting
     // is handed to it from here.
@@ -147,7 +154,10 @@ fn main() {
     environment.hours = mail_app::edge::hour_cycle(Some(&settings));
     mail_os::process::install_environment(environment);
     // The Profiles themselves are no one Profile's mail: done before any store is opened.
-    if let Some(mail_app::cli::Command::Profile(work)) = &command {
+    if let Some(mail_app::cli::Command::Profile { verb }) = &command {
+        let work = verb
+            .as_ref()
+            .unwrap_or(&mail_app::cli::profile::ProfileCommand::List);
         let done =
             mail_os::process::block_on(mail_app::cli::profile::run(work, &roots, chosen.id()));
         match done {
