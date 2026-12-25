@@ -96,6 +96,14 @@ fn the_schema_names_every_key_on_mailo_s_page_in_mailo_s_file() {
         ),
         ("reading.prefer_plain_text", pair("on", "off")),
         (
+            "reading.dark_messages",
+            KeyKind::Segmented {
+                variants: ["follow_window", "always_light"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            },
+        ),
+        (
             "reading.mark_read",
             KeyKind::Segmented {
                 variants: ["on_open", "after_delay", "never"]

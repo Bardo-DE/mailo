@@ -149,6 +149,10 @@ pub const PRINT: &str = "Print…";
 pub const SHOW_ALL_HEADERS: &str = "Show All Headers";
 /// The reader's ⋯ and a message's own menu: the whole message as it came, headers and body.
 pub const VIEW_SOURCE: &str = "View Source";
+
+/// The reader's ⋯ in a dark window: one message in its sender's colours, or in dark ones.
+pub const SHOW_IN_LIGHT: &str = "Show Message in Light";
+pub const SHOW_IN_DARK: &str = "Show Message in Dark";
 pub const VIEW: &str = "View";
 /// The reader's ⋯, when the conversation's list offers a way out: it asks before it acts.
 pub const UNSUBSCRIBE: &str = "Unsubscribe…";

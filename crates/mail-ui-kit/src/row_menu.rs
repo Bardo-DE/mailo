@@ -39,6 +39,11 @@ pub enum Pick {
     /// Save Attachments…: the files of the message the reader means, into a folder asked for.
     /// The reader's ⋯ only, and only while that message has files ([`with_files`]).
     SaveFiles,
+    /// Show Message in Light: one message in its sender's colours. The reader's ⋯ only, in a
+    /// dark window, while the message is drawn dark ([`with_lightness`]).
+    ShowLight,
+    /// Show Message in Dark: the way back.
+    ShowDark,
     /// Print…: its ways to print, a further menu. The reader's ⋯ only.
     Print,
     /// View: the peek modes and a window of its own, a further menu. The reader's ⋯ only, and
@@ -184,6 +189,15 @@ pub fn with_files(mut groups: Vec<Vec<Pick>>) -> Vec<Vec<Pick>> {
     groups
 }
 
+/// `groups`, the reader's ⋯, with `pick` ([`Pick::ShowLight`] or [`Pick::ShowDark`]) ahead of
+/// Print….
+pub fn with_lightness(mut groups: Vec<Vec<Pick>>, pick: Pick) -> Vec<Vec<Pick>> {
+    if let Some(group) = groups.iter_mut().find(|group| group.contains(&Pick::Print)) {
+        group.insert(0, pick);
+    }
+    groups
+}
+
 /// What a row is called: the side of its action the conversation is offered
 /// ([`mail_core::client::conversation::says`]), so an archived one says Move to Inbox and a pinned one Unpin. One
 /// that opens a further menu or a sheet ends in "…", as the Mac's do.
@@ -191,6 +205,8 @@ pub fn name(pick: Pick, summary: &ThreadSummary, now: Timestamp) -> &'static str
     match pick {
         Pick::Download => menus::DOWNLOAD,
         Pick::SaveFiles => menus::SAVE_ATTACHMENTS,
+        Pick::ShowLight => menus::SHOW_IN_LIGHT,
+        Pick::ShowDark => menus::SHOW_IN_DARK,
         Pick::Print => menus::PRINT,
         Pick::View => menus::VIEW,
         Pick::Unsubscribe => menus::UNSUBSCRIBE,
@@ -229,6 +245,8 @@ fn icon(pick: Pick) -> Icon {
         Pick::Again => Icon::FilePen,
         Pick::Download => Icon::Download,
         Pick::SaveFiles => Icon::Paperclip,
+        Pick::ShowLight => Icon::Sun,
+        Pick::ShowDark => Icon::Moon,
         Pick::Print => Icon::Printer,
         Pick::View => Icon::Panel,
         Pick::Unsubscribe => Icon::LogOut,

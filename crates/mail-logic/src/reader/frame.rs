@@ -7,6 +7,7 @@
 //! What a reply quotes of the message it answers is folded behind a small toggle in the
 //! document itself (`fold.rs`, over `email-quote`), so the reader keeps no state for it.
 
+use crate::reader::tone::{self, Drawing};
 use crate::reader::{Dir, SanitizePolicy, anchors, escape_html, fold, markup, missing};
 use mail_domain::{Body, Message};
 
@@ -22,6 +23,9 @@ pub enum FrameBody {
         fetches: Vec<String>,
         /// A plain-text message's lines: no ground of its own, so the reader's shows through.
         plain: bool,
+        /// How this message can be drawn in a dark window. `html` holds the sender's colours
+        /// whatever this says; [`tone::toned`] is what a window draws from them.
+        drawing: Drawing,
         /// The message's own parts the html embeds as `data:` URIs, for [`FrameBody::inline_part`].
         inline: Vec<mail_domain::mime::EmbeddedImage>,
         /// The message has more than was read ([`mail_domain::mime::Parsed::cut_short`]), so the frame
@@ -208,6 +212,9 @@ fn html_frame(
         blocked_remote,
         fetches,
         plain: false,
+        // Asked of the message as it came: the sanitizer drops the `background` attributes and
+        // the URLs that decide it.
+        drawing: tone::drawing_of(html),
         inline,
         cut_short: false,
     })
@@ -259,8 +266,9 @@ const FRAME_FONT: &str = "\"Inter\", system-ui, sans-serif";
 /// The document inside a frame cannot read the window's tokens, so the values the window's rules
 /// name are written here once, as named constants, and the stylesheets below are built from them: the
 /// message text's size and line height (`--fs-reading`, 1.65), the code face and size
-/// (`--font-code`, `--fs-meta`) and the quote bar (2 px, `--ink-soft`). The light colours are the
-/// light scheme's `--ink`, `--ink-soft` and `--surface`.
+/// (`--font-code`, `--fs-meta`) and the quote bar (2 px, `--ink-soft`). The colours are the
+/// light scheme's `--ink`, `--ink-soft` and `--surface`; a dark window's are made from them by
+/// [`tone::toned`].
 const FRAME_TEXT_SIZE: &str = "14px";
 const FRAME_TEXT_LINE: &str = "1.65";
 const FRAME_CODE_FONT: &str = "\"Space Mono\", \"Inter\", ui-monospace, monospace";
@@ -268,8 +276,6 @@ const FRAME_CODE_SIZE: &str = "12.5px";
 const FRAME_QUOTE_BAR: &str = "2px";
 const FRAME_INK: &str = "#202020";
 const FRAME_INK_SOFT: &str = "#5c5c5c";
-/// The dark scheme's `--ink`, for a plain-text message's lines.
-const FRAME_INK_DARK: &str = "#ececec";
 const FRAME_PAPER: &str = "#ffffff";
 const FRAME_CODE_GROUND: &str = "#f5f5f5";
 const FRAME_LINK: &str = "#0066cc";
@@ -284,7 +290,8 @@ pub const FOUND_MARK: &str = "data-mailo-find";
 pub const FOUND_CURRENT: &str = "current";
 
 /// How ⌘F's marks are drawn, over whatever the sender's stylesheets say of `mark`: the find colour
-/// under the text's own ink, the match it is on stronger. Both frames' stylesheets end with it.
+/// under the text's own ink, the match it is on stronger. A sheet of its own in every frame,
+/// which keeps these colours in a dark window too.
 fn found_sheet() -> String {
     format!(
         "mark[{FOUND_MARK}] {{ background: {FRAME_FOUND} !important; color: {FRAME_INK} !important; }} \
@@ -318,10 +325,9 @@ fn html_sheet() -> String {
          pre {{ background: {FRAME_CODE_GROUND}; border-radius: 6px; padding: 10px 12px; white-space: pre-wrap; }} \
          h2 {{ font-size: 1.3em; line-height: 1.25; margin: .9em 0 .35em; }} \
          h3 {{ font-size: 1.15em; margin: .8em 0 .3em; }} h4 {{ font-size: 1em; margin: .7em 0 .3em; }} \
-         a {{ color: {FRAME_LINK}; }} {} {} {}",
+         a {{ color: {FRAME_LINK}; }} {} {}",
         missing::stylesheet(FRAME_INK_SOFT),
         fold::stylesheet(FRAME_INK_SOFT),
-        found_sheet()
     )
 }
 
@@ -345,18 +351,14 @@ const INSET_STYLE: &str = "display:block!important;box-sizing:border-box!importa
     position:static!important;margin:0!important;border:0!important;padding:18px!important";
 
 /// A plain-text message's stylesheet: its lines as written, on no ground of their own, so the
-/// reader's shows through, in the reader's ink for the scheme the window is in (a frame's
-/// document takes the window's scheme). The inset is on the element ([`INSET_STYLE`]).
+/// reader's shows through. The inset is on the element ([`INSET_STYLE`]).
 fn plain_sheet() -> String {
     format!(
-        ":root {{ color-scheme: light dark; }} html, body {{ background: transparent; }} \
+        ":root {{ color-scheme: light; }} html, body {{ background: transparent; }} \
          body {{ margin: 0; font-family: {FRAME_FONT}; font-size: {FRAME_TEXT_SIZE}; \
          line-height: {FRAME_TEXT_LINE}; color: {FRAME_INK}; white-space: pre-wrap; \
-         overflow-wrap: anywhere; }} {} \
-         @media (prefers-color-scheme: dark) {{ body {{ color: {FRAME_INK_DARK}; }} \
-         details.mailo-quote > summary {{ color: {FRAME_INK_DARK}; }} }} {}",
+         overflow-wrap: anywhere; }} {}",
         fold::stylesheet(FRAME_INK_SOFT),
-        found_sheet()
     )
 }
 
@@ -368,9 +370,13 @@ fn frame_document(stylesheet: &str, body_style: Option<&str>, body: &str) -> Str
         .map(|style| format!(" style=\"{}\"", escape_html(style)))
         // no body style is no style attribute
         .unwrap_or_default();
+    let found = found_sheet();
     format!(
-        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>{stylesheet}</style></head>\
-         <body{styled}><div class=\"{INSET_CLASS}\" style=\"{INSET_STYLE}\">{body}</div></body></html>"
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\">\
+         <style {page}>{stylesheet}</style><style {keep}>{found}</style></head>\
+         <body{styled}><div class=\"{INSET_CLASS}\" style=\"{INSET_STYLE}\">{body}</div></body></html>",
+        page = tone::PAGE_SHEET,
+        keep = tone::KEPT_SHEET,
     )
 }
 
@@ -416,6 +422,7 @@ fn plain_frame(text: &str, words: &FrameWords<'_>) -> FrameBody {
         blocked_remote: false,
         fetches: Vec::new(),
         plain: true,
+        drawing: Drawing::Adapted,
         inline: Vec::new(),
         cut_short: false,
     }

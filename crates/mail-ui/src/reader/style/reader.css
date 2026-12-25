@@ -110,6 +110,10 @@ article.frame + article.frame { border-top: var(--hair) solid var(--line-soft); 
 article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 320px; }
 /* A plain-text message has no page of its own: it sits on the reader's ground. */
 .html[*|data-plain="true"] { background: var(--surface); }
+/* A message drawn dark sits on the dark surface from the first frame, before its page is laid
+   out; a plain one shown light in a dark window has a light page under its dark ink. */
+.html[*|data-dark="true"] { background: var(--surface); }
+.html[*|data-plain="true"][*|data-lit="true"] { background: var(--foreign-ground); }
 .attachments { margin: var(--s-13) 0 0; display: grid; gap: var(--s-8); }
 /* Under the body, the tiles: a preview over the name and the size, then Save. They go on to further
    rows where one is too narrow, so none is out of sight. */

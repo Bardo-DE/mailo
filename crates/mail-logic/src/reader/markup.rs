@@ -74,14 +74,24 @@ const RAW: [&str; 7] = [
 
 /// `html` with each start tag that `change` answers for written as it answers, the rest as it
 /// was.
-pub(crate) fn rewrite(html: &str, change: impl FnMut(&Tag) -> Option<String>) -> String {
+pub(crate) fn rewrite(html: &str, mut change: impl FnMut(&Tag) -> Option<String>) -> String {
+    walk(html, |tag, _| change(tag).map(|tag| (tag, None)), |_| ())
+}
+
+/// [`rewrite`], with what a raw-text element (`<style>`) holds handed to `change` beside its
+/// start tag: the answer is the tag as it is written, and the element's text when that changes
+/// too.
+pub(crate) fn rewrite_texts(
+    html: &str,
+    change: impl FnMut(&Tag, Option<&str>) -> Option<(String, Option<String>)>,
+) -> String {
     walk(html, change, |_| ())
 }
 
 /// [`rewrite`], telling `read` how many bytes each look for a tag went through.
 fn walk(
     html: &str,
-    mut change: impl FnMut(&Tag) -> Option<String>,
+    mut change: impl FnMut(&Tag, Option<&str>) -> Option<(String, Option<String>)>,
     mut read: impl FnMut(usize),
 ) -> String {
     let mut out = String::with_capacity(html.len());
@@ -114,13 +124,22 @@ fn walk(
         };
         read(length);
         at = open + length;
-        if let Some(written) = change(&tag) {
+        let end = RAW
+            .contains(&tag.name.as_str())
+            .then(|| closing_of(html, at, &tag.name));
+        // `at` and `end` are both tag boundaries
+        let text = end.and_then(|end| html.get(at..end));
+        if let Some((written, rewritten)) = change(&tag, text) {
             out.push_str(html.get(kept..open).unwrap_or_default()); // both ends are boundaries
             out.push_str(&written);
             kept = at;
+            if let (Some(rewritten), Some(end)) = (rewritten, end) {
+                out.push_str(&rewritten);
+                kept = end;
+            }
         }
-        if RAW.contains(&tag.name.as_str()) {
-            at = closing_of(html, at, &tag.name);
+        if let Some(end) = end {
+            at = end;
         }
     }
     out.push_str(html.get(kept..).unwrap_or_default()); // `kept` is a tag's end
@@ -233,7 +252,7 @@ mod tests {
         for piece in ["<a ", "<a x=\"", "<a x='<b "] {
             let html = piece.repeat(100_000);
             let mut read = 0;
-            let same = walk(&html, |_| None, |bytes| read += bytes);
+            let same = walk(&html, |_, _| None, |bytes| read += bytes);
             assert_eq!(same, html);
             assert!(read <= html.len(), "{piece:?}: {read} of {}", html.len());
         }

@@ -28,12 +28,12 @@ pub use look::bring_look;
 pub use notices::{Notices, Shows};
 pub use text::{Found, Invalid};
 pub use words::{
-    Accent, BadgeCounts, BrandLogos, CopyMyself, CustomStyles, DeleteMeans, EraseAfter,
-    GroupByDate, JunkOrder, JunkSwitch, JunkTreat, KeepCalendar, LabelChips, LoadRemoteImages,
-    MarkRead, MarkReadDelay, MessageFormat, NewMail, NotifyFor, NotifyPlaces, NotifySound,
-    PreferPlainText, Protect, ProviderMarks, ReadReceipts, Reduce, RelayKind, RemoveUnedited,
-    ReplySameFormat, ServerSearch, SignatureAboveQuote, Snippets, Spelling, TextZoom, Theme,
-    UndoSend, UpdateChannel, WhileQuit, ZoomStep,
+    Accent, BadgeCounts, BrandLogos, CopyMyself, CustomStyles, DarkMessages, DeleteMeans,
+    EraseAfter, GroupByDate, JunkOrder, JunkSwitch, JunkTreat, KeepCalendar, LabelChips,
+    LoadRemoteImages, MarkRead, MarkReadDelay, MessageFormat, NewMail, NotifyFor, NotifyPlaces,
+    NotifySound, PreferPlainText, Protect, ProviderMarks, ReadReceipts, Reduce, RelayKind,
+    RemoveUnedited, ReplySameFormat, ServerSearch, SignatureAboveQuote, Snippets, Spelling,
+    TextZoom, Theme, UndoSend, UpdateChannel, WhileQuit, ZoomStep,
 };
 
 use base_words::Word;
@@ -299,6 +299,12 @@ pub struct ReadingSettings {
         section = "Reading"
     )]
     pub prefer_plain_text: PreferPlainText,
+    #[settings(
+        label = "Messages in a dark window",
+        help = "Draw formatted messages dark too, or keep the sender's light page.",
+        section = "Reading"
+    )]
+    pub dark_messages: DarkMessages,
     #[settings(
         label = "Mark as read",
         help = "When a conversation you open stops being unread.",
@@ -799,6 +805,7 @@ fn with_word_labels(mut key: KeySpec) -> KeySpec {
         "reading.remote_images" => key.labels = labels::<LoadRemoteImages>(),
         "compose.undo_send" => key.labels = labels::<UndoSend>(),
         "compose.format" => key.labels = labels::<MessageFormat>(),
+        "reading.dark_messages" => key.labels = labels::<DarkMessages>(),
         "reading.mark_read" => key.labels = labels::<MarkRead>(),
         "reading.mark_read_delay" => key.labels = labels::<MarkReadDelay>(),
         "notifications.notify_for" => key.labels = labels::<NotifyFor>(),

@@ -21,13 +21,14 @@ use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_core::client::conversation::says;
 use mail_domain::*;
+use mail_logic::reader::Tone;
 use mail_ui_kit::downloads::{Origin, Saving};
 use mail_ui_kit::menu::{Floating, MenuItem, Right, anchor_at};
 use mail_ui_kit::menus::FurtherMenus;
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::ops::{Composes, Writes, open_composer};
 use mail_ui_kit::row_act::{Pressed, press};
-use mail_ui_kit::row_menu::{Pick, reader_groups, rows_blocking, with_files};
+use mail_ui_kit::row_menu::{Pick, reader_groups, rows_blocking, with_files, with_lightness};
 use mail_ui_kit::toolbar::{Tool, ToolButton};
 use mail_ui_kit::view::{FurtherMenu, Opened, Peek, Shell};
 use mail_ui_model::copy;
@@ -166,7 +167,9 @@ enum More {
 /// the undo stack and asks first where the row's would. `peek` is the pane's mode, and `None` in
 /// a window of its own, which has no View. `leave` is the conversation's way out of its list,
 /// once the reader has found one; `list` is whether its newest message names the list's address,
-/// once the reader has found that; `looked` is whether it has looked for both.
+/// once the reader has found that; `looked` is whether it has looked for both. `lightness` is the
+/// message a dark window can show in the other tone, with the one it is in, and `on_tone` takes
+/// the choice.
 #[component]
 pub(super) fn ReaderMore(
     summary: ThreadSummary,
@@ -177,6 +180,8 @@ pub(super) fn ReaderMore(
     #[props(default)] list: bool,
     looked: bool,
     #[props(default)] files: Option<(MessageId, usize)>,
+    #[props(default)] lightness: Option<(MessageId, Tone)>,
+    on_tone: EventHandler<(MessageId, Tone)>,
 ) -> Element {
     let mut menu = use_signal(|| More::Shut);
     let mut further = use_signal(|| Further::None);
@@ -220,6 +225,11 @@ pub(super) fn ReaderMore(
         with_files(groups)
     } else {
         groups
+    };
+    let groups = match lightness {
+        Some((_, Tone::Dark)) => with_lightness(groups, Pick::ShowLight),
+        Some((_, Tone::Light)) => with_lightness(groups, Pick::ShowDark),
+        None => groups,
     };
     let mut items = with_keys(rows_blocking(
         &groups,
@@ -289,6 +299,16 @@ pub(super) fn ReaderMore(
                         Pick::SaveFiles => {
                             if let Some((message, _)) = files {
                                 shell.write().save = Some(message);
+                            }
+                        }
+                        Pick::ShowLight => {
+                            if let Some((message, _)) = lightness {
+                                on_tone.call((message, Tone::Light));
+                            }
+                        }
+                        Pick::ShowDark => {
+                            if let Some((message, _)) = lightness {
+                                on_tone.call((message, Tone::Dark));
                             }
                         }
                         Pick::Headers => super::source::ask(shell, id, mail_ui_kit::view::Raw::Headers),

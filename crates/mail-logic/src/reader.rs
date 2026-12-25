@@ -4,7 +4,8 @@
 //! What a message shows is decided here once, not in every program that draws it: untrusted HTML
 //! made safe ([`sanitize`], mailo's policy over `email-sanitize`), lowered to blocks a reader can
 //! draw ([`block`]), a reply's quoted tail folded ([`fold`], over `email-quote`), the script a message
-//! is written in ([`script`]), and the printed page ([`print`]).
+//! is written in ([`script`]), its colours in a dark window ([`tone`]), and the printed page
+//! ([`print`]).
 //! Parsing the bytes into parts is `mail_domain::mime`'s; this starts from its output.
 //!
 //! The sanitizer and the quote finder are libraries of their own, for any mail program. What is
@@ -43,6 +44,7 @@ mod missing;
 pub mod print;
 pub mod sanitize;
 pub mod script;
+pub mod tone;
 
 pub(crate) use block::draft_blocks;
 pub use block::{
@@ -56,3 +58,4 @@ pub use print::{
 };
 pub use sanitize::{SanitizePolicy, sanitize};
 pub use script::{Script, script_of, script_of_parsed};
+pub use tone::{Drawing, Tone, drawing_of, needs_plate, toned};

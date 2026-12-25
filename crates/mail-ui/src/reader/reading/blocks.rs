@@ -6,6 +6,7 @@ use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use keymap::StandardAction;
 use mail_domain::MessageId;
+use mail_logic::reader::{Drawing, Tone};
 use std::rc::Rc;
 use ui_components::prelude::use_keys;
 
@@ -38,7 +39,14 @@ pub fn Sandbox(
     /// them; a frame drawn with no reader around it offers none.
     #[props(default)]
     asked: Option<Signal<Option<String>>>,
+    /// The tone the page is shown in.
+    #[props(default)]
+    tone: Tone,
+    /// How the message can be drawn in the dark; a frame with none is drawn as written.
+    #[props(default)]
+    drawing: Option<Drawing>,
 ) -> Element {
+    let window_dark = super::tone::use_window_dark();
     // The reader's text size (`reading.text_zoom`), read here so a change draws the frame again;
     // a frame with no window around it (a test's) is at its own size.
     let settings = use_hook(try_consume_context::<Signal<mail_ui_model::settings::MailSettings>>);
@@ -78,18 +86,29 @@ pub fn Sandbox(
             }
         }
     });
+    // The tone, where the document's making can read it without being made again for it.
+    let mut showing = use_signal(|| tone);
+    if *showing.peek() != tone {
+        showing.set(tone);
+    }
     // The frame's document: a new one only for other html, as each is parsed and laid out again;
     // a fit is made on the one there (`super::fit::fit`). With which document it is, for what was
     // selected in it.
     let document = use_memo(use_reactive!(|html| {
         let (zoom, relaxed) = (*zoom.peek(), *relaxed.peek());
-        (super::fit::zoomed(&html, zoom, relaxed), page())
+        // Written in the tone of the moment, so it is never first drawn in the other; a later
+        // change of tone is made on the document there (`super::tone::dress`).
+        let page_html = match drawing {
+            Some(drawing) => mail_logic::reader::toned(&html, drawing, *showing.peek()),
+            None => html,
+        };
+        (super::fit::zoomed(&page_html, zoom, relaxed), page())
     }));
     let (html, key) = document();
     // Fitted again whenever the frame, its width, the text size or the page's shape changes; a
     // fit still waiting for the document gives way to the new one.
     let mut fitting = use_hook(|| CopyValue::new(None::<Task>));
-    use_effect(use_reactive!(|text, fit, plain, key| {
+    use_effect(use_reactive!(|text, fit, plain, key, tone, drawing| {
         let _ = (width(), changed());
         let Some(mounted) = frame() else {
             return;
@@ -101,6 +120,9 @@ pub fn Sandbox(
             let Some(handle) = super::subdoc::free(&mounted).await else {
                 return;
             };
+            if let Some(drawing) = drawing {
+                super::tone::dress(handle, tone, drawing);
+            }
             let Some(measured) = super::fit::fit(handle, text, plain, fit) else {
                 return;
             };
@@ -150,6 +172,8 @@ pub fn Sandbox(
         iframe {
             class: css::html,
             "data-plain": plain,
+            "data-dark": tone == Tone::Dark,
+            "data-lit": window_dark && tone == Tone::Light,
             "data-fit": fit,
             style,
             onmounted: move |event: MountedEvent| {
@@ -230,10 +254,14 @@ pub(super) fn MessageView(
     /// The words a right click on the frame was on (`Sandbox`).
     #[props(default)]
     asked: Option<Signal<Option<String>>>,
+    tone: Tone,
+    drawing: Drawing,
 ) -> Element {
     rsx! {
         Sandbox {
             html,
+            tone,
+            drawing: Some(drawing),
             plain,
             fit,
             message: Some(message_id),

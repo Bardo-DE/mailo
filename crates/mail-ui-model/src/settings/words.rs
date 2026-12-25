@@ -298,6 +298,22 @@ pub enum PreferPlainText {
     Off,
 }
 
+/// `reading.dark_messages`: how a formatted message is drawn while the window is dark.
+///
+/// `FollowWindow`, the default, draws it dark where that can be done safely; `AlwaysLight`
+/// keeps its sender's colours. Plain text follows the window either way, and printing, replying
+/// and forwarding use the sender's colours whatever this says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
+#[serde(rename_all = "snake_case")]
+#[word(case = snake)]
+pub enum DarkMessages {
+    #[default]
+    #[word(label = "Follow the Window")]
+    FollowWindow,
+    #[word(label = "Always Light")]
+    AlwaysLight,
+}
+
 /// `reading.mark_read`: when an unread conversation the reader shows is marked read.
 ///
 /// `OnOpen` is the default, and what opening one always did. `AfterDelay` waits

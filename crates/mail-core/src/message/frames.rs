@@ -335,6 +335,7 @@ mod tests {
             blocked_remote: false,
             fetches: Vec::new(),
             plain: false,
+            drawing: mail_logic::reader::Drawing::Adapted,
             inline: Vec::new(),
             cut_short: false,
         })

@@ -564,8 +564,8 @@ async fn plain_text_body_is_rendered_in_sandboxed_iframe() {
         "special characters not escaped: {srcdoc}"
     );
     assert!(
-        srcdoc.contains("color-scheme: light dark"),
-        "color scheme styling missing: {srcdoc}"
+        srcdoc.contains("data-mailo-tone=&#34;light&#34;"),
+        "the page is not drawn light in a light window: {srcdoc}"
     );
 }
 

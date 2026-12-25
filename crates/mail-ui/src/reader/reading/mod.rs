@@ -18,6 +18,7 @@ mod render;
 mod source;
 mod subdoc;
 mod thumb;
+mod tone;
 mod tools;
 mod words;
 
@@ -30,7 +31,7 @@ use mail_core::client::Snapshot;
 use mail_core::client::message::Sent;
 use mail_core::client::query::{Conversation, Messages};
 use mail_domain::*;
-use mail_logic::reader::FrameBody;
+use mail_logic::reader::{Drawing, FrameBody, Tone};
 use mail_ui_kit::cache::{use_frames, use_looks};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::style as shared;
@@ -281,6 +282,9 @@ pub fn Reader(
     // The earlier messages a press opened, and those that were unread when the conversation was
     // opened (`fold`): an earlier message is one line unless it is in either.
     let unfolded = use_signal(HashSet::<MessageId>::new);
+    // The tone chosen for a message from the ⋯, and whether the window is dark at all.
+    let mut chosen = use_signal(std::collections::HashMap::<MessageId, Tone>::new);
+    let window_dark = tone::use_window_dark();
     let unread = use_hook(|| Rc::new(RefCell::new(HashSet::<MessageId>::new())));
     // The conversation's way out of its list, as the lookout found it, under the key it was
     // found for (`leave_key`): the ⋯ offers it only under this conversation's key.
@@ -651,6 +655,27 @@ pub fn Reader(
             .collect::<Vec<_>>(),
         only,
     );
+    // The tone each shown message is in, and the one the ⋯ offers to change.
+    let tones: Vec<(MessageId, Tone, bool)> = shown
+        .iter()
+        .zip(&folds)
+        .filter(|(_, fold)| **fold != fold::Fold::Folded)
+        .filter_map(|((message, body, ..), _)| match body.as_deref() {
+            Some(FrameBody::Present { plain, drawing, .. }) => Some((
+                message.id,
+                tone::tone_of(
+                    window_dark,
+                    reading.dark_messages,
+                    chosen.read().get(&message.id).copied(),
+                    *plain,
+                    *drawing,
+                ),
+                *drawing != Drawing::Light,
+            )),
+            _ => None,
+        })
+        .collect();
+    let lightness = window_dark.then(|| tone::meant(&tones, only)).flatten();
     // The person's own addresses, for the header to leave out a To line of only them.
     let yours: Vec<String> = accounts
         .read()
@@ -675,6 +700,10 @@ pub fn Reader(
                             list: list == Some(true),
                             looked: sought,
                             files,
+                            lightness,
+                            on_tone: move |(message, tone)| {
+                                chosen.write().insert(message, tone);
+                            },
                         }
                     }
                 }
@@ -785,8 +814,14 @@ pub fn Reader(
                                     landed,
                                 }
                             },
-                            Some(FrameBody::Present { html, plain, .. }) => rsx! {
+                            Some(FrameBody::Present { html, plain, drawing, .. }) => rsx! {
                                 blocks::MessageView {
+                                    tone: tones
+                                        .iter()
+                                        .find(|(id, ..)| *id == message.id)
+                                        .map(|(_, tone, _)| *tone)
+                                        .unwrap_or_default(), // every frame drawn has one
+                                    drawing: *drawing,
                                     holder: consent.as_ref().map(|(_, holder)| *holder),
                                     message_id: message.id,
                                     html: html.clone(),

@@ -32,6 +32,11 @@ percent-encoding.workspace = true
 html5ever.workspace = true
 # The media type of a file from its name (`compose.rs`): a table, no I/O.
 mime_guess.workspace = true
+# A sender's colours in a dark window (`reader/tone.rs`). Both are in the tree already: `cssparser`
+# is the tokenizer email-sanitize and the renderer use (MPL-2.0, which deny.toml allows), and
+# `color` (Linebender, Apache-2.0 OR MIT) reads CSS colours and converts to Oklab.
+cssparser = "0.38"
+color = "0.3.3"
 mime.workspace = true
 mail-proto.workspace = true
 thiserror.workspace = true
