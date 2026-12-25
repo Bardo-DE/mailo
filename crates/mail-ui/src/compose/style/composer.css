@@ -1,10 +1,24 @@
-.c-body, .held-text {
-  font-family: var(--font-ui); font-size: var(--fs-reading); line-height: var(--lh-read); color: var(--ink);
+.c-body,
+.held-text {
+  font-family: var(--font-ui);
+  font-size: var(--fs-reading);
+  line-height: var(--lh-read);
+  color: var(--ink);
 }
 /* Code in a block: the code face, the reading line height. */
-.c-body pre, .plain { font-family: var(--font-code); font-size: var(--fs-meta); line-height: var(--lh-read); }
-.o-img .pick, .o-table .tbl, .plain, .c-body pre {
-  border: var(--hair) solid var(--line); border-radius: var(--r-media); background: var(--surface-2);
+.c-body pre,
+.plain {
+  font-family: var(--font-code);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-read);
+}
+.o-img .pick,
+.o-table .tbl,
+.plain,
+.c-body pre {
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-media);
+  background: var(--surface-2);
 }
 /* THE COMPOSER — a page, not a panel. Ported from the Spaces mockup's `.cpage`, `.c-props`,
    `.c-body` and the rest; the one departure is that every paragraph is drawn by Rust. */
@@ -15,176 +29,521 @@
    inset, `--s-18`, on every edge: the subject in the head band where a message's title is, the
    property lines where its header is, then the body on the same ground. */
 .cpage {
-  display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--surface); position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--surface);
+  position: relative;
 }
-.cpage.sending { opacity: 0; transition: opacity var(--t-quick) var(--e-exit); }
-.c-foot .grow { flex: 1; }
-.c-scroll { flex: 1; overflow-y: auto; scrollbar-width: none; min-height: 0; display: flex; flex-direction: column; }
+.cpage.sending {
+  opacity: 0;
+  transition: opacity var(--t-quick) var(--e-exit);
+}
+.c-foot .grow {
+  flex: 1;
+}
+.c-scroll {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 /* the head band: `.reader-head`'s, the subject the reader's subject (20/700 in the display face),
    at the top of the page as a message's title is at the top of the reader: there is no bar above */
-.c-head { padding: var(--s-16) var(--s-18) 0; }
+.c-head {
+  padding: var(--s-16) var(--s-18) 0;
+}
 .c-title {
-  display: flex; width: 100%; font-family: var(--font-display); font-size: var(--fs-subject); font-weight: 700; line-height: var(--lh-title);
+  display: flex;
+  width: 100%;
+  font-family: var(--font-display);
+  font-size: var(--fs-subject);
+  font-weight: 700;
+  line-height: var(--lh-title);
 }
 /* the header lines (`props::Line`): each label starts on the pane's leading edge, where the
    subject and the body start, in one column as wide as the widest label ("Security"), no colons,
    and every value from the same x. The one hairline is
    under them all, header | body, as the reader's is. */
 .c-props {
-  padding: var(--s-12) var(--s-18); display: grid; gap: var(--s-2); border-bottom: var(--hair) solid var(--line-soft);
+  padding: var(--s-12) var(--s-18);
+  display: grid;
+  gap: var(--s-2);
+  border-bottom: var(--hair) solid var(--line-soft);
 }
-.c-pin { display: flex; flex: 1; min-width: 120px; position: relative; }
-.pinput { flex: 1; min-width: 120px; }
+.c-pin {
+  display: flex;
+  flex: 1;
+  min-width: 120px;
+  position: relative;
+}
+.pinput {
+  flex: 1;
+  min-width: 120px;
+}
 /* "Cc" and "Bcc" at the To row's end: the last one's right edge is the pane's inset */
-.c-reveal { flex: none; align-self: flex-start; }
-.c-to { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: var(--s-8); min-width: 0; }
+.c-reveal {
+  flex: none;
+  align-self: flex-start;
+}
+.c-to {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+}
 /* the document: one surface, like writing a letter, set as the reader sets a message (its frame's
    14 px, 1.5 and paragraph gap in `reading::html_sheet`), so what is written is what is read */
-.c-main { flex: 1 0 auto; display: flex; flex-direction: column; padding: var(--s-16) var(--s-18) var(--s-18); background: var(--surface); }
-/* Why something was not done, over the body: as far from it as from the header above. */
-.c-notice { flex: none; margin-bottom: var(--s-16); }
-/* The body fills the page, so a press anywhere under the text is a press in it. */
-.c-edit { position: relative; flex: 1 0 auto; display: flex; flex-direction: column; }
-.c-surface { display: flex; flex-direction: column; flex: 1 0 auto; }
-.c-body {
-  display: block; position: relative; outline: none; flex: 1 0 auto;
-  max-width: 66ch; min-height: 180px; padding-left: var(--s-18); margin-left: calc(-1 * var(--s-18)); caret-color: var(--accent-text);
+.c-main {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-16) var(--s-18) var(--s-18);
+  background: var(--surface);
 }
-.c-body > * { margin: 0 0 1em; }
-.c-body p, .c-body li, .c-body blockquote, .c-body h2, .c-body h3, .c-body h4 { white-space: pre-wrap; word-break: break-word; }
+/* Why something was not done, over the body: as far from it as from the header above. */
+.c-notice {
+  flex: none;
+  margin-bottom: var(--s-16);
+}
+/* The body fills the page, so a press anywhere under the text is a press in it. */
+.c-edit {
+  position: relative;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.c-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+.c-body {
+  display: block;
+  position: relative;
+  outline: none;
+  flex: 1 0 auto;
+  max-width: 66ch;
+  min-height: 180px;
+  padding-left: var(--s-18);
+  margin-left: calc(-1 * var(--s-18));
+  caret-color: var(--accent-text);
+}
+.c-body > * {
+  margin: 0 0 1em;
+}
+.c-body p,
+.c-body li,
+.c-body blockquote,
+.c-body h2,
+.c-body h3,
+.c-body h4 {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 /* The hint over an empty body, where the first paragraph's text starts (`compose/body.rs`). */
-.c-hint { position: absolute; left: 0; top: 0; max-width: 66ch; font-size: var(--fs-reading); line-height: var(--lh-read); color: var(--ink-faint); pointer-events: none; }
-.c-body h2 { font-size: var(--fs-heading); line-height: var(--lh-head); margin: .9em 0 .35em; }
-.c-body h3 { font-size: var(--fs-heading-3); margin: .8em 0 .3em; }
-.c-body h4 { font-size: var(--fs-base); margin: .7em 0 .3em; }
-.c-body blockquote { border-left: var(--s-2) solid var(--ink-soft); padding-left: var(--s-12); margin-left: 0; color: var(--ink-soft); }
-.c-body pre { padding: var(--s-10) var(--s-12); white-space: pre-wrap; }
-.c-body ul, .c-body ol { padding-left: var(--s-22); }
-.c-body li { margin: .15em 0; }
+.c-hint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 66ch;
+  font-size: var(--fs-reading);
+  line-height: var(--lh-read);
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+.c-body h2 {
+  font-size: var(--fs-heading);
+  line-height: var(--lh-head);
+  margin: 0.9em 0 0.35em;
+}
+.c-body h3 {
+  font-size: var(--fs-heading-3);
+  margin: 0.8em 0 0.3em;
+}
+.c-body h4 {
+  font-size: var(--fs-base);
+  margin: 0.7em 0 0.3em;
+}
+.c-body blockquote {
+  border-left: var(--s-2) solid var(--ink-soft);
+  padding-left: var(--s-12);
+  margin-left: 0;
+  color: var(--ink-soft);
+}
+.c-body pre {
+  padding: var(--s-10) var(--s-12);
+  white-space: pre-wrap;
+}
+.c-body ul,
+.c-body ol {
+  padding-left: var(--s-22);
+}
+.c-body li {
+  margin: 0.15em 0;
+}
 /* A nested list is drawn after the list it is in, not inside it: the two are spaced as items are,
    the upper one's block margin taken back. */
-.c-body > ul + ul, .c-body > ul + ol, .c-body > ol + ul, .c-body > ol + ol { margin-top: -.85em; }
-.c-body ul.todo { list-style: none; padding-left: var(--s-4); }
-.c-body ul.todo > li { position: relative; padding-left: var(--s-26); }
+.c-body > ul + ul,
+.c-body > ul + ol,
+.c-body > ol + ul,
+.c-body > ol + ol {
+  margin-top: -0.85em;
+}
+.c-body ul.todo {
+  list-style: none;
+  padding-left: var(--s-4);
+}
+.c-body ul.todo > li {
+  position: relative;
+  padding-left: var(--s-26);
+}
 .c-body ul.todo .todo-box {
-  position: absolute; left: var(--s-2); top: .3em; width: 14px; height: 14px; border: var(--s-1-5) solid var(--ink-faint);
-  border-radius: var(--r-tiny); background: var(--surface);
+  position: absolute;
+  left: var(--s-2);
+  top: 0.3em;
+  width: 14px;
+  height: 14px;
+  border: var(--s-1-5) solid var(--ink-faint);
+  border-radius: var(--r-tiny);
+  background: var(--surface);
 }
-.c-body ul.todo > li.done { color: var(--ink-faint); text-decoration: line-through; }
-.c-body ul.todo > li.done .todo-box { background: var(--accent); border-color: var(--accent-text); box-shadow: inset 0 0 0 var(--s-2) var(--surface); }
-.c-body .m-b { font-weight: 700; }
-.c-body .m-i { font-style: italic; }
-.c-body .m-u { text-decoration: underline; }
-.c-body .m-s { text-decoration: line-through; }
-.c-body .m-u.m-s { text-decoration: underline line-through; }
+.c-body ul.todo > li.done {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+.c-body ul.todo > li.done .todo-box {
+  background: var(--accent);
+  border-color: var(--accent-text);
+  box-shadow: inset 0 0 0 var(--s-2) var(--surface);
+}
+.c-body .m-b {
+  font-weight: 700;
+}
+.c-body .m-i {
+  font-style: italic;
+}
+.c-body .m-u {
+  text-decoration: underline;
+}
+.c-body .m-s {
+  text-decoration: line-through;
+}
+.c-body .m-u.m-s {
+  text-decoration: underline line-through;
+}
 .c-body .m-code {
-  font-family: var(--font-code); font-size: var(--fs-meta); background: var(--surface-2); border: var(--hair) solid var(--line-soft);
-  padding: 0 var(--s-4); border-radius: var(--r-tiny);
+  font-family: var(--font-code);
+  font-size: var(--fs-meta);
+  background: var(--surface-2);
+  border: var(--hair) solid var(--line-soft);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-tiny);
 }
-.c-body .m-a { color: var(--accent-text); text-underline-offset: var(--s-2); text-decoration: underline; }
+.c-body .m-a {
+  color: var(--accent-text);
+  text-underline-offset: var(--s-2);
+  text-decoration: underline;
+}
 /* the signature: a marker with no rule, and its lines in plain ink, since they are sent */
-.c-body .o-sig { margin: 1.2em 0 .2em; height: 0; }
+.c-body .o-sig {
+  margin: 1.2em 0 0.2em;
+  height: 0;
+}
 /* On Blitz the page draws its own caret and selection (compose/surface.rs): boxes placed from
    the surface's rects, in a layer after the surface, over its text (the selection's fill is
    translucent, and a code block's ground would hide it from under the text); the caret
    `--caret-w` wide */
-.c-marks { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
-.c-sel { position: absolute; background: var(--accent-soft); border-radius: var(--r-micro); }
-.c-caret { position: absolute; width: var(--caret-w); background: var(--accent-text); }
+.c-marks {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.c-sel {
+  position: absolute;
+  background: var(--accent-soft);
+  border-radius: var(--r-micro);
+}
+.c-caret {
+  position: absolute;
+  width: var(--caret-w);
+  background: var(--accent-text);
+}
 /* where the caret is, shown or not: what the view scrolls to */
-.c-at { position: absolute; }
+.c-at {
+  position: absolute;
+}
 .c-preedit {
-  position: absolute; white-space: pre; font-size: var(--fs-reading); color: var(--ink); background: var(--surface);
+  position: absolute;
+  white-space: pre;
+  font-size: var(--fs-reading);
+  color: var(--ink);
+  background: var(--surface);
   text-decoration: underline;
 }
 /* objects are the only things with a handle, hung in the page's inset left of the text */
-.obj { position: relative; margin: .6em 0; border-radius: var(--r-media); }
+.obj {
+  position: relative;
+  margin: 0.6em 0;
+  border-radius: var(--r-media);
+}
 .ograb {
-  position: absolute; left: calc(-1 * var(--s-18)); top: var(--s-6); display: grid; place-items: center;
-  color: var(--ink-faint); opacity: 0; user-select: none;
+  position: absolute;
+  left: calc(-1 * var(--s-18));
+  top: var(--s-6);
+  display: grid;
+  place-items: center;
+  color: var(--ink-faint);
+  opacity: 0;
+  user-select: none;
   transition: opacity var(--t-quick) var(--e-out);
 }
-.obj:hover > .ograb { opacity: 1; }
-.ograb:hover { color: var(--ink); }
-.o-img { margin-inline: 0; }
-.o-img .imgbox { width: fit-content; max-width: 100%; border-radius: var(--r-media); overflow: hidden; border: var(--hair) solid var(--line-soft); background: var(--surface-2); }
-.o-img .imgbox img { display: block; max-width: 100%; height: auto; }
+.obj:hover > .ograb {
+  opacity: 1;
+}
+.ograb:hover {
+  color: var(--ink);
+}
+.o-img {
+  margin-inline: 0;
+}
+.o-img .imgbox {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: var(--r-media);
+  overflow: hidden;
+  border: var(--hair) solid var(--line-soft);
+  background: var(--surface-2);
+}
+.o-img .imgbox img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
 .o-img .pick {
-  display: flex; align-items: center; gap: var(--s-10); padding: var(--s-14); color: var(--ink-faint); font-size: var(--fs-help);
+  display: flex;
+  align-items: center;
+  gap: var(--s-10);
+  padding: var(--s-14);
+  color: var(--ink-faint);
+  font-size: var(--fs-help);
   border-style: dashed;
 }
-.o-img figcaption { font-size: var(--fs-help); color: var(--ink-faint); margin-top: var(--s-5); }
-.o-table .tbl { overflow-x: auto; }
-.o-table table { border-collapse: collapse; width: 100%; }
-.o-table td { border: var(--hair) solid var(--line-soft); padding: var(--s-6) var(--s-9); min-width: 80px; vertical-align: top; }
+.o-img figcaption {
+  font-size: var(--fs-help);
+  color: var(--ink-faint);
+  margin-top: var(--s-5);
+}
+.o-table .tbl {
+  overflow-x: auto;
+}
+.o-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.o-table td {
+  border: var(--hair) solid var(--line-soft);
+  padding: var(--s-6) var(--s-9);
+  min-width: 80px;
+  vertical-align: top;
+}
 .o-table tr:first-child td {
-  font-size: var(--fs-help); color: var(--ink-faint); background: var(--surface-2);
+  font-size: var(--fs-help);
+  color: var(--ink-faint);
+  background: var(--surface-2);
 }
-.o-hr hr { border: 0; border-top: var(--hair) solid var(--line); margin: var(--s-14) 0; }
-.o-att { display: inline-flex; align-items: center; gap: var(--s-6); color: var(--ink-soft); }
+.o-hr hr {
+  border: 0;
+  border-top: var(--hair) solid var(--line);
+  margin: var(--s-14) 0;
+}
+.o-att {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-6);
+  color: var(--ink-soft);
+}
 .o-rq .rq-body {
-  border-left: var(--s-2) solid var(--ink-soft); padding-left: var(--s-12); color: var(--ink-soft);
-  margin-top: var(--s-4); 
+  border-left: var(--s-2) solid var(--ink-soft);
+  padding-left: var(--s-12);
+  color: var(--ink-soft);
+  margin-top: var(--s-4);
 }
-.o-rq .rq-body p { margin: .3em 0; }
+.o-rq .rq-body p {
+  margin: 0.3em 0;
+}
 /* Who wrote and when, then Show Quoted Text: in a narrow column the line wraps, nothing cut. */
 /* stylelint-disable selector-class-pattern -- the original's line is a whole sentence, and the UI kit's button is one line */
-.o-rq .ds-button { height: auto; max-width: 100%; white-space: normal; line-height: var(--lh-read); }
-.o-rq .ds-button-label { min-width: 0; white-space: normal; text-align: start; }
+.o-rq .ds-button {
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+  line-height: var(--lh-read);
+}
+.o-rq .ds-button-label {
+  min-width: 0;
+  white-space: normal;
+  text-align: start;
+}
 /* stylelint-enable selector-class-pattern */
 /* the / and @ menus sit at the caret; the glue measures where that is */
-.c-float { position: absolute; left: 0; top: 0; z-index: var(--z-menu); }
+.c-float {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: var(--z-menu);
+}
 /* the format bar over a selection: the UI kit's pop-up, segmented control and buttons in a row */
 .bubble {
-  position: absolute; left: 0; top: 0; z-index: var(--z-menu); display: flex; align-items: center; gap: var(--s-4);
-  padding: var(--s-4); background: var(--raise); border: var(--hair) solid var(--line); border-radius: var(--r-panel);
-  box-shadow: var(--shadow-pop); flex-wrap: wrap; max-width: 100%; box-sizing: border-box;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: var(--z-menu);
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  background: var(--raise);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow-pop);
+  flex-wrap: wrap;
+  max-width: 100%;
+  box-sizing: border-box;
 }
-.link-field { width: 220px; padding: 0 var(--s-6); }
+.link-field {
+  width: 220px;
+  padding: 0 var(--s-6);
+}
 /* The error under the link field starts where the field's text does. */
 /* stylelint-disable-next-line selector-class-pattern -- the label's element is the UI kit's own */
-.bubble [data-bubble=link] .ds-label { padding: 0 var(--s-6); }
+.bubble [data-bubble="link"] .ds-label {
+  padding: 0 var(--s-6);
+}
 /* ⋯ › Show Plain Text: what the message carries as plain text, under the body */
-.plain { margin-top: var(--s-14); padding: var(--s-12) var(--s-14); white-space: pre-wrap; color: var(--ink); }
+.plain {
+  margin-top: var(--s-14);
+  padding: var(--s-12) var(--s-14);
+  white-space: pre-wrap;
+  color: var(--ink);
+}
 /* the inset boxes of `reader.css` that the page draws with the softer line */
-.c-body pre, .plain, .o-table .tbl { border-color: var(--line-soft); }
+.c-body pre,
+.plain,
+.o-table .tbl {
+  border-color: var(--line-soft);
+}
 /* a message held to leave at a time: read, not written (`compose/held.rs`) */
-.held-text { white-space: pre-wrap; }
+.held-text {
+  white-space: pre-wrap;
+}
 /* the files on the draft: one strip at the body's end, then Picture Size and what it all comes to */
-.c-attached { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-6); margin-top: var(--s-14); }
+.c-attached {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-6);
+  margin-top: var(--s-14);
+}
 /* the foot: a banner when it matters, then Attach, ⋯, and Send ▾ at the right edge */
 .c-foot {
-  display: flex; align-items: center; gap: var(--s-8); padding: var(--s-10) var(--s-18); border-top: var(--hair) solid var(--line-soft);
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: var(--s-10) var(--s-18);
+  border-top: var(--hair) solid var(--line-soft);
   flex-wrap: wrap;
 }
 /* Send and its ▾: the one filled button, then a plain chevron beside it, as the ⋯ and Attach are plain */
-.c-send { display: inline-flex; align-items: center; gap: var(--s-2); }
+.c-send {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
 /* reply lives under the thread, set as the next message would be: across the reader, a hairline
    over it, its lines and its body on the header's ground */
-.inline-reply { border-top: var(--hair) solid var(--line-soft); background: var(--surface); position: relative; }
-.inline-reply.parking { opacity: 0; transition: opacity var(--t-quick) var(--e-exit); }
-.inline-reply .c-scroll { overflow: visible; }
-.inline-reply .c-body { min-height: 90px; }
+.inline-reply {
+  border-top: var(--hair) solid var(--line-soft);
+  background: var(--surface);
+  position: relative;
+}
+.inline-reply.parking {
+  opacity: 0;
+  transition: opacity var(--t-quick) var(--e-exit);
+}
+.inline-reply .c-scroll {
+  overflow: visible;
+}
+.inline-reply .c-body {
+  min-height: 90px;
+}
 /* files dragged in from a file manager: the page says it takes them, and lights under them */
-.cpage[data-drop="accepts"], .inline-reply[data-drop="accepts"] { box-shadow: inset 0 0 0 var(--s-2) var(--accent-soft); }
-.cpage[data-drop="target"], .inline-reply[data-drop="target"] { box-shadow: inset 0 0 0 var(--s-2) var(--accent-text); background: var(--accent-soft); }
+.cpage[data-drop="accepts"],
+.inline-reply[data-drop="accepts"] {
+  box-shadow: inset 0 0 0 var(--s-2) var(--accent-soft);
+}
+.cpage[data-drop="target"],
+.inline-reply[data-drop="target"] {
+  box-shadow: inset 0 0 0 var(--s-2) var(--accent-text);
+  background: var(--accent-soft);
+}
 /* undo send: the UI kit's SendPill, centred over the card rather than the window. The pill is
    in the flow of the box, which so has the pill's size: centred between the card's edges by its
    auto margins, covering nothing else the pointer wants, and pressed where it is drawn. */
 .send-at {
-  position: absolute; left: var(--side-w, 0); right: 0; bottom: var(--s-14); width: max-content; margin: 0 auto;
-  max-width: calc(100% - var(--side-w, 0px) - var(--s-14) * 2); z-index: var(--z-card);
+  position: absolute;
+  left: var(--side-w, 0);
+  right: 0;
+  bottom: var(--s-14);
+  width: max-content;
+  margin: 0 auto;
+  max-width: calc(100% - var(--side-w, 0px) - var(--s-14) * 2);
+  z-index: var(--z-card);
 }
-.app.no-side .send-at { left: 0; max-width: calc(100% - var(--s-14) * 2); }
+.app.no-side .send-at {
+  left: 0;
+  max-width: calc(100% - var(--s-14) * 2);
+}
 /* The pill and the toast stand on one line, `--s-14` up, where the UI kit puts a toast; while a
    message is written both stand above the composer's action row, whose buttons are there. The
    toast is drawn by the UI kit's root, after the window and not in it. */
-/* stylelint-disable-next-line selector-class-pattern, selector-max-specificity -- no box of mailo's holds the toast */
-.app.writing .send-at, .app.writing ~ .ds-overlay .ds-toast:not([data-place=top]) {
+/* stylelint-disable selector-class-pattern, selector-max-specificity -- no box of mailo's holds the toast */
+.app.writing .send-at,
+.app.writing ~ .ds-overlay .ds-toast:not([data-place="top"]) {
   bottom: calc(var(--s-14) + var(--ctl-h-l) + var(--s-10) * 2);
 }
-.tpl-name, .remind-field { min-width: 0; width: 100%; }
-.em-picker { display: flex; flex-direction: column; width: 516px; padding: var(--s-8); box-sizing: border-box; }
-.em-tabs { margin: var(--s-4) 0; }
-.em-cells { max-height: 254px; overflow-y: auto; }
-.em-none, .em-name { margin: 0; padding: var(--s-6) var(--s-4) 0; min-height: 20px; color: var(--ink-faint); }
+/* stylelint-enable selector-class-pattern, selector-max-specificity */
+.tpl-name,
+.remind-field {
+  min-width: 0;
+  width: 100%;
+}
+.em-picker {
+  display: flex;
+  flex-direction: column;
+  width: 516px;
+  padding: var(--s-8);
+  box-sizing: border-box;
+}
+.em-tabs {
+  margin: var(--s-4) 0;
+}
+.em-cells {
+  max-height: 254px;
+  overflow-y: auto;
+}
+.em-none,
+.em-name {
+  margin: 0;
+  padding: var(--s-6) var(--s-4) 0;
+  min-height: 20px;
+  color: var(--ink-faint);
+}

@@ -1,108 +1,331 @@
 /* The frame's two gradient layers are the `Ds` root's (`.ds-layer`): it cross-fades them itself
    when the Space changes. The sidebar covers them flat, in the Space's first colour: no tint
    gradient (docs/design-language.md, 0.5). */
-.side, .card { min-height: 0; min-width: 0; }
+.side,
+.card {
+  min-height: 0;
+  min-width: 0;
+}
 /* Pinned, the sidebar fills its pane; peeking it is placed by its own rule. */
-.side[data-side="shown"] { height: 100%; box-sizing: border-box; }
+.side[data-side="shown"] {
+  height: 100%;
+  box-sizing: border-box;
+}
 /* The sidebar is the UI kit's `EdgePeek` (`nav.ds-side`): pinned it is this column; hidden and peeking
    the UI kit floats it over the card, so nothing here may set its `position`. */
 .side {
-  display: flex; flex-direction: column; gap: var(--s-8);
-  padding: var(--s-10) var(--s-10) var(--s-8); min-height: 0; color: var(--f-ink); overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+  padding: var(--s-10) var(--s-10) var(--s-8);
+  min-height: 0;
+  color: var(--f-ink);
+  overflow: hidden;
   background: var(--f-solid);
 }
 /* The scroller clips what is drawn past it, so it reaches past its column and pads back: a focus
    ring at an edge stays whole. */
 .slide {
-  flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: var(--s-4);
-  margin: calc(-1 * var(--s-4)) calc(-1 * var(--s-4)) 0; padding: var(--s-4) var(--s-4) 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  margin: calc(-1 * var(--s-4)) calc(-1 * var(--s-4)) 0;
+  padding: var(--s-4) var(--s-4) 0;
 }
 /* A sideways swipe over the sidebar carries the Space's name and its lists with the fingers, and
    springs them home from where they were left (`sidebar::pager`, which sets `--space-dx` on each
    while it is off its place). A switch plays the UI kit's Space slide on them instead. */
-.side-title[data-swipe="live"], .slide[data-swipe="live"] { transform: translateX(var(--space-dx)); }
+.side-title[data-swipe="live"],
+.slide[data-swipe="live"] {
+  transform: translateX(var(--space-dx));
+}
 /* The sidebar's head and foot are the kit's (`mail_ui_kit::spaces`). The head is
    a row of mailo's: the Space's name takes what is free on the left, Downloads stands at the
    right inset, where the foot's chevron stands below it. */
-.side-head { display: flex; align-items: center; gap: var(--s-6); min-width: 0; }
-.side-head > .side-title { flex: 1 1 auto; min-width: 0; }
-.side-head > .downloads-hold { flex: none; }
+.side-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+  min-width: 0;
+}
+.side-head > .side-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.side-head > .downloads-hold {
+  flex: none;
+}
 /* Which profile the window is of, under the head, where there are several. */
-.side-profile { padding: 0 var(--s-12) var(--s-6); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-soft); }
+.side-profile {
+  padding: 0 var(--s-12) var(--s-6);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+}
 /* The foot's two ends are mailo's holds. The dots group takes the foot's free width and
    sets its dots from its start; the ends here outweigh it a thousand to one for that width and
    share it equally, so the group is left as wide as its dots and stands at the foot's centre
    whatever either end holds. The dots' size and the gap between them are `spaces.css`'s. */
-.side .foot-lead, .side .foot-end { display: flex; align-items: center; flex: 1000 1 0; }
-.side .foot-end { justify-content: flex-end; }
+.side .foot-lead,
+.side .foot-end {
+  display: flex;
+  align-items: center;
+  flex: 1000 1 0;
+}
+.side .foot-end {
+  justify-content: flex-end;
+}
 /* A newer mailo ready to put in place: a banner over the foot, at its own height. */
-.side .update-banner { flex: none; }
+.side .update-banner {
+  flex: none;
+}
 /* Sync at the foot: its hold carries a dot when the mail is stale or cannot be fetched, which its
    tip explains. */
-.sync-hold { position: relative; display: flex; }
-.sync-dot {
-  position: absolute; top: var(--s-3); right: var(--s-3); width: var(--s-6); height: var(--s-6);
-  border-radius: var(--r-pill); background: var(--warn); pointer-events: none;
+.sync-hold {
+  position: relative;
+  display: flex;
 }
-.sync-dot.bad { background: var(--danger); }
+.sync-dot {
+  position: absolute;
+  top: var(--s-3);
+  right: var(--s-3);
+  width: var(--s-6);
+  height: var(--s-6);
+  border-radius: var(--r-pill);
+  background: var(--warn);
+  pointer-events: none;
+}
+.sync-dot.bad {
+  background: var(--danger);
+}
 /* Over the reader where the list is not beside it: Back, at the start of the pane. */
-.back-bar { display: flex; flex: none; padding: var(--s-6) var(--s-8) 0; }
+.back-bar {
+  display: flex;
+  flex: none;
+  padding: var(--s-6) var(--s-8) 0;
+}
 .card {
-  height: 100%; box-sizing: border-box;
-  min-width: 0; min-height: 0; background: var(--surface); color: var(--ink);
+  height: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--ink);
   overflow: hidden;
 }
-.app[data-peek="center"] .card, .app[data-peek="full"] .card { overflow: visible; }
-.app.message-window { grid-template-columns: minmax(0, 1fr); }
-.message-window .card { grid-template-columns: minmax(0, 1fr); }
+.app[data-peek="center"] .card,
+.app[data-peek="full"] .card {
+  overflow: visible;
+}
+.app.message-window {
+  grid-template-columns: minmax(0, 1fr);
+}
+.message-window .card {
+  grid-template-columns: minmax(0, 1fr);
+}
 /* A label's row in the sidebar wears its colour on its tag, and its
    editor is the colour's row of swatches. */
-.label-hue { display: inline-flex; align-items: center; color: var(--warn); }
-.label-editor { display: grid; gap: var(--s-6); padding: var(--s-8); }
+.label-hue {
+  display: inline-flex;
+  align-items: center;
+  color: var(--warn);
+}
+.label-editor {
+  display: grid;
+  gap: var(--s-6);
+  padding: var(--s-8);
+}
 /* The search panel: the UI kit's search card hangs from a line across the window a little way down from
    its top, centred under it, as Spotlight sits on the screen. The card and its rows are the UI kit's
    (`.ds-search-card`); this is only the line. */
-.spotlight-line { position: absolute; left: 0; right: 0; top: 14%; height: var(--hair); pointer-events: none; }
-.doctor { display: flex; flex-direction: column; gap: var(--s-12); padding: var(--s-16); }
-.doctor-foot { display: flex; justify-content: flex-end; gap: var(--s-8); }
+.spotlight-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 14%;
+  height: var(--hair);
+  pointer-events: none;
+}
+.doctor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+  padding: var(--s-16);
+}
+.doctor-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-8);
+}
 /* Tidy Up: a Settings page in a sheet. the UI kit's `Form` brings the 20 margin; the title above it
    and the buttons below share it, as the UI kit's Edit Space sheet does. */
-.tidy-sheet { display: flex; flex-direction: column; min-width: 0; }
-.tidy-title { padding: var(--s-20) var(--s-20) 0; }
-.tidy-sheet > .sheet-actions { padding: 0 var(--s-20) var(--s-20); }
-.help-scroll { max-height: 60vh; overflow: auto; }
+.tidy-sheet {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tidy-title {
+  padding: var(--s-20) var(--s-20) 0;
+}
+.tidy-sheet > .sheet-actions {
+  padding: 0 var(--s-20) var(--s-20);
+}
+.help-scroll {
+  max-height: 60vh;
+  overflow: auto;
+}
 .report-text {
-  max-height: 50vh; overflow: auto; padding: var(--s-10) var(--s-12); box-sizing: border-box;
-  font-family: var(--font-code); font-size: var(--fs-meta); line-height: var(--lh-read); color: var(--ink);
-  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
-  background: var(--surface-2); border: var(--hair) solid var(--line-soft); border-radius: var(--r-tiny);
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--s-10) var(--s-12);
+  box-sizing: border-box;
+  font-family: var(--font-code);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-read);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  background: var(--surface-2);
+  border: var(--hair) solid var(--line-soft);
+  border-radius: var(--r-tiny);
 }
 /* The Add Account window: each step is one column, centred in the window: a bold title, the body
    in the soft ink, and a row of buttons at the end with the default last. An account's own page in Settings
    (`settings_window::account`) lines its Remove Account… up under its servers, at the end.
    A window beside the frame reads the same line heights (`.app`, `parts.css`). */
-.add-account-window { --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25; display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; height: 100%; overflow-y: auto; background: var(--paper); color: var(--ink); }
-.add-account-window:focus { outline: none; }
-.add-account-step { display: flex; flex-direction: column; width: 100%; min-width: 0; }
-.add-account-column { display: flex; flex-direction: column; gap: var(--s-12); box-sizing: border-box; width: 100%; padding: var(--s-22); color: var(--ink); }
-.add-account-column:focus { outline: none; }
-.add-account-header { display: flex; align-items: center; gap: var(--s-12); }
-.add-account-disc { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: var(--r-pill); overflow: hidden; }
-.add-account-title { font-family: var(--font-display); font-size: var(--fs-title); font-weight: 700; line-height: var(--lh-head); color: var(--ink); }
-.add-account-body { display: flex; flex-direction: column; gap: var(--s-12); font-size: var(--fs-control); color: var(--ink-soft); }
-.add-account-actions { display: flex; justify-content: flex-end; gap: var(--s-8); margin-top: var(--s-6); }
+.add-account-window {
+  --lh-read: 1.65;
+  --lh-title: 1.15;
+  --lh-head: 1.25;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  box-sizing: border-box;
+  height: 100%;
+  overflow-y: auto;
+  background: var(--paper);
+  color: var(--ink);
+}
+.add-account-window:focus {
+  outline: none;
+}
+.add-account-step {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+.add-account-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--s-22);
+  color: var(--ink);
+}
+.add-account-column:focus {
+  outline: none;
+}
+.add-account-header {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+}
+.add-account-disc {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+}
+.add-account-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: var(--lh-head);
+  color: var(--ink);
+}
+.add-account-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+  font-size: var(--fs-control);
+  color: var(--ink-soft);
+}
+.add-account-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-8);
+  margin-top: var(--s-6);
+}
 /* The Advanced disclosure holds sections of its own, as far apart as the form's. */
-.add-account-advanced { display: flex; flex-direction: column; gap: var(--s-20); padding-top: var(--s-12); }
-.add-account-caption { font-size: var(--fs-control); color: var(--ink-soft); }
-.add-account-waiting { display: flex; align-items: center; gap: var(--s-8); }
-.add-account-url { font-family: var(--font-data); font-size: var(--fs-help); color: var(--ink-soft); word-break: break-all; user-select: text; }
-.add-account-detail { margin: 0; font-size: var(--fs-help); color: var(--ink-soft); overflow-wrap: anywhere; user-select: text; }
+.add-account-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-20);
+  padding-top: var(--s-12);
+}
+.add-account-caption {
+  font-size: var(--fs-control);
+  color: var(--ink-soft);
+}
+.add-account-waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+}
+.add-account-url {
+  font-family: var(--font-data);
+  font-size: var(--fs-help);
+  color: var(--ink-soft);
+  word-break: break-all;
+  user-select: text;
+}
+.add-account-detail {
+  margin: 0;
+  font-size: var(--fs-help);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 /* The question over damaged settings (`launch::gate`): each file's name, then why, its lines
    kept, from the alert's leading edge. */
-.damaged-files { display: flex; flex-direction: column; gap: var(--s-12); align-self: stretch; margin-top: var(--s-12); text-align: left; }
-.damaged-name { font-size: var(--fs-control); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
-.damaged-why { margin-top: var(--s-2); font-family: var(--font-code); font-size: var(--fs-help); color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.damaged-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+  align-self: stretch;
+  margin-top: var(--s-12);
+  text-align: left;
+}
+.damaged-name {
+  font-size: var(--fs-control);
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.damaged-why {
+  margin-top: var(--s-2);
+  font-family: var(--font-code);
+  font-size: var(--fs-help);
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 /* A window too narrow for the sidebar's column has no divider to drag it by, and no stop of Tab's
    there. */
 /* stylelint-disable-next-line selector-class-pattern -- the divider is the UI kit's element, between two panes of mailo's */
-.app[data-narrow] .ds-split-divider[data-shown=hidden] { visibility: hidden; }
+.app[data-narrow] .ds-split-divider[data-shown="hidden"] {
+  visibility: hidden;
+}

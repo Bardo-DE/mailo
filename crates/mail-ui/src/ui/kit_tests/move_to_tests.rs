@@ -488,8 +488,8 @@ async fn a_row_dropped_on_a_folder_is_filed_there() {
 /// Whether a folder's row (the UI kit's `Row`, carrying `data-place`) is drawn as taking the row
 /// being dragged.
 fn folder_accepts(page: &str) -> bool {
-    page.match_indices("data-drop=\"accepts\"").any(|(at, _)| {
-        let tag_end = page[at..].find('>').map_or(page.len(), |end| at + end);
-        page[at..tag_end].contains("data-place=\"")
-    })
+    // Tags alone: the page carries the stylesheet too, whose rules name the same attributes.
+    page.split('<')
+        .filter_map(|element| element.split('>').next())
+        .any(|tag| tag.contains("data-drop=\"accepts\"") && tag.contains("data-place=\""))
 }

@@ -3,16 +3,26 @@
 /* The frame, flush as a standard Mac window is: the sidebar on the Space's tint and the card on
    paper side by side, with no inset, no rounded card and no shadow around either. Focusable for
    the keyboard, without a ring around the entire window. */
-.app:focus { outline: none; }
+.app:focus {
+  outline: none;
+}
 /* One line, cut short with an ellipsis where it no longer fits (Blitz draws `text-overflow`), and
    whole where it does: no fade over text that fits. The line reads the way its own first letter does. mailo's own, since a `ds-` class is the UI kit's to
    put on its elements (`common::classed`). */
-.truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; unicode-bidi: plaintext; }
+.truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  unicode-bidi: plaintext;
+}
 /* Positioned: the edge strip, the peeking sidebar and the send pill are placed against the window.
    Line heights, named once: message text 1.65, a title 1.15 (the subject, tight over the lines
    under it), a heading written in a message 1.25. The UI kit has no line-height token. */
 .app {
-  --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25;
+  --lh-read: 1.65;
+  --lh-title: 1.15;
+  --lh-head: 1.25;
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
@@ -22,106 +32,304 @@
   background: transparent;
 }
 /* A folder the person does not follow is drawn quieter. */
-.dim:not([aria-selected="true"]) { color: var(--ink-soft); }
+.dim:not([aria-selected="true"]) {
+  color: var(--ink-soft);
+}
 /* Downloads in the title row: the button's hold carries a dot, which says a file is being saved, or
    one was saved since the list was last opened. */
-.downloads-hold { position: relative; display: flex; }
-.downloads-dot {
-  position: absolute; top: var(--s-3); right: var(--s-3); width: var(--s-6); height: var(--s-6);
-  border-radius: var(--r-pill); background: var(--ok); pointer-events: none;
+.downloads-hold {
+  position: relative;
+  display: flex;
 }
-.downloads-dot.going { background: var(--ink-faint); }
-.downloads { display: flex; flex-direction: column; gap: var(--s-4); width: 320px; max-height: 420px; overflow-y: auto; scrollbar-width: none; padding: var(--s-8); }
-.downloads-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-8); padding: 0 var(--s-6); }
-.downloads .gone { color: var(--ink-soft); }
-.downloads-row { display: block; }
+.downloads-dot {
+  position: absolute;
+  top: var(--s-3);
+  right: var(--s-3);
+  width: var(--s-6);
+  height: var(--s-6);
+  border-radius: var(--r-pill);
+  background: var(--ok);
+  pointer-events: none;
+}
+.downloads-dot.going {
+  background: var(--ink-faint);
+}
+.downloads {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  width: 320px;
+  max-height: 420px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: var(--s-8);
+}
+.downloads-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-8);
+  padding: 0 var(--s-6);
+}
+.downloads .gone {
+  color: var(--ink-soft);
+}
+.downloads-row {
+  display: block;
+}
 /* A line of what the list is doing or why it is not: faint.
    The header's takes the room left of the title (`list.css`). */
-.status { font-size: var(--fs-help); color: var(--ink-soft); }
+.status {
+  font-size: var(--fs-help);
+  color: var(--ink-soft);
+}
 /* The selection's bar fills its header: the count, never squeezed out, then its actions,
    toolbar-sized buttons set close as a toolbar's icon group is. It shows as many as fit
    (`picks::standing`) and holds the rest in a menu. */
-.pick-bar { display: flex; flex: 1 1 0; align-items: center; gap: var(--s-8); min-width: 0; }
-.pick-bar > span.status { flex: 1 0 auto; white-space: nowrap; }
-.pick-tools { display: flex; flex: none; justify-content: flex-end; align-items: center; gap: var(--s-4); }
+.pick-bar {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+}
+.pick-bar > span.status {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+.pick-tools {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--s-4);
+}
 /* A toolbar's icon group at its end. The list's and the reader's are set at different gaps. */
-.bar-tools { display: flex; align-items: center; margin-left: auto; position: relative; flex: none; }
+.bar-tools {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  position: relative;
+  flex: none;
+}
 /* The bar over a subject, a message's in the reader and a new one's in the composer. */
-.head-row { display: flex; gap: var(--s-6); align-items: center; min-height: var(--ctl-h-l); margin-bottom: var(--s-9); }
-.head-row .bar-tools { gap: var(--s-5); }
+.head-row {
+  display: flex;
+  gap: var(--s-6);
+  align-items: center;
+  min-height: var(--ctl-h-l);
+  margin-bottom: var(--s-9);
+}
+.head-row .bar-tools {
+  gap: var(--s-5);
+}
 /* A sheet of text to read: its title, what it says, then the buttons. */
 .text-sheet {
-  display: flex; flex-direction: column; gap: var(--s-12); padding: var(--s-20); min-width: 0; width: 640px; max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+  padding: var(--s-20);
+  min-width: 0;
+  width: 640px;
+  max-width: 100%;
   box-sizing: border-box;
 }
 /* One quiet line over or under a message: what is the case, then what can be done about it. */
-.quiet-line { margin: 0 0 var(--s-10); display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-8); }
+.quiet-line {
+  margin: 0 0 var(--s-10);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-8);
+}
 /* A flag's or a label's colour: whatever is drawn in `--warn` inside wears the tag colour of that
    name, which has its own dark value. */
-[data-hue="red"] { --warn: var(--tag-red); }
-[data-hue="orange"] { --warn: var(--tag-orange); }
-[data-hue="yellow"] { --warn: var(--tag-yellow); }
-[data-hue="green"] { --warn: var(--tag-green); }
-[data-hue="blue"] { --warn: var(--tag-blue); }
-[data-hue="purple"] { --warn: var(--tag-purple); }
-[data-hue="gray"] { --warn: var(--tag-gray); }
+[data-hue="red"] {
+  --warn: var(--tag-red);
+}
+[data-hue="orange"] {
+  --warn: var(--tag-orange);
+}
+[data-hue="yellow"] {
+  --warn: var(--tag-yellow);
+}
+[data-hue="green"] {
+  --warn: var(--tag-green);
+}
+[data-hue="blue"] {
+  --warn: var(--tag-blue);
+}
+[data-hue="purple"] {
+  --warn: var(--tag-purple);
+}
+[data-hue="gray"] {
+  --warn: var(--tag-gray);
+}
 /* A sheet hangs from the card's top edge, which is the window's: the window is flush. */
-.in-card { top: 0; }
+.in-card {
+  top: 0;
+}
 /* Work that has not finished (`mail_ui_kit::pending`): rows in outline where content comes, a
    small spinner leading its words where the wait has no count, the words over a bar where it has
    one. Layout only. */
-.outline { display: flex; flex-direction: column; gap: var(--s-2); }
-.pending { display: flex; align-items: center; gap: var(--s-6); min-width: 0; color: var(--ink-soft); font-style: italic; }
-.meter { display: grid; gap: var(--s-4); width: 100%; min-width: 0; }
+.outline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.pending {
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+  min-width: 0;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+.meter {
+  display: grid;
+  gap: var(--s-4);
+  width: 100%;
+  min-width: 0;
+}
 /* A VIP's mark, beside their name in a row and in the reader: small, and in the quiet ink. */
-.vip-mark { display: inline-flex; align-items: center; flex: none; color: var(--ink-faint); }
+.vip-mark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--ink-faint);
+}
 /* The mark of a message replied to or forwarded, in a row's tail and in the reader's header. */
-.reply-mark { display: inline-flex; align-items: center; flex: none; color: var(--ink-soft); }
+.reply-mark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--ink-soft);
+}
 /* The middle of a page with nothing on it, the reader's and the composer's. */
-.reader-empty { flex: 1; display: grid; place-items: center; padding: var(--s-22); }
+.reader-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: var(--s-22);
+}
 /* A header line (`lines`), read or written: its label in one column, its value from the same x. */
 .c-line {
-  display: grid; grid-template-columns: 4.5em minmax(0, 1fr); column-gap: var(--s-8); align-items: start;
-  min-height: var(--ctl-h-m); min-width: 0;
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  column-gap: var(--s-8);
+  align-items: start;
+  min-height: var(--ctl-h-m);
+  min-width: 0;
 }
 /* The label stands on the first line of a value that takes several. */
-.c-line-k { justify-self: start; line-height: var(--ctl-h-m); }
-.c-line-v { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); min-width: 0; min-height: var(--ctl-h-m); }
+.c-line-k {
+  justify-self: start;
+  line-height: var(--ctl-h-m);
+}
+.c-line-v {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+  min-height: var(--ctl-h-m);
+}
 /* What a popover asks: a time, a name, an address. One column the popover's width, so the field and
    the line under it fill it rather than shrinking to their longest word. */
-.popover-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); width: 260px; padding: var(--s-8); }
-.pick-field { min-width: 0; width: 100%; }
+.popover-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-6);
+  width: 260px;
+  padding: var(--s-8);
+}
+.pick-field {
+  min-width: 0;
+  width: 100%;
+}
 /* The layout of the sheets that ask for a file or a rule: the UI kit's `Sheet` is the panel, and
    what is here places the parts inside it. A column of form rows, then a row of buttons at the
    trailing end with the default one last. What a run says stands on its own line over the
    buttons, so however long it is they stay side by side; a path in it wraps anywhere. */
-.sheet-form { display: grid; gap: var(--s-12); padding: var(--s-16); min-width: 0; }
-.sheet-path { display: flex; align-items: center; gap: var(--s-6); min-width: 0; width: 100%; }
-.sheet-path-field { flex: 1; min-width: 0; }
-.sheet-actions {
-  display: flex; align-items: center; justify-content: flex-end; gap: var(--s-8); flex-wrap: wrap;
+.sheet-form {
+  display: grid;
+  gap: var(--s-12);
+  padding: var(--s-16);
+  min-width: 0;
 }
-.sheet-report { min-width: 0; overflow-wrap: anywhere; }
+.sheet-path {
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+  min-width: 0;
+  width: 100%;
+}
+.sheet-path-field {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-8);
+  flex-wrap: wrap;
+}
+.sheet-report {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* An account's row in Settings › Accounts leads with its provider's mark at the size of a row's
    tile, as Add Account…'s is: the UI kit's marks step from 14 to a 64 px avatar, with none between. */
-.acct-mark { width: var(--row-icon-tile); height: var(--row-icon-tile); border-radius: var(--r-tiny); font-size: var(--fs-control); }
+.acct-mark {
+  width: var(--row-icon-tile);
+  height: var(--row-icon-tile);
+  border-radius: var(--r-tiny);
+  font-size: var(--fs-control);
+}
 /* A row that adds something leads with a bare plus (`common::add_mark`), plain beside the colour
    of the rows it adds to, in a box a row's tile wide so its title starts where theirs do. */
-.add-mark { display: grid; place-items: center; width: var(--row-icon-tile); height: var(--row-icon-tile); color: var(--ink-soft); }
+.add-mark {
+  display: grid;
+  place-items: center;
+  width: var(--row-icon-tile);
+  height: var(--row-icon-tile);
+  color: var(--ink-soft);
+}
 /* ---- OpenPGP and S/MIME ----
    What a message's signature and encryption say, under its head: the UI kit's Label per line, a
    mark before it that says how it went. A bad signature is the one line that must not be
    missed, so it alone takes the danger ground; a signature nobody can check is amber, never
    green. */
-.seal { display: grid; gap: var(--s-3); margin: var(--s-2) 0 var(--s-10); }
+.seal {
+  display: grid;
+  gap: var(--s-3);
+  margin: var(--s-2) 0 var(--s-10);
+}
 /* The passphrase field: in the reader under a locked message, and in the composer's warning bar. */
 .unlock {
-  display: grid; gap: var(--s-6); padding: var(--s-8) var(--s-10);
-  border: var(--hair) solid var(--line); border-radius: var(--r-media); background: var(--surface-2);
+  display: grid;
+  gap: var(--s-6);
+  padding: var(--s-8) var(--s-10);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-media);
+  background: var(--surface-2);
 }
-.unlock .say { margin: 0; }
-.unlock-row { display: flex; align-items: center; gap: var(--s-8); }
-.unlock-field { flex: 1; min-width: 0; }
+.unlock .say {
+  margin: 0;
+}
+.unlock-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+}
+.unlock-field {
+  flex: 1;
+  min-width: 0;
+}
 /* The keys and certificates Settings lists, an account's on its page and the rest on Other Keys:
    one group of the UI kit's rows; the identity file's password is asked in a sheet. */
-.keys-ask { display: grid; gap: var(--s-12); }
+.keys-ask {
+  display: grid;
+  gap: var(--s-12);
+}

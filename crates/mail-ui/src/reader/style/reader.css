@@ -1,204 +1,600 @@
 /* ---- reader ---- */
-.reader { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; background: var(--surface); }
-.reader-head { padding: var(--s-16) var(--s-18) var(--s-12); }
-.reader-head h2 { margin: 0; display: flex; }
+.reader {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+}
+.reader-head {
+  padding: var(--s-16) var(--s-18) var(--s-12);
+}
+.reader-head h2 {
+  margin: 0;
+  display: flex;
+}
 /* A subject that reads right to left starts at the right, its star with it. */
-.reader-head h2[dir=rtl] { direction: rtl; }
+.reader-head h2[dir="rtl"] {
+  direction: rtl;
+}
 /* The subject: the display face at 20, tight, over the metadata lines (`--fs-subject`). */
-.reader-subject, .peek-own-title, .peek-link-title { font-size: var(--fs-subject); line-height: var(--lh-title); }
+.reader-subject,
+.peek-own-title,
+.peek-link-title {
+  font-size: var(--fs-subject);
+  line-height: var(--lh-title);
+}
 /* Message text, read or written, is one setting: the reader's body and its plain text, a peeked
    page's text, the composer's body and a held message's. */
-.reader-body, .peek-own-text {
-  font-family: var(--font-ui); font-size: var(--fs-reading); line-height: var(--lh-read); color: var(--ink);
+.reader-body,
+.peek-own-text {
+  font-family: var(--font-ui);
+  font-size: var(--fs-reading);
+  line-height: var(--lh-read);
+  color: var(--ink);
 }
 /* A message's header, as Mail draws it: the avatar, then the sender's line (name, address, and
    the date at its end) over whom it went to. The compact one, an earlier message's, is a small
    avatar, the name and the date on one line. */
-.msg-head { display: flex; align-items: flex-start; gap: var(--s-10); min-width: 0; }
-.msg-head[data-detail="compact"] { align-items: center; gap: var(--s-8); }
-.msg-line { display: flex; align-items: baseline; gap: var(--s-6); min-width: 0; }
-.msg-line > :not(.msg-when) { min-width: 0; flex: 0 1 auto; }
-.msg-head[data-detail="compact"] .msg-line { flex: 1; }
-.msg-when { margin-left: auto; flex: none; padding-left: var(--s-8); white-space: nowrap; }
+.msg-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-10);
+  min-width: 0;
+}
+.msg-head[data-detail="compact"] {
+  align-items: center;
+  gap: var(--s-8);
+}
+.msg-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-6);
+  min-width: 0;
+}
+.msg-line > :not(.msg-when) {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.msg-head[data-detail="compact"] .msg-line {
+  flex: 1;
+}
+.msg-when {
+  margin-left: auto;
+  flex: none;
+  padding-left: var(--s-8);
+  white-space: nowrap;
+}
 .reader-av {
-  border-radius: var(--r-pill); display: grid; place-items: center; flex: none;
+  border-radius: var(--r-pill);
+  display: grid;
+  place-items: center;
+  flex: none;
   overflow: hidden;
 }
-.reader-logo { background: var(--paper); overflow: hidden; }
-.reader-logo img { display: block; width: 100%; height: 100%; }
+.reader-logo {
+  background: var(--paper);
+  overflow: hidden;
+}
+.reader-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 /* A person's name in the header, which opens their card; a line of recipients, each its own
    name, wraps whole names and ends in the count of the rest until that is pressed. */
-.person-name { display: inline-flex; min-width: 0; cursor: default; }
-.people { display: flex; flex-wrap: wrap; align-items: baseline; min-width: 0; column-gap: var(--s-2); }
-.people .person { display: inline-flex; align-items: baseline; min-width: 0; }
-.people:not([data-all="true"]) { flex-wrap: nowrap; }
+.person-name {
+  display: inline-flex;
+  min-width: 0;
+  cursor: default;
+}
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  column-gap: var(--s-2);
+}
+.people .person {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+}
+.people:not([data-all="true"]) {
+  flex-wrap: nowrap;
+}
 /* A person's card, hung from their name: their face, name and address, then the menu of what can
    be done with them, drawn in the card. */
-.person-card { display: grid; gap: var(--s-6); width: 260px; }
-.person-card-head { display: flex; align-items: center; gap: var(--s-8); min-width: 0; padding: var(--s-4) var(--s-6) 0; }
-.person-card-who { display: grid; min-width: 0; }
+.person-card {
+  display: grid;
+  gap: var(--s-6);
+  width: 260px;
+}
+.person-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+  padding: var(--s-4) var(--s-6) 0;
+}
+.person-card-who {
+  display: grid;
+  min-width: 0;
+}
 /* The trust glyph beside the sender's name, and the popover it opens. */
-.trust { display: inline-flex; align-items: center; flex: none; color: var(--ink-faint); }
+.trust {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--ink-faint);
+}
 /* What is wrong with a sender, under the head, as the seal's banners are. */
-.trust-warn { margin-bottom: var(--s-10); }
+.trust-warn {
+  margin-bottom: var(--s-10);
+}
 /* the message body is an opaque sandboxed frame: we animate the container,
    never its contents, because we cannot reach inside it and must not try. */
 /* Each message is its header, what is said about it (seal, invitation, attachments) inset as the
    head is, then its frame edge to edge across the reader. The last message's frame takes the
    height left under it, so a single message fills the pane; the frame scrolls its own document. */
-article.frame { display: flex; flex-direction: column; flex: none; }
-article.frame:last-of-type { flex: 1 0 auto; }
-article.frame > :not(.html) { margin-left: var(--s-18); margin-right: var(--s-18); }
-article.frame header { margin-top: var(--s-14); margin-bottom: var(--s-12); }
-article.frame header[data-detail="compact"] { margin-top: var(--s-10); margin-bottom: var(--s-10); }
+article.frame {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+}
+article.frame:last-of-type {
+  flex: 1 0 auto;
+}
+article.frame > :not(.html) {
+  margin-left: var(--s-18);
+  margin-right: var(--s-18);
+}
+article.frame header {
+  margin-top: var(--s-14);
+  margin-bottom: var(--s-12);
+}
+article.frame header[data-detail="compact"] {
+  margin-top: var(--s-10);
+  margin-bottom: var(--s-10);
+}
 /* The newest message's header is the composer's lines (`.c-props`): From, To and Cc in one label
    column, across the reader with the one hairline under them, the subject's band above it. */
 article.frame header.reader-meta {
-  display: grid; gap: var(--s-2); margin: 0 0 var(--s-12); padding: 0 var(--s-18) var(--s-12);
+  display: grid;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-12);
+  padding: 0 var(--s-18) var(--s-12);
   border-bottom: var(--hair) solid var(--line-soft);
 }
-article.frame + article.frame header.reader-meta { padding-top: var(--s-12); }
+article.frame + article.frame header.reader-meta {
+  padding-top: var(--s-12);
+}
 /* A sender's page has a ground of its own, which meets the header's rule: it takes back the
    space the header leaves under itself, so there is no band between. */
-article.frame header.reader-meta + .html[data-plain="false"] { margin-top: calc(-1 * var(--s-12)); }
+article.frame header.reader-meta + .html[data-plain="false"] {
+  margin-top: calc(-1 * var(--s-12));
+}
 /* An earlier message folded to one line: who, a snippet of what, and when; a press opens it. */
-.fold-line { display: flex; align-items: center; gap: var(--s-8); min-width: 0; margin-top: var(--s-10); margin-bottom: var(--s-10); }
+.fold-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+  margin-top: var(--s-10);
+  margin-bottom: var(--s-10);
+}
 /* The name is drawn whole; the snippet takes what is left and ends in an ellipsis. */
-.fold-name { flex: none; white-space: nowrap; unicode-bidi: plaintext; }
-.fold-snippet { flex: 1 1 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; unicode-bidi: plaintext; }
-article.frame + article.frame { border-top: var(--hair) solid var(--line-soft); }
+.fold-name {
+  flex: none;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+}
+.fold-snippet {
+  flex: 1 1 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+  unicode-bidi: plaintext;
+}
+article.frame + article.frame {
+  border-top: var(--hair) solid var(--line-soft);
+}
 /* Whatever else the reader puts under the messages (the inline reply) is inset as their heads are. */
-.reader-body > :not(.frame):not(.inline-reply) { margin-left: var(--s-18); margin-right: var(--s-18); margin-bottom: var(--s-18); }
-.reader-body { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; flex: 1; }
-.reader-body p + p { margin-top: var(--s-11); }
+.reader-body > :not(.frame):not(.inline-reply) {
+  margin-left: var(--s-18);
+  margin-right: var(--s-18);
+  margin-bottom: var(--s-18);
+}
+.reader-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  flex: 1;
+}
+.reader-body p + p {
+  margin-top: var(--s-11);
+}
 /* Room above the messages while ⌘F's card is up, which hangs over the top of the window (14% down
    it, `.spotlight-line`): a match at the head of the conversation shows below the card, and the
    find can scroll any other there. */
-.find-room { flex: none; height: 14vh; }
-.reader-body code { font-family: var(--font-code); font-size: var(--fs-meta); background: var(--surface-2);
-  padding: var(--s-1) var(--s-5); border-radius: var(--r-tiny); color: var(--ink); }
+.find-room {
+  flex: none;
+  height: 14vh;
+}
+.reader-body code {
+  font-family: var(--font-code);
+  font-size: var(--fs-meta);
+  background: var(--surface-2);
+  padding: var(--s-1) var(--s-5);
+  border-radius: var(--r-tiny);
+  color: var(--ink);
+}
 .reader-body .pending {
-   font-weight: 700; font-size: var(--fs-title); font-style: normal; color: var(--ink-soft);
+  font-weight: 700;
+  font-size: var(--fs-title);
+  font-style: normal;
+  color: var(--ink-soft);
 }
 /* An earlier message that is open is as tall as what it holds (`reading/fit.rs` sets its height
    once its page is laid out, from a short start so a page that fills its viewport measures its
    content); the last one takes the room left (a single message fills the pane), and where there
    is little, 320px or what its page holds (`--page-height`) if that is less, so a short message
    gives the reader nothing blank to scroll to. */
-.html { width: 100%; height: 240px; flex: none; border: 0; background: var(--foreign-ground); display: block; }
-.html[data-fit="true"] { height: 48px; }
+.html {
+  width: 100%;
+  height: 240px;
+  flex: none;
+  border: 0;
+  background: var(--foreign-ground);
+  display: block;
+}
+.html[data-fit="true"] {
+  height: 48px;
+}
 article.frame:last-of-type .html {
-  height: auto; min-height: min(320px, var(--page-height, 320px)); flex: 1 0 min(320px, var(--page-height, 320px));
+  height: auto;
+  min-height: min(320px, var(--page-height, 320px));
+  flex: 1 0 min(320px, var(--page-height, 320px));
 }
 /* A plain-text message has no page of its own: it sits on the reader's ground. */
-.html[data-plain="true"] { background: var(--surface); }
+.html[data-plain="true"] {
+  background: var(--surface);
+}
 /* A message drawn dark sits on the dark surface from the first frame, before its page is laid
    out; a plain one shown light in a dark window has a light page under its dark ink. */
-.html[data-dark="true"] { background: var(--surface); }
-.html[data-plain="true"][data-lit="true"] { background: var(--foreign-ground); }
-.attachments { margin: var(--s-13) 0 0; display: grid; gap: var(--s-8); }
+.html[data-dark="true"] {
+  background: var(--surface);
+}
+.html[data-plain="true"][data-lit="true"] {
+  background: var(--foreign-ground);
+}
+.attachments {
+  margin: var(--s-13) 0 0;
+  display: grid;
+  gap: var(--s-8);
+}
 /* Under the body, the tiles: a preview over the name and the size, then Save. They go on to further
    rows where one is too narrow, so none is out of sight. */
 /* Save All… over the strip, at its end, when there is more than one part. */
-.att-head { display: flex; justify-content: flex-end; }
-.att-strip { display: flex; flex-wrap: wrap; gap: var(--s-10); }
+.att-head {
+  display: flex;
+  justify-content: flex-end;
+}
+.att-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-10);
+}
 .att-tile {
-  border: var(--hair) solid var(--line); border-radius: var(--r-media); background: var(--surface-2);
-  flex: none; width: 120px; display: flex; flex-direction: column; align-items: center; gap: var(--s-4);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-media);
+  background: var(--surface-2);
+  flex: none;
+  width: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-4);
   padding: var(--s-8);
 }
 /* The name and the size, one line each in the tile's width (a track of exactly that width, so a long
    name cannot widen the tile or wrap to make it taller): the name's stem is cut short, its extension
    kept, and the whole name is the tooltip of one that is cut (`attachments.rs`). */
-.att-text { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; min-width: 0; text-align: center; }
-.att-name { display: flex; justify-content: center; min-width: 0; }
-/* The stem, or the tooltip's target around it once it is cut, gives way to the extension. */
-.att-name > :first-child { min-width: 0; }
-.att-name > :last-child:not(:first-child) { flex: none; white-space: nowrap; }
-.att-mark, .att-away { width: 56px; height: 56px; flex: none; display: grid; place-items: center; color: var(--ink-soft); }
-.att-thumb {
-  width: 56px; height: 56px; flex: none; display: grid; place-items: center; overflow: hidden;
+.att-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  text-align: center;
 }
-.att-thumb img { max-width: 100%; max-height: 100%; display: block; }
-.att-note { color: var(--ink-soft); }
+.att-name {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+/* The stem, or the tooltip's target around it once it is cut, gives way to the extension. */
+.att-name > :first-child {
+  min-width: 0;
+}
+.att-name > :last-child:not(:first-child) {
+  flex: none;
+  white-space: nowrap;
+}
+.att-mark,
+.att-away {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-soft);
+}
+.att-thumb {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.att-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  display: block;
+}
+.att-note {
+  color: var(--ink-soft);
+}
 /* Peek (the UI kit's panel): the part's head sits on the row of Peek's close tool, so the panel has one
    bar, not two: the body is drawn up over that row and lets presses through to the close tool beside
    the head. What is shown fills what is left; the head starts on the content's leading edge. */
 .peek-body {
-  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
-  margin-top: calc(-1 * (var(--s-8) + var(--ctl-h-l))); pointer-events: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: calc(-1 * (var(--s-8) + var(--ctl-h-l)));
+  pointer-events: none;
 }
-.peek-body > * { pointer-events: auto; }
+.peek-body > * {
+  pointer-events: auto;
+}
 .peek-head {
-  flex: none; height: var(--ctl-h-l); display: flex; align-items: center; gap: var(--s-8);
-  margin: var(--s-8) calc(var(--s-10) + var(--ctl-h-l) + var(--s-8)) 0 0; padding-left: var(--s-18);
+  flex: none;
+  height: var(--ctl-h-l);
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  margin: var(--s-8) calc(var(--s-10) + var(--ctl-h-l) + var(--s-8)) 0 0;
+  padding-left: var(--s-18);
 }
 .peek-name {
-  margin: 0; margin-right: auto;
-  font-size: var(--fs-title); font-weight: 700;
+  margin: 0;
+  margin-right: auto;
+  font-size: var(--fs-title);
+  font-weight: 700;
 }
-.peek-page { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.peek-page {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
 .peek-main {
-  flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; place-items: center;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  place-items: center;
   padding: var(--s-12) var(--s-18) var(--s-18);
 }
-.peek-picture { max-width: 100%; max-height: 72vh; display: block; }
-.peek-sheet { background: var(--foreign-ground); border: var(--hair) solid var(--line); }
+.peek-picture {
+  max-width: 100%;
+  max-height: 72vh;
+  display: block;
+}
+.peek-sheet {
+  background: var(--foreign-ground);
+  border: var(--hair) solid var(--line);
+}
 /* anyview's card for a part mailo does not draw itself: the picture, or a page that scrolls in the
    height there is, over the file's facts. */
-.peek-card { align-self: stretch; width: 100%; max-width: 60ch; height: 100%; min-height: 0; }
+.peek-card {
+  align-self: stretch;
+  width: 100%;
+  max-width: 60ch;
+  height: 100%;
+  min-height: 0;
+}
 /* A calendar file, a contact card or a forwarded message: a page of the reader's own type. */
-.peek-own { align-self: start; justify-self: start; width: 100%; max-width: 72ch; display: flex; flex-direction: column; gap: var(--s-13); }
-.peek-own-title { margin: 0; }
-.peek-own-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.peek-own {
+  align-self: start;
+  justify-self: start;
+  width: 100%;
+  max-width: 72ch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-13);
+}
+.peek-own-title {
+  margin: 0;
+}
+.peek-own-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* A link's card: the link mark, what it said, the site in the ink of a fact and the whole address
    in the faint ink of metadata, then its two actions. */
-.peek-link { align-items: center; justify-content: center; gap: var(--s-10); padding: var(--s-22); text-align: center; }
-.peek-link-title { margin: var(--s-8) 0 0; max-width: 60ch; overflow-wrap: anywhere; }
-.peek-link-site { margin: 0; color: var(--ink-soft); font-weight: 700; }
-.peek-link-url { margin: 0; max-width: 60ch; color: var(--ink-soft); overflow-wrap: anywhere; }
-.peek-link-url b { color: var(--ink-soft); }
-.peek-link-actions { display: flex; gap: var(--s-8); margin-top: var(--s-10); }
-.reader-loading { flex: 1; padding: var(--s-22); }
+.peek-link {
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-10);
+  padding: var(--s-22);
+  text-align: center;
+}
+.peek-link-title {
+  margin: var(--s-8) 0 0;
+  max-width: 60ch;
+  overflow-wrap: anywhere;
+}
+.peek-link-site {
+  margin: 0;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+.peek-link-url {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.peek-link-url b {
+  color: var(--ink-soft);
+}
+.peek-link-actions {
+  display: flex;
+  gap: var(--s-8);
+  margin-top: var(--s-10);
+}
+.reader-loading {
+  flex: 1;
+  padding: var(--s-22);
+}
 /* The off-thread render keeps the frame's box, and the outline inside it stays inside. */
-.html[aria-busy="true"] { overflow: hidden; }
+.html[aria-busy="true"] {
+  overflow: hidden;
+}
 /* The centre and full peeks are the UI kit's `Peek`, drawn over the window: nothing here places them. */
 
 /* The reader's trust glyph popover. */
-.trust-said { display: grid; gap: var(--s-6); box-sizing: border-box; width: 320px; padding: var(--s-10) var(--s-12); }
+.trust-said {
+  display: grid;
+  gap: var(--s-6);
+  box-sizing: border-box;
+  width: 320px;
+  padding: var(--s-10) var(--s-12);
+}
 /* The flag before the subject, in its colour (list.css). */
-.flag-mark { display: inline-flex; align-items: center; margin-right: var(--s-8); color: var(--warn); }
+.flag-mark {
+  display: inline-flex;
+  align-items: center;
+  margin-right: var(--s-8);
+  color: var(--warn);
+}
 /* ---- a calendar invitation: a card at the top of the message, drawn by us, never inside the
    sender's HTML. Layout only: the words are the UI kit's Label, the tag and the attendees its Chip,
    the three answers its SegmentedControl. ---- */
 .invite {
-  display: grid; gap: var(--s-10); margin: 0 0 var(--s-14); padding: var(--s-12) var(--s-14);
-  border: var(--hair) solid var(--line); border-radius: var(--r-media); background: var(--surface);
+  display: grid;
+  gap: var(--s-10);
+  margin: 0 0 var(--s-14);
+  padding: var(--s-12) var(--s-14);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-media);
+  background: var(--surface);
   box-shadow: var(--shadow-1);
 }
 /* The one row: the tag, what and when, the three answers, then Details. */
-.inv-row { display: flex; align-items: center; gap: var(--s-9); flex-wrap: wrap; }
-.inv-tag { flex: none; }
-.inv-what { flex: 1 1 200px; min-width: 0; display: grid; gap: var(--s-1); }
-.inv-title { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-control); line-height: var(--lh-title); }
-.inv-title.cancelled { text-decoration: line-through; }
-.inv-details { display: grid; gap: var(--s-10); padding-top: var(--s-9); border-top: var(--hair) solid var(--line-soft); }
-.inv-save { display: flex; justify-content: flex-end; }
-.inv-people { display: flex; flex-wrap: wrap; gap: var(--s-4); margin: 0; padding: 0; list-style: none; }
-.att.yes, .att.maybe, .att.waiting, .att.rest { display: inline-flex; }
-.att.no { text-decoration: line-through; }
-.inv-summary, .inv-comment, .inv-before { margin: 0; }
-.inv-about { padding-top: var(--s-9); border-top: var(--hair) solid var(--line-soft); }
-.inv-desc { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
-.inv-desc.folded { overflow: hidden; }
-.inv-acts { display: flex; flex-wrap: wrap; gap: var(--s-6); }
-.inv-noting { display: flex; align-items: center; gap: var(--s-6); }
-.inv-noting .inv-note-field { flex: 1 1 auto; min-width: 0; }
+.inv-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-9);
+  flex-wrap: wrap;
+}
+.inv-tag {
+  flex: none;
+}
+.inv-what {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: grid;
+  gap: var(--s-1);
+}
+.inv-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-control);
+  line-height: var(--lh-title);
+}
+.inv-title.cancelled {
+  text-decoration: line-through;
+}
+.inv-details {
+  display: grid;
+  gap: var(--s-10);
+  padding-top: var(--s-9);
+  border-top: var(--hair) solid var(--line-soft);
+}
+.inv-save {
+  display: flex;
+  justify-content: flex-end;
+}
+.inv-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.att.yes,
+.att.maybe,
+.att.waiting,
+.att.rest {
+  display: inline-flex;
+}
+.att.no {
+  text-decoration: line-through;
+}
+.inv-summary,
+.inv-comment,
+.inv-before {
+  margin: 0;
+}
+.inv-about {
+  padding-top: var(--s-9);
+  border-top: var(--hair) solid var(--line-soft);
+}
+.inv-desc {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.inv-desc.folded {
+  overflow: hidden;
+}
+.inv-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-6);
+}
+.inv-noting {
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+}
+.inv-noting .inv-note-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 /* A message's headers or its source: the title, a line about what is left out, the text as it
    came in the code face, selectable and scrolling inside the sheet, then the buttons. */
 .raw-text {
-  max-height: 60vh; overflow: auto; padding: var(--s-10) var(--s-12); box-sizing: border-box;
-  font-family: var(--font-code); font-size: var(--fs-meta); line-height: var(--lh-read); color: var(--ink);
-  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
-  background: var(--surface-2); border: var(--hair) solid var(--line-soft); border-radius: var(--r-tiny);
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--s-10) var(--s-12);
+  box-sizing: border-box;
+  font-family: var(--font-code);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-read);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  background: var(--surface-2);
+  border: var(--hair) solid var(--line-soft);
+  border-radius: var(--r-tiny);
 }

@@ -3,52 +3,157 @@
    (.35) and the drop target. Name, subject and snippet truncate with `.ds-truncate`. The star's fill is an SVG
    attribute, so this file colours it with `color`. */
 
-.ds-row[data-density=card]{
-  display:block; padding:0; margin-bottom:var(--s-5); border-radius:var(--r-card); background:var(--surface); color:var(--ink);
-  border:var(--hair) solid transparent; min-height:0;
+.ds-row[data-density="card"] {
+  display: block;
+  padding: 0;
+  margin-bottom: var(--s-5);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--ink);
+  border: var(--hair) solid transparent;
+  min-height: 0;
 }
-.ds-row[data-density=card] > .ds-row-words{ display:block; height:100%; }
-.ds-row[data-density=card][aria-selected=true]{ background:var(--raise); border-color:var(--accent-text); box-shadow:var(--shadow-1); color:var(--ink); }
-.ds-row[data-density=card][data-drop=target]{ background:var(--accent-soft); }
+.ds-row[data-density="card"] > .ds-row-words {
+  display: block;
+  height: 100%;
+}
+.ds-row[data-density="card"][aria-selected="true"] {
+  background: var(--raise);
+  border-color: var(--accent-text);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+}
+.ds-row[data-density="card"][data-drop="target"] {
+  background: var(--accent-soft);
+}
 
 /* The card under the keys shows where the keyboard is, so the list that holds it has no ring of
    its own round the cards. A list with no card under the keys draws one over them (the UI kit's). */
-.ds[data-modality=keyboard] .ds-virtual-list:focus{ outline:none; }
+.ds[data-modality="keyboard"] .ds-virtual-list:focus {
+  outline: none;
+}
 
-.ds-thread{ position:relative; box-sizing:border-box; height:100%; display:grid; grid-template-columns:10px minmax(0,1fr); gap:var(--s-10); align-items:start; padding:var(--s-10) var(--s-11); }
+.ds-thread {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: var(--s-10);
+  align-items: start;
+  padding: var(--s-10) var(--s-11);
+}
 
 /* Dot. */
-.ds-thread-dot{ padding-top:var(--s-6); }
-.ds-dot{
-  display:block; width:8px; height:8px; border-radius:var(--r-pill); background:var(--accent-text);
-  transition:opacity var(--t-quick) var(--e-out);
+.ds-thread-dot {
+  padding-top: var(--s-6);
 }
-.ds-row[data-emphasis=plain] .ds-dot{ opacity:0; }
+.ds-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent-text);
+  transition: opacity var(--t-quick) var(--e-out);
+}
+.ds-row[data-emphasis="plain"] .ds-dot {
+  opacity: 0;
+}
 
 /* Text. */
-.ds-thread-main{ min-width:0; }
-.ds-thread-from{ display:flex; align-items:baseline; gap:var(--s-7); min-width:0; }
-.ds-thread-name{ white-space:nowrap; overflow:hidden; font-size:var(--fs-body); font-weight:700; color:var(--ink); min-width:0; }
+.ds-thread-main {
+  min-width: 0;
+}
+.ds-thread-from {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-7);
+  min-width: 0;
+}
+.ds-thread-name {
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 0;
+}
 /* A right-to-left line is faded over its last 1.5em, whether it fits or not (`.ds-truncate`): the
    room is the name's own, so one that fits ends before the fade. */
-.ds-thread-name[dir=rtl]{ padding-left:1.5em; }
-.ds-row[data-emphasis=plain] .ds-thread-name{ font-weight:500; color:var(--ink-soft); }
-.ds-thread-via{ display:inline-flex; align-items:center; flex:none; font-family:var(--font-data); font-variant-numeric:tabular-nums; font-size:var(--fs-micro); color:var(--ink-soft); }
-.ds-thread-sub{ font-size:var(--fs-body); line-height:1.35; color:var(--ink); }
+.ds-thread-name[dir="rtl"] {
+  padding-left: 1.5em;
+}
+.ds-row[data-emphasis="plain"] .ds-thread-name {
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+.ds-thread-via {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-micro);
+  color: var(--ink-soft);
+}
+.ds-thread-sub {
+  font-size: var(--fs-body);
+  line-height: 1.35;
+  color: var(--ink);
+}
 /* Unread is said once, by the dot and the sender's weight: the subject keeps its own. */
-.ds-thread-snip{ font-size:var(--fs-meta); color:var(--ink-soft); }
+.ds-thread-snip {
+  font-size: var(--fs-meta);
+  color: var(--ink-soft);
+}
 /* The tail (time, tags, ⋯) ends the name's line, so the subject and the snippet run to the row's
    right inset under it. */
-.ds-thread-tail{ display:flex; align-items:baseline; gap:var(--s-5); flex:none; margin-left:auto; }
-.ds-thread-time{ font-family:var(--font-data); font-size:var(--fs-caption); color:var(--ink-soft); font-variant-numeric:tabular-nums; }
-.ds-thread-tags{ display:flex; gap:var(--s-4); align-items:center; }
+.ds-thread-tail {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-5);
+  flex: none;
+  margin-left: auto;
+}
+.ds-thread-time {
+  font-family: var(--font-data);
+  font-size: var(--fs-caption);
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.ds-thread-tags {
+  display: flex;
+  gap: var(--s-4);
+  align-items: center;
+}
 
 /* Star. */
-.ds-star{
-  position:absolute; left:6px; bottom:7px; width:22px; height:22px; border:0; padding:0; background:transparent;
-  cursor:default; display:grid; place-items:center; opacity:0; color:var(--ink-faint);
-  transition:opacity var(--t-quick) var(--e-out), color var(--t-quick) var(--e-out);
+.ds-star {
+  position: absolute;
+  left: 6px;
+  bottom: 7px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  color: var(--ink-faint);
+  transition:
+    opacity var(--t-quick) var(--e-out),
+    color var(--t-quick) var(--e-out);
 }
-.ds-row:hover .ds-star, .ds-star[aria-pressed=true]{ opacity:1; }
-.ds-star[aria-pressed=true]{ color:var(--warn); }
-.ds-star-glyph{ display:grid; place-items:center; }
+.ds-row:hover .ds-star,
+.ds-star[aria-pressed="true"] {
+  opacity: 1;
+}
+.ds-star[aria-pressed="true"] {
+  color: var(--warn);
+}
+.ds-star-glyph {
+  display: grid;
+  place-items: center;
+}
