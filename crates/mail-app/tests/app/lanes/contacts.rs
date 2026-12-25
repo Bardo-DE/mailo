@@ -138,33 +138,44 @@ fn a_sender_is_renamed_from_their_name_in_the_reader() {
     });
 }
 
-/// Return while the book is still being asked about the last letters takes what was typed, not
-/// who the menu offered for the first one.
+/// Return and Tab while the book is still being asked about the last letters are about what is
+/// typed, not who the menu offered for the first one: an address is taken as it is, and a name
+/// waits for its answer.
 #[test]
-fn return_before_the_book_answers_takes_the_address_typed() {
-    crate::lane(async move {
-        let mut window = Window::open(async |_| {}).await;
-        window.press(&[], Key::Char('c'), 1);
-        window.until("c opens a composer with To ready", |h| {
-            h.is_focused(".cpage .c-pin input")
-        });
-        window.type_text("a");
-        window.until("To offers somebody", |h| {
-            h.count(".ds-menu .ds-menu-item") > 0
-        });
+fn return_or_tab_before_the_book_answers_is_about_what_is_typed() {
+    for (case, first, rest, key, want) in [
+        ("an address", "a", "sa@example.test", Key::Enter, "asa"),
+        ("a name, Return", "a", "lan", Key::Enter, "Alan"),
+        ("a name, Tab", "a", "lan", Key::Tab, "Alan"),
+    ] {
+        crate::lane(async move {
+            let mut window = Window::open(async |_| {}).await;
+            window.press(&[], Key::Char('c'), 1);
+            window.until("c opens a composer with To ready", |h| {
+                h.is_focused(".cpage .c-pin input")
+            });
+            window.type_text(first);
+            window.until("To offers somebody", |h| {
+                h.count(".ds-menu .ds-menu-item") > 0
+            });
 
-        // Every connection the store reads on, taken: the book cannot answer.
-        let mut readers = Vec::new();
-        for _ in 0..STORE_READERS {
-            readers.push(window.store.read().await.expect("a reader"));
-        }
-        window.type_text("sa@example.test");
-        window.press(&[], Key::Enter, 1);
-        drop(readers);
+            // Every connection the store reads on, taken: the book cannot answer.
+            let mut readers = Vec::new();
+            for _ in 0..STORE_READERS {
+                readers.push(window.store.read().await.expect("a reader"));
+            }
+            window.type_text(rest);
+            window.press(&[], key, 1);
+            drop(readers);
 
-        let to = ".c-props [*|data-row=to]";
-        window.until("the address is in To", |h| chips(h, to) == 1);
-        let said = window.text(to);
-        assert!(said.contains("asa"), "somebody else is in To: {said}");
-    });
+            let to = ".c-props [*|data-row=to]";
+            window.until("one person is in To", |h| chips(h, to) == 1);
+            let said = window.text(to);
+            assert!(
+                said.contains(want),
+                "{case}: somebody else is in To: {said}"
+            );
+            window.until("no menu is left", |h| h.count(".ds-menu") == 0);
+        });
+    }
 }

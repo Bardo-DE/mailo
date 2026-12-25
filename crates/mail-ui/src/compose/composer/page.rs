@@ -368,6 +368,9 @@ pub struct Page {
     /// The text of To or Cc that [`Page::people`] and [`Page::groups`] were found for. The menu
     /// stands while the book is asked about what was typed since.
     pub offered_for: String,
+    /// The list whose Return or Tab came before the book's answer: its first row is taken when
+    /// it comes, unless something else is typed there first.
+    pub awaiting: Option<List>,
     pub misread: Option<Misread>,
     pub notice: Option<String>,
 }
@@ -449,6 +452,7 @@ impl Page {
             people,
             groups: Vec::new(),
             offered_for: String::new(),
+            awaiting: None,
             misread: None,
             notice: None,
         }

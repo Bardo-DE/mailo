@@ -758,7 +758,8 @@ fn a_link_is_edited_and_taken_off_from_its_field() {
                 && h.attr(FIELD, "value").as_deref() == Some("https://example.test/two")
         });
         window.press(&[PRIMARY], Key::Char('a'), 1);
-        window.press(&[], Key::Backspace, 1);
+        // Cut, not Backspace: on a Mac AppKit deletes for a field, and there is none here.
+        window.press(&[PRIMARY], Key::Char('x'), 1);
         window.press(&[], Key::Enter, 1);
         window.until("the link is off", |h| h.count(".c-body .m-a") == 0);
         assert_eq!(outline(&window.harness), ["p hello world"]);

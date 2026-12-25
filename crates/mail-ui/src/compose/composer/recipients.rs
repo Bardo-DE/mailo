@@ -35,6 +35,7 @@ pub fn typed(
     let committed = {
         let mut write = page.write();
         unmark(&mut write, list);
+        write.awaiting = None;
         if is_list(&value) {
             commit_list(&mut write, list, &value);
             true
@@ -71,9 +72,23 @@ async fn offer(mut page: Signal<Page>, list: List, value: String, client: &Clien
     if page.typed(list) != value {
         return;
     }
+    // It was given up as no address meanwhile, on leaving the field: a menu would open over
+    // whatever has the keyboard now.
+    if page.misread(list).is_some() {
+        return;
+    }
     (page.people, page.groups) = (people, groups);
     page.offered_for = value;
     let page = &mut *page;
+    if page.awaiting.take_if(|waiting| *waiting == list).is_some() {
+        match people_items(page, list).first() {
+            Some(first) => pick_person(page, list, &first.key),
+            None => {
+                commit_typed(page, list);
+            }
+        }
+        return;
+    }
     page.float = if people_items(page, list).is_empty() {
         Float::Closed
     } else {
@@ -172,6 +187,18 @@ fn is_bare(chip: &Person) -> bool {
 /// are about the text: a row found for fewer letters is somebody else.
 pub fn menu_is_current(page: &Page, list: List) -> bool {
     page.offered_for == page.typed(list)
+}
+
+/// Return or Tab under a menu that answers fewer letters than are typed ([`menu_is_current`]):
+/// an address is taken as typed, and anything else waits for the book, which was asked already.
+pub fn commit_ahead(page: &mut Page, list: List) {
+    use mail_core::client::compose::addresses::parse_addresses;
+    page.float = Float::Closed;
+    if parse_addresses(page.typed(list)).is_ok() {
+        commit_typed(page, list);
+    } else {
+        page.awaiting = Some(list);
+    }
 }
 
 /// What a group's row in the menu is keyed by: nothing an address can be, since an address's

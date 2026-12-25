@@ -32,8 +32,8 @@ use super::page::{Float, Guard, Page, PageKind, When, day_of};
 use super::protection::ProtectionRow;
 use super::receipt::ReceiptRow;
 use super::recipients::{
-    commit_typed, menu_is_current, name_from_book, people_items, pick_person, pop_last, remove,
-    typed,
+    commit_ahead, commit_typed, menu_is_current, name_from_book, people_items, pick_person,
+    pop_last, remove, typed,
 };
 use super::remind::RemindRow;
 use mail_core::client::provider::{provider, service_name};
@@ -638,8 +638,18 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                     write.float = Float::Closed;
                     return;
                 }
+                if menu.is_some() && chosen.is_none() && matches!(key.as_str(), "Tab" | "Enter") {
+                    commit_ahead(&mut page.write(), list);
+                    spawn(async move {
+                        name_from_book(page, &mail_ui_kit::live::client()).await;
+                    });
+                    if key == "Enter" {
+                        event.prevent_default();
+                    }
+                    return;
+                }
                 match (menu_key(&key), menu) {
-                    (Some(MenuKey::Enter), _) if chosen.is_none() => {
+                    (Some(MenuKey::Enter), None) => {
                         commit_typed(&mut page.write(), list);
                         spawn(async move {
                             name_from_book(page, &mail_ui_kit::live::client()).await;
@@ -689,6 +699,9 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                 onblur: move |_| {
                     let mut write = page.write();
                     if write.float == (Float::People { list, active: menu.unwrap_or(0) }) {
+                        return;
+                    }
+                    if write.awaiting == Some(list) {
                         return;
                     }
                     commit_typed(&mut write, list);
