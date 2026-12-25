@@ -24,6 +24,7 @@ use crate::widgets::send_mood::SendMood;
 use base_machine::time::FRAME_SLACK;
 use dioxus::prelude::*;
 use mail_ui_model::copy::controls;
+use ui_components::base::text::clip::clip_chars;
 use ui_components::base::vocab::shown_word;
 use ui_components::components::content::title_tip::use_tip;
 use ui_components::components::controls::progress::model::{Progress, ProgressStyle};
@@ -64,14 +65,18 @@ impl PillAction {
     }
 }
 
+/// How many characters of a stopped send's words the pill shows: two lines of the pill in the
+/// narrowest window, since Blitz clamps no lines and would cut a third with no `…`.
+const STOPPED_WORDS: usize = 96;
+
 /// The undo-send pill.
 ///
 /// `operation` is the send: `Running` while it counts down, `Idle` once it is sent. `Fatal` turns
 /// the pill `--danger`. `action` is the button's word while counting (`onundo` hears it either
 /// way). `refusal` is a second line under the text: why an Undo or Cancel was refused ("Too late
 /// to take it back"), or "No recipients". `stopped` is a send that did not go and is not being
-/// tried now: a warning mark stands where the ring was, the words are cut to two lines with the
-/// whole in their tip, a press on them is `onopen`'s and a cross after them is `ondismiss`'s.
+/// tried now: a warning mark stands where the ring was, the words are cut to two lines' worth,
+/// ending in `…`, with the whole in their tip, a press on them is `onopen`'s and a cross after them is `ondismiss`'s.
 #[component]
 pub fn SendPill(
     text: String,
@@ -103,6 +108,7 @@ pub fn SendPill(
     let data = common.data_attributes();
     let busy = (!sent && !stopped).then_some("true");
     let tip = use_tip(stopped.then(|| TipText::new(text.clone())));
+    let cut = clip_chars(&text, STOPPED_WORDS);
     rsx! {
         div {
             id: common.id.clone(),
@@ -146,7 +152,7 @@ pub fn SendPill(
                         let tip = tip.clone();
                         move |event| tip.mounted(&event)
                     },
-                    "{text}"
+                    "{cut}"
                 }
                 {tip.surface()}
                 button {

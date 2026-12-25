@@ -149,7 +149,7 @@ impl SettingsFile {
 }
 
 /// `read` when every value in it is one its setting takes, else why not: the whole file, or each
-/// key as "key: reason". A key this build does not know is no damage.
+/// key as "key: reason", one to a line. A key this build does not know is no damage.
 pub(super) fn usable(
     read: Result<Found<MailSettings>, String>,
 ) -> Result<Found<MailSettings>, String> {
@@ -162,5 +162,5 @@ pub(super) fn usable(
         .iter()
         .map(|invalid| format!("{}: {}", invalid.key, invalid.reason))
         .collect();
-    Err(said.join("; "))
+    Err(said.join("\n"))
 }

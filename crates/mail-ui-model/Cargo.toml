@@ -21,7 +21,7 @@ mail-domain.workspace = true
 mail-logic.workspace = true
 # A `mailto:` link, read (`ask.rs`).
 email-headers.workspace = true
-base-words = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
+base-words = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.4" }
 settings-types.workspace = true
 # A save that keeps the file's comments and spacing (`settings::text`). MIT OR Apache-2.0.
 toml_edit = "0.25"

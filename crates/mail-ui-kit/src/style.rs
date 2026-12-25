@@ -16,7 +16,7 @@ pub use css::{app, dim, pick_field, pick_time, reader_empty, sheet_actions, shee
 
 /// The UI kit's classes that mailo's own elements wear to look like one of its parts.
 pub(crate) mod worn {
-    /// Cut short with a fade where the text no longer fits.
+    /// Cut short with an ellipsis where the text no longer fits.
     pub const TRUNCATE: &str = "ds-truncate";
     /// The pop-up button's face.
     pub const POPUP: &str = "ds-popup";

@@ -243,3 +243,27 @@ fn after_a_delay_marks_what_stays_shown_and_not_what_was_passed_over() {
         );
     });
 }
+
+/// In a window too short for a whole pane, a message of one line has nothing under it to scroll
+/// to: the last frame is no taller than its page.
+#[test]
+fn a_one_line_message_in_a_short_window_has_no_blank_to_scroll_to() {
+    crate::lane(async move {
+        let mut window = open(|_| {}).await;
+        window
+            .harness
+            .resize_window(ui_blitz::Extent::new(480, 400));
+        window.open_subject(OTHER);
+        window.until("the message ends inside the reader", |h| {
+            let (Some(body), Some(message)) = (
+                h.rect(".reader-body"),
+                h.rect(".reader-body article.frame:last-of-type"),
+            ) else {
+                return false;
+            };
+            h.frame(FRAME)
+                .is_some_and(|frame| frame.text().contains("Something else"))
+                && message.bottom().0 <= body.bottom().0 + 0.5
+        });
+    });
+}

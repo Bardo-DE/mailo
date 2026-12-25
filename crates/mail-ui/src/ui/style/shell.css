@@ -96,6 +96,11 @@
 .add-account-waiting { display: flex; align-items: center; gap: var(--s-8); }
 .add-account-url { font-family: var(--font-data); font-size: var(--fs-help); color: var(--ink-soft); word-break: break-all; user-select: text; }
 .add-account-detail { margin: 0; font-size: var(--fs-help); color: var(--ink-soft); overflow-wrap: anywhere; user-select: text; }
+/* The question over damaged settings (`launch::gate`): each file's name, then why, its lines
+   kept, from the alert's leading edge. */
+.damaged-files { display: flex; flex-direction: column; gap: var(--s-12); align-self: stretch; margin-top: var(--s-12); text-align: left; }
+.damaged-name { font-size: var(--fs-control); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.damaged-why { margin-top: var(--s-2); font-family: var(--font-code); font-size: var(--fs-help); color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 /* A window too narrow for the sidebar's column has no divider to drag it by, and no stop of Tab's
    there. */
 .app[*|data-narrow] .ds-split-divider[*|data-shown=hidden] { visibility: hidden; }

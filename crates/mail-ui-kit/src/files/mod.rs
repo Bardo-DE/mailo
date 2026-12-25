@@ -21,6 +21,7 @@ use ui_components::prelude::*;
 
 use crate::motion::{Follow, tell};
 use crate::pending::Meter;
+use crate::style::css;
 use crate::view::{FileSheet, Shell};
 
 /// Where the sheets suggest and start, and Save writes: the downloads directory, unless the
@@ -159,14 +160,16 @@ pub fn Report(phase: Phase, verb: &'static str) -> Element {
                 work::messages(done)
             };
             rsx! {
-                Meter { label: format!("{verb}… {total}"), thousandths: u16::try_from(share).unwrap_or(1000) }
+                div { class: css::sheet_report,
+                    Meter { label: format!("{verb}… {total}"), thousandths: u16::try_from(share).unwrap_or(1000) }
+                }
             }
         }
         Phase::Finished(said) => rsx! {
-            div { role: "status", Label { text: said, role: LabelRole::Secondary } }
+            div { class: css::sheet_report, role: "status", Label { text: said, role: LabelRole::Secondary } }
         },
         Phase::Failed(why) => rsx! {
-            div { role: "alert",
+            div { class: css::sheet_report, role: "alert",
                 Label { text: why, role: LabelRole::Primary, style: LabelStyle::Headline }
             }
         },

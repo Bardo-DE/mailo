@@ -450,8 +450,7 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
         .find(|item| matches!(item.right, mail_ui_kit::menu::Right::Check(true)))
         .map(|item| item.key.clone());
     let marks = vec![
-        // Named, since a segment that is a picture alone says nothing else. gap(the UI kit): a named
-        // image-only segment takes no tip yet.
+        // Named, since a segment that is a picture alone says nothing else; the name is its tip.
         Choice::new(Mark::Bold, "")
             .with_icon(Icon::Bold)
             .with_name("Bold"),

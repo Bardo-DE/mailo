@@ -441,6 +441,61 @@ fn a_new_message_opens_here_every_way_and_a_draft_is_parked_brought_back_and_del
     });
 }
 
+/// A draft whose send failed says why over its body, apart from it.
+#[test]
+fn why_a_send_failed_stands_apart_from_the_body() {
+    crate::lane(async move {
+        const BANNER: &str = ".c-main .ds-inline-banner";
+        let mut window = Window::open(async |_| {}).await;
+        window.press(&[], Key::Char('c'), 1);
+        window.until("c opens a composer", |h| h.count(".cpage .c-body") == 1);
+        window.click(".cpage .c-title input");
+        window.type_text("Lunch plans");
+        window.press(&[], Key::Escape, 1);
+        window.until("Esc parks it", |h| h.count(".cpage") == 0);
+        window
+            .until_stored("the draft is kept", async |client| {
+                client
+                    .stored()
+                    .drafts(account())
+                    .await
+                    .is_ok_and(|drafts| drafts.iter().any(|draft| draft.subject == "Lunch plans"))
+            })
+            .await;
+        let draft = window
+            .client
+            .stored()
+            .drafts(account())
+            .await
+            .expect("the drafts")[0]
+            .id;
+        let failed = SendState::Failed {
+            reason: "550 mailbox unavailable".to_owned(),
+            retry: mail_domain::Retry::Fatal,
+        };
+        mail_core::fixtures::seed::set_draft_state(
+            &window.store,
+            draft,
+            &failed,
+            jiff::Timestamp::now(),
+        )
+        .await;
+        window.click("[*|data-place=\"Drafts\"]");
+        let row = "[*|role=option][*|aria-label*=\", Lunch plans, \"]";
+        window.until("Drafts lists it", |h| h.count(row) == 1);
+        window.click(row);
+        window.until("it says why", |h| {
+            h.count(BANNER) == 1 && h.count(".c-main .c-body") == 1
+        });
+        let banner = window.harness.rect(BANNER).expect("the banner");
+        let body = window.harness.rect(".c-main .c-body").expect("the body");
+        assert!(
+            body.top().0 - banner.bottom().0 >= 8.0,
+            "{banner:?} touches {body:?}"
+        );
+    });
+}
+
 #[test]
 fn a_mailto_link_opens_the_window_on_its_composer_and_sends_nothing() {
     crate::lane(async move {

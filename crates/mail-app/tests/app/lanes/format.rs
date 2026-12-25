@@ -156,6 +156,12 @@ fn a_selection_takes_marks_from_the_bubble_and_the_keys_and_backspace_unstyles_b
         window.until("the bubble is over the selection", |h| {
             h.count(&mark_segment(1)) == 1
         });
+        let bold = window.centre(&mark_segment(1));
+        window.harness.pointer_move(bold);
+        window.until("a segment that is a picture says its name", |h| {
+            h.text_of(".ds-tooltip")
+                .is_some_and(|tip| tip.contains("Bold"))
+        });
         window.click(&mark_segment(1));
         window.until("the bubble's Bold bolds it", |h| run_is(h, ".m-b", "move"));
         assert!(

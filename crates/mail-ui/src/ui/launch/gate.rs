@@ -1,9 +1,10 @@
 //! Before the window opens over a settings file that is there and cannot be read: a dialog that
-//! names each and asks. Use Defaults sets them aside (`mail_ui_model::damage::set_aside`) and opens;
+//! names each, with why on lines of its own, and asks. Use Defaults sets them aside (`mail_ui_model::damage::set_aside`) and opens;
 //! Quit ends mailo with every file as it was. Nothing in the window mounts, and so nothing reads
 //! or writes those files, before the answer.
 
 use super::Shell;
+use crate::ui::style::{STYLE, css};
 use dioxus::prelude::*;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
@@ -71,6 +72,7 @@ pub(super) fn Gate() -> Element {
     };
     rsx! {
         Frame { spaces,
+            style { {*STYLE} }
             match failed() {
                 Some(why) => rsx! {
                     Problem {
@@ -82,12 +84,22 @@ pub(super) fn Gate() -> Element {
                 None => rsx! {
                     Alert {
                         title: copy::titles::SETTINGS_UNREADABLE.to_owned(),
-                        message: Some(TextLine::from(copy::confirm::settings_unreadable(&files))),
+                        message: Some(TextLine::from(copy::confirm::SETTINGS_UNREADABLE_CHOICE.to_owned())),
                         style: AlertStyle::Warning,
                         buttons: vec![
                             AlertButton::new(copy::controls::USE_DEFAULTS, AlertRole::Normal, EventHandler::new(use_defaults)),
                             AlertButton::new(copy::controls::QUIT, AlertRole::Cancel, EventHandler::new(quit)),
                         ],
+                        div { class: css::damaged_files,
+                            for (name, why) in files {
+                                div { key: "{name}",
+                                    div { class: css::damaged_name, "{name}" }
+                                    // A parser's reason is several lines, its line number and
+                                    // the text at fault among them: they stay as written.
+                                    div { class: css::damaged_why, {why.trim_end()} }
+                                }
+                            }
+                        }
                     }
                 },
             }

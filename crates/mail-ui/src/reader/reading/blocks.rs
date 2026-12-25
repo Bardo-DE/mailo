@@ -28,7 +28,7 @@ pub fn Sandbox(
     #[props(default)]
     plain: bool,
     /// An earlier message's frame, as tall as what it holds (`super::fit`); the last message's
-    /// takes the room left instead.
+    /// takes the room left instead, and is never held taller than what it holds (`reader.css`).
     #[props(default)]
     fit: bool,
     /// The message the frame shows, which a reply asks for its selection (`super::selection`) and
@@ -108,7 +108,7 @@ pub fn Sandbox(
     // Fitted again whenever the frame, its width, the text size or the page's shape changes; a
     // fit still waiting for the document gives way to the new one.
     let mut fitting = use_hook(|| CopyValue::new(None::<Task>));
-    use_effect(use_reactive!(|text, fit, plain, key, tone, drawing| {
+    use_effect(use_reactive!(|text, plain, key, tone, drawing| {
         let _ = (width(), changed());
         let Some(mounted) = frame() else {
             return;
@@ -123,7 +123,7 @@ pub fn Sandbox(
             if let Some(drawing) = drawing {
                 super::tone::dress(handle, tone, drawing);
             }
-            let Some(measured) = super::fit::fit(handle, text, plain, fit) else {
+            let Some(measured) = super::fit::fit(handle, text, plain) else {
                 return;
             };
             if !plain {
@@ -135,7 +135,7 @@ pub fn Sandbox(
             if *relaxed.peek() != measured.drawn.relaxed {
                 relaxed.set(measured.drawn.relaxed);
             }
-            if fit && *height.peek() != measured.height {
+            if *height.peek() != measured.height {
                 height.set(measured.height);
             }
         })));
@@ -162,7 +162,8 @@ pub fn Sandbox(
     }
     let style = match (fit, height()) {
         (true, Some(px)) => format!("height: {px}px;"),
-        _ => String::new(),
+        (false, Some(px)) => format!("--page-height: {px}px;"),
+        (_, None) => String::new(),
     };
     let keys = use_keys();
     // Kept with the document it was taken in (`key`): a frame given other html is a new

@@ -48,10 +48,12 @@ pub(in crate::ui) mod tests {
     /// The custom properties mailo's own rules use that the stylesheet does not declare: the
     /// element that needs one carries it as an inline `style`, set from Rust beside the number it
     /// comes from (the window's root its sidebar width, the swiped sidebar its offset, and the UI
-    /// kit's root the Space's ink and tint, a swatch its Space's colours).
+    /// kit's root the Space's ink and tint, a swatch its Space's colours, the last message's frame
+    /// how tall its page is).
     const PER_ELEMENT: &[&str] = &[
         "--side-w",
         "--space-dx",
+        "--page-height",
         "--f-ink",
         "--f-solid",
         "--dot-c1",

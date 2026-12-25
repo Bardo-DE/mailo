@@ -14,32 +14,11 @@ use crate::widgets::thread_row_star::StarButton;
 use dioxus::prelude::*;
 use ui_components::base::press::Press;
 use ui_components::base::text::base::dir_of;
-use ui_components::base::text::clip::clip_chars;
 use ui_components::base::vocab::{Check, RowState, Shortcut};
 use ui_components::components::content::text_runs::{TextLine, text};
 use ui_components::components::lists::row::row::{Row, relay};
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::root::common::Common;
-
-/// How many characters of a name the name column holds before it must fade: the column at
-/// the narrowest window (980 px), which leaves the list
-/// column about 352 px and, after the list's padding, the row's padding and border, the dot
-/// column, the grid gaps, the tail (a data-10 time and a chip) and the via mark, about 196 px for
-/// the name; at 13.5 / 700 a Karla character averages about 7.4 px.
-/// A name within it is drawn whole; only a longer one gets `.ds-truncate`'s end fade, because
-/// CSS cannot ask Blitz whether text overflows and a fade on text that fits eats its
-/// last letters.
-const NAME_BUDGET: usize = 26;
-
-/// The name span's class list: a name longer than the column (what [`clip_chars`] would cut) fades
-/// at its end (`.ds-truncate`); one that fits is drawn whole.
-fn name_class(name: &str, budget: usize) -> String {
-    if clip_chars(name, budget) == name {
-        css::ds_thread_name.to_owned()
-    } else {
-        format!("{} {TRUNCATE}", css::ds_thread_name)
-    }
-}
 
 /// One mail row: a [`Row`] whose `content` is the thread's own layout.
 ///
@@ -91,7 +70,7 @@ pub fn ThreadRow(
             div { class: css::ds_thread_main,
                 div { class: css::ds_thread_from,
                     span {
-                        class: name_class(&name, NAME_BUDGET),
+                        class: "{css::ds_thread_name} {TRUNCATE}",
                         dir: dir_of(&name),
                         onpointerenter: back.part_enter(on_sender),
                         onpointerleave: back.part_leave(on_sender),
@@ -147,31 +126,6 @@ pub fn ThreadRow(
             onpointerleave: back.leave(onpointerleave),
             onpointerdown: relay(onpointerdown),
             common,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{NAME_BUDGET, name_class};
-
-    const FITS: &str = "ds-thread-name";
-    const FADES: &str = "ds-thread-name ds-truncate";
-
-    #[test]
-    fn only_a_name_longer_than_its_column_fades() {
-        const CASES: &[(&str, &str)] = &[
-            ("", FITS),
-            ("Dana Okafor", FITS),
-            // Exactly the budget: 26 characters.
-            ("Abcdefghij Klmnopqrs Tuvwx", FITS),
-            ("Abcdefghij Klmnopqrs Tuvwxy", FADES),
-            ("Maximilian Alexander von Hohenberg-Wittelsbach", FADES),
-            // Characters, not bytes: 21 characters in 24 bytes.
-            ("Léa Martin-Ørsted-Åsa", FITS),
-        ];
-        for (name, want) in CASES {
-            assert_eq!(name_class(name, NAME_BUDGET), *want, "{name:?}");
         }
     }
 }

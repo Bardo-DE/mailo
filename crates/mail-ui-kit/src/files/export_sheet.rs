@@ -179,8 +179,8 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                         }
                     }
                 }
+                Report { phase: phase(), verb: "Exporting" }
                 div { class: css::sheet_actions,
-                    Report { phase: phase(), verb: "Exporting" }
                     SheetClose { label: "Cancel".to_owned(), on_close: move |()| super::close(shell) }
                     Button {
                         answers: Answers::Return,

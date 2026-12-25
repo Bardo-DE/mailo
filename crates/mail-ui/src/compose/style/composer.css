@@ -42,6 +42,8 @@
 /* the document: one surface, like writing a letter, set as the reader sets a message (its frame's
    14 px, 1.5 and paragraph gap in `reading::html_sheet`), so what is written is what is read */
 .c-main { flex: 1 0 auto; display: flex; flex-direction: column; padding: var(--s-16) var(--s-18) var(--s-18); background: var(--surface); }
+/* Why something was not done, over the body: as far from it as from the header above. */
+.c-notice { flex: none; margin-bottom: var(--s-16); }
 /* The body fills the page, so a press anywhere under the text is a press in it. */
 .c-edit { position: relative; flex: 1 0 auto; display: flex; flex-direction: column; }
 .c-surface { display: flex; flex-direction: column; flex: 1 0 auto; }

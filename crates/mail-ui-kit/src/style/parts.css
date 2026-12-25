@@ -74,14 +74,15 @@
 .pick-field { min-width: 0; width: 100%; }
 /* The layout of the sheets that ask for a file or a rule: the UI kit's `Sheet` is the panel, and
    what is here places the parts inside it. A column of form rows, then a row of buttons at the
-   trailing end with the default one last. */
+   trailing end with the default one last. What a run says stands on its own line over the
+   buttons, so however long it is they stay side by side; a path in it wraps anywhere. */
 .sheet-form { display: grid; gap: var(--s-12); padding: var(--s-16); min-width: 0; }
 .sheet-path { display: flex; align-items: center; gap: var(--s-6); min-width: 0; width: 100%; }
 .sheet-path-field { flex: 1; min-width: 0; }
 .sheet-actions {
   display: flex; align-items: center; justify-content: flex-end; gap: var(--s-8); flex-wrap: wrap;
 }
-.sheet-actions > [role="status"] { flex: 1; min-width: 0; }
+.sheet-report { min-width: 0; overflow-wrap: anywhere; }
 /* An account's row in Settings › Accounts leads with its provider's mark at the size of a row's
    tile, as Add Account…'s is: the UI kit's marks step from 14 to a 64 px avatar, with none between. */
 .acct-mark { width: var(--row-icon-tile); height: var(--row-icon-tile); border-radius: var(--r-tiny); font-size: var(--fs-control); }

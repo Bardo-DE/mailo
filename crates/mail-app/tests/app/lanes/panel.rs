@@ -126,9 +126,17 @@ fn return_exports_and_a_failed_export_keeps_the_path_typed() {
         window.press(&[PRIMARY], Key::Char('a'), 1);
         window.type_text(&target.display().to_string());
         window.press(&[], Key::Enter, 1);
+        // What is said stands over the buttons, not among them, where its length would part them.
         window.until("the folder that is not there is said", |h| {
-            h.count(".sheet-actions [*|role=\"alert\"]") == 1
+            h.count(".sheet-form > [*|role=\"alert\"]") == 1
         });
+        let top = |selector: &str| window.harness.rect(selector).expect(selector).top().0;
+        let cancel = top(".sheet-actions button:first-child");
+        assert_eq!(
+            cancel,
+            top(ASKED_TO_EXPORT),
+            "Cancel and Export are side by side"
+        );
         std::fs::create_dir_all(&later).unwrap();
         window.press(&[], Key::Enter, 1);
         window.until("it is written where it was asked for", |_| target.exists());

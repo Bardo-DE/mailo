@@ -46,17 +46,8 @@ pub fn tidy_more(count: usize) -> String {
     format!("{count} more")
 }
 
-/// Under [`super::titles::SETTINGS_UNREADABLE`]: each file and why, then what each button does.
-pub fn settings_unreadable(files: &[(String, String)]) -> String {
-    let said: Vec<String> = files
-        .iter()
-        .map(|(name, why)| format!("{name}: {why}."))
-        .collect();
-    format!(
-        "{} Use Defaults sets each file aside as “.bad” and starts from defaults. Quit leaves them as they are.",
-        said.join(" ")
-    )
-}
+/// Under [`super::titles::SETTINGS_UNREADABLE`], over each file and why: what each button does.
+pub const SETTINGS_UNREADABLE_CHOICE: &str = "Use Defaults sets each file aside as “.bad” and starts from defaults. Quit leaves them as they are.";
 
 /// Asked once at launch while another application opens email links; Settings › General's row
 /// asks the same later.

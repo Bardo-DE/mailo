@@ -308,7 +308,7 @@ fn Writing(draft: DraftId, shell: Signal<Shell>, standing: Standing) -> Element 
 
 /// Whether the page in hand is still the draft: it holds words not yet written, or says what
 /// the stored draft says. One the draft was changed under, from another window or the command
-/// line, is loaded again.
+/// line, is loaded again, and so is one whose send failed: it says why.
 async fn still_stands(client: &Client, page: Signal<Page>) -> bool {
     let (draft, saved) = {
         let page = page.peek();
@@ -317,11 +317,10 @@ async fn still_stands(client: &Client, page: Signal<Page>) -> bool {
     match saved {
         Saved::Dirty => true,
         Saved::Opened => false,
-        Saved::Clean => client
-            .stored()
-            .draft(draft)
-            .await
-            .is_ok_and(|stored| page.peek().apply_to(&stored, stored.updated) == stored),
+        Saved::Clean => client.stored().draft(draft).await.is_ok_and(|stored| {
+            !matches!(stored.state, SendState::Failed { .. })
+                && page.peek().apply_to(&stored, stored.updated) == stored
+        }),
     }
 }
 
@@ -495,6 +494,7 @@ fn PageView(
                             severity: Severity::Info,
                             text: notice,
                             onclose: move |()| page.write().notice = None,
+                            common: mail_ui_kit::common::classed(css::c_notice),
                         }
                     }
                     // `/` › Attachment opens the picker the foot's Attach does.

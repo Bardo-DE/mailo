@@ -1,8 +1,6 @@
 /* ThreadRow: a mail row's content inside a `Row` of the Card density. The row is a card with the dot and the words in a grid, the tail ending the first line. The
    `Row`'s own state draws the selection (a raised card with an accent hairline), the dragged source
-   (.35) and the drop target. Subject and snippet truncate with `.ds-truncate`; the name only when
-   `ThreadRow` finds it longer than its column's character budget (`NameFit`), since a fade on a name
-   that fits eats its last letters and Blitz cannot tell CSS it overflows. The star's fill is an SVG
+   (.35) and the drop target. Name, subject and snippet truncate with `.ds-truncate`. The star's fill is an SVG
    attribute, so this file colours it with `color`. Attribute selectors carry `*|`
   . */
 

@@ -14,8 +14,7 @@
 .list-head > .list-title:first-child {
   margin-left: calc(var(--s-4) + var(--hair) + var(--s-11) + 2 * var(--s-10) - var(--s-12) - var(--s-8));
 }
-/* A long place name gives way to the tools: it fades out (the UI kit's `.ds-truncate`), never under
-   a button. */
+/* A long place name gives way to the tools: it is cut short, never under a button. */
 .list-title > * { min-width: 0; overflow: hidden; white-space: nowrap; }
 /* The toolbar's search, after its tools, where the Mac keeps it: the magnifier. */
 .list-head .bar { display: flex; align-items: center; flex: none; }
@@ -23,7 +22,7 @@
    (the field's face at its weight, the operators as its chips, a leading magnifier), at the
    toolbar's height, across the header; where it looks at its end, quiet, or in the danger ink
    when it cannot be run; then Save as View and the ×. The words take the room between and give
-   way first, faded at the end of it, then a long reason why it cannot be run. */
+   way first, ending in an ellipsis, then a long reason why it cannot be run. */
 .list-head.searching { gap: var(--s-4); }
 .search-face {
   display: flex; align-items: center; gap: var(--s-8); flex: 1 1 auto; min-width: 0;
@@ -36,10 +35,10 @@
 .search-terms {
   display: flex; align-items: center; gap: var(--s-6); flex: 1 1 auto; min-width: 0;
   overflow: hidden; white-space: nowrap;
-  mask-image: linear-gradient(to right, var(--ink) calc(100% - 1.5em), transparent);
 }
 .search-terms > * { flex: none; }
 .search-words { font-size: var(--fs-reading); font-weight: var(--fw-shell-field); color: var(--ink); }
+.search-terms > .search-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .search-scope {
   flex: none; white-space: nowrap;
   font-size: var(--fs-meta); color: var(--ink-soft);

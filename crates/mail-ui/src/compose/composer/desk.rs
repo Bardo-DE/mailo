@@ -306,7 +306,7 @@ pub(super) fn leave(
 }
 
 /// Save a page whose view has gone, and list it in Today; one nothing was put in is thrown away.
-async fn set_aside(desk: Desk, draft: DraftId, page: Signal<Page>) {
+async fn set_aside(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
     // Opened again before this ran, so it is being written, not put aside; or sent, and let go.
     if *desk.current.peek() == Some(page) || desk.page(draft) != Some(page) {
         return;
@@ -326,8 +326,10 @@ async fn set_aside(desk: Desk, draft: DraftId, page: Signal<Page>) {
             today.write().unpark(&draft);
         }
         kept => {
-            if let Err(why) = kept {
-                log::warn!("park: {why}");
+            match kept {
+                // The page says what is stored now: opened again, it is compared with that.
+                Ok(_) => page.write().saved = Saved::Clean,
+                Err(why) => log::warn!("park: {why}"),
             }
             let title = if snapshot.subject.trim().is_empty() {
                 "Draft".to_owned()

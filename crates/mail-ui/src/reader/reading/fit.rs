@@ -135,7 +135,8 @@ const LET_GO: &str = "data-mailo-relaxed";
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Measured {
     pub drawn: Drawn,
-    /// How tall the page is, for a frame that is as tall as what it holds.
+    /// How tall the page is: an earlier message's frame is this tall, and the last one's is never
+    /// held taller than this.
     pub height: Option<f32>,
 }
 
@@ -144,14 +145,14 @@ pub(super) struct Measured {
 /// be wider than the frame (a newsletter laid out for 800 px, its tables and pictures fixed at
 /// that width, in a narrower pane), when it is the frame's width over the page's own. When the
 /// width is a cell's wish rather than what the page holds, the cells let go of it instead
-/// ([`RELAXED`]). A `plain` message wraps to any width, and is only drawn at `text`. With `tall`,
-/// the height the frame should have. `None` while the frame has no width, or no document.
+/// ([`RELAXED`]). A `plain` message wraps to any width, and is only drawn at `text`. With the
+/// page's height. `None` while the frame has no width, or no document.
 ///
 /// Every step is made here and now, the document laid out again after each, so nothing is read
-/// that an earlier fit left behind. A `tall` frame's page is measured against a viewport one
+/// that an earlier fit left behind. The page is measured against a viewport one
 /// pixel high, so a page that fills its viewport (`html { height: 100% }`) measures what it
 /// holds, not the height it was last given.
-pub(super) fn fit(handle: &NodeHandle, text: f32, plain: bool, tall: bool) -> Option<Measured> {
+pub(super) fn fit(handle: &NodeHandle, text: f32, plain: bool) -> Option<Measured> {
     let (size, window) = {
         let doc = handle.try_doc()?;
         let size = doc.get_node(handle.node_id())?.final_layout().size;
@@ -162,7 +163,7 @@ pub(super) fn fit(handle: &NodeHandle, text: f32, plain: bool, tall: bool) -> Op
     }
     let scale = window.scale();
     let whole = ((size.width * scale) as u32, (size.height * scale) as u32);
-    let seen = (whole.0, if tall { scale.ceil() as u32 } else { whole.1 });
+    let seen = (whole.0, scale.ceil() as u32);
     subdoc::in_frame(handle, |doc| {
         let scroll = doc.viewport_scroll();
         let look = |doc: &mut BaseDocument, size: (u32, u32)| {
@@ -193,7 +194,7 @@ pub(super) fn fit(handle: &NodeHandle, text: f32, plain: bool, tall: bool) -> Op
                 }
             }
         }
-        let height = if tall { content_height(doc) } else { None };
+        let height = content_height(doc);
         look(doc, whole);
         doc.resolve_at_frame_time();
         doc.set_viewport_scroll(scroll);

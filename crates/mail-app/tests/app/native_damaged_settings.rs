@@ -78,6 +78,11 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
             said.contains("keyboard.json") && said.contains("settings.toml"),
             "{said:?}"
         );
+        // Each file's name stands on a line of its own, over why.
+        assert_eq!(window.count(".damaged-name"), 2);
+        let name = window.rect(".damaged-name").expect("a name");
+        let why = window.rect(".damaged-why").expect("why");
+        assert!(name.bottom().0 <= why.top().0, "{name:?} {why:?}");
         assert_eq!(
             window.count(".card"),
             0,

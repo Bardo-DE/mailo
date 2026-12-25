@@ -65,14 +65,14 @@ thiserror   = { version = "2" }
 log         = { version = "0.4" }
 # The UI kit's own crates, at one tag: the window's crates name them through here so no two crates can
 # disagree on the version or on the features `ui-blitz` and `ui-harness` carry.
-keymap = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
-settings-types = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
-ui-blitz = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3", features = ["pdf", "print", "spell"] }
-ui-components = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
-ui-harness = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3", features = ["pdf"] }
-ui-host-hooks = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
+keymap = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.4" }
+settings-types = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.4" }
+ui-blitz = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.4", features = ["pdf", "print", "spell"] }
+ui-components = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.4" }
+ui-harness = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.4", features = ["pdf"] }
+ui-host-hooks = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.4" }
 # The state machines a control runs (`Machine`) and the clock they run on (`time::clock`).
-base-machine = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
+base-machine = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.4" }
 # dioxus is an alpha, built from the fork patched in below.
 dioxus = "0.8.0-alpha.4"
 dioxus-ssr = "0.8.0-alpha.4"
@@ -101,8 +101,8 @@ hmac = "0.12"
 ammonia = "4"
 # Every kind of file as a page of one of a few shapes, and the card such a page is drawn in. Each
 # format is a feature, asked for where it is needed.
-anyview = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.3.2", default-features = false }
-anyview-card = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.3.2" }
+anyview = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.3.3", default-features = false }
+anyview-card = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.3.3" }
 html5ever = "0.40"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
 mail-parser = { version = "1.0", features = ["full_encoding"] }
@@ -152,8 +152,8 @@ zeroize = "1"
 # whether or not that layout is built, and without it the line breaker handed a paragraph holding
 # one (a newsletter's `<img align="left">`) loops for ever. Features unify, so naming it here turns
 # it on for the one blitz-dom every crate shares (`lanes/floats.rs`).
-blitz-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "5693e94d4c7f78c3b962bfe9132a9c8fb420f778", default-features = false, features = ["svg", "system-fonts", "custom-widget", "accessibility", "floats"] }
-dioxus-native-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "5693e94d4c7f78c3b962bfe9132a9c8fb420f778", default-features = false, features = ["svg", "system-fonts", "accessibility"] }
+blitz-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d", default-features = false, features = ["svg", "system-fonts", "custom-widget", "accessibility", "floats"] }
+dioxus-native-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d", default-features = false, features = ["svg", "system-fonts", "accessibility"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -325,7 +325,7 @@ anyrender_vello_gpu = { git = "https://github.com/Bardo-DE/anyrender", rev = "61
 const-array-vec = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
 # The renderer's own crate, which anyrender takes from the registry: one copy of it, so a vendored
 # build (the Flatpak's) has one folder for it.
-debug_timer = { git = "https://github.com/Bardo-DE/blitz", rev = "5693e94d4c7f78c3b962bfe9132a9c8fb420f778" }
+debug_timer = { git = "https://github.com/Bardo-DE/blitz", rev = "ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d" }
 dioxus = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
 dioxus-asset-resolver = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
 dioxus-cli-config = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }

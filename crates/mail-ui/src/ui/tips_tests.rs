@@ -89,8 +89,7 @@ async fn every_icon_button_in_the_composer_has_a_tip() {
 /// Every icon-only button in `page` has one tip, and there are at least `least` of them.
 fn every_tip(page: &str, least: usize) {
     // A tip is the UI kit's: no element carries a bare `title` the browser would draw its own way. An
-    // iframe's title is its accessible name, not a tip. gap(the UI kit): the UI kit's own provider mark
-    // and Space dot still write one.
+    // iframe's title is its accessible name, not a tip.
     let raw: Vec<&str> = page
         .split('<')
         .filter_map(|tag| tag.split('>').next())

@@ -27,7 +27,7 @@ email-quote.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
 # The attachments mailo does not draw itself: every format but SVG (nothing a sender sends is drawn
 # as one) and PDF (`mail-core` draws those), and the card a page is drawn in.
-anyview = { workspace = true, features = ["archive", "book", "font", "image", "media", "office", "table", "text", "tree"], optional = true }
+anyview = { workspace = true, features = ["archive", "book", "code", "exr", "font", "image", "jxl", "markdown", "media", "office", "table", "text", "tree"], optional = true }
 anyview-card = { workspace = true, optional = true }
 mime.workspace = true
 settings-types.workspace = true

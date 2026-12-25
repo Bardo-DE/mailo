@@ -180,9 +180,24 @@ dependencies = [
 
 [[package]]
 name = "alloc-no-stdlib"
+version = "2.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc7bb162ec39d46ab1ca8c77bf72e890535becd1751bb45f64c597edb4c8c6b3"
+
+[[package]]
+name = "alloc-no-stdlib"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2fb6cfd47bf496ff64095c20eaba0c201404ee38714d4142fcfa1dc334fcc7a"
+
+[[package]]
+name = "alloc-stdlib"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e76a019e91224d279006ff972f1e984179a6e9feb050adba6ce8274aef23195"
+dependencies = [
+ "alloc-no-stdlib 2.0.4",
+]
 
 [[package]]
 name = "allocator-api2"
@@ -335,8 +350,9 @@ dependencies = [
 [[package]]
 name = "anyview"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.2#1cb93b6e0cb482a6f25597e496248c30498bbfd1"
+source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.3#3b78985d05b5767aabcff50856b68489f1b8bfd6"
 dependencies = [
+ "anyview-psd",
  "bzip2",
  "calamine",
  "cfb 0.16.0",
@@ -344,12 +360,15 @@ dependencies = [
  "csv",
  "encoding_rs",
  "flate2",
+ "icns",
  "image",
+ "jxl-oxide",
  "lofty",
  "matroska-demuxer",
  "mp4parse",
  "pdfrum",
  "percent-encoding",
+ "pulldown-cmark",
  "quick-xml 0.42.0",
  "resvg",
  "roxmltree 0.21.3",
@@ -358,8 +377,10 @@ dependencies = [
  "serde_json",
  "sevenz-rust2",
  "skrifa 0.49.0",
+ "syntect",
  "tar",
  "tiny-skia",
+ "two-face",
  "wuff",
  "xz4rust",
  "zip",
@@ -368,13 +389,18 @@ dependencies = [
 [[package]]
 name = "anyview-card"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.2#1cb93b6e0cb482a6f25597e496248c30498bbfd1"
+source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.3#3b78985d05b5767aabcff50856b68489f1b8bfd6"
 dependencies = [
  "anyview",
  "dioxus",
  "ui-blitz",
  "ui-components",
 ]
+
+[[package]]
+name = "anyview-psd"
+version = "0.1.0"
+source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.3#3b78985d05b5767aabcff50856b68489f1b8bfd6"
 
 [[package]]
 name = "app_units"
@@ -690,7 +716,7 @@ dependencies = [
 [[package]]
 name = "base-clock"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-time",
  "futures-timer",
@@ -699,7 +725,7 @@ dependencies = [
 [[package]]
 name = "base-fs"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-time",
  "rustix",
@@ -709,7 +735,7 @@ dependencies = [
 [[package]]
 name = "base-ids"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -718,7 +744,7 @@ dependencies = [
 [[package]]
 name = "base-machine"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "futures-timer",
  "serde",
@@ -727,12 +753,12 @@ dependencies = [
 [[package]]
 name = "base-spawn"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 
 [[package]]
 name = "base-time"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "futures-timer",
  "jiff",
@@ -743,7 +769,7 @@ dependencies = [
 [[package]]
 name = "base-words"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-words-macros",
 ]
@@ -751,7 +777,7 @@ dependencies = [
 [[package]]
 name = "base-words-macros"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -762,7 +788,7 @@ dependencies = [
 [[package]]
 name = "base-xdg"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -799,6 +825,15 @@ checksum = "1234e852bd48ae6d619546b7c7ca6f79941cf654302e7d4eba96a13b57711505"
 dependencies = [
  "http",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bincode"
+version = "1.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1f45e9417d87227c7a56d22e471c6206462cba514c7590c09aff4cf6d1ddcad"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -839,6 +874,12 @@ name = "bit-vec"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b71798fca2c1fe1086445a7258a4bc81e6e49dcd24c8d0dd9a1e57395b603f51"
+
+[[package]]
+name = "bit_field"
+version = "0.10.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb2907cc03d08cdb1c6724ad0670ce67c4a71e1c45a6d7635224011714cfc4b1"
 
 [[package]]
 name = "bitfields"
@@ -927,7 +968,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -973,7 +1014,7 @@ dependencies = [
 [[package]]
 name = "blitz-embed"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "blitz-dom",
  "blitz-embed-types",
@@ -988,12 +1029,12 @@ dependencies = [
 [[package]]
 name = "blitz-embed-types"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -1004,7 +1045,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -1024,7 +1065,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -1049,7 +1090,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -1151,11 +1192,21 @@ dependencies = [
 
 [[package]]
 name = "brotli-decompressor"
+version = "5.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a32acac15fe1967bc3986b2a6347dffc965602354ea6f450ad07e8bfd253583"
+dependencies = [
+ "alloc-no-stdlib 2.0.4",
+ "alloc-stdlib",
+]
+
+[[package]]
+name = "brotli-decompressor"
 version = "6.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2"
 dependencies = [
- "alloc-no-stdlib",
+ "alloc-no-stdlib 3.0.0",
 ]
 
 [[package]]
@@ -2005,7 +2056,7 @@ dependencies = [
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 
 [[package]]
 name = "debug_unsafe"
@@ -2362,7 +2413,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native"
 version = "0.7.0"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 dependencies = [
  "android-activity",
  "anyrender",
@@ -2398,7 +2449,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.7.0"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -2980,12 +3031,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "exr"
+version = "1.74.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb29d0be702adf92c645d9b2f93472906ba83d400e59f98adb3770ce5c18c2f6"
+dependencies = [
+ "bit_field",
+ "half",
+ "lebe",
+ "miniz_oxide 0.8.9",
+ "multiversion",
+ "smallvec",
+ "zune-inflate",
+]
+
+[[package]]
 name = "fallible_collections"
 version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a88c69768c0a15262df21899142bc6df9b9b823546d4b4b9a7bc2d6c448ec6fd"
 dependencies = [
  "hashbrown 0.13.2",
+]
+
+[[package]]
+name = "fancy-regex"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "998b056554fbe42e03ae0e152895cd1a7e1002aec800fdc6635d20270260c46f"
+dependencies = [
+ "bit-set 0.8.0",
+ "regex-automata",
+ "regex-syntax",
 ]
 
 [[package]]
@@ -3990,6 +4067,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "icns"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5ccfbad7e08da70a5b48a924994a5afd93125ce5d45a3b0ba0b8da7bda59a40"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4164,11 +4250,13 @@ dependencies = [
  "bytemuck",
  "byteorder-lite",
  "color_quant",
+ "exr",
  "gif",
  "image-webp",
  "moxcms 0.8.1",
  "num-traits",
  "png",
+ "qoi",
  "tiff",
  "zune-core",
  "zune-jpeg",
@@ -4456,6 +4544,182 @@ dependencies = [
 ]
 
 [[package]]
+name = "jxl-bitstream"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b480e752277e29eb4054f69546887a9b84656fe78c08f54ba5850ced98a378fe"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
+name = "jxl-coding"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd972bcd125e776f1eb241ac50e39f956095a1c2770c64736c968f8946bd9a3c"
+dependencies = [
+ "jxl-bitstream",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-color"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f316b1358c1711755b3ee8e8cb5c4a1dad12e796233088a7a513440782de80b2"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-frame"
+version = "0.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d967c6fd669c7c01060b5022d8835fa82fd46b06ffc98b549f17600a097c2b3"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-modular",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "jxl-vardct",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-grid"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01671307879a033bfa52e6e8784b941aca770b3f3a7d33830b455b6844f793fb"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
+name = "jxl-image"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5f752d62577c702a94dbbce4045caf08cb58639e8a4d56464b40ecf33ffe565"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-grid",
+ "jxl-oxide-common",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-jbr"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e35d032bcec660647828527ff42c6f5776d2fd44b8357f9f6d9ac6dc07218e46"
+dependencies = [
+ "brotli-decompressor 5.0.3",
+ "jxl-bitstream",
+ "jxl-frame",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-modular",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "jxl-vardct",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-modular"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2a2f045b24c738dd91d482be385512b512721ae08a671bd4b27bf1c47f215235"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-grid",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-oxide"
+version = "0.12.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d36c662923f47586880211f3bc7c0d83fb3a9b410d278c7bde93450748abeef3"
+dependencies = [
+ "brotli-decompressor 5.0.3",
+ "jxl-bitstream",
+ "jxl-color",
+ "jxl-frame",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-jbr",
+ "jxl-oxide-common",
+ "jxl-render",
+ "jxl-threadpool",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-oxide-common"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b62394c5021b3a9e7e0dbb2d639d555d019090c9946c39f6d3b09d390db4157b"
+dependencies = [
+ "jxl-bitstream",
+]
+
+[[package]]
+name = "jxl-render"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d34386bfdb6a19b5a30cc9beb4d475d537422c31ae8c39bb69640fcce3fcaf19"
+dependencies = [
+ "bytemuck",
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-color",
+ "jxl-frame",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-modular",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "jxl-vardct",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-threadpool"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25f15eb830aa77a7f21148d72e153562a26bfe570139bd4922eab1908dd499d3"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
+name = "jxl-vardct"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce72a18c6d3a47172ab6c479be2bdb56f22066b5d7092663f03b4490820b4511"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-grid",
+ "jxl-modular",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "tracing",
+]
+
+[[package]]
 name = "k256"
 version = "0.13.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4491,7 +4755,7 @@ dependencies = [
 [[package]]
 name = "keymap"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "keyboard-types",
  "thiserror 2.0.21",
@@ -4614,6 +4878,12 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 dependencies = [
  "spin",
 ]
+
+[[package]]
+name = "lebe"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "lexical"
@@ -5584,6 +5854,28 @@ dependencies = [
  "log",
  "num-traits",
  "static_assertions",
+]
+
+[[package]]
+name = "multiversion"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb8a68be21d0755f83bfe47e79b896cc732687cf1903f0e50585e8d6ecc53076"
+dependencies = [
+ "multiversion-macros",
+ "target-features",
+]
+
+[[package]]
+name = "multiversion-macros"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a05e0c3c3e4edaa21d87c645852ed0b0c3663752bcc6ec43353bd6189dce35e1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "target-features",
 ]
 
 [[package]]
@@ -6686,7 +6978,7 @@ dependencies = [
 [[package]]
 name = "parley_web"
 version = "0.2.0"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 dependencies = [
  "icu_locale_core",
  "icu_properties",
@@ -7465,10 +7757,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qoi"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
+dependencies = [
+ "bytemuck",
+]
 
 [[package]]
 name = "quick-error"
@@ -8427,7 +8739,7 @@ dependencies = [
 [[package]]
 name = "settings-types"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-ids",
  "base-words",
@@ -8440,7 +8752,7 @@ dependencies = [
 [[package]]
 name = "settings-types-macros"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -9159,7 +9471,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=5693e94d4c7f78c3b962bfe9132a9c8fb420f778#5693e94d4c7f78c3b962bfe9132a9c8fb420f778"
+source = "git+https://github.com/Bardo-DE/blitz?rev=ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d#ccac4ef56b92ab748c82e57a1c7046bbd6ec4d8d"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
@@ -9297,6 +9609,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "syntect"
+version = "5.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "656b45c05d95a5704399aeef6bd0ddec7b2b3531b7c9e900abbf7c4d2190c925"
+dependencies = [
+ "bincode",
+ "fancy-regex",
+ "flate2",
+ "fnv",
+ "once_cell",
+ "regex-syntax",
+ "serde",
+ "serde_derive",
+ "thiserror 2.0.21",
+ "walkdir",
+]
+
+[[package]]
 name = "system-configuration"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9349,6 +9679,12 @@ dependencies = [
  "filetime",
  "libc",
 ]
+
+[[package]]
+name = "target-features"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1bbb9f3c5c463a01705937a24fdabc5047929ac764b2d5b9cf681c1f5041ed5"
 
 [[package]]
 name = "tauri-winrt-notification"
@@ -9834,6 +10170,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "two-face"
+version = "0.5.3+bat-0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8476eba391d01c32d3ef40325aa305a890d797aa57d906d14ac632479ceb22b5"
+dependencies = [
+ "serde",
+ "serde_derive",
+ "syntect",
+]
+
+[[package]]
 name = "twofish"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9874,7 +10221,7 @@ dependencies = [
 [[package]]
 name = "ui-blitz"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "anyrender",
  "anyrender_vello_gpu",
@@ -9920,7 +10267,7 @@ dependencies = [
 [[package]]
 name = "ui-components"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-ids",
  "base-machine",
@@ -9938,7 +10285,7 @@ dependencies = [
 [[package]]
 name = "ui-core"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-machine",
  "base-words",
@@ -9951,7 +10298,7 @@ dependencies = [
 [[package]]
 name = "ui-emoji"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-xdg",
  "fontique 0.14.0",
@@ -9960,7 +10307,7 @@ dependencies = [
 [[package]]
 name = "ui-harness"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -9992,7 +10339,7 @@ dependencies = [
 [[package]]
 name = "ui-host-hooks"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-fs",
  "dioxus",
@@ -10004,7 +10351,7 @@ dependencies = [
 [[package]]
 name = "ui-motion"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-ids",
  "base-machine",
@@ -10017,7 +10364,7 @@ dependencies = [
 [[package]]
 name = "ui-style"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.3#f9228ca4f427f867bab9df6033faa888244dce72"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.4#6d42d7e35c8b01d87376e6c964237e130c6b0537"
 dependencies = [
  "base-clock",
  "base-ids",
@@ -11759,7 +12106,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6a992b57b3d1ee972b2e3fd9225e44793104d49818836dd812d5459187712dd"
 dependencies = [
- "brotli-decompressor",
+ "brotli-decompressor 6.4.2",
  "bytes",
  "flate2",
 ]
@@ -12208,6 +12555,15 @@ name = "zune-core"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d56377fd46368984a170bc5aac5567e52ca5da874caa60bea39fcbca78fb658b"
+
+[[package]]
+name = "zune-inflate"
+version = "0.2.56"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f41c20b71bae2b388b396e3316503f6f3a02174633e33fa0f8bda9d8ecd3e7e1"
+dependencies = [
+ "simd-adler32",
+]
 
 [[package]]
 name = "zune-jpeg"

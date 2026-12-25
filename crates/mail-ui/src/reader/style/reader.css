@@ -84,10 +84,9 @@ article.frame + article.frame header.reader-meta { padding-top: var(--s-12); }
 article.frame header.reader-meta + .html[*|data-plain="false"] { margin-top: calc(-1 * var(--s-12)); }
 /* An earlier message folded to one line: who, a snippet of what, and when; a press opens it. */
 .fold-line { display: flex; align-items: center; gap: var(--s-8); min-width: 0; margin-top: var(--s-10); margin-bottom: var(--s-10); }
-/* The name is drawn whole; the snippet takes what is left and fades out at its end, as the UI kit's
-   `.ds-truncate` does (Blitz draws no ellipsis; a mask reads only the alpha). */
+/* The name is drawn whole; the snippet takes what is left and ends in an ellipsis. */
 .fold-name { flex: none; white-space: nowrap; unicode-bidi: plaintext; }
-.fold-snippet { flex: 1 1 0; overflow: hidden; white-space: nowrap; min-width: 0; unicode-bidi: plaintext; mask-image: linear-gradient(to right, var(--ink) calc(100% - 1.5em), transparent); }
+.fold-snippet { flex: 1 1 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; unicode-bidi: plaintext; }
 article.frame + article.frame { border-top: var(--hair) solid var(--line-soft); }
 /* Whatever else the reader puts under the messages (the inline reply) is inset as their heads are. */
 .reader-body > :not(.frame):not(.inline-reply) { margin-left: var(--s-18); margin-right: var(--s-18); margin-bottom: var(--s-18); }
@@ -104,10 +103,14 @@ article.frame + article.frame { border-top: var(--hair) solid var(--line-soft); 
 }
 /* An earlier message that is open is as tall as what it holds (`reading/fit.rs` sets its height
    once its page is laid out, from a short start so a page that fills its viewport measures its
-   content); the last one takes the room left (a single message fills the pane). */
+   content); the last one takes the room left (a single message fills the pane), and where there
+   is little, 320px or what its page holds (`--page-height`) if that is less, so a short message
+   gives the reader nothing blank to scroll to. */
 .html { width: 100%; height: 240px; flex: none; border: 0; background: var(--foreign-ground); display: block; }
 .html[*|data-fit="true"] { height: 48px; }
-article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 320px; }
+article.frame:last-of-type .html {
+  height: auto; min-height: min(320px, var(--page-height, 320px)); flex: 1 0 min(320px, var(--page-height, 320px));
+}
 /* A plain-text message has no page of its own: it sits on the reader's ground. */
 .html[*|data-plain="true"] { background: var(--surface); }
 /* A message drawn dark sits on the dark surface from the first frame, before its page is laid

@@ -64,7 +64,7 @@ fn Phases() -> Element {
             Phase::Finished("1204 message(s) read; 1204 kept in local folders; 0 already there".to_owned()),
             Phase::Failed("There is nothing at ~/gone.mbox.".to_owned()),
         ] {
-            div { class: "sheet-actions", Report { phase, verb: "Importing" } }
+            div { class: "sheet-form", Report { phase, verb: "Importing" } }
         }
     }
 }

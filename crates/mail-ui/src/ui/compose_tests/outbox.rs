@@ -173,11 +173,13 @@ async fn a_refused_sends_pill_opens_the_draft_with_the_reason() {
         })
         .await;
 
+    // Longer than the pill's two lines hold.
+    let reason = format!("550 {}", "mailbox unavailable, ".repeat(10));
     held_as(
         &store,
         draft.id,
         SendState::Failed {
-            reason: "550 mailbox unavailable".to_owned(),
+            reason: reason.clone(),
             retry: Retry::Fatal,
         },
     )
@@ -186,6 +188,8 @@ async fn a_refused_sends_pill_opens_the_draft_with_the_reason() {
     window
         .drawn_until(&mut refused, |markup| markup.contains("Not sent: 550"))
         .await;
+    let pill = dioxus_ssr::render(&window.dom);
+    assert!(pill.contains("…</button>"), "cut with no mark:\n{pill}");
     click(
         &mut window.dom,
         refused.all("class", "ds-send-pill-open")[0],
@@ -193,7 +197,7 @@ async fn a_refused_sends_pill_opens_the_draft_with_the_reason() {
     let mut back = crate::ui::fixtures::Seen::default();
     let markup = window
         .drawn_until(&mut back, |markup| {
-            markup.contains("c-body") && markup.contains("Not sent: 550 mailbox unavailable")
+            markup.contains("c-body") && markup.contains(&format!("Not sent: {reason}"))
         })
         .await;
     assert!(

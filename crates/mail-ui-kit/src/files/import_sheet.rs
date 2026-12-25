@@ -227,8 +227,8 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                         }
                     }
                 }
+                Report { phase: phase(), verb: "Importing" }
                 div { class: css::sheet_actions,
-                    Report { phase: phase(), verb: "Importing" }
                     SheetClose { label: "Cancel".to_owned(), on_close: move |()| super::close(shell) }
                     Button {
                         answers: Answers::Return,
