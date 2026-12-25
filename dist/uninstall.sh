@@ -27,6 +27,7 @@ gone "$UNIT_DEST"
 
 step "3/3 the entry, the icon and the binary"
 gone "$DESKTOP_DEST"
+gone "$ALIAS_DEST"
 gone "$OLD_DESKTOP_DEST"
 for size in $ICON_SIZES; do
   gone "$(icon_dest "$size")"

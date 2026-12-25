@@ -4,7 +4,7 @@
 #   dbus-run-session -- ./packaging/smoke/window.sh <command>...
 #
 # Needs Xvfb and xdotool. What it proves: the program starts with no account, opens a visible
-# window of mailo's class (org.bardo.Mail), and is alive some seconds later without a panic. It
+# window of mailo's class (io.github.PoHsuanLai.mailo), and is alive some seconds later without a panic. It
 # does not look at what is drawn.
 set -euo pipefail
 
@@ -37,7 +37,7 @@ program=$!
 shown=
 for _ in $(seq 90); do
     kill -0 "$program" 2>/dev/null || failed "it ended before showing a window"
-    if xdotool search --onlyvisible --class org.bardo.Mail >/dev/null 2>&1; then
+    if xdotool search --onlyvisible --class io.github.PoHsuanLai.mailo >/dev/null 2>&1; then
         shown=yes
         break
     fi

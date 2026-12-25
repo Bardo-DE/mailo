@@ -45,7 +45,8 @@ fi
 
 step "3/5 the binary, the desktop entry and the icon"
 put 755 "$BUILT" "$BIN_DEST"
-put 644 "$DIST/org.bardo.Mail.desktop" "$DESKTOP_DEST"
+put 644 "$DIST/io.github.PoHsuanLai.mailo.desktop" "$DESKTOP_DEST"
+put 644 "$DIST/org.bardo.Mail.desktop" "$ALIAS_DEST"
 gone "$OLD_DESKTOP_DEST"
 for size in $ICON_SIZES; do
   put 644 "$(icon_src "$size")" "$(icon_dest "$size")"
@@ -68,7 +69,7 @@ else
 fi
 if command -v restorecon >/dev/null && [ -n "$SUDO" ]; then
   # shellcheck disable=SC2046 # one path per size
-  asroot restorecon -F "$BIN_DEST" "$DESKTOP_DEST" $(for size in $ICON_SIZES; do icon_dest "$size"; done) "$UNIT_DEST"
+  asroot restorecon -F "$BIN_DEST" "$DESKTOP_DEST" "$ALIAS_DEST" $(for size in $ICON_SIZES; do icon_dest "$size"; done) "$UNIT_DEST"
 fi
 if manager_present; then
   # --global: every user's graphical-session.target wants the unit, whichever session starts it.

@@ -44,7 +44,8 @@ if ldd /usr/bin/mailo | grep 'not found'; then
     fail "libraries are missing"
 fi
 
-files=(/usr/bin/mailo /usr/share/applications/org.bardo.Mail.desktop)
+files=(/usr/bin/mailo /usr/share/applications/io.github.PoHsuanLai.mailo.desktop
+    /usr/share/applications/org.bardo.Mail.desktop)
 for size in 16 32 48 64 128 256 512; do
     files+=("/usr/share/icons/hicolor/${size}x${size}/apps/mailo.png")
 done

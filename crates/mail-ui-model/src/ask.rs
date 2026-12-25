@@ -10,7 +10,7 @@
 //!
 //! `mailo open --reply <thread>` and `--archive <thread>` are a banner's buttons;
 //! `mailo open --inbox <account>` is a summary's click. `mailo mailto:…` is how the desktop
-//! runs the scheme's handler (`packaging/org.bardo.Mail.desktop`, `%u`). Everything else on the
+//! runs the scheme's handler (`packaging/io.github.PoHsuanLai.mailo.desktop`, `%u`). Everything else on the
 //! command line is the CLI's, and [`parse_args`] says so by answering `None`.
 //!
 //! What the window does with an ask (show it, run it) is the window's: it reads [`Ask::kind`].

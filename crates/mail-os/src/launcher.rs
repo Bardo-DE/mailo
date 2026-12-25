@@ -72,12 +72,8 @@ impl std::fmt::Debug for Launcher {
 pub fn platform(runtime: &tokio::runtime::Handle) -> Option<Launcher> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let id = std::env::var("FLATPAK_ID").ok();
-        let desktop = unity::desktop_id(id.as_deref()).to_owned();
-        Some(Launcher(Arc::new(unity::Unity::new(
-            desktop,
-            session::Session::start(runtime),
-        ))))
+        let bus = session::Session::start(runtime);
+        Some(Launcher(Arc::new(unity::Unity::new(bus))))
     }
     #[cfg(target_os = "macos")]
     {

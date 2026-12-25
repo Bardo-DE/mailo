@@ -3,12 +3,9 @@
 //! the operating-system pieces name the same ones, and `packaging/` (which a test reads against
 //! these) is the only other place they are written.
 
-/// The desktop entry's id (`packaging/org.bardo.Mail.desktop`): the window's app id (the Wayland
-/// `app_id` and X11 `WM_CLASS`, so the desktop matches the window to its entry), and the
-/// entry a notification names.
-pub const DESKTOP_ID: &str = "org.bardo.Mail";
-
-/// The reverse-DNS id of the packaged application: the Flatpak's app id, the macOS bundle
+/// The reverse-DNS id of the application: the Linux desktop entry's name
+/// (`packaging/io.github.PoHsuanLai.mailo.desktop`) and the window's app id (the Wayland `app_id`
+/// and X11 `WM_CLASS`, so the desktop matches the window to its entry), the Flatpak's app id, the macOS bundle
 /// identifier (`CFBundleIdentifier`), the Windows AppUserModelID, and the name the running
 /// window owns on the session bus for [`HANDOFF_PATH`].
 pub const BUNDLE_ID: &str = "io.github.PoHsuanLai.mailo";

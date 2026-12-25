@@ -3,8 +3,7 @@ Type=Application
 Name=Mailo
 GenericName=Mail Client
 Comment=Read and send mail
-# The app id the window sets (`APP_ID` in `ui/launch/native.rs`) is `org.bardo.Mail`, the name of
-# this file, so a launcher, a dock and a banner match the window and the notifications to this entry.
+# The app id the window sets (`mail_domain::app::BUNDLE_ID`) is the name of this file, so a launcher, a dock and a banner match the window and the notifications to this entry.
 Exec=/usr/local/bin/mailo %u
 Icon=mailo
 Terminal=false
@@ -12,10 +11,10 @@ Categories=Network;Email;
 MimeType=x-scheme-handler/mailto;
 Keywords=mail;email;imap;pop3;smtp;
 StartupNotify=true
-StartupWMClass=org.bardo.Mail
-# The id this entry had before it was named for the app: a shell carries pins, layout and history
-# kept under the old id over to this one.
-X-Flatpak-RenamedFrom=mailo.desktop;
+StartupWMClass=io.github.PoHsuanLai.mailo
+# The ids this entry had before: a shell carries pins, layout and history
+# kept under an old id over to this one.
+X-Flatpak-RenamedFrom=org.bardo.Mail.desktop;mailo.desktop;
 # mailo resolves keys to actions itself (keymap, through the UI kit), so the desktop's key remapper
 # passes ⌘ through as Super rather than rewriting it as Ctrl for this window.
 X-Key-Remap-Profile=keymap-aware

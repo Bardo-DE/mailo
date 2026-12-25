@@ -1,0 +1,12 @@
+[Desktop Entry]
+# The entry under the id mailo had before: a default mail app or a pin chosen under that id still
+# opens mailo. It is shown in no menu.
+Type=Application
+Name=mailo
+Exec=/usr/local/bin/mailo %u
+Icon=mailo
+Terminal=false
+NoDisplay=true
+StartupNotify=true
+StartupWMClass=io.github.PoHsuanLai.mailo
+X-Key-Remap-Profile=keymap-aware

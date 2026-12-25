@@ -31,6 +31,7 @@ depends = "$auto"
 recommends = "xdg-desktop-portal"
 assets = [
     ["target/release/mailo", "usr/bin/", "755"],
+    ["../../packaging/io.github.PoHsuanLai.mailo.desktop", "usr/share/applications/", "644"],
     ["../../packaging/org.bardo.Mail.desktop", "usr/share/applications/", "644"],
     ["../../packaging/icons/hicolor/16x16/apps/mailo.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
     ["../../packaging/icons/hicolor/32x32/apps/mailo.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
@@ -47,6 +48,7 @@ name = "mailo"
 summary = "A desktop mail client"
 assets = [
     { source = "target/release/mailo", dest = "/usr/bin/mailo", mode = "755" },
+    { source = "../../packaging/io.github.PoHsuanLai.mailo.desktop", dest = "/usr/share/applications/io.github.PoHsuanLai.mailo.desktop", mode = "644" },
     { source = "../../packaging/org.bardo.Mail.desktop", dest = "/usr/share/applications/org.bardo.Mail.desktop", mode = "644" },
     { source = "../../packaging/icons/hicolor/16x16/apps/mailo.png", dest = "/usr/share/icons/hicolor/16x16/apps/mailo.png", mode = "644" },
     { source = "../../packaging/icons/hicolor/32x32/apps/mailo.png", dest = "/usr/share/icons/hicolor/32x32/apps/mailo.png", mode = "644" },

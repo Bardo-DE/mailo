@@ -12,8 +12,10 @@ ROOT="$(cd "$DIST/.." && pwd)"
 PREFIX="${MAILO_PREFIX:-/usr/local}"
 UNIT_DIR="${MAILO_UNIT_DIR:-/etc/systemd/user}"
 BIN_DEST="$PREFIX/bin/mailo"
-DESKTOP_DEST="$PREFIX/share/applications/org.bardo.Mail.desktop"
-# Where an earlier install put the entry, under the id it had before it was named for the app.
+DESKTOP_DEST="$PREFIX/share/applications/io.github.PoHsuanLai.mailo.desktop"
+# The hidden entry that keeps a default or a pin chosen under the id before this one working.
+ALIAS_DEST="$PREFIX/share/applications/org.bardo.Mail.desktop"
+# Where an earlier install put the entry, under its first id.
 OLD_DESKTOP_DEST="$PREFIX/share/applications/mailo.desktop"
 # The icon at each size it is drawn at: icon_src and icon_dest name one size's file.
 ICON_SIZES="16 32 48 64 128 256 512"

@@ -20,8 +20,8 @@ hand must not restart in a loop.
 
 | To | How | Where |
 | --- | --- | --- |
-| The notification server | `org.freedesktop.Notifications.Notify`: app name `mailo`, icon `mailo`, summary the sender, body the subject, action `default`, hints `category=email.arrived`, `desktop-entry=org.bardo.Mail`, `x-mailo-thread`, `x-mailo-account` | `mail-core/src/agent/notify/desktop.rs` |
-| The dock | `com.canonical.Unity.LauncherEntry.Update("application://org.bardo.Mail.desktop", {count, count-visible})`, every account's unread conversations (the inbox, or the followed folders too, as Settings says), read when the store is written to, at most every 2 s, and said again every minute | `mail-app/src/cli/session.rs`, `mail-os/src/launcher/` |
+| The notification server | `org.freedesktop.Notifications.Notify`: app name `mailo`, icon `mailo`, summary the sender, body the subject, action `default`, hints `category=email.arrived`, `desktop-entry=io.github.PoHsuanLai.mailo`, `x-mailo-thread`, `x-mailo-account` | `mail-core/src/agent/notify/desktop.rs` |
+| The dock | `com.canonical.Unity.LauncherEntry.Update("application://io.github.PoHsuanLai.mailo.desktop", {count, count-visible})`, every account's unread conversations (the inbox, or the followed folders too, as Settings says), read when the store is written to, at most every 2 s, and said again every minute | `mail-app/src/cli/session.rs`, `mail-os/src/launcher/` |
 
 With a watch running, the window leaves the launcher count to it (`mail_core::agent::watching::running`):
 a dock forgets a count when its sender leaves the bus, so a count sent by a window would vanish when
@@ -46,8 +46,7 @@ the person is already reading, and raises the window: the request keeps the toke
 window's surface (the only way a compositor lets a window that exists take the keyboard; on X11, with
 no token, or without xdg-activation it is a plain focus). A token is good once, so of several URIs in
 one `Open` only the first request carries it. Only when no window answers does `mailo open` open one.
-The name is the Flatpak's app id; the desktop entry's id (`org.bardo.Mail`, the window's `app_id`)
-is not a name on the bus. There is no D-Bus activation file:
+The name is the desktop entry's id, the window's `app_id` and the Flatpak's app id. There is no D-Bus activation file:
 nothing yet needs a closed mailo to be started by a method call, because the watch starts it.
 
 ## What it reads

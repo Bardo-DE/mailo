@@ -103,7 +103,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         .with_runtime(runtime.clone())
         .with_last_window(resident.last_window())
         .with_handle(app.clone())
-        .with_app_id(AppId(mail_domain::app::DESKTOP_ID.to_owned()))
+        .with_app_id(AppId(mail_domain::app::BUNDLE_ID.to_owned()))
         .with_net(original.net())
         .with_frame_links(original.links())
         // ⌘+, ⌘− and ⌘0 are the reader's text size (`reading.text_zoom`), as in Mail, kept in
