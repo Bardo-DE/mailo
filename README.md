@@ -127,7 +127,8 @@ cargo build --release -p mail-app      # produces target/release/mailo
   `.dmg` in `target/macos/`.
 - **Windows:** Visual Studio's build tools. `./packaging/windows/msi.ps1` builds with
   `--no-default-features` and makes the MSI with `cargo wix` and `packaging/windows/main.wxs`
-  (WiX Toolset v3).
+  (WiX Toolset v3). It installs `mailo.exe`, for a terminal, and `mailow.exe`, which the Start
+  menu and `mailto:` links run so that no console window opens.
 
 The default features (`desktop`, `anyview`) add links to the UI kit desktop's own services and previews of every other kind of attachment;
 the macOS and Windows packages are built without them.

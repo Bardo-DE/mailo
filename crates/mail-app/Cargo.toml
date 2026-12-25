@@ -9,6 +9,8 @@ rust-version.workspace = true
 description = "A desktop mail client: IMAP, POP3, JMAP and SMTP over a local SQLite store"
 repository = "https://github.com/Bardo-DE/mailo"
 authors.workspace = true
+# `mailow` is a second binary; `cargo run` means this one.
+default-run = "mailo"
 # Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
 autotests = false
 
@@ -67,6 +69,13 @@ path = "src/lib.rs"
 name = "mailo"
 path = "src/main.rs"
 
+# What the Windows Start menu runs, so that no console opens beside the window. The installer's
+# alone (`packaging/windows/msi.ps1`): no other system has a use for it.
+[[bin]]
+name = "mailow"
+path = "src/bin/mailow.rs"
+required-features = ["windows-launcher"]
+
 [features]
 # Desktop extras (design/36 rule 3): what only our desktop has. Here: a saved file opens in
 # anyview, the desktop's viewer, over the session bus (`downloads/open.rs` in `mail-ui-kit`), with
@@ -82,6 +91,8 @@ desktop = ["mail-ui-kit/desktop"]
 # pictures and pages with anyview whether it is on or off, and never reaches the card
 # (`scripts/check-boundary.sh`).
 anyview = ["mail-ui/anyview"]
+# Builds `mailow.exe` (`src/bin/mailow.rs`), for the Windows installer.
+windows-launcher = []
 
 [dependencies]
 mail-domain.workspace = true

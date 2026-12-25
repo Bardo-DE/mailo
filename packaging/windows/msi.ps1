@@ -12,8 +12,10 @@ Set-Location (Join-Path $PSScriptRoot "../..")
 
 # The C runtime is linked in: a clean Windows does not have the Visual C++ one.
 $env:RUSTFLAGS = "-C target-feature=+crt-static"
-# `desktop` is our desktop's extras: not in a Windows build.
-cargo build --release --locked --no-default-features -p mail-app --bin mailo
+# `desktop` is our desktop's extras: not in a Windows build. `mailow.exe` is what the Start menu
+# runs (crates/mail-app/src/bin/mailow.rs).
+cargo build --release --locked --no-default-features --features windows-launcher `
+    -p mail-app --bin mailo --bin mailow
 
 # Where main.wxs looks for the icon.
 New-Item -ItemType Directory -Force target/wix | Out-Null

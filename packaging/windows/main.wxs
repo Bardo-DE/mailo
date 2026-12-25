@@ -6,8 +6,11 @@
   $(var.CargoTargetDir)\wix\mailo.ico before this is built.
 
   Per machine, into Program Files\mailo, with a Start menu entry. mailo is registered as a handler
-  for mailto: links (Settings, Apps, Default apps), which starts `mailo.exe "mailto:…"`, the
-  command line's own way of opening a composer on a link. Unsigned: signing would be `signtool`
+  for mailto: links (Settings, Apps, Default apps), which starts `mailow.exe "mailto:…"`: that
+  hands the link to `mailo.exe`, the command line's own way of opening a composer on it.
+
+  The Start menu and the handler run `mailow.exe`, which opens no console window; `mailo.exe` is
+  the program itself, for a terminal too. Unsigned: signing would be `signtool`
   on the MSI with a code-signing certificate from CI secrets, after `cargo wix`.
 
   The UpgradeCode is mailo's for good: every later installer must carry the same one, or it
@@ -72,6 +75,15 @@
                     KeyPath="yes" />
             </Component>
 
+            <Component Id="Launcher" Guid="*">
+                <File
+                    Id="MailowExe"
+                    Name="mailow.exe"
+                    DiskId="1"
+                    Source="$(var.CargoTargetBinDir)\mailow.exe"
+                    KeyPath="yes" />
+            </Component>
+
             <!--
               mailto: through the Default apps settings: a ProgID that opens the link, and the
               capabilities that offer it. Windows asks the user before it becomes the default;
@@ -81,13 +93,13 @@
                 <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\mailo.mailto">
                     <RegistryValue Type="string" Value="URL:MailTo Protocol (mailo)" KeyPath="yes" />
                     <RegistryValue Type="string" Name="URL Protocol" Value="" />
-                    <RegistryValue Type="string" Key="DefaultIcon" Value="[APPLICATIONFOLDER]mailo.exe,0" />
-                    <RegistryValue Type="string" Key="shell\open\command" Value="&quot;[APPLICATIONFOLDER]mailo.exe&quot; &quot;%1&quot;" />
+                    <RegistryValue Type="string" Key="DefaultIcon" Value="[APPLICATIONFOLDER]mailow.exe,0" />
+                    <RegistryValue Type="string" Key="shell\open\command" Value="&quot;[APPLICATIONFOLDER]mailow.exe&quot; &quot;%1&quot;" />
                 </RegistryKey>
                 <RegistryKey Root="HKLM" Key="SOFTWARE\mailo\Capabilities">
                     <RegistryValue Type="string" Name="ApplicationName" Value="mailo" />
                     <RegistryValue Type="string" Name="ApplicationDescription" Value="Read and send mail" />
-                    <RegistryValue Type="string" Name="ApplicationIcon" Value="[APPLICATIONFOLDER]mailo.exe,0" />
+                    <RegistryValue Type="string" Name="ApplicationIcon" Value="[APPLICATIONFOLDER]mailow.exe,0" />
                     <RegistryValue Type="string" Key="URLAssociations" Name="mailto" Value="mailo.mailto" />
                 </RegistryKey>
                 <RegistryValue Root="HKLM" Key="SOFTWARE\RegisteredApplications" Type="string" Name="mailo" Value="SOFTWARE\mailo\Capabilities" />
@@ -100,7 +112,7 @@
                     Id="MailoShortcut"
                     Name="mailo"
                     Description="Read and send mail"
-                    Target="[APPLICATIONFOLDER]mailo.exe"
+                    Target="[APPLICATIONFOLDER]mailow.exe"
                     WorkingDirectory="APPLICATIONFOLDER"
                     Icon="mailo.ico">
                     <!-- Registers an id a toast can name mailo by; `notify/desktop.rs` says why it does not yet. -->
@@ -112,6 +124,7 @@
 
         <Feature Id="Main" Title="mailo" Level="1" ConfigurableDirectory="APPLICATIONFOLDER">
             <ComponentRef Id="Binary" />
+            <ComponentRef Id="Launcher" />
             <ComponentRef Id="MailtoHandler" />
             <ComponentRef Id="StartMenuEntry" />
         </Feature>

@@ -27,7 +27,7 @@ impl Program {
     /// The program an executable at `path` is. The program asks the operating system for its
     /// own path (`std::env::current_exe`) and hands it here.
     ///
-    /// `mailo`, but not one under a `deps` directory, where cargo builds the test binaries.
+    /// `mailo` (`mailo.exe` on Windows), but not one under a `deps` directory, where cargo builds the test binaries.
     pub fn of_executable(path: &Path) -> Self {
         if path
             .parent()
@@ -36,9 +36,11 @@ impl Program {
         {
             return Program::Other;
         }
-        match path.file_name().and_then(|name| name.to_str()) {
-            Some("mailo") => Program::Installed,
-            _ => Program::Other,
+        let mailo = format!("mailo{}", std::env::consts::EXE_SUFFIX);
+        if path.file_name().is_some_and(|name| name == mailo.as_str()) {
+            Program::Installed
+        } else {
+            Program::Other
         }
     }
 }
@@ -214,7 +216,12 @@ mod tests {
 
     #[test]
     fn only_the_mailo_binary_outside_a_deps_directory_is_the_installed_program() {
-        let of = |path: &str| Program::of_executable(Path::new(path));
+        let of = |path: &str| {
+            Program::of_executable(Path::new(&format!(
+                "{path}{}",
+                std::env::consts::EXE_SUFFIX
+            )))
+        };
         assert_eq!(of("/usr/bin/mailo"), Program::Installed);
         assert_eq!(of("/work/target/debug/mailo"), Program::Installed);
         assert_eq!(of("/work/target/debug/deps/mailo"), Program::Other);
