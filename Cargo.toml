@@ -65,14 +65,14 @@ thiserror   = { version = "2" }
 log         = { version = "0.4" }
 # The UI kit's own crates, at one tag: the window's crates name them through here so no two crates can
 # disagree on the version or on the features `ui-blitz` and `ui-harness` carry.
-keymap = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.2" }
-settings-types = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.2" }
-ui-blitz = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.2", features = ["pdf", "print", "spell"] }
-ui-components = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.2" }
-ui-harness = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.2", features = ["pdf"] }
-ui-host-hooks = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.2" }
+keymap = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
+settings-types = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
+ui-blitz = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3", features = ["pdf", "print", "spell"] }
+ui-components = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
+ui-harness = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3", features = ["pdf"] }
+ui-host-hooks = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
 # The state machines a control runs (`Machine`) and the clock they run on (`time::clock`).
-base-machine = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.2" }
+base-machine = { git = "https://github.com/Bardo-DE/ui", tag = "v0.2.3" }
 # dioxus is an alpha, built from the fork patched in below.
 dioxus = "0.8.0-alpha.4"
 dioxus-ssr = "0.8.0-alpha.4"
@@ -101,8 +101,8 @@ hmac = "0.12"
 ammonia = "4"
 # Every kind of file as a page of one of a few shapes, and the card such a page is drawn in. Each
 # format is a feature, asked for where it is needed.
-anyview = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.3.1", default-features = false }
-anyview-card = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.3.1" }
+anyview = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.3.2", default-features = false }
+anyview-card = { git = "https://github.com/Bardo-DE/anyview", tag = "library-v0.3.2" }
 html5ever = "0.40"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
 mail-parser = { version = "1.0", features = ["full_encoding"] }
