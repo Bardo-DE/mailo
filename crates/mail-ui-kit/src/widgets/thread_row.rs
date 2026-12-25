@@ -6,7 +6,12 @@
 stylance::import_style!(pub(super) css, "thread_row.css");
 
 // The UI kit's own parts, as they sit in this one.
-const _: &[&str] = &[css::ds_row, css::ds_row_words];
+const _: &[&str] = &[
+    css::ds,
+    css::ds_row,
+    css::ds_row_words,
+    css::ds_virtual_list,
+];
 
 use crate::style::worn::TRUNCATE;
 use crate::widgets::thread_row_hooks::{PartHooks, use_back};

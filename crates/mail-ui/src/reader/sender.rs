@@ -96,6 +96,8 @@ fn ContactForm(
             div {
                 class: css::contact_editor,
                 onkeydown: move |event: KeyboardEvent| match menu_key(&event.key().to_string()) {
+                    // Return that takes an input method's candidate keeps nothing yet.
+                    _ if event.is_composing() => {}
                     Some(MenuKey::Enter) => {
                         event.prevent_default();
                         keep(&on_enter, &typed.peek(), on_close);

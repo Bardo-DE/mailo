@@ -2,7 +2,7 @@
 //!
 //! Case: Title Case for a control's name ("Sync Now", "More"); a fuller phrase may carry a value ("Settings for {name}").
 
-use mail_domain::{ReplyMark, ReplyMarks};
+use mail_domain::{Attachments, Mute, ReplyMark, ReplyMarks};
 
 /// The count at the end of a line of recipients in the reader: it names them all.
 pub fn show_all_people(count: usize) -> String {
@@ -182,12 +182,13 @@ pub const REPLIED: &str = "Replied";
 /// The mark on a message that has been forwarded.
 pub const FORWARDED: &str = "Forwarded";
 /// What a list row is called, as it is drawn: who, whether it is unread, starred, replied to or
-/// forwarded, its subject and its date.
+/// forwarded, muted or has attachments, its subject and its date.
 pub fn row(
     who: &str,
     unread: bool,
     starred: bool,
     answered: ReplyMarks,
+    (mute, files): (Mute, &Attachments),
     subject: &str,
     date: &str,
 ) -> String {
@@ -196,6 +197,11 @@ pub fn row(
         (starred, "starred"),
         (answered.contains(ReplyMark::Replied), "replied"),
         (answered.contains(ReplyMark::Forwarded), "forwarded"),
+        (mute == Mute::Muted, "muted"),
+        (
+            matches!(files, Attachments::Present { .. }),
+            "has attachments",
+        ),
     ]
     .into_iter()
     .filter_map(|(is, word)| is.then_some(word));

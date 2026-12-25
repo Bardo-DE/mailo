@@ -158,7 +158,8 @@ pub fn VipsPage() -> Element {
                     div {
                         class: css::vip_add,
                         onkeydown: move |event: KeyboardEvent| {
-                            if event.key() == Key::Named(NamedKey::Enter) {
+                            // Return that takes an input method's candidate adds nobody.
+                            if !event.is_composing() && event.key() == Key::Named(NamedKey::Enter) {
                                 event.prevent_default();
                                 on_enter();
                             }

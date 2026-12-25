@@ -625,6 +625,7 @@ fn move_caret(page: Signal<Page>, handle: EditHandle, step: Step, reach: Reach) 
         let read = page.peek();
         let doc = &read.session.doc;
         let caret = read.session.caret.pos;
+        let step = adapt::facing(doc, caret.node, step);
         let to = match (step, read.selection, reach) {
             // A selection collapses to the end the arrow points at, as a browser's does.
             (Step::Left, Some(range), Reach::Collapse) => range.start,

@@ -44,7 +44,14 @@ pub(in crate::ui) fn listed_subjects(page: &str) -> Vec<String> {
             // Who, the marks, the subject (which may hold a comma of its own), the date.
             let (said, _date) = label.rsplit_once(", ")?;
             let (_who, mut subject) = said.split_once(", ")?;
-            for mark in ["unread, ", "starred, "] {
+            for mark in [
+                "unread, ",
+                "starred, ",
+                "replied, ",
+                "forwarded, ",
+                "muted, ",
+                "has attachments, ",
+            ] {
                 subject = subject.strip_prefix(mark).unwrap_or(subject);
             }
             Some(subject.to_owned())

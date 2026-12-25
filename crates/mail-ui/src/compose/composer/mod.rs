@@ -459,6 +459,10 @@ fn PageView(
             "data-drop": target.drop_attr(),
             onmounted: move |event| target.mounted(event),
             onkeydown: move |event: KeyboardEvent| {
+                // A key pressed while an input method composes is the input method's.
+                if event.is_composing() {
+                    return;
+                }
                 let key = event.key().to_string();
                 // The page is a text surface: the chords that reach it are the ones a field leaves.
                 let heard = actions::heard(keys, &event, true);

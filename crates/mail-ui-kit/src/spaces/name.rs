@@ -36,6 +36,8 @@ pub(super) fn NamePart(at: Point, space: SpaceId, handle: SpacesHandle) -> Eleme
                     focus,
                     oninput: move |typed: String| handle.rename_pending(typed),
                     onkey: move |event: KeyboardEvent| match event.key() {
+                        // A key an input method is composing with is its own.
+                        _ if event.is_composing() => {}
                         Key::Named(NamedKey::Enter) => {
                             event.prevent_default();
                             handle.keep_pending();

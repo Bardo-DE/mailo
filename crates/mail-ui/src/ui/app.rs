@@ -617,6 +617,10 @@ fn Opened(boot: Booted) -> Element {
     // and `use_future` does not run at all. Spawning works from an event handler, which is where
     // the Sync button does it.
     let on_key = move |event: Event<KeyboardData>| {
+        // A key pressed while an input method composes is the input method's.
+        if event.is_composing() {
+            return;
+        }
         // `Key`'s Display is the DOM key name: "e", "ArrowDown", "Escape".
         let key = event.key().to_string();
         // A Select All still waiting for its whole list is dropped by the next key: what the
@@ -884,6 +888,12 @@ fn Opened(boot: Booted) -> Element {
             }
             // Nor does the key scroll what holds the focus as well.
             event.prevent_default();
+            // The list takes the keyboard, as it does from a click on a row: it names the row the
+            // keys rest on, which is what a screen reader follows. Not where the conversation
+            // opened stands in the list's place.
+            if side.arrangement() != PaneArrangement::Single {
+                focus_list();
+            }
         }
         match action {
             Shortcut::Next | Shortcut::Previous => {
@@ -1198,6 +1208,11 @@ fn back_to_list(desk: Desk, mut shell: Signal<Shell>) {
             write.draft_cursor = draft;
         }
     }
+    focus_list();
+}
+
+/// Give the list the keyboard, once it is drawn.
+fn focus_list() {
     mail_ui_kit::host::Host::focus_next_frame(".list .ds-virtual-list");
 }
 

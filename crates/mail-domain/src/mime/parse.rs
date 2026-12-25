@@ -1,5 +1,6 @@
 //! RFC 5322 / MIME bytes to domain values.
 
+use crate::bidi::strip_overrides;
 use crate::mime::MimeError;
 use crate::mime::flowed::{Delsp, Flowed};
 use crate::{Address, ContentId, Inline, RfcMessageId, media_type};
@@ -181,7 +182,7 @@ fn assemble(message: MessageRef<'_>, markers: Markers, cut_short: bool) -> Parse
         to: addresses(headers, HeaderName::To),
         cc: addresses(headers, HeaderName::Cc),
         bcc: addresses(headers, HeaderName::Bcc),
-        subject: message.subject().unwrap_or("").to_owned(),
+        subject: strip_overrides(message.subject().unwrap_or("")),
         // One slot. The last id is the immediate parent; threading appends this one value
         // after `references`, so an earlier id would point the reply at the wrong message.
         in_reply_to: ids(headers, HeaderName::InReplyTo).last(),
@@ -214,11 +215,12 @@ pub(crate) fn addresses(headers: Headers<'_>, name: HeaderName<'static>) -> Vec<
                 .filter(|email| !email.is_empty())?
                 .parse()
                 .ok()?;
+            // A name is shown where the address would be, so it may not reorder what is read.
             let name = mailbox
                 .name()
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .map(str::to_owned);
+                .map(strip_overrides)
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty());
             Some(Address { name, email })
         })
         .collect()

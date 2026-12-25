@@ -88,6 +88,10 @@ pub(crate) fn RedirectMenu(
                 class: css::pick_time,
                 "data-ask": "redirect",
                 onkeydown: move |event: KeyboardEvent| {
+                    // A key pressed while an input method composes is the input method's.
+                    if event.is_composing() {
+                        return;
+                    }
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {
                             event.prevent_default();

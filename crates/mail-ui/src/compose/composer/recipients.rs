@@ -10,6 +10,7 @@ use ui_components::prelude::Icon;
 use super::float::people_rows;
 use super::page::{Float, Misread, Page, person};
 use mail_core::client::contacts::groups::Offer;
+use mail_domain::Address;
 use mail_logic::editor::Person;
 use mail_ui_kit::book::suggest;
 use mail_ui_kit::lines::List;
@@ -39,7 +40,7 @@ pub fn typed(
         if is_list(&value) {
             commit_list(&mut write, list, &value);
             true
-        } else if let Some(done) = value.strip_suffix([',', ';']) {
+        } else if let Some(done) = value.strip_suffix(Address::SEPARATORS) {
             *write.typed_mut(list) = done.to_owned();
             commit_typed(&mut write, list);
             true
@@ -99,7 +100,8 @@ async fn offer(mut page: Signal<Page>, list: List, value: String, client: &Clien
 /// Whether `value` is a list that arrived at once, as a paste does: lines, or several addresses
 /// parted by commas or semicolons.
 fn is_list(value: &str) -> bool {
-    value.contains(['\n', '\r']) || (value.matches('@').count() > 1 && value.contains([',', ';']))
+    value.contains(['\n', '\r'])
+        || (value.matches('@').count() > 1 && value.contains(Address::SEPARATORS))
 }
 
 /// Each address in `value` as a chip; what is not one stays in the field, marked with why.
@@ -114,7 +116,7 @@ fn commit_list(page: &mut Page, list: List, value: &str) {
         let entries: Vec<&str> = if parse_addresses(line).is_ok() {
             vec![line]
         } else {
-            line.split([',', ';']).collect()
+            line.split(Address::SEPARATORS).collect()
         };
         for entry in entries.into_iter().filter(|entry| !entry.trim().is_empty()) {
             match parse_addresses(entry) {

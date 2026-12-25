@@ -8,7 +8,8 @@
 
 use super::runs;
 use mail_domain::{
-    Draft, DraftId, MessageId, ReadState, ReplyMarks, SendState, Star, ThreadId, ThreadSummary,
+    Attachments, Draft, DraftId, MessageId, Mute, ReadState, ReplyMarks, SendState, Star, ThreadId,
+    ThreadSummary,
 };
 use mail_ui_kit::list_search::RowHit;
 use mail_ui_kit::menus::when_words;
@@ -145,7 +146,15 @@ impl Listed {
                 let unread = summary.read == ReadState::Unread;
                 let starred = summary.star == Star::Starred;
                 RowModel {
-                    label: copy::aria::row(&name, unread, starred, summary.marks, &subject, &time),
+                    label: copy::aria::row(
+                        &name,
+                        unread,
+                        starred,
+                        summary.marks,
+                        (summary.mute, &summary.attachments),
+                        &subject,
+                        &time,
+                    ),
                     name,
                     // With none, the words a draft with none says.
                     subject: if summary.subject.trim().is_empty() {
@@ -187,6 +196,8 @@ impl Listed {
                         false,
                         false,
                         ReplyMarks::empty(),
+                        // A draft's row draws neither.
+                        (Mute::Unmuted, &Attachments::None),
                         &subject,
                         &time,
                     ),

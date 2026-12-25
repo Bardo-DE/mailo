@@ -621,6 +621,10 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                 spawn(typed(page, list, value, mail_ui_kit::live::client()));
             },
             onkeydown: move |event: KeyboardEvent| {
+                // A key pressed while an input method composes is the input method's.
+                if event.is_composing() {
+                    return;
+                }
                 // Only a key that changes the page writes it: a write is a render, and one under
                 // every key the field types would race the text the field is editing.
                 let key = event.key().to_string();

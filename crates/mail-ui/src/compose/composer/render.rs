@@ -9,6 +9,7 @@
 use crate::compose::css;
 use dioxus::prelude::*;
 use mail_ui_model::copy;
+use ui_components::base::text::base::dir_of;
 use ui_components::components::content::text_runs::RunTone;
 use ui_components::components::controls::button_model::Bezel;
 use ui_components::host::measure::MountedRef;
@@ -306,23 +307,31 @@ fn Para(
 ) -> Element {
     #[cfg(any(test, feature = "testing"))]
     PARA_RENDERS.with(|renders| *renders.borrow_mut().entry(n).or_insert(0) += 1);
+    // Blitz takes a block's base direction from `dir` alone, so each paragraph says its own.
+    // Code reads left to right whatever it holds.
+    let dir = match kind {
+        ParaKind::Code => None,
+        _ => dir_of(&runs.iter().map(|run| run.text.as_str()).collect::<String>()),
+    };
     let inner = text(&runs, kind);
     let style = para_style(kind, layout, marker);
     match kind {
-        ParaKind::Paragraph => rsx! { p { style, ..node_attrs(n), {inner} } },
+        ParaKind::Paragraph => rsx! { p { dir, style, ..node_attrs(n), {inner} } },
         ParaKind::Heading(level) => match level.number() {
-            1 => rsx! { h2 { style, ..node_attrs(n), {inner} } },
-            2 => rsx! { h3 { style, ..node_attrs(n), {inner} } },
-            _ => rsx! { h4 { style, ..node_attrs(n), {inner} } },
+            1 => rsx! { h2 { dir, style, ..node_attrs(n), {inner} } },
+            2 => rsx! { h3 { dir, style, ..node_attrs(n), {inner} } },
+            _ => rsx! { h4 { dir, style, ..node_attrs(n), {inner} } },
         },
-        ParaKind::Bullet | ParaKind::Numbered => rsx! { li { style, ..node_attrs(n), {inner} } },
+        ParaKind::Bullet | ParaKind::Numbered => {
+            rsx! { li { dir, style, ..node_attrs(n), {inner} } }
+        }
         ParaKind::Todo(check) => {
             let (class, next, checked) = match check {
                 Check::Open => ("", Check::Done, "false"),
                 Check::Done => (css::done, Check::Open, "true"),
             };
             rsx! {
-                li { style, ..todo_attrs(n, class),
+                li { dir, style, ..todo_attrs(n, class),
                     span {
                         class: css::todo_box,
                         role: "checkbox",
@@ -341,7 +350,7 @@ fn Para(
                 }
             }
         }
-        ParaKind::Quote => rsx! { blockquote { style, ..node_attrs(n), {inner} } },
+        ParaKind::Quote => rsx! { blockquote { dir, style, ..node_attrs(n), {inner} } },
         ParaKind::Code => rsx! { pre { ..node_attrs(n), {inner} } },
     }
 }
@@ -486,7 +495,7 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
                     if open {
                         div { class: css::rq_body,
                             for (index, line) in lines.iter().enumerate() {
-                                p { key: "{index}", "{line}" }
+                                p { key: "{index}", dir: dir_of(line), "{line}" }
                             }
                         }
                     }

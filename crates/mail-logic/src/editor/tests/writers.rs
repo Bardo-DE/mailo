@@ -348,3 +348,18 @@ fn an_image_on_the_draft_is_written_by_its_content_id_and_reopens_by_it() {
         })]
     );
 }
+
+#[test]
+fn a_right_to_left_paragraph_says_so_in_what_is_sent() {
+    let doc = Doc {
+        nodes: vec![
+            Node::plain(ParaKind::Paragraph, "שלום"),
+            Node::plain(ParaKind::Paragraph, "Hello שלום"),
+            Node::plain(ParaKind::Bullet, "مرحبا"),
+        ],
+    };
+    assert_eq!(
+        to_html(&doc),
+        "<p dir=\"rtl\">שלום</p><p>Hello שלום</p><ul><li><p dir=\"rtl\">مرحبا</p></li></ul>"
+    );
+}

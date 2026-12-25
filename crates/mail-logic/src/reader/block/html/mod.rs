@@ -17,7 +17,7 @@ pub use tags::{is_mapped, mapped_tags};
 
 use self::tags::{Frame, Kind, flush_buf, frame_kind, is_void, presentational, push_chars, styled};
 use super::heaviness::Signals;
-use super::kind::{Block, first_strong, span_text, strip_overrides};
+use super::kind::{Block, first_strong, span_text};
 use super::limits::{Limits, Reached};
 use email_sanitize::RemoteImages;
 use html5ever::buffer_queue::BufferQueue;
@@ -227,7 +227,7 @@ impl<'a> Builder<'a> {
         if self.skip_drop > 0 || self.closed {
             return;
         }
-        let clean = strip_overrides(text);
+        let clean = mail_domain::strip_overrides(text);
         if clean.is_empty() {
             return;
         }

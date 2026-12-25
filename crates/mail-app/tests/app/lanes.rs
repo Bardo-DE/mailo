@@ -92,3 +92,7 @@ mod narrow;
 
 // A window that is dropped takes its client, and the client's threads, with it.
 mod closing;
+
+// 22–23: what a screen reader is told; input methods and right to left.
+mod a11y;
+mod input;

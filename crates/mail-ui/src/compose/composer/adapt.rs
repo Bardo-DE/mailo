@@ -15,6 +15,7 @@ use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::{Key, Modifiers};
 use keymap::Platform;
 use ui_components::base::command::holds_primary;
+use ui_components::base::text::base::dir_of;
 use ui_components::edit::input::{Composition, EditInput, KeyInput};
 use ui_components::edit::pointer::{EditPointer, Extend};
 use ui_components::host::captured::PointerPhase;
@@ -22,7 +23,7 @@ use ui_components::host::pasted::Pasted;
 use ui_components::host::position::TextPosition;
 use unicode_segmentation::UnicodeSegmentation;
 
-use mail_logic::editor::{Doc, InputEvent, Node, Pos, Range, node_len, runs_text};
+use mail_logic::editor::{Doc, InputEvent, Node, ParaKind, Pos, Range, node_len, runs_text};
 
 /// What one input asks of the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,6 +187,23 @@ fn byte_of(text: &str, grapheme: usize) -> usize {
     text.grapheme_indices(true)
         .nth(grapheme)
         .map_or(text.len(), |(byte, _)| byte)
+}
+
+/// `step` as the arrow key means it in paragraph `node`: in one that reads right to left, the
+/// left arrow goes onwards and the right arrow back.
+pub(super) fn facing(doc: &Doc, node: usize, step: Step) -> Step {
+    let right_to_left = matches!(
+        doc.nodes.get(node),
+        Some(Node::Para { kind, runs, .. })
+            if *kind != ParaKind::Code && dir_of(&runs_text(runs)).is_some()
+    );
+    match step {
+        Step::Left if right_to_left => Step::Right,
+        Step::Right if right_to_left => Step::Left,
+        Step::WordLeft if right_to_left => Step::WordRight,
+        Step::WordRight if right_to_left => Step::WordLeft,
+        other => other,
+    }
 }
 
 /// Where the caret goes from `from` by a step that needs only the document.

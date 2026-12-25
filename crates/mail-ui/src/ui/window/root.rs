@@ -124,6 +124,10 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     let side = mail_ui_kit::side::use_side(true);
 
     let on_key = move |event: Event<KeyboardData>| {
+        // A key pressed while an input method composes is the input method's.
+        if event.is_composing() {
+            return;
+        }
         let key = event.key().to_string();
         if shell.read().preview.is_some() {
             crate::reader::reading::peek_key(shell, keys, &event);

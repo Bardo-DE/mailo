@@ -46,12 +46,12 @@ pub mod sanitize;
 pub mod script;
 pub mod tone;
 
-pub(crate) use block::draft_blocks;
 pub use block::{
     Action, Align, Block, Dir, Document, FontFace, FontKind, ImgSrc, Inlined, LINK_REL,
     LINK_TARGET, Limits, ListKind, ParaStyle, Reached, RunStyle, SafeUrl, Shape, Span, TextColor,
     TextSize, UnsafeUrl, from_html, from_text, is_mapped, mapped_tags,
 };
+pub(crate) use block::{draft_blocks, first_strong};
 pub use frame::{FOUND_CURRENT, FOUND_MARK, FrameBody, FrameWords, Prefer, Source, frame_of};
 pub use print::{
     Labels, Options, Pages, Printable, Remote, escape_html, print_with, remote_images,

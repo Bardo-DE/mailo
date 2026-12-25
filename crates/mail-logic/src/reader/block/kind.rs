@@ -248,17 +248,6 @@ pub(crate) fn span_text(spans: &[Span]) -> String {
     out
 }
 
-/// Drop bidi overrides. LRM and RLM stay: Hebrew and Arabic mail uses them.
-pub(crate) fn strip_overrides(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        if !matches!(ch, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}') {
-            out.push(ch);
-        }
-    }
-    out
-}
-
 /// Direction from the first strong character. Neutrals and weak marks are skipped.
 pub(crate) fn first_strong(text: &str) -> Dir {
     for ch in text.chars() {

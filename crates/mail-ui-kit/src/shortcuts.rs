@@ -5,7 +5,7 @@
 use crate::actions::{self, ALSO, Own};
 use crate::keymap::{self, Keymap};
 use crate::view::Shortcut;
-use ::keymap::{Platform, StandardAction};
+use ::keymap::{Chord, Platform, StandardAction};
 use mail_ui_model::copy::help;
 
 /// One action and the keys that do it.
@@ -148,19 +148,30 @@ const SHEET: &[(&str, &[Source])] = &[
     ),
 ];
 
+/// A key as the keymap names it, written as `platform` writes a chord, as every other row is.
+fn written(key: &str, platform: Platform) -> String {
+    actions::chord_of_key(key).map_or_else(
+        // A key with no chord is named in words.
+        || keymap::spoken(key),
+        |chord| chord.display(platform),
+    )
+}
+
 /// The keys of the table's `action` as `map` has them.
-fn mail_keys(map: &Keymap, action: Shortcut) -> Vec<String> {
+fn mail_keys(map: &Keymap, action: Shortcut, platform: Platform) -> Vec<String> {
     let mut keys: Vec<String> = map
         .keys(action)
         .iter()
-        .map(|key| keymap::spoken(key))
+        .map(|key| written(key, platform))
         .collect();
     // The chords declared beside the table's keys go when the person gives the action its own.
     if !map.is_changed(action) {
         keys.extend(
             ALSO.iter()
                 .filter(|(one, _)| *one == action)
-                .map(|(_, chord)| chord.replace('+', " ")),
+                // Ours, and each is read by the test below.
+                .filter_map(|(_, chord)| chord.parse::<Chord>().ok())
+                .map(|chord| chord.display(platform)),
         );
     }
     keys
@@ -175,7 +186,7 @@ pub fn groups(map: &Keymap, chords: &::keymap::Keymap, platform: Platform) -> Ve
             title,
             rows: rows
                 .iter()
-                .filter_map(|from| row(*from, map, chords))
+                .filter_map(|from| row(*from, map, chords, platform))
                 .collect(),
         })
         .collect();
@@ -188,10 +199,10 @@ pub fn groups(map: &Keymap, chords: &::keymap::Keymap, platform: Platform) -> Ve
     groups
 }
 
-fn row(from: Source, map: &Keymap, chords: &::keymap::Keymap) -> Option<Row> {
+fn row(from: Source, map: &Keymap, chords: &::keymap::Keymap, platform: Platform) -> Option<Row> {
     let (name, keys) = match from {
         Source::Mail(action, also) => {
-            let mut keys = mail_keys(map, action);
+            let mut keys = mail_keys(map, action, platform);
             let standard = also.and_then(|action| actions::hint_standard(chords, action));
             // The same key said once: Delete is both, where the platform's Move to Trash is it.
             keys.extend(standard.filter(|one| !keys.contains(one)));
@@ -205,7 +216,7 @@ fn row(from: Source, map: &Keymap, chords: &::keymap::Keymap) -> Option<Row> {
             name,
             actions::hint_standard(chords, action).into_iter().collect(),
         ),
-        Source::Fixed(name, key) => (name, vec![keymap::spoken(key)]),
+        Source::Fixed(name, key) => (name, vec![written(key, platform)]),
     };
     (!keys.is_empty()).then_some(Row { name, keys })
 }
@@ -237,6 +248,8 @@ pub fn narrowed(groups: Vec<Group>, typed: &str) -> Vec<Group> {
 mod tests {
     use super::*;
     use crate::keymap::{DEFAULTS, bind};
+    use ::keymap::Key as ChordKey;
+    use ::keymap::keyboard_types::{Modifiers, NamedKey};
 
     /// Every key of the table and every chord of mailo's has a row.
     #[test]
@@ -264,7 +277,23 @@ mod tests {
     #[test]
     fn a_key_the_person_chose_is_the_one_listed() {
         let map = bind(&Keymap::default(), Shortcut::Archive, "x").expect("x is free");
-        assert_eq!(mail_keys(&map, Shortcut::Archive), ["X"]);
+        assert_eq!(mail_keys(&map, Shortcut::Archive, Platform::Windows), ["X"]);
+    }
+
+    /// Shift is written one way down the whole sheet, and every declared chord can be read.
+    #[test]
+    fn a_shifted_key_is_written_as_the_platforms_chords_are() {
+        let map = Keymap::default();
+        for platform in [Platform::MacOs, Platform::Windows] {
+            let shifted = |key| Chord::new(Modifiers::SHIFT, key).display(platform);
+            assert_eq!(
+                mail_keys(&map, Shortcut::ExtendNext, platform),
+                [
+                    shifted(ChordKey::character('j')),
+                    shifted(ChordKey::Named(NamedKey::ArrowDown)),
+                ]
+            );
+        }
     }
 
     #[test]

@@ -12,6 +12,10 @@
 .ds-row[*|data-density=card][*|aria-selected=true]{ background:var(--raise); border-color:var(--accent-text); box-shadow:var(--shadow-1); color:var(--ink); }
 .ds-row[*|data-density=card][*|data-drop=target]{ background:var(--accent-soft); }
 
+/* The card under the keys shows where the keyboard is, so the list that holds it has no ring of
+   its own round the cards. A list with no card under the keys draws one over them (the UI kit's). */
+.ds[*|data-modality=keyboard] .ds-virtual-list:focus{ outline:none; }
+
 .ds-thread{ position:relative; box-sizing:border-box; height:100%; display:grid; grid-template-columns:10px minmax(0,1fr); gap:var(--s-10); align-items:start; padding:var(--s-10) var(--s-11); }
 
 /* Dot. */
@@ -26,6 +30,9 @@
 .ds-thread-main{ min-width:0; }
 .ds-thread-from{ display:flex; align-items:baseline; gap:var(--s-7); min-width:0; }
 .ds-thread-name{ white-space:nowrap; overflow:hidden; font-size:var(--fs-body); font-weight:700; color:var(--ink); min-width:0; }
+/* A right-to-left line is faded over its last 1.5em, whether it fits or not (`.ds-truncate`): the
+   room is the name's own, so one that fits ends before the fade. */
+.ds-thread-name[*|dir=rtl]{ padding-left:1.5em; }
 .ds-row[*|data-emphasis=plain] .ds-thread-name{ font-weight:500; color:var(--ink-soft); }
 .ds-thread-via{ display:inline-flex; align-items:center; flex:none; font-family:var(--font-data); font-variant-numeric:tabular-nums; font-size:var(--fs-micro); color:var(--ink-soft); }
 .ds-thread-sub{ font-size:var(--fs-body); line-height:1.35; color:var(--ink); }

@@ -4,9 +4,7 @@ use super::emit::blank;
 use super::tags::{Frame, Kind, attr, code_lang, dir_attr, flush_buf, parse_px};
 use super::{Blanks, Builder, Unheld};
 use crate::reader::block::image::{is_spacer, resolve};
-use crate::reader::block::kind::{
-    Block, Dir, ListKind, Span, first_strong, span_text, strip_overrides,
-};
+use crate::reader::block::kind::{Block, Dir, ListKind, Span, first_strong, span_text};
 use crate::reader::block::limits::Limits;
 use crate::reader::block::limits::Reached;
 use crate::reader::block::style::{self, ParaStyle};
@@ -151,7 +149,7 @@ impl<'a> Builder<'a> {
                 self.emit_here(
                     Block::Image {
                         src: resolved,
-                        alt: strip_overrides(alt),
+                        alt: mail_domain::strip_overrides(alt),
                         width,
                         height,
                     },

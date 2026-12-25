@@ -227,6 +227,10 @@ pub(in crate::ui) fn Spotlight(
 /// A key in the panel's field: what [`step`] decides, done.
 fn on_key(ctx: Ctx, keys: Keys, rows: &[mail_ui_kit::menu::MenuItem], event: KeyboardEvent) {
     let shell = ctx.shell;
+    // A key pressed while an input method composes is the input method's.
+    if event.is_composing() {
+        return;
+    }
     // ⌘K again, ⌘F, ⌘G: the panel's field is in the UI kit's overlay, outside the window's own keys,
     // so it answers the chords itself. ⌘K selects what is typed so the next key replaces it;
     // ⌘F is the find in the message; ⌘G and Return step through its matches.

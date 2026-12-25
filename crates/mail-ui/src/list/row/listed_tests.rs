@@ -153,6 +153,7 @@ fn each_row_draws_the_lines_it_has() {
             false,
             false,
             mail_domain::ReplyMarks::empty(),
+            (mail_domain::Mute::Unmuted, &mail_domain::Attachments::None),
             copy::empty::NO_SUBJECT,
             &row.time
         )

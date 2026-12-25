@@ -675,6 +675,23 @@ fn pinyin_being_composed_hides_the_placeholder_and_its_commit_is_the_text() {
     });
 }
 
+/// Return takes an input method's candidate, and does not send the form as well.
+///
+/// Expected to fail: the UI kit's `TextField` submits on every Return, composing or not.
+#[test]
+fn return_while_composing_does_not_send_the_field() {
+    crate::lane(async move {
+        let mut w = open(Script::default(), None).await;
+        on_step(&mut w, "providers");
+        type_text(&mut w, "fast");
+        w.harness.ime_start();
+        w.harness.ime_update("ni", 2);
+        w.harness.key(Key::Enter);
+        w.harness.advance(Duration::from_millis(300));
+        assert_eq!(step_of(&w.harness).as_deref(), Some("providers"));
+    });
+}
+
 /// What a screen reader is told on each step: the list and its search by name, every field of
 /// the typed servers by name (those under Advanced hidden until it opens), the wait as busy, and a failure, with the server's words, as an
 /// alert. Signing in again starts with the address filled in.

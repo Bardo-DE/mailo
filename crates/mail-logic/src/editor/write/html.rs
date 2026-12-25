@@ -4,7 +4,7 @@
 //! carries a class or an id, and a `style` only says what the composer set, each from its fixed
 //! few ([`ParaStyle`] and [`RunStyle`]): the reader's client styles the rest of the mail.
 
-use crate::reader::{Align, ParaStyle, RunStyle, SafeUrl};
+use crate::reader::{Align, Dir, ParaStyle, RunStyle, SafeUrl, first_strong};
 
 use super::{ListTag, block_text, list_end, same_list, written_depths};
 use crate::editor::doc::{Check, Doc, Layout, Level, Mark, Node, Object, ParaKind, Run};
@@ -75,7 +75,7 @@ fn write_items(out: &mut String, nodes: &[Node], start: usize, tag: ListTag) -> 
         }
         // The item's text sits in a paragraph, which carries its alignment.
         out.push_str("<li>");
-        open_tag(out, "p", aligned(layout.align));
+        open_tag(out, "p", aligned(layout.align), &runs_text(runs));
         if let ParaKind::Todo(check) = kind {
             push_text(out, todo_glyph(*check), Breaks::Keep);
         }
@@ -125,7 +125,7 @@ fn write_quotes(out: &mut String, nodes: &[Node], start: usize) -> usize {
             out.push_str("<blockquote>");
             levels += 1;
         }
-        open_tag(out, "p", aligned(layout.align));
+        open_tag(out, "p", aligned(layout.align), &runs_text(runs));
         write_line(out, runs);
         out.push_str("</p>");
         index += 1;
@@ -148,7 +148,7 @@ fn write_para(out: &mut String, kind: ParaKind, runs: &[Run], layout: Layout) {
                 Level::Two => "h2",
                 Level::Three => "h3",
             };
-            open_tag(out, tag, style);
+            open_tag(out, tag, style, &runs_text(runs));
             write_runs(out, runs);
             out.push_str(&format!("</{tag}>"));
         }
@@ -162,7 +162,7 @@ fn write_para(out: &mut String, kind: ParaKind, runs: &[Run], layout: Layout) {
         | ParaKind::Bullet
         | ParaKind::Numbered
         | ParaKind::Todo(_) => {
-            open_tag(out, "p", style);
+            open_tag(out, "p", style, &runs_text(runs));
             write_line(out, runs);
             out.push_str("</p>");
         }
@@ -175,10 +175,14 @@ fn aligned(align: Align) -> ParaStyle {
     ParaStyle { align, indent: 0 }
 }
 
-/// `<tag>`, with `style`'s attribute when it says anything.
-fn open_tag(out: &mut String, tag: &str, style: ParaStyle) {
+/// `<tag>`, with `dir="rtl"` when `text` reads right to left, and `style`'s attribute when it
+/// says anything.
+fn open_tag(out: &mut String, tag: &str, style: ParaStyle, text: &str) {
     out.push('<');
     out.push_str(tag);
+    if first_strong(text) == Dir::Rtl {
+        out.push_str(" dir=\"rtl\"");
+    }
     if let Some(css) = style.css() {
         out.push_str(" style=\"");
         out.push_str(&css);
@@ -289,7 +293,7 @@ fn write_object(out: &mut String, object: &Object) {
             push_text(out, when, Breaks::Keep);
             out.push_str("</p>");
             for text in body.iter().map(block_text).filter(|text| !text.is_empty()) {
-                out.push_str("<p>");
+                open_tag(out, "p", aligned(Align::Left), &text);
                 push_text(out, &text, Breaks::Br);
                 out.push_str("</p>");
             }

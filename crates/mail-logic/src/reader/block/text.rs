@@ -13,7 +13,7 @@
 //!
 //! A paragraph's addresses become links (see [`super::linkify`]); a code block's do not.
 
-use super::kind::{Block, Span, first_strong, strip_overrides};
+use super::kind::{Block, Span, first_strong};
 use super::limits::{Limits, Reached};
 use super::linkify::linked;
 use super::style::ParaStyle;
@@ -103,7 +103,7 @@ fn decode_line(mut raw: &str, mode: Flowed) -> Line {
     }
     Line {
         depth,
-        text: strip_overrides(raw),
+        text: mail_domain::strip_overrides(raw),
         flowed,
     }
 }

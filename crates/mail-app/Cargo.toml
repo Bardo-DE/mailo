@@ -135,6 +135,10 @@ futures-util.workspace = true
 rpassword = "7"
 
 [dev-dependencies]
+# The accessibility tree as the platform's adapter reads it (`tests/app/lanes/a11y.rs`), at the
+# versions blitz-dom and the window shell already lock. MIT OR Apache-2.0.
+accesskit = "0.25"
+accesskit_consumer = "0.39"
 # The desktop's settings as a test fixes them, and the portal they are read from.
 # Discovery's answers, which the add-account tests hand the window (`tests/app/native_add_account.rs`).
 mail-discover.workspace = true

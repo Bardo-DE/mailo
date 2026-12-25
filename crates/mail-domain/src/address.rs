@@ -208,6 +208,11 @@ pub struct Address {
 }
 
 impl Address {
+    /// What parts one entry of a recipient box from the next: the comma and the semicolon, and
+    /// the full-width ones and the ideographic comma, which a Chinese or Japanese input method
+    /// types where a comma is meant.
+    pub const SEPARATORS: [char; 5] = [',', ';', '，', '；', '、'];
+
     /// The addresses among `texts`, bare and in order: how a library's address strings (a
     /// `mailto:` link's fields, a `List-Post` header) become addresses, in one place.
     pub fn all_in<S: AsRef<str>>(texts: &[S]) -> Vec<Address> {
@@ -277,8 +282,8 @@ impl Address {
 
     /// A recipient box read into addresses.
     ///
-    /// Accepts `a@b.test`, `Name <a@b.test>` and `"Name" <a@b.test>`, separated by commas or
-    /// semicolons. Empty entries are skipped, because a trailing comma is what typing looks like.
+    /// Accepts `a@b.test`, `Name <a@b.test>` and `"Name" <a@b.test>`, separated by any of
+    /// [`Address::SEPARATORS`]. Empty entries are skipped, because a trailing comma is what typing looks like.
     ///
     /// An entry with no `@` is an error rather than a guess. The alternative, dropping it or
     /// appending a default domain, means the person sees their recipient vanish or sends to
@@ -307,7 +312,7 @@ impl fmt::Display for Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.display_name() {
             // The separators the box splits on would otherwise cut the name in two.
-            Some(name) if name.contains([',', ';']) && !name.contains('"') => {
+            Some(name) if name.contains(Address::SEPARATORS) && !name.contains('"') => {
                 write!(f, "\"{name}\" <{}>", self.email)
             }
             Some(name) => write!(f, "{name} <{}>", self.email),
@@ -342,7 +347,7 @@ impl FromStr for Address {
 
 /// Split a recipient box on separators that are not inside a display name or an address.
 ///
-/// Not `split([',', ';'])`. `"Lovelace, Ada" <ada@example.test>` is one recipient, and every
+/// Not a plain split. `"Lovelace, Ada" <ada@example.test>` is one recipient, and every
 /// other mail client writes a display name containing a comma exactly that way, so a naive split
 /// turns a pasted recipient into two, one of which is not an address at all.
 fn split_entries(input: &str) -> Vec<&str> {
@@ -355,7 +360,7 @@ fn split_entries(input: &str) -> Vec<&str> {
             // what a '<' opened, so a stray '>' cannot re-enable splitting that was never off.
             '<' if !quoted => angled = true,
             '>' if !quoted => angled = false,
-            ',' | ';' if !quoted && !angled => {
+            ch if !quoted && !angled && Address::SEPARATORS.contains(&ch) => {
                 out.push(&input[start..i]);
                 start = i + ch.len_utf8();
             }
@@ -573,5 +578,20 @@ mod tests {
                 assert!(!no_reply(&format!("x{local}@x.test")), "x{local}");
             }
         }
+    }
+
+    #[test]
+    fn what_a_chinese_or_japanese_input_method_types_parts_recipients() {
+        for separator in Address::SEPARATORS {
+            let typed = format!("ada@example.test{separator}bob@example.test{separator}");
+            let parsed = Address::parse_list(&typed).unwrap();
+            assert_eq!(
+                Address::join(&parsed),
+                "ada@example.test, bob@example.test",
+                "{separator:?}"
+            );
+        }
+        let named = Address::named("王，小明", "wang@example.test".parse().unwrap());
+        assert_eq!(Address::parse_list(&named.to_string()), Ok(vec![named]));
     }
 }
