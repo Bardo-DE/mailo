@@ -4,7 +4,7 @@ All notable changes to mailo are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from the first release.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-28
 
 First public release.
 
@@ -16,12 +16,11 @@ First public release.
 - On macOS, File and Window menus: ⌘W closes a window and ⌘M minimizes it.
 - Report a Problem: see exactly what would be shared, copy it, and open the issue page. mailo
   sends nothing itself.
-
 - A command line that does the app's work from a terminal: `mailo --help` lists its commands,
   `mailo <command> --help` says what each takes, and `mailo completions <shell>` completes them.
   It files, flags and labels conversations, changes drafts and signatures, marks VIPs, blocks
   senders, keeps contact groups and saved searches, sets up accounts, and reads or changes any
-  setting.
+  setting. It works on the same store as the window and does as your settings say.
 
 ### Accounts and protocols
 
@@ -31,22 +30,32 @@ First public release.
   ships (`MAILO_OAUTH_CLIENT_ID`, or mailo's `oauth.json`); password
   sign-in with SASL for the rest, and server discovery from an address.
 - Account secrets and signing keys are kept in the OS keychain.
-- Profiles, each with its own store, accounts, keys and agent, and Spaces over them in the sidebar.
-- Offline use through an outbox that replays queued actions.
+- Profiles, each with its own store, accounts, keys and agent, added, renamed and removed in
+  Settings and each opened in a window of its own.
+- Spaces in the sidebar, each with the accounts you give it: every list, count and search stays
+  within the Space, or the one account pressed in it.
+- An account can be paused: nothing is fetched or sent for it until it is resumed. Its tile is
+  dimmed, and Sync's arrows are struck through while it is the one looked at.
+- Offline use through an outbox that replays queued actions. What cannot be done says why, and
+  what a server turned down is kept to be seen until you put it away.
 - `mailo watch` for continuous fetching without a window.
 - Push for Microsoft 365 accounts that read through Graph, through a relay you deploy on a
   Cloudflare account of your own (`relay/`): set its address as the account's Push relay in
   Settings, and new mail arrives at once. Without one, or with it unreachable, the account polls
   as before.
-- Drafts are kept in the account's Drafts folder on IMAP, Gmail, JMAP and Microsoft accounts: start
-  one on one device and finish it on another. Drafts to be signed or encrypted stay on this
-  computer.
 
 ### Reading
 
 - HTML mail is sanitised; remote images are blocked until allowed per message or per trusted
   sender; read receipts are only sent on request.
+- A message is drawn dark in a dark window, by the colours it came with; a setting, or the reader's
+  ⋯ menu for one message, keeps it light.
 - Threaded conversations, folders and labels, stars, archive, pin, and undo for most actions.
+- A message you replied to or forwarded is marked so. IMAP and JMAP accounts share the mark with
+  your other mail programs; POP3 and Microsoft accounts keep it on this computer.
+- Small marks say how a conversation stands, and what each means when the pointer rests on it: a
+  reply not sent yet, a reminder set, back from snooze, muted. The open conversation shows its
+  labels and, with several accounts, which one a message came to.
 - Reader that fits a wide message to the pane, folds older messages in a thread, and shows
   attachments as tiles with previews through anyview.
 - BIMI sender logos, `List-Unsubscribe` (one-click and mailto), and Authentication-Results.
@@ -54,6 +63,9 @@ First public release.
 
 ### Security
 
+- A message whose sender imitates you or someone you write to, or whose link goes
+  elsewhere than it says, carries a warning. Report Phishing moves it to Junk and tells the mail
+  server.
 - Remote fetches are HTTPS-only (an `http:` image is asked for over `https:`) and refuse
   loopback, private, link-local and `.local` addresses.
 - Server responses and fetched bodies are read up to a fixed size.
@@ -68,23 +80,29 @@ First public release.
 - Composer with signatures, templates, spell check, attachments, reply and forward.
 - Several signatures to an address, written and chosen in Settings. A reply is signed with the
   default for replies under the quoted original, as Apple Mail does, unless
-  `compose.signature_above_quote` is on; `mailo reply`, which used to sign above the quote, now
-  signs under it too.
+  `compose.signature_above_quote` is on; `mailo reply` does the same.
 - `mailto:` links open a composer (to, cc, bcc, subject, body).
-- Send later (`mailo send --at`) and unsend before the time, snooze, and follow-up reminders.
+- Drafts are kept in the server's Drafts folder on IMAP, Gmail, JMAP and Microsoft accounts, so one
+  begun in another program is continued here and the other way round. A mark on each draft says
+  whether the server has it. Signed and encrypted drafts stay on this computer.
+- Send asks once when the subject is empty.
+- Send later (`mailo send --at`) and unsend before the time, snooze, and follow-up reminders. A day
+  and a time are picked on wheels, wherever one is asked for.
 
 ### Search and rules
 
 - Full-text search over the local store, with server-side search where the protocol has it,
-  on ⌘K.
+  on ⌘K. An attachment is found by its name (`filename:`), its kind and the words inside it.
 - Find in the open conversation on ⌘F: matches marked in each message, plain or HTML, counted,
   and stepped through with Enter and ⌘G.
-- Rules run in mailo; where the server has ManageSieve, rules and an away reply can be pushed to it.
+- Rules and a junk filter that learns run in mailo, over new mail once its text is here; where the
+  server has ManageSieve, rules and an away reply can be pushed to it.
 - A rule can be started from a message (⋯ › Make a Rule…) or from a suggestion, says how many
   conversations it matches as it is written, and says in the list what it does.
 - `is:list` finds, and rules act on, mail that came through a mailing list (a `List-Id` or
   `List-Unsubscribe` header).
 - Tidy Up for the inbox.
+- History lists the conversations you opened, and ⌘K the latest of them.
 
 ### Encryption
 
@@ -94,7 +112,8 @@ First public release.
 
 ### Contacts and calendar
 
-- Local address book with vCard import and export, and CardDAV sync.
+- Local address book with vCard import and export, kept in step with Google, Microsoft or any
+  CardDAV server, set up in Settings.
 - Calendar invitations are shown in the reader, answered on request with an iTIP reply, and saved
   as `.ics`. There is no CalDAV sync.
 
@@ -110,14 +129,26 @@ First public release.
   conversation with an activation token, hand-off to a running window over D-Bus, a systemd user
   unit for `mailo watch`, and a Flatpak manifest.
 - Windows: an MSI registering `mailo` for `mailto:`, and toast notifications.
-- A command line over the same store as the window: `mailo account`, `search`, `send`, `snooze`,
-  `rules`, `pgp`, `smime`, `contacts`, `import`, `export` and more.
+
+### Accessibility and languages
+
+- Screen readers are told the window's parts, the list and the place of each row, and what is
+  selected.
+- Typing Chinese, Japanese or Korean through an input method fires no shortcut.
+- Right-to-left text keeps its side and direction in the list, the reader and the composer.
+- mailo's own words are in English only.
+
+### Settings
+
+- Settings has your accounts at its head: Account, Signatures, Rules and Vacation Reply are of the
+  one pressed, and the pages under them are mailo's own. An account's servers, storage and folders
+  are on its Advanced page.
+- The accent colour, the size of a message's text, and which shortcut does what.
 
 ### Libraries
 
-- `mail-domain`, `mail-mime`, `mail-proto` and `mail-pim` are sans-I/O library crates, enforced by
-  `scripts/check-boundary.sh`. They are to be published as `mailo-domain`, `mailo-mime`,
-  `mailo-proto` and `mailo-pim`.
+- `mail-domain`, `mail-proto`, `mail-logic` and `mail-discover` do no input or output of their own,
+  which `scripts/check-boundary.sh` enforces.
 
 ### Known limitations
 

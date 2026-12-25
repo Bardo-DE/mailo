@@ -30,11 +30,16 @@ the least exercised.
 **Reading and writing**
 
 - HTML mail is sanitised; remote images are blocked until you allow them (per message or per
-  trusted sender). Read receipts are never sent unless you answer one or set Settings › Reading
+  trusted sender). Read receipts are never sent unless you answer one or set Settings › Privacy
   to ask or always.
-- Threaded conversations, labels and folders, stars, archive, undo for most actions.
+- HTML mail is drawn dark in a dark window, unless you keep it light.
+- A warning on a message that imitates someone or whose link goes elsewhere than it says, and
+  Report Phishing.
+- Threaded conversations, labels and folders, stars, archive, undo for most actions, and marks on
+  what you replied to or forwarded.
 - Compose with signatures, templates, reply and forward, attachments, spell check, and
-  `mailto:` links (RFC 6068).
+  `mailto:` links (RFC 6068). Drafts are shared with the server's Drafts folder, except on
+  POP3.
 - Send later (`mailo send --at`, taken back with `mailo unsend`), snooze, and follow-up reminders.
 - One-click and mailto `List-Unsubscribe`.
 - Import from mbox, Maildir, `.eml`, Apple Mail (an export or its `.emlx` files) and a
@@ -42,8 +47,8 @@ the least exercised.
 
 **Search and rules**
 
-- Full-text search over the local store (SQLite FTS5), plus server-side search where the protocol
-  has it.
+- Full-text search over the local store (SQLite FTS5), attachments' names and words included, plus
+  server-side search where the protocol has it.
 - Rules that run in mailo. Where the server offers ManageSieve, rules can be pushed to it, and an
   away reply (`mailo vacation`) is set there. A JMAP account's away reply is its server's own
   vacation response, and a Microsoft account that reads through Graph gets Exchange's automatic
@@ -58,7 +63,8 @@ the least exercised.
 
 **Contacts and calendar**
 
-- Contacts: a local address book, vCard import and export, and CardDAV sync.
+- Contacts: a local address book, vCard import and export, and sync with Google, Microsoft and any
+  CardDAV server.
 - Calendar invitations in mail: shown in the reader, answered on request with an iTIP `REPLY`,
   saved as `.ics`, added to a calendar, and countered with a proposed new time (`COUNTER`).
   Add to Calendar goes to EventKit on a Mac and to the default calendar application elsewhere; an
