@@ -11,6 +11,14 @@ pub const TIDY_UP: &str = "Tidy Up…";
 pub const HIDE_SIDEBAR: &str = "Hide Sidebar";
 pub const SHOW_SIDEBAR: &str = "Show Sidebar";
 
+// The Mac menu bar's File and Window menus, in the system's own words.
+pub const FILE: &str = "File";
+pub const CLOSE_WINDOW: &str = "Close Window";
+pub const WINDOW: &str = "Window";
+pub const MINIMIZE: &str = "Minimize";
+pub const ZOOM: &str = "Zoom";
+pub const BRING_ALL_TO_FRONT: &str = "Bring All to Front";
+
 // The snooze menu's times, then the row that asks for one typed.
 pub const LATER_TODAY: &str = "Later Today";
 pub const TOMORROW: &str = "Tomorrow";

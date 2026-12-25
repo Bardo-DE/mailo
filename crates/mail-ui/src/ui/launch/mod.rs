@@ -168,11 +168,31 @@ pub fn run(
 /// config directory.
 #[component]
 pub(super) fn ShellRoot() -> Element {
+    #[cfg(target_os = "macos")]
+    use_hook(menu_bar);
     // Above the damaged settings' question, which the window may be closed at.
     crate::ui::handoff::use_queue();
     mail_ui_kit::prefs::use_window_settings();
     mail_ui_kit::look::use_styles();
     rsx! { gate::Gate {} }
+}
+
+/// The Mac menu bar's File and Window menus, which ⌘W and ⌘M belong to. From the first window's
+/// root: by then winit has made the menu bar, and there is one for every window after it.
+#[cfg(target_os = "macos")]
+fn menu_bar() {
+    use mail_ui_model::copy::menus;
+    let added = mail_appkit::menus::add(mail_appkit::menus::Words {
+        file: menus::FILE,
+        close: menus::CLOSE_WINDOW,
+        window: menus::WINDOW,
+        minimize: menus::MINIMIZE,
+        zoom: menus::ZOOM,
+        all_to_front: menus::BRING_ALL_TO_FRONT,
+    });
+    if !added {
+        log::warn!("no menu bar to add File and Window to: ⌘W and ⌘M do nothing");
+    }
 }
 
 /// The main window opened again, after the last one closed while mailo.app ran on (the Dock icon

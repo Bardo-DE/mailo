@@ -8,7 +8,7 @@ publish = false
 description = "mailo's pieces of AppKit and EventKit that need unsafe: the application delegate that hears open-URL and Dock-reopen events, the login item, the banners with the one delegate that hears them, and the calendar store over EventKit."
 
 # The workspace forbids `unsafe_code`; `define_class!` cannot be written without it, so this crate
-# is the single place that says otherwise (denied, then allowed in `delegate.rs` alone). Nothing
+# is the single place that says otherwise (denied, then allowed file by file, with the reason). Nothing
 # else in the tree may, and `mail-app` calls only the safe API below. The rest of the workspace
 # lints are repeated here because a crate cannot both inherit them and override one.
 [lints.rust]
@@ -29,7 +29,8 @@ mail-domain.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 objc2.workspace = true
 objc2-foundation = { workspace = true, features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSDictionary", "NSUserNotification", "NSDate", "NSPredicate"] }
-objc2-app-kit.workspace = true
+# `NSMenu`, `NSMenuItem`: the File and Window menus (`menus.rs`).
+objc2-app-kit = { workspace = true, features = ["NSMenu", "NSMenuItem"] }
 block2.workspace = true
 jiff.workspace = true
 # The `urn:uid:` URL of an event (`eventkit.rs`).

@@ -13,6 +13,7 @@ First public release.
 - The words search understands, each with an example, under the empty search field and from the
   button beside it.
 - A sheet of every keyboard shortcut (`?`), with your own keys.
+- On macOS, File and Window menus: ⌘W closes a window and ⌘M minimizes it.
 - Report a Problem: see exactly what would be shared, copy it, and open the issue page. mailo
   sends nothing itself.
 

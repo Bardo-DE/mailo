@@ -2,7 +2,7 @@
 //! (`mailto:`, `mailo:thread/…`) and a click on its Dock icon while it runs. And the one other
 //! thing mailo asks of the system that only an unsafe call reaches: its login item ([`login`]),
 //! and the banners it posts to the notification centre and the one delegate that hears their
-//! clicks ([`banner`]).
+//! clicks ([`banner`]). Beside them, the menus winit leaves out of the menu bar ([`menus`]).
 //!
 //! winit never registers an application delegate (its AppKit docs say so and show this very
 //! pattern), so mailo may. Writing one takes `unsafe` (`objc2::define_class!`), which the rest of
@@ -21,6 +21,7 @@ pub mod banner;
 mod delegate;
 mod eventkit;
 pub mod login;
+pub mod menus;
 mod urls;
 
 pub use delegate::hear_reopen;
