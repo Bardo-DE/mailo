@@ -249,7 +249,8 @@ pub fn ThreadList(
         }
         let what = shell.write().take_wanted();
         if let Some(what) = what {
-            on_listed(shell, &threads.peek(), &messages.peek(), what);
+            // Read, not peeked: a memo peeked is not brought up to what has just been drawn.
+            on_listed(shell, &threads(), &messages(), what);
         }
     });
     // Each account's server asked for a searched line, and what it answered.

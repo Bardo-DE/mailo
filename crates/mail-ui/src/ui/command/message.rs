@@ -52,14 +52,16 @@ pub(super) fn chips(shell: &Shell) -> Vec<String> {
     chips
 }
 
-/// A press on the chip at `at`: a step chip steps; the scope and the count only say.
-pub(super) fn press_chip(mut shell: Signal<Shell>, at: usize) {
+/// A press on the chip at `at`: a step chip steps; the scope and the count only say. Whether
+/// it stepped.
+pub(super) fn press_chip(mut shell: Signal<Shell>, at: usize) -> bool {
     let step = match chips(&shell.peek()).get(at).map(String::as_str) {
         Some(copy::controls::PREVIOUS) => Step::Previous,
         Some(copy::controls::NEXT) => Step::Next,
-        _ => return,
+        _ => return false,
     };
     shell.write().step_find(step);
+    true
 }
 
 /// What is said of the find: the match it is on, or that there is none; nothing while nothing is

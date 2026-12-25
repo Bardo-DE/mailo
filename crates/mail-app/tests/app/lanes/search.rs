@@ -252,6 +252,16 @@ fn the_view_sheet_saves_on_return_and_a_deleted_view_comes_back_from_its_toast()
         window.until("the view goes, its toast offering Undo", |h| {
             h.count(place) == 0 && h.count(".ds-toast-action") == 1
         });
+        window.until("the keyboard is the window's again", |h| {
+            h.is_focused(".app")
+        });
+        // The toast came up under a still pointer, which it ignores until the pointer moves, as
+        // a person's does on the way to the button.
+        let body = window
+            .harness
+            .centre(".ds-toast-body")
+            .expect("the toast is drawn");
+        window.harness.pointer_move(body);
         window.click(".ds-toast-action");
         window.until("Undo brings the view back", |h| h.count(place) == 1);
         window

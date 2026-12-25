@@ -4,8 +4,8 @@
 
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    Seen, click, dispatching, listed_subjects, pick_named, rebuild_settled, right_click, settle,
-    settle_quiet_seen, work,
+    Seen, click, dispatching, listed_subjects, pick_named, rebuild_settled, right_click, row_named,
+    settle, settle_quiet_seen, work,
 };
 use dioxus::prelude::*;
 use mail_domain::{Filter, PageReq, Property, Query, Sort, SortDir};
@@ -36,7 +36,7 @@ async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_plac
     );
 
     // Open Dana's conversation, and mark her from her name in the reader.
-    let opened = click(&mut dom, seen.one("aria-label", &format!("Open {UIDL}")));
+    let opened = click(&mut dom, row_named(&seen, UIDL));
     let seen = quiet(&mut dom, seen.merge(opened)).await;
     let name = *seen
         .all("class", "person-name")
@@ -114,10 +114,7 @@ async fn a_row_s_menu_marks_its_sender_and_takes_the_mark_off() {
         (copy::menus::ADD_TO_VIPS, vec![DANA.to_owned()]),
         (copy::menus::REMOVE_FROM_VIPS, Vec::new()),
     ] {
-        let row = *seen
-            .all("aria-label", &format!("Open {UIDL}"))
-            .last()
-            .expect("her row");
+        let row = row_named(&seen, UIDL);
         let menu = right_click(&mut dom, row);
         let menu = settle(&mut dom, menu);
         let picked = pick_named(&mut dom, &menu, pick).await;

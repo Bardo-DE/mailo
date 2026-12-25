@@ -112,9 +112,8 @@ impl Listed {
             Listed::Thread(summary) | Listed::Message(summary, _) => {
                 lines(snippets && !summary.snippet.is_empty())
             }
-            Listed::Draft(draft) => {
-                lines(snippets && self.held().is_none() && !preview(draft).is_empty())
-            }
+            // A draft's row is one height whatever it says: the line is kept when it is empty.
+            Listed::Draft(_) => lines(snippets && self.held().is_none()),
         }
     }
 
@@ -172,9 +171,7 @@ impl Listed {
                     Some(at) => (when_words(at, now, zone, clock), None),
                     None => (
                         mail_logic::when::listed(draft.updated, now, zone, clock),
-                        Some(preview(draft))
-                            .filter(|preview| snippets && !preview.is_empty())
-                            .map(TextLine::from),
+                        snippets.then(|| TextLine::from(preview(draft))),
                     ),
                 };
                 let name = if who.is_empty() {

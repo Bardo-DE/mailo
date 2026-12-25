@@ -437,7 +437,14 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
     .filter(|mark| covered(&read, range, *mark))
     .collect();
     drop(read);
-    let turn = turn_items(kind);
+    // Named alone: the button's face is the kind's name, and a mark before it would widen the bar.
+    let turn: Vec<_> = turn_items(kind)
+        .into_iter()
+        .map(|item| mail_ui_kit::menu::MenuItem {
+            tile: mail_ui_kit::menu::Tile::None,
+            ..item
+        })
+        .collect();
     let now = turn
         .iter()
         .find(|item| matches!(item.right, mail_ui_kit::menu::Right::Check(true)))

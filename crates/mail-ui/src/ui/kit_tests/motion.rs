@@ -4,7 +4,7 @@
 use crate::ui::app::App;
 use crate::ui::fixtures::{
     FakePointer, INSIDE_THE_SHELL, Seen, chord, click, dispatching, open_row_menu, pick_until,
-    pointer, rebuild_settled, work,
+    pointer, rebuild_settled, row_named, work,
 };
 use crate::ui::fixtures::{
     settle_quiet, settle_until, settle_until_read, step_clock, step_clock_until_read,
@@ -78,8 +78,7 @@ async fn mailboxes(client: &Client, thread: ThreadId) -> MailboxSet {
 
 /// The list item (`div.ds-list-item`) of the row whose subject is `subject`, as rendered.
 fn row_markup(page: &str, subject: &str) -> Option<String> {
-    let label = format!("aria-label=\"Open {subject}\"");
-    let at = page.find(&label)?;
+    let at = page.find(&format!(", {subject}, "))?;
     let start = page[..at].rfind("class=\"ds-list-item\"")?;
     let end = page[at..]
         .find("class=\"ds-list-item\"")
@@ -167,7 +166,7 @@ async fn dragging_a_row_onto_archive_archives_it() {
         seen,
         ..
     } = mounted().await;
-    let row = seen.one("aria-label", &format!("Open {DANA}"));
+    let row = row_named(&seen, DANA);
     let archive = seen.one("data-place", "Archive");
 
     pointer(&mut dom, "pointerdown", row, at(420.0, 120.0));
@@ -216,7 +215,7 @@ async fn a_row_dropped_on_a_label_wears_it() {
     })
     .await;
     settle_quiet(&mut dom).await;
-    let row = seen.one("aria-label", &format!("Open {DANA}"));
+    let row = row_named(&seen, DANA);
     let travel = seen.one("data-place", "travel");
 
     pointer(&mut dom, "pointerdown", row, at(420.0, 120.0));
@@ -283,7 +282,7 @@ fn words_after(page: &str, from: &str) -> String {
 #[tokio::test]
 async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_clock() {
     let Mounted { mut dom, seen, .. } = mounted().await;
-    let row = seen.one("aria-label", &format!("Open {RELEASE}"));
+    let row = row_named(&seen, RELEASE);
     let opened = click(&mut dom, row);
     drawn(&mut dom, opened).await;
     // ⌘K with nothing typed: Recent is where the person was.
@@ -348,7 +347,7 @@ async fn dropping_onto_a_saved_search_writes_nothing() {
         seen,
         ..
     } = mounted().await;
-    let row = seen.one("aria-label", &format!("Open {DANA}"));
+    let row = row_named(&seen, DANA);
     let starred = seen.one("data-place", "Starred");
     let before = changes(&store);
 
@@ -374,7 +373,7 @@ async fn escape_drops_nothing() {
         seen,
         ..
     } = mounted().await;
-    let row = seen.one("aria-label", &format!("Open {DANA}"));
+    let row = row_named(&seen, DANA);
     let archive = seen.one("data-place", "Archive");
     let before = changes(&store);
 
@@ -494,7 +493,7 @@ async fn an_undo_mid_exit_keeps_the_row_once_and_heals_nothing() {
         "the row is still leaving after the undo:\n{row}"
     );
     assert_eq!(
-        page.matches(&format!("aria-label=\"Open {DANA}\"")).count(),
+        page.matches(&format!(", {DANA}, ")).count(),
         1,
         "the row is drawn twice"
     );

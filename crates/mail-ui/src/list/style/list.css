@@ -70,9 +70,10 @@
 .no-reply { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
 /* Why the list is empty, laid over the empty list rather than after it, where it would be past
    the pane's end. */
-/* It reaches up by the toolbar's 52 px, so its title stands level with the empty reader's, whose
-   column has no toolbar over it. */
-.list-empty { position: absolute; top: -52px; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; }
+/* The room left under it is the toolbar's height (52 px), so its title stands level with the empty
+   reader's, whose column has no toolbar over it. It never reaches over the list's header, whose
+   buttons it would take the presses of. */
+.list-empty { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; padding-bottom: calc(var(--s-48) + var(--s-4)); }
 /* The quick filter's row under the toolbar: its toggles in a line, set in as the list's progress
    bar is, and Clear Filter after them. It wraps rather than run past the list's edge. */
 .quick-filter {

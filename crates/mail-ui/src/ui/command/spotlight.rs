@@ -29,6 +29,8 @@ use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::{Bar, BarListing, BarOpen, Shell};
 use mail_ui_model::copy;
 use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::fields::text_field_focus::FieldFocus;
+use ui_components::focus::request::use_focus_request;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::style::tokens::control_size::ControlSize;
@@ -52,6 +54,9 @@ pub(in crate::ui) fn Spotlight(
     // What was opened and put aside, for Recent. The window provides it; a test may not.
     let today = try_use_context::<Signal<mail_ui_kit::today::Today>>();
     let mut top = use_signal(|| None::<MountedRef>);
+    // The field selects what it holds as it mounts, and again after a press on a step chip,
+    // which takes the keyboard from it: the next key typed replaces the words, as before it.
+    let reselect = use_focus_request().with_select_all();
     let open = match &shell.read().bar {
         Bar::Open(open) => Some(open.clone()),
         Bar::Closed => None,
@@ -103,7 +108,9 @@ pub(in crate::ui) fn Spotlight(
         BarListing::Message => (
             message::chips(&shell.read()),
             Some(EventHandler::new(move |at: usize| {
-                message::press_chip(shell, at)
+                if message::press_chip(shell, at) {
+                    reselect.request();
+                }
             })),
             None,
         ),
@@ -170,6 +177,7 @@ pub(in crate::ui) fn Spotlight(
             placeholder: placeholder.to_owned(),
             size: ControlSize::ExtraLarge,
             value: text,
+            focus: FieldFocus::Controlled(reselect),
             tokens,
             on_token,
             on_token_remove,

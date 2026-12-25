@@ -68,6 +68,7 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
     let mut drawn = use_signal(|| {
         found
             .peek()
+            .1
             .value()
             .map(|found| Listed::from(found.as_ref()))
             .unwrap_or_default()
@@ -100,7 +101,13 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
         if released.peek().is_some() && *released.peek() != open {
             released.set(None);
         }
-        let Snapshot::Ready { value, as_of } = &*found.read() else {
+        // The last question's answer, read before this one's has been taken up, is not this
+        // one's: it would pass for the whole list at the depth now asked for.
+        let (answers, snapshot) = &*found.read();
+        if *answers != asking.asked() {
+            return;
+        }
+        let Snapshot::Ready { value, as_of } = snapshot else {
             return;
         };
         if *read_at.peek() != *as_of {
@@ -167,7 +174,7 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
         paging: use_memo(move || pages() > reached()),
         asked: asked.into(),
         current: use_memo(move || *answered.read() == request().1),
-        failed: use_memo(move || matches!(*found.read(), Snapshot::Failed { .. })),
+        failed: use_memo(move || matches!(found.read().1, Snapshot::Failed { .. })),
     }
 }
 

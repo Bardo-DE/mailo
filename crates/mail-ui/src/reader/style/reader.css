@@ -77,8 +77,9 @@ article.frame header.reader-meta {
   border-bottom: var(--hair) solid var(--line-soft);
 }
 article.frame + article.frame header.reader-meta { padding-top: var(--s-12); }
-/* A sender's page has a ground of its own, which meets the header's rule: no band between. */
-article.frame header.reader-meta:has(+ .html[*|data-plain="false"]) { margin-bottom: 0; }
+/* A sender's page has a ground of its own, which meets the header's rule: it takes back the
+   space the header leaves under itself, so there is no band between. */
+article.frame header.reader-meta + .html[*|data-plain="false"] { margin-top: calc(-1 * var(--s-12)); }
 /* An earlier message folded to one line: who, a snippet of what, and when; a press opens it. */
 .fold-line { display: flex; align-items: center; gap: var(--s-8); min-width: 0; margin-top: var(--s-10); margin-bottom: var(--s-10); }
 /* The name is drawn whole; the snippet takes what is left and fades out at its end, as the UI kit's

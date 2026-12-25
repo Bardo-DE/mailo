@@ -3,7 +3,7 @@
 
 use super::body::{composing, outline, run_is, select_back};
 use super::drive::{Drive, Key, PRIMARY};
-use super::window::{Window, ms, parsed, queued};
+use super::window::{INBOX, Window, ms, parsed, queued};
 use ui_components::base::geometry::units::{Point, Px};
 use ui_harness::Input;
 
@@ -719,6 +719,93 @@ fn the_link_field_takes_the_keyboard_and_typing_leaves_the_words_alone() {
         window.type_text("https://example.test\n");
         window.until("the words are a link", |h| h.count(".c-body .m-a") == 1);
         assert_eq!(outline(&window.harness), ["p hello world"]);
+    });
+}
+
+/// ⌘K over a link holds its address: a new one replaces it, and an empty one takes the link off.
+#[test]
+fn a_link_is_edited_and_taken_off_from_its_field() {
+    crate::lane(async move {
+        const FIELD: &str = "[*|data-bubble=link] input";
+        let mut window = composing().await;
+        window.type_text("hello world");
+        select_back(&mut window, 5);
+        window.press(&[PRIMARY], Key::Char('k'), 1);
+        window.until("the field has the keyboard", |h| h.focus_of(FIELD));
+        window.type_text("https://example.test/one\n");
+        window.until("the words are a link", |h| h.count(".c-body .m-a") == 1);
+        window.until("the body has the keyboard back", |h| h.focus_of(".c-body"));
+
+        window.press(&[], Key::End, 1);
+        select_back(&mut window, 5);
+        window.press(&[PRIMARY], Key::Char('k'), 1);
+        window.until("the field holds the address", |h| {
+            h.focus_of(FIELD)
+                && h.attr(FIELD, "value").as_deref() == Some("https://example.test/one")
+        });
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        window.type_text("https://example.test/two\n");
+        window.until("the address is the new one", |h| {
+            h.attr(".c-body .m-a", "href").as_deref() == Some("https://example.test/two")
+        });
+        window.until("the body has the keyboard again", |h| h.focus_of(".c-body"));
+
+        window.press(&[], Key::End, 1);
+        select_back(&mut window, 5);
+        window.press(&[PRIMARY], Key::Char('k'), 1);
+        window.until("the field has the keyboard", |h| h.focus_of(FIELD));
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        window.press(&[], Key::Backspace, 1);
+        window.press(&[], Key::Enter, 1);
+        window.until("the link is off", |h| h.count(".c-body .m-a") == 0);
+        assert_eq!(outline(&window.harness), ["p hello world"]);
+    });
+}
+
+/// Keeping the message as a template leaves the keyboard in the body.
+#[test]
+fn saving_a_template_gives_the_body_the_keyboard_back() {
+    crate::lane(async move {
+        let mut window = composing().await;
+        window.type_text("hello");
+        window.click(&format!(
+            ".cpage .c-foot [*|aria-label=\"{}\"]",
+            mail_ui_model::copy::aria::MORE
+        ));
+        window.menu_item(mail_ui_model::copy::menus::SAVE_AS_TEMPLATE);
+        window.until("the name field has the keyboard", |h| {
+            h.focus_of(".tpl-name input")
+        });
+        window.type_text("Weekly\n");
+        window.until("the body has the keyboard back", |h| {
+            h.count(".tpl-name") == 0 && h.focus_of(".c-body")
+        });
+    });
+}
+
+/// A reply that grows past the window keeps the line being written, and Send under it, in view.
+#[test]
+fn typing_at_the_end_of_a_long_reply_keeps_the_caret_and_send_in_view() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        window.open_subject(INBOX[0].1);
+        window.press(&[], Key::Char('r'), 1);
+        window.until("the reply's body has the keyboard", |h| {
+            h.focus_of(".inline-reply .c-body")
+        });
+        for n in 0..45 {
+            window.type_text(&format!("line {n}\n"));
+        }
+        window.harness.advance(ms(300));
+        let bottom = window.harness.window_size().height as f32;
+        for selector in [".inline-reply .c-caret", ".inline-reply .c-foot"] {
+            let rect = window.harness.rect(selector).expect(selector);
+            let end = rect.origin.y.0 + rect.size.height.0;
+            assert!(
+                end <= bottom,
+                "{selector} ends at {end} px in a window {bottom} px high"
+            );
+        }
     });
 }
 

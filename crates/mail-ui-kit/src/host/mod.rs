@@ -7,6 +7,7 @@
 //! Tests hand the window a [`Recorder`] as its `Host`: every ask is kept, in order, and none is
 //! run, so a test asserts "the window asked to focus the find field" without a window.
 
+use dioxus::core::provide_root_context;
 use dioxus::prelude::*;
 
 mod native;
@@ -53,9 +54,10 @@ pub enum Host {
     Recording(Recorder),
 }
 
-/// Name the launched window's host, once, above `App`: Blitz's.
+/// Name the launched window's host, once, above `App`: Blitz's. It is the whole window's, at
+/// the root: a task that outlives its component (a write's answer) asks from there.
 pub fn use_window_host() {
-    use_context_provider(|| Host::Native(native::Blitz::new()));
+    use_hook(|| provide_root_context(Host::Native(native::Blitz::new())));
 }
 
 impl Host {

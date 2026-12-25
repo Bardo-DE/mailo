@@ -46,6 +46,7 @@
 .c-main { flex: 1 0 auto; display: flex; flex-direction: column; padding: var(--s-16) var(--s-18) var(--s-18); background: var(--surface); }
 /* The body fills the page, so a press anywhere under the text is a press in it. */
 .c-edit { position: relative; flex: 1 0 auto; display: flex; flex-direction: column; }
+.c-surface { display: flex; flex-direction: column; flex: 1 0 auto; }
 .c-body {
   display: block; position: relative; outline: none; flex: 1 0 auto;
   max-width: 66ch; min-height: 180px; padding-left: var(--s-18); margin-left: calc(-1 * var(--s-18)); caret-color: var(--accent-text);

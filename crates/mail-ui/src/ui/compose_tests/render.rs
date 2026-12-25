@@ -206,7 +206,7 @@ async fn every_state_of_the_composer_draws() {
             Box::new(|page: &mut Page| page.float = Float::SaveTemplate("Weekly".to_owned())),
         ),
         (
-            "c-float\"",
+            "aria-label=\"Start from a template\"",
             Box::new(|page: &mut Page| page.float = Float::Templates { active: 0 }),
         ),
     ];

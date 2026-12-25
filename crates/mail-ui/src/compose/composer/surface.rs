@@ -71,9 +71,6 @@ pub(super) struct Marks {
     pub caret: Option<Rect>,
     /// The selection's boxes from the marks' corner, one per line and one per object.
     pub selection: Vec<Rect>,
-    /// The height the bubble's distance from the bottom is measured against: from the marks'
-    /// corner to the surface's bottom.
-    pub height: f32,
     /// From the marks' corner to the surface's right edge: what a bubble over a selection on
     /// the right half is placed from.
     pub width: f32,
@@ -92,18 +89,20 @@ impl Marks {
 
     /// The bubble's place, above the selection's first line, as its inline style: from its
     /// start, or, for a selection that starts on the right half (right-aligned text), from its
-    /// end, so the bar stays in the box.
+    /// end, so the bar stays in the box. Its `bottom` is a share of the box's height less the
+    /// selection's place in it, so the layout keeps it there however tall the box is.
     pub(super) fn above_selection(&self) -> Option<String> {
         let first = self.selection.first()?;
-        let bottom = self.height - first.origin.y.0 + GAP;
+        let from_top = first.origin.y.0 - GAP;
+        let bottom = format!("calc(100% - {from_top:.1}px)");
         if self.width > 0.0 && first.origin.x.0 > self.width / 2.0 {
             let right = (self.width - first.origin.x.0 - first.size.width.0).max(0.0);
             return Some(format!(
-                "left:auto;right:{right:.1}px;top:auto;bottom:{bottom:.1}px"
+                "left:auto;right:{right:.1}px;top:auto;bottom:{bottom}"
             ));
         }
         Some(format!(
-            "left:{:.1}px;top:auto;bottom:{bottom:.1}px",
+            "left:{:.1}px;top:auto;bottom:{bottom}",
             first.origin.x.0
         ))
     }
@@ -118,8 +117,6 @@ struct Place {
     surface: Point,
     /// The surface's corner from the marks' corner.
     offset: Point,
-    /// From the marks' corner to the surface's bottom.
-    height: f32,
     /// From the marks' corner to the surface's right edge, which is the box's.
     width: f32,
 }
@@ -229,6 +226,7 @@ pub(super) fn Surface(
     let handed = Rc::clone(&pasted);
     rsx! {
         div {
+            class: css::c_surface,
             onkeydown: move |event: KeyboardEvent| {
                 if keys.replace(false) {
                     event.prevent_default();
@@ -418,7 +416,6 @@ fn place_of(handle: EditHandle, layer: &MountedData) -> Option<Place> {
             x: Px(bounds.origin.x.0 - origin.x.0),
             y: Px(bounds.origin.y.0 - origin.y.0),
         },
-        height: bounds.origin.y.0 + bounds.size.height.0 - origin.y.0,
         width: bounds.origin.x.0 + bounds.size.width.0 - origin.x.0,
     })
 }
@@ -432,7 +429,6 @@ fn marks_of(place: Option<Place>, caret: Option<Rect>, selection: &[Rect]) -> Ma
         at: caret.map(|rect| place.in_window(rect)),
         caret: caret.map(|rect| place.inside(rect)),
         selection: selection.iter().map(|rect| place.inside(*rect)).collect(),
-        height: place.height,
         width: place.width,
     }
 }

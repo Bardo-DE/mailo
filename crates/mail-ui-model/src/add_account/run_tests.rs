@@ -331,7 +331,13 @@ async fn each_way_a_lookup_fails_is_its_own_fault_and_no_servers_asks_for_them()
     sheet
         .signs_in("generic-imap", "not an address", Some(PASSWORD))
         .await;
-    assert_eq!(sheet.failure(), Fault::Refused.into());
+    // Not looked up at all: the form stays, saying why.
+    let said = crate::copy::errors::not_an_address("not an address");
+    assert!(
+        matches!(&sheet.flow.step, Step::SignIn { refused: Some(why), .. } if *why == said),
+        "{:?}",
+        sheet.flow.step
+    );
     assert!(sheet.log.lookups.lock().unwrap().is_empty());
 }
 

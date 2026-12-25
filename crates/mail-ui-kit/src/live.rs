@@ -141,7 +141,7 @@ fn ahead(wall: &WallClock) -> Clock {
 /// another's; while it is being read the value shows the last one's, so a change of Space does
 /// not flash empty.
 pub fn use_live<Q: Query>(key: impl FnMut() -> Q + 'static) -> Memo<Snapshot<Q::Output>> {
-    use_following(key, false)
+    use_following(key, false, |_, snapshot| snapshot)
 }
 
 /// [`use_live`], moved by every reading that ends and not only by one that read something
@@ -149,31 +149,42 @@ pub fn use_live<Q: Query>(key: impl FnMut() -> Q + 'static) -> Memo<Snapshot<Q::
 /// for its own write to be in the rows is watching (`Snapshot::Ready::as_of`). A reading made
 /// after that write, which found the rows as they were before it (the write and its undo
 /// landed between two readings), is otherwise never told, and the caller waits for good.
-pub fn use_live_as_read<Q: Query>(key: impl FnMut() -> Q + 'static) -> Memo<Snapshot<Q::Output>> {
-    use_following(key, true)
+///
+/// Each value comes with the query it answers. A memo recomputes only once what it reads has
+/// been written, so just after `key`'s signals change, this can still hold the query before's
+/// answer: a caller that acts on an answer must see whose it is.
+pub fn use_live_as_read<Q: Query>(
+    key: impl FnMut() -> Q + 'static,
+) -> Memo<(Q, Snapshot<Q::Output>)> {
+    use_following(key, true, |query, snapshot| (query.clone(), snapshot))
 }
 
-fn use_following<Q: Query>(
+fn use_following<Q: Query, T: PartialEq + 'static>(
     key: impl FnMut() -> Q + 'static,
     every_reading: bool,
-) -> Memo<Snapshot<Q::Output>> {
+    answer: fn(&Q, Snapshot<Q::Output>) -> T,
+) -> Memo<T> {
     let client = use_client();
     let query = use_memo(key);
-    let held = use_memo(move || Held(client.live(query())));
+    let held = use_memo(move || {
+        let query = query();
+        Held(query.clone(), client.live(query))
+    });
     // Moved by the task that follows the value, so the frame reads it again.
     let mut told = use_signal(|| 0u64);
     let mut last = use_hook(|| CopyValue::new(None::<Arc<Q::Output>>));
     let out = use_memo(move || {
         let _ = told();
-        let now = held.read().0.snapshot().showing(last.peek().clone());
+        let held = held.read();
+        let now = held.1.snapshot().showing(last.peek().clone());
         if let Some(value) = now.value() {
             last.set(Some(value.clone()));
         }
-        now
+        answer(&held.0, now)
     });
     let mut following = use_hook(|| CopyValue::new(None::<Task>));
     use_effect(move || {
-        let mut live = held.read().0.clone();
+        let mut live = held.read().1.clone();
         if let Some(task) = following.take() {
             task.cancel();
         }
@@ -194,9 +205,9 @@ fn use_following<Q: Query>(
 
 /// A held value, as a memo keeps it: a new one only when the query changed, and never equal to
 /// the last, so what follows it moves on to it.
-struct Held<T>(Live<T>);
+struct Held<Q: Query>(Q, Live<Q::Output>);
 
-impl<T> PartialEq for Held<T> {
+impl<Q: Query> PartialEq for Held<Q> {
     fn eq(&self, _: &Self) -> bool {
         false
     }

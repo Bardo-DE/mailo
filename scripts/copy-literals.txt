@@ -15,7 +15,7 @@ crates/mail-ui-kit/src/reauth.rs 1
 crates/mail-ui-kit/src/remedy.rs 15
 crates/mail-ui-kit/src/saved.rs 14
 crates/mail-ui-kit/src/text.rs 1
-crates/mail-ui-kit/src/view.rs 6
+crates/mail-ui-kit/src/view.rs 3
 crates/mail-ui-kit/src/window.rs 1
 crates/mail-ui-kit/src/add_account/direct.rs 5
 crates/mail-ui-kit/src/downloads/open.rs 5

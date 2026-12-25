@@ -39,9 +39,9 @@ const OTHER: &str = "https://cdn.example.test/other.png";
 const OFFER: &str = "https://shop.example.test/autumn?ref=mail";
 
 /// A laid-out newsletter: tables, two remote images, an inline one (`cid:`) and a link. The
-/// images carry no size or alt, so one that did not load lays out 0 wide. The sanitizer strips
-/// `class`, so the frame's elements are found by where they sit: [`LOGO`], [`HERO`],
-/// [`BADGE`], [`LINK`], and [`LIAR`], a link whose text names somewhere it does not go. [`LINK`]
+/// images carry no size or alt, so a blocked one is mailo's own small box ([`HERO_BOX`]). The
+/// sanitizer strips `class`, so the sender's elements are found by where they sit: [`LOGO`],
+/// [`HERO`], [`BADGE`], [`LINK`], and [`LIAR`], a link whose text names somewhere it does not go. [`LINK`]
 /// carries tracking parameters beside its own `ref`; a click opens [`OFFER`], without them.
 const NEWSLETTER: &str = r##"<table width="600" cellpadding="0" cellspacing="0" bgcolor="#f4efe6"><tr><td>
 <table width="100%"><tr>
@@ -60,7 +60,7 @@ const NEWSLETTER: &str = r##"<table width="600" cellpadding="0" cellspacing="0" 
 <p><font size="1">You are receiving this because you asked to.</font></p>
 </td></tr></table>"##;
 
-/// A 7 × 5 PNG: an image that loads lays out 7 px wide, one that does not, 0.
+/// A 7 × 5 PNG: an image that loads lays out 7 px wide.
 fn swatch() -> Vec<u8> {
     let mut bytes = Vec::new();
     image::RgbaImage::from_pixel(7, 5, image::Rgba([196, 120, 40, 255]))
@@ -254,6 +254,8 @@ fn open_row(harness: &mut Harness, n: usize) {
 const LOGO: &str = "table table img";
 /// The hero image, under the heading.
 const HERO: &str = "h1 + img";
+/// The box standing where the hero waits for consent.
+const HERO_BOX: &str = "h1 + .mailo-missing";
 /// The badge, alone in its paragraph.
 const BADGE: &str = "p > img";
 /// The honest link, in the header, where a 320 px frame shows it without scrolling.
@@ -405,7 +407,7 @@ fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_fo
         assert_eq!(opened(&window), [OFFER], "the click opened");
         let frame = window.harness.frame(FRAME).expect("still a frame document");
         assert_eq!(frame.id(), before, "the frame navigated");
-        assert_eq!(frame.count(HERO), 1, "the frame lost its hero");
+        assert_eq!(frame.count(HERO_BOX), 1, "the frame lost the hero's place");
 
         window.harness.click(logo);
         until(&mut window.harness, "Peek's picture", |h| {
@@ -415,7 +417,7 @@ fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_fo
         until(&mut window.harness, "Peek to close", |h| h.count(PEEK) == 0);
         assert_eq!(window.fetched.count(), 0, "fetched before consent");
         assert!(!window.original.consent().granted());
-        assert_eq!(frame_width(&window.harness, HERO), 0.0);
+        assert!(frame_width(&window.harness, HERO_BOX) > 0.0);
 
         click(&mut window.harness, SHOW_IMAGES);
         assert!(window.original.consent().granted());
@@ -463,7 +465,7 @@ fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_fo
             n,
             "the consent came back on its own"
         );
-        assert_eq!(frame_width(&window.harness, HERO), 0.0);
+        assert!(frame_width(&window.harness, HERO_BOX) > 0.0);
         click(&mut window.harness, SHOW_IMAGES);
         assert_eq!(
             window.fetched.urls(),

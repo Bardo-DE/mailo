@@ -131,15 +131,24 @@ fn j_goes_on_from_a_conversation_that_was_archived() {
 fn under_the_unread_filter_the_open_row_stays_until_another_is_opened() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;
-        let [_, second, third, _] = INBOX.map(|(_, subject)| subject);
+        let [first, second, third, _] = INBOX.map(|(_, subject)| subject);
+        // Read before the filter is on, so that it leaving says the list is narrowed.
+        window.open_subject(first);
+        let first_row = format!("{} .ds-row", item(1));
+        window.until("the first is read", |h| {
+            h.attr(&first_row, "data-emphasis").as_deref() == Some("plain")
+        });
         window.press(&[PRIMARY, Key::Alt], Key::Char('u'), 1);
+        window.until("the filter keeps the unread", |h| {
+            row_of(h, first).is_none()
+        });
         window.open_subject(second);
 
         // Read, and still listed where it was.
-        let row = format!("{} .ds-row", item(2));
+        let row = format!("{} .ds-row", item(1));
         window.until("its row stays, read", |h| {
             h.attr(&row, "data-emphasis").as_deref() == Some("plain")
-                && row_of(h, second) == Some(2)
+                && row_of(h, second) == Some(1)
         });
 
         window.press(&[], Key::Char('j'), 1);

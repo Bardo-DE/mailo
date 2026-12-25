@@ -114,7 +114,9 @@ async fn setting_a_choice_draws_its_row_and_setting_it_back_removes_it() {
         },
         Choice {
             row: "receipt",
-            set: |page| pick_send(page, receipt::KEY),
+            set: |page| {
+                assert_eq!(pick_more(page, receipt::KEY), More::Done);
+            },
             reset: |page| receipt::pick_row(page, receipt::OFF_KEY),
         },
     ];
