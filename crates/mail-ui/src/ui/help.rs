@@ -70,15 +70,18 @@ fn Shortcuts(shell: Signal<Shell>, typed: String) -> Element {
     let all = keys.with_keymap(|chords| shortcuts::groups(&map, chords, platform));
     let groups: Vec<Group> = shortcuts::narrowed(all, &typed);
     rsx! {
+        div { class: mail_ui_kit::style::on_page,
         TextField {
             label: copy::aria::FILTER_SHORTCUTS.to_owned(),
             value: typed.clone(),
             placeholder: copy::aria::FILTER_SHORTCUTS.to_owned(),
+            kind: FieldKind::Search,
             focus: FieldFocus::OnMount,
             oninput: move |typed: String| {
                 let mut shell = shell;
                 shell.write().help = Some(HelpSheet::Shortcuts(typed));
             },
+        }
         }
         div { class: css::help_scroll,
             if groups.is_empty() {

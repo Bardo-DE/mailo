@@ -178,9 +178,7 @@ pub enum Float {
     /// "Save as template…", with the name typed so far.
     SaveTemplate(String),
     /// "Start from a template": the templates, at the caret.
-    Templates {
-        active: usize,
-    },
+    Templates,
     /// People matching what is typed in a recipient field.
     People {
         list: List,

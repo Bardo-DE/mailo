@@ -74,7 +74,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 Float::Link(_) | Float::Colour | Float::FormatMenu
             ));
     drop(read);
-    let editable = rsx! { super::surface::Surface { page, shell, on_attach, class: css::c_body, marks, focus, preedit } };
+    let editable = rsx! { super::surface::Surface { page, on_attach, class: css::c_body, marks, focus, preedit } };
     // Where the `/` and `@` menus float: the caret's own rect, and the float boxes and the bubble
     // are placed from the surface's measures.
     let (at, below, above) = (
@@ -178,7 +178,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                         super::emoji::Picker { page, on_done: move |()| close_picker(page) }
                     }
                 },
-                Float::SaveTemplate(_) | Float::Templates { .. } => rsx! {
+                Float::SaveTemplate(_) | Float::Templates => rsx! {
                     TemplateFloat { page, shell, at: at() }
                 },
                 _ if bar => rsx! { Bubble { page, place: above } },
@@ -222,16 +222,12 @@ fn pick(mut page: Signal<Page>, on_attach: EventHandler<()>, key: &str) {
 /// surface (`surface.rs`) asks this first; a taken key goes no further.
 pub(super) fn key_taken(
     mut page: Signal<Page>,
-    shell: Signal<Shell>,
     on_attach: EventHandler<()>,
     key: &str,
     shifted: bool,
     heard: Option<Heard>,
 ) -> bool {
     let float = page.read().float.clone();
-    if templates::key(page, shell, key) {
-        return true;
-    }
     if let Float::Slash { active, .. }
     | Float::Mention { active, .. }
     | Float::Emoji { active, .. } = float

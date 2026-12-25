@@ -11,12 +11,7 @@
 stylance::import_style!(css, "pick_list.css");
 
 // The UI kit's own parts, as they sit in this one.
-const _: &[&str] = &[
-    css::ds_input,
-    css::ds_input_placeholder,
-    css::ds_text_field,
-    css::ds_text_field_frame,
-];
+const _: &[&str] = &[css::ds_text_field];
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -233,7 +228,6 @@ pub fn PickList(
                     value: query,
                     placeholder,
                     kind: FieldKind::Search,
-                    bezeled: false,
                     focus: FieldFocus::Controlled(focus),
                     oninput: move |text| {
                         cursor.set(Cursor::default());

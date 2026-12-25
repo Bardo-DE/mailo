@@ -534,6 +534,7 @@
   box-sizing: border-box;
 }
 .em-tabs {
+  display: grid;
   margin: var(--s-4) 0;
 }
 .em-cells {

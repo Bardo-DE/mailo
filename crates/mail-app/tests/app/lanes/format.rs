@@ -794,6 +794,49 @@ fn saving_a_template_gives_the_body_the_keyboard_back() {
     });
 }
 
+/// `/` › Start from a Template: Escape empties the list's field, then closes the list and gives the
+/// body the keyboard back; Return opens the lit template as the page.
+#[test]
+fn a_message_is_started_from_a_template_picked_in_the_list() {
+    const FIELD: &str = ".ds-pick-list input";
+    crate::lane(async move {
+        let mut window = composing().await;
+        window.type_text("hello");
+        window.click(&format!(
+            ".cpage [aria-label=\"{}\"]",
+            mail_ui_model::copy::aria::MORE
+        ));
+        window.menu_item(mail_ui_model::copy::menus::SAVE_AS_TEMPLATE);
+        window.until("the name field has the keyboard", |h| {
+            h.focus_of(".tpl-name input")
+        });
+        window.type_text("Weekly\n");
+        window.until("the body has the keyboard back", |h| h.focus_of(".c-body"));
+
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        window.press(&[], Key::Backspace, 1);
+        window.type_text("/template\n");
+        window.until("the list's field has the keyboard", |h| h.focus_of(FIELD));
+        window.type_text("wee");
+        window.press(&[], Key::Escape, 1);
+        assert_eq!(window.harness.attr(FIELD, "value").as_deref(), Some(""));
+        window.press(&[], Key::Escape, 1);
+        window.until("the body has the keyboard back", |h| {
+            h.count(FIELD) == 0 && h.focus_of(".c-body")
+        });
+        assert_eq!(outline(&window.harness), ["p"]);
+
+        window.type_text("/template\n");
+        window.until("the template is listed", |h| {
+            h.focus_of(FIELD) && h.count(".ds-pick-list .ds-row") == 1
+        });
+        window.press(&[], Key::Enter, 1);
+        window.until("the template is the page", |h| {
+            h.count(FIELD) == 0 && outline(h) == ["p hello"]
+        });
+    });
+}
+
 /// A reply that grows past the window keeps the line being written, and Send under it, in view.
 #[test]
 fn typing_at_the_end_of_a_long_reply_keeps_the_caret_and_send_in_view() {

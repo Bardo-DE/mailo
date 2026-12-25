@@ -234,6 +234,11 @@
   min-width: 0;
   min-height: var(--ctl-h-m);
 }
+/* A field standing on a page's grey ground, with no card under it: it takes the cards' own fill, or
+   it is grey on grey. */
+.on-page .ds-text-field {
+  --tf-ground: var(--grp);
+}
 /* What a popover asks: a time, a name, an address. One column the popover's width, so the field and
    the line under it fill it rather than shrinking to their longest word. */
 .popover-form {

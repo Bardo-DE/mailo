@@ -6,7 +6,9 @@ use crate::compose::composer::templates::{
     EMOJI_KEY, SAVE_KEY, START_KEY, every, forget, page_slash_items, pick, save_named,
     template_rows,
 };
-use crate::ui::fixtures::{acct_account, seeded};
+use crate::ui::fixtures::{acct_account, chord, seeded};
+use dioxus::html::input_data::keyboard_types::Modifiers;
+use mail_ui_model::copy;
 
 /// Open `/` at the caret, as typing it does.
 fn slash(page: &mut Page) {
@@ -131,12 +133,13 @@ async fn saved_listed_started_from_and_deleted() {
         .unwrap_or_else(|why| panic!("the drafts: {why}"))
         .len();
 
-    // Enter on the list, as the body hands it the key: the one template is the active row.
+    // Return in the list's field: the one template is the lit row.
     let shell = window.shell;
-    let taken = window.dom.in_scope(dioxus::core::ScopeId::APP, || {
-        crate::compose::composer::templates::key(page, shell, "Enter")
-    });
-    assert!(taken, "the open list did not take Enter");
+    let field = *drawn
+        .all("aria-label", copy::menus::START_FROM_A_TEMPLATE)
+        .last()
+        .unwrap_or_else(|| panic!("no field"));
+    chord(&mut window.dom, "Enter", Modifiers::empty(), field);
     window.settled().await;
 
     let opened = window

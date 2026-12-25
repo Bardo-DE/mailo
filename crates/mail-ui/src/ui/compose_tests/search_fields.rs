@@ -110,7 +110,7 @@ async fn the_search_bar_and_the_composer_list_the_same_template_rows() {
 }
 
 /// Escape in the composer's list of templates empties its field first, as ⌘K's does, and
-/// closes the list on the empty one.
+/// leaves the list up; the second, on the empty field, is the popover's (`format.rs`).
 #[tokio::test]
 async fn escape_in_the_template_list_clears_the_text_before_it_closes_the_list() {
     let (mut window, _seen, store, _dir) = opened().await;
@@ -128,7 +128,7 @@ async fn escape_in_the_template_list_clears_the_text_before_it_closes_the_list()
         .unwrap_or_else(|why| panic!("{why}"));
     window.dom.in_runtime(|| {
         let mut page = page;
-        page.write().float = Float::Templates { active: 0 };
+        page.write().float = Float::Templates;
     });
     // The list is read from the client, so it is drawn a moment after the float opens.
     let seen = settle_quiet_seen(&mut window.dom).await;
@@ -148,16 +148,8 @@ async fn escape_in_the_template_list_clears_the_text_before_it_closes_the_list()
     assert!(
         matches!(
             window.dom.in_runtime(|| page.peek().float.clone()),
-            Float::Templates { .. }
+            Float::Templates
         ),
         "the first Escape closed the list"
-    );
-
-    chord(&mut window.dom, "Escape", Modifiers::empty(), field);
-    window.render();
-    assert_eq!(
-        window.dom.in_runtime(|| page.peek().float.clone()),
-        Float::Closed,
-        "Escape on the empty field left the list open"
     );
 }

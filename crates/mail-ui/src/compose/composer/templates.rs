@@ -23,10 +23,10 @@ use super::float::{commit, query, slash_items};
 use super::life;
 use super::page::{Float, Page, PageKind, Phase, address};
 use mail_logic::editor::{Caret, Node, Op, Range, runs_text};
-use mail_ui_kit::escape::{Escape, escape};
 use mail_ui_kit::menu::{MenuItem, MenuKey, menu_key, narrowed, palette_groups};
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::view::Shell;
+use mail_ui_kit::widgets::pick_list::PickList;
 use mail_ui_model::copy;
 
 /// The ⋯ item that keeps the message as a template.
@@ -101,7 +101,7 @@ fn body_is_empty(page: &Page, typed: &str) -> bool {
 pub fn pick(page: &mut Page, key: &str) -> bool {
     let next = match key {
         SAVE_KEY => Float::SaveTemplate(String::new()),
-        START_KEY => Float::Templates { active: 0 },
+        START_KEY => Float::Templates,
         EMOJI_KEY => Float::EmojiPicker,
         _ => return false,
     };
@@ -209,11 +209,6 @@ fn forget_here(mut page: Signal<Page>, key: &str) {
             Ok(said) => tell(said, Follow::Nothing),
             Err(why) => page.write().notice = Some(why),
         }
-        // The list is read again as the store moves; this puts the highlight back on the first.
-        let mut write = page.write();
-        if let Float::Templates { active } = &mut write.float {
-            *active = 0;
-        }
     });
 }
 
@@ -237,52 +232,12 @@ fn save_here(mut page: Signal<Page>) {
     });
 }
 
-/// Keys the page's list takes while it is open: the arrows, Enter and Esc. `true` when taken;
-/// what a key does waits for the list, which is read in a task.
-pub fn key(page: Signal<Page>, shell: Signal<Shell>, name: &str) -> bool {
-    let Float::Templates { .. } = page.peek().float else {
-        return false;
-    };
-    let Some(pressed @ (MenuKey::Down | MenuKey::Up | MenuKey::Enter | MenuKey::Escape)) =
-        menu_key(name)
-    else {
-        return false;
-    };
-    let mut page = page;
-    spawn(async move {
-        let client = mail_ui_kit::live::client();
-        let rows = template_rows(&every(&client).await, "");
-        let count = rows.len().max(1);
-        // The highlight as it is now, not as it was when the key was pressed.
-        let Float::Templates { active } = page.peek().float else {
-            return;
-        };
-        match pressed {
-            MenuKey::Down => {
-                page.write().float = Float::Templates {
-                    active: (active + 1) % count,
-                }
-            }
-            MenuKey::Up => {
-                page.write().float = Float::Templates {
-                    active: (active + count - 1) % count,
-                }
-            }
-            MenuKey::Enter => {
-                if let Some(row) = rows.get(active) {
-                    start_here(page, shell, &row.key);
-                }
-            }
-            _ => page.write().float = Float::Closed,
-        }
-    });
-    true
-}
-
 /// At the caret: the name field for "Save as template…", or the list to start from, which
 /// floats against `at`, the caret's box.
 #[component]
 pub(crate) fn TemplateFloat(page: Signal<Page>, shell: Signal<Shell>, at: Anchor) -> Element {
+    // The body's scope: a pick closes the list and this with it, and each takes its own tasks along.
+    let home = use_hook(|| dioxus::core::parent_scope().unwrap_or(ScopeId::ROOT));
     let float = page.read().float.clone();
     match float {
         Float::SaveTemplate(name) => {
@@ -329,16 +284,16 @@ pub(crate) fn TemplateFloat(page: Signal<Page>, shell: Signal<Shell>, at: Anchor
                 }
             }
         }
-        Float::Templates { active } => rsx! { TemplateList { page, shell, active } },
+        Float::Templates => rsx! { TemplateList { page, shell, at, home } },
         _ => rsx! {},
     }
 }
 
-/// The templates to start from: the UI kit's palette over the window, narrowed as the person types,
-/// each row's x deleting it and picking nothing. The few templates a person keeps are in memory,
-/// so the list narrows on every keystroke with no pause.
+/// The templates to start from, under the caret as Move To's folders are under their button: narrowed
+/// as the person types, each row's x deleting it and picking nothing. The few templates a person
+/// keeps are in memory, so the list narrows on every keystroke with no pause.
 #[component]
-fn TemplateList(page: Signal<Page>, shell: Signal<Shell>, active: usize) -> Element {
+fn TemplateList(page: Signal<Page>, shell: Signal<Shell>, at: Anchor, home: ScopeId) -> Element {
     let mut query = use_signal(String::new);
     // Read again as templates are kept, deleted or started from.
     let all = use_resource(|| {
@@ -350,26 +305,22 @@ fn TemplateList(page: Signal<Page>, shell: Signal<Shell>, active: usize) -> Elem
     let rows = template_rows(all.read().as_deref().unwrap_or(&[]), &query());
     let remove = EventHandler::new(move |key: String| forget_here(page, &key));
     rsx! {
-        CommandPalette::<String> {
-            label: copy::menus::START_FROM_A_TEMPLATE.to_owned(),
-            placeholder: copy::menus::FIND_A_TEMPLATE.to_owned(),
+        PickList {
+            anchor: at,
+            label: copy::menus::START_FROM_A_TEMPLATE,
+            placeholder: copy::menus::FIND_A_TEMPLATE,
             query: query(),
-            tokens: Vec::new(),
             groups: palette_groups(&rows, AvatarSize::Size22, Some(remove)),
-            empty: copy::empty::NO_TEMPLATES.to_owned(),
-            selected: Some(active.min(rows.len().saturating_sub(1))),
-            on_select: move |to: usize| page.write().float = Float::Templates { active: to },
+            empty: copy::empty::NO_TEMPLATES,
             oninput: move |text: String| query.set(text),
-            onpick: move |key: String| start_here(page, shell, &key),
-            onclose: move |why: PaletteClose| {
-                // Escape empties the field first, and closes the list once it is empty.
-                if why == PaletteClose::Escape && escape(&query.peek()) == Escape::Clear {
-                    query.set(String::new());
-                    return;
-                }
-                if matches!(page.peek().float, Float::Templates { .. }) {
+            onpick: move |key: String| {
+                dioxus::core::Runtime::current().in_scope(home, || start_here(page, shell, &key));
+            },
+            onclose: move |()| {
+                if page.peek().float == Float::Templates {
                     page.write().float = Float::Closed;
                 }
+                mail_ui_kit::host::Host::focus_next_frame(".c-body");
             },
         }
     }

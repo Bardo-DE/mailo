@@ -202,7 +202,7 @@ These are the UI kit's colours. mailo adds nothing:
 ## 6. Controls
 
 - **Buttons:**
-  - Toolbar buttons are Large, icon-only, with a tip.
+  - Toolbar buttons are Large, icon-only, with a tip. Send, in the composer's bar, is a content button: Regular.
   - Content buttons are Regular; dense rows use Small.
   - There is one filled (primary) button per screen; everything else is plain.
   (Existing rule; see button-size-rule.)
@@ -212,6 +212,10 @@ These are the UI kit's colours. mailo adds nothing:
   - A menu has at most about seven items before it needs a submenu or a rule.
   - Submenus group related options; they are not a dumping ground.
 - **Every icon-only control has a tip**, saying its name and its key.
+- **Search:**
+  - ⌘K is the search panel, and the only field at its size.
+  - In a toolbar, a search is the toolbar's height.
+  - Everywhere else it is the standard search field: Regular, bezeled, with the magnifier.
 - **Fields:**
   - Plain fields are for the composer.
   - Bezeled fields are for settings, sheets and popovers.

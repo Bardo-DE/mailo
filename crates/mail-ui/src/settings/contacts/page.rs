@@ -318,7 +318,7 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
     )];
     rsx! {
         Form {
-            FormSection {
+            div { class: mail_ui_kit::style::on_page,
                 TextField {
                     label: copy::fields::SEARCH_CONTACTS,
                     value: filter(),

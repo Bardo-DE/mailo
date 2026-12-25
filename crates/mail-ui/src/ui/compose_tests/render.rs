@@ -211,7 +211,7 @@ async fn every_state_of_the_composer_draws() {
         ),
         (
             "aria-label=\"Start from a template\"",
-            Box::new(|page: &mut Page| page.float = Float::Templates { active: 0 }),
+            Box::new(|page: &mut Page| page.float = Float::Templates),
         ),
     ];
     let mut missing = Vec::new();

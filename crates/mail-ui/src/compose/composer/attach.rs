@@ -17,6 +17,7 @@ use ui_components::file_drop::drag::FileDrop;
 use ui_components::file_drop::hook::{FileDropHandle, use_file_drop};
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 use super::life;
 use super::page::{Guard, Page};
@@ -29,15 +30,16 @@ use mail_ui_model::settings::MessageFormat;
 /// foot (`Toolbar`, its glyph alone with a tip), or a banner's actions (`Push`, its words).
 #[component]
 pub(super) fn Attach(page: Signal<Page>, label: &'static str, bezel: Bezel) -> Element {
-    let image = match bezel {
-        Bezel::Toolbar => ImagePosition::Only,
-        _ => ImagePosition::Leading,
+    let (image, size) = match bezel {
+        Bezel::Toolbar => (ImagePosition::Only, ControlSize::Large),
+        _ => (ImagePosition::Leading, ControlSize::Regular),
     };
     rsx! {
         Button {
             bezel,
             label,
             image,
+            size,
             icon: Icon::Paperclip,
             title: (image == ImagePosition::Only).then(|| label.to_owned()),
             onclick: on_primary(move || choose(page)),

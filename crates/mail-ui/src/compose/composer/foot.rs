@@ -293,6 +293,7 @@ pub(super) fn SendButton(page: Signal<Page>, on_send: EventHandler<()>) -> Eleme
             }
             PullDownButton::<String> {
                 face: PullDownFace::Chevron,
+                size: ControlSize::Large,
                 bezel: Bezel::Toolbar,
                 items,
                 open: Some(open),
@@ -367,7 +368,7 @@ pub(super) fn MoreButton(
         FocusOnPressScope { refuses: true,
             Button {
                 bezel: Bezel::Toolbar,
-                size: ControlSize::Regular,
+                size: ControlSize::Large,
                 image: ImagePosition::Only,
                 icon: Some(IconSource::Glyph(Icon::Ellipsis)),
                 label: MORE.to_owned(),

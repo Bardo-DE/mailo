@@ -55,7 +55,6 @@ use super::wire::{self, Heard};
 use mail_logic::editor::{Caret, Doc, InputEvent, Pos, Range};
 use mail_ui_kit::actions;
 use mail_ui_kit::host::Host;
-use mail_ui_kit::view::Shell;
 
 /// Frames a read of the surface's place waits for the document to be laid out and free.
 const TRIES: usize = 24;
@@ -164,7 +163,6 @@ fn boxed(rect: &Rect) -> String {
 #[component]
 pub(super) fn Surface(
     page: Signal<Page>,
-    shell: Signal<Shell>,
     on_attach: EventHandler<()>,
     class: &'static str,
     marks: Signal<Marks>,
@@ -264,7 +262,6 @@ pub(super) fn Surface(
                     }
                     let typing = Typing {
                         page,
-                        shell,
                         keys: window_keys,
                         on_attach,
                         follow,
@@ -449,12 +446,11 @@ fn marks_of(place: Option<Place>, caret: Option<Rect>, selection: &[Rect]) -> Ma
     }
 }
 
-/// What an input at the surface acts on: the page, the shell around it, the window's keys, and
+/// What an input at the surface acts on: the page, the window's keys, and
 /// what the Attach key does.
 #[derive(Clone, Copy)]
 struct Typing {
     page: Signal<Page>,
-    shell: Signal<Shell>,
     keys: Keys,
     on_attach: EventHandler<()>,
     follow: Follow,
@@ -470,7 +466,6 @@ fn heard(
 ) {
     let Typing {
         page,
-        shell,
         keys,
         on_attach,
         follow,
@@ -481,7 +476,7 @@ fn heard(
     if let EditInput::Key(key) = &input {
         said = actions::heard_key(keys, &key.key, key.modifiers, true);
         let shifted = key.modifiers.contains(Modifiers::SHIFT);
-        if key_taken(page, shell, on_attach, &key.key.to_string(), shifted, said) {
+        if key_taken(page, on_attach, &key.key.to_string(), shifted, said) {
             taken.set(true);
             follow.ask(page);
             return;

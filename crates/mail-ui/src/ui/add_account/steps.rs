@@ -399,7 +399,7 @@ fn Frame(
 ) -> Element {
     rsx! {
         div {
-            class: css::add_account_column,
+            class: "{css::add_account_column} {mail_ui_kit::style::on_page}",
             tabindex: holds_keyboard.then_some("-1"),
             onmounted: move |event: MountedEvent| {
                 if holds_keyboard {

@@ -1,9 +1,5 @@
-/* PickList: a search field over a scrolling list of rows inside a
-   popover. The field is the palette's plain query row, flush with the popover's edges and a
-   hairline under it, so the popover is the one outline (a bezeled field inside it drew a second
-   frame and ring); its query is at the control size, as a popover's is. The rows are the
-   palette's, at the popover's inset, and the list scrolls past 264 px. Attribute selectors carry
-. */
+/* PickList: the standard search field over a scrolling list of rows, inside a popover, at the
+   popover's inset. The rows are the palette's, and the list scrolls past 264 px. */
 
 .ds-pick-list {
   display: flex;
@@ -11,16 +7,9 @@
   width: 280px;
   box-sizing: border-box;
 }
-/* stylelint-disable selector-max-specificity -- the UI kit's own rule for a plain search field is as specific */
-.ds-pick-list .ds-text-field[data-kind="search"][data-variant="plain"] .ds-text-field-frame {
-  padding: var(--s-8) var(--s-12);
-  gap: var(--s-8);
+.ds-pick-list > .ds-text-field {
+  margin: var(--s-8) var(--s-8) 0;
 }
-.ds-pick-list .ds-text-field[data-kind="search"][data-variant="plain"] .ds-input,
-.ds-pick-list .ds-text-field[data-kind="search"][data-variant="plain"] .ds-input-placeholder {
-  font-size: var(--fs-control);
-}
-/* stylelint-enable selector-max-specificity */
 .ds-pick-list-rows {
   overflow-y: auto;
   scrollbar-width: none;
