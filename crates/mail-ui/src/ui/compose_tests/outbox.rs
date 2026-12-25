@@ -227,7 +227,7 @@ async fn a_pasted_list_becomes_chips_and_what_is_no_address_stays() {
         held.page,
         List::Cc,
         "a1@example.test\nnot an address\na2@example.test; a3@example.test".to_owned(),
-        &client,
+        client.clone(),
     )
     .await;
     let page = held.page.peek();

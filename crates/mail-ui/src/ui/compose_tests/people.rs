@@ -40,7 +40,7 @@ async fn the_people_menu_is_the_books_order_less_whoever_is_on_the_message() {
         "a menu before anything was typed"
     );
 
-    typed(page, List::To, "da".to_owned(), &client).await;
+    typed(page, List::To, "da".to_owned(), client.clone()).await;
     let offered = keys(&page.peek(), List::To);
     assert_eq!(offered, book_order(&client, "da").await);
     // Written to twice outranks heard from once, and the hand-added entry is offered at all.
@@ -70,7 +70,7 @@ async fn the_people_menu_is_the_books_order_less_whoever_is_on_the_message() {
     // Picking one puts it on the message; typing the same text again leaves it out.
     pick_person(&mut page.write(), List::To, WRITTEN);
     assert_eq!(page.peek().to.len(), 1);
-    typed(page, List::Cc, "da".to_owned(), &client).await;
+    typed(page, List::Cc, "da".to_owned(), client.clone()).await;
     let without: Vec<String> = offered
         .iter()
         .filter(|one| one.as_str() != WRITTEN)
@@ -87,7 +87,7 @@ async fn with_the_menu_open() -> (String, tempfile::TempDir) {
             page,
             List::To,
             "r".to_owned(),
-            &crate::ui::fixtures::client(store),
+            crate::ui::fixtures::client(store),
         )
         .await;
     })
@@ -110,7 +110,7 @@ async fn ctrl_t_names_the_same_people_as_the_to_field_for_the_same_text() {
     let client = crate::ui::fixtures::client(&store);
     for text in ["da", "dan", "okafor", "quinn", "example"] {
         let held = held(Page::of(&draft_of(""), Vec::new(), Vec::new()));
-        typed(held.page, List::To, text.to_owned(), &client).await;
+        typed(held.page, List::To, text.to_owned(), client.clone()).await;
         let composer = keys(&held.page.peek(), List::To);
         let menu = crate::ui::command::tests::people_for(&store, text).await;
         assert!(!composer.is_empty(), "{text}: nobody in the composer");

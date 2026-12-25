@@ -32,7 +32,8 @@ use super::page::{Float, Guard, Page, PageKind, When, day_of};
 use super::protection::ProtectionRow;
 use super::receipt::ReceiptRow;
 use super::recipients::{
-    commit_typed, name_from_book, people_items, pick_person, pop_last, remove, typed,
+    commit_typed, menu_is_current, name_from_book, people_items, pick_person, pop_last, remove,
+    typed,
 };
 use super::remind::RemindRow;
 use mail_core::client::provider::{provider, service_name};
@@ -617,18 +618,17 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                 event.prevent_default();
                 let before = page.peek().typed(list).to_owned();
                 let value = if before.is_empty() { text } else { format!("{before}\n{text}") };
-                spawn(async move {
-                    typed(page, list, value, &mail_ui_kit::live::client()).await;
-                });
+                spawn(typed(page, list, value, mail_ui_kit::live::client()));
             },
             onkeydown: move |event: KeyboardEvent| {
                 // Only a key that changes the page writes it: a write is a render, and one under
                 // every key the field types would race the text the field is editing.
                 let key = event.key().to_string();
+                let chosen = menu.filter(|_| menu_is_current(&page.peek(), list));
                 // Tab takes the highlighted person and goes on to the next field; the menu never
                 // stays behind over another one.
                 if key == "Tab"
-                    && let Some(active) = menu
+                    && let Some(active) = chosen
                 {
                     let mut write = page.write();
                     let items = people_items(&write, list);
@@ -639,6 +639,13 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                     return;
                 }
                 match (menu_key(&key), menu) {
+                    (Some(MenuKey::Enter), _) if chosen.is_none() => {
+                        commit_typed(&mut page.write(), list);
+                        spawn(async move {
+                            name_from_book(page, &mail_ui_kit::live::client()).await;
+                        });
+                        event.prevent_default();
+                    }
                     (Some(MenuKey::Down), Some(active)) => {
                         page.write().float = Float::People { list, active: active + 1 };
                         event.prevent_default();
@@ -653,13 +660,6 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                         if let Some(item) = items.get(active.min(items.len().saturating_sub(1))) {
                             pick_person(&mut write, list, &item.key);
                         }
-                        event.prevent_default();
-                    }
-                    (Some(MenuKey::Enter), None) => {
-                        commit_typed(&mut page.write(), list);
-                        spawn(async move {
-                            name_from_book(page, &mail_ui_kit::live::client()).await;
-                        });
                         event.prevent_default();
                     }
                     (Some(MenuKey::Escape), Some(_)) => {
@@ -684,10 +684,7 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                 validity,
                 value,
                 oninput: move |value: String| {
-                    spawn(async move {
-                        let client = mail_ui_kit::live::client();
-                        typed(page, list, value, &client).await;
-                    });
+                    spawn(typed(page, list, value, mail_ui_kit::live::client()));
                 },
                 onblur: move |_| {
                     let mut write = page.write();

@@ -15,7 +15,7 @@ async fn a_group_is_offered_first_and_choosing_it_puts_each_member_on_once() {
     let held = held(Page::of(&draft_of(""), Vec::new(), Vec::new()));
     let mut page = held.page;
     // Daniel is on the message already: the group adds only who is not.
-    typed(page, List::To, "dan".to_owned(), &client).await;
+    typed(page, List::To, "dan".to_owned(), client.clone()).await;
     pick_person(&mut page.write(), List::To, WRITTEN);
     let uid = "urn:uuid:5c1f6e1a-0000-4000-8000-00000000d0d0";
     mail_core::client::testing::seed::put_group(
@@ -37,7 +37,7 @@ async fn a_group_is_offered_first_and_choosing_it_puts_each_member_on_once() {
     )
     .await;
 
-    typed(page, List::To, "design".to_owned(), &client).await;
+    typed(page, List::To, "design".to_owned(), client.clone()).await;
     let items = people_items(&page.peek(), List::To);
     assert_eq!(items[0].name, "Design review");
     assert_eq!(

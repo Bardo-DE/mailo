@@ -397,7 +397,7 @@ async fn what_is_not_an_address_marks_its_field() {
         page,
         List::To,
         "ada@example.test".to_owned(),
-        &crate::ui::fixtures::client(&store),
+        crate::ui::fixtures::client(&store),
     )
     .await;
     assert!(

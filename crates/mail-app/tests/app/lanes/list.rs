@@ -24,7 +24,7 @@ use super::window::{INBOX, Window, account, hours_ago, row_of};
 const OLDER: usize = 120;
 
 /// How many snapshots the store has open at once, at most (`mail-store`'s `connect.rs`).
-const STORE_READERS: usize = 4;
+pub const STORE_READERS: usize = 4;
 
 /// `Report 001` to `Report 120` under the seeded inbox, newest first.
 async fn older(store: &Store) {

@@ -17,13 +17,21 @@ use mail_ui_kit::menu::MenuItem;
 
 /// Someone typed into `list`'s field. A comma commits what came before it.
 ///
+/// The text is on the page when this returns, so a Return pressed next is about all of it; the
+/// book's answer comes with the future, for the caller to run.
+///
 /// The suggestions are asked of the contact book here, on the keystroke, not debounced. One
 /// read, measured in a debug build (`contacts::tests::a_suggestion_is_cheap_enough_for_every_
 /// keystroke`): under 0.7 ms at a thousand contacts for any text, and at ten thousand under
 /// 1 ms for most and about 6 ms for a first letter or a miss. The client's scale fixture's ten
 /// thousand messages come from 97 senders. A menu that lags the field by a quiet period would
 /// offer people for text that is no longer there.
-pub async fn typed(mut page: Signal<Page>, list: List, value: String, client: &Client) {
+pub fn typed(
+    mut page: Signal<Page>,
+    list: List,
+    value: String,
+    client: Client,
+) -> impl Future<Output = ()> {
     let committed = {
         let mut write = page.write();
         unmark(&mut write, list);
@@ -35,15 +43,21 @@ pub async fn typed(mut page: Signal<Page>, list: List, value: String, client: &C
             commit_typed(&mut write, list);
             true
         } else {
-            // The text is on the page at once; the book's answer follows it.
             *write.typed_mut(list) = value.clone();
             false
         }
     };
-    if committed {
-        name_from_book(page, client).await;
-        return;
+    async move {
+        if committed {
+            name_from_book(page, &client).await;
+        } else {
+            offer(page, list, value, &client).await;
+        }
     }
+}
+
+/// Ask the book who fits `value`, typed into `list`, and open the menu on its answer.
+async fn offer(mut page: Signal<Page>, list: List, value: String, client: &Client) {
     let (people, groups) = if value.trim().is_empty() {
         (Vec::new(), Vec::new())
     } else {
@@ -58,6 +72,7 @@ pub async fn typed(mut page: Signal<Page>, list: List, value: String, client: &C
         return;
     }
     (page.people, page.groups) = (people, groups);
+    page.offered_for = value;
     let page = &mut *page;
     page.float = if people_items(page, list).is_empty() {
         Float::Closed
@@ -151,6 +166,12 @@ pub async fn name_from_book(mut page: Signal<Page>, client: &Client) {
 /// Whether `chip` shows nothing but its address's local part, as one made from a typed address.
 fn is_bare(chip: &Person) -> bool {
     super::page::address(chip).is_some_and(|address| address.email.local() == chip.name)
+}
+
+/// Whether the menu under `list` answers what is typed there now. Until it does, Return and Tab
+/// are about the text: a row found for fewer letters is somebody else.
+pub fn menu_is_current(page: &Page, list: List) -> bool {
+    page.offered_for == page.typed(list)
 }
 
 /// What a group's row in the menu is keyed by: nothing an address can be, since an address's

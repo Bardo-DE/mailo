@@ -365,6 +365,9 @@ pub struct Page {
     /// The contact groups offered above [`Page::people`] for what is typed in To or Cc, each
     /// already expanded to its members.
     pub groups: Vec<mail_core::client::contacts::groups::Offer>,
+    /// The text of To or Cc that [`Page::people`] and [`Page::groups`] were found for. The menu
+    /// stands while the book is asked about what was typed since.
+    pub offered_for: String,
     pub misread: Option<Misread>,
     pub notice: Option<String>,
 }
@@ -445,6 +448,7 @@ impl Page {
             plain: Fold::Folded,
             people,
             groups: Vec::new(),
+            offered_for: String::new(),
             misread: None,
             notice: None,
         }
