@@ -236,8 +236,8 @@ pub(super) fn at_quit() {
     }
 }
 
-/// The sidebar's banner while a newer mailo is ready: Restart to Update quits, and the quit puts
-/// it in place and opens it.
+/// The sidebar's banner while a newer mailo is ready: Restart to Update quits, unless a window with
+/// unsaved work asks about it first, and the quit puts it in place and opens it.
 #[component]
 pub(super) fn UpdateBanner() -> Element {
     let Some(Ready(ready)) = try_use_context::<Ready>() else {
@@ -258,7 +258,7 @@ pub(super) fn UpdateBanner() -> Element {
                 clippy::let_underscore_must_use,
                 reason = "the window is already closing if the quit is refused"
             )]
-            let _ = app.quit();
+            let _ = app.ask_to_quit();
         }
     };
     rsx! {
