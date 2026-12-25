@@ -217,6 +217,8 @@ fn write_spans(out: &mut String, spans: &[Span]) {
                 write_spans(out, inner);
                 out.push('_');
             }
+            // Drawn as the words alone: what the fixtures say is their text and shape.
+            Span::Underline(inner) | Span::Strike(inner) => write_spans(out, inner),
             Span::Styled { style, spans } => {
                 out.push('{');
                 out.push_str(&style.css().unwrap_or_default());
@@ -318,6 +320,8 @@ fn write_plain_spans(out: &mut String, spans: &[Span]) {
             Span::Break => {}
             Span::Strong(inner)
             | Span::Emphasis(inner)
+            | Span::Underline(inner)
+            | Span::Strike(inner)
             | Span::Link { spans: inner, .. }
             | Span::Styled { spans: inner, .. } => {
                 write_plain_spans(out, inner);
@@ -392,9 +396,11 @@ fn collect_span_urls(spans: &[Span], out: &mut Vec<SafeUrl>) {
                 out.push(url.clone());
                 collect_span_urls(spans, out);
             }
-            Span::Strong(inner) | Span::Emphasis(inner) | Span::Styled { spans: inner, .. } => {
-                collect_span_urls(inner, out)
-            }
+            Span::Strong(inner)
+            | Span::Emphasis(inner)
+            | Span::Underline(inner)
+            | Span::Strike(inner)
+            | Span::Styled { spans: inner, .. } => collect_span_urls(inner, out),
             Span::Text(_) | Span::Code(_) | Span::Break => {}
         }
     }

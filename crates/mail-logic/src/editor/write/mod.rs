@@ -126,6 +126,8 @@ fn spans_plain(spans: &[Span]) -> String {
             Span::Break => out.push('\n'),
             Span::Strong(inner)
             | Span::Emphasis(inner)
+            | Span::Underline(inner)
+            | Span::Strike(inner)
             | Span::Link { spans: inner, .. }
             | Span::Styled { spans: inner, .. } => {
                 out.push_str(&spans_plain(inner));

@@ -73,8 +73,7 @@ fn write_items(out: &mut String, nodes: &[Node], start: usize, tag: ListTag) -> 
             }
             _ => open_list(out, tag, &mut open),
         }
-        // The item's text sits in a paragraph. A bare `<li>` makes `from_html` close the
-        // text the moment an inline tag opens, so "say **hi**" would come back as two blocks.
+        // The item's text sits in a paragraph, which carries its alignment.
         out.push_str("<li>");
         open_tag(out, "p", aligned(layout.align));
         if let ParaKind::Todo(check) = kind {
@@ -127,7 +126,7 @@ fn write_quotes(out: &mut String, nodes: &[Node], start: usize) -> usize {
             levels += 1;
         }
         open_tag(out, "p", aligned(layout.align));
-        write_runs(out, runs);
+        write_line(out, runs);
         out.push_str("</p>");
         index += 1;
     }
@@ -164,7 +163,7 @@ fn write_para(out: &mut String, kind: ParaKind, runs: &[Run], layout: Layout) {
         | ParaKind::Numbered
         | ParaKind::Todo(_) => {
             open_tag(out, "p", style);
-            write_runs(out, runs);
+            write_line(out, runs);
             out.push_str("</p>");
         }
     }
@@ -186,6 +185,15 @@ fn open_tag(out: &mut String, tag: &str, style: ParaStyle) {
         out.push('"');
     }
     out.push('>');
+}
+
+/// A paragraph's runs. An empty one is a break: a `<p></p>` takes no room where it is read.
+fn write_line(out: &mut String, runs: &[Run]) {
+    if runs.iter().all(|run| run.text.is_empty()) {
+        out.push_str("<br>");
+    } else {
+        write_runs(out, runs);
+    }
 }
 
 fn write_runs(out: &mut String, runs: &[Run]) {

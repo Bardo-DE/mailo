@@ -111,6 +111,10 @@ pub enum Span {
     Strong(Vec<Span>),
     /// `i` / `em` and the other italic-shaped tags.
     Emphasis(Vec<Span>),
+    /// `u` / `ins`.
+    Underline(Vec<Span>),
+    /// `s` / `strike` / `del`.
+    Strike(Vec<Span>),
     /// Inline `code`.
     Code(String),
     /// A link. The renderer adds `target` and `rel`; they are not stored here.
@@ -233,6 +237,8 @@ pub(crate) fn span_text(spans: &[Span]) -> String {
             Span::Break => out.push(' '),
             Span::Strong(inner)
             | Span::Emphasis(inner)
+            | Span::Underline(inner)
+            | Span::Strike(inner)
             | Span::Link { spans: inner, .. }
             | Span::Styled { spans: inner, .. } => {
                 stack.push((inner, 0));
@@ -370,7 +376,11 @@ fn span_weight(spans: &[Span]) -> usize {
         match span {
             Span::Text(text) | Span::Code(text) => total += text.len(),
             Span::Break => {}
-            Span::Strong(inner) | Span::Emphasis(inner) | Span::Styled { spans: inner, .. } => {
+            Span::Strong(inner)
+            | Span::Emphasis(inner)
+            | Span::Underline(inner)
+            | Span::Strike(inner)
+            | Span::Styled { spans: inner, .. } => {
                 stack.push((inner, 0));
             }
             Span::Link { url, spans } => {

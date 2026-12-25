@@ -506,6 +506,8 @@ fn words(block: &mail_logic::reader::Block) -> String {
                 Span::Break => out.push('\n'),
                 Span::Strong(inner)
                 | Span::Emphasis(inner)
+                | Span::Underline(inner)
+                | Span::Strike(inner)
                 | Span::Link { spans: inner, .. }
                 | Span::Styled { spans: inner, .. } => {
                     spans(inner, out);

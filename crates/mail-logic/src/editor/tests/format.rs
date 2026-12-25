@@ -394,7 +394,7 @@ fn every_format_survives_the_round_trip() {
 
 /// A pasted or reopened body keeps the composer's styles and nothing else of the sender's CSS.
 #[test]
-fn only_the_composer_s_styles_come_back_from_html() {
+fn only_the_composer_s_styles_come_back() {
     let html = "<p style=\"text-align:center;color:#d93025;font-size:13px;position:fixed\">\
                 <span style=\"color:#123456;font-size:large\">a</span>\
                 <span style=\"color:#9334E6;background:url(https://t.example/p)\">b</span></p>\
@@ -403,7 +403,7 @@ fn only_the_composer_s_styles_come_back_from_html() {
     assert!(!safe.as_str().contains("13px"), "{}", safe.as_str());
     assert!(!safe.as_str().contains("t.example"), "{}", safe.as_str());
     assert!(!safe.as_str().contains("#123456"), "{}", safe.as_str());
-    let nodes = nodes_from_blocks(&from_html(&safe, &[], RemoteImages::Blocked).blocks);
+    let nodes = nodes_from_blocks(&draft_blocks(&safe, &[]));
     let expected = vec![
         Node::laid(
             ParaKind::Paragraph,

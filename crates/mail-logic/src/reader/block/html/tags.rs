@@ -211,10 +211,11 @@ pub(super) fn frame_kind(name: &str) -> Option<Kind> {
         "a" => Kind::Anchor,
         "b" | "strong" => Kind::Strong,
         "i" | "em" | "cite" | "dfn" | "var" => Kind::Emphasis,
+        "u" | "ins" => Kind::Underline,
+        "s" | "strike" | "del" => Kind::Strike,
         "code" | "kbd" | "samp" | "tt" => Kind::Code,
-        "abbr" | "acronym" | "bdi" | "bdo" | "data" | "del" | "ins" | "mark" | "q" | "rp"
-        | "rt" | "rtc" | "ruby" | "s" | "small" | "span" | "strike" | "sub" | "sup" | "time"
-        | "u" => Kind::Inline,
+        "abbr" | "acronym" | "bdi" | "bdo" | "data" | "mark" | "q" | "rp" | "rt" | "rtc"
+        | "ruby" | "small" | "span" | "sub" | "sup" | "time" => Kind::Inline,
         "article" | "aside" | "center" | "dd" | "details" | "div" | "dl" | "dt" | "figcaption"
         | "figure" | "footer" | "header" | "hgroup" | "nav" | "caption" | "summary" | "map" => {
             Kind::Blocks
@@ -317,6 +318,8 @@ pub(super) enum Kind {
     Anchor,
     Strong,
     Emphasis,
+    Underline,
+    Strike,
     Code,
     Inline,
 }
@@ -330,6 +333,8 @@ impl Kind {
                 | Self::Anchor
                 | Self::Strong
                 | Self::Emphasis
+                | Self::Underline
+                | Self::Strike
                 | Self::Code
                 | Self::Inline
         )
@@ -345,7 +350,13 @@ impl Kind {
     pub(super) fn is_inline(self) -> bool {
         matches!(
             self,
-            Self::Anchor | Self::Strong | Self::Emphasis | Self::Code | Self::Inline
+            Self::Anchor
+                | Self::Strong
+                | Self::Emphasis
+                | Self::Underline
+                | Self::Strike
+                | Self::Code
+                | Self::Inline
         )
     }
 

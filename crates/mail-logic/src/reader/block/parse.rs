@@ -6,7 +6,7 @@
 
 use super::heaviness::{self, Signals};
 use super::html;
-use super::kind::{Document, Shape};
+use super::kind::{Block, Document, Shape};
 use super::machine;
 use super::text;
 use email_sanitize::{RemoteImages, Sanitized};
@@ -34,13 +34,33 @@ pub(crate) fn from_html_describing(
     lower_html(sanitized, parts, images, html::Unheld::Describe)
 }
 
+/// The blocks of a draft's own HTML, for the composer: as it was written, with its empty lines, and
+/// with none of the reader's tidying (a lone link made a button, a table made facts), which would
+/// take from the person's words. It draws no remote image.
+pub(crate) fn draft_blocks(sanitized: &Sanitized, parts: &[ParsedPart]) -> Vec<Block> {
+    html::walk(
+        sanitized.as_str(),
+        parts,
+        RemoteImages::Blocked,
+        html::Unheld::Drop,
+        html::Blanks::Keep,
+    )
+    .blocks
+}
+
 fn lower_html(
     sanitized: &Sanitized,
     parts: &[ParsedPart],
     images: RemoteImages,
     unheld: html::Unheld,
 ) -> Document {
-    let built = html::walk(sanitized.as_str(), parts, images, unheld);
+    let built = html::walk(
+        sanitized.as_str(),
+        parts,
+        images,
+        unheld,
+        html::Blanks::Drop,
+    );
     let mut blocks = built.blocks;
     let heavy = heaviness::score(&built.signals);
     let (shape, primary) = machine::finish(&mut blocks, heaviness::is_heavy(&built.signals));

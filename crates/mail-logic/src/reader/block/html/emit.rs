@@ -1,14 +1,21 @@
 //! Closing a frame into blocks.
 
-use super::Builder;
 use super::tags::{Cell, Frame, Kind, Row, flush_buf, trim_spans};
-use crate::reader::block::kind::{Block, Span, first_strong, span_text};
+use super::{Blanks, Builder};
+use crate::reader::block::kind::{Block, Dir, Span, first_strong, span_text};
 use crate::reader::block::limits::{Limits, Reached};
+use crate::reader::block::style::ParaStyle;
 
 impl<'a> Builder<'a> {
     pub(super) fn reduce(&mut self, mut frame: Frame) -> Produced {
         match frame.kind {
-            Kind::Strong | Kind::Emphasis | Kind::Code | Kind::Inline | Kind::Anchor => {
+            Kind::Strong
+            | Kind::Emphasis
+            | Kind::Underline
+            | Kind::Strike
+            | Kind::Code
+            | Kind::Inline
+            | Kind::Anchor => {
                 flush_buf(&mut frame);
                 let spans = std::mem::take(&mut frame.spans);
                 if spans.is_empty() {
@@ -17,6 +24,8 @@ impl<'a> Builder<'a> {
                 let wrapped = match frame.kind {
                     Kind::Strong => vec![Span::Strong(spans)],
                     Kind::Emphasis => vec![Span::Emphasis(spans)],
+                    Kind::Underline => vec![Span::Underline(spans)],
+                    Kind::Strike => vec![Span::Strike(spans)],
                     Kind::Code => vec![Span::Code(span_text(&spans))],
                     Kind::Anchor => match frame.link {
                         Some(url) => vec![Span::Link { url, spans }],
@@ -126,10 +135,14 @@ impl<'a> Builder<'a> {
         trim_spans(&mut frame.spans);
         if frame.spans.is_empty() {
             return Produced::Blocks {
-                blocks: Vec::new(),
+                blocks: match self.blanks {
+                    Blanks::Drop => Vec::new(),
+                    Blanks::Keep => vec![blank(frame.para)],
+                },
                 from_p: false,
             };
         }
+        self.trim_last_break(&mut frame.spans);
         let dir = frame
             .forced
             .unwrap_or_else(|| first_strong(&span_text(&frame.spans)));
@@ -145,10 +158,16 @@ impl<'a> Builder<'a> {
 
     pub(super) fn fold_stray(&mut self, frame: &mut Frame) {
         flush_buf(frame);
+        // Between two blocks spaces are nothing, and a break is an empty line.
+        let broken = self.blanks == Blanks::Keep && frame.spans.contains(&Span::Break);
         trim_spans(&mut frame.spans);
         if frame.spans.is_empty() {
+            if broken {
+                frame.blocks.push(blank(frame.para));
+            }
             return;
         }
+        self.trim_last_break(&mut frame.spans);
         let dir = frame
             .forced
             .unwrap_or_else(|| first_strong(&span_text(&frame.spans)));
@@ -157,6 +176,14 @@ impl<'a> Builder<'a> {
             dir,
             style: frame.para,
         });
+    }
+
+    /// A break that ends a line of words draws nothing where HTML is drawn; in the composer it
+    /// would be a line more.
+    pub(super) fn trim_last_break(&self, spans: &mut Vec<Span>) {
+        if self.blanks == Blanks::Keep && spans.len() > 1 && spans.last() == Some(&Span::Break) {
+            spans.pop();
+        }
     }
 
     pub(super) fn attach(&mut self, produced: Produced) {
@@ -316,6 +343,15 @@ impl<'a> Builder<'a> {
         }?;
         self.block_count = self.block_count.saturating_sub(1);
         Some(stolen)
+    }
+}
+
+/// An empty line.
+pub(super) fn blank(style: ParaStyle) -> Block {
+    Block::Paragraph {
+        spans: Vec::new(),
+        dir: Dir::Auto,
+        style,
     }
 }
 

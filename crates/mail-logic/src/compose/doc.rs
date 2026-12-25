@@ -5,8 +5,7 @@
 //! the composer edits one, and [`crate::signature`] puts a signature into one when From changes,
 //! whether or not a composer is open on the draft.
 
-use crate::reader::{Block, Dir, ParaStyle, SanitizePolicy, Span, from_html, sanitize};
-use email_sanitize::RemoteImages;
+use crate::reader::{Block, Dir, ParaStyle, SanitizePolicy, Span, draft_blocks, sanitize};
 use mail_domain::Draft;
 use mail_domain::mime::{Delsp, ParsedPart, unflow};
 
@@ -21,9 +20,7 @@ pub fn doc_of(draft: &Draft, inline: &[ParsedPart]) -> Doc {
         // HTML too large or too deep to sanitize opens as the draft's text, as a draft with no
         // HTML does.
         Some(html) => match sanitize(html, SanitizePolicy::CURRENT) {
-            Ok(safe) => separated(nodes_from_blocks(
-                &from_html(&safe, inline, RemoteImages::Blocked).blocks,
-            )),
+            Ok(safe) => separated(nodes_from_blocks(&draft_blocks(&safe, inline))),
             Err(_) => from_text(),
         },
         None => from_text(),
@@ -122,4 +119,47 @@ fn quoted_blocks(lines: &[&str]) -> Vec<Block> {
             style: ParaStyle::default(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::to_html;
+
+    /// Drafts written elsewhere open with every line they have: the one that says whose words are
+    /// quoted, an empty one, and a link alone on its line, bold as it was, in mail that looks like
+    /// a receipt to the reader. A line set partly in bold, italic or underline stays one line.
+    #[test]
+    fn a_draft_opens_with_every_line_it_has() {
+        let opened = |html: &str| {
+            let draft = Draft {
+                html: Some(html.to_owned()),
+                ..Draft::blank(
+                    &mail_domain::testing::identity(),
+                    mail_domain::testing::now(),
+                )
+            };
+            to_html(&doc_of(&draft, &[]))
+        };
+        for (html, want) in [
+            (
+                "<div>Yes.</div><div><br></div><div>On Mon, 21 Dec 2026 at 10:00, Ada wrote:<br></div>\
+                 <blockquote><div>Noon?</div></blockquote>",
+                "<p>Yes.</p><p><br></p><p>On Mon, 21 Dec 2026 at 10:00, Ada wrote:</p>\
+                 <blockquote><p>Noon?</p></blockquote>",
+            ),
+            (
+                "<p><b><a href=\"https://example.test/\">View order</a></b></p><p>a</p>",
+                "<p><a href=\"https://example.test/\"><strong>View order</strong></a></p><p>a</p>",
+            ),
+            (
+                "<div>Some <b>bold</b>, <u>underlined</u> and <s>struck</s> words</div>\
+                 <ul><li>say <i>hi</i> now</li></ul><p>a</p>",
+                "<p>Some <strong>bold</strong>, <u>underlined</u> and <s>struck</s> words</p>\
+                 <ul><li><p>say <em>hi</em> now</p></li></ul><p>a</p>",
+            ),
+        ] {
+            assert_eq!(opened(html), want);
+        }
+    }
 }

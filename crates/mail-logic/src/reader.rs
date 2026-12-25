@@ -44,6 +44,7 @@ pub mod print;
 pub mod sanitize;
 pub mod script;
 
+pub(crate) use block::draft_blocks;
 pub use block::{
     Action, Align, Block, Dir, Document, FontFace, FontKind, ImgSrc, Inlined, LINK_REL,
     LINK_TARGET, Limits, ListKind, ParaStyle, Reached, RunStyle, SafeUrl, Shape, Span, TextColor,

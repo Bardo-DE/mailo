@@ -747,6 +747,16 @@ fn inline(out: &mut String, spans: &[Span]) -> std::fmt::Result {
                 inline(out, inner)?;
                 out.push_str("</em>");
             }
+            Span::Underline(inner) => {
+                out.push_str("<u>");
+                inline(out, inner)?;
+                out.push_str("</u>");
+            }
+            Span::Strike(inner) => {
+                out.push_str("<s>");
+                inline(out, inner)?;
+                out.push_str("</s>");
+            }
             Span::Code(text) => {
                 write!(out, "<code>{}</code>", escape_html(text))?;
             }

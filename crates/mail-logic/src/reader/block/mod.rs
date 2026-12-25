@@ -24,8 +24,8 @@ pub(crate) use image::is_spacer;
 pub(crate) use kind::first_strong;
 pub use kind::{Action, Block, Dir, Document, ImgSrc, Inlined, ListKind, Shape, Span};
 pub use limits::{Limits, Reached};
+pub(crate) use parse::{draft_blocks, from_html_describing, from_text_keeping_lines};
 pub use parse::{from_html, from_text};
-pub(crate) use parse::{from_html_describing, from_text_keeping_lines};
 pub(crate) use style::allowed as allowed_style;
 pub use style::{Align, FontFace, FontKind, ParaStyle, RunStyle, TextColor, TextSize};
 

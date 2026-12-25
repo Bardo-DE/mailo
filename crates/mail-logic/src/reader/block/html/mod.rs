@@ -45,18 +45,30 @@ pub(crate) enum Unheld {
     Describe,
 }
 
+/// What the walk does with a line that says nothing: a paragraph with no words, or a break
+/// between two blocks.
+///
+/// The reader drops it, since it sets its own space between paragraphs. The composer keeps it: it
+/// is a line the person put there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Blanks {
+    Drop,
+    Keep,
+}
+
 pub(crate) fn walk(
     html: &str,
     parts: &[ParsedPart],
     images: RemoteImages,
     unheld: Unheld,
+    blanks: Blanks,
 ) -> HtmlOut {
     let mut tendril = StrTendril::new();
     tendril.push_slice(html);
     let queue = BufferQueue::default();
     queue.push_back(tendril);
     let sink = Sink {
-        inner: RefCell::new(Builder::new(parts, images, unheld)),
+        inner: RefCell::new(Builder::new(parts, images, unheld, blanks)),
     };
     let tokenizer = Tokenizer::new(sink, TokenizerOpts::default());
     #[expect(
@@ -96,13 +108,14 @@ struct Builder<'a> {
     parts: &'a [ParsedPart],
     images: RemoteImages,
     unheld: Unheld,
+    blanks: Blanks,
     spent: usize,
     closed: bool,
     output: Vec<Block>,
 }
 
 impl<'a> Builder<'a> {
-    fn new(parts: &'a [ParsedPart], images: RemoteImages, unheld: Unheld) -> Self {
+    fn new(parts: &'a [ParsedPart], images: RemoteImages, unheld: Unheld, blanks: Blanks) -> Self {
         Self {
             stack: vec![Frame::root()],
             skip_keep: 0,
@@ -116,6 +129,7 @@ impl<'a> Builder<'a> {
             parts,
             images,
             unheld,
+            blanks,
             spent: 0,
             closed: false,
             output: Vec::new(),
@@ -330,10 +344,26 @@ impl<'a> Builder<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Unheld, walk};
+    use super::{Blanks, Unheld, walk};
     use crate::reader::block::Block;
     use crate::reader::block::kind::span_text;
     use email_sanitize::RemoteImages;
+
+    /// Mail programs write a line as a bare `<div>`: bold in the middle of it does not end it.
+    #[test]
+    fn a_line_goes_on_past_an_inline_tag() {
+        for html in [
+            "<div>a <b>b</b> c</div>",
+            "a <i>b</i> c",
+            "<li>a <u>b</u> c</li>",
+        ] {
+            let out = walk(html, &[], RemoteImages::Blocked, Unheld::Drop, Blanks::Drop);
+            let [Block::Paragraph { spans, .. }] = &out.blocks[..] else {
+                panic!("{html}: {:?}", out.blocks);
+            };
+            assert_eq!(span_text(spans), "a b c", "{html}");
+        }
+    }
 
     #[test]
     fn an_unknown_tag_keeps_its_subtree() {
@@ -344,6 +374,7 @@ mod tests {
             &[],
             RemoteImages::Blocked,
             Unheld::Drop,
+            Blanks::Drop,
         );
         let mut text = String::new();
         for block in &out.blocks {

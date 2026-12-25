@@ -13,9 +13,8 @@ mod strategies;
 mod writers;
 
 use crate::reader::{
-    Align, FontFace, SafeUrl, SanitizePolicy, TextColor, TextSize, from_html, sanitize,
+    Align, FontFace, SafeUrl, SanitizePolicy, TextColor, TextSize, draft_blocks, sanitize,
 };
-use email_sanitize::RemoteImages;
 use proptest::prelude::*;
 
 use super::*;
@@ -175,41 +174,14 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------------------------
-// `from_html(to_html(doc))` against the doc, through a normalizer.
+// `draft_blocks(to_html(doc))` against the doc, through a normalizer.
 // ---------------------------------------------------------------------------------------
 
 fn round_trip(doc: &Doc) -> Doc {
     let safe = sanitize(&to_html(doc), SanitizePolicy::CURRENT).expect("sanitized");
-    let parsed = from_html(&safe, &[], RemoteImages::Blocked);
     Doc {
-        nodes: nodes_from_blocks(&parsed.blocks),
+        nodes: nodes_from_blocks(&draft_blocks(&safe, &[])),
     }
-}
-
-/// `from_html` turns a paragraph (or list item, or quote) whose text is one short link into
-/// a call-to-action link, which keeps the label and the URL and drops the styles. Neighbouring
-/// anchors to the same URL count as one link.
-fn is_call_to_action(kind: ParaKind, runs: &[Run]) -> bool {
-    if matches!(
-        kind,
-        ParaKind::Heading(_) | ParaKind::Code | ParaKind::Todo(_)
-    ) {
-        return false;
-    }
-    let mut link = None;
-    let mut label = String::new();
-    for run in runs {
-        match &run.marks.link {
-            Some(url) if link.is_none_or(|first| first == url) => {
-                link = Some(url);
-                label.push_str(&run.text);
-            }
-            Some(_) => return false,
-            None if run.text.trim().is_empty() => {}
-            None => return false,
-        }
-    }
-    link.is_some() && (1..=5).contains(&label.split_whitespace().count())
 }
 
 /// What survives the round trip, in a form that compares.
@@ -221,7 +193,7 @@ struct Canon {
     runs: Vec<CanonRun>,
 }
 
-/// A run's text, its bold, italic and code as bits, its link, size and colour.
+/// A run's text, its marks as bits, its link, size and colour.
 #[derive(Debug, PartialEq, Eq)]
 struct CanonRun {
     text: String,
@@ -245,12 +217,10 @@ impl CanonRun {
     }
 }
 
-/// What `from_html(to_html(doc))` is expected to preserve, and nothing more:
+/// What a draft written as HTML and opened again is expected to preserve, and nothing more:
 /// - objects are left out (the writer and the reader disagree on them by design);
-/// - an empty paragraph is left out, since `from_html` drops it;
-/// - underline and strike are dropped, since `Span` has neither;
-/// - code keeps its text only; a lone short link keeps its label and URL only, and its depth
-///   only in a list or a quote;
+/// - an empty heading or code block is left out;
+/// - code keeps its text only;
 /// - space at either end of a paragraph is dropped, as HTML does;
 /// - a list item is no deeper than one below the item before it, and the first of a list is at
 ///   the outer level, since a list nests inside an item.
@@ -289,16 +259,21 @@ fn canon(doc: &Doc) -> Vec<Canon> {
 }
 
 fn canon_para(kind: ParaKind, runs: &[Run], layout: Layout) -> Option<Canon> {
-    let call = is_call_to_action(kind, runs);
-    let styled = !matches!(kind, ParaKind::Code) && !call;
+    let styled = !matches!(kind, ParaKind::Code);
     let mut kept: Vec<CanonRun> = Vec::new();
     for run in runs.iter().filter(|run| !run.text.is_empty()) {
         let bits = if styled {
-            [Mark::Bold, Mark::Italic, Mark::Code]
-                .into_iter()
-                .enumerate()
-                .filter(|(_, mark)| run.marks.has(*mark))
-                .fold(0u8, |bits, (index, _)| bits | (1 << index))
+            [
+                Mark::Bold,
+                Mark::Italic,
+                Mark::Underline,
+                Mark::Strike,
+                Mark::Code,
+            ]
+            .into_iter()
+            .enumerate()
+            .filter(|(_, mark)| run.marks.has(*mark))
+            .fold(0u8, |bits, (index, _)| bits | (1 << index))
         } else {
             0
         };
@@ -328,13 +303,10 @@ fn canon_para(kind: ParaKind, runs: &[Run], layout: Layout) -> Option<Canon> {
     kept.retain(|run| !run.text.is_empty());
     let (align, depth) = match kind {
         ParaKind::Code => (Align::Left, 0),
-        // A call-to-action link keeps only its label and link: a paragraph's indent goes with its
-        // alignment, and an item's or a quote's depth is the lists or quotes around it.
-        ParaKind::Paragraph if call => (Align::Left, 0),
-        _ if call => (Align::Left, layout.depth),
         _ => (layout.align, layout.depth),
     };
-    (!kept.is_empty()).then(|| Canon {
+    let left_out = matches!(kind, ParaKind::Heading(_) | ParaKind::Code) && kept.is_empty();
+    (!left_out).then(|| Canon {
         kind: kind_name(kind),
         align,
         depth,
@@ -342,7 +314,7 @@ fn canon_para(kind: ParaKind, runs: &[Run], layout: Layout) -> Option<Canon> {
     })
 }
 
-/// A document of the kinds the HTML writer and `from_html` share: words, single spaces,
+/// A document of the kinds the HTML writer and `draft_blocks` share: words, single spaces,
 /// every mark, and text that needs escaping.
 fn html_doc_strategy() -> impl Strategy<Value = Doc> {
     let word = prop::sample::select(vec!["Hello", "world", "字甲", "a<b&c>\"'", "code", "x"]);
@@ -377,7 +349,7 @@ fn html_doc_strategy() -> impl Strategy<Value = Doc> {
 }
 
 /// The document the recorded seed (`n = 2`) was drawn from: a numbered item whose whole
-/// text is one bold, italic link, which `from_html` makes a call-to-action link.
+/// text is one bold, italic link, which the reader would make a button of.
 fn sample_marked_doc(n: usize) -> Doc {
     let words = ["Hello", "world", "字甲", "a b", "code"];
     let count = 1 + (n % 4);
@@ -429,24 +401,7 @@ proptest! {
 }
 
 #[test]
-fn the_recorded_seed_is_a_lone_link_that_becomes_a_call_to_action_link() {
+fn the_recorded_seed_comes_back() {
     let doc = sample_marked_doc(2);
-    let Some(Node::Para { kind, runs, .. }) = doc.nodes.last() else {
-        panic!("the sample ends in a paragraph");
-    };
-    assert_eq!(*kind, ParaKind::Numbered);
-    assert!(is_call_to_action(*kind, runs), "{runs:?}");
-    let back = round_trip(&doc);
-    let Some(Node::Para { kind, runs, .. }) = back.nodes.last() else {
-        panic!("the round trip ends in a paragraph: {back:?}");
-    };
-    assert_eq!(*kind, ParaKind::Numbered, "the item stays an item");
-    assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0].text, "code");
-    assert_eq!(runs[0].marks.link, Some(url()), "the link survives");
-    assert!(
-        !runs[0].marks.has(Mark::Bold),
-        "the call-to-action link drops the bold"
-    );
-    assert_eq!(canon(&back), canon(&doc));
+    assert_eq!(canon(&round_trip(&doc)), canon(&doc), "{}", to_html(&doc));
 }

@@ -1,7 +1,8 @@
 //! Opening a tag, and the blocks a void tag is by itself.
 
+use super::emit::blank;
 use super::tags::{Frame, Kind, attr, code_lang, dir_attr, flush_buf, parse_px};
-use super::{Builder, Unheld};
+use super::{Blanks, Builder, Unheld};
 use crate::reader::block::image::{is_spacer, resolve};
 use crate::reader::block::kind::{
     Block, Dir, ListKind, Span, first_strong, span_text, strip_overrides,
@@ -111,7 +112,10 @@ impl<'a> Builder<'a> {
             frame.lang = attr(tag, "lang").and_then(code_lang);
         }
         self.signals.max_depth = self.signals.max_depth.max(self.stack.len() as u32 + 1);
-        self.flush_stray();
+        // Inline content goes on with the line it is in; anything else ends it.
+        if !kind.is_inline() {
+            self.flush_stray();
+        }
         self.stack.push(frame);
     }
 
@@ -229,7 +233,7 @@ impl<'a> Builder<'a> {
         if !accepts {
             return;
         }
-        let (spans, forced, style) = {
+        let (mut spans, forced, style) = {
             let Some(parent) = self.stack.last_mut() else {
                 return;
             };
@@ -241,8 +245,12 @@ impl<'a> Builder<'a> {
             )
         };
         if span_text(&spans).trim().is_empty() {
+            if self.blanks == Blanks::Keep && spans.contains(&Span::Break) {
+                self.emit_here(blank(style), false);
+            }
             return;
         }
+        self.trim_last_break(&mut spans);
         let dir = forced.unwrap_or_else(|| first_strong(&span_text(&spans)));
         self.emit_here(Block::Paragraph { spans, dir, style }, false);
     }

@@ -228,23 +228,16 @@ fn html_round_trip_examples_and_what_is_dropped() {
         ],
     )]);
     let back = round_trip(&fancy);
-    let Node::Para { runs, .. } = &back.nodes[0] else {
-        panic!("paragraph");
-    };
-    assert!(runs[0].marks.has(Mark::Bold));
-    assert!(
-        !runs[0].marks.has(Mark::Underline),
-        "underline does not survive from_html"
-    );
-    assert!(
-        !runs[0].marks.has(Mark::Strike),
-        "strike does not survive from_html"
-    );
+    assert_eq!(canon(&back), canon(&fancy));
 
-    assert!(
-        round_trip(&Doc::blank()).nodes.is_empty(),
-        "an empty paragraph is dropped by from_html"
-    );
+    // An empty line is one the reader of the message sees too, and is there when it is opened.
+    let spaced = doc_of(vec![
+        plain(ParaKind::Paragraph, "one"),
+        plain(ParaKind::Paragraph, ""),
+        plain(ParaKind::Paragraph, "two"),
+    ]);
+    assert_eq!(to_html(&spaced), "<p>one</p><p><br></p><p>two</p>");
+    assert_eq!(canon(&round_trip(&spaced)), canon(&spaced));
 }
 
 /// A reply quoted twice with a space between the marks is quoted to depth two, not one with a
@@ -347,9 +340,8 @@ fn an_image_on_the_draft_is_written_by_its_content_id_and_reopens_by_it() {
     };
     let safe =
         sanitize(&to_html(&image("cid:img1@mailo")), SanitizePolicy::CURRENT).expect("sanitized");
-    let parsed = from_html(&safe, &[part], RemoteImages::Blocked);
     assert_eq!(
-        nodes_from_blocks(&parsed.blocks),
+        nodes_from_blocks(&draft_blocks(&safe, &[part])),
         vec![Node::Object(Object::Image {
             src: ImageRef::of_cid(&mail_domain::ContentId::parse("img1@mailo").unwrap()),
             alt: "Garden".to_owned(),

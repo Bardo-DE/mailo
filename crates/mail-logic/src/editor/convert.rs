@@ -28,8 +28,8 @@ pub fn nodes_from_plain(text: &str) -> Vec<Node> {
 ///
 /// A list inside a list item is its items, one level deeper; a quote inside a quote is its
 /// paragraphs, one level deeper. A paragraph's alignment and indent, and a run's size and
-/// colour, come along. A heading deeper than 3 becomes a level-3 heading. Underline and strike
-/// do not exist on [`Span`], so a paste cannot carry them.
+/// colour, come along. A heading deeper than 3 becomes a level-3 heading. The line that introduced
+/// a quote is a paragraph before it.
 pub fn nodes_from_blocks(blocks: &[Block]) -> Vec<Node> {
     let mut out = Vec::new();
     push_blocks(blocks, Within::default(), &mut out);
@@ -127,7 +127,17 @@ fn push_blocks(blocks: &[Block], within: Within, out: &mut Vec<Node>) {
                     out.extend(nodes);
                 }
             }
-            Block::Quote { blocks, .. } => {
+            Block::Quote {
+                attribution,
+                blocks,
+            } => {
+                if let Some(spans) = attribution {
+                    out.push(paragraph(
+                        runs_from_spans(spans),
+                        ParaStyle::default(),
+                        within,
+                    ));
+                }
                 let inside = Within {
                     quotes: within.quotes.saturating_add(1),
                     ..within
@@ -208,6 +218,16 @@ fn walk_spans(spans: &[Span], marks: &Marks, out: &mut Vec<Run>) {
             Span::Emphasis(inner) => {
                 let mut next = marks.clone();
                 next.set(Mark::Italic, Presence::On);
+                walk_spans(inner, &next, out);
+            }
+            Span::Underline(inner) => {
+                let mut next = marks.clone();
+                next.set(Mark::Underline, Presence::On);
+                walk_spans(inner, &next, out);
+            }
+            Span::Strike(inner) => {
+                let mut next = marks.clone();
+                next.set(Mark::Strike, Presence::On);
                 walk_spans(inner, &next, out);
             }
             Span::Code(text) => {
