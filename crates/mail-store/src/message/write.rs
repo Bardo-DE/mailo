@@ -700,6 +700,7 @@ async fn fill(
         .fetch_optional(write.connection())
         .await?
         .ok_or(StoreError::NotFound { what: "message" })?;
+    search::forget_parts(write, &[id]).await?;
     sqlx::query(ATTACHMENTS_DELETE)
         .bind(&key)
         .execute(write.connection())
@@ -745,6 +746,7 @@ pub async fn rewrite(write: &mut Write, record: &Record) -> Result<(), StoreErro
         .fetch_optional(write.connection())
         .await?
         .ok_or(StoreError::NotFound { what: "message" })?;
+    search::forget_parts(write, &[record.id]).await?;
     for delete in [ADDRESSES_DELETE, REFS_DELETE, ATTACHMENTS_DELETE] {
         sqlx::query(delete)
             .bind(&key)

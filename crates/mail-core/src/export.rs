@@ -204,6 +204,7 @@ async fn fits_alone(
         sizes: &sizes,
         cc: &message.cc,
         vips: &vips,
+        attachments: &message.attachments,
         now,
     })
 }

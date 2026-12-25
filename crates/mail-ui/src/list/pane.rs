@@ -18,7 +18,7 @@ use mail_domain::*;
 use mail_ui_kit::common::classed;
 use mail_ui_kit::data::{AccountRow, PAGE, syncs_nothing};
 use mail_ui_kit::fetching::{Fetching, HasRows, ListFace, list_face};
-use mail_ui_kit::list_search::{Marking, RowHit, Scope, row_hit};
+use mail_ui_kit::list_search::{Marking, RowHit, Scope, attached_hit, row_hit};
 use mail_ui_kit::motion::{Ghost, Toast};
 use mail_ui_kit::need::Need;
 use mail_ui_kit::ops::{Writes, open_composer};
@@ -332,6 +332,7 @@ pub fn ThreadList(
     let link_refs: Vec<&Link> = links.iter().collect();
     let accounts = rows();
     let highlight = marking.read().highlight.clone();
+    let attached = marking.read().attached.clone();
     // A row names its account only while the list shows more than one.
     let several = accounts
         .iter()
@@ -586,7 +587,11 @@ pub fn ThreadList(
         held.draw(&slot, |listed, selection| {
             let Dress { via, chips, hit } = match &listed {
                 Listed::Thread(summary) | Listed::Message(summary, _) => {
-                    dress(summary, &accounts, several, &names, &highlight)
+                    let mut dress = dress(summary, &accounts, several, &names, &highlight);
+                    if let Some(name) = attached.get(&summary.id) {
+                        dress.hit = dress.hit.map(|hit| attached_hit(hit, name));
+                    }
+                    dress
                 }
                 Listed::Draft(_) => Dress::default(),
             };

@@ -40,6 +40,15 @@ color = "0.3.3"
 mime.workspace = true
 mail-proto.workspace = true
 thiserror.workspace = true
+# The words inside an attachment (`attachment_text`). A PDF's by pdfrum, already here through
+# anyview, whose deadline also times the other readers. Apache-2.0 OR MIT.
+pdfrum.workspace = true
+# Office and OpenDocument files are a zip of XML, and a text file is in whatever encoding its
+# writer used. Both crates already in the lock through anyview; MIT. `zip` with deflate alone,
+# the one method those documents use.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
+encoding_rs.workspace = true
 jiff.workspace = true
 serde.workspace = true
 # The words a one-time code is found by (`otp.toml`) and the reader's tracking words

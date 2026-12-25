@@ -64,6 +64,7 @@ pub fn in_scope(summary: &ThreadSummary, scope: Option<&Filter>, now: Timestamp)
             sizes: &[],
             cc: &[],
             vips: &[],
+            attachments: &[],
             now,
         })
     })

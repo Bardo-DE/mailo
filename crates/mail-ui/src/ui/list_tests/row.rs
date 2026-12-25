@@ -148,12 +148,22 @@ async fn the_readers_move_menu_holds_the_keys_and_opens_once() {
         }
         opened = opened.merge(crate::ui::fixtures::settle_quiet_seen(&mut dom).await);
     }
+    // What else the reader reads (whom the person knows, the sender's checks) may draw it again.
+    opened = opened.merge(crate::ui::fixtures::settle_quiet_seen(&mut dom).await);
     let more = *opened
         .all("aria-label", mail_ui_model::copy::aria::MORE)
         .last()
         .unwrap_or_else(|| panic!("the reader has no ⋯"));
     let pressed = click(&mut dom, more);
-    let menu = settle(&mut dom, pressed);
+    let mut menu = settle(&mut dom, pressed);
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut menu,
+        std::time::Duration::from_millis(5),
+        ui_harness::harness::SETTLE_BOUND,
+        |dom| dioxus_ssr::render(dom).contains("ds-menu-item"),
+    )
+    .await;
     crate::ui::fixtures::pick_named(&mut dom, &menu, menus::MOVE_TO).await;
     let page = dioxus_ssr::render(&dom);
     assert_eq!(

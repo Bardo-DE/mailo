@@ -217,6 +217,7 @@ pub(in crate::ui) const SYNTAX: &[&str] = &[
     "to:",
     "subject:",
     "has:attachment",
+    "filename:",
     "is:unread",
     "is:starred",
     "label:",

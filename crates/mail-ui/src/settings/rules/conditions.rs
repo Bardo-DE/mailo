@@ -265,7 +265,7 @@ fn ConditionRow(
 fn words(field: Field) -> bool {
     matches!(
         field,
-        Field::From | Field::To | Field::Subject | Field::Text
+        Field::From | Field::To | Field::Subject | Field::Text | Field::FileName
     )
 }
 

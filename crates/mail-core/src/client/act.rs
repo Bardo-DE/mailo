@@ -282,6 +282,7 @@ pub fn leaves(filter: &Filter, summary: &ThreadSummary, op: &Op, now: Timestamp)
             sizes: &[],
             cc: &[],
             vips: &[],
+            attachments: &[],
             now,
         })
     };

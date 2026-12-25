@@ -80,7 +80,7 @@ async fn every_table_is_strict_and_has_a_rowid_and_there_are_no_triggers() {
     // tables are SQLite's, not ours.
     let loose: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' \
-         AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'message_fts_%' AND (strict = 0 OR wr = 1)",
+         AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'message_fts_%' AND name NOT LIKE 'attachment_fts_%' AND (strict = 0 OR wr = 1)",
     )
     .fetch_all(read.connection())
     .await

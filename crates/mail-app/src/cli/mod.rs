@@ -1330,7 +1330,8 @@ usage: mailo <command>
   show <thread-id>          prints each message's id, for `reply`
   search <words...>          from:ada to:bob subject:lunch is:unread is:starred
                              in:archive has:attachment before:2026-01-01
-                             after:2025-12-25 -from:newsletter, or a quoted phrase;
+                             after:2025-12-25 -from:newsletter filename:*.pdf, or a quoted
+                             phrase; words in attached files held here are found too;
                              the best few first, marked top, then newest first
   reply <message-id> [--all]  compose a reply; the body is read from stdin
   forward <message-id> --to a@b[,c@d] [--attached]

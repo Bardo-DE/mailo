@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "file_name",
+    "v": {
+      "kind": "contains",
+      "v": "q3 plan"
+    }
+  },
+  {
+    "kind": "file_name",
+    "v": {
+      "kind": "extension",
+      "v": "pdf"
+    }
+  }
+]

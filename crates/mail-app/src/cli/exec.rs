@@ -11,6 +11,9 @@ use mail_core::Store;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// How many attached files `mailo sync` reads for search before it ends.
+const ATTACHMENTS_A_SYNC: usize = 200;
+
 /// How long a watch waits before asking for the lock again, and before starting again after it
 /// ended on an error: `mailo watch --wait`'s, and the app's own watch (`mail-app`'s `background`)
 /// keeps the same pace.
@@ -239,6 +242,17 @@ pub async fn execute(
             .map_err(super::remedy::error)?;
         let accounts = mail.roster().await.map_err(super::remedy::error)?;
         print!("{}", super::sync::run_text(&accounts, &ends));
+        // This process ends with the command, so what the pass brought is read for search before
+        // it does, a bounded number of files at a time; the next run takes up where this stopped.
+        if let Err(why) = mail_core::attachment_words::read_held(
+            mail.store(),
+            &Default::default(),
+            ATTACHMENTS_A_SYNC,
+        )
+        .await
+        {
+            log::warn!("the words of attached files could not be read: {why}");
+        }
         return Ok(());
     }
     if let Command::SyncFolder { account, path } = &command {

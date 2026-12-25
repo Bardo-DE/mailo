@@ -15,7 +15,8 @@ use crate::view::{Listing, Shell};
 use mail_core::client::query::{Conversations, Found, How};
 use mail_core::client::search::{self, Highlight};
 use mail_domain::AccountId;
-use mail_domain::{Filter, LabelId, MessageId, Query, Sort, ThreadSummary};
+use mail_domain::{Filter, LabelId, MessageId, Query, Sort, ThreadId, ThreadSummary};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// What the list pane was asked for, taken out of the shell.
@@ -98,6 +99,8 @@ pub enum Scope {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Marking {
     pub highlight: Highlight,
+    /// The rows found by an attached file's words, each with the file's name.
+    pub attached: BTreeMap<ThreadId, String>,
     pub scope: Scope,
     /// The line the store was asked, under [`Scope::Searched`]: what "Search … on the server"
     /// asks the server. Empty otherwise.
@@ -179,6 +182,7 @@ impl From<&Found> for Listed {
             messages: found.messages.clone(),
             marking: Marking {
                 highlight: found.highlight.clone(),
+                attached: found.attached.clone(),
                 scope,
                 line,
             },
@@ -194,6 +198,16 @@ pub struct RowHit {
     /// matched (the subject did, or the body past the snippet).
     pub snippet: String,
     pub snippet_marks: Vec<Range<usize>>,
+}
+
+/// What the row of a conversation found by the words of the attached file `name` shows: the
+/// file, where the message's own text would be.
+pub fn attached_hit(hit: RowHit, name: &str) -> RowHit {
+    RowHit {
+        snippet: mail_ui_model::copy::status::found_in_attachment(name),
+        snippet_marks: Vec::new(),
+        ..hit
+    }
 }
 
 /// What `summary`'s row marks under `highlight`. `None` when nothing is being searched.

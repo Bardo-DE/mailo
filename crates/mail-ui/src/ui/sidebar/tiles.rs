@@ -420,6 +420,7 @@ mod tests {
                 sizes: &[],
                 cc: &[],
                 vips: &[],
+                attachments: &[],
                 now: jiff::Timestamp::now(),
             })
         };

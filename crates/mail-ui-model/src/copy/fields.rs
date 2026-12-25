@@ -89,6 +89,7 @@ pub const SUBJECT: &str = "Subject";
 pub const MESSAGE_TEXT: &str = "Message text";
 pub const LABEL: &str = "Label";
 pub const ATTACHMENT: &str = "Attachment";
+pub const ATTACHMENT_NAME: &str = "Attachment name";
 pub const STATUS: &str = "Status";
 pub const RECEIVED_BEFORE: &str = "Received before";
 pub const RECEIVED_AFTER: &str = "Received after";

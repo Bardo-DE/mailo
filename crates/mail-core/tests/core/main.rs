@@ -11,6 +11,7 @@ mod support;
 mod accounts_read;
 mod arrival;
 mod arrival_fold;
+mod attachment_words;
 mod attachments;
 mod blocking;
 mod direct_sign_in;

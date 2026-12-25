@@ -37,7 +37,7 @@ pub use request::{
     email_set, identity_get, mailbox_changes, mailbox_get, mailbox_set, request, total_query,
 };
 pub use response::Responses;
-pub use session::{Dsn, Limits, Quotas, Session, Submission, Vacations};
+pub use session::{AttachmentNames, Dsn, Limits, Quotas, Session, Submission, Vacations};
 pub use set::{
     SetError, SetResult, file_patch, filing_patch, flag_patch, flags_patch, folder_work,
     keyword_patch, labels_patch,
@@ -50,5 +50,8 @@ pub use vacation::{VACATION, vacation_set, vacation_set_done};
 pub const CORE: &str = "urn:ietf:params:jmap:core";
 /// Mail: mailboxes, threads and emails (RFC 8621 §1.3.1).
 pub const MAIL: &str = "urn:ietf:params:jmap:mail";
+/// Cyrus's additions to mail, which Fastmail serves: among them `Email/query`'s
+/// `attachmentName`.
+pub const CYRUS_MAIL: &str = "https://cyrusimap.org/ns/jmap/mail";
 /// Sending: identities and email submission (RFC 8621 §1.3.2).
 pub const SUBMISSION: &str = "urn:ietf:params:jmap:submission";

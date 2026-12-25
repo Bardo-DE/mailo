@@ -25,6 +25,7 @@ use crate::thread::{INSERT_ROWS, ThreadRow};
 use crate::transaction::sealed::Sealed;
 use crate::{Reads, StoreError, Write};
 
+pub mod attachments;
 #[cfg(test)]
 mod tests;
 
@@ -140,9 +141,15 @@ async fn texts_of(write: &mut Write, keys: &[Vec<u8>]) -> Result<Vec<(i64, Strin
         .collect()
 }
 
-/// Drops these messages from the index. Called while they are still held, because the index is
+/// Drops the words of these messages' attached files, before their parts are rewritten.
+pub(crate) async fn forget_parts(write: &mut Write, ids: &[MessageId]) -> Result<(), StoreError> {
+    attachments::forget(write, ids).await
+}
+
+/// Drops these messages, and the words of their attached files, from the indexes. Called while they are still held, because the index is
 /// keyed by a row id the message row alone knows; a message that is not held is skipped.
 pub(crate) async fn forget(write: &mut Write, ids: &[MessageId]) -> Result<(), StoreError> {
+    attachments::forget(write, ids).await?;
     for id in ids {
         sqlx::query(FORGET)
             .bind(codec::id_blob(id.as_uuid()))
@@ -158,6 +165,7 @@ pub(crate) async fn forget_account(
     write: &mut Write,
     account: &mail_domain::AccountId,
 ) -> Result<(), StoreError> {
+    attachments::forget_account(write, account).await?;
     sqlx::query(FORGET_ACCOUNT)
         .bind(account.as_str())
         .execute(write.connection())
@@ -255,7 +263,7 @@ pub async fn terms_with_prefix(
         query.push(" AND term < ").push_bind(end);
     }
     query
-        .push(" ORDER BY doc DESC, term ASC LIMIT ")
+        .push(" GROUP BY term ORDER BY doc DESC, term ASC LIMIT ")
         .push_bind(i64::try_from(limit).unwrap_or(i64::MAX));
     let rows = query.build().fetch_all(reads.connection()).await?;
     rows.iter()
@@ -355,8 +363,8 @@ fn quoted(text: &str) -> String {
 }
 
 /// Pushes the condition that `clause` holds of the thread `t`: every token of a
-/// [`TextMatch::Contains`] occurs somewhere in the thread's messages, and a [`TextMatch::Exact`]
-/// phrase occurs in one of them. A clause with no tokens holds of nothing.
+/// [`TextMatch::Contains`] occurs somewhere in the thread's messages or their attached files, and
+/// a [`TextMatch::Exact`] phrase occurs in one of them. A clause with no tokens holds of nothing.
 pub(crate) fn push_text(builder: &mut QueryBuilder<Sqlite>, clause: &TextMatch) {
     let args = match_args(clause);
     if args.is_empty() {
@@ -375,6 +383,12 @@ pub(crate) fn push_text(builder: &mut QueryBuilder<Sqlite>, clause: &TextMatch) 
             .push(
                 "t.id IN (SELECT x.thread FROM message x WHERE x.rowid IN \
                  (SELECT rowid FROM message_fts WHERE message_fts MATCH ",
+            )
+            .push_bind(arg.clone())
+            .push(
+                ") UNION SELECT x.thread FROM attachment_text r \
+                 JOIN message x ON x.id = r.message WHERE r.id IN \
+                 (SELECT rowid FROM attachment_fts WHERE attachment_fts MATCH ",
             )
             .push_bind(arg)
             .push("))");

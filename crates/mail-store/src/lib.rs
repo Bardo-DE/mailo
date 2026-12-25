@@ -82,6 +82,8 @@ pub struct Store {
     /// The looking for another process's commits, while anyone holds it: one for the store,
     /// however many ask.
     others: tokio::sync::Mutex<std::sync::Weak<others::Others>>,
+    /// Held by whoever is reading the words of attached files.
+    reading: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Store {
@@ -104,6 +106,7 @@ impl Store {
             changes,
             generation,
             others: tokio::sync::Mutex::new(std::sync::Weak::new()),
+            reading: Arc::default(),
         })
     }
 
@@ -128,6 +131,14 @@ impl Store {
             .into_iter()
             .all(|pool| pool.num_idle() == pool.size() as usize)
             && !blob::working::any()
+    }
+
+    /// The turn to read the words of attached files ([`search::attachments`]), or `None` while
+    /// someone else of this process has it: two readers at once would count one file's reading
+    /// twice.
+    pub fn attachment_turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        // Held by another is the one way this fails.
+        Arc::clone(&self.reading).try_lock_owned().ok()
     }
 
     /// Folds the write-ahead log back into the database file, as `how` says, on the writer's

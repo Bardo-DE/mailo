@@ -2,7 +2,7 @@
 //! else queries the store.
 
 use crate::address::EmailAddress;
-use crate::content::Address;
+use crate::content::{Address, Attachment};
 use crate::id::AccountId;
 use crate::id::LabelId;
 use crate::message::ThreadSummary;
@@ -37,6 +37,17 @@ pub enum TextMatch {
     /// In [`Filter::Text`]: the needle's words occur adjacently and in order within one field —
     /// a phrase query.
     Exact(String),
+}
+
+/// How [`Filter::FileName`] reads an attachment's name. ASCII-case-insensitive, as the other
+/// clauses over one stored value are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "v", rename_all = "snake_case")]
+pub enum FileNameMatch {
+    /// The name holds this, anywhere in it.
+    Contains(String),
+    /// The name ends in a dot and this: `*.pdf`.
+    Extension(String),
 }
 
 /// A half-open interval, `[from, to)`. Both ends optional.
@@ -144,6 +155,8 @@ pub enum Filter {
     Text(TextMatch),
     Date(DateRange),
     HasAttachment,
+    /// One of the thread's messages carries a part whose name fits, inline parts included.
+    FileName(FileNameMatch),
     /// Snoozed to some future instant.
     Snoozed,
     /// Snoozed, and the instant has passed — the thread is due back in the inbox.
@@ -275,7 +288,8 @@ impl Category {
 /// `cc` is every address on the `Cc` line of any of the thread's messages, for [`Filter::Cc`];
 /// a caller without them passes `&[]`, and then it does not match. `vips` is the VIP list's
 /// addresses, for [`Filter::Vip`], handed in by whoever holds the list; with none, it does not
-/// match.
+/// match. `attachments` is every part of the thread's messages, for [`Filter::FileName`]; a
+/// caller without them passes `&[]`, and then it does not match.
 #[derive(Debug, Clone, Copy)]
 pub struct MatchCtx<'a> {
     pub summary: &'a ThreadSummary,
@@ -284,6 +298,7 @@ pub struct MatchCtx<'a> {
     pub sizes: &'a [u64],
     pub cc: &'a [Address],
     pub vips: &'a [EmailAddress],
+    pub attachments: &'a [Attachment],
     pub now: Timestamp,
 }
 
@@ -450,6 +465,7 @@ impl Filter {
                     && range.to.is_none_or(|to| s.last_date < to)
             }
             Filter::HasAttachment => matches!(s.attachments, Attachments::Present { .. }),
+            Filter::FileName(m) => ctx.attachments.iter().any(|a| name_fits(m, &a.name)),
             Filter::Snoozed => matches!(s.snooze, Snooze::Until(_)),
             // Implies `Snoozed`: a due thread is still a snoozed thread.
             Filter::SnoozeDue => matches!(s.snooze, Snooze::Until(at) if at <= ctx.now),
@@ -484,6 +500,17 @@ fn text_fits(m: &TextMatch, haystack: &str) -> bool {
             .to_ascii_lowercase()
             .contains(&needle.to_ascii_lowercase()),
         TextMatch::Exact(value) => haystack.eq_ignore_ascii_case(value),
+    }
+}
+
+/// Whether an attachment's name satisfies `m`.
+fn name_fits(m: &FileNameMatch, name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    match m {
+        FileNameMatch::Contains(needle) => name.contains(&needle.to_ascii_lowercase()),
+        FileNameMatch::Extension(extension) => name
+            .strip_suffix(&extension.to_ascii_lowercase())
+            .is_some_and(|stem| stem.ends_with('.')),
     }
 }
 

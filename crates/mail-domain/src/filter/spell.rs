@@ -4,7 +4,7 @@
 //! error that names the clause a server could not be asked. They agree on every operator and
 //! differ only in what the language has no spelling for, which they pass in as [`Words`].
 
-use super::{DateRange, Filter, TextMatch};
+use super::{DateRange, FileNameMatch, Filter, TextMatch};
 use crate::id::LabelId;
 use crate::state::{ReadState, Star};
 use jiff::Timestamp;
@@ -78,6 +78,11 @@ impl Filter {
             Filter::Text(m) => text(m),
             Filter::Date(range) => dates(range, words.any_date),
             Filter::HasAttachment => "has:attachment".to_owned(),
+            Filter::FileName(FileNameMatch::Contains(s)) if s.contains(char::is_whitespace) => {
+                format!("filename:\"{s}\"")
+            }
+            Filter::FileName(FileNameMatch::Contains(s)) => format!("filename:{s}"),
+            Filter::FileName(FileNameMatch::Extension(e)) => format!("filename:*.{e}"),
             Filter::Snoozed => "is:snoozed".to_owned(),
             Filter::SnoozeDue => words.snooze_due.to_owned(),
             Filter::Pinned => "is:pinned".to_owned(),

@@ -17,6 +17,7 @@ pub mod act;
 pub mod arrival;
 pub mod attach;
 pub mod attachment_image;
+pub mod attachment_text;
 pub mod auth;
 pub mod bimi;
 pub mod calendar;

@@ -493,6 +493,8 @@ fn filters() -> Vec<Filter> {
             to: None,
         }),
         Filter::HasAttachment,
+        Filter::FileName(FileNameMatch::Contains("report".to_owned())),
+        Filter::FileName(FileNameMatch::Extension("pdf".to_owned())),
         Filter::Snoozed,
         Filter::SnoozeDue,
         Filter::Pinned,
@@ -1793,6 +1795,11 @@ fixtures! {
         }],
         ..draft()
     },
+    // `filename:`, added after the filter files above were frozen.
+    "filters_files.json" => Vec<Filter> = vec![
+        Filter::FileName(FileNameMatch::Contains("q3 plan".to_owned())),
+        Filter::FileName(FileNameMatch::Extension("pdf".to_owned())),
+    ],
     // Sizes and relative dates (search operators), added after `filters.json` was frozen.
     "filters_more.json" => Vec<Filter> = vec![
         Filter::Larger(5_000_000),

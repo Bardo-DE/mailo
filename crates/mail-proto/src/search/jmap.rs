@@ -12,10 +12,12 @@
 //! sync as gone.
 
 use super::{Asked, Unsaid, describe, each, kept_here, on_account, words};
-use crate::jmap::{Call, Mailboxes};
+use crate::jmap::{AttachmentNames, CYRUS_MAIL, Call, Mailboxes};
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{Filter, JmapAccountId, JmapMailboxId, LabelId, ReadState, Star, TextMatch};
+use mail_domain::{
+    FileNameMatch, Filter, JmapAccountId, JmapMailboxId, LabelId, ReadState, Star, TextMatch,
+};
 use serde_json::{Value, json};
 
 /// What the translation needs to know about the account.
@@ -25,6 +27,26 @@ pub struct JmapCtx<'a> {
     pub mailboxes: &'a Mailboxes,
     /// Each label this client knows on the account, with its name: on JMAP, a mailbox's path.
     pub labels_named: &'a [(LabelId, String)],
+    /// Whether the server's queries take `attachmentName` ([`crate::jmap::Session`]).
+    pub attachment_names: AttachmentNames,
+}
+
+/// The capabilities a query of `filter` uses beside core and mail: Cyrus's, when it asks by an
+/// attachment's name.
+pub fn extensions(filter: &Filter) -> &'static [&'static str] {
+    fn names_files(filter: &Filter) -> bool {
+        match filter {
+            Filter::FileName(_) => true,
+            Filter::And(parts) | Filter::Or(parts) => parts.iter().any(names_files),
+            Filter::Not(inner) => names_files(inner),
+            _ => false,
+        }
+    }
+    if names_files(filter) {
+        &[CYRUS_MAIL]
+    } else {
+        &[]
+    }
 }
 
 /// `filter` as an `Email/query` filter for this account, or what of it cannot be asked.
@@ -79,6 +101,20 @@ fn condition(filter: &Filter, ctx: &JmapCtx<'_>) -> Result<Value, Unsaid> {
         ),
         Filter::Text(TextMatch::Exact(phrase)) => json!({ "text": phrase }),
         Filter::HasAttachment => json!({ "hasAttachment": true }),
+        // Not in RFC 8621: Cyrus's extension, which Fastmail serves. The server matches the
+        // words of a name, so an extension is asked as the word it is.
+        Filter::FileName(name) => match ctx.attachment_names {
+            AttachmentNames::Searchable => {
+                let (FileNameMatch::Contains(value) | FileNameMatch::Extension(value)) = name;
+                json!({ "attachmentName": value })
+            }
+            AttachmentNames::Unsearchable => {
+                return Err(Unsaid::one(format!(
+                    "{} (the server cannot search attachment names)",
+                    describe(filter)
+                )));
+            }
+        },
         // `minSize` is at least, `maxSize` under (RFC 8621 §4.4.1); the server's size is the
         // whole message's.
         Filter::Larger(bytes) => json!({ "minSize": bytes.saturating_add(1) }),

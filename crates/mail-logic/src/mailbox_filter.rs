@@ -127,6 +127,7 @@ mod bins_tests {
             sizes: &[],
             cc: &[],
             vips: &[],
+            attachments: &[],
             now: Timestamp::UNIX_EPOCH,
         })
     }

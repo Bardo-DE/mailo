@@ -17,6 +17,8 @@ pub enum Field {
     Text,
     Label,
     Attachment,
+    /// An attachment's name.
+    FileName,
     Status,
     Before,
     After,
@@ -62,13 +64,14 @@ pub const STATES: [(&str, &str); 6] = [
 
 impl Field {
     /// Every field, in the order its menu lists them.
-    pub const ALL: [Field; 11] = [
+    pub const ALL: [Field; 12] = [
         Field::From,
         Field::To,
         Field::Subject,
         Field::Text,
         Field::Label,
         Field::Attachment,
+        Field::FileName,
         Field::Status,
         Field::Before,
         Field::After,
@@ -84,6 +87,7 @@ impl Field {
             Field::Text => fields::MESSAGE_TEXT,
             Field::Label => fields::LABEL,
             Field::Attachment => fields::ATTACHMENT,
+            Field::FileName => fields::ATTACHMENT_NAME,
             Field::Status => fields::STATUS,
             Field::Before => fields::RECEIVED_BEFORE,
             Field::After => fields::RECEIVED_AFTER,
@@ -95,7 +99,7 @@ impl Field {
     /// The tests it offers, with their words; a field with one test shows no menu for it.
     pub fn tests(self) -> Vec<(Test, &'static str)> {
         match self {
-            Field::From | Field::To | Field::Subject | Field::Text => {
+            Field::From | Field::To | Field::Subject | Field::Text | Field::FileName => {
                 vec![(Test::Is, fields::CONTAINS), (Test::IsNot, fields::LACKS)]
             }
             Field::Label => vec![(Test::Is, fields::IS), (Test::IsNot, fields::IS_NOT)],
@@ -153,6 +157,7 @@ impl Field {
             Field::Text => "",
             Field::Label => "label",
             Field::Attachment => "has",
+            Field::FileName => "filename",
             Field::Status => "is",
             Field::Before => "before",
             Field::After => "after",
@@ -234,6 +239,7 @@ fn row_of(token: &mail_logic::query::Token) -> Option<Condition> {
         "subject" => (Field::Subject, test),
         "label" => (Field::Label, test),
         "has" if value.eq_ignore_ascii_case("attachment") => (Field::Attachment, test),
+        "filename" => (Field::FileName, test),
         "is" if !token.negated && STATES.iter().any(|(state, _)| *state == value) => {
             (Field::Status, test)
         }

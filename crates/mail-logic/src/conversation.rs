@@ -701,6 +701,7 @@ mod tests {
                 sizes: &[],
                 cc: &[],
                 vips: &[],
+                attachments: &[],
                 now,
             });
             if !listed {
@@ -1032,6 +1033,7 @@ mod tests {
                 sizes: &[],
                 cc: &[],
                 vips: &[],
+                attachments: &[],
                 now,
             });
             assert_eq!(fits, listed, "{case}");

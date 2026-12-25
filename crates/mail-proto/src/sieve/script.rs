@@ -298,6 +298,7 @@ fn test(filter: &Filter, account: AccountId) -> Result<String, Unmappable> {
             return Err(Unmappable::Clause("newer_than: / older_than:"));
         }
         Filter::HasAttachment => return Err(Unmappable::Clause("has:attachment")),
+        Filter::FileName(_) => return Err(Unmappable::Clause("filename:")),
         Filter::Snoozed | Filter::SnoozeDue => return Err(Unmappable::Clause("is:snoozed")),
         Filter::Pinned => return Err(Unmappable::Clause("is:pinned")),
         // Sieve's size is the whole message's (RFC 5228 §5.9), headers included.

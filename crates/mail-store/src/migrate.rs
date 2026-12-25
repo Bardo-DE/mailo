@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_reply_marks.sql"),
     include_str!("../migrations/0006_contact_sync.sql"),
     include_str!("../migrations/0007_phishing_report.sql"),
+    include_str!("../migrations/0008_attachment_text.sql"),
 ];
 
 /// The schema version this build writes.

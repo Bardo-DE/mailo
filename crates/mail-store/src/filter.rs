@@ -11,7 +11,7 @@
 //! under in any message, where a thread summary keeps the first name it saw for an address.
 
 use jiff::Timestamp;
-use mail_domain::{Filter, ReadState, Star, TextMatch};
+use mail_domain::{FileNameMatch, Filter, ReadState, Star, TextMatch};
 use sqlx::{QueryBuilder, Sqlite};
 
 use crate::codec::{self, Word};
@@ -181,6 +181,23 @@ pub(crate) fn push(builder: &mut QueryBuilder<Sqlite>, filter: &Filter, now: Tim
         Filter::NewerThan(_) | Filter::OlderThan(_) => push(builder, &filter.at(now), now),
         Filter::HasAttachment => {
             builder.push("(t.attached_count > 0)");
+        }
+        Filter::FileName(name) => {
+            // An unnamed part's name is the empty one, as the pure filter reads it.
+            builder
+                .push(
+                    "(EXISTS (SELECT 1 FROM message x JOIN attachment a ON a.message = x.id \
+                     WHERE x.thread = t.id AND coalesce(a.name, '') LIKE ",
+                )
+                .push_bind(match name {
+                    FileNameMatch::Contains(needle) => {
+                        pattern(&TextMatch::Contains(needle.clone()))
+                    }
+                    FileNameMatch::Extension(extension) => {
+                        format!("%.{}", pattern(&TextMatch::Exact(extension.clone())))
+                    }
+                })
+                .push(" ESCAPE '\\'))");
         }
         Filter::Snoozed => {
             builder.push("(t.snoozed_until IS NOT NULL)");

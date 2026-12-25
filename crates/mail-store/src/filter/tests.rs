@@ -5,9 +5,10 @@ use std::collections::{BTreeSet, HashMap};
 
 use jiff::Timestamp;
 use mail_domain::{
-    AccountId, Address, Category, DateRange, EmailAddress, Filter, FolderRoles, Inline, LabelId,
-    MailboxRef, MailboxRole, MatchCtx, MessageId, PageReq, Pin, Placing, ReadState, Section,
-    Snooze, Star, TextMatch, ThreadId, ThreadSummary,
+    AccountId, Address, Attachment, Category, DateRange, EmailAddress, FileNameMatch, Filter,
+    FolderRoles, Inline, LabelId, MailboxRef, MailboxRole, MatchCtx, MessageId, PageReq,
+    PartContent, Pin, Placing, ReadState, Section, Snooze, Star, TextMatch, ThreadId,
+    ThreadSummary,
 };
 use sqlx::{QueryBuilder, Row, Sqlite};
 
@@ -155,6 +156,7 @@ struct Facts {
     folders: Vec<mail_domain::Placed>,
     sizes: Vec<u64>,
     cc: Vec<Address>,
+    attachments: Vec<Attachment>,
 }
 
 struct World {
@@ -359,6 +361,19 @@ async fn build(seed: u64) -> World {
                 .map(|s| u64::try_from(s).unwrap())
                 .collect(),
             cc: of_thread.iter().flat_map(|r| r.cc.clone()).collect(),
+            attachments: of_thread
+                .iter()
+                .flat_map(|r| &r.parts)
+                .map(|part| Attachment {
+                    name: part.name.clone().unwrap_or_default(), // unnamed is the empty name
+                    mime: "application/pdf".parse().unwrap(),
+                    size: part.size,
+                    content: PartContent::Remote {
+                        section: Section::root(),
+                    },
+                    inline: part.inline.clone(),
+                })
+                .collect(),
             summary: row
                 .clone()
                 .summary(crowd.remove(&row.id).unwrap_or_default()),
@@ -390,6 +405,7 @@ impl World {
                     sizes: &f.sizes,
                     cc: &f.cc,
                     vips: &self.vips,
+                    attachments: &f.attachments,
                     now: self.now,
                 })
             })
@@ -438,6 +454,16 @@ fn like_text(rng: &mut Rng) -> TextMatch {
     }
 }
 
+/// A needle for `filename:`: part of a name, or the extension every named part here has.
+fn file_name(rng: &mut Rng) -> FileNameMatch {
+    let word = WORDS[rng.below(WORDS.len())];
+    match rng.below(3) {
+        0 => FileNameMatch::Contains(word.to_ascii_uppercase()),
+        1 => FileNameMatch::Contains(word.chars().take(3).collect()),
+        _ => FileNameMatch::Extension("PDF".to_owned()),
+    }
+}
+
 /// A needle for the full-text clause: words, as the index has them. A phrase is one word, for
 /// the words with one token; where a phrase spans messages the pure text is one string and the
 /// index is a row for each message.
@@ -465,7 +491,7 @@ fn leaf(rng: &mut Rng, world: &World) -> Filter {
         let nanos = [-1i128, 0, 1, 500_000][rng.below(4)];
         Timestamp::from_nanosecond(date.as_nanosecond() + nanos).unwrap()
     };
-    match rng.below(31) {
+    match rng.below(32) {
         0 => Filter::All,
         1 => Filter::Nothing,
         2 => Filter::HasAttachment,
@@ -513,6 +539,7 @@ fn leaf(rng: &mut Rng, world: &World) -> Filter {
             to: rng.coin().then(|| near(rng)),
         }),
         28 => Filter::Category(Category::Promotions),
+        29 => Filter::FileName(file_name(rng)),
         _ => Filter::Text(full_text(rng)),
     }
 }
@@ -586,6 +613,7 @@ async fn a_clause_and_its_negation_split_the_threads_with_no_third_value() {
         Filter::SnoozeDue,
         Filter::Pinned,
         Filter::HasAttachment,
+        Filter::FileName(FileNameMatch::Extension("pdf".to_owned())),
         Filter::Larger(10),
         Filter::Smaller(10),
         Filter::Text(TextMatch::Contains("lunch".to_owned())),

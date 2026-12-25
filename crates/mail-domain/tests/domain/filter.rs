@@ -794,6 +794,7 @@ fn fit_decides_every_case() {
             sizes: &[],
             cc: &[],
             vips: &[],
+            attachments: &[],
             now: case.now,
         };
         assert_eq!(
@@ -830,6 +831,7 @@ fn to_matches_thread_recipients() {
             sizes: &[],
             cc: &[],
             vips: &[],
+            attachments: &[],
             now: now(),
         }
     }
@@ -864,6 +866,7 @@ fn text_matches_thread_recipients() {
         sizes: &[],
         cc: &[],
         vips: &[],
+        attachments: &[],
         now: now(),
     };
     assert!(Filter::Text(TextMatch::Contains("hopper".into())).fit(&ctx));
@@ -1021,6 +1024,7 @@ fn in_folder_matches_a_message_held_there_and_filed_as_held() {
             sizes: &[],
             cc: &[],
             vips: &[],
+            attachments: &[],
             now: now(),
         };
         assert_eq!(filter.fit(&ctx), want, "{name}: {filter:?}");
@@ -1078,6 +1082,7 @@ fn a_queued_copy_lists_the_message_in_its_folder() {
                 sizes: &[],
                 cc: &[],
                 vips: &[],
+                attachments: &[],
                 now: now(),
             })
         };
@@ -1116,6 +1121,7 @@ fn from_address_is_an_address_of_any_sender_and_never_a_name() {
             sizes: &[],
             cc: &[],
             vips: &[],
+            attachments: &[],
             now: now(),
         })
     };
@@ -1153,6 +1159,7 @@ fn vip_follows_the_list_it_is_asked_with() {
             sizes: &[],
             cc: &[],
             vips,
+            attachments: &[],
             now: now(),
         })
     };
@@ -1183,6 +1190,7 @@ fn cc_matches_the_copied_addresses_and_not_the_recipients() {
             sizes: &[],
             cc,
             vips: &[],
+            attachments: &[],
             now: now(),
         })
     };

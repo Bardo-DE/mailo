@@ -9,7 +9,7 @@ use mail_proto::jmap::{
     vacation_set_done,
 };
 use mail_proto::search::Asked;
-use mail_proto::search::jmap::{JmapCtx, query, translate};
+use mail_proto::search::jmap::{JmapCtx, extensions, query, translate};
 use mail_proto::{ProtoError, Storage};
 
 impl Jmap {
@@ -25,6 +25,7 @@ impl Jmap {
             account: self.account.clone(),
             mailboxes: &mailboxes,
             labels_named: labels,
+            attachment_names: client.session.attachment_names,
         };
         let condition = match translate(filter, &ctx) {
             Err(unsaid) => return Ok(Hits::Unsaid(unsaid)),
@@ -43,7 +44,11 @@ impl Jmap {
             most as u64,
             "q",
         );
-        let responses = client.call(&[CORE, MAIL], &[call]).await?;
+        let using: Vec<&str> = [CORE, MAIL]
+            .into_iter()
+            .chain(extensions(filter).iter().copied())
+            .collect();
+        let responses = client.call(&using, &[call]).await?;
         let page = QueryPage::parse(responses.answer("q", "Email/query")?)?;
         let found: Vec<Message> = page
             .ids

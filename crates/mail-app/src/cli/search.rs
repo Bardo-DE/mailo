@@ -7,7 +7,8 @@
 use super::render_list;
 use jiff::Timestamp;
 use mail_core::Store;
-use mail_domain::ThreadSummary;
+use mail_domain::{ThreadId, ThreadSummary};
+use std::collections::BTreeMap;
 
 /// The column a top result is marked in. Every other line has as many spaces there, so the
 /// rows stay aligned.
@@ -61,16 +62,27 @@ pub(super) async fn search(
     if top.is_empty() && rest.is_empty() {
         return format!("nothing matches {needle:?}\n");
     }
+    let shown: Vec<ThreadId> = top.iter().chain(&rest).map(|row| row.id).collect();
+    let attached =
+        match mail_core::attachment_words::found_in(&mut read, &searched.prepared.filter, &shown)
+            .await
+        {
+            Ok(attached) => attached.into_iter().collect::<BTreeMap<_, _>>(),
+            Err(why) => return format!("{why}\n"),
+        };
     let mut out = String::new();
-    for line in render_list(&top, clock).lines() {
-        out.push_str(TOP);
-        out.push_str(line);
-        out.push('\n');
-    }
-    for line in render_list(&rest, clock).lines() {
-        out.push_str(NOT_TOP);
-        out.push_str(line);
-        out.push('\n');
+    for (mark, rows) in [(TOP, &top), (NOT_TOP, &rest)] {
+        for row in rows {
+            for line in render_list(std::slice::from_ref(row), clock).lines() {
+                out.push_str(mark);
+                out.push_str(line);
+                out.push('\n');
+            }
+            if let Some(name) = attached.get(&row.id) {
+                let note = mail_ui_model::copy::status::found_in_attachment(name);
+                out.push_str(&format!("{NOT_TOP}    {note}\n"));
+            }
+        }
     }
     out
 }

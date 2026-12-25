@@ -17,6 +17,15 @@ pub fn messages(count: u64) -> String {
 // How fresh the mail is, in the sync mark's tip's fewer words.
 pub const JUST_NOW: &str = "just now";
 
+/// Where a search's row was found, when it was in an attached file's text.
+pub fn found_in_attachment(name: &str) -> String {
+    if name.is_empty() {
+        "Found in an attachment".to_owned()
+    } else {
+        format!("Found in attachment {name}")
+    }
+}
+
 /// What Apply Rules did.
 pub fn rules_applied(acted: usize) -> String {
     match acted {

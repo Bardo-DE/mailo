@@ -21,6 +21,7 @@ pub mod agent;
 pub mod arrival;
 pub mod attach;
 pub mod attachment_image;
+pub mod attachment_words;
 pub mod auth;
 pub mod bimi;
 pub mod client;

@@ -8,7 +8,7 @@ use super::imap::{self, Hits, ImapCtx, ImapPlan, SearchKey};
 use super::jmap::{self, JmapCtx};
 use super::{Asked, Unsaid};
 use crate::imap::Untagged;
-use crate::jmap::Mailboxes;
+use crate::jmap::{AttachmentNames, Mailboxes};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
@@ -374,6 +374,12 @@ fn on_gmail_all_mail_is_searched_and_labels_are_x_gm_labels() {
             "a1 UID SEARCH X-GM-RAW \"category:promotions\"\r\n",
         ),
         (
+            "filename: is X-GM-RAW, quoted whole",
+            Filter::FileName(FileNameMatch::Contains("q3 plan".to_owned())),
+            vec!["[Gmail]/All Mail"],
+            "a1 UID SEARCH X-GM-RAW \"filename:\\\"q3 plan\\\"\"\r\n",
+        ),
+        (
             "a category with the inbox",
             Filter::And(vec![
                 Filter::InMailbox(MailboxRole::Inbox),
@@ -559,6 +565,7 @@ fn jmap_carries_the_query_whole_as_a_filter_tree() {
         account: account(),
         mailboxes: &boxes,
         labels_named: &named,
+        attachment_names: AttachmentNames::Searchable,
     };
     let cases: Vec<Row<Value>> = vec![
         (
@@ -582,6 +589,11 @@ fn jmap_carries_the_query_whole_as_a_filter_tree() {
             "cc: is the Cc line alone",
             Filter::Cc(contains("bob")),
             Ok(json!({ "cc": "bob" })),
+        ),
+        (
+            "filename: is Cyrus's attachmentName",
+            Filter::FileName(FileNameMatch::Extension("pdf".to_owned())),
+            Ok(json!({ "attachmentName": "pdf" })),
         ),
         (
             "an address is a sender's address",
@@ -701,6 +713,11 @@ fn graph_uses_filter_for_state_and_search_for_words_never_both() {
             Ok(everywhere(GraphQuery::Search(
                 "((\"report\" OR participants:\"report\") AND hasAttachments:true AND sent>=2026-01-10)".to_owned(),
             ))),
+        ),
+        (
+            "filename: is KQL's attachment",
+            Filter::FileName(FileNameMatch::Contains("report".to_owned())),
+            Ok(everywhere(GraphQuery::Search("attachment:\"report\"".to_owned()))),
         ),
         (
             "state alone is $filter",

@@ -17,7 +17,7 @@
 use super::{Asked, Unsaid, describe, each, kept_here, on_account, place_of, whole_days, words};
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{DateRange, Filter, MailboxRole, ReadState, Star, TextMatch};
+use mail_domain::{DateRange, FileNameMatch, Filter, MailboxRole, ReadState, Star, TextMatch};
 
 /// Where Graph is asked: a folder, or the whole mailbox.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +125,11 @@ fn kql(filter: &Filter) -> Result<String, Unsaid> {
         ),
         Filter::Text(TextMatch::Exact(phrase)) => anywhere(phrase)?,
         Filter::HasAttachment => "hasAttachments:true".to_owned(),
+        // KQL's `attachment:` is the names of the files attached; an extension is a word of one.
+        Filter::FileName(name) => {
+            let (FileNameMatch::Contains(text) | FileNameMatch::Extension(text)) = name;
+            format!("attachment:{}", value(text)?)
+        }
         Filter::Date(range) => {
             let (since, before) = whole_days(range);
             let mut parts = Vec::new();

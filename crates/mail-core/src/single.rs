@@ -65,6 +65,7 @@ pub fn fits(
         sizes: &[mail_domain::filter::message_size(message)],
         cc: &message.cc,
         vips,
+        attachments: &message.attachments,
         now,
     })
 }

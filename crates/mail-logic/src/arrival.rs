@@ -423,6 +423,7 @@ impl<'a> Fold<'a> {
                     sizes: &sizes,
                     cc: &message.cc,
                     vips: self.snapshot.vips,
+                    attachments: &message.attachments,
                     now: self.now,
                 })
             };

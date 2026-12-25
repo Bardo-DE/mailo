@@ -29,6 +29,8 @@ pub struct Session {
     pub quotas: Quotas,
     /// Whether that account has a vacation reply the server sends (RFC 8621 §8).
     pub vacation: Vacations,
+    /// Whether that account's queries take `attachmentName`.
+    pub attachment_names: AttachmentNames,
     pub limits: Limits,
     /// The name the server knows the user by.
     pub username: String,
@@ -63,6 +65,13 @@ pub enum Quotas {
 pub enum Vacations {
     Offered,
     Absent,
+}
+
+/// Whether the mail account's queries can ask by an attachment's name ([`super::CYRUS_MAIL`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachmentNames {
+    Searchable,
+    Unsearchable,
 }
 
 /// The core capability's limits this client has to stay under.
@@ -126,6 +135,10 @@ impl Session {
             Some(_) => Vacations::Offered,
             None => Vacations::Absent,
         };
+        let attachment_names = match account_caps.and_then(|c| c.get(super::CYRUS_MAIL)) {
+            Some(_) => AttachmentNames::Searchable,
+            None => AttachmentNames::Unsearchable,
+        };
         let core = value
             .get("capabilities")
             .and_then(|c| c.get(super::CORE))
@@ -154,6 +167,7 @@ impl Session {
             dsn,
             quotas,
             vacation,
+            attachment_names,
             limits,
             username: opt_string(&value, "username")?.unwrap_or("").to_owned(),
             state: opt_string(&value, "state")?.unwrap_or("").to_owned(),

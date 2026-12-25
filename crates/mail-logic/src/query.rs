@@ -16,6 +16,8 @@
 //! in:inbox  in:archive in:sent         where it lives
 //! in:spam   in:trash
 //! has:attachment                       what it carries
+//! filename:report filename:"q3 plan"   an attachment's name holds it
+//! filename:*.pdf                       an attachment's name ends in .pdf (filename:pdf finds it too)
 //! label:travel                        a label the server gave it
 //! account:me@example.com              one account's mail
 //! category:promotions                 one of Gmail's inbox tabs (primary, social, promotions,
@@ -39,7 +41,8 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use mail_domain::AccountId;
 use mail_domain::{
-    Category, DateRange, Filter, LabelId, MailboxRole, ReadState, Star, TextMatch, Words,
+    Category, DateRange, FileNameMatch, Filter, LabelId, MailboxRole, ReadState, Star, TextMatch,
+    Words,
 };
 
 /// Resolve one name against `mail_core::query::known_labels`, for [`parse_with`].
@@ -324,6 +327,12 @@ fn term(token: &Token, zone: &jiff::tz::TimeZone, names: &dyn Names) -> Option<F
             "attachment" | "attachments" | "file" => Filter::HasAttachment,
             _ => return None,
         },
+        "filename" => Filter::FileName(match value.strip_prefix("*.") {
+            Some(extension) if !extension.is_empty() => {
+                FileNameMatch::Extension(extension.to_owned())
+            }
+            _ => FileNameMatch::Contains(value.to_owned()),
+        }),
         "is" => match value.to_ascii_lowercase().as_str() {
             "unread" => Filter::Read(ReadState::Unread),
             "read" => Filter::Read(ReadState::Read),
@@ -551,6 +560,47 @@ mod category_tests {
         ];
         for (input, want) in cases {
             assert_eq!(parsed(input), want, "{input}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod filename_tests {
+    use super::*;
+
+    fn parsed(input: &str) -> Filter {
+        parse_with(input, &jiff::tz::TimeZone::UTC, &super::unnamed)
+    }
+
+    #[test]
+    fn filename_terms() {
+        let holds = |t: &str| Filter::FileName(FileNameMatch::Contains(t.to_owned()));
+        let ends = |t: &str| Filter::FileName(FileNameMatch::Extension(t.to_owned()));
+        let not = |f: Filter| Filter::Not(Box::new(f));
+        let text = |t: &str| Filter::Text(TextMatch::Contains(t.to_owned()));
+        let cases: Vec<(&str, Filter)> = vec![
+            ("filename:report", holds("report")),
+            ("FileName:Report", holds("Report")),
+            (r#"filename:"q3 plan""#, holds("q3 plan")),
+            ("filename:*.pdf", ends("pdf")),
+            ("filename:*.tar.gz", ends("tar.gz")),
+            ("filename:pdf", holds("pdf")),
+            ("filename:*.", holds("*.")),
+            ("-filename:*.pdf", not(ends("pdf"))),
+            (r#"-filename:"q3 plan""#, not(holds("q3 plan"))),
+            (
+                "filename:a OR filename:b",
+                Filter::Or(vec![holds("a"), holds("b")]),
+            ),
+            ("filename:", text("filename:")),
+        ];
+        for (input, want) in cases {
+            assert_eq!(parsed(input), want, "{input}");
+        }
+        // What a saved view or rule says of it is read back as the same clause.
+        for filter in [holds("q3 plan"), holds("report"), not(ends("pdf"))] {
+            let spelled = condition(&filter, &|_| String::new());
+            assert_eq!(parsed(&spelled), filter, "{spelled}");
         }
     }
 }

@@ -106,6 +106,7 @@ async fn pinned(
                 sizes: &[],
                 cc: &[],
                 vips: &[],
+                attachments: &[],
                 now,
             })
         })

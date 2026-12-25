@@ -1004,6 +1004,7 @@ pub async fn belongs(
         sizes: &[],
         cc: &[],
         vips: shell.vips.addresses(),
+        attachments: &[],
         now,
     })
 }

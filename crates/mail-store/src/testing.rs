@@ -562,6 +562,16 @@ macro_rules! in_read {
     }};
 }
 
+/// How many attached files' words the index holds.
+pub async fn indexed_files(store: &Store) -> i64 {
+    use crate::transaction::sealed::Sealed;
+    let mut read = store.read().await.unwrap();
+    sqlx::query_scalar("SELECT count(*) FROM attachment_fts_docsize")
+        .fetch_one(read.connection())
+        .await
+        .unwrap()
+}
+
 /// Writes and commits an account `id` whose plan this build cannot read, as a row an older or newer
 /// build left would be.
 pub async fn unreadable_account(store: &Store, id: &AccountId) {

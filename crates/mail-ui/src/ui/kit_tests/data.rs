@@ -224,6 +224,7 @@ mod quick_tests {
                             sizes: &[],
                             cc: &[],
                             vips: &[],
+                            attachments: &[],
                             now,
                         })
                     })

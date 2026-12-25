@@ -86,6 +86,7 @@ fn a_folder_place_lists_its_account_and_exactly_its_path() {
                 sizes: &[],
                 cc: &[],
                 vips: &[],
+                attachments: &[],
                 now: at(0),
             })
         };

@@ -110,6 +110,7 @@ async fn rules_over(
             sizes: &sizes,
             cc: &message.cc,
             vips: &vips,
+            attachments: &message.attachments,
             now,
         };
         if !rule.fits(&ctx) {

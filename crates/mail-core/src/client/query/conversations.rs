@@ -15,6 +15,7 @@ use mail_domain::Term;
 use mail_domain::{Filter, LabelId, MessageId, PageReq, Query, ThreadId, ThreadSummary};
 use mail_logic::search::{self, Highlight, Source};
 use mail_store::Read;
+use std::collections::BTreeMap;
 
 /// Which conversations.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +65,9 @@ pub struct Found {
     pub top: Vec<ThreadSummary>,
     /// What a search's words, phrases and pattern match, to mark.
     pub highlight: Highlight,
+    /// For a search: the conversations of [`Self::threads`] that a word was found for only in
+    /// an attached file, each with the file's name.
+    pub attached: BTreeMap<ThreadId, String>,
     pub how: How,
 }
 
@@ -165,6 +169,7 @@ async fn searched(read: &mut Read, search: &Search, now: Timestamp) -> Result<Fo
             messages: Vec::new(),
             top: Vec::new(),
             highlight,
+            attached: BTreeMap::new(),
             how: How::Within,
         });
     }
@@ -186,7 +191,13 @@ async fn searched(read: &mut Read, search: &Search, now: Timestamp) -> Result<Fo
         Ok(searched) => searched,
         Err(why) => return Ok(invalid(why.to_string())),
     };
+    let window: Vec<ThreadId> = searched.rows.iter().map(|row| row.id).collect();
+    let attached = crate::attachment_words::found_in(read, &searched.prepared.filter, &window)
+        .await?
+        .into_iter()
+        .collect();
     Ok(Found {
+        attached,
         top: searched.top_results(),
         threads: searched.rows,
         messages: Vec::new(),

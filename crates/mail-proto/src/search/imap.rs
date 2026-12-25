@@ -24,8 +24,8 @@ use crate::machine::ProtoError;
 use jiff::civil::Date;
 use mail_domain::AccountId;
 use mail_domain::{
-    Filter, Folder, FolderRoles, LabelId, MailboxRole, ReadState, ServerLabels, SpecialUse, Star,
-    TextMatch,
+    FileNameMatch, Filter, Folder, FolderRoles, LabelId, MailboxRole, ReadState, ServerLabels,
+    SpecialUse, Star, TextMatch,
 };
 
 /// One search key (RFC 3501 §6.4.4), as a tree rather than text so a test can read it and nothing
@@ -257,6 +257,21 @@ fn key(filter: &Filter, ctx: &ImapCtx<'_>) -> Result<SearchKey, Unsaid> {
                 "has:attachment (IMAP has no search for it)".to_owned(),
             ));
         }
+        Filter::FileName(name) => match ctx.labels {
+            ServerLabels::Supported => SearchKey::GmailRaw(format!(
+                "filename:{}",
+                gmail_value(name).ok_or_else(|| Unsaid::one(format!(
+                    "{} (Gmail cannot quote a quotation mark)",
+                    describe(filter)
+                )))?
+            )),
+            ServerLabels::LocalOnly | ServerLabels::Keywords => {
+                return Err(Unsaid::one(format!(
+                    "{} (IMAP has no search for it)",
+                    describe(filter)
+                )));
+            }
+        },
         Filter::Larger(bytes) => SearchKey::Larger(*bytes),
         Filter::Smaller(bytes) => SearchKey::Smaller(*bytes),
         // Fixed against a clock before a server is asked (`Filter::at`); one that reaches here
@@ -277,6 +292,13 @@ fn key(filter: &Filter, ctx: &ImapCtx<'_>) -> Result<SearchKey, Unsaid> {
             return Err(kept_here(filter));
         }
     })
+}
+
+/// A `filename:` value as Gmail's search box takes it: quoted, so a space or a bracket in it is
+/// part of the name. An extension is asked by itself, which is how Gmail finds a kind of file.
+fn gmail_value(name: &FileNameMatch) -> Option<String> {
+    let (FileNameMatch::Contains(value) | FileNameMatch::Extension(value)) = name;
+    (!value.contains('"')).then(|| format!("\"{value}\""))
 }
 
 /// One piece of a command line: text, or a string that has to go as a literal.
