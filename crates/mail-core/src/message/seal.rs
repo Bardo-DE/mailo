@@ -56,7 +56,7 @@ impl Looks {
     }
 
     /// [`sealed_cached`](Self::sealed_cached), else the message opened with no passphrase, and
-    /// remembered. This decrypts and may read the keyring, for a message the reader has open,
+    /// remembered. One a passphrase opened before stays open. This decrypts and may read the keyring, for a message the reader has open,
     /// and nowhere else.
     pub async fn sealed(
         &self,
@@ -79,6 +79,12 @@ impl Looks {
                 now,
             )
             .await;
+        // Keys changed since it was unlocked: what the passphrase opened stays open, rather than
+        // the person being asked for it again in the middle of reading.
+        let found = match (&found, self.sealed_last(message, body)) {
+            (Opening::Locked { .. }, Some(unlocked @ Opening::Opened(_))) => unlocked,
+            _ => found,
+        };
         self.keep_sealed(message, body, &found);
         found
     }

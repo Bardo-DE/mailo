@@ -333,7 +333,7 @@ fn the_search_panel_filters_the_list_saves_a_view_and_offers_the_server() {
         );
         window.press(&[], Key::Escape, 1);
         window.until("the second Escape closes it", |h| {
-            h.count(".ds-search-card") == 0 && h.is_focused(".app")
+            h.count(".ds-search-card") == 0 && h.is_focused(".list .ds-virtual-list")
         });
 
         // The magnifier, and typing that filters the rows; out again, the rows back.

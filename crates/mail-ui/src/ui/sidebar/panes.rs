@@ -129,7 +129,8 @@ pub(in crate::ui) fn place_icon(place: &Place) -> Icon {
         Source::Drafts => Icon::FilePen,
         Source::Waiting => Icon::Bell,
         Source::History => Icon::RotateLeft,
-        Source::Scheduled => Icon::Clock,
+        // Not Snoozed's clock: what is here is on its way out.
+        Source::Scheduled => Icon::ArrowUpRight,
         Source::Mail(Filter::Starred(Star::Starred)) => Icon::Star,
         Source::Mail(Filter::Pinned) => Icon::Pin,
         Source::Mail(filter) if *filter == pending_snooze() => Icon::Clock,
@@ -250,6 +251,13 @@ pub(super) fn PlaceList(
             onselect: move |key: PlaceKey| {
                 if let PlaceKey::Place(index) = key {
                     super::go_to(shell, pages, index);
+                }
+            },
+            // Arrows move through the places; Return or Space settles on one.
+            onpick: move |key: PlaceKey| {
+                if let PlaceKey::Place(index) = key {
+                    super::go_to(shell, pages, index);
+                    super::chosen();
                 }
             },
         }

@@ -18,8 +18,10 @@ pub enum Tone {
     Plain,
     /// Opened, or a signature that checks.
     Good,
-    /// Nothing can be said either way: a key this client does not hold.
+    /// Nothing can be said either way: a signer's key this client does not hold.
     Unknown,
+    /// Encrypted to no key held here, so there is nothing to read.
+    Shut,
     /// A signature that matches the message and is still not to be believed: its certificate
     /// falls short. Amber, and said in full.
     Warn,
@@ -81,7 +83,7 @@ pub fn said(protected: &mail_core::client::pgp::Protected) -> Vec<Said> {
         Encryption::Decrypted => line(Tone::Good, words::DECRYPTED),
         Encryption::CannotDecrypt { to } => {
             let ids: Vec<String> = to.iter().map(|id| grouped(&id.to_string())).collect();
-            line(Tone::Unknown, words::to_keys_not_held(&ids.join(", ")))
+            line(Tone::Shut, words::to_keys_not_held(&ids.join(", ")))
         }
         Encryption::Locked { key } => line(Tone::Unknown, words::passphrase_needed(&short(*key))),
         Encryption::Unreadable { why } => line(Tone::Bad, words::unreadable(why)),
@@ -173,10 +175,9 @@ pub fn said_smime(protected: &mail_core::client::smime::Protected) -> Vec<Said> 
         SmimeEncryption::NotEncrypted => line(Tone::Plain, words::NOT_ENCRYPTED),
         SmimeEncryption::DecryptedAuthenticated => line(Tone::Good, words::SMIME_DECRYPTED),
         SmimeEncryption::Decrypted => line(Tone::Unknown, words::SMIME_NOT_AUTHENTICATED),
-        SmimeEncryption::CannotDecrypt { to } => line(
-            Tone::Unknown,
-            words::smime_to_certs_not_held(&to.join("; ")),
-        ),
+        SmimeEncryption::CannotDecrypt { to } => {
+            line(Tone::Shut, words::smime_to_certs_not_held(&to.join("; ")))
+        }
         SmimeEncryption::Unreadable { why } => line(Tone::Bad, words::smime_unreadable(why)),
     });
     let name = protected

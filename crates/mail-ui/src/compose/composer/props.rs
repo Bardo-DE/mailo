@@ -28,7 +28,7 @@ use ui_components::root::pass_through::ExtraClass;
 use dioxus::prelude::*;
 
 use super::later::{PICK_KEY, PICK_LABEL};
-use super::page::{Float, Guard, Page, PageKind, When};
+use super::page::{Float, Guard, Page, PageKind, When, day_of};
 use super::protection::ProtectionRow;
 use super::receipt::ReceiptRow;
 use super::recipients::{
@@ -42,7 +42,6 @@ use mail_ui_kit::lines::{Line, list_label};
 use mail_ui_kit::menu::{
     Floating, MenuItem, MenuKey, Right, Tile, anchor_at, menu_items, menu_key,
 };
-use mail_ui_kit::menus::when_words;
 use mail_ui_kit::provider_chip::ProvChip;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
@@ -126,6 +125,53 @@ fn field_of(list: List) -> &'static str {
         List::Cc => ".c-props [*|data-row=cc] .pinput input",
         List::Bcc => ".c-props [*|data-row=bcc] .pinput input",
     }
+}
+
+/// The `data-row` of `list`'s row.
+fn row_of(list: List) -> &'static str {
+    match list {
+        List::To => "to",
+        List::Cc => "cc",
+        List::Bcc => "bcc",
+    }
+}
+
+/// A chip whose cross was pressed: its place, and how many chips there were.
+type Landing = Signal<Option<(usize, usize)>>;
+
+/// Note that the chip at `place` of `count` is being taken off, for [`use_landing`].
+fn taking(mut landing: Landing, place: usize, count: usize) {
+    landing.set(Some((place, count)));
+}
+
+/// Where the keyboard goes once a chip [`taking`] named has left the `row` of `count` chips: to
+/// the cross of the chip now in its place, else to `field`. Asked after the render that takes it
+/// away, so it is not the leaving chip that is found.
+fn use_landing(
+    count: impl Fn() -> usize + 'static,
+    row: &'static str,
+    field: &'static str,
+) -> Landing {
+    let mut landing: Landing = use_signal(|| None);
+    use_effect(move || {
+        let now = count();
+        let Some((place, before)) = *landing.peek() else {
+            return;
+        };
+        if now >= before {
+            return;
+        }
+        landing.set(None);
+        if place < now {
+            mail_ui_kit::host::Host::focus_built(format!(
+                "[*|data-row={row}] span.ds-chip:nth-of-type({}) .ds-chip-remove",
+                place + 1
+            ));
+        } else {
+            mail_ui_kit::host::Host::focus_next_frame(field);
+        }
+    });
+    landing
 }
 
 /// Draw `list`'s row and put the keyboard in it: its word at the end of the To row, or its key.
@@ -364,7 +410,7 @@ fn move_to(mut page: Signal<Page>, key: &str) {
 }
 
 /// The Sends row's menu: "Now" first, the way back to the default, then the two named times and
-/// "Pick a Time…". A named time's hint is the date it resolves to, as the snooze menu writes one.
+/// "Pick a Time…". A named time's hint is the day it falls on, its name already saying the hour.
 pub fn sends_items(
     page: &Page,
     now: jiff::Timestamp,
@@ -380,9 +426,7 @@ pub fn sends_items(
     let mut items: Vec<MenuItem> = When::ALL
         .into_iter()
         .map(|choice| {
-            let help = choice
-                .due(now, zone)
-                .map(|at| when_words(at, now, zone, clock));
+            let help = choice.due(now, zone).map(|at| day_of(at, zone));
             let icon = if choice == When::Now {
                 Icon::Send
             } else {
@@ -451,6 +495,7 @@ pub fn pick_sends(page: &mut Page, key: &str) {
 /// The files on the draft, as one strip at the end of the body: each its name and size.
 #[component]
 pub(super) fn Attached(page: Signal<Page>) -> Element {
+    let landing = use_landing(move || page.read().attached.len(), "attached", ".c-body");
     let attached = page.read().attached.clone();
     if attached.is_empty() {
         return rsx! {};
@@ -472,7 +517,10 @@ pub(super) fn Attached(page: Signal<Page>) -> Element {
                             variant: ChipVariant::Neutral,
                             text: format!("{} · {}", kind_of(&file.name), file.name),
                             trailing: Some(file.size.clone()),
-                            onremove: move |()| super::attach::remove(page, pressed.clone(), copies),
+                            onremove: move |()| {
+                                taking(landing, index, page.peek().attached.len());
+                                super::attach::remove(page, pressed.clone(), copies);
+                            },
                         }
                     }
                 }
@@ -497,6 +545,11 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
         (List::To, super::Opening::To) => FieldFocus::OnMount,
         _ => FieldFocus::Manual,
     });
+    let landing = use_landing(
+        move || page.read().list(list).len(),
+        row_of(list),
+        field_of(list),
+    );
     // The field's box, which the people menu floats under.
     let mut field_at = use_signal(|| None::<MountedRef>);
     let read = page.read();
@@ -527,7 +580,7 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
     };
     drop(read);
     rsx! {
-        for person in people {
+        for (index, person) in people.into_iter().enumerate() {
             {
                 let address = person.address.clone();
                 let avatar = AvatarFace {
@@ -541,7 +594,10 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                         key: "{address}",
                         variant: ChipVariant::Person(avatar),
                         text: person.name.clone(),
-                        onremove: move |()| remove(&mut page.write(), list, &address),
+                        onremove: move |()| {
+                            taking(landing, index, page.peek().list(list).len());
+                            remove(&mut page.write(), list, &address);
+                        },
                     }
                 }
             }

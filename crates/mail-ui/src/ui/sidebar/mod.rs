@@ -180,16 +180,6 @@ pub(super) fn Places(
     let counts_now = counted.read().clone();
     let pinned = side.in_column();
     use_context_provider(|| side);
-    // Another place or account, chosen by a key or from elsewhere, closes the sidebar opened over
-    // the content; a click in it does so itself ([`chosen`]).
-    let listed = use_memo(move || {
-        let shell = shell.read();
-        (shell.selected, shell.account.clone())
-    });
-    use_effect(move || {
-        listed();
-        side.close_over();
-    });
     // A sideways swipe over the sidebar goes to the Space beside this one (`pager`): the
     // Space's name and its lists follow the fingers (`--space-dx`), and every switch slides
     // them in from the side the new Space stands on.

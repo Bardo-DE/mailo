@@ -278,7 +278,7 @@ fn command_f_finds_in_the_open_conversation_through_the_search_card() {
         window.until("the card is up", |h| h.is_focused(FIELD));
         window.press(&[], Key::Escape, 1);
         window.until("Escape on the empty field leaves the card", |h| {
-            h.count(".ds-search-card") == 0 && h.is_focused(".app")
+            h.count(".ds-search-card") == 0 && h.is_focused(".list .ds-virtual-list")
         });
 
         // ⌘K is the ordinary search, with no chip for the conversation.

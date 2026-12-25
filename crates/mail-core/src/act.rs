@@ -66,7 +66,13 @@ pub async fn take_back_with(
 ) -> Result<bool, StoreError> {
     // The whole queue, not only what is due: a later operation waiting out a retry or a
     // credential is later all the same.
-    let queue = mail_store::outbox::due(write, &entry.account, queue_horizon()).await?;
+    // Read only where it decides something: with a thousand conversations archived at once, each
+    // undo reading all of it would take as long as the square of that.
+    let queue = if mail_logic::act::reads_queue(entry) {
+        mail_store::outbox::due(write, &entry.account, queue_horizon()).await?
+    } else {
+        Vec::new()
+    };
     let mut waiting: Vec<Waiting> = Vec::with_capacity(queue.len());
     for queued in queue {
         // An entry gone since the queue was listed is no longer waiting.

@@ -25,6 +25,7 @@ use super::own::Sheet;
 use super::previewer::{self, HEAD, Part};
 use mail_core::client::attachment_image::{self, Kind, Page, Picture, Unavailable};
 use mail_ui_kit::remedy::plainly;
+use mail_ui_kit::style as shared;
 use mail_ui_kit::view::{Preview, Shell, Viewing};
 use mail_ui_model::copy;
 
@@ -456,7 +457,7 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
             onclose: move |()| super::close(shell),
             div { class: css::peek_body,
                 div { class: css::peek_head,
-                    h3 { class: css::peek_name, dir: dir_of(&name), "{name}" }
+                    h3 { class: "{css::peek_name} {shared::truncate}", dir: dir_of(&name), "{name}" }
                     if let Some(count) = pages {
                         Button {
                             bezel: Bezel::Toolbar,

@@ -86,3 +86,51 @@ fn a_list_with_nothing_in_it_says_so() {
         });
     });
 }
+
+#[test]
+fn the_card_closed_gives_the_keyboard_back_to_what_had_it() {
+    crate::lane(async move {
+        const LIST: &str = ".list .ds-virtual-list";
+        let mut window = Window::open(async |_| {}).await;
+        window.open_subject(INBOX[0].1);
+        window.until("the list has the keyboard", |h| h.is_focused(LIST));
+        window.press(&[PRIMARY], Key::Char('k'), 1);
+        window.until("⌘K puts the keyboard in the card", |h| {
+            h.is_focused(FIELD)
+        });
+        window.press(&[], Key::Escape, 1);
+        window.until("Escape gives the list its keyboard back", |h| {
+            h.count(".ds-search-card") == 0 && h.is_focused(LIST)
+        });
+    });
+}
+
+/// Return in the Export sheet is Export, and a path it cannot write stays in the field: once what
+/// was wrong is put right, Return writes to the place typed.
+#[test]
+fn return_exports_and_a_failed_export_keeps_the_path_typed() {
+    crate::lane(async move {
+        const TO: &str = ".sheet-form [*|aria-label=\"Where to write it\"]";
+        const ASKED_TO_EXPORT: &str = ".sheet-actions [*|data-answers=\"return\"]";
+        let mut window = Window::open(async |_| {}).await;
+        typed(&mut window, copy::menus::EXPORT_MAIL);
+        pick(&mut window, copy::menus::EXPORT_MAIL);
+        window.until("the messages are counted", |h| {
+            h.is_focused(".sheet-form input")
+                && h.count(ASKED_TO_EXPORT) == 1
+                && h.attr(ASKED_TO_EXPORT, "aria-disabled").is_none()
+        });
+        let later = window.saves().join("later");
+        let target = later.join("out.mbox");
+        window.click(TO);
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        window.type_text(&target.display().to_string());
+        window.press(&[], Key::Enter, 1);
+        window.until("the folder that is not there is said", |h| {
+            h.count(".sheet-actions [*|role=\"alert\"]") == 1
+        });
+        std::fs::create_dir_all(&later).unwrap();
+        window.press(&[], Key::Enter, 1);
+        window.until("it is written where it was asked for", |_| target.exists());
+    });
+}

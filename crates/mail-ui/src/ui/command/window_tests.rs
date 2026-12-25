@@ -102,11 +102,6 @@ async fn return_on_a_search_leaves_it_in_the_list_until_it_is_cleared() {
         "{card}"
     );
     let seen = chord(&mut dom, "Enter", Modifiers::empty(), field).merge(drain_seen(&mut dom));
-    assert!(
-        recorder.asked().contains(&Ask::FocusApp),
-        "{:?}",
-        recorder.asked()
-    );
     let page = until(&mut dom, "Return", |page| {
         has(page, "Keyset cursors, not offsets")
     })

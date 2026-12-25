@@ -753,7 +753,10 @@ fn a_link_is_edited_and_taken_off_from_its_field() {
         window.press(&[], Key::End, 1);
         select_back(&mut window, 5);
         window.press(&[PRIMARY], Key::Char('k'), 1);
-        window.until("the field has the keyboard", |h| h.focus_of(FIELD));
+        window.until("the field holds the new address", |h| {
+            h.focus_of(FIELD)
+                && h.attr(FIELD, "value").as_deref() == Some("https://example.test/two")
+        });
         window.press(&[PRIMARY], Key::Char('a'), 1);
         window.press(&[], Key::Backspace, 1);
         window.press(&[], Key::Enter, 1);

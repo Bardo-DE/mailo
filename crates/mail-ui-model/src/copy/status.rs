@@ -253,6 +253,11 @@ pub mod protection {
     pub fn to_keys_not_held(ids: &str) -> String {
         format!("Encrypted to keys you don’t have ({ids})")
     }
+    /// Under the line naming the keys a message was encrypted to, none of them held.
+    pub const IMPORT_KEY_TO_READ: &str = "Import the key it was encrypted to, and it opens here.";
+    /// The same for an S/MIME message.
+    pub const IMPORT_CERTIFICATE_TO_READ: &str =
+        "Import a certificate it was encrypted to, with its key, and it opens here.";
     pub fn passphrase_needed(key: &str) -> String {
         format!("Encrypted to your key {key}: passphrase needed")
     }

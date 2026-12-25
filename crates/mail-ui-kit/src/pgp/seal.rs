@@ -4,18 +4,22 @@
 //! What is right with it is not said here: it is the head's glyph and its popover
 //! (`ui::checks`), which read what this found from the app's `Looks`. Only a signature that does
 //! not check, one that is not to be believed, and a message that could not be opened are drawn
-//! under the head, as banners nobody can miss.
+//! under the head, as banners nobody can miss. A message encrypted to a key not here has no body
+//! to show, so its banner says so and offers the account's page, where the key is imported.
 
+use crate::press::on_primary;
 use crate::style::css;
 use dioxus::prelude::*;
-use mail_domain::{BlobHash, MessageId};
+use mail_domain::{AccountId, BlobHash, MessageId};
+use mail_ui_model::copy;
 use std::sync::Arc;
 use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::overlays::inline_banner::InlineBanner;
 use ui_components::prelude::*;
 
 use super::said::{Said, Tone};
-use super::{Busy, Look, Unlock, cached, lookup, seams, short, unlock};
+use super::{Busy, Look, Scheme, Unlock, cached, lookup, seams, short, unlock};
+use mail_core::client::Watch;
 use mail_core::client::message::Looks;
 use mail_logic::password::Password;
 
@@ -24,10 +28,16 @@ use mail_logic::password::Password;
 /// Draws nothing until then: finding out reads the stored blob and may decrypt, so it runs off
 /// the frame and lands here, or is already kept from the last time the message was open.
 /// Keyed by the reader on the message and its body, so one message's words are never drawn under
-/// another. `landed` is the reader's: moved when anything but a plain message is found, so the
+/// another. It is opened again when the keys held change. `account` is the one the message is
+/// in. `landed` is the reader's: moved when anything but a plain message is found, so the
 /// reader draws the body it opened to, and the head its glyph.
 #[component]
-pub fn Seal(message: MessageId, body: Option<BlobHash>, landed: Signal<u64>) -> Element {
+pub fn Seal(
+    message: MessageId,
+    account: AccountId,
+    body: Option<BlobHash>,
+    landed: Signal<u64>,
+) -> Element {
     let looks = crate::cache::use_looks();
     let mut known = use_signal({
         let looks = looks.clone();
@@ -37,6 +47,8 @@ pub fn Seal(message: MessageId, body: Option<BlobHash>, landed: Signal<u64>) -> 
     let _look = use_resource({
         let looks = looks.clone();
         move || {
+            // A key imported since lets a message open that could not.
+            let _ = crate::live::moved_for(Watch::KEYS);
             let client = crate::live::client();
             let secrets = seams().secrets;
             let looks = looks.clone();
@@ -44,16 +56,14 @@ pub fn Seal(message: MessageId, body: Option<BlobHash>, landed: Signal<u64>) -> 
                 // Found already, by an earlier reader or by the frame's own rendering off the
                 // thread, which can land between the head's render and this one's: the head
                 // read the cache before it was filled, so it is told all the same.
-                if let Some(had) = known.peek().as_ref() {
-                    if redraws(had) {
-                        let mut landed = landed;
-                        landed += 1;
-                    }
-                    return;
-                }
-                let found = lookup(&looks, &client, &secrets, message, body).await;
+                let found = match cached(&looks, message, body) {
+                    Some(had) => had,
+                    None => lookup(&looks, &client, &secrets, message, body).await,
+                };
                 let shows = redraws(&found);
-                known.set(Some(found));
+                if known.peek().as_ref() != Some(&found) {
+                    known.set(Some(found));
+                }
                 if shows {
                     let mut landed = landed;
                     landed += 1;
@@ -90,10 +100,15 @@ pub fn Seal(message: MessageId, body: Option<BlobHash>, landed: Signal<u64>) -> 
             if wrong.is_empty() {
                 return rsx! {};
             }
+            let scheme = opened.scheme;
             rsx! {
-                div { class: css::seal, role: "status", aria_label: opened.scheme.name(),
+                div { class: css::seal, role: "status", aria_label: scheme.name(),
                     for (at, said) in wrong.into_iter().enumerate() {
-                        {said_line(at, said)}
+                        if said.tone == Tone::Shut {
+                            {shut_line(at, said, scheme, account.clone())}
+                        } else {
+                            {said_line(at, said)}
+                        }
                     }
                 }
             }
@@ -124,7 +139,36 @@ fn redraws(found: &Look) -> bool {
 /// Whether a line about a message's protection says something is wrong, and so is drawn under
 /// its head rather than kept for the popover.
 fn is_wrong(tone: Tone) -> bool {
-    matches!(tone, Tone::Bad | Tone::Warn)
+    matches!(tone, Tone::Bad | Tone::Warn | Tone::Shut)
+}
+
+/// The banner over a message encrypted to a key not held: why there is nothing to read, and the
+/// way to `account`'s page of Settings, where a key or certificate is imported.
+fn shut_line(at: usize, said: Said, scheme: Scheme, account: AccountId) -> Element {
+    let (label, detail) = match scheme {
+        Scheme::OpenPgp => (
+            copy::controls::IMPORT_KEY,
+            copy::status::protection::IMPORT_KEY_TO_READ,
+        ),
+        Scheme::Smime => (
+            copy::controls::IMPORT_CERTIFICATE,
+            copy::status::protection::IMPORT_CERTIFICATE_TO_READ,
+        ),
+    };
+    rsx! {
+        InlineBanner {
+            key: "{at}",
+            severity: Severity::Warn,
+            text: said.text,
+            detail: Some(TextLine::from(detail)),
+            actions: Some(rsx! {
+                Button {
+                    label,
+                    onclick: on_primary(move || crate::settings_at::open_account(account.clone())),
+                }
+            }),
+        }
+    }
 }
 
 /// Open the message again with `passphrase`, off the frame, and say what that found.
@@ -156,14 +200,14 @@ fn open_with(
 }
 
 /// One thing the reader says about a message's protection: a signature that does not check is a
-/// banner nobody can miss, one that is believed only in part a warning; the rest are a line in the
-/// status colour that fits.
+/// banner nobody can miss, one that is believed only in part a warning, as is a message that
+/// cannot be read here; the rest are a line in the status colour that fits.
 pub fn said_line(at: usize, said: Said) -> Element {
     match said.tone {
         Tone::Bad => {
             rsx! { InlineBanner { key: "{at}", severity: Severity::Danger, text: said.text } }
         }
-        Tone::Warn => {
+        Tone::Warn | Tone::Shut => {
             rsx! { InlineBanner { key: "{at}", severity: Severity::Warn, text: said.text } }
         }
         Tone::Good => rsx! { Label { key: "{at}", text: said.text, severity: Some(Severity::Ok) } },
@@ -172,7 +216,7 @@ pub fn said_line(at: usize, said: Said) -> Element {
         }
         Tone::Plain => rsx! { Label { key: "{at}", text: said.text, role: LabelRole::Secondary } },
         Tone::Detail => rsx! {
-            Label { key: "{at}", text: said.text, role: LabelRole::Tertiary, style: LabelStyle::Footnote }
+            Label { key: "{at}", text: said.text, role: LabelRole::Secondary, style: LabelStyle::Footnote }
         },
     }
 }

@@ -14,3 +14,8 @@
 .ds-send-pill-text{ display:flex; flex-direction:column; gap:var(--s-2); }
 .ds-send-pill-why{ font-weight:500; opacity:.8; white-space:normal; max-width:280px; }
 .ds-send-pill[*|data-mood=fatal] .ds-send-pill-undo{ background:var(--danger-ink); color:var(--danger); }
+/* A send that did not go: the words are two lines at most (the tip holds the rest) and the whole
+   of them opens the draft; the cross dismisses. */
+.ds-send-pill[*|data-stopped]{ white-space:normal; box-sizing:border-box; max-width:100%; }
+.ds-send-pill .ds-send-pill-open{ border:0; cursor:default; background:transparent; color:inherit; font:inherit; text-align:start; padding:0; min-width:0; max-width:420px; max-height:2.8em; line-height:1.4; overflow:hidden; overflow-wrap:anywhere; }
+.ds-send-pill .ds-send-pill-dismiss{ flex:none; display:inline-flex; border:0; cursor:default; background:transparent; color:inherit; border-radius:var(--r-pill); padding:var(--s-4) var(--s-6); }

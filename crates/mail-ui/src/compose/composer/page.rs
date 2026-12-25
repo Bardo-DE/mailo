@@ -32,6 +32,11 @@ const TOMORROW_HOUR: i8 = 8;
 /// The hour [`When::Monday`] sends at.
 const MONDAY_HOUR: i8 = 9;
 
+/// The day `at` falls on in `zone`, as the end of a named time's menu row writes it: `Sat 26 Dec`.
+pub(super) fn day_of(at: Timestamp, zone: &TimeZone) -> String {
+    at.to_zoned(zone.clone()).strftime("%a %-d %b").to_string()
+}
+
 /// When Send sends. A scheduled send is held in the outbox until then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {

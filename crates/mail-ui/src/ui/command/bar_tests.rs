@@ -212,14 +212,9 @@ async fn return_on_a_command_runs_it_on_the_search_there_was() {
         bar.dom.in_runtime(|| !held().side.in_column()),
         "Return on Hide sidebar left the sidebar"
     );
-    // The panel is gone, the keyboard is the list's, and the command's name was never a search.
+    // The panel is gone, and the command's name was never a search.
     assert_eq!(open(&bar.dom), None);
     assert_eq!(search(&bar.dom), "");
-    assert!(
-        recorder.asked().contains(&Ask::FocusApp),
-        "{:?}",
-        recorder.asked()
-    );
 }
 
 #[tokio::test]
@@ -282,14 +277,8 @@ async fn escape_empties_the_field_then_closes_the_panel() {
         open(&bar.dom).is_some(),
         "the first Escape closed the panel"
     );
-    assert!(!recorder.asked().contains(&Ask::FocusApp));
     bar.key("Escape");
-    assert_eq!(open(&bar.dom), None);
-    assert!(
-        recorder.asked().contains(&Ask::FocusApp),
-        "the second Escape left the keyboard in the field: {:?}",
-        recorder.asked()
-    );
+    assert_eq!(open(&bar.dom), None, "the second Escape left the panel up");
 }
 
 #[tokio::test]

@@ -111,10 +111,11 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
 /* A plain-text message has no page of its own: it sits on the reader's ground. */
 .html[*|data-plain="true"] { background: var(--surface); }
 .attachments { margin: var(--s-13) 0 0; display: grid; gap: var(--s-8); }
-/* Under the body, one strip of tiles: a preview over the name and the size, then Save. */
+/* Under the body, the tiles: a preview over the name and the size, then Save. They go on to further
+   rows where one is too narrow, so none is out of sight. */
 /* Save All… over the strip, at its end, when there is more than one part. */
 .att-head { display: flex; justify-content: flex-end; }
-.att-strip { display: flex; flex-wrap: nowrap; gap: var(--s-10); overflow-x: auto; padding-bottom: var(--s-2); }
+.att-strip { display: flex; flex-wrap: wrap; gap: var(--s-10); }
 .att-tile {
   flex: none; width: 120px; display: flex; flex-direction: column; align-items: center; gap: var(--s-4);
   padding: var(--s-8);
@@ -132,7 +133,7 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
   width: 56px; height: 56px; flex: none; display: grid; place-items: center; overflow: hidden;
 }
 .att-thumb img { max-width: 100%; max-height: 100%; display: block; }
-.att-note { color: var(--ink-faint); }
+.att-note { color: var(--ink-soft); }
 /* Peek (the UI kit's panel): the part's head sits on the row of Peek's close tool, so the panel has one
    bar, not two: the body is drawn up over that row and lets presses through to the close tool beside
    the head. What is shown fills what is left; the head starts on the content's leading edge. */
@@ -146,10 +147,10 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
   margin: var(--s-8) calc(var(--s-10) + var(--ctl-h-l) + var(--s-8)) 0 0; padding-left: var(--s-18);
 }
 .peek-name {
-  margin: 0; margin-right: auto; min-width: 0; overflow: hidden; white-space: nowrap; unicode-bidi: plaintext;
+  margin: 0; margin-right: auto;
   font-size: var(--fs-title); font-weight: 700;
 }
-.peek-page { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.peek-page { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .peek-main {
   flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; place-items: center;
   padding: var(--s-12) var(--s-18) var(--s-18);
@@ -168,7 +169,7 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
 .peek-link { align-items: center; justify-content: center; gap: var(--s-10); padding: var(--s-22); text-align: center; }
 .peek-link-title { margin: var(--s-8) 0 0; max-width: 60ch; overflow-wrap: anywhere; }
 .peek-link-site { margin: 0; color: var(--ink-soft); font-weight: 700; }
-.peek-link-url { margin: 0; max-width: 60ch; color: var(--ink-faint); overflow-wrap: anywhere; }
+.peek-link-url { margin: 0; max-width: 60ch; color: var(--ink-soft); overflow-wrap: anywhere; }
 .peek-link-url b { color: var(--ink-soft); }
 .peek-link-actions { display: flex; gap: var(--s-8); margin-top: var(--s-10); }
 .reader-loading { flex: 1; padding: var(--s-22); }
@@ -178,7 +179,7 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
 /* The centre and full peeks are the UI kit's `Peek`, drawn over the window: nothing here places them. */
 
 /* The reader's trust glyph popover. */
-.trust-said { display: grid; gap: var(--s-6); width: 320px; }
+.trust-said { display: grid; gap: var(--s-6); box-sizing: border-box; width: 320px; padding: var(--s-10) var(--s-12); }
 /* The flag before the subject, in its colour (list.css). */
 .flag-mark { display: inline-flex; align-items: center; margin-right: var(--s-8); color: var(--warn); }
 /* ---- a calendar invitation: a card at the top of the message, drawn by us, never inside the
@@ -193,7 +194,7 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
 .inv-row { display: flex; align-items: center; gap: var(--s-9); flex-wrap: wrap; }
 .inv-tag { flex: none; }
 .inv-what { flex: 1 1 200px; min-width: 0; display: grid; gap: var(--s-1); }
-.inv-title { margin: 0; overflow-wrap: anywhere; }
+.inv-title { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-control); line-height: var(--lh-title); }
 .inv-title.cancelled { text-decoration: line-through; }
 .inv-details { display: grid; gap: var(--s-10); padding-top: var(--s-9); border-top: var(--hair) solid var(--line-soft); }
 .inv-save { display: flex; justify-content: flex-end; }

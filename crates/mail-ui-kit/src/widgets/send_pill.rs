@@ -25,11 +25,14 @@ use base_machine::time::FRAME_SLACK;
 use dioxus::prelude::*;
 use mail_ui_model::copy::controls;
 use ui_components::base::vocab::shown_word;
+use ui_components::components::content::title_tip::use_tip;
 use ui_components::components::controls::progress::model::{Progress, ProgressStyle};
 use ui_components::components::controls::progress::view::ProgressIndicator;
 use ui_components::ids::Fraction;
 use ui_components::motion::detail::operation::Operation;
+use ui_components::prelude::{Icon, IconSize, TipText};
 use ui_components::root::common::Common;
+use ui_components::style::icon::render::Glyph;
 use ui_components::style::tokens::control_size::ControlSize;
 use ui_components::style::tokens::delay::DelayToken;
 
@@ -66,16 +69,21 @@ impl PillAction {
 /// `operation` is the send: `Running` while it counts down, `Idle` once it is sent. `Fatal` turns
 /// the pill `--danger`. `action` is the button's word while counting (`onundo` hears it either
 /// way). `refusal` is a second line under the text: why an Undo or Cancel was refused ("Too late
-/// to take it back"), or "No recipients".
+/// to take it back"), or "No recipients". `stopped` is a send that did not go and is not being
+/// tried now: a warning mark stands where the ring was, the words are cut to two lines with the
+/// whole in their tip, a press on them is `onopen`'s and a cross after them is `ondismiss`'s.
 #[component]
 pub fn SendPill(
     text: String,
     progress: Fraction,
     operation: Operation,
     onundo: EventHandler<()>,
+    onopen: EventHandler<()>,
+    ondismiss: EventHandler<()>,
     #[props(default)] mood: SendMood,
     #[props(default)] action: PillAction,
     #[props(default)] refusal: Option<String>,
+    #[props(default)] stopped: bool,
     #[props(default)] common: Common,
 ) -> Element {
     let sent = matches!(operation, Operation::Idle);
@@ -93,24 +101,62 @@ pub fn SendPill(
     };
     let class = common.class(css::ds_send_pill);
     let data = common.data_attributes();
-    let busy = (!sent).then_some("true");
+    let busy = (!sent && !stopped).then_some("true");
+    let tip = use_tip(stopped.then(|| TipText::new(text.clone())));
     rsx! {
         div {
             id: common.id.clone(),
             class,
             "data-shown": shown_word(shown),
             "data-mood": mood.attr(),
+            "data-stopped": stopped.then_some("true"),
             role: "status",
             "aria-busy": busy,
             "aria-label": common.aria_label.clone(),
             onmounted: move |event| common.mounted(event),
             ..data,
-            ProgressIndicator {
-                style: ProgressStyle::Ring,
-                progress: Progress::Known(remaining(progress)),
-                size: ControlSize::Small,
+            if stopped {
+                Glyph { icon: Icon::TriangleAlert, size: IconSize::Compact }
+            } else {
+                ProgressIndicator {
+                    style: ProgressStyle::Ring,
+                    progress: Progress::Known(remaining(progress)),
+                    size: ControlSize::Small,
+                }
             }
-            if let Some(why) = refusal {
+            if stopped {
+                button {
+                    r#type: "button",
+                    class: css::ds_send_pill_open,
+                    title: tip.native(),
+                    onclick: move |_| onopen.call(()),
+                    onpointerdown: {
+                        let tip = tip.clone();
+                        move |_| tip.press()
+                    },
+                    onmouseover: {
+                        let tip = tip.clone();
+                        move |event| tip.over(&event)
+                    },
+                    onmouseleave: {
+                        let tip = tip.clone();
+                        move |_| tip.out()
+                    },
+                    onmounted: {
+                        let tip = tip.clone();
+                        move |event| tip.mounted(&event)
+                    },
+                    "{text}"
+                }
+                {tip.surface()}
+                button {
+                    r#type: "button",
+                    class: css::ds_send_pill_dismiss,
+                    "aria-label": controls::DISMISS,
+                    onclick: move |_| ondismiss.call(()),
+                    Glyph { icon: Icon::X, size: IconSize::Compact }
+                }
+            } else if let Some(why) = refusal {
                 span { class: css::ds_send_pill_text,
                     span { "{text}" }
                     span { class: css::ds_send_pill_why, "{why}" }

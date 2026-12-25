@@ -15,6 +15,7 @@ use mail_core::client::message::{Looks, Read};
 use mail_core::client::testing::Store;
 use mail_core::client::testing::core::Arrival;
 use mail_domain::*;
+use mail_logic::protection::Opening;
 use rand::SeedableRng;
 
 use crate::reader::reading::Reader;
@@ -303,7 +304,7 @@ fn seal_lines(seal: &str) -> Vec<(String, String)> {
         let tag = &rest[..=tag_end];
         if rest.starts_with("<span") && tag.contains("class=\"ds-label\"") {
             let end = rest.find("</span>").unwrap_or(rest.len());
-            let look = match (severity_of(tag), tag.contains("data-role=\"tertiary\"")) {
+            let look = match (severity_of(tag), tag.contains("data-style=\"footnote\"")) {
                 (Some("ok"), _) => "seal-line good",
                 (Some("warn"), _) => "seal-line unknown",
                 (None, true) => "seal-line detail",
@@ -554,7 +555,7 @@ fn every_verdict_is_said_in_words_and_a_bad_one_is_unmissable() {
             ),
             vec![
                 line(
-                    Tone::Unknown,
+                    Tone::Shut,
                     "Encrypted to keys you don’t have (3434 3434 3434 3434)",
                 ),
                 line(Tone::Plain, "Not signed"),
@@ -755,6 +756,33 @@ async fn an_encrypted_message_shows_what_it_was_encrypted_to_say() {
     );
 }
 
+/// It has no body to show, so the reader says why where the body would be, and offers the key.
+#[tokio::test]
+async fn a_message_encrypted_to_a_key_not_held_says_so_over_the_reader() {
+    let (store, _dir) = seeded().await;
+    let secrets = mail_core::client::Vault::in_memory();
+    let bea = someone_elses(BEA, 27);
+    let raw = letter("ibex", "the ibex is bea's alone");
+    let message = arrive(
+        &store,
+        sealed(&raw, Operation::Encrypt, None, &[bea.public()], 28),
+    )
+    .await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
+    let page = until(&mut dom, &mut seen, |page| !lines(page).is_empty()).await;
+    let said = lines(&page);
+    assert_eq!(said[0].0, "seal-line warn", "{said:?}");
+    assert!(
+        said[0].1.starts_with("Encrypted to keys you don’t have"),
+        "{said:?}"
+    );
+    assert!(
+        page.contains(mail_ui_model::copy::controls::IMPORT_KEY),
+        "{page}"
+    );
+    assert!(!page.contains("the ibex is bea's alone"), "{page}");
+}
+
 /// A message to a key of mine that has a passphrase, and that key.
 async fn locked(
     store: &Arc<Store>,
@@ -840,6 +868,46 @@ async fn a_locked_key_is_asked_for_inline_and_opens_with_its_passphrase() {
     assert!(
         !debug.contains(&passphrase),
         "the passphrase is in the shell"
+    );
+}
+
+/// A key that arrives while it is read has every message opened again; the passphrase is not
+/// asked for twice.
+#[tokio::test]
+async fn an_unlocked_message_stays_open_when_another_key_arrives() {
+    let (store, _dir) = seeded().await;
+    let secrets = mail_core::client::Vault::in_memory();
+    let (message, passphrase, _) = locked(&store, &secrets, "heron", 51).await;
+    let (id, body) = (message.id, message.body.raw());
+    let (client, looks) = (crate::ui::fixtures::client(&store), Looks::new());
+    let found = client
+        .looking(&looks)
+        .sealed(&secrets, id, body, now())
+        .await;
+    assert!(matches!(found, Opening::Locked { .. }), "{found:?}");
+    let opened = client
+        .looking(&looks)
+        .unlocked(
+            &secrets,
+            id,
+            body,
+            mail_logic::password::Password::new(passphrase),
+            now(),
+        )
+        .await;
+    assert!(matches!(opened, Opening::Opened(_)), "{opened:?}");
+
+    let bea = someone_elses(BEA, 53).public().to_armored_string().unwrap();
+    mail_core::client::testing::core::pgp::keys::import(&store, &secrets, bea.as_bytes(), now())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        client
+            .looking(&looks)
+            .sealed(&secrets, id, body, now())
+            .await,
+        opened
     );
 }
 

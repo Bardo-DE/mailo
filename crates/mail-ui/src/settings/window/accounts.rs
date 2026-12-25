@@ -19,7 +19,8 @@ use mail_domain::AccountId;
 use mail_ui_kit::common::{add_mark, tile};
 use mail_ui_kit::view::{AccountStep, AccountsPage, Shell};
 use mail_ui_model::copy;
-use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::lists::list::model::{ListItem, ListStyle};
+use ui_components::components::lists::row::size::RowSize;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::style::icon::family::PlateFamily;
@@ -84,15 +85,21 @@ fn Root(shell: Signal<Shell>) -> Element {
     let rows = mail_ui_kit::data::use_account_rows()();
     // Add Account… is a list of its own under the accounts, as New Space is under the Spaces. With
     // no account the list says so beside an Add Account… of its own.
-    let add = vec![link_row(
-        ADD,
-        copy::controls::ADD_ACCOUNT,
-        add_mark(),
-        move |_| adding.start(),
-        Common {
-            aria_label: Some(copy::controls::ADD_ACCOUNT.to_owned()),
-            mounted: Some(adding.mounted()),
-            ..Common::default()
+    let add = vec![ListItem::row(
+        ADD.to_owned(),
+        copy::controls::ADD_ACCOUNT.to_owned(),
+        rsx! {
+            Row {
+                leading: add_mark(),
+                title: copy::controls::ADD_ACCOUNT,
+                size: RowSize::Settings,
+                onclick: move |_| adding.start(),
+                common: Common {
+                    aria_label: Some(copy::controls::ADD_ACCOUNT.to_owned()),
+                    mounted: Some(adding.mounted()),
+                    ..Common::default()
+                },
+            }
         },
     )];
     let other_keys = vec![link_row(

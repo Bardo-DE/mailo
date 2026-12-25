@@ -212,10 +212,16 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
         }
     };
 
+    // While a message is written, the pill and the toast stand above its action row.
+    let writing = if composer::composing(&shell.read()).is_some() {
+        crate::compose::css::writing
+    } else {
+        ""
+    };
     rsx! {
         Frame { spaces,
             style { {*STYLE} }
-            div { class: "{css::app} {css::message_window}",
+            div { class: "{css::app} {css::message_window} {writing}",
                 tabindex: "-1",
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,

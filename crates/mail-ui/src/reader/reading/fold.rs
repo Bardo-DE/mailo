@@ -94,7 +94,7 @@ pub(super) fn FoldedLine(
             },
             Avatar { initial: face.initial, size: AvatarSize::Size22, tone: face.tone }
             Label { text: name, style: LabelStyle::Headline, common: classed(css::fold_name) }
-            Label { text: snippet(&message), role: LabelRole::Tertiary, style: LabelStyle::Footnote, common: classed(css::fold_snippet) }
+            Label { text: snippet(&message), role: LabelRole::Secondary, style: LabelStyle::Footnote, common: classed(css::fold_snippet) }
             {when_label(short, full)}
         }
     }

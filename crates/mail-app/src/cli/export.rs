@@ -42,7 +42,7 @@ mod tests {
                 },
                 &target.path
             ),
-            "4 message(s) written to out.mbox\n"
+            "4 messages written to out.mbox\n"
         );
         let skipped = said(
             &Exported {
@@ -54,7 +54,7 @@ mod tests {
         );
         assert_eq!(
             skipped,
-            "0 message(s) written to out.mbox\n\
+            "0 messages written to out.mbox\n\
              3 skipped: 1 with no body downloaded yet, 2 with attachments still on the \
              server. `mailo sync` downloads bodies; `mailo save` fetches an attachment.\n"
         );

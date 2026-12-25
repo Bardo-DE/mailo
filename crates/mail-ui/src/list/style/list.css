@@ -42,7 +42,7 @@
 .search-words { font-size: var(--fs-reading); font-weight: var(--fw-shell-field); color: var(--ink); }
 .search-scope {
   flex: none; white-space: nowrap;
-  font-size: var(--fs-meta); color: var(--ink-faint);
+  font-size: var(--fs-meta); color: var(--ink-soft);
 }
 .search-scope.bad { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; color: var(--danger); }
 /* The search header's server part, after where the search looks: what the server said of the
@@ -52,7 +52,7 @@
 .search-server-said {
   display: inline-flex; align-items: center; min-width: 0; overflow: hidden;
   white-space: nowrap; text-overflow: ellipsis;
-  font-size: var(--fs-meta); color: var(--ink-faint);
+  font-size: var(--fs-meta); color: var(--ink-soft);
 }
 .search-server-said.bad { color: var(--danger); }
 .search-server .pending { min-width: 0; }

@@ -38,11 +38,10 @@ use mail_ui_kit::view::{Bar, PageMenu, Shell};
 use sections::Choice;
 use spotlight::Ctx;
 
-/// The panel closed, and the keyboard back with the list.
+/// The panel closed. Its card gives the keyboard back to what had it.
 fn close(mut shell: Signal<Shell>) {
     shell.write().bar = Bar::Closed;
     shell.write().page_menu = PageMenu::Closed;
-    mail_ui_kit::host::Host::focus_app();
 }
 
 /// The search the list showed before a command's name was typed over it, back in the list: the
@@ -84,6 +83,7 @@ fn act(ctx: Ctx, choice: Option<Choice>) {
         Choice::Place(index) => {
             restore(shell, pages);
             crate::ui::sidebar::go_to(shell, pages, index);
+            side.close_over();
             close(shell);
         }
         Choice::Draft(draft) => {

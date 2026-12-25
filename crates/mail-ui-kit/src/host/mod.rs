@@ -28,6 +28,8 @@ pub enum Ask {
     FocusApp,
     /// Focus the first element `selector` matches, `when` it is there.
     Focus { selector: &'static str, when: When },
+    /// Focus the first element a selector made as the window runs matches, once it is there.
+    FocusBuilt(String),
     /// Focus the first element `selector` matches, now, with its whole text selected, so the
     /// first key typed replaces it: the search panel ⌘K summons.
     FocusAll(&'static str),
@@ -101,6 +103,11 @@ impl Host {
             selector,
             when: When::NextFrame,
         });
+    }
+
+    /// Focus the element `selector` matches, a selector that counts to one of a row's parts.
+    pub fn focus_built(selector: String) {
+        Host::ask(Ask::FocusBuilt(selector));
     }
 
     /// Focus the element `selector` matches once the running task is done: a field a menu's

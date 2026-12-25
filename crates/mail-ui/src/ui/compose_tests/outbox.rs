@@ -147,6 +147,61 @@ async fn a_page_left_as_it_is_sent_is_still_sent_and_can_be_undone() {
     assert_eq!(kept.state, SendState::Queued);
 }
 
+/// A send the server refused can be got at from its pill: the words open the draft, which says
+/// why over it.
+#[tokio::test]
+async fn a_refused_sends_pill_opens_the_draft_with_the_reason() {
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
+    let mut page = window.page();
+    window.dom.in_runtime(|| {
+        let mut write = page.write();
+        write.to = vec![dana()];
+        write.subject = "Friday".to_owned();
+    });
+    window.render();
+    let mut sent = click(
+        &mut window.dom,
+        seen.one("aria-label", copy::controls::SEND),
+    );
+    // The page folds and goes, and the pill stays.
+    window
+        .drawn_until(&mut sent, |markup| {
+            markup.contains("Sending in") && !markup.contains("cpage")
+        })
+        .await;
+
+    held_as(
+        &store,
+        draft.id,
+        SendState::Failed {
+            reason: "550 mailbox unavailable".to_owned(),
+            retry: Retry::Fatal,
+        },
+    )
+    .await;
+    let mut refused = crate::ui::fixtures::Seen::default();
+    window
+        .drawn_until(&mut refused, |markup| markup.contains("Not sent: 550"))
+        .await;
+    click(
+        &mut window.dom,
+        refused.all("class", "ds-send-pill-open")[0],
+    );
+    let mut back = crate::ui::fixtures::Seen::default();
+    let markup = window
+        .drawn_until(&mut back, |markup| {
+            markup.contains("c-body") && markup.contains("Not sent: 550 mailbox unavailable")
+        })
+        .await;
+    assert!(
+        !markup.contains("ds-send-pill"),
+        "the pill stayed:\n{markup}"
+    );
+}
+
 #[test]
 fn the_missing_file_warning_goes_with_the_words_that_raised_it() {
     let mut page = page_of("");

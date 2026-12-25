@@ -63,6 +63,16 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
 
         // Until the question shows.
         settle_until(&mut window, |h| h.count(ASKED) == 1);
+        // The question can be read: the window has a height, and the alert stands inside it.
+        let drawn = window.rect(".ds").expect("the window's root is drawn");
+        assert_eq!(drawn.size.height.0, 800.0, "{drawn:?}");
+        let alert = window.rect(ASKED).expect("the question is drawn");
+        assert!(
+            alert.size.height.0 > 100.0
+                && alert.origin.y.0 >= 0.0
+                && alert.origin.y.0 + alert.size.height.0 <= 800.0,
+            "{alert:?}"
+        );
         let said = window.text_of(ASKED).unwrap_or_default();
         assert!(
             said.contains("keyboard.json") && said.contains("settings.toml"),

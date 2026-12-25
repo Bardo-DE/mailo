@@ -39,23 +39,18 @@ pub fn save_dir() -> std::path::PathBuf {
         .unwrap_or_else(mail_core::client::attach::downloads_dir)
 }
 
-/// Open the Import sheet with an empty path, and put the cursor in it.
+/// Open the Import sheet with an empty path. Its field takes the cursor as it mounts.
 pub fn open_import(mut shell: Signal<Shell>) {
     shell.write().files = Some(FileSheet::Import {
         path: String::new(),
     });
-    focus();
 }
 
-/// Open the Export sheet on what the window is showing, and put the cursor in its field.
+/// Open the Export sheet on what the window is showing. Its first field takes the cursor as it
+/// mounts.
 pub fn open_export(mut shell: Signal<Shell>) {
     let query = work::prefill(&shell.peek());
     shell.write().files = Some(FileSheet::Export { query });
-    focus();
-}
-
-fn focus() {
-    crate::host::Host::focus_next_frame(".sheet-form input");
 }
 
 /// Close the sheet.
@@ -99,7 +94,8 @@ const TICK: std::time::Duration = std::time::Duration::from_millis(120);
 pub type Progress = Arc<dyn Fn(usize) + Send + Sync>;
 
 /// Run `job`, drawing its counter into `phase` while it runs, and say what it said in the sheet
-/// and the toast. `after` runs once it has finished either way.
+/// and the toast. `after` runs once it has succeeded: a job that failed leaves what was asked for
+/// as it was, to be corrected.
 ///
 /// Call it from an event handler: that is where a spawned task is polled.
 pub fn run<F>(
@@ -133,11 +129,20 @@ pub fn run<F>(
             Ok(said) => {
                 tell(said.clone(), Follow::Nothing);
                 phase.set(Phase::Finished(said));
+                after();
             }
             Err(why) => phase.set(Phase::Failed(why)),
         }
-        after();
     });
+}
+
+/// Take down the last job's result: what it was asked for has been changed since. A job still
+/// running keeps its progress.
+fn outdated(mut phase: Signal<Phase>) {
+    let done = matches!(*phase.peek(), Phase::Finished(_) | Phase::Failed(_));
+    if done {
+        phase.set(Phase::Ready);
+    }
 }
 
 /// The progress line and bar, or the result, under a sheet's fields: the UI kit's progress bar and

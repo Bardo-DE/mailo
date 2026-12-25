@@ -8,6 +8,9 @@ use mail_core::client::Perform;
 use mail_domain::Op;
 use mail_ui_model::copy;
 use ui_blitz::Extent;
+use ui_components::base::geometry::units::Px;
+use ui_components::prelude::Point;
+use ui_harness::Input;
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::hands::ms;
@@ -101,7 +104,7 @@ fn a_list_sorted_anew_starts_at_its_top() {
                 ui_components::prelude::Px(0.0),
                 ui_components::prelude::Px(-400.0),
             );
-            window.harness.advance(super::window::ms(20));
+            window.harness.advance(ms(20));
         }
         window.until("the list has scrolled from its top", |h| {
             h.count(&item(1)) == 0
@@ -233,7 +236,7 @@ fn a_key_after_select_all_drops_it_while_it_waits_for_the_list() {
         }
         window.press(&[PRIMARY], Key::Char('a'), 1);
         // A key that does nothing of its own here.
-        window.press(&[], Key::PageDown, 1);
+        window.press(&[], Key::Char('q'), 1);
         drop(readers);
 
         window.until("the whole list is read", |h| {
@@ -243,6 +246,64 @@ fn a_key_after_select_all_drops_it_while_it_waits_for_the_list() {
         });
         assert_eq!(picked(&window), [1], "only the open row is selected");
     });
+}
+
+#[test]
+fn page_down_and_page_up_move_a_screenful() {
+    crate::lane(async move {
+        let mut window = Window::open(older).await;
+        let first = INBOX[0].1;
+        window.open_subject(first);
+
+        window.press(&[], Key::PageDown, 1);
+        window.until("Page Down opens one further down", |h| {
+            !reading(h, first) && !reading(h, INBOX[1].1)
+        });
+        window.press(&[], Key::PageUp, 1);
+        window.until("Page Up comes back", |h| reading(h, first));
+    });
+}
+
+#[test]
+fn a_dragged_row_let_go_clicks_nothing() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let [_, second, third, _] = INBOX.map(|(_, subject)| subject);
+        window.until("the rows are drawn", |h| row_of(h, third).is_some());
+        let from = window.centre(&item(2));
+        // Onto another row, which takes no drop.
+        let to = window.centre(&item(3));
+        drag(&mut window, from, to);
+        assert!(!reading(&window.harness, third), "the release opened a row");
+        assert!(
+            !reading(&window.harness, second),
+            "the release opened the row dragged"
+        );
+
+        // Onto a place that takes it: filed, and the window stays where it is.
+        let archive = window.centre(".side [*|data-place=\"Archive\"]");
+        drag(&mut window, from, archive);
+        window.until("the row is filed away", |h| row_of(h, second).is_none());
+        assert!(
+            row_of(&window.harness, third).is_some(),
+            "the release turned the window to Archive"
+        );
+    });
+}
+
+/// Press at `from`, take the row in hand, and let go at `to`.
+fn drag(window: &mut Window, from: Point, to: Point) {
+    window.harness.send(Input::pointer_move(from));
+    window.harness.send(Input::pointer_down(from));
+    window.harness.send(Input::pointer_move(Point {
+        x: Px(from.x.0 + 12.0),
+        y: from.y,
+    }));
+    window.until("the row is in hand", |h| h.count(".ds-drag-ghost") == 1);
+    window.harness.send(Input::pointer_move(to));
+    window.harness.advance(ms(50));
+    window.harness.send(Input::pointer_up(to));
+    window.harness.advance(ms(300));
 }
 
 #[test]

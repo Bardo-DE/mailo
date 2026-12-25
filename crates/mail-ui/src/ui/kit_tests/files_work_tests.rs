@@ -247,7 +247,7 @@ async fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
         );
         assert!(done.written > 0, "{format:?}: {said}");
         assert!(
-            said.starts_with(&format!("{} message(s) written to ", done.written)),
+            said.contains(" written to ") && said.starts_with(&format!("{} message", done.written)),
             "{format:?}: {said}"
         );
 

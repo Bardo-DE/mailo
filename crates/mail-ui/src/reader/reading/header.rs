@@ -170,7 +170,7 @@ pub(super) fn when_label(short: String, full: String) -> Element {
         Tooltip { text: full.clone(),
             // The full date is the time's name as well as its tip: what a screen reader says.
             time { class: css::msg_when, aria_label: full,
-                Label { text: short, role: LabelRole::Tertiary, style: LabelStyle::Footnote }
+                Label { text: short, role: LabelRole::Secondary, style: LabelStyle::Footnote }
             }
         }
     }

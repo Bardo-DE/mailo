@@ -411,6 +411,21 @@ fn PageView(
     // A send is the desk's task, as the autosave is: leaving the page does not cancel it half
     // way, with nothing queued, or queued with no pill to take it back from.
     let send = move |anyway: Anyway| desk.spawn(send_page(page, desk, anyway, None));
+    // A page a cancelled send has just opened takes no press on Send at first: the bar whose
+    // button was pressed is gone, and Send may stand where it did.
+    let quiet = use_hook(move || {
+        let mut taken_back = desk.taken_back;
+        let cancelled = *taken_back.peek() == Some(page.peek().draft);
+        if cancelled {
+            taken_back.set(None);
+        }
+        cancelled.then(std::time::Instant::now)
+    });
+    let press_send = move || {
+        if quiet.is_none_or(|opened| opened.elapsed() >= desk::PRESS_QUIET) {
+            send(Anyway::No);
+        }
+    };
     // Made here, so a send or a lookup the bar starts belongs to the page and not to the bar,
     // which goes away as it starts.
     let on_seal = use_callback(move |act: BarAct| seal_act(page, desk, act));
@@ -459,7 +474,7 @@ fn PageView(
                                         spawn(async move { delete_draft(page, shell, desk).await });
                                     },
                                 }
-                                SendButton { page, on_send: move |()| send(Anyway::No) }
+                                SendButton { page, on_send: move |()| press_send() }
                             }
                         }
                         TextField {
@@ -524,7 +539,7 @@ fn PageView(
                                     },
                     }
                     span { class: css::grow }
-                    SendButton { page, on_send: move |()| send(Anyway::No) }
+                    SendButton { page, on_send: move |()| press_send() }
                 }
             }
             }

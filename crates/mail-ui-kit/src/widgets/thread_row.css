@@ -29,14 +29,14 @@
 .ds-thread-from{ display:flex; align-items:baseline; gap:var(--s-7); min-width:0; }
 .ds-thread-name{ white-space:nowrap; overflow:hidden; font-size:var(--fs-body); font-weight:700; color:var(--ink); min-width:0; }
 .ds-row[*|data-emphasis=plain] .ds-thread-name{ font-weight:500; color:var(--ink-soft); }
-.ds-thread-via{ display:inline-flex; align-items:center; flex:none; font-family:var(--font-data); font-variant-numeric:tabular-nums; font-size:var(--fs-micro); color:var(--ink-faint); }
+.ds-thread-via{ display:inline-flex; align-items:center; flex:none; font-family:var(--font-data); font-variant-numeric:tabular-nums; font-size:var(--fs-micro); color:var(--ink-soft); }
 .ds-thread-sub{ font-size:var(--fs-body); line-height:1.35; color:var(--ink); }
 /* Unread is said once, by the dot and the sender's weight: the subject keeps its own. */
-.ds-thread-snip{ font-size:var(--fs-meta); color:var(--ink-faint); }
+.ds-thread-snip{ font-size:var(--fs-meta); color:var(--ink-soft); }
 /* The tail (time, tags, ⋯) ends the name's line, so the subject and the snippet run to the row's
    right inset under it. */
 .ds-thread-tail{ display:flex; align-items:baseline; gap:var(--s-5); flex:none; margin-left:auto; }
-.ds-thread-time{ font-family:var(--font-data); font-size:var(--fs-caption); color:var(--ink-faint); font-variant-numeric:tabular-nums; }
+.ds-thread-time{ font-family:var(--font-data); font-size:var(--fs-caption); color:var(--ink-soft); font-variant-numeric:tabular-nums; }
 .ds-thread-tags{ display:flex; gap:var(--s-4); align-items:center; }
 
 /* Star. */

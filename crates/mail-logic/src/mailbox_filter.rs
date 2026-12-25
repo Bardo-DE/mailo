@@ -6,6 +6,31 @@
 use jiff::Timestamp;
 use mail_domain::{Filter, MailboxRole, Op, Pin, Star, ThreadSummary};
 
+/// What a place or a saved view lists of `filter`'s: not the conversations that are only in
+/// Trash or Spam, unless the filter itself says where to look (a mailbox or a folder, `in:trash`).
+/// A conversation with a message elsewhere as well is still listed.
+pub fn without_bins(filter: Filter) -> Filter {
+    if names_where(&filter) {
+        return filter;
+    }
+    let binned = |role: &MailboxRole| matches!(role, MailboxRole::Trash | MailboxRole::Spam);
+    let (bins, elsewhere): (Vec<_>, Vec<_>) = MailboxRole::ALL.into_iter().partition(binned);
+    let any_of =
+        |roles: Vec<MailboxRole>| Filter::Or(roles.into_iter().map(Filter::InMailbox).collect());
+    let only_binned = Filter::And(vec![any_of(bins), Filter::Not(Box::new(any_of(elsewhere)))]);
+    Filter::And(vec![filter, Filter::Not(Box::new(only_binned))])
+}
+
+/// Whether `filter` asks for mail by where it is filed. What it only leaves out (`-in:sent`) asks
+/// for nothing.
+fn names_where(filter: &Filter) -> bool {
+    match filter {
+        Filter::InMailbox(_) | Filter::InFolder(_) => true,
+        Filter::And(all) | Filter::Or(all) => all.iter().any(names_where),
+        _ => false,
+    }
+}
+
 /// What an unread count counts in `place`: its conversations that are unread.
 ///
 /// One definition for the places' unread counts and the launcher's count, so they cannot disagree about
@@ -81,4 +106,48 @@ pub fn pending_snooze() -> Filter {
 /// side, so a search need not remember which mark they gave it.
 pub fn kept_filter() -> Filter {
     Filter::Or(vec![Filter::Starred(Star::Starred), Filter::Pinned])
+}
+
+#[cfg(test)]
+mod bins_tests {
+    use super::*;
+    use mail_domain::{MailboxSet, MatchCtx};
+
+    /// Whether `filter` finds a starred conversation filed in `roles`.
+    fn finds(filter: &Filter, roles: &[MailboxRole]) -> bool {
+        let summary = ThreadSummary {
+            star: Star::Starred,
+            mailboxes: roles.iter().copied().collect::<MailboxSet>(),
+            ..mail_domain::testing::summary()
+        };
+        filter.fit(&MatchCtx {
+            summary: &summary,
+            corpus: None,
+            folders: &[],
+            sizes: &[],
+            cc: &[],
+            vips: &[],
+            now: Timestamp::UNIX_EPOCH,
+        })
+    }
+
+    #[test]
+    fn what_is_only_in_the_bins_is_left_out_unless_asked_for() {
+        use MailboxRole::{Inbox, Sent, Spam, Trash};
+        let starred = without_bins(Filter::Starred(Star::Starred));
+        assert!(finds(&starred, &[Inbox]));
+        assert!(
+            finds(&starred, &[Trash, Sent]),
+            "a message of it is elsewhere"
+        );
+        assert!(!finds(&starred, &[Trash]));
+        assert!(!finds(&starred, &[Spam]));
+        assert!(!finds(&starred, &[Trash, Spam]));
+
+        let asked = without_bins(Filter::And(vec![
+            Filter::Starred(Star::Starred),
+            Filter::InMailbox(Trash),
+        ]));
+        assert!(finds(&asked, &[Trash]));
+    }
 }

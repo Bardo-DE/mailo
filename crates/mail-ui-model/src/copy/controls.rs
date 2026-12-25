@@ -27,7 +27,7 @@ pub const CUSTOM_COLOUR: &str = "Custom";
 pub const DELETE_SPACE: &str = "Delete Space\u{2026}";
 /// The question's confirming button when a Space is deleted.
 pub const DELETE: &str = "Delete";
-/// A folder's row asking before its mail goes with it.
+/// The button of the alert asking before a folder's mail goes with it.
 pub const DELETE_FOLDER_AND_MAIL: &str = "Delete Folder and Mail";
 /// The composer's one filled button.
 pub const SEND: &str = "Send";
@@ -55,6 +55,8 @@ pub const PREVIOUS: &str = "Previous";
 pub const NEXT: &str = "Next";
 /// A toast's button that puts back what was just deleted.
 pub const UNDO: &str = "Undo";
+/// The cross that takes a note about something away.
+pub const DISMISS: &str = "Dismiss";
 /// Tidy Up's button: archive the conversations it lists.
 pub fn archive_count(count: usize) -> String {
     format!("Archive {count}")
@@ -229,3 +231,7 @@ pub const CONTINUE: &str = "Continue";
 pub const OPEN_AGAIN: &str = "Open Again";
 pub const COPIED: &str = "Copied";
 pub const ADVANCED: &str = "Advanced";
+/// On a message encrypted to a key not held: opens the account's page, where one is imported.
+pub const IMPORT_KEY: &str = "Import Key…";
+/// The same for an S/MIME message.
+pub const IMPORT_CERTIFICATE: &str = "Import Certificate…";

@@ -15,8 +15,9 @@
 stylance::import_style!(pub(in crate::ui) css, "shell.css");
 
 /// Classes a rule here names for what is drawn elsewhere, so they are not constants of the
-/// drawing code: the kit's Downloads button, in the sidebar's head.
-const _: &[&str] = &[css::downloads_hold];
+/// drawing code: the kit's Downloads button, in the sidebar's head, and
+/// its split view's divider.
+const _: &[&str] = &[css::downloads_hold, css::ds_split_divider];
 
 /// The sheet, in the cascade's order: what the parts share, then the window's own rules, then each
 /// part's. Joined once, on first use, and kept for the run.

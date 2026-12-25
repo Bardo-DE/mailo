@@ -11,7 +11,7 @@ use crate::motion::destroy_all;
 use crate::press::on_primary;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_core::client::Client;
+use mail_core::client::{Client, Watch};
 use mail_domain::*;
 use mail_ui_model::copy;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
@@ -174,9 +174,32 @@ pub fn DestroyAlert(shell: Signal<Shell>) -> Element {
     }
 }
 
-/// The list bar's Empty Trash or Empty Spam, while that place is shown.
+/// The list bar's Empty Trash or Empty Spam, while that place is shown; disabled while it holds
+/// nothing.
 #[component]
 pub fn EmptyButton(shell: Signal<Shell>) -> Element {
+    // Everything the bin shown holds, a conversation of which is enough to know.
+    let all = use_memo(move || {
+        let shell = shell.read();
+        bin_shown(&shell).map(|_| shell.whole_query(1))
+    });
+    let holds = use_resource(move || {
+        let _ = crate::live::moved_for(Watch::THREADS);
+        let query = all();
+        let client = crate::live::client();
+        async move {
+            let page = client
+                .stored()
+                .threads(&query?, jiff::Timestamp::now())
+                .await;
+            // A bin that cannot be read leaves the button to be pressed, which reads it again.
+            Some(match page {
+                Ok(page) => !page.items.is_empty(),
+                Err(_) => true,
+            })
+        }
+    });
+    let empty = *holds.read() == Some(Some(false));
     let Some(bin) = bin_shown(&shell.read()) else {
         return rsx! {};
     };
@@ -189,6 +212,7 @@ pub fn EmptyButton(shell: Signal<Shell>) -> Element {
             image: ImagePosition::Only,
             label: name.clone(),
             icon: Icon::Trash,
+            availability: if empty { Availability::Disabled } else { Availability::Enabled },
             title: Some(name.clone()),
             common: Common {
                 aria_label: Some(name.clone()),

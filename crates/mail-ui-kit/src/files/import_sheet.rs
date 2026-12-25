@@ -15,7 +15,7 @@ use crate::common::in_card;
 use dioxus::prelude::*;
 
 use super::work::{self, Dest, Looked};
-use super::{Phase, Report, run, tilde_here};
+use super::{Phase, Report, outdated, run, tilde_here};
 use crate::common::classed;
 use crate::debounce::use_debounced;
 use crate::menu::{MenuItem, Right, anchor_at, narrowed, palette_groups};
@@ -156,13 +156,17 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                                 validity,
                                 focus: FieldFocus::OnMount,
                                 common: classed(css::sheet_path_field),
-                                oninput: move |value: String| set_typed(shell, value),
+                                oninput: move |value: String| {
+                                    outdated(phase);
+                                    set_typed(shell, value);
+                                },
                             }
                             Button {
                                 label: "File…".to_owned(),
                                 title: copy::tooltips::CHOOSE_MAIL_FILE.to_owned(),
                                 onclick: on_primary(move || {
                                     choose(Ask::File, Some(super::save_dir()), move |paths| {
+                                        outdated(phase);
                                         set_typed(shell, paths[0].display().to_string());
                                     });
                                 }),
@@ -172,6 +176,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                                 title: copy::tooltips::CHOOSE_MAIL_FOLDER.to_owned(),
                                 onclick: on_primary(move || {
                                     choose(Ask::Folder, Some(super::save_dir()), move |paths| {
+                                        outdated(phase);
                                         set_typed(shell, paths[0].display().to_string());
                                     });
                                 }),
@@ -210,6 +215,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                                 onpick: move |key: String| {
                                     let found = listed.read().iter().find(|one| one.key() == key).cloned();
                                     if let Some(found) = found {
+                                        outdated(phase);
                                         dest.set(found);
                                     }
                                 },

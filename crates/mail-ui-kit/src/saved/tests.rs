@@ -1,6 +1,7 @@
 use super::*;
 use crate::view::{Grouping, Source, places_with};
 use mail_domain::*;
+use mail_logic::mailbox_filter::without_bins;
 use mail_ui_model::settings::GroupByDate;
 
 fn labels() -> Vec<(String, LabelId)> {
@@ -40,7 +41,7 @@ fn a_saved_view_is_a_place_after_the_folders_and_badged_by_its_filter() {
     assert_eq!(
         crate::view::unread_filter(&last.source),
         Some(Filter::And(vec![
-            view.filter.clone(),
+            without_bins(view.filter.clone()),
             Filter::Read(ReadState::Unread)
         ]))
     );
@@ -54,7 +55,7 @@ fn showing_a_view_lists_by_its_filter_and_order_and_groups_by_its_key() {
     let mut shell = Shell::default();
     show_kept(&mut shell, &view);
     let query = shell.query(50);
-    assert_eq!(query.filter, view.filter);
+    assert_eq!(query.filter, without_bins(view.filter.clone()));
     assert_eq!(query.sort.dir, SortDir::Asc);
     assert_eq!(shell.grouping(), Grouping::Saved(GroupKey::Star));
     // The page's own menu, once chosen, wins.

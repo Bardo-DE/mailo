@@ -60,6 +60,10 @@ use mail_ui_kit::view::Shell;
 /// Frames a read of the surface's place waits for the document to be laid out and free.
 const TRIES: usize = 24;
 
+/// About the format bar's width on one row: in a box narrower than this it takes the whole width,
+/// and wraps.
+const BAR: f32 = 480.0;
+
 /// Gap between the caret and a float below it, and between a selection and the bubble above it.
 const GAP: f32 = 6.0;
 
@@ -96,6 +100,9 @@ impl Marks {
         let first = self.selection.first()?;
         let from_top = first.origin.y.0 - GAP;
         let bottom = format!("calc(100% - {from_top:.1}px)");
+        if self.width > 0.0 && self.width < BAR {
+            return Some(format!("left:0;top:auto;bottom:{bottom}"));
+        }
         if self.width > 0.0 && first.origin.x.0 > self.width / 2.0 {
             let right = (self.width - first.origin.x.0 - first.size.width.0).max(0.0);
             return Some(format!(

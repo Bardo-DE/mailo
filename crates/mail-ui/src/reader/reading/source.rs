@@ -208,7 +208,7 @@ fn RawBody(asked: RawAsked, title: &'static str, shell: Signal<Shell>) -> Elemen
         div { class: css::raw_sheet,
             Label { text: title, style: LabelStyle::Title }
             if let Some(note) = note {
-                Label { text: note, role: LabelRole::Tertiary, style: LabelStyle::Footnote }
+                Label { text: note, role: LabelRole::Secondary, style: LabelStyle::Footnote }
             }
             if let Some(text) = text.clone() {
                 div { class: css::raw_text, "data-raw": "{asked.raw:?}", "{text}" }

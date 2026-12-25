@@ -9,7 +9,7 @@ use mail_core::client::compose::addresses::{join_addresses, parse_addresses};
 use mail_core::client::conversation::{mute_for_all, offers};
 use mail_domain::AccountId;
 use mail_domain::*;
-use mail_logic::mailbox_filter::for_role;
+use mail_logic::mailbox_filter::{for_role, without_bins};
 use mail_logic::reader::SanitizePolicy;
 use mail_ui_model::copy;
 use mail_ui_model::selection::{Click, Picked, Toward};
@@ -599,6 +599,8 @@ pub struct Shell {
     /// [`Self::search`]; this is only whether their row is up, and is never written anywhere.
     pub filter_row: crate::quick::Row,
     pub open: Option<ThreadId>,
+    /// Whether the window has room for the list or the reader, not both.
+    pub one_pane: bool,
     /// The conversation left by going back to the list from the reader where the two are not
     /// shown together ([`Self::back`]), and the message of it that was read alone: its row stays
     /// selected, the keyboard is on it and the keys act on it, until another is opened or
@@ -889,6 +891,7 @@ impl Default for Shell {
             peek: Peek::Side,
             composing: None,
             left_replies: Vec::new(),
+            one_pane: false,
             rested: None,
             draft_cursor: None,
             further: None,
@@ -986,11 +989,11 @@ impl Shell {
             match self.places.get(self.selected).map(|place| &place.source) {
                 Some(Source::Mail(filter)) => {
                     sort = self.sort();
-                    filter.clone()
+                    without_bins(filter.clone())
                 }
                 Some(Source::Saved(view)) => {
                     sort = view.sort;
-                    view.filter.clone()
+                    without_bins(view.filter.clone())
                 }
                 // Reachable only if a caller asks for a query while Drafts is selected.
                 // `listing` is the method that knows the difference; this stays total rather
@@ -1215,20 +1218,34 @@ impl Shell {
     pub fn select(&mut self, index: usize) {
         if index < self.places.len() {
             self.selected = index;
-            self.open = None;
-            self.rested = None;
-            self.focus = None;
-            self.from_side = None;
-            // What was picked was picked in the old list.
-            self.picked = Picked::none();
-            self.wanted = None;
-            // Consent is per thread, so changing what is shown revokes it.
-            self.show_remote_images = false;
-            self.preview = None;
-            self.raw = None;
-            self.save = None;
-            self.find = None;
+            self.leave_list();
         }
+    }
+
+    /// List `account` alone, or every account the Space shows (`None`): another list, as another
+    /// place is.
+    pub fn choose_account(&mut self, account: Option<AccountId>) {
+        if self.account != account {
+            self.account = account;
+            self.leave_list();
+        }
+    }
+
+    /// Drop what belonged to the list left.
+    fn leave_list(&mut self) {
+        self.open = None;
+        self.rested = None;
+        self.focus = None;
+        self.from_side = None;
+        // What was picked was picked in the old list.
+        self.picked = Picked::none();
+        self.wanted = None;
+        // Consent is per thread, so changing what is shown revokes it.
+        self.show_remote_images = false;
+        self.preview = None;
+        self.raw = None;
+        self.save = None;
+        self.find = None;
     }
 
     /// Open a thread. What was picked is replaced by it, as a plain click on a row replaces a
@@ -1278,6 +1295,20 @@ impl Shell {
     /// one, else the one gone back from.
     pub fn on_row(&self) -> Option<(ThreadId, Option<MessageId>)> {
         self.open.map(|open| (open, self.focus)).or(self.rested)
+    }
+
+    /// Stand on `thread`'s row from the keyboard, reading `message` of it alone, without opening
+    /// it: what moving does where the list and the reader are not shown together.
+    pub fn rest_on(&mut self, thread: ThreadId, message: Option<MessageId>) {
+        self.rested = Some((thread, message));
+        self.picked = Picked::none();
+        self.wanted = None;
+    }
+
+    /// Whether a key that moves through the list only stands on the row it reaches: the list
+    /// and the reader are not shown together, and the list is what is shown.
+    pub fn walks(&self) -> bool {
+        self.one_pane && self.open.is_none()
     }
 
     /// Close the reader and go back to the list, staying on the row that was open.

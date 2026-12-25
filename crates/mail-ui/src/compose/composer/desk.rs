@@ -26,6 +26,11 @@ use mail_ui_kit::space::Spaces;
 use mail_ui_kit::today::Today;
 use mail_ui_kit::view::Shell;
 
+/// How long the Send of a page that a cancelled send opened takes no press. The bar that held
+/// Cancel Sending goes as the page comes, and Send may then stand under the pointer: a second
+/// press of a double click must not send. About a double click's time.
+pub(super) const PRESS_QUIET: std::time::Duration = std::time::Duration::from_millis(600);
+
 /// A send that is queued and may still be taken back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outgoing {
@@ -54,6 +59,9 @@ pub struct Desk {
     pub(super) window: CopyValue<Arc<()>>,
     /// The last send, while the pill is showing it.
     pub outbox: Signal<Option<Outgoing>>,
+    /// The draft Cancel Sending just took back, until its page is drawn: that page's Send
+    /// takes no press at first ([`PRESS_QUIET`]).
+    pub(super) taken_back: CopyValue<Option<DraftId>>,
     pub today: Signal<Today>,
     pub spaces: Signal<Spaces>,
     pub dirs: Signal<Option<WindowDirs>>,
@@ -85,6 +93,7 @@ pub fn use_desk(today: Signal<Today>, spaces: Signal<Spaces>, dirs: Option<Windo
         scope: current_scope_id(),
         window: CopyValue::new(Arc::new(())),
         outbox: Signal::new(None),
+        taken_back: CopyValue::new(None),
         today,
         spaces,
         dirs: Signal::new(dirs),
@@ -227,9 +236,15 @@ pub fn park(mut page: Signal<Page>, mut shell: Signal<Shell>) {
         write.selection = None;
     }
     // Put aside by choice: it does not open again with its conversation.
-    let mut shell = shell.write();
-    shell.forget_reply(draft);
-    shell.close_composer();
+    {
+        let mut shell = shell.write();
+        shell.forget_reply(draft);
+        shell.close_composer();
+        // A draft opened from Drafts is the row the keyboard comes back to.
+        shell.draft_cursor = Some(draft);
+    }
+    // Back to the list, which the next arrow or Return is for.
+    mail_ui_kit::host::Host::focus_next_frame(".list .ds-virtual-list");
 }
 
 /// Park the page on screen, if there is one. The app's Esc uses this, from an event handler.
@@ -285,6 +300,8 @@ pub(super) fn leave(
             && under.is_none_or(|thread| shell.open == Some(thread))
     });
     if !drawn_again {
+        // What the page was saying has been seen: it is not said again when it is opened.
+        page.write().notice = None;
         desk.spawn(set_aside(desk, draft, page));
     }
 }

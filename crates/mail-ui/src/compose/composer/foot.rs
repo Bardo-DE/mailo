@@ -70,7 +70,8 @@ pub fn send_items(
         .filter_map(|when| {
             let at = when.due(now, zone)?;
             let item = Line::new(when.key().to_owned(), when.label(clock))
-                .with_hint(when_words(at, now, zone, clock))
+                // Its name says the hour already.
+                .with_hint(super::page::day_of(at, zone))
                 .with_check(if page.when == when {
                     Check::On
                 } else {
@@ -352,26 +353,38 @@ pub(super) fn MoreButton(
     } else {
         Vec::new()
     };
+    // A choice made, the keyboard goes back to the text: asked once the menu has gone, after the
+    // menu has handed it to its opener.
+    let mut to_text = use_signal(|| false);
+    use_effect(move || {
+        if to_text() && page.read().float != Float::More {
+            to_text.set(false);
+            mail_ui_kit::host::Host::focus_next_frame(".c-body");
+        }
+    });
     rsx! {
-        Button {
-            bezel: Bezel::Toolbar,
-            size: ControlSize::Regular,
-            image: ImagePosition::Only,
-            icon: Some(IconSource::Glyph(Icon::Ellipsis)),
-            label: MORE.to_owned(),
-            title: Some(MORE.to_owned()),
-            shown: Some(open),
-            common: Common {
-                mounted: Some(EventHandler::new(move |event: MountedEvent| {
-                    at.set(Some(MountedRef(event.data())));
-                })),
-                ..Common::default()
-            },
-            onclick: move |_| {
-                let mut page = page;
-                let next = if open { Float::Closed } else { Float::More };
-                page.write().float = next;
-            },
+        // A press on ⋯ leaves the keyboard where it was, in the text.
+        FocusOnPressScope { refuses: true,
+            Button {
+                bezel: Bezel::Toolbar,
+                size: ControlSize::Regular,
+                image: ImagePosition::Only,
+                icon: Some(IconSource::Glyph(Icon::Ellipsis)),
+                label: MORE.to_owned(),
+                title: Some(MORE.to_owned()),
+                shown: Some(open),
+                common: Common {
+                    mounted: Some(EventHandler::new(move |event: MountedEvent| {
+                        at.set(Some(MountedRef(event.data())));
+                    })),
+                    ..Common::default()
+                },
+                onclick: move |_| {
+                    let mut page = page;
+                    let next = if open { Float::Closed } else { Float::More };
+                    page.write().float = next;
+                },
+            }
         }
         if open {
             Menu::<String> {
@@ -389,6 +402,8 @@ pub(super) fn MoreButton(
                         More::Done => {
                             if matches!(page.peek().float, Float::SaveTemplate(_)) {
                                 mail_ui_kit::host::Host::focus_after_task(".tpl-name input");
+                            } else {
+                                to_text.set(true);
                             }
                         }
                         More::Keep => on_keep.call(()),

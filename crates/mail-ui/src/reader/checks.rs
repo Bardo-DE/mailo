@@ -25,7 +25,6 @@ use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
-use ui_components::root::pass_through::ExtraClass;
 use ui_components::style::tokens::control_size::ControlSize;
 
 /// What the head says about a message's sender, worked out from what is known so far.
@@ -167,14 +166,13 @@ pub fn TrustMark(mark: Mark, lines: Vec<Said>) -> Element {
                     placement: Placement::new(Side::Bottom, Align::Start),
                     gap: Px(4.0),
                     onclose: move |()| open.set(false),
-                    common: Common {
-                        extra_class: ExtraClass::parse(css::trust_said).ok(),
-                        aria_label: Some(title.to_owned()),
-                        ..Common::default()
-                    },
-                    Label { text: title, style: LabelStyle::Headline }
-                    for (at, said) in lines.into_iter().enumerate() {
-                        {said_in_popover(at, said)}
+                    common: Common { aria_label: Some(title.to_owned()), ..Common::default() },
+                    // The lines are laid out by a box of their own: the popover's is not theirs.
+                    div { class: css::trust_said,
+                        Label { text: title, style: LabelStyle::Headline }
+                        for (at, said) in lines.into_iter().enumerate() {
+                            {said_in_popover(at, said)}
+                        }
                     }
                 }
             }
@@ -188,13 +186,13 @@ pub fn TrustMark(mark: Mark, lines: Vec<Said>) -> Element {
 fn said_in_popover(at: usize, said: Said) -> Element {
     let severity = match said.tone {
         Tone::Good => Some(Severity::Ok),
-        Tone::Unknown | Tone::Warn => Some(Severity::Warn),
+        Tone::Unknown | Tone::Warn | Tone::Shut => Some(Severity::Warn),
         Tone::Bad => Some(Severity::Danger),
         Tone::Plain | Tone::Detail => None,
     };
     match said.tone {
         Tone::Detail => rsx! {
-            Label { key: "{at}", text: said.text, role: LabelRole::Tertiary, style: LabelStyle::Footnote }
+            Label { key: "{at}", text: said.text, role: LabelRole::Secondary, style: LabelStyle::Footnote }
         },
         _ => rsx! { Label { key: "{at}", text: said.text, severity } },
     }

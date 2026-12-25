@@ -22,7 +22,7 @@
   background: transparent;
 }
 /* A folder the person does not follow is drawn quieter. */
-.dim:not([*|aria-selected="true"]) { color: var(--ink-faint); }
+.dim:not([*|aria-selected="true"]) { color: var(--ink-soft); }
 /* Downloads in the title row: the button's hold carries a dot, which says a file is being saved, or
    one was saved since the list was last opened. */
 .downloads-hold { position: relative; display: flex; }
@@ -33,11 +33,11 @@
 .downloads-dot.going { background: var(--ink-faint); }
 .downloads { display: flex; flex-direction: column; gap: var(--s-4); width: 320px; max-height: 420px; overflow-y: auto; scrollbar-width: none; padding: var(--s-8); }
 .downloads-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-8); padding: 0 var(--s-6); }
-.downloads .gone { color: var(--ink-faint); }
+.downloads .gone { color: var(--ink-soft); }
 .downloads-row { display: block; }
 /* A line of what the list is doing or why it is not: faint.
    The header's takes the room left of the title (`list.css`). */
-.status { font-size: var(--fs-help); color: var(--ink-faint); }
+.status { font-size: var(--fs-help); color: var(--ink-soft); }
 /* The selection's bar fills its header: the count, never squeezed out, then its actions,
    toolbar-sized buttons set close as a toolbar's icon group is. It shows as many as fit
    (`picks::standing`) and holds the rest in a menu. */

@@ -12,7 +12,7 @@ use crate::common::in_card;
 use dioxus::prelude::*;
 
 use super::work::{self, Counted};
-use super::{Phase, Report, run};
+use super::{Phase, Report, outdated, run};
 use crate::common::classed;
 use crate::debounce::use_debounced;
 use crate::pick::{Ask, choose};
@@ -79,7 +79,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
     let what = mail_ui_model::copy::status::export_makes(format().slug());
     let start = {
         let target_path = target_path.clone();
-        move |_| {
+        move |(): ()| {
             let query = typed(&shell.peek());
             let target = Target::new(format(), work::expand_here(&target_path));
             let of = count.unwrap_or(0);
@@ -103,8 +103,14 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
             );
         }
     };
+    // Return anywhere no control took it is Export, while the button is.
+    let on_return = (can_run && !busy).then(|| {
+        let start = start.clone();
+        EventHandler::new(move |()| start(()))
+    });
     rsx! {
         Sheet {
+            on_return,
             common: in_card(),
             label: "Export mail".to_owned(),
             onclose: move |()| super::close(shell),
@@ -121,6 +127,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                             validity,
                             focus: FieldFocus::OnMount,
                             oninput: move |value: String| {
+                                outdated(phase);
                                 shell.write().files = Some(FileSheet::Export { query: value });
                             },
                         }
@@ -136,7 +143,10 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                             label: "Format".to_owned(),
                             choices: formats,
                             tracking: Tracking::SelectOne(format()),
-                            onchange: move |one: Writer| format.set(one),
+                            onchange: move |one: Writer| {
+                                outdated(phase);
+                                format.set(one);
+                            },
                         }
                     }
                     FieldRow {
@@ -148,7 +158,10 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                                 value: target_path.clone(),
                                 placeholder: "Where to write it".to_owned(),
                                 common: classed(css::sheet_path_field),
-                                oninput: move |value: String| place.set(Place::Typed(value)),
+                                oninput: move |value: String| {
+                                    outdated(phase);
+                                    place.set(Place::Typed(value));
+                                },
                             }
                             Button {
                                 label: "Folder…".to_owned(),
@@ -158,6 +171,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                                         let dir = dirs.swap_remove(0);
                                         let settled = debounced.settled.peek().text.clone();
                                         let path = work::suggested(&dir, &settled, format());
+                                        outdated(phase);
                                         place.set(Place::Typed(path.display().to_string()));
                                     });
                                 }),

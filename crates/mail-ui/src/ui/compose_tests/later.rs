@@ -484,6 +484,16 @@ async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
         &mut window.dom,
         opened.one("aria-label", mail_ui_model::copy::menus::CANCEL_SENDING),
     );
+    let mut back = crate::ui::fixtures::Seen::default();
+    window
+        .drawn_until(&mut back, |markup| markup.contains("aria-label=\"Send\""))
+        .await;
+    // A second press where Cancel Sending was, as a double click makes, may land on Send: the
+    // page Cancel Sending opens takes none at first.
+    click(
+        &mut window.dom,
+        back.one("aria-label", mail_ui_model::copy::controls::SEND),
+    );
     let markup = window.settled().await;
     assert_eq!(state_of(&client, draft.id).await, SendState::Editing);
     assert!(scheduled(&client, &Scope::All).await.is_empty());

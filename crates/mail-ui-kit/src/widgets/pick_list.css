@@ -10,4 +10,4 @@
 .ds-pick-list .ds-text-field[*|data-kind=search][*|data-variant=plain] .ds-input,
 .ds-pick-list .ds-text-field[*|data-kind=search][*|data-variant=plain] .ds-input-placeholder{ font-size:var(--fs-control); }
 .ds-pick-list-rows{ overflow-y:auto; scrollbar-width:none; max-height:264px; padding:var(--s-8); outline:none; }
-.ds-pick-list-empty{ padding:var(--s-8); font-size:var(--fs-meta); color:var(--ink-faint); }
+.ds-pick-list-empty{ padding:var(--s-8); font-size:var(--fs-meta); color:var(--ink-soft); }

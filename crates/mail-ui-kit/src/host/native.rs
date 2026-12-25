@@ -80,6 +80,7 @@ impl Blitz {
             }
             Ask::Focus { selector, .. } => self.focus(selector, Select::None),
             Ask::FocusAll(selector) => self.focus(selector, Select::All),
+            Ask::FocusBuilt(selector) => self.focus(selector, Select::None),
             Ask::ScrollIntoView(selector) => self.scroll(selector),
             Ask::Copy(text) => {
                 #[expect(
@@ -93,7 +94,7 @@ impl Blitz {
 
     /// Focus the first element `selector` matches once it is drawn, and do `select` with its
     /// text. Best-effort, as the webview's scripts were: an element that never shows is no error.
-    fn focus(&self, selector: &'static str, select: Select) {
+    fn focus(&self, selector: impl Into<String> + 'static, select: Select) {
         self.as_shell(|| {
             spawn(async move {
                 #[expect(

@@ -6,7 +6,12 @@ use std::path::Path;
 /// What an export says when it is done.
 pub fn said(done: &Exported, to: &Path) -> String {
     let place = to.display();
-    let mut out = format!("{} message(s) written to {place}\n", done.written);
+    let noun = if done.written == 1 {
+        "message"
+    } else {
+        "messages"
+    };
+    let mut out = format!("{} {noun} written to {place}\n", done.written);
     let skipped = done.absent + done.partial;
     if skipped > 0 {
         out.push_str(&format!(

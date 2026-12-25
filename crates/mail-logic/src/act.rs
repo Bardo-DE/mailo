@@ -283,10 +283,20 @@ pub struct Waiting {
 pub struct TakeBackSnapshot<'a> {
     pub accounts: &'a Accounts,
     /// Everything in the outbox, not only what is due: a later operation waiting out a retry or a
-    /// credential is later all the same. In the order it was queued.
+    /// credential is later all the same. In the order it was queued. Read only for an act that
+    /// [`reads_queue`].
     pub waiting: &'a [Waiting],
     /// The label that marks junk on the act's account, if it has one.
     pub junk_label: Option<LabelId>,
+}
+
+/// Whether taking `entry` back depends on what is waiting in the outbox
+/// ([`TakeBackSnapshot::waiting`]): only a move or a copy to a folder is looked for there.
+pub fn reads_queue(entry: &Undo) -> bool {
+    matches!(
+        entry.remote,
+        Some(RemoteIntent::File { .. } | RemoteIntent::Copy { .. })
+    )
 }
 
 /// What puts `entry` back, or `None` when it cannot be taken back and then nothing is to change:

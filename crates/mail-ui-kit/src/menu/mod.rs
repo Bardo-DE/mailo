@@ -80,7 +80,7 @@ pub fn Floating(
 }
 
 /// mailo's items as a menu's: the title and each new group become headers, a key is the value a
-/// pick hands back, a check is the item's state mark (and then no image) and an icon tile is
+/// pick hands back, a check is the item's state mark (and then no image) and its tile is
 /// its image.
 pub fn menu_items(
     title: &str,
@@ -100,14 +100,7 @@ pub fn menu_items(
             out.push(Line::Header(group.to_owned()));
             last = Some(group);
         }
-        // The menu has a picture slot for icons only, so a tile that is a character leads the
-        // row's name.
-        let name = match &item.tile {
-            Tile::Glyph(glyph) => format!("{glyph}\u{2003}{}", plain(item)),
-            Tile::Text(text) => format!("{text}\u{2003}{}", plain(item)),
-            Tile::None | Tile::Icon(_) | Tile::Avatar { .. } => plain(item),
-        };
-        let mut line = Line::new(item.key.clone(), name);
+        let mut line = Line::new(item.key.clone(), plain(item));
         // The row's second line. A trailing hint, when the item has one, replaces it: the UI kit's
         // menu has one faint word at the end, and that word is the hint.
         if let Some(help) = &item.help {
@@ -125,18 +118,26 @@ pub fn menu_items(
                     line
                 }
             }
-            (Right::Hint(hint), Tile::Icon(icon)) => line
-                .with_image(MenuImage::Icon(*icon))
-                .with_hint(hint.clone()),
-            (Right::Hint(hint), _) => line.with_hint(hint.clone()),
-            (Right::Shortcut(_) | Right::Remove(_) | Right::None, Tile::Icon(icon)) => {
-                line.with_image(MenuImage::Icon(*icon))
-            }
-            (Right::Shortcut(_) | Right::Remove(_) | Right::None, _) => line,
+            (Right::Hint(hint), tile) => picture(line, tile).with_hint(hint.clone()),
+            (Right::Shortcut(_) | Right::Remove(_) | Right::None, tile) => picture(line, tile),
         };
         out.push(line);
     }
     out
+}
+
+/// `line` with its item's tile before it, when the tile is one a menu draws. A character stands
+/// where an icon would, so the rows' names line up and a screen reader does not read it.
+fn picture(
+    line: ui_components::components::menus::item::item::MenuItem<String>,
+    tile: &Tile,
+) -> ui_components::components::menus::item::item::MenuItem<String> {
+    match tile {
+        Tile::Icon(icon) => line.with_image(MenuImage::Icon(*icon)),
+        Tile::Glyph(glyph) => line.with_image(MenuImage::Mark(glyph.to_string())),
+        Tile::Text(text) => line.with_image(MenuImage::Mark((*text).to_owned())),
+        Tile::None | Tile::Avatar { .. } => line,
+    }
 }
 
 /// What an item is called, with its runs joined.

@@ -506,6 +506,13 @@ fn Opened(boot: Booted) -> Element {
     // The order the list last stood in with the open row in it, conversations and messages:
     // once that row has left, `j` and `k` go on from where it was.
     let mut stood = use_hook(|| CopyValue::new((Vec::<ThreadId>::new(), Vec::<MessageId>::new())));
+    // Said to the shell, so a key that moves knows whether to open what it reaches.
+    use_effect(move || {
+        let one = side.arrangement() == PaneArrangement::Single;
+        if shell.peek().one_pane != one {
+            shell.write().one_pane = one;
+        }
+    });
     let at = use_memo(move || {
         let on = shell.read().on_row();
         (
@@ -786,6 +793,17 @@ fn Opened(boot: Booted) -> Element {
             super::pane::quick::toggle(shell, pages, mail_ui_kit::quick::Toggle::Unread);
             return;
         }
+        // Return opens the row the keys moved to, wherever in the window the keyboard is: a field
+        // or a button that takes Return has had it already.
+        if key == "Enter"
+            && event.modifiers().is_empty()
+            && !typing_now
+            && shell.peek().open.is_none()
+            && shell.peek().rested.is_some()
+        {
+            shell.write().reopen();
+            return;
+        }
         let listed = || -> Vec<ThreadId> { threads().iter().map(|t| t.id).collect() };
         // ⌘A picks every listed conversation. In a field it is the field's select-all.
         if intent == Some(Intent::SelectAll) {
@@ -871,13 +889,21 @@ fn Opened(boot: Booted) -> Element {
                     if let Some(next) = neighbour(here, &singles, &stood.peek().1, forward)
                         && let Some(at) = singles.iter().position(|m| *m == next)
                     {
-                        shell.write().open_message(rows[at].id, next, at);
+                        if shell.peek().walks() {
+                            shell.write().rest_on(rows[at].id, Some(next));
+                        } else {
+                            shell.write().open_message(rows[at].id, next, at);
+                        }
                     }
                 } else {
                     let ids: Vec<ThreadId> = rows.iter().map(|t| t.id).collect();
                     let here = on.map(|(thread, _)| thread);
                     if let Some(id) = neighbour(here, &ids, &stood.peek().0, forward) {
-                        shell.write().open(id);
+                        if shell.peek().walks() {
+                            shell.write().rest_on(id, None);
+                        } else {
+                            shell.write().open(id);
+                        }
                     }
                 }
             }
@@ -917,7 +943,8 @@ fn Opened(boot: Booted) -> Element {
                 }
             }
             Shortcut::TogglePin | Shortcut::Reply | Shortcut::ReplyAll | Shortcut::Forward => {
-                if let Some(id) = open {
+                // The row the keys moved to is the one acted on, open or not.
+                if let Some((id, _)) = shell.read().on_row() {
                     on_thread(&client, shell, id, action);
                 }
             }
@@ -1048,6 +1075,8 @@ fn Opened(boot: Booted) -> Element {
                 mail_ui_kit::motion::drag::release(shell);
             },
             "data-peek": peek.slug(),
+            // With no column for the sidebar, its divider is put away with it (shell.css).
+            "data-narrow": (side.arrangement() != PaneArrangement::Beside).then_some("true"),
             // The window is the UI kit's `SplitView`: the sidebar pane, resizable and folding away past
             // half its least, then the card. The sidebar is an `EdgePeek`, which the pane slides
             // away with all it holds and then lets stand over the card from the window's edge.

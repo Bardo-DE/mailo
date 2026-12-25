@@ -5,7 +5,7 @@
 //! press of a control performs, which message a reply answers and how mute turns on a selection are about the
 //! conversation and not about how it is shown, so they live here where a table can test them.
 
-use crate::mailbox_filter::{for_role, pending_snooze};
+use crate::mailbox_filter::{for_role, pending_snooze, unread_in, without_bins};
 use crate::place_id::{OwnPlace, PlaceId};
 use crate::vip::Vips;
 use jiff::Timestamp;
@@ -631,8 +631,8 @@ pub fn scoped_unread_filter(source: &Source, scope: Option<Filter>) -> Option<Fi
 
 pub fn unread_filter(source: &Source) -> Option<Filter> {
     match source {
-        Source::Mail(filter) => Some(crate::mailbox_filter::unread_in(filter.clone())),
-        Source::Saved(view) => Some(crate::mailbox_filter::unread_in(view.filter.clone())),
+        Source::Mail(filter) => Some(unread_in(without_bins(filter.clone()))),
+        Source::Saved(view) => Some(unread_in(without_bins(view.filter.clone()))),
         // Nothing in it is news: the user wrote the last word and is waiting for someone else's.
         Source::Drafts | Source::Waiting | Source::History | Source::Scheduled => None,
     }
@@ -999,7 +999,7 @@ mod tests {
         );
         assert_eq!(
             unread_filter(&ours[0].source),
-            Some(crate::mailbox_filter::unread_in(vips.filter()))
+            Some(unread_in(without_bins(vips.filter())))
         );
     }
 

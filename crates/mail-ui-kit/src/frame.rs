@@ -132,7 +132,8 @@ pub fn styles() -> ReadSignal<Styles> {
 /// sidebar sits on its colour, the card on paper); its motion is the root's motion level, since
 /// the UI kit's `SpaceLook` has none (reported to the UI kit); the rest of the appearance, the type
 /// included, is the person's settings' ([`crate::look`]). A switch or an edit only writes the Spaces, and `Ds`
-/// cross-fades the frame's layers itself.
+/// cross-fades the frame's layers itself. The root is the window's own height and the window never
+/// scrolls: what may be longer than it scrolls inside.
 #[component]
 pub fn Frame(spaces: Signal<Spaces>, children: Element) -> Element {
     let own = try_consume_context::<Signal<MailSettings>>()
@@ -145,6 +146,7 @@ pub fn Frame(spaces: Signal<Spaces>, children: Element) -> Element {
             system: crate::look::system(),
             look,
             material: Material::Window,
+            extent: RootExtent::Window,
             styles: styles(),
             custom_styles: crate::look::draws_styles(&own),
             surface: Some("window"),

@@ -182,6 +182,14 @@ pub async fn selection_size(
     Ok(export::select(store, query, now).await?.len())
 }
 
+/// What to do about a file that could not be created, where the name is what was wrong.
+fn another_name(source: &std::io::Error) -> &'static str {
+    match source.kind() {
+        std::io::ErrorKind::AlreadyExists => "; choose a name that does not exist yet",
+        _ => "",
+    }
+}
+
 /// Why mail could not be exported or imported as asked.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -189,7 +197,7 @@ pub enum TransferError {
     #[error("say which messages: a search, or inbox, sent, all…")]
     NoSelection,
     /// An export would not create the file it was told to write.
-    #[error("{}: {source}; choose a name that does not exist yet", .path.display())]
+    #[error("{}: {source}{}", .path.display(), another_name(.source))]
     NotCreated {
         path: PathBuf,
         #[source]

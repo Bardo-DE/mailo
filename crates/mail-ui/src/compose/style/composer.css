@@ -126,15 +126,20 @@
   margin-top: var(--s-4); 
 }
 .o-rq .rq-body p { margin: .3em 0; }
+/* Who wrote and when, then Show Quoted Text: in a narrow column the line wraps, nothing cut. */
+.o-rq .ds-button { height: auto; max-width: 100%; white-space: normal; line-height: var(--lh-read); }
+.o-rq .ds-button-label { min-width: 0; white-space: normal; text-align: start; }
 /* the / and @ menus sit at the caret; the glue measures where that is */
 .c-float { position: absolute; left: 0; top: 0; z-index: var(--z-menu); }
 /* the format bar over a selection: the UI kit's pop-up, segmented control and buttons in a row */
 .bubble {
   position: absolute; left: 0; top: 0; z-index: var(--z-menu); display: flex; align-items: center; gap: var(--s-4);
   padding: var(--s-4); background: var(--raise); border: var(--hair) solid var(--line); border-radius: var(--r-panel);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-pop); flex-wrap: wrap; max-width: 100%; box-sizing: border-box;
 }
 .link-field { width: 220px; padding: 0 var(--s-6); }
+/* The error under the link field starts where the field's text does. */
+.bubble [*|data-bubble=link] .ds-label { padding: 0 var(--s-6); }
 /* ⋯ › Show Plain Text: what the message carries as plain text, under the body */
 .plain { margin-top: var(--s-14); padding: var(--s-12) var(--s-14); white-space: pre-wrap; color: var(--ink); }
 /* the inset boxes of `reader.css` that the page draws with the softer line */
@@ -163,12 +168,16 @@
    in the flow of the box, which so has the pill's size: centred between the card's edges by its
    auto margins, covering nothing else the pointer wants, and pressed where it is drawn. */
 .send-at {
-  position: absolute; left: var(--side-w, 0px); right: 0; bottom: calc(var(--s-10) + var(--s-12)); width: max-content; margin: 0 auto;
-  z-index: var(--z-card);
+  position: absolute; left: var(--side-w, 0px); right: 0; bottom: var(--s-14); width: max-content; margin: 0 auto;
+  max-width: calc(100% - var(--side-w, 0px) - var(--s-14) * 2); z-index: var(--z-card);
 }
-.app.no-side .send-at { left: 0; }
-/* A toast stands above the composer's foot, whose buttons are in the same corner. */
-.app.writing .ds-toast { bottom: calc(var(--s-14) + var(--ctl-h-l) + var(--s-10) * 2); }
+.app.no-side .send-at { left: 0; max-width: calc(100% - var(--s-14) * 2); }
+/* The pill and the toast stand on one line, `--s-14` up, where the UI kit puts a toast; while a
+   message is written both stand above the composer's action row, whose buttons are there. The
+   toast is drawn by the UI kit's root, after the window and not in it. */
+.app.writing .send-at, .app.writing ~ .ds-overlay .ds-toast:not([*|data-place=top]) {
+  bottom: calc(var(--s-14) + var(--ctl-h-l) + var(--s-10) * 2);
+}
 /* The popover that names a template, and the time fields: as `.pick-time` is (`parts.css`). */
 .tpl-save { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); width: 260px; padding: var(--s-8); }
 .tpl-name, .remind-field { min-width: 0; width: 100%; }

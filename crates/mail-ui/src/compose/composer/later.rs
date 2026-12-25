@@ -223,15 +223,17 @@ pub async fn cancel_scheduled(shell: Signal<Shell>, draft: DraftId) -> Result<()
         tell(said.clone(), Follow::Nothing);
         return Err(said);
     }
-    // The pill was saying this send was scheduled; it is not any more.
-    if let Some(mut desk) = try_consume_context::<Desk>()
-        && desk
+    if let Some(mut desk) = try_consume_context::<Desk>() {
+        desk.taken_back.set(Some(draft));
+        // The pill was saying this send was scheduled; it is not any more.
+        if desk
             .outbox
             .peek()
             .as_ref()
             .is_some_and(|out| out.draft == draft)
-    {
-        desk.outbox.set(None);
+        {
+            desk.outbox.set(None);
+        }
     }
     // One that was to leave at once has no time to be queued again for.
     let Some(at) = at else {

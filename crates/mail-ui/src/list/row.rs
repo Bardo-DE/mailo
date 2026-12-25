@@ -318,11 +318,19 @@ fn Tags(summary: ThreadSummary, chips: Vec<String>, shown: bool) -> Element {
     let no_reply = mail_logic::follow_up::returned_words(&summary.follow_up);
     let muted = summary.mute == Mute::Muted;
     let files = matches!(summary.attachments, Attachments::Present { .. });
+    let (drawn, folded) = fold(chips);
     rsx! {
         if shown {
-            for name in chips {
+            for (name, text) in drawn {
                 span { key: "{name}", "data-chip": "{name}",
-                    Chip { variant: ChipVariant::Neutral, text: name.clone() }
+                    Chip { variant: ChipVariant::Neutral, text }
+                }
+            }
+            if !folded.is_empty() {
+                Tooltip { text: folded.join(", "),
+                    span { "data-chips-folded": "{folded.len()}",
+                        Chip { variant: ChipVariant::Neutral, text: "+{folded.len()}" }
+                    }
                 }
             }
         }
@@ -345,6 +353,36 @@ fn Tags(summary: ThreadSummary, chips: Vec<String>, shown: bool) -> Element {
             }
         }
     }
+}
+
+/// How many characters of labels a row draws: beyond it they would take the sender's room.
+const CHIP_CHARS: usize = 14;
+
+/// `chips` as a row draws them: each drawn label with its words, the first cut short when it
+/// alone is longer than the row has room for, and the labels there is no room for.
+fn fold(chips: Vec<String>) -> (Vec<(String, String)>, Vec<String>) {
+    let (mut drawn, mut folded) = (Vec::new(), Vec::new());
+    let mut used = 0;
+    for name in chips {
+        let long = name.chars().count();
+        if drawn.is_empty() {
+            let text = if long > CHIP_CHARS {
+                let mut cut: String = name.chars().take(CHIP_CHARS - 1).collect();
+                cut.push('…');
+                cut
+            } else {
+                name.clone()
+            };
+            used = long.min(CHIP_CHARS);
+            drawn.push((name, text));
+        } else if folded.is_empty() && used + long <= CHIP_CHARS {
+            used += long;
+            drawn.push((name.clone(), name));
+        } else {
+            folded.push(name);
+        }
+    }
+    (drawn, folded)
 }
 
 /// What a click on a row asks for, from its button and the keys held with it. Only the primary

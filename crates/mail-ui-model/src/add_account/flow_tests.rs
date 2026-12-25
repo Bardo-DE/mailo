@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::add_account::choices;
-use crate::add_account::form::{Protocol, Side};
+use crate::add_account::form::{Protocol, Servers, Side};
 
 const SECRET: &str = "s3cret-pass-4417";
 
@@ -200,8 +200,51 @@ fn a_failure_goes_back_to_the_list_and_retries_only_when_that_can_help() {
             Step::Failed { .. } if !retries => {}
             step => panic!("{fault:?}: {step:?}"),
         }
+        // Back is the form again where asking again can change it, and the list from there.
         let (flow, _) = after(None, failed().chain([Event::Back]));
+        match flow.step {
+            Step::SignIn { .. } if retries => {}
+            Step::Providers { .. } if !retries => {}
+            step => panic!("{fault:?}: {step:?}"),
+        }
+        let (flow, _) = after(None, failed().chain([Event::Back, Event::Back]));
         assert!(matches!(flow.step, Step::Providers { .. }));
+    }
+}
+
+#[test]
+fn typed_servers_come_back_after_a_failure_and_after_back() {
+    let at = || {
+        send("generic-imap", "ada@example.test", Some(SECRET))
+            .into_iter()
+            .chain([Event::Looked(Looked::Ask)])
+            .chain(
+                [
+                    Edit::Host(Side::Incoming, "mail.custom.test".to_owned()),
+                    Edit::Host(Side::Outgoing, "out.custom.test".to_owned()),
+                    Edit::Login("ada.login".to_owned()),
+                ]
+                .map(Event::Server),
+            )
+    };
+    let again = || [password(SECRET), Event::Submit, Event::Looked(Looked::Ask)];
+    let refused = at().chain([Event::Submit, Event::Failed(Fault::Refused.into())]);
+    let tried: Vec<Event> = refused.chain([Event::Retry]).chain(again()).collect();
+    let back: Vec<Event> = at().chain([Event::Back]).chain(again()).collect();
+    for events in [tried, back] {
+        let (flow, _) = after(None, events);
+        let Step::Servers { form, .. } = &flow.step else {
+            panic!("{:?}", flow.step)
+        };
+        assert_eq!(form.login, "ada.login");
+        let Servers::Mail {
+            incoming, outgoing, ..
+        } = &form.servers
+        else {
+            panic!("{form:?}")
+        };
+        assert_eq!(incoming.host, "mail.custom.test");
+        assert_eq!(outgoing.host, "out.custom.test");
     }
 }
 

@@ -286,7 +286,7 @@ fn every_smime_verdict_is_said_in_words_and_a_changed_or_forged_one_is_unmissabl
             },
             vec![
                 line(
-                    Tone::Unknown,
+                    Tone::Shut,
                     "Encrypted with S/MIME to certificates you hold no key for (CN=Cara, serial \
                      07), so it can’t be read here",
                 ),

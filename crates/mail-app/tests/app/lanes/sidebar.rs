@@ -468,7 +468,11 @@ fn copy_to_lists_a_conversation_in_the_folder_and_where_it_was_and_undo_takes_th
             "the copy took it out of the inbox"
         );
 
-        // Projects lists it now, beside the inbox.
+        // Projects lists it now, beside the inbox. Its place joins the sidebar as the copy is made,
+        // and moves the rows under it: only then does a click find what it is aimed at.
+        window.until("the sidebar has the place", |h| {
+            h.count(&format!(".ds-row[*|data-place=\"{PROJECTS}\"]")) == 2
+        });
         window.click(&format!(".ds-row[*|data-place=\"{PROJECTS}\"]"));
         window.until("Projects lists the copy", |h| {
             row_of(h, subject).is_some() && h.count(".list .ds-list-item") == 1

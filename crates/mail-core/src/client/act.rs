@@ -106,7 +106,7 @@ impl Act for Perform {
     }
 }
 
-/// Take back each of these, newest first.
+/// Take back each of these, newest first, as one change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TakeBack(pub Vec<Undo>);
 
@@ -120,28 +120,32 @@ pub struct TookBack {
 impl Act for TakeBack {
     type Done = TookBack;
 
+    /// In one commit, so what one action did is undone at once: nothing reads the store with half
+    /// of it taken back.
     async fn run(self, store: &Store, _now: Timestamp) -> TookBack {
         let accounts = acting_accounts(store).await;
-        let accounts = &accounts;
-        let asked: Vec<(Undo, bool)> = futures_util::stream::iter(self.0)
-            .then(|undo| async move {
-                let back = async {
-                    let mut write = store.write().await?;
-                    let back = crate::act::take_back_with(&mut write, accounts, &undo).await?;
-                    write.commit().await?;
-                    Ok::<_, StoreError>(back)
+        let taken = async {
+            let mut write = store.write().await?;
+            let (mut back, mut refused) = (Vec::new(), Vec::new());
+            for undo in &self.0 {
+                if crate::act::take_back_with(&mut write, &accounts, undo).await? {
+                    back.push(undo.clone());
+                } else {
+                    refused.push(undo.clone());
                 }
-                .await
-                .or_log_default("an undo could not be applied");
-                (undo, back)
-            })
-            .collect()
-            .await;
-        let (back, refused): (Vec<_>, Vec<_>) = asked.into_iter().partition(|(_, back)| *back);
-        let undos = |asked: Vec<(Undo, bool)>| asked.into_iter().map(|(undo, _)| undo).collect();
-        TookBack {
-            back: undos(back),
-            refused: undos(refused),
+            }
+            write.commit().await?;
+            Ok::<_, StoreError>(TookBack { back, refused })
+        }
+        .await
+        .or_log("an undo could not be applied");
+        // A write that failed took nothing back (said above): all of it is still there to take.
+        match taken {
+            Some(taken) => taken,
+            None => TookBack {
+                back: Vec::new(),
+                refused: self.0,
+            },
         }
     }
 }

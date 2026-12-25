@@ -15,7 +15,8 @@ use dioxus::prelude::*;
 use mail_core::client::provider::{Provider, provider};
 use mail_core::client::query::{Account, Counted, Counts};
 use mail_domain::AccountId;
-use mail_domain::{Filter, ReadState};
+use mail_domain::{Filter, MailboxRole};
+use mail_logic::mailbox_filter::{for_role, unread_in};
 use mail_ui_kit::data::account_rows;
 use mail_ui_kit::fetching::Fetching;
 use mail_ui_kit::menu::Floating;
@@ -44,10 +45,10 @@ pub(super) struct TileRow {
     pub paused: bool,
 }
 
-/// What a tile's count counts: its account's unread.
+/// What a tile's count counts: the unread in its account's Inbox, as the Inbox's own count does.
 pub(super) fn tile_filter(account: AccountId) -> Filter {
     Filter::And(vec![
-        Filter::Read(ReadState::Unread),
+        unread_in(for_role(MailboxRole::Inbox)),
         Filter::Account(account),
     ])
 }
@@ -225,9 +226,11 @@ pub(super) fn AccountTiles(
             })),
             onpick: move |account: Option<AccountId>| {
                 if several && shell.peek().account != account {
-                    shell.write().account = account;
+                    shell.write().choose_account(account);
                     pages.set(1);
                 }
+                // Also on the account listed already: the choice is made.
+                super::chosen();
             },
             // The mark is a button: an account waiting for a sign-in that was put off is asked
             // about again; any other trouble is the account's settings'.
@@ -294,7 +297,8 @@ fn bring_in(handle: Handle, account: AccountId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{all_status, status_of};
+    use super::{all_status, status_of, tile_filter};
+    use mail_domain::MailboxRole;
     use mail_ui_kit::widgets::pin_tile::PinStatus;
     use mail_ui_model::copy;
     use mail_ui_model::fetching::status::{StatusLine, Tone};
@@ -398,6 +402,30 @@ mod tests {
         ];
         for (statuses, want) in cases {
             assert_eq!(all_status(&statuses), want, "{statuses:?}");
+        }
+    }
+
+    #[test]
+    fn a_tile_counts_the_inbox_s_unread_and_not_what_is_binned() {
+        let summary = |role| mail_domain::ThreadSummary {
+            mailboxes: mail_domain::MailboxSet::only(role),
+            read: mail_domain::ReadState::Unread,
+            ..mail_domain::testing::summary()
+        };
+        let counts = |summary: &mail_domain::ThreadSummary| {
+            tile_filter(summary.account.clone()).fit(&mail_domain::MatchCtx {
+                summary,
+                corpus: None,
+                folders: &[],
+                sizes: &[],
+                cc: &[],
+                vips: &[],
+                now: jiff::Timestamp::now(),
+            })
+        };
+        assert!(counts(&summary(MailboxRole::Inbox)));
+        for role in [MailboxRole::Trash, MailboxRole::Spam, MailboxRole::Sent] {
+            assert!(!counts(&summary(role)), "{role:?}");
         }
     }
 }

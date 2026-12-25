@@ -106,7 +106,6 @@ pub fn RulesList(
                 leading: add_mark(),
                 title: copy::controls::NEW_RULE,
                 size: RowSize::Settings,
-                accessory: Accessory::Chevron,
                 onclick: {
                     let account = row.id.clone();
                     move |_| open(shell, RulesAt::Rule(account.clone(), None))

@@ -235,6 +235,9 @@ pub struct Flow {
     providers: Arc<Providers>,
     /// The address of an account being signed in again.
     prefill: Option<String>,
+    /// The servers last typed by hand, and the address they were typed for: they come back when
+    /// that address is looked up again, after a failure or Back. No secret is in them.
+    typed: Option<(String, ServerForm)>,
     pub step: Step,
 }
 
@@ -244,6 +247,7 @@ impl Flow {
             choices: super::choices(&providers),
             providers,
             prefill,
+            typed: None,
             step: listing(),
         }
     }
@@ -262,6 +266,7 @@ impl Flow {
             choices,
             providers,
             prefill,
+            mut typed,
             step,
         } = self;
         let (step, todo) = match (step, event) {
@@ -364,21 +369,24 @@ impl Flow {
                     form,
                 },
                 Event::Submit,
-            ) => match form.setup(&address, password, now) {
-                Ok((setup, password)) => add(choice, address, setup, Some(password), None),
-                Err(back) => {
-                    let (form, password) = *back;
-                    (
-                        Step::Servers {
-                            choice,
-                            address,
-                            password,
-                            form,
-                        },
-                        None,
-                    )
+            ) => {
+                typed = Some((address.clone(), form.kept()));
+                match form.setup(&address, password, now) {
+                    Ok((setup, password)) => add(choice, address, setup, Some(password), None),
+                    Err(back) => {
+                        let (form, password) = *back;
+                        (
+                            Step::Servers {
+                                choice,
+                                address,
+                                password,
+                                form,
+                            },
+                            None,
+                        )
+                    }
                 }
-            },
+            }
             (
                 Step::Looking {
                     choice,
@@ -386,7 +394,7 @@ impl Flow {
                     password,
                 },
                 Event::Looked(looked),
-            ) => found(choice, address, password, looked),
+            ) => found(choice, address, password, looked, typed.as_ref()),
             (
                 Step::Browser {
                     choice,
@@ -496,9 +504,29 @@ impl Flow {
                 },
                 Event::Retry,
             ) if failure.fault.retries() => (asked(choice, address), None),
-            (Step::SignIn { .. } | Step::Servers { .. } | Step::Failed { .. }, Event::Back) => {
-                (listing(), None)
+            // Back is one form back: from the servers to the address and password, and from a
+            // failure that asking again can change.
+            (
+                Step::Servers {
+                    choice,
+                    address,
+                    form,
+                    ..
+                },
+                Event::Back,
+            ) => {
+                typed = Some((address.clone(), form.kept()));
+                (asked(choice, address), None)
             }
+            (
+                Step::Failed {
+                    choice,
+                    address,
+                    failure,
+                },
+                Event::Back,
+            ) if failure.fault.retries() => (asked(choice, address), None),
+            (Step::SignIn { .. } | Step::Failed { .. }, Event::Back) => (listing(), None),
             (step, _) => (step, None),
         };
         (
@@ -506,6 +534,7 @@ impl Flow {
                 choices,
                 providers,
                 prefill,
+                typed,
                 step,
             },
             todo,
@@ -646,6 +675,7 @@ fn found(
     address: String,
     password: Option<Password>,
     looked: Looked,
+    typed: Option<&(String, ServerForm)>,
 ) -> (Step, Option<Do>) {
     match (looked, password) {
         (
@@ -686,7 +716,10 @@ fn found(
         ),
         (Looked::Ask, Some(password)) => (
             Step::Servers {
-                form: ServerForm::guessed(mail_core::client::discover::typed_domain(&address)),
+                form: match typed {
+                    Some((of, form)) if *of == address => form.kept(),
+                    _ => ServerForm::guessed(mail_core::client::discover::typed_domain(&address)),
+                },
                 choice,
                 address,
                 password,

@@ -204,13 +204,19 @@ fn on_listed(
     }
 }
 
-/// Open row `at` of `threads`, as a plain click on it does.
+/// Open row `at` of `threads`, as a plain click on it does; where the list and the reader are not
+/// shown together, only stand on it.
 fn open_at(mut shell: Signal<Shell>, threads: &[ThreadSummary], messages: &[MessageId], at: usize) {
     let Some(row) = threads.get(at) else {
         return;
     };
-    match messages.get(at) {
-        Some(message) if messages.len() == threads.len() => {
+    let message = messages.get(at).filter(|_| messages.len() == threads.len());
+    if shell.peek().walks() {
+        shell.write().rest_on(row.id, message.copied());
+        return;
+    }
+    match message {
+        Some(message) => {
             shell.write().open_message(row.id, *message, at);
         }
         _ => shell.write().open(row.id),
@@ -505,18 +511,56 @@ pub fn ThreadList(
                 };
                 on_whole_list(shell, pages, read, Whole::OpenLast);
             }
-            // The row gone back from is the keyboard's: Return opens it again.
-            "Enter" if shell.peek().open.is_none() && shell.peek().rested.is_some() => {
-                shell.write().reopen();
-            }
             _ => return,
         }
         event.prevent_default();
         event.stop_propagation();
     };
+    // Page Up and Page Down go a screenful on from the cursor, as the list measures one, and do
+    // there what an arrow does. A heading landed on is passed over to the row under it.
+    let paged = order.clone();
+    let on_page = move |slot: Slot| {
+        let row = paged
+            .iter()
+            .skip_while(|one| **one != slot)
+            .find(|one| !matches!(one, Slot::Band(_) | Slot::TopHeading | Slot::ServerHeading));
+        let mut shell = shell;
+        match row {
+            Some(Slot::Thread(thread)) => {
+                let at = threads.peek().iter().position(|row| row.id == *thread);
+                if let Some(at) = at {
+                    open_at(shell, &threads.peek(), &messages.peek(), at);
+                }
+            }
+            Some(Slot::Message(message)) => {
+                let at = messages.peek().iter().position(|one| one == message);
+                if let Some(at) = at {
+                    open_at(shell, &threads.peek(), &messages.peek(), at);
+                }
+            }
+            Some(Slot::Top(thread) | Slot::Server(thread)) => {
+                if shell.peek().walks() {
+                    shell.write().rest_on(*thread, None);
+                } else {
+                    shell.write().open(*thread);
+                }
+            }
+            Some(Slot::Draft(key)) => {
+                let found = drafts()
+                    .iter()
+                    .find(|draft| draft.id.to_string() == *key)
+                    .map(|draft| draft.id);
+                shell.write().draft_cursor = found;
+            }
+            Some(Slot::Band(_) | Slot::TopHeading | Slot::ServerHeading) | None => {}
+        }
+    };
     // Return on a draft opens it: the arrows only rest there, and keep the keyboard.
     let pick_slot = move |slot: Slot| {
         let Slot::Draft(key) = slot else {
+            // Return on a conversation's row stood on opens it.
+            let mut shell = shell;
+            shell.write().reopen();
             return;
         };
         let found = drafts()
@@ -717,6 +761,10 @@ pub fn ThreadList(
                         overscan: Some(overscan()),
                         page_rows: PAGE_AHEAD,
                         cursor,
+                        onpage: EventHandler::new(on_page),
+                        // Where the keyboard goes when what had it is gone: a card closed over
+                        // a row its action took away.
+                        common: mail_ui_kit::common::tagged("focus-home", "list"),
                         // Only drafts are picked by Return here: a conversation's Return is the
                         // window's.
                         onpick: (!drafts().is_empty()).then(|| EventHandler::new(pick_slot)),
@@ -901,11 +949,13 @@ fn dress(
     names: &BTreeMap<LabelId, String>,
     highlight: &mail_core::client::search::Highlight,
 ) -> Dress {
-    let chips: Vec<String> = summary
+    let mut chips: Vec<String> = summary
         .labels
         .iter()
         .filter_map(|id| names.get(id).cloned())
         .collect();
+    // By name, as the sidebar lists them: a label's id says nothing of where it goes.
+    chips.sort();
     let via = several
         .then(|| accounts.iter().find(|row| row.id == summary.account))
         .flatten()

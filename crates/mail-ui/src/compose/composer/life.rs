@@ -140,6 +140,12 @@ pub async fn load(client: &Client, draft: DraftId, compose: &ComposeSettings) ->
     let mut page = Page::opened(&stored, Vec::new(), attached, &inline);
     super::signoff::adopt(client, &mut page).await;
     page.format = format_of(client, &stored, compose).await;
+    // A draft whose send failed says why where it is written again.
+    if let SendState::Failed { retry, reason } = &stored.state
+        && let Some((why, _)) = super::pill::not_sent(retry, reason)
+    {
+        page.notice = Some(why);
+    }
     Some(page)
 }
 

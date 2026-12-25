@@ -404,8 +404,8 @@ fn back(shell: Signal<Shell>) {
     leave(shell);
 }
 
-/// The panel goes, whatever it listed, the search staying what was typed, and the keyboard goes
-/// back to the window. A find typed empty is over, and one with words stays marked.
+/// The panel goes, whatever it listed, the search staying what was typed; its card gives the
+/// keyboard back to what had it. A find typed empty is over, and one with words stays marked.
 fn leave(mut shell: Signal<Shell>) {
     if shell.peek().bar != Bar::Closed {
         let mut write = shell.write();
@@ -418,5 +418,4 @@ fn leave(mut shell: Signal<Shell>) {
             write.find = None;
         }
     }
-    mail_ui_kit::host::Host::focus_app();
 }

@@ -1,6 +1,6 @@
 //! What a message has attached, and saving it.
 //!
-//! The parts are a strip of tiles under the body: a thumbnail (`thumb.rs`) that opens Peek, or a
+//! The parts are tiles under the body, wrapping to further rows: a thumbnail (`thumb.rs`) that opens Peek, or a
 //! paperclip for a part not yet here, over the name and the size, with Save or Download. The tile
 //! keeps its width and its one line of name however long the name is: the name is cut short
 //! before its extension, which stays.
@@ -205,7 +205,7 @@ pub(super) fn Attachments(
                         }
                     },
                     Name { name: name.clone() }
-                    Label { text: row.size.clone(), role: LabelRole::Tertiary, style: LabelStyle::Footnote, common: classed(shared::truncate) }
+                    Label { text: row.size.clone(), role: LabelRole::Secondary, style: LabelStyle::Footnote, common: classed(shared::truncate) }
                 }
                 Button {
                     bezel: Bezel::Inline,

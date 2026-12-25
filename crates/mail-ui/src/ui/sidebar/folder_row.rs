@@ -17,8 +17,8 @@ use mail_ui_kit::view::{Source, folder_of};
 use mail_ui_model::copy;
 use ui_components::base::press::Press;
 use ui_components::base::vocab::RowState;
-use ui_components::components::lists::row::confirm::RowConfirm;
 use ui_components::components::lists::row::row::{Outline, RowMounted};
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 
@@ -197,34 +197,45 @@ pub(super) fn FolderRow(
     } else {
         Outline::Leaf
     };
-    // Deleting a folder that holds mail asks in the row's own line.
+    // Deleting a folder that holds mail asks in an alert: the row is too narrow for the question.
     let confirm = match &now {
         Open::Confirm { spot: at, messages } if *at == spot => {
             let delete = at.clone();
-            Some(RowConfirm {
-                question: copy::confirm::delete_folder(&name, &copy::status::messages(*messages)),
-                confirm: copy::controls::DELETE_FOLDER_AND_MAIL.to_owned(),
-                destructive: true,
-                on_confirm: EventHandler::new({
-                    let account = account.clone();
-                    move |()| {
-                        let work = FolderWork::Delete {
-                            path: delete.path.clone(),
-                            non_empty: NonEmpty::Allow,
-                        };
-                        run(
-                            wires,
-                            account.clone(),
-                            Some(delete.path.clone()),
-                            work,
-                            delimiter,
-                        );
-                    }
-                }),
-                on_cancel: EventHandler::new(move |()| open.set(Open::Closed)),
-            })
+            let account = account.clone();
+            let on_confirm = EventHandler::new(move |()| {
+                let work = FolderWork::Delete {
+                    path: delete.path.clone(),
+                    non_empty: NonEmpty::Allow,
+                };
+                open.set(Open::Closed);
+                run(
+                    wires,
+                    account.clone(),
+                    Some(delete.path.clone()),
+                    work,
+                    delimiter,
+                );
+            });
+            rsx! {
+                Alert {
+                    title: copy::confirm::delete_folder(&name, &copy::status::messages(*messages)),
+                    style: AlertStyle::Critical,
+                    buttons: vec![
+                        AlertButton::new(
+                            copy::controls::DELETE_FOLDER_AND_MAIL,
+                            AlertRole::Destructive,
+                            on_confirm,
+                        ),
+                        AlertButton::new(
+                            copy::controls::CANCEL,
+                            AlertRole::Cancel,
+                            EventHandler::new(move |()| open.set(Open::Closed)),
+                        ),
+                    ],
+                }
+            }
         }
-        _ => None,
+        _ => rsx! {},
     };
     let accessory = count.map_or(Accessory::None, |count| {
         Accessory::Badge(u32::try_from(count).unwrap_or(u32::MAX))
@@ -244,7 +255,6 @@ pub(super) fn FolderRow(
             title: name.clone(),
             edit: editing,
             accessory,
-            confirm,
             state: RowState { selection: current, drop, ..RowState::default() },
             outline,
             on_toggle: move |to| disclosure.set(to),
@@ -262,6 +272,7 @@ pub(super) fn FolderRow(
             }
         }
         {menus}
+        {confirm}
     }
 }
 

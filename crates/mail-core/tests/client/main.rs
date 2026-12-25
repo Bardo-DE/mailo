@@ -504,6 +504,36 @@ fn a_command_is_done_off_the_callers_thread_and_says_its_generation() {
 }
 
 #[test]
+fn what_one_action_did_is_taken_back_in_one_commit() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    add(&store, 1, "one@example.test");
+    let threads = [1, 2].map(|n| {
+        let thread = mail_domain::ThreadId::generate();
+        run(seed::put(&store, &[seed::record(&account(1), thread, n)]));
+        thread
+    });
+    let archived = done(
+        client.act(mail_core::client::Perform {
+            ops: threads
+                .map(|thread| (thread, mail_domain::Op::Archive))
+                .to_vec(),
+            alone: Vec::new(),
+            then_erase: false,
+        }),
+    )
+    .expect("done");
+    let undos: Vec<_> = archived.done.into_iter().map(|(_, _, undo)| undo).collect();
+    assert_eq!(undos.len(), 2);
+    let before = *store.generation().borrow();
+
+    let took = done(client.act(mail_core::client::TakeBack(undos))).expect("done");
+
+    assert_eq!(took.done.back.len(), 2);
+    assert_eq!(took.generation.0, before.0 + 1);
+}
+
+#[test]
 fn what_was_given_before_a_stop_is_still_done() {
     let (store, _dir) = on_disk();
     let client = client(&store);

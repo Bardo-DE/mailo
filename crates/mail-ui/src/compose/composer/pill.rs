@@ -30,7 +30,7 @@ pub enum Ring {
     Spin,
     /// Done.
     Full,
-    /// Stopped where it failed.
+    /// Stopped where it failed: a warning mark, no ring.
     Still,
 }
 
@@ -111,30 +111,35 @@ pub fn face(
         SendState::Sending => Some(calm("Sending…".to_owned(), Ring::Spin, Offer::Nothing)),
         SendState::Sent { at, .. } => (now.duration_since(*at) < SENT_STAYS)
             .then(|| calm("Sent".to_owned(), Ring::Full, Offer::Nothing)),
-        SendState::Failed { retry, reason } => Some(match retry {
-            Retry::Now => calm("Trying again…".to_owned(), Ring::Spin, Offer::Nothing),
-            Retry::After(_) => failed("Not sent yet · will try again".to_owned(), Mood::Nudge),
-            Retry::NeedsReauth => failed(
-                "Not sent · sign in to the account again".to_owned(),
-                Mood::Shake,
-            ),
-            Retry::NeedsGrant => failed(
-                "Not sent · allow Mail to use the account again".to_owned(),
-                Mood::Shake,
-            ),
-            Retry::Fatal => failed(format!("Not sent: {reason}"), Mood::Fatal),
+        SendState::Failed { retry, reason } => Some(match not_sent(retry, reason) {
+            Some((text, mood)) => failed(text, mood),
+            None => calm("Trying again…".to_owned(), Ring::Spin, Offer::Nothing),
         }),
     }
 }
 
-/// Where a stopped ring rests: two sevenths of it left, as mailo's pill always drew it.
-const STILL: Fraction = Fraction(702);
+/// What a send that did not go says, on the pill and over the draft when it is opened. `None`
+/// for one being tried again now.
+pub(super) fn not_sent(retry: &Retry, reason: &str) -> Option<(String, Mood)> {
+    Some(match retry {
+        Retry::Now => return None,
+        Retry::After(_) => ("Not sent yet · will try again".to_owned(), Mood::Nudge),
+        Retry::NeedsReauth => (
+            "Not sent · sign in to the account again".to_owned(),
+            Mood::Shake,
+        ),
+        Retry::NeedsGrant => (
+            "Not sent · allow Mail to use the account again".to_owned(),
+            Mood::Shake,
+        ),
+        Retry::Fatal => (format!("Not sent: {reason}"), Mood::Fatal),
+    })
+}
 
 impl Face {
     /// How much of the grace period has gone, for the UI kit's ring, which shows what is left. `due` is
     /// when the grace period ends, which a countdown drains towards from `grace` before it. Every
-    /// other face is drawn as a ring with nothing gone, except a stopped one, which rests where it
-    /// failed.
+    /// other face has nothing gone.
     fn gone(&self, due: Timestamp, grace: jiff::SignedDuration, now: Timestamp) -> Fraction {
         match self.ring {
             Ring::Countdown => {
@@ -146,8 +151,7 @@ impl Face {
                 let share = (grace - left) * 1000 / grace;
                 Fraction(u16::try_from(share).unwrap_or(1000))
             }
-            Ring::Spin | Ring::Full => Fraction(0),
-            Ring::Still => STILL,
+            Ring::Spin | Ring::Full | Ring::Still => Fraction(0),
         }
     }
 }
@@ -238,6 +242,17 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
                 mood: face.mood.to_kit(),
                 action: face.offer.to_kit(),
                 refusal: out.refused,
+                stopped: face.ring == Ring::Still,
+                onopen: move |()| {
+                    // The desk's task: the pill, and this view with it, goes at once.
+                    desk.spawn(super::desk::reopen(desk, shell, draft));
+                    let mut outbox = desk.outbox;
+                    outbox.set(None);
+                },
+                ondismiss: move |()| {
+                    let mut outbox = desk.outbox;
+                    outbox.set(None);
+                },
                 onundo: move |()| {
                     spawn(async move {
                         #[expect(

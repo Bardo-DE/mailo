@@ -359,6 +359,30 @@ impl ServerForm {
         Ok(read)
     }
 
+    /// The form as typed, its token left out: what a sign-in that failed comes back to.
+    pub(super) fn kept(&self) -> ServerForm {
+        let servers = match &self.servers {
+            Servers::Mail {
+                receives,
+                incoming,
+                outgoing,
+            } => Servers::Mail {
+                receives: *receives,
+                incoming: incoming.clone(),
+                outgoing: outgoing.clone(),
+            },
+            Servers::Jmap { session, .. } => Servers::Jmap {
+                session: session.clone(),
+                token: Password::default(),
+            },
+        };
+        ServerForm {
+            domain: self.domain.clone(),
+            servers,
+            login: self.login.clone(),
+        }
+    }
+
     /// What the account at `address` is set up with, and the secret it signs in with: `password`,
     /// or the token typed for JMAP. The form comes back when something in it is wrong.
     pub fn setup(
