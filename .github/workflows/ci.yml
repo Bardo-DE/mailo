@@ -1,10 +1,14 @@
 name: CI
 
+# The checks. A pull request runs them here; a push to master and a `v` tag run them as the
+# `checks` job of release.yml, which publishes nothing unless they pass.
 on:
-  push:
-    branches: [master, main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -18,15 +22,14 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 # A new push to a pull request cancels the run for the push before it, which nobody reads any
-# more. Runs on master each have their own group (the run id), so none is cancelled there.
+# more. Other runs each have their own group (the run id), so none is cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # A pull request runs `check`, `live`, `relay` and `licences`: the gates, real sockets, the push
-# relay and licences, all on Linux. The other distributions and macOS and Windows run on master
-# (and by hand), where a failure is fixed forward, so a pull request does not wait on the slowest
-# runner in the file.
+# relay and licences, all on Linux. The other distributions and macOS and Windows run on master,
+# on a tag and by hand, so a pull request does not wait on the slowest runner in the file.
 jobs:
   # The gates that need no servers and no window. Everything here must pass for every push.
   check:
@@ -253,55 +256,6 @@ jobs:
       - name: Default features
         if: runner.os == 'macOS'
         run: cargo check --workspace --all-targets
-
-  # The Windows MSI, unsigned, on every push to master and by hand: an artifact of the run, not a
-  # release. The macOS app and the Linux packages are released (release.yml).
-  #
-  # Signing is left out. Where it would go: the Windows MSI with `signtool` after `cargo wix` below
-  # (a code-signing certificate as a secret), which does not exist yet, so Windows SmartScreen
-  # warns, as README says.
-  package:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
-    # WiX Toolset v3, which cargo-wix drives, is on the windows-2022 image; the MSI step installs
-    # it where it is not.
-    runs-on: windows-2022
-    # One release build (fat LTO over one codegen unit, about two and a half times a thin build)
-    # and the packaging tools, cold.
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: package
-
-      # An MSI through cargo-wix, registering mailo for mailto: links.
-      - name: Release build
-        run: cargo build --release --locked --no-default-features -p mail-app --bin mailo
-      - name: Icon
-        shell: bash
-        run: |
-          mkdir -p target/wix
-          cp packaging/windows/mailo.ico target/wix/mailo.ico
-      - name: MSI
-        shell: pwsh
-        run: |
-          cargo install --locked cargo-wix
-          if ($env:WIX) {
-            $wix = $env:WIX
-          } else {
-            choco install wixtoolset --version 3.14.1 -y --no-progress
-            $wix = Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.14'
-          }
-          cargo wix --package mail-app --no-build --nocapture `
-            --bin-path (Join-Path $wix 'bin') `
-            --include packaging/windows/main.wxs `
-            --output target/wix/mailo-x86_64.msi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mailo-windows
-          path: target/wix/*.msi
-          if-no-files-found: error
 
   # The push relay (relay/, a Cloudflare Worker in TypeScript): its types, its tests inside workerd
   # through Miniflare (nothing deployed, no Cloudflare account), and its npm licences against the

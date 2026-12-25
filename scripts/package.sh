@@ -8,15 +8,17 @@
 #   deb      cargo install cargo-deb
 #   rpm      cargo install cargo-generate-rpm
 #   flatpak  flatpak-builder, and flatpak-builder-tools' flatpak-cargo-generator.py on PATH
-#            (https://github.com/flatpak/flatpak-builder-tools, cargo/), which needs python3
-#            with aiohttp and toml (or tomlkit)
+#            (packaging/flatpak/fetch-generator.sh <folder> fetches the one releases use),
+#            which needs git and python3 with aiohttp and tomlkit; and the flathub remote for
+#            this user (flatpak remote-add --user), where the runtime and SDK come from
 # A missing tool is reported and that format skipped; the script fails only if a build that
 # was attempted fails, or if a format named on the command line could not be attempted.
 #
 # The .deb and .rpm need a release build (`cargo build --release -p mail-app`), which this
 # script makes once. The packages land in target/debian/, target/generate-rpm/ and
 # target/flatpak/. MAILO_PACKAGE_VERSION, when set, is the .deb's and the .rpm's version in place
-# of mail-app's (the release workflow's `0.1.0~daily.N`).
+# of mail-app's (the release workflow's `0.1.0~daily.N`). The Flatpak is built with no
+# MAILO_BUILD: its updates are not mailo's own to make.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -89,7 +91,9 @@ flatpak() {
     flatpak-builder --user --force-clean --install-deps-from=flathub \
         --repo="$target/flatpak/repo" "$target/flatpak/build" "$manifest" ||
         { failed=$((failed + 1)); return; }
-    flatpak build-bundle "$target/flatpak/repo" "$target/flatpak/mailo.flatpak" \
+    # --runtime-repo: installing the bundle fetches the runtime from there.
+    flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+        "$target/flatpak/repo" "$target/flatpak/mailo.flatpak" \
         io.github.PoHsuanLai.mailo || failed=$((failed + 1))
 }
 

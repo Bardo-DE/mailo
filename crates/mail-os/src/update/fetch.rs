@@ -9,7 +9,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The most the list of releases is read to. GitHub gives some 2 KB to a release and 1.7 KB to
-/// each of its files, so a page of 30 of mailo's, six files each, is under 400 KB before their
+/// each of its files, so a page of 30 of mailo's, ten files each, is under 600 KB before their
 /// notes; 30 releases of a busier project (14 files each, long notes) measured 813 KB.
 const MAX_LIST: usize = 8 * 1024 * 1024;
 

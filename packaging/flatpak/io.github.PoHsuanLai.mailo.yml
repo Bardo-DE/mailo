@@ -1,6 +1,6 @@
 # The Flatpak build of mailo. Built by `scripts/package.sh flatpak`, which first writes
 # `cargo-sources.json` (every crate and git dependency in Cargo.lock, for a build with no network)
-# with flatpak-builder-tools' `flatpak-cargo-generator.py`.
+# with flatpak-builder-tools' `flatpak-cargo-generator.py` (`fetch-generator.sh` pins one).
 #
 # Permissions, and why each one:
 #   network                     mail servers, OAuth sign-in, a message's consented remote images
@@ -14,7 +14,9 @@
 # printing through the print portal. mailo's own store is under ~/.var/app/<id>/.
 app-id: io.github.PoHsuanLai.mailo
 runtime: org.freedesktop.Platform
-runtime-version: '24.08'
+# The runtime's branch also chooses the Rust the sandbox builds with (rust-toolchain.toml's pin
+# is rustup's, which is not there): it must be at least Cargo.toml's `rust-version`.
+runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable

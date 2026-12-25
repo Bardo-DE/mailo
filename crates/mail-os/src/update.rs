@@ -1,7 +1,7 @@
 //! A newer mailo, found, fetched and put in place of the running one.
 //!
 //! Each release (`.github/workflows/release.yml`) carries `update.json`, which names its build,
-//! its tag and each file with its SHA-256, and `update.json.sig`, the manifest's Ed25519
+//! its tag and files of it with their SHA-256, and `update.json.sig`, the manifest's Ed25519
 //! signature. What is trusted is that signature, against the public key built in
 //! (`packaging/update-key.pub`): a release is taken only when its manifest is signed, names the
 //! release it was found under and a build above the running one, and a file only with the hash
@@ -17,7 +17,7 @@
 //!
 //! Only a mailo built by the release workflow looks ([`Running::here`]): one built by hand has
 //! build 0, and is someone's own, not to be replaced. macOS only, for now: the Linux packages are
-//! the package manager's to update.
+//! the package manager's to update, and the Windows MSI is run by hand.
 
 pub mod fetch;
 pub mod install;
@@ -26,7 +26,7 @@ pub mod manifest;
 use std::fmt;
 use std::path::PathBuf;
 
-/// Which releases a mailo follows: the daily each push to master publishes, or only the stable
+/// Which releases a mailo follows: the daily a push to master publishes, or only the stable
 /// releases a person publishes from a `v` tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
