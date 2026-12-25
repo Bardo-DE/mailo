@@ -293,8 +293,13 @@ fn until(harness: &mut Harness, what: &str, done: impl Fn(&Harness) -> bool) {
 
 /// Advance until the open newsletter's frame is mounted and its inline logo, a `data:` image
 /// the frame decodes off the thread that draws, has its size: the document is read from the
-/// store and laid out by other threads, so a press that opens it has not drawn it yet.
+/// store and laid out by other threads, so a press that opens it has not drawn it yet. The
+/// warning about its second link comes with the sender's checks and moves the frame down, so a
+/// place in the frame is measured only once the warning is there.
 fn until_laid_out(harness: &mut Harness) {
+    until(harness, "the warning over the newsletter", |h| {
+        h.count(".trust-warn") == 1
+    });
     until(harness, "the newsletter's frame to be laid out", |h| {
         h.frame(FRAME)
             .and_then(|frame| frame.width(LOGO))
