@@ -17,7 +17,7 @@ fn account_row() -> String {
 
 /// The menu button named `label`.
 fn menu(label: &str) -> String {
-    format!("button[*|aria-label=\"{label}\"]")
+    format!("button[aria-label=\"{label}\"]")
 }
 
 #[test]

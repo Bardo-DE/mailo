@@ -198,15 +198,15 @@ async fn every_state_of_the_composer_draws() {
             Box::new(|page: &mut Page| page.float = Float::EmojiPicker),
         ),
         (
-            "pick-time\"",
+            "data-ask=\"time\"",
             Box::new(|page: &mut Page| page.float = Float::PickTime("tomorrow 9".to_owned())),
         ),
         (
-            "pick-time\"",
+            "data-ask=\"time\"",
             Box::new(|page: &mut Page| page.float = Float::PickTime("2020-01-01 10:00".to_owned())),
         ),
         (
-            "tpl-save\"",
+            "data-ask=\"template\"",
             Box::new(|page: &mut Page| page.float = Float::SaveTemplate("Weekly".to_owned())),
         ),
         (

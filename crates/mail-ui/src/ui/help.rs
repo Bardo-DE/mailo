@@ -50,7 +50,7 @@ pub(in crate::ui) fn HelpSheets(shell: Signal<Shell>) -> Element {
             attach: Attach::Window,
             common: in_card(),
             onclose: move |()| close(shell),
-            div { class: css::help_sheet,
+            div { class: mail_ui_kit::style::text_sheet,
                 Label { text: title, style: LabelStyle::Title }
                 match sheet {
                     HelpSheet::Shortcuts(typed) => rsx! { Shortcuts { shell, typed } },

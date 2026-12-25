@@ -6,3 +6,4 @@ __pycache__/
 # Written by scripts/package.sh flatpak, from Cargo.lock.
 /packaging/flatpak/cargo-sources.json
 /.flatpak-builder/
+/scripts/css/node_modules/

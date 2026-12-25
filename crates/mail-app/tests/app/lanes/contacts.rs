@@ -77,7 +77,7 @@ fn a_vcard_imports_from_the_command_panel_and_a_group_expands_in_to() {
             h.count(".ds-menu .ds-menu-item") > 0
         });
         window.press(&[], Key::Enter, 1);
-        let to = ".c-props [*|data-row=to]";
+        let to = ".c-props [data-row=to]";
         window.until("both are in To", |h| {
             chips(h, to) == 2
                 && h.text_of(to)
@@ -91,7 +91,7 @@ fn a_sender_is_renamed_from_their_name_in_the_reader() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;
         window.open_subject("Flight to the conference");
-        let name = ".msg-head [*|data-row=from] .person-name";
+        let name = ".msg-head [data-row=from] .person-name";
         window.until("the reader names the sender", |h| h.count(name) >= 1);
         let at = window.centre(name);
         window
@@ -99,7 +99,7 @@ fn a_sender_is_renamed_from_their_name_in_the_reader() {
             .press(at, ui_components::base::press::PointerButton::Secondary);
         window.menu_item(copy::menus::EDIT_CONTACT);
         window.until("the editor asks for the name", |h| {
-            h.is_focused(".contact-editor input")
+            h.is_focused("[data-ask=contact] input")
         });
         // The field starts with the name the mail gave: once it shows it, select it all and type
         // over it.
@@ -111,14 +111,14 @@ fn a_sender_is_renamed_from_their_name_in_the_reader() {
             })
             .await;
         window.until("the field shows the name the mail gave", |h| {
-            h.attr(".contact-editor input", "value").as_deref() == Some("Ada Lovelace")
+            h.attr("[data-ask=contact] input", "value").as_deref() == Some("Ada Lovelace")
         });
         // Typed with no pause after the chord: the window redraws a few more times as the editor
         // settles, and a redraw in the pause would lose the selection too.
         window.harness.chord(&[PRIMARY], Key::Char('a'));
         window.type_text("Ada King");
         window.until("the field holds the new name", |h| {
-            h.attr(".contact-editor input", "value").as_deref() == Some("Ada King")
+            h.attr("[data-ask=contact] input", "value").as_deref() == Some("Ada King")
         });
         window.press(&[], Key::Enter, 1);
         window
@@ -134,7 +134,7 @@ fn a_sender_is_renamed_from_their_name_in_the_reader() {
                     .is_some_and(|name| name == "Ada King")
             })
             .await;
-        window.until("the editor closes", |h| h.count(".contact-editor") == 0);
+        window.until("the editor closes", |h| h.count("[data-ask=contact]") == 0);
     });
 }
 
@@ -168,7 +168,7 @@ fn return_or_tab_before_the_book_answers_is_about_what_is_typed() {
             window.press(&[], key, 1);
             drop(readers);
 
-            let to = ".c-props [*|data-row=to]";
+            let to = ".c-props [data-row=to]";
             window.until("one person is in To", |h| chips(h, to) == 1);
             let said = window.text(to);
             assert!(

@@ -110,7 +110,7 @@ fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
 
         // The account's tile: its own menu, and not the Space's around it as well.
         let tile = format!(
-            "[*|role=\"group\"][*|aria-label=\"{}\"] [*|aria-label^=\"{ME}\"]",
+            "[role=\"group\"][aria-label=\"{}\"] [aria-label^=\"{ME}\"]",
             copy::aria::ACCOUNTS_IN_SPACE
         );
         right_click(&mut window, &tile);
@@ -149,7 +149,7 @@ fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
         );
 
         // Delete Space… asks; Escape keeps the Space; asked again and confirmed, it goes.
-        let asking = ".ds-alert[*|data-style=critical]";
+        let asking = ".ds-alert[data-style=critical]";
         right_click(&mut window, name);
         assert_eq!(last_row(&window), copy::controls::DELETE_SPACE);
         menu_item(&mut window.harness, copy::controls::DELETE_SPACE);
@@ -176,11 +176,11 @@ fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
         // A folder's rename, begun from its menu: Escape ends it, and so does going to another
         // folder, and neither writes the name.
         let renaming = format!(
-            ".ds-row input[*|aria-label=\"{}\"]",
+            ".ds-row input[aria-label=\"{}\"]",
             copy::fields::FOLDER_NAME
         );
         let begin = |window: &mut Window| {
-            right_click(window, &format!(".ds-row[*|data-place=\"{PROJECTS}\"]"));
+            right_click(window, &format!(".ds-row[data-place=\"{PROJECTS}\"]"));
             menu_item(&mut window.harness, copy::menus::RENAME);
             window.until("the rename field has its name selected", |h| {
                 h.count(".ds-menu") == 0
@@ -204,16 +204,16 @@ fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
         window.until("Escape ends it", |h| h.count(&renaming) == 0);
         assert!(folders(&window).await.contains(&PROJECTS.to_owned()));
         begin(&mut window);
-        window.click(&format!(".ds-row[*|data-place=\"{RECEIPTS}\"]"));
+        window.click(&format!(".ds-row[data-place=\"{RECEIPTS}\"]"));
         window.until("going elsewhere ends it", |h| h.count(&renaming) == 0);
         assert!(folders(&window).await.contains(&PROJECTS.to_owned()));
 
         // Hide Sidebar, a row of the foot's menu, leaves a way back at the head of the list.
         let more = format!(
-            ".ds-spaces-foot [*|aria-label=\"{}\"]",
+            ".ds-spaces-foot [aria-label=\"{}\"]",
             copy::aria::SIDEBAR_MENU
         );
-        let show = format!(".list-head [*|aria-label=\"{}\"]", copy::aria::SHOW_SIDEBAR);
+        let show = format!(".list-head [aria-label=\"{}\"]", copy::aria::SHOW_SIDEBAR);
         assert_eq!(
             window.harness.count(&show),
             0,
@@ -319,7 +319,7 @@ fn a_sideways_swipe_over_the_sidebar_moves_one_space_and_a_scroll_down_does_not(
         window.until("the switch back is kept", move |_| stored(&dirs) == first);
         assert_eq!(window.harness.count(".side .slide.a-slide-l"), 1);
         // At rest, nothing is carried.
-        assert_eq!(window.harness.count(".side [*|data-swipe]"), 0);
+        assert_eq!(window.harness.count(".side [data-swipe]"), 0);
     });
 }
 
@@ -436,7 +436,7 @@ fn copy_to_lists_a_conversation_in_the_folder_and_where_it_was_and_undo_takes_th
 
         // Copy to…, from the row's menu: the account's own folders, under its address.
         let row = format!(
-            ".list .ds-list-item[*|aria-posinset=\"{}\"]",
+            ".list .ds-list-item[aria-posinset=\"{}\"]",
             row_of(&window.harness, subject).unwrap_or_default()
         );
         row_action(&mut window.harness, &row, copy::menus::COPY_TO);
@@ -471,9 +471,9 @@ fn copy_to_lists_a_conversation_in_the_folder_and_where_it_was_and_undo_takes_th
         // Projects lists it now, beside the inbox. Its place joins the sidebar as the copy is made,
         // and moves the rows under it: only then does a click find what it is aimed at.
         window.until("the sidebar has the place", |h| {
-            h.count(&format!(".ds-row[*|data-place=\"{PROJECTS}\"]")) == 2
+            h.count(&format!(".ds-row[data-place=\"{PROJECTS}\"]")) == 2
         });
-        window.click(&format!(".ds-row[*|data-place=\"{PROJECTS}\"]"));
+        window.click(&format!(".ds-row[data-place=\"{PROJECTS}\"]"));
         window.until("Projects lists the copy", |h| {
             row_of(h, subject).is_some() && h.count(".list .ds-list-item") == 1
         });

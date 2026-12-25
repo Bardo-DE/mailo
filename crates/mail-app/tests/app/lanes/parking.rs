@@ -111,13 +111,13 @@ fn a_draft_is_opened_from_drafts_by_keyboard_and_drawn_as_a_page() {
         let mut window = replying().await;
         window.press(&[], Key::Escape, 1);
         window.until("Esc parks the reply", |h| h.count(".c-body") == 0);
-        window.click(".ds-row[*|data-place=\"Drafts\"]");
+        window.click(".ds-row[data-place=\"Drafts\"]");
         window.until("Drafts lists it", |h| h.count(".list .ds-list-item") == 1);
         // Down rests on the row and Return opens it, with no press of the pointer on it.
         // The list takes the keyboard by a press on its empty foot, not on the row.
         let list = window
             .harness
-            .rect(".list [*|role=listbox]")
+            .rect(".list [role=listbox]")
             .expect("the list is drawn");
         window.harness.click(ui_components::prelude::Point {
             x: ui_components::prelude::Px(list.origin.x.0 + list.size.width.0 / 2.0),
@@ -141,14 +141,14 @@ fn tab_takes_the_suggested_person_and_leaves_no_menu_behind() {
         let mut window = Window::open(async |_| {}).await;
         window.press(&[PRIMARY], Key::Char('n'), 1);
         window.until("To has the keyboard", |h| {
-            h.is_focused(".cpage .c-props [*|data-row=to] input")
+            h.is_focused(".cpage .c-props [data-row=to] input")
         });
         window.type_text("gra");
         window.until("the book offers Grace", |h| h.count(".ds-menu") == 1);
         window.press(&[], Key::Tab, 1);
         window.until("the menu is gone", |h| h.count(".ds-menu") == 0);
         assert_eq!(
-            chips(&window.harness, ".cpage .c-props [*|data-row=to]"),
+            chips(&window.harness, ".cpage .c-props [data-row=to]"),
             1,
             "Tab did not take Grace"
         );

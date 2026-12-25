@@ -47,7 +47,7 @@ fn a_signature_made_in_settings_signs_a_new_message() {
             let row = format!("#signatures-pane-open-{}", account());
             until(settings, "the account is listed", |h| h.count(&row) == 1);
             click(settings, &row);
-            let new = format!("[*|aria-label=\"{}\"]", copy::aria::new_signature_for(ME));
+            let new = format!("[aria-label=\"{}\"]", copy::aria::new_signature_for(ME));
             until(settings, "the address offers New Signature", |h| {
                 h.count(&new) == 1
             });
@@ -57,7 +57,7 @@ fn a_signature_made_in_settings_signs_a_new_message() {
             });
             // A new signature opens in its name: clicked before that, the editor would lose
             // the keyboard to it.
-            let name = format!("input[*|aria-label=\"{}\"]", copy::fields::SIGNATURE_NAME);
+            let name = format!("input[aria-label=\"{}\"]", copy::fields::SIGNATURE_NAME);
             until(settings, "the name has the keyboard", |h| {
                 h.is_focused(&name)
             });
@@ -100,7 +100,7 @@ fn a_signature_made_in_settings_signs_a_new_message() {
                     .is_some_and(|body| body.contains("Ada Lovelace"))
         });
         window.until("the Signature row names it", |h| {
-            h.text_of(".c-props [*|data-row=signature]")
+            h.text_of(".c-props [data-row=signature]")
                 .is_some_and(|row| row.contains(mail_domain::UNNAMED_SIGNATURE))
         });
         assert_eq!(drafts(&window).await.len(), before + 1);

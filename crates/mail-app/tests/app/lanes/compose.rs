@@ -22,7 +22,7 @@ use super::window::{INBOX, Window, account, panel_row, panel_settled, parsed, qu
 /// The search panel's field.
 const FIELD: &str = ".ds-search-card input";
 /// The composer's To field.
-const TO: &str = ".c-props [*|data-row=to] .c-pin input";
+const TO: &str = ".c-props [data-row=to] .c-pin input";
 /// The attached files' chips.
 const ATTACHED: &str = ".c-attached .ds-chip";
 /// The send pill's Undo.
@@ -80,7 +80,7 @@ fn a_person_found_in_search_is_written_to_with_two_files_and_sent() {
         window.until("To offers Ada", |h| h.count(".ds-menu .ds-menu-item") > 0);
         window.press(&[], Key::Enter, 1);
         window.until("Ada is in To", |h| {
-            h.count(".c-props [*|data-row=to] .ds-chip") == 1
+            h.count(".c-props [data-row=to] .ds-chip") == 1
         });
         window.click(".c-title input");
         window.type_text("The slides for Friday");
@@ -101,7 +101,7 @@ fn a_person_found_in_search_is_written_to_with_two_files_and_sent() {
         let notes = window.file("notes.txt", b"Speaker notes.");
         window.answer(vec![slides]);
         window.click(&format!(
-            ".cpage [*|aria-label=\"{}\"]",
+            ".cpage [aria-label=\"{}\"]",
             copy::controls::ATTACH
         ));
         window.until("the picked file is attached", |h| h.count(ATTACHED) == 1);
@@ -226,7 +226,7 @@ fn pictures_go_in_the_body_by_dialog_drop_and_paste_and_are_sent_inline() {
         window.until("To offers Ada", |h| h.count(".ds-menu .ds-menu-item") > 0);
         window.press(&[], Key::Enter, 1);
         window.until("Ada is in To", |h| {
-            h.count(".c-props [*|data-row=to] .ds-chip") == 1
+            h.count(".c-props [data-row=to] .ds-chip") == 1
         });
         window.click(".c-title input");
         window.type_text("The garden");
@@ -330,7 +330,7 @@ fn a_new_message_opens_here_every_way_and_a_draft_is_parked_brought_back_and_del
 
         // New Message, ⌘N and ⌘K's New Message each compose in the reader column, and an empty
         // composer leaves no draft.
-        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::NEW_MESSAGE));
+        window.click(&format!("[aria-label=\"{}\"]", copy::aria::NEW_MESSAGE));
         composes_here_then_closes(&mut window, "New Message composes here");
         window.press(&[PRIMARY], Key::Char('n'), 1);
         composes_here_then_closes(&mut window, "⌘N composes here");
@@ -338,7 +338,7 @@ fn a_new_message_opens_here_every_way_and_a_draft_is_parked_brought_back_and_del
         window.until("⌘K brings up the panel", |h| h.is_focused(FIELD));
         window.type_text("new message");
         window.until("the panel offers New Message first", |h| {
-            h.text_of(".ds-search-card .ds-menu-item[*|data-selected=true] .ds-menu-title")
+            h.text_of(".ds-search-card .ds-menu-item[data-selected=true] .ds-menu-title")
                 .is_some_and(|title| title.trim() == copy::menus::NEW_MESSAGE)
         });
         window.press(&[], Key::Enter, 1);
@@ -354,7 +354,7 @@ fn a_new_message_opens_here_every_way_and_a_draft_is_parked_brought_back_and_del
         composer_sizes_hold(&window.harness);
         window.type_text("zz@");
         window.click(".c-title input");
-        let to = ".cpage .c-props [*|data-row=to] input";
+        let to = ".cpage .c-props [data-row=to] input";
         assert_eq!(window.harness.attr(to, "value").as_deref(), Some("zz@"));
         assert_eq!(
             window.harness.attr(to, "aria-invalid").as_deref(),
@@ -414,8 +414,8 @@ fn a_new_message_opens_here_every_way_and_a_draft_is_parked_brought_back_and_del
         window.until("Esc parks it again", |h| h.count(".cpage") == 0);
 
         // In Drafts it opens here with its row selected, and its menu deletes it, offering it back.
-        window.click("[*|data-place=\"Drafts\"]");
-        let row = "[*|role=option][*|aria-label*=\", Lunch plans, \"]".to_owned();
+        window.click("[data-place=\"Drafts\"]");
+        let row = "[role=option][aria-label*=\", Lunch plans, \"]".to_owned();
         window.until("Drafts lists it", |h| h.count(&row) == 1);
         window.click(&row);
         window.until("it opens here, selected", |h| {
@@ -480,8 +480,8 @@ fn why_a_send_failed_stands_apart_from_the_body() {
             jiff::Timestamp::now(),
         )
         .await;
-        window.click("[*|data-place=\"Drafts\"]");
-        let row = "[*|role=option][*|aria-label*=\", Lunch plans, \"]";
+        window.click("[data-place=\"Drafts\"]");
+        let row = "[role=option][aria-label*=\", Lunch plans, \"]";
         window.until("Drafts lists it", |h| h.count(row) == 1);
         window.click(row);
         window.until("it says why", |h| {
@@ -519,7 +519,7 @@ fn a_mailto_link_opens_the_window_on_its_composer_and_sends_nothing() {
             Some("About the flight")
         );
         assert!(super::hands::text(&harness, ".c-body").contains("Which gate?"));
-        assert_eq!(harness.count(".c-props [*|data-row=to] .ds-chip"), 1);
+        assert_eq!(harness.count(".c-props [data-row=to] .ds-chip"), 1);
 
         // A draft, held and not queued: a link can open a composer, never send.
         let client = mail_core::client::Client::open(
@@ -576,7 +576,7 @@ fn a_photo_past_what_the_server_takes_is_warned_of_before_send_and_goes_smaller(
         window.click(TO);
         window.type_text("bea@example.test\n");
         window.until("Bea is in To", |h| {
-            h.count(".c-props [*|data-row=to] .ds-chip") == 1
+            h.count(".c-props [data-row=to] .ds-chip") == 1
         });
         window.click(".c-title input");
         window.type_text("The beach");
@@ -585,12 +585,12 @@ fn a_photo_past_what_the_server_takes_is_warned_of_before_send_and_goes_smaller(
         // message is larger than its server takes, by how much, before Send is pressed.
         window.answer(vec![window.file("beach.jpg", &beach)]);
         window.click(&format!(
-            ".cpage [*|aria-label=\"{}\"]",
+            ".cpage [aria-label=\"{}\"]",
             copy::controls::ATTACH
         ));
         let sizes = |name: &str| {
             format!(
-                ".c-attached [*|aria-label=\"{}\"]",
+                ".c-attached [aria-label=\"{}\"]",
                 copy::controls::picture_size(name)
             )
         };
@@ -609,7 +609,7 @@ fn a_photo_past_what_the_server_takes_is_warned_of_before_send_and_goes_smaller(
         );
 
         // Send stops once, and offers Send Anyway; nothing is queued.
-        let anyway = format!("[*|aria-label=\"{}\"]", copy::controls::SEND_ANYWAY);
+        let anyway = format!("[aria-label=\"{}\"]", copy::controls::SEND_ANYWAY);
         window.click(&send());
         window.until("Send stops for the size", |h| h.count(&anyway) == 1);
         assert!(
@@ -671,7 +671,7 @@ fn a_long_file_name_is_cut_and_its_size_is_not() {
         let file = window.file(&long, b"Speaker notes.");
         window.answer(vec![file]);
         window.click(&format!(
-            ".cpage [*|aria-label=\"{}\"]",
+            ".cpage [aria-label=\"{}\"]",
             copy::controls::ATTACH
         ));
         window.until("the picked file is attached", |h| h.count(ATTACHED) == 1);
@@ -704,7 +704,7 @@ fn a_pasted_list_of_lines_becomes_people() {
         window.click(TO);
         window.press(&[PRIMARY], Key::Char('v'), 1);
         window.until("both are in To", |h| {
-            h.count(".c-props [*|data-row=to] .ds-chip") == 2
+            h.count(".c-props [data-row=to] .ds-chip") == 2
         });
     });
 }
@@ -719,16 +719,16 @@ fn a_removed_chip_leaves_the_keyboard_on_the_next_else_the_field() {
         window.until("c opens a composer with To ready", |h| h.is_focused(TO));
         window.type_text("a1@example.test\na2@example.test\n");
         window.until("both are in To", |h| {
-            h.count(".c-props [*|data-row=to] .ds-chip") == 2
+            h.count(".c-props [data-row=to] .ds-chip") == 2
         });
-        let first = ".c-props [*|data-row=to] span.ds-chip:nth-of-type(1) .ds-chip-remove";
+        let first = ".c-props [data-row=to] span.ds-chip:nth-of-type(1) .ds-chip-remove";
         window.click(first);
         window.until("the next cross has the keyboard", |h| {
-            h.count(".c-props [*|data-row=to] .ds-chip") == 1 && h.is_focused(first)
+            h.count(".c-props [data-row=to] .ds-chip") == 1 && h.is_focused(first)
         });
         window.press(&[], Key::Enter, 1);
         window.until("the field has the keyboard", |h| {
-            h.count(".c-props [*|data-row=to] .ds-chip") == 0 && h.is_focused(TO)
+            h.count(".c-props [data-row=to] .ds-chip") == 0 && h.is_focused(TO)
         });
     });
 }

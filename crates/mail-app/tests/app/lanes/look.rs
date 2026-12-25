@@ -15,7 +15,7 @@ use super::seed::account;
 /// The composer's Send button.
 pub fn send() -> String {
     format!(
-        ".c-send [*|aria-label=\"{}\"]",
+        ".c-send [aria-label=\"{}\"]",
         mail_ui_model::copy::controls::SEND
     )
 }
@@ -27,7 +27,7 @@ pub fn chips(harness: &Harness, scope: &str) -> usize {
 
 /// The `n`th row of the list (1-based).
 pub fn row(n: usize) -> String {
-    format!(".list .ds-list-item[*|aria-posinset=\"{n}\"] .ds-thread")
+    format!(".list .ds-list-item[aria-posinset=\"{n}\"] .ds-thread")
 }
 
 /// The position of the row whose subject is `subject`.
@@ -80,7 +80,7 @@ pub fn submenu_item_of(harness: &Harness, name: &str) -> Option<usize> {
 }
 
 /// A submenu's rows: the UI kit draws each submenu as a menu panel one level deeper.
-pub const SUBMENU_LIST: &str = ".ds-menu[*|data-depth=\"1\"] .ds-menu-list";
+pub const SUBMENU_LIST: &str = ".ds-menu[data-depth=\"1\"] .ds-menu-list";
 
 /// One submission waiting in the outbox: its draft, recipients and bytes.
 pub struct Queued {
@@ -187,10 +187,10 @@ fn named(harness: &Harness, selector: &str) -> String {
 /// row, in the reader or in the composer is 14 px or larger, the UI kit's 11 and 13 px rungs unused.
 pub fn sizes_hold(harness: &Harness, screen: &str) {
     for mini in [
-        ".list [*|data-size=\"mini\"]",
-        ".reader [*|data-size=\"mini\"]",
-        ".cpage [*|data-size=\"mini\"]",
-        "button.ds-button[*|data-size=\"mini\"]",
+        ".list [data-size=\"mini\"]",
+        ".reader [data-size=\"mini\"]",
+        ".cpage [data-size=\"mini\"]",
+        "button.ds-button[data-size=\"mini\"]",
     ] {
         assert_eq!(
             harness.count(mini),
@@ -199,7 +199,7 @@ pub fn sizes_hold(harness: &Harness, screen: &str) {
             named(harness, mini)
         );
     }
-    let large = "button.ds-button[*|data-size=\"large\"]:not([*|data-variant=\"toolbar\"])";
+    let large = "button.ds-button[data-size=\"large\"]:not([data-variant=\"toolbar\"])";
     assert_eq!(
         harness.count(large),
         0,
@@ -208,7 +208,7 @@ pub fn sizes_hold(harness: &Harness, screen: &str) {
     );
     for place in [".list", ".reader", ".cpage"] {
         for side in ["11", "13"] {
-            let retired = format!("{place} svg.ds-ic[*|data-size=\"{side}\"]");
+            let retired = format!("{place} svg.ds-ic[data-size=\"{side}\"]");
             assert_eq!(
                 harness.count(&retired),
                 0,
@@ -230,13 +230,11 @@ pub fn composer_sizes_hold(harness: &Harness) {
             + harness.count(&format!("{bar} > * > * > button.ds-button{tail}"))
     };
     let all = under("");
-    let regular = under("[*|data-size=\"regular\"]");
+    let regular = under("[data-size=\"regular\"]");
     assert!(all >= 4, "the composer's bar has {all} buttons");
     assert_eq!(regular, all, "the composer's bar is not Regular throughout");
     assert_eq!(
-        harness.count(&format!(
-            "{bar} button.ds-button[*|data-answers=\"return\"]"
-        )),
+        harness.count(&format!("{bar} button.ds-button[data-answers=\"return\"]")),
         1,
         "the composer's bar fills one button, Send"
     );

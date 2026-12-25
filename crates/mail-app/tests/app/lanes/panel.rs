@@ -110,8 +110,8 @@ fn the_card_closed_gives_the_keyboard_back_to_what_had_it() {
 #[test]
 fn return_exports_and_a_failed_export_keeps_the_path_typed() {
     crate::lane(async move {
-        const TO: &str = ".sheet-form [*|aria-label=\"Where to write it\"]";
-        const ASKED_TO_EXPORT: &str = ".sheet-actions [*|data-answers=\"return\"]";
+        const TO: &str = ".sheet-form [aria-label=\"Where to write it\"]";
+        const ASKED_TO_EXPORT: &str = ".sheet-actions [data-answers=\"return\"]";
         let mut window = Window::open(async |_| {}).await;
         typed(&mut window, copy::menus::EXPORT_MAIL);
         pick(&mut window, copy::menus::EXPORT_MAIL);
@@ -128,7 +128,7 @@ fn return_exports_and_a_failed_export_keeps_the_path_typed() {
         window.press(&[], Key::Enter, 1);
         // What is said stands over the buttons, not among them, where its length would part them.
         window.until("the folder that is not there is said", |h| {
-            h.count(".sheet-form > [*|role=\"alert\"]") == 1
+            h.count(".sheet-form > [role=\"alert\"]") == 1
         });
         let top = |selector: &str| window.harness.rect(selector).expect(selector).top().0;
         let cancel = top(".sheet-actions button:first-child");

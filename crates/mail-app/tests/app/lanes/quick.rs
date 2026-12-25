@@ -20,7 +20,7 @@ const RECEIPTS: &str = "Last year's receipts";
 
 /// The toolbar's Filter button.
 fn filter_button() -> String {
-    format!(".list-head [*|aria-label=\"{}\"]", copy::aria::FILTER)
+    format!(".list-head [aria-label=\"{}\"]", copy::aria::FILTER)
 }
 
 /// The `n`th toggle of the row (1-based): Unread, Starred, Has Attachments.
@@ -96,7 +96,7 @@ fn until_rows(window: &mut Window, what: &str, want: &[&str]) {
     window.until(what, |h| {
         let rows: Vec<String> = (1..=h.count(".list .ds-list-item"))
             .filter_map(|n| {
-                let item = format!(".list .ds-list-item[*|aria-posinset=\"{n}\"]");
+                let item = format!(".list .ds-list-item[aria-posinset=\"{n}\"]");
                 if h.attr(&item, "data-exit").is_some() {
                     return None;
                 }
@@ -204,10 +204,10 @@ fn the_quick_filter_narrows_the_list_through_the_search_and_clears() {
 
         // Another place and back: the filter is in the search line, which stays, so it narrows
         // Sent as it narrowed the Inbox.
-        window.click("[*|data-place=\"Sent\"]");
+        window.click("[data-place=\"Sent\"]");
         window.until("Sent keeps the chip", |h| chips(h) == ["is:unread"]);
         assert_eq!(window.harness.count(".quick-filter .ds-chip"), 3);
-        window.click("[*|data-place=\"Inbox\"]");
+        window.click("[data-place=\"Inbox\"]");
         until_rows(&mut window, "the Inbox is still narrowed", &unread);
 
         // The Filter button hides the row and takes the toggles out of the search.

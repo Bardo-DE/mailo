@@ -181,6 +181,9 @@ for s in scripts/check-*.sh; do bash "$s"; done
   its `reason`, as every `#[allow]` does (`allow_attributes_without_reason`).
 - `check-copy.sh`: visible string literals in the window's crates outside `crates/mail-ui-model/src/copy/` are
   counted against `scripts/copy-literals.txt`.
+- `check-css.sh`: the stylesheets keep the rule in `docs/design-language.md`, section 1 (Stylelint, configured in
+  `scripts/css/`), and are laid out by Biome; `check-css.sh --fix` lays them out. It needs node, which nothing
+  else here does. An exception is a `stylelint-disable` comment with its reason after `--`.
 - `check-fork-patches.sh`: the `[patch.crates-io]` block follows the UI kit's root block at the pinned tag: every
   entry for a package mailo builds is identical, and an extra entry is a fork crate at a rev the kit pins.
 - `check-nodef.sh`: every library crate builds with no default features.

@@ -132,7 +132,8 @@ pub fn PickTime(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
             arrow: false,
             onclose: move |()| page.write().float = Float::Closed,
             div {
-                class: shared::pick_time,
+                class: shared::popover_form,
+    "data-ask": "time",
                 onkeydown: move |event: KeyboardEvent| {
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {

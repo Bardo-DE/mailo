@@ -41,7 +41,7 @@ fn pages(pdf: &[u8]) -> u32 {
 /// Pick the `row`th row of the Print… menu off the reader's ⋯.
 fn print(window: &mut Window, row: usize) {
     window.click(&format!(
-        ".reader-head [*|aria-label=\"{}\"]",
+        ".reader-head [aria-label=\"{}\"]",
         copy::aria::MORE
     ));
     window.menu_item(copy::menus::PRINT);

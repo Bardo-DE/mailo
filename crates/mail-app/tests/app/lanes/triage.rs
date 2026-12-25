@@ -12,6 +12,7 @@ use mail_domain::{
 };
 use mail_ui_kit::bin::{Bin, Destroying, Reach, words};
 use mail_ui_model::copy;
+use ui_harness::{Harness, Srgba};
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::look::{conversation, inbox_at, listed};
@@ -25,7 +26,7 @@ fn row_for(window: &Window, subject: &str) -> String {
 
 /// The `n`th item of the list.
 pub(super) fn item(n: usize) -> String {
-    format!(".list .ds-list-item[*|aria-posinset=\"{n}\"]")
+    format!(".list .ds-list-item[aria-posinset=\"{n}\"]")
 }
 
 /// Whether the reader shows `subject`.
@@ -93,7 +94,7 @@ fn counted(window: &Window, count: usize) -> bool {
 
 /// The control whose accessible name is `name`.
 fn labelled(name: &str) -> String {
-    format!("[*|aria-label=\"{name}\"]")
+    format!("[aria-label=\"{name}\"]")
 }
 
 /// The list bar's Empty Trash, which its alert's button is also called.
@@ -225,8 +226,8 @@ fn rows_picked_together_are_acted_on_as_one_gesture_and_one_undo() {
 
         // Picked, then to Starred and back: the selection does not follow.
         window.press(&[PRIMARY], Key::Char('a'), 1);
-        window.click("[*|data-place=\"Starred\"]");
-        window.click("[*|data-place=\"Inbox\"]");
+        window.click("[data-place=\"Starred\"]");
+        window.click("[data-place=\"Inbox\"]");
         window.until("the inbox is back", |h| {
             h.count(".list .ds-thread") == INBOX.len()
         });
@@ -505,7 +506,7 @@ fn in_trash_a_row_is_deleted_forever_and_the_trash_emptied_only_once_asked() {
         window.press(&[], Key::Escape, 1);
 
         // In Trash, a row's Delete Forever asks first, then takes only that row, with no Undo.
-        window.click("[*|data-place=\"Trash\"]");
+        window.click("[data-place=\"Trash\"]");
         window.until("Trash shows its three", |h| {
             h.count(".list .ds-thread") == 3
         });
@@ -630,6 +631,17 @@ fn a_click_on_a_row_opens_it_and_a_right_click_only_opens_its_menu_at_the_pointe
     });
 }
 
+/// The ink of the star on `subject`'s row and of the flag before the reader's subject.
+fn flag_inks(harness: &Harness, subject: &str) -> (Srgba, Srgba) {
+    let star = format!("{} .ds-star", row_for_in(harness, subject));
+    (
+        harness.ink_of(&star).expect("the row's star is drawn"),
+        harness
+            .ink_of(".reader-head .flag-mark")
+            .expect("the reader's flag is drawn"),
+    )
+}
+
 /// Flag ▸ in a row's menu flags the conversation in a colour: the row's star wears it, the
 /// reader's flag before the subject says it, and Clear Flag takes the flag and its colour away.
 #[test]
@@ -639,7 +651,7 @@ fn a_row_is_flagged_orange_from_its_menu_and_cleared_again() {
         let subject = INBOX[1].1;
         let row = row_for(&window, subject);
         assert_eq!(
-            window.harness.attr(&format!("{row} .row"), "data-flag"),
+            window.harness.attr(&format!("{row} .row"), "data-hue"),
             None,
             "an unflagged row wears a colour"
         );
@@ -653,7 +665,7 @@ fn a_row_is_flagged_orange_from_its_menu_and_cleared_again() {
             })
             .await;
         window.until("its row wears orange", |h| {
-            h.attr(&format!("{} .row", row_for_in(h, subject)), "data-flag")
+            h.attr(&format!("{} .row", row_for_in(h, subject)), "data-hue")
                 .as_deref()
                 == Some("orange")
         });
@@ -663,6 +675,20 @@ fn a_row_is_flagged_orange_from_its_menu_and_cleared_again() {
             h.attr(".reader-head .flag-mark", "aria-label").as_deref()
                 == Some(copy::aria::flagged(Hue::Orange).as_str())
         });
+        window.harness.advance(ms(300));
+        let orange = flag_inks(&window.harness, subject);
+
+        let row = row_for(&window, subject);
+        open_row_menu(&mut window.harness, &row);
+        window.submenu_item(copy::menus::FLAG, copy::menus::hue(Hue::Blue));
+        window.until("the reader says it is flagged blue", |h| {
+            h.attr(".reader-head .flag-mark", "aria-label").as_deref()
+                == Some(copy::aria::flagged(Hue::Blue).as_str())
+        });
+        window.harness.advance(ms(300));
+        let blue = flag_inks(&window.harness, subject);
+        assert_ne!(orange.0, blue.0, "the row's star is one colour for both");
+        assert_ne!(orange.1, blue.1, "the reader's flag is one colour for both");
 
         let row = row_for(&window, subject);
         open_row_menu(&mut window.harness, &row);
@@ -673,7 +699,7 @@ fn a_row_is_flagged_orange_from_its_menu_and_cleared_again() {
             })
             .await;
         window.until("its row wears no colour", |h| {
-            h.attr(&format!("{} .row", row_for_in(h, subject)), "data-flag")
+            h.attr(&format!("{} .row", row_for_in(h, subject)), "data-hue")
                 .is_none()
         });
         window.until("the reader says it is not flagged", |h| {
@@ -688,7 +714,7 @@ fn undo_once_kept(window: &mut Window) {
     window.until("the gesture's toast offers Undo", |h| {
         ["entering", "present"].iter().any(|presence| {
             h.count(&format!(
-                ".ds-toast[*|data-presence={presence}] .ds-toast-action"
+                ".ds-toast[data-presence={presence}] .ds-toast-action"
             )) == 1
         })
     });

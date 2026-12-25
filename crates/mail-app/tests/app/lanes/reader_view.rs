@@ -152,13 +152,13 @@ fn view_source_and_show_all_headers_show_the_message_as_it_came() {
 
         // View Source from the reader's ⋯: the stored bytes whole, headers and body.
         window.click(&format!(
-            ".reader-head button[*|aria-label=\"{}\"]",
+            ".reader-head button[aria-label=\"{}\"]",
             copy::aria::MORE
         ));
         window.menu_item(copy::menus::VIEW_SOURCE);
         window.until("the source is shown", |h| h.count(".raw-text") == 1);
         assert_eq!(
-            window.text(".raw-sheet .ds-label").trim(),
+            window.text(".text-sheet .ds-label").trim(),
             copy::titles::MESSAGE_SOURCE
         );
         assert_eq!(window.text(".raw-text"), raw);
@@ -166,7 +166,7 @@ fn view_source_and_show_all_headers_show_the_message_as_it_came() {
 
         // Esc closes it, and the conversation is still open behind it.
         window.press(&[], Key::Escape, 1);
-        window.until("Esc closes the sheet", |h| h.count(".raw-sheet") == 0);
+        window.until("Esc closes the sheet", |h| h.count(".text-sheet") == 0);
         assert!(window.text(".reader").contains(NEWSLETTER));
 
         // ⇧⌘H: the header lines alone, up to the empty line before the body.
@@ -176,10 +176,10 @@ fn view_source_and_show_all_headers_show_the_message_as_it_came() {
         let end = raw.find("\r\n\r\n").expect("a body") + 2;
         assert_eq!(headers, raw[..end]);
         assert!(!headers.contains("id=\"word\""), "{headers}");
-        let done = ".raw-sheet .sheet-actions button:last-child";
+        let done = ".text-sheet .sheet-actions button:last-child";
         assert_eq!(window.text(done).trim(), copy::controls::DONE);
         window.click(done);
-        window.until("Done closes the sheet", |h| h.count(".raw-sheet") == 0);
+        window.until("Done closes the sheet", |h| h.count(".text-sheet") == 0);
     });
 }
 

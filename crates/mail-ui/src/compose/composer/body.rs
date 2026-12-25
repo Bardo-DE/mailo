@@ -555,7 +555,7 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
 fn open_link(mut page: Signal<Page>) {
     let now = linked(&page.read()).map_or_else(String::new, |url| url.as_str().to_owned());
     page.write().float = Float::Link(now);
-    mail_ui_kit::host::Host::focus_next_frame("[*|data-bubble=link] input");
+    mail_ui_kit::host::Host::focus_next_frame("[data-bubble=link] input");
 }
 
 /// The first link on the selected text.

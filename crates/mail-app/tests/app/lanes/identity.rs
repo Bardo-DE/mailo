@@ -20,7 +20,7 @@ const SCROLLER: &str = ".settings-scroll";
 
 /// What carries `label` as its accessible name.
 fn labelled(label: &str) -> String {
-    format!("[*|aria-label=\"{label}\"]")
+    format!("[aria-label=\"{label}\"]")
 }
 
 /// The field labelled `label`.
@@ -106,7 +106,7 @@ fn an_alias_added_in_settings_is_offered_in_from_and_removed_again() {
         // A new message offers the alias in From, and picking it sends from it.
         window.press(&[], Key::Char('c'), 1);
         window.until("c opens a composer", |h| h.count(".cpage .c-body") == 1);
-        let from = ".c-props [*|data-row=from] button";
+        let from = ".c-props [data-row=from] button";
         window.until("From is offered, with two addresses to send as", |h| {
             h.count(from) == 1
         });

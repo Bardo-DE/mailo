@@ -136,7 +136,7 @@ async fn open(counts: &Arc<Counts>) -> Window {
 }
 
 /// The newest message's head, once it says the sender's checks.
-const STANDING: &str = ".reader-meta[*|data-standing]";
+const STANDING: &str = ".reader-meta[data-standing]";
 /// The logo in the reader's head.
 const HEAD_LOGO: &str = ".reader-meta .reader-logo img";
 /// The last message's frame.
@@ -177,7 +177,7 @@ fn the_window_opens_on_the_inbox_and_reads_what_a_click_opens() {
         // taken back, and not for a write that leaves the count where it is.
         let unread = window.harness.count(".list .ds-thread") as u64;
         window.until("the launcher has the count", |_| counts.seen() == [unread]);
-        let first = ".list .ds-list-item[*|aria-posinset=\"1\"]";
+        let first = ".list .ds-list-item[aria-posinset=\"1\"]";
         row_action(&mut window.harness, first, copy::menus::MARK_AS_READ);
         window.until("the count follows", |_| {
             counts.seen() == [unread, unread - 1]
@@ -191,7 +191,7 @@ fn the_window_opens_on_the_inbox_and_reads_what_a_click_opens() {
         assert_eq!(counts.seen(), [unread, unread - 1, unread], "a pin counted");
 
         // The list's ⋯ opens on a click and closes on Escape, handing the keyboard back to it.
-        let more = format!(".list-head button[*|aria-label=\"{}\"]", copy::aria::MORE);
+        let more = format!(".list-head button[aria-label=\"{}\"]", copy::aria::MORE);
         window.click(&more);
         window.until("the ⋯ opens", |h| h.count(".ds-menu") == 1);
         assert_eq!(
@@ -209,7 +209,7 @@ fn the_window_opens_on_the_inbox_and_reads_what_a_click_opens() {
         window.open_subject(SHIPPED);
         sizes_hold(&window.harness, "the reader");
         let row = row_of(&window.harness, SHIPPED).unwrap_or_default();
-        let selected = format!(".list .ds-list-item[*|aria-posinset=\"{row}\"] .ds-row");
+        let selected = format!(".list .ds-list-item[aria-posinset=\"{row}\"] .ds-row");
         assert_eq!(
             window.harness.attr(&selected, "aria-selected").as_deref(),
             Some("true")
@@ -355,7 +355,7 @@ fn a_one_time_code_is_offered_under_the_header_and_copied() {
             },
         )
         .await;
-        const LINE: &str = ".reader-body .otp-code";
+        const LINE: &str = ".reader-body [data-code]";
 
         window.open_subject(SIGN_IN);
         window.until("the code is offered", |h| h.count(LINE) == 1);
@@ -369,7 +369,7 @@ fn a_one_time_code_is_offered_under_the_header_and_copied() {
             window.text(LINE)
         );
         let button = format!(
-            "{LINE} button[*|aria-label=\"{}\"]",
+            "{LINE} button[aria-label=\"{}\"]",
             copy::controls::copy_code("482913")
         );
         window.click(&button);

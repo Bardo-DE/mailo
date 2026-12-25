@@ -16,7 +16,7 @@ const ARRIVING: &str = "Agenda for Monday";
 
 /// What carries `label` as its accessible name.
 fn labelled(label: &str) -> String {
-    format!("[*|aria-label=\"{label}\"]")
+    format!("[aria-label=\"{label}\"]")
 }
 
 /// In Settings → Rules: a rule archiving whatever Edsger sends, made on the page New Rule…
@@ -42,7 +42,7 @@ fn make_the_rule(settings: &mut Harness, rt: &Handle, store: &Store) {
         "the condition reads, so Save Rule is offered",
         |h| {
             h.count(&format!("{save}[disabled]")) == 0
-                && h.count(&format!("{save}[*|aria-disabled=true]")) == 0
+                && h.count(&format!("{save}[aria-disabled=true]")) == 0
         },
     );
     scroll_to(settings, ".settings-scroll", &add);
@@ -51,7 +51,7 @@ fn make_the_rule(settings: &mut Harness, rt: &Handle, store: &Store) {
     scroll_to(settings, ".settings-scroll", ".ds-toggle");
     click(settings, ".ds-toggle");
     until(settings, "Also apply is on", |h| {
-        h.count(".ds-toggle[*|aria-checked=true]") == 1
+        h.count(".ds-toggle[aria-checked=true]") == 1
     });
     scroll_to(settings, ".settings-scroll", &save);
     click(settings, &save);
@@ -132,7 +132,7 @@ fn block_sender_makes_a_rule_and_files_the_conversation_in_spam() {
             .email;
         window.open_subject(subject);
         window.click(&format!(
-            ".reader-head [*|aria-label=\"{}\"]",
+            ".reader-head [aria-label=\"{}\"]",
             copy::aria::MORE
         ));
         window.menu_item(&copy::menus::block_sender(&sender));

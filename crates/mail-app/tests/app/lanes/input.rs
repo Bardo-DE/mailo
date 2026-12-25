@@ -5,9 +5,9 @@ use super::drive::{Drive, Key};
 use super::hands::ms;
 
 /// The composer's To field.
-const TO: &str = ".c-props [*|data-row=to] .c-pin input";
+const TO: &str = ".c-props [data-row=to] .c-pin input";
 /// The people on the To line.
-const CHIPS: &str = ".c-props [*|data-row=to] .ds-chip";
+const CHIPS: &str = ".c-props [data-row=to] .ds-chip";
 /// The composer's Subject field.
 const SUBJECT: &str = ".c-title input";
 

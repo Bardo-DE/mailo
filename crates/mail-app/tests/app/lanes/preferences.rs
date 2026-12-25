@@ -19,7 +19,7 @@ use super::look::{inbox_at, sizes_hold};
 use super::window::{INBOX, Window, account, ms, row_of};
 
 /// Archive's row on the Keyboard page.
-const ARCHIVE: &str = "[*|data-action=Archive]";
+const ARCHIVE: &str = "[data-action=Archive]";
 
 /// The account's row on the Accounts page, and its page's back button.
 fn account_row() -> String {
@@ -39,7 +39,7 @@ fn at_accounts(settings: &Harness) -> bool {
 
 /// The `n`th row (from 1) of the Spaces' own list, the one that can be reordered.
 fn space_row(n: usize) -> String {
-    format!("[*|data-reorder=\"grip\"] > .ds-list-item:nth-child({n})")
+    format!("[data-reorder=\"grip\"] > .ds-list-item:nth-child({n})")
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn escape_closes_the_custom_colour_and_leaves_the_space_s_page() {
                 h.count(".ds-list-grip") == 2
             });
             click(settings, &format!("{} .ds-row", space_row(1)));
-            let custom = format!("button[*|aria-label=\"{}\"]", copy::controls::CUSTOM_COLOUR);
+            let custom = format!("button[aria-label=\"{}\"]", copy::controls::CUSTOM_COLOUR);
             until(settings, "the Space's page opens", |h| {
                 h.count(&custom) == 1
             });
@@ -236,16 +236,16 @@ fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_s
             let from = centre(settings, &format!("{} .ds-list-grip", space_row(1)));
             let to = centre(settings, &space_row(3));
             drag(settings, from, to, |held| {
-                assert_eq!(held.count("[*|data-drag=\"lifted\"]"), 1, "no row lifted");
-                assert_eq!(held.count("[*|data-drag=\"moved\"]"), 2, "no room made");
+                assert_eq!(held.count("[data-drag=\"lifted\"]"), 1, "no row lifted");
+                assert_eq!(held.count("[data-drag=\"moved\"]"), 2, "no room made");
             });
             until(settings, "the list is redrawn in its new order", |h| {
-                h.count("[*|data-drag]") == 0
+                h.count("[data-drag]") == 0
             });
             // The row itself is still a press that opens the Space's page.
             click(settings, &format!("{} .ds-row", space_row(1)));
             until(settings, "Work's page opens", |h| {
-                h.count("[*|value=\"Work\"]") == 1
+                h.count("[value=\"Work\"]") == 1
             });
         });
         let names: Vec<String> = space::stored(&dirs)
@@ -311,15 +311,15 @@ fn check_for_mail_when_quit_starts_and_stops_the_login_item() {
         let root = mail_ui_model::settings::SettingsFile::in_dir(&dirs.config);
         let while_quit = move || mail_ui_model::settings::load(&root).sync.while_quit;
         assert_eq!(while_quit(), mail_ui_model::settings::WhileQuit::Off);
-        let switch = "[*|aria-label=\"Check for mail when quit\"][*|aria-checked]";
+        let switch = "[aria-label=\"Check for mail when quit\"][aria-checked]";
         let login = window.login_item();
         window.in_settings(copy::titles::GENERAL, |settings| {
             until(settings, "the switch is drawn, off", |h| {
-                h.count(&format!("{switch}[*|aria-checked=\"false\"]")) == 1
+                h.count(&format!("{switch}[aria-checked=\"false\"]")) == 1
             });
             click(settings, switch);
             until(settings, "the switch is on", |h| {
-                h.count(&format!("{switch}[*|aria-checked=\"true\"]")) == 1
+                h.count(&format!("{switch}[aria-checked=\"true\"]")) == 1
             });
             // The login item is asked off the thread that draws.
             until(settings, "the login item is asked", |_| {
@@ -330,11 +330,11 @@ fn check_for_mail_when_quit_starts_and_stops_the_login_item() {
         assert_eq!(window.login_asked(), ["register"]);
         window.in_settings(copy::titles::GENERAL, |settings| {
             until(settings, "the switch is drawn, on", |h| {
-                h.count(&format!("{switch}[*|aria-checked=\"true\"]")) == 1
+                h.count(&format!("{switch}[aria-checked=\"true\"]")) == 1
             });
             click(settings, switch);
             until(settings, "the switch is off", |h| {
-                h.count(&format!("{switch}[*|aria-checked=\"false\"]")) == 1
+                h.count(&format!("{switch}[aria-checked=\"false\"]")) == 1
             });
             until(settings, "the login item is asked", |_| {
                 login.asked().len() == 2
@@ -402,7 +402,7 @@ fn an_account_s_page_names_pauses_and_shows_its_servers() {
             });
 
             let switch = format!(
-                ".ds-toggle[*|aria-label=\"{}\"]",
+                ".ds-toggle[aria-label=\"{}\"]",
                 copy::fields::account::SYNC_THIS_ACCOUNT
             );
             click(settings, &switch);

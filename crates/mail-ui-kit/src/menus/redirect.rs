@@ -85,7 +85,7 @@ pub(crate) fn RedirectMenu(
             arrow: false,
             onclose: move |()| done(),
             div {
-                class: css::pick_time,
+                class: css::popover_form,
                 "data-ask": "redirect",
                 onkeydown: move |event: KeyboardEvent| {
                     // A key pressed while an input method composes is the input method's.

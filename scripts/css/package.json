@@ -1,0 +1,10 @@
+{
+  "name": "mailo-css-check",
+  "private": true,
+  "description": "The tools scripts/check-css.sh runs. Nothing here is built into mailo.",
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "stylelint": "18.3.0",
+    "stylelint-declaration-strict-value": "1.13.0"
+  }
+}

@@ -301,7 +301,8 @@ pub(crate) fn TemplateFloat(page: Signal<Page>, shell: Signal<Shell>, at: Anchor
                         mail_ui_kit::host::Host::focus_next_frame(".c-body");
                     },
                     div {
-                        class: css::tpl_save,
+                        class: mail_ui_kit::style::popover_form,
+            "data-ask": "template",
                         onkeydown: move |event: KeyboardEvent| match menu_key(&event.key().to_string()) {
                             Some(MenuKey::Enter) => {
                                 event.prevent_default();

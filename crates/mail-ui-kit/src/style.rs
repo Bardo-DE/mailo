@@ -4,15 +4,14 @@
 
 stylance::import_style!(pub(crate) css, "style/parts.css");
 
-/// Classes a rule here names for what is drawn elsewhere, so they are not constants of the
-/// drawing code: each bar of the window lays its own tools out over the shared rule.
-const _: &[&str] = &[css::bar_tools];
-
 /// The sheet itself. It is the first of the window's: a part's own rules come after it.
 pub const PARTS: &str = include_str!("style/parts.css");
 
 // What more than one part of the window draws, none of which may name another's sheet.
-pub use css::{app, dim, pick_field, pick_time, reader_empty, sheet_actions, sheet_form, truncate};
+pub use css::{
+    app, bar_tools, dim, head_row, pick_field, popover_form, quiet_line, reader_empty,
+    sheet_actions, sheet_form, text_sheet, truncate,
+};
 
 /// The UI kit's classes that mailo's own elements wear to look like one of its parts.
 pub(crate) mod worn {

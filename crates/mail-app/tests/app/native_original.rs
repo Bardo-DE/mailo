@@ -263,7 +263,7 @@ const LINK: &str = "a";
 /// The link beside it, whose text names one domain and whose target is another.
 const LIAR: &str = "a + a";
 
-const SHOW_IMAGES: &str = ".images-hidden .ds-button";
+const SHOW_IMAGES: &str = "[data-about=images] .ds-button";
 const FRAME: &str = "article.frame iframe.html";
 
 fn frame_width(harness: &Harness, selector: &str) -> f32 {
@@ -407,7 +407,7 @@ fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_fo
         assert!(said.contains("g00gle-security.xyz"), "{said}");
         let off = window
             .harness
-            .centre(".images-hidden")
+            .centre("[data-about=images]")
             .expect("the images line");
         window.harness.pointer_move(off);
         until(&mut window.harness, "the pill to go", |h| {

@@ -218,7 +218,7 @@ struct Side {
 
 /// How `name` is drawn in the list called `list`.
 fn drawn(h: &Harness, list: &str, name: &str) -> Drawn {
-    let row = format!("[*|aria-label=\"{list}\"] .ds-row[*|data-place=\"{name}\"]");
+    let row = format!("[aria-label=\"{list}\"] .ds-row[data-place=\"{name}\"]");
     if h.count(&row) == 0 {
         return Drawn::Not;
     }
@@ -333,7 +333,7 @@ async fn draws_for(window: &mut Window, what: &str, scope: &[AccountId]) -> Side
 /// The tile of the account at `address`.
 fn tile(address: &str) -> String {
     format!(
-        "[*|role=\"group\"][*|aria-label=\"{}\"] [*|aria-label^=\"{address}\"]",
+        "[role=\"group\"][aria-label=\"{}\"] [aria-label^=\"{address}\"]",
         copy::aria::ACCOUNTS_IN_SPACE
     )
 }

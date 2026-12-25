@@ -6,7 +6,7 @@ use super::drive::{Drive, Key, PRIMARY};
 use super::window::{INBOX, Window, parsed, queued};
 
 /// The composer's To field.
-const TO: &str = ".c-props [*|data-row=to] .c-pin input";
+const TO: &str = ".c-props [data-row=to] .c-pin input";
 
 /// The window, its `settings.toml` first changed by `edit`.
 async fn open_with(
@@ -51,7 +51,7 @@ fn a_new_message_in_plain_text_goes_as_its_text_alone_with_no_formatting_offered
         window.type_text("ada@example.test");
         window.press(&[], Key::Enter, 1);
         window.until("Ada is in To", |h| {
-            h.count(".c-props [*|data-row=to] .ds-chip") == 1
+            h.count(".c-props [data-row=to] .ds-chip") == 1
         });
         window.click(".c-title input");
         window.type_text("Lunch");

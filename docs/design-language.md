@@ -136,6 +136,16 @@ A screen earns each element on it. Before adding one, ask what the person loses 
 
 **Simple beats complete.** A screen that shows every option is easy to build and hard to use. mailo shows the common path and puts the rest one step away.
 
+**Rust says what is true. CSS decides how it looks and moves.**
+
+- Rust writes a fact as an attribute: `aria-pressed`, `data-density`, `data-hue`. It never writes a colour, a size or a class that names a look.
+- CSS holds every colour, size, distance, hover, press and movement. Hover is `:hover` and a press is `:active`. Rust tracks a press only where a control holds another control that must not light it (a pinned tile and its warning mark).
+- A style written by Rust is a number CSS cannot know (a width the person dragged, a Space's own colours), and it is passed as a `--name` for a rule to use.
+- A look two parts of the window share is one class in `crates/mail-ui-kit/src/style/parts.css`; each part's sheet holds only what is its own.
+- The UI kit's parts (`.ds-*`) are styled by the UI kit and by the controls in `mail-ui-kit` built from them, never by a screen's sheet.
+
+`scripts/check-css.sh` holds the parts of this a tool can read. An exception is written beside the rule it is for, with its reason.
+
 ## 2. Subtraction rules
 
 These decide most open questions. Apply them in order.

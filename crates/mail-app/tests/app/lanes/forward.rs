@@ -10,7 +10,7 @@ use super::window::{Window, deliver, hours_ago, panel_row, panel_settled, parsed
 const SUBJECT: &str = "Minutes of the board";
 const PDF: &str = "%PDF-1.4\n% the minutes\n";
 
-const TO: &str = ".c-props [*|data-row=to] .c-pin input";
+const TO: &str = ".c-props [data-row=to] .c-pin input";
 
 async fn with_pdf(store: &Store) {
     let raw = format!(
@@ -62,7 +62,7 @@ async fn opened() -> Window {
 fn send_to_grace(window: &mut Window) {
     window.click(TO);
     window.type_text("grace@example.test\n");
-    let to = ".c-props [*|data-row=to]";
+    let to = ".c-props [data-row=to]";
     window.until("Grace is in To", |h| {
         chips(h, to) == 1 && h.text_of(to).is_some_and(|to| to.contains("Grace Hopper"))
     });

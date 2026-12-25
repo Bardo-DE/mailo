@@ -6,8 +6,8 @@
 /* Settings › Contacts: a card's photo, round as an avatar is, on its row and on its page, with
    Choose Photo… and Remove Photo beside it. */
 .contact-photo { display: block; border-radius: var(--r-pill); object-fit: cover; flex: none; }
-.contact-photo[*|data-size="row"] { width: 28px; height: 28px; }
-.contact-photo[*|data-size="page"] { width: 48px; height: 48px; }
+.contact-photo[data-size="row"] { width: 28px; height: 28px; }
+.contact-photo[data-size="page"] { width: 48px; height: 48px; }
 .contact-photo-row { display: flex; align-items: center; gap: var(--s-8); }
 /* Settings, a window of its own: the sidebar of pages beside the page, laid out as the desktop's
    Settings app lays out a program's page. The sidebar stays put; the page scrolls under it. Each

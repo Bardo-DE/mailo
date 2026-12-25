@@ -4,7 +4,7 @@
    nothing turns or lifts under the pointer. An account's colour arrives already
    muted from Rust (`Avatar { muting }`). The unread `Badge` sits in the corner, over the avatar.
    `data-drop=target` draws the list's drop line at the tile's leading edge, in the gap between
-   tiles; `data-drag=source` dims the tile being dragged. Attribute selectors carry `*|`. */
+   tiles; `data-drag=source` dims the tile being dragged. */
 
 .ds-pin-tiles{ display:grid; grid-template-columns:repeat(4, round(down, calc((100% - 3 * var(--s-6)) / 4), var(--px))); gap:var(--s-6); }
 
@@ -14,22 +14,22 @@
   transition:background-color var(--t-quick) var(--e-out);
 }
 .ds-pin-tile:hover{ background:var(--f-pill); }
-.ds-pin-tile[*|data-selected=true]{ background:var(--f-pill); box-shadow:var(--shadow-current); }
-.ds-pin-tile[*|data-pressed]{ background:var(--f-pill); box-shadow:none; }
-.ds-pin-tile[*|data-drag=source]{ opacity:.35; }
+.ds-pin-tile[data-selected=true]{ background:var(--f-pill); box-shadow:var(--shadow-current); }
+.ds-pin-tile[data-pressed]{ background:var(--f-pill); box-shadow:none; }
+.ds-pin-tile[data-drag=source]{ opacity:.35; }
 
 .ds-pin-tile .ds-avatar{ font-size:var(--fs-meta); }
 .ds-pin-tile-face{ display:grid; place-items:center; width:28px; height:28px; color:var(--f-ink); }
 
 /* The Add tile: no plate at rest, the pill under the pointer; where an avatar would be, a dashed
    ring in `--f-ink-faint` around a plus, both going to `--f-ink` under the pointer. */
-.ds-pin-tile[*|data-face=add]{ background:transparent; }
-.ds-pin-tile[*|data-face=add]:hover{ background:var(--f-pill-hover); }
-.ds-pin-tile[*|data-face=add] .ds-pin-tile-face{
+.ds-pin-tile[data-face=add]{ background:transparent; }
+.ds-pin-tile[data-face=add]:hover{ background:var(--f-pill-hover); }
+.ds-pin-tile[data-face=add] .ds-pin-tile-face{
   box-sizing:border-box; border-radius:var(--r-pill); color:var(--f-ink-faint); border:var(--hair) dashed var(--f-ink-faint);
   transition:color var(--t-quick) var(--e-out), border-color var(--t-quick) var(--e-out);
 }
-.ds-pin-tile[*|data-face=add]:hover .ds-pin-tile-face{ color:var(--f-ink); border-color:var(--f-ink); }
+.ds-pin-tile[data-face=add]:hover .ds-pin-tile-face{ color:var(--f-ink); border-color:var(--f-ink); }
 
 /* The unread count, in the corner. */
 .ds-pin-tile .ds-badge{ position:absolute; top:var(--s-2); right:var(--s-2); }
@@ -40,7 +40,7 @@
 .ds-pin-tile > .ds-pin-tile-status,
 .ds-pin-tile > .ds-hover-target{ position:absolute; top:var(--s-2); left:var(--s-2); display:inline-flex; line-height:0; }
 .ds-pin-tile-status{ display:inline-flex; align-items:center; justify-content:center; line-height:0; }
-.ds-pin-tile-status[*|data-status=attention]{ color:var(--warn); cursor:default; }
+.ds-pin-tile-status[data-status=attention]{ color:var(--warn); cursor:default; }
 
 /* The provider's mark, bottom right (a `ProviderMark` on the tile's rung), on the face's corner
    rather than the tile's: 3 px out from the 28 px face, wherever the tile's width puts the face. A

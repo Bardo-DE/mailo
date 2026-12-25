@@ -4,15 +4,15 @@
    paper side by side, with no inset, no rounded card and no shadow around either. Focusable for
    the keyboard, without a ring around the entire window. */
 .app:focus { outline: none; }
-/* Line heights, named once: message text 1.65, a title 1.15 (the subject, tight over the lines
-   under it), a heading written in a message 1.25. the UI kit has no line-height token. */
-.app { --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25; }
 /* One line, cut short with an ellipsis where it no longer fits (Blitz draws `text-overflow`), and
    whole where it does: no fade over text that fits. The line reads the way its own first letter does. mailo's own, since a `ds-` class is the UI kit's to
    put on its elements (`common::classed`). */
 .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; unicode-bidi: plaintext; }
-/* Positioned: the edge strip, the peeking sidebar and the send pill are placed against the window. */
+/* Positioned: the edge strip, the peeking sidebar and the send pill are placed against the window.
+   Line heights, named once: message text 1.65, a title 1.15 (the subject, tight over the lines
+   under it), a heading written in a message 1.25. The UI kit has no line-height token. */
 .app {
+  --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25;
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
@@ -22,7 +22,7 @@
   background: transparent;
 }
 /* A folder the person does not follow is drawn quieter. */
-.dim:not([*|aria-selected="true"]) { color: var(--ink-soft); }
+.dim:not([aria-selected="true"]) { color: var(--ink-soft); }
 /* Downloads in the title row: the button's hold carries a dot, which says a file is being saved, or
    one was saved since the list was last opened. */
 .downloads-hold { position: relative; display: flex; }
@@ -46,6 +46,25 @@
 .pick-tools { display: flex; flex: none; justify-content: flex-end; align-items: center; gap: var(--s-4); }
 /* A toolbar's icon group at its end. The list's and the reader's are set at different gaps. */
 .bar-tools { display: flex; align-items: center; margin-left: auto; position: relative; flex: none; }
+/* The bar over a subject, a message's in the reader and a new one's in the composer. */
+.head-row { display: flex; gap: var(--s-6); align-items: center; min-height: var(--ctl-h-l); margin-bottom: var(--s-9); }
+.head-row .bar-tools { gap: var(--s-5); }
+/* A sheet of text to read: its title, what it says, then the buttons. */
+.text-sheet {
+  display: flex; flex-direction: column; gap: var(--s-12); padding: var(--s-20); min-width: 0; width: 640px; max-width: 100%;
+  box-sizing: border-box;
+}
+/* One quiet line over or under a message: what is the case, then what can be done about it. */
+.quiet-line { margin: 0 0 var(--s-10); display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-8); }
+/* A flag's or a label's colour: whatever is drawn in `--warn` inside wears the tag colour of that
+   name, which has its own dark value. */
+[data-hue="red"] { --warn: var(--tag-red); }
+[data-hue="orange"] { --warn: var(--tag-orange); }
+[data-hue="yellow"] { --warn: var(--tag-yellow); }
+[data-hue="green"] { --warn: var(--tag-green); }
+[data-hue="blue"] { --warn: var(--tag-blue); }
+[data-hue="purple"] { --warn: var(--tag-purple); }
+[data-hue="gray"] { --warn: var(--tag-gray); }
 /* A sheet hangs from the card's top edge, which is the window's: the window is flush. */
 .in-card { top: 0; }
 /* Work that has not finished (`mail_ui_kit::pending`): rows in outline where content comes, a
@@ -68,9 +87,9 @@
 /* The label stands on the first line of a value that takes several. */
 .c-line-k { justify-self: start; line-height: var(--ctl-h-m); }
 .c-line-v { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); min-width: 0; min-height: var(--ctl-h-m); }
-/* Send later, snooze's Choose Time and remind: the popover that reads a time. One column the popover's width, so the field and the line under it that says
-   what it read fill it rather than shrinking to their longest word. */
-.pick-time { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); width: 260px; padding: var(--s-8); }
+/* What a popover asks: a time, a name, an address. One column the popover's width, so the field and
+   the line under it fill it rather than shrinking to their longest word. */
+.popover-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); width: 260px; padding: var(--s-8); }
 .pick-field { min-width: 0; width: 100%; }
 /* The layout of the sheets that ask for a file or a rule: the UI kit's `Sheet` is the panel, and
    what is here places the parts inside it. A column of form rows, then a row of buttons at the

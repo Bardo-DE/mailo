@@ -11,7 +11,7 @@ use super::window::{Window, account};
 
 /// What carries `label` as its accessible name.
 fn labelled(label: &str) -> String {
-    format!("[*|aria-label=\"{label}\"]")
+    format!("[aria-label=\"{label}\"]")
 }
 
 /// The one-line field named `label`.
@@ -20,7 +20,7 @@ fn field(label: &str) -> String {
 }
 
 /// The alert's button that gives the changes up.
-const DISCARD: &str = ".ds-alert [*|data-role=\"destructive\"]";
+const DISCARD: &str = ".ds-alert [data-role=\"destructive\"]";
 
 fn asks(h: &Harness) -> bool {
     h.count(".ds-alert") == 1
@@ -67,7 +67,7 @@ fn drop_a_new_rule(settings: &mut Harness) {
     click(settings, DISCARD);
     until(settings, "Discard Changes goes where it was asked", |h| {
         h.count(&format!(
-            ".settings-page[*|data-page=\"{}\"]",
+            ".settings-page[data-page=\"{}\"]",
             copy::titles::GENERAL
         )) == 1
     });

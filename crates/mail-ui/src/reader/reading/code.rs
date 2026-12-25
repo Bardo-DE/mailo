@@ -7,7 +7,6 @@
 //! Copy Code goes through `ui::sensitive_copy`, not the window's host: the code is kept out of
 //! clipboard history and cloud sync, which the host's plain copy does not do.
 
-use crate::reader::css;
 use dioxus::prelude::*;
 use mail_domain::{BlobHash, MessageId};
 use mail_ui_kit::press::on_primary;
@@ -46,7 +45,7 @@ pub(super) fn CodeLine(message: MessageId, body: Option<BlobHash>) -> Element {
     let shown = status::one_time_code(&code);
     let copied = code.clone();
     rsx! {
-        p { class: css::otp_code, "data-code": "{code}",
+        p { class: mail_ui_kit::style::quiet_line, "data-code": "{code}",
             Label { text: shown, role: LabelRole::Secondary, style: LabelStyle::Footnote }
             Button {
                 bezel: Bezel::Inline,

@@ -122,9 +122,9 @@ pub(crate) fn reveal_key(list: List) -> Option<Own> {
 /// The input of `list`'s field, for the keyboard to go to once the row is drawn.
 fn field_of(list: List) -> &'static str {
     match list {
-        List::To => ".c-props [*|data-row=to] .pinput input",
-        List::Cc => ".c-props [*|data-row=cc] .pinput input",
-        List::Bcc => ".c-props [*|data-row=bcc] .pinput input",
+        List::To => ".c-props [data-row=to] .pinput input",
+        List::Cc => ".c-props [data-row=cc] .pinput input",
+        List::Bcc => ".c-props [data-row=bcc] .pinput input",
     }
 }
 
@@ -165,7 +165,7 @@ fn use_landing(
         landing.set(None);
         if place < now {
             mail_ui_kit::host::Host::focus_built(format!(
-                "[*|data-row={row}] span.ds-chip:nth-of-type({}) .ds-chip-remove",
+                "[data-row={row}] span.ds-chip:nth-of-type({}) .ds-chip-remove",
                 place + 1
             ));
         } else {

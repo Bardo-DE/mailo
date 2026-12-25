@@ -11,7 +11,7 @@ pub fn ms(n: u64) -> Duration {
 
 /// The `n`th item of the list (1-based).
 pub fn item(n: usize) -> String {
-    format!(".list .ds-list-item[*|aria-posinset=\"{n}\"]")
+    format!(".list .ds-list-item[aria-posinset=\"{n}\"]")
 }
 
 /// The `n`th conversation of the list, as its row draws it.

@@ -105,7 +105,7 @@ fn ms(d: Duration) -> f64 {
 
 /// The `n`th item of the list (1-based).
 fn item(n: usize) -> String {
-    format!(".list .ds-list-item[*|aria-posinset=\"{n}\"]")
+    format!(".list .ds-list-item[aria-posinset=\"{n}\"]")
 }
 
 /// The `n`th row of the list (1-based).
@@ -269,7 +269,7 @@ fn from_launch_to_the_first_painted_list() {
 /// How many rows the list says it holds: every mounted item carries the set's size.
 fn set_size(harness: &Harness) -> Option<usize> {
     harness
-        .attr(".list .ds-list-item[*|aria-setsize]", "aria-setsize")
+        .attr(".list .ds-list-item[aria-setsize]", "aria-setsize")
         .and_then(|size| size.parse().ok())
 }
 

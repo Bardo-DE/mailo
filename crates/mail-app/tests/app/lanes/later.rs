@@ -70,26 +70,26 @@ fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_r
         window.type_text("Numbers inside.");
 
         // Send ▾ › Send Later › Tomorrow 08:00, its first choice. No Sends row until then.
-        assert_eq!(window.harness.count(".c-props [*|data-row=sends]"), 0);
+        assert_eq!(window.harness.count(".c-props [data-row=sends]"), 0);
         window.click(&format!(
-            ".c-send [*|aria-label=\"{}\"]",
+            ".c-send [aria-label=\"{}\"]",
             copy::aria::SEND_OPTIONS
         ));
         window.menu_item(copy::menus::SEND_LATER);
         window.click(&format!("{SUBMENU_LIST} > :nth-child(1)"));
         window.until("the Sends row says when it leaves", |h| {
-            h.count(".c-props [*|data-row=sends]") == 1
+            h.count(".c-props [data-row=sends]") == 1
         });
 
         // Send ▾ › Remind Me If No Reply › In 3 days.
-        assert_eq!(window.harness.count(".c-props [*|data-row=remind]"), 0);
+        assert_eq!(window.harness.count(".c-props [data-row=remind]"), 0);
         window.click(&format!(
-            ".c-send [*|aria-label=\"{}\"]",
+            ".c-send [aria-label=\"{}\"]",
             copy::aria::SEND_OPTIONS
         ));
         window.submenu_item(copy::menus::REMIND_IF_NO_REPLY, CHOICES[1].1);
         window.until("the Remind row says the reminder", |h| {
-            h.text_of(".c-props [*|data-row=remind]")
+            h.text_of(".c-props [data-row=remind]")
                 .is_some_and(|row| row.contains(CHOICES[1].1))
         });
 
@@ -164,11 +164,11 @@ fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_r
         );
 
         // The Waiting place lists it; the inbox does not, since only the user has written.
-        window.click("[*|data-place=\"Waiting\"]");
+        window.click("[data-place=\"Waiting\"]");
         window.until("the Waiting place lists it", |h| {
             row_of(h, SUBJECT).is_some() && h.count(".list .ds-thread") == 1
         });
-        window.click("[*|data-place=\"Inbox\"]");
+        window.click("[data-place=\"Inbox\"]");
         window.until("the inbox is as it was", |h| {
             h.count(".list .ds-thread") == INBOX.len()
         });

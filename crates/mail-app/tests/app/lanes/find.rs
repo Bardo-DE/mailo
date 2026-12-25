@@ -20,8 +20,8 @@ const FIELD: &str = ".ds-search-card input";
 const SCOPE: &str = ".ds-search-card .ds-text-field-tokens .ds-chip:nth-child(1)";
 const COUNT: &str = ".ds-search-card .ds-text-field-tokens .ds-chip:nth-child(2)";
 /// The buttons that step, at the end of the chips' line.
-const PREVIOUS: &str = ".ds-search-card .ds-text-field-token-actions [*|data-find=previous]";
-const NEXT: &str = ".ds-search-card .ds-text-field-token-actions [*|data-find=next]";
+const PREVIOUS: &str = ".ds-search-card .ds-text-field-token-actions [data-find=previous]";
+const NEXT: &str = ".ds-search-card .ds-text-field-token-actions [data-find=next]";
 
 /// A conversation of two: a plain-text message far taller than the window, its second match at
 /// its foot, and a reply in HTML whose word is cut by a `<b>` and which hides a preheader, as

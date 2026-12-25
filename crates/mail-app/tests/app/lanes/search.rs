@@ -181,9 +181,9 @@ async fn open_gated(
 /// The rows' subjects, top to bottom: a row still sliding out is the previous answer's.
 fn rows(window: &Window) -> Vec<String> {
     let h = &window.harness;
-    (1..=h.count(".list .ds-list-item[*|aria-posinset]"))
+    (1..=h.count(".list .ds-list-item[aria-posinset]"))
         .filter_map(|n| {
-            let item = format!(".list .ds-list-item[*|aria-posinset=\"{n}\"]");
+            let item = format!(".list .ds-list-item[aria-posinset=\"{n}\"]");
             if h.attr(&item, "data-exit").is_some() {
                 return None;
             }
@@ -195,9 +195,9 @@ fn rows(window: &Window) -> Vec<String> {
 /// The list as drawn: a group header as `# title`, a row as its subject.
 fn lines(window: &Window) -> Vec<String> {
     let h = &window.harness;
-    (1..=h.count(".list .ds-list-item[*|aria-posinset]"))
+    (1..=h.count(".list .ds-list-item[aria-posinset]"))
         .filter_map(|n| {
-            let at = format!(".list .ds-list-item[*|aria-posinset=\"{n}\"]");
+            let at = format!(".list .ds-list-item[aria-posinset=\"{n}\"]");
             if h.count(&format!("{at} .ds-section-header")) > 0 {
                 h.text_of(&format!("{at} .ds-section-header-title"))
                     .map(|title| format!("# {}", title.trim()))
@@ -234,13 +234,13 @@ fn return_on_the_view_sheets_cancel_cancels_it() {
         search(&mut window, "in:inbox");
         window.harness.advance(ms(800));
         put_away(&mut window);
-        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
+        window.click(&format!("[aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
         window.until("the sheet opens with the keyboard in Name", |h| {
             h.is_focused(".sheet-form input")
         });
         window.press(&[PRIMARY], Key::Char('a'), 1);
         window.type_text("Mine");
-        let cancel = "[*|data-sheet=close]";
+        let cancel = "[data-sheet=close]";
         for _ in 0..12 {
             if window.harness.is_focused(cancel) {
                 break;
@@ -254,7 +254,7 @@ fn return_on_the_view_sheets_cancel_cancels_it() {
         window.press(&[], Key::Enter, 1);
         window.until("the sheet goes", |h| h.count(".sheet-form") == 0);
         assert_eq!(
-            window.harness.count("[*|data-place=\"Mine\"]"),
+            window.harness.count("[data-place=\"Mine\"]"),
             0,
             "Return on Cancel saved the view"
         );
@@ -269,21 +269,21 @@ fn the_view_sheet_saves_on_return_and_a_deleted_view_comes_back_from_its_toast()
         search(&mut window, "in:inbox");
         window.harness.advance(ms(800));
         put_away(&mut window);
-        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
+        window.click(&format!("[aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
         window.until("the sheet opens with the keyboard in Name", |h| {
             h.is_focused(".sheet-form input")
         });
         window.press(&[PRIMARY], Key::Char('a'), 1);
         window.type_text("Mine");
         window.press(&[], Key::Enter, 1);
-        let place = "[*|data-place=\"Mine\"]";
+        let place = "[data-place=\"Mine\"]";
         window.until("Return saves", |h| {
             h.count(".sheet-form") == 0 && h.count(place) == 1
         });
 
-        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::EDIT_VIEW));
+        window.click(&format!("[aria-label=\"{}\"]", copy::aria::EDIT_VIEW));
         window.until("the editor opens", |h| h.count(".sheet-form") == 1);
-        window.click("[*|data-view=delete]");
+        window.click("[data-view=delete]");
         window.until("the view goes, its toast offering Undo", |h| {
             h.count(place) == 0 && h.count(".ds-toast-action") == 1
         });
@@ -363,18 +363,18 @@ fn the_search_panel_filters_the_list_saves_a_view_and_offers_the_server() {
                 })
                 .await;
         }
-        let place = |name: &str| format!("[*|data-place=\"{name}\"]");
+        let place = |name: &str| format!("[data-place=\"{name}\"]");
         search(&mut window, "in:inbox");
         window.harness.advance(ms(800));
         put_away(&mut window);
-        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
+        window.click(&format!("[aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
         window.until("the sheet opens", |h| h.count(".sheet-form") == 1);
         window.click(".sheet-form input");
         window.press(&[PRIMARY], Key::Char('a'), 1);
         window.type_text("Mine");
-        window.click("[*|data-view=group]");
+        window.click("[data-view=group]");
         window.click(".ds-menu .ds-menu-item:nth-child(3)");
-        window.click("[*|data-view=save]");
+        window.click("[data-view=save]");
         window.until("the sheet closes", |h| h.count(".sheet-form") == 0);
         let views = window.client.read(Views).await.expect("the views");
         assert_eq!(views.len(), 1);
@@ -396,9 +396,9 @@ fn the_search_panel_filters_the_list_saves_a_view_and_offers_the_server() {
         );
 
         // Deleted from its editor, it leaves the sidebar and the store.
-        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::EDIT_VIEW));
+        window.click(&format!("[aria-label=\"{}\"]", copy::aria::EDIT_VIEW));
         window.until("the editor opens", |h| h.count(".sheet-form") == 1);
-        window.click("[*|data-view=delete]");
+        window.click("[data-view=delete]");
         window.until("the view goes", |h| {
             h.count(".sheet-form") == 0 && h.count(&place("Mine")) == 0
         });
@@ -435,7 +435,7 @@ fn the_search_panel_filters_the_list_saves_a_view_and_offers_the_server() {
             "no heading says where"
         );
         assert_eq!(
-            window.harness.count(&format!("[*|data-chip=\"{server}\"]")),
+            window.harness.count(&format!("[data-chip=\"{server}\"]")),
             0,
             "the row repeats its heading"
         );
@@ -489,7 +489,7 @@ fn a_search_shown_is_the_lists_header_until_it_is_cleared() {
         })
         .await;
         let all = INBOX.len() + 1;
-        let named = |name: &str| format!(".list-head [*|aria-label=\"{name}\"]");
+        let named = |name: &str| format!(".list-head [aria-label=\"{name}\"]");
         let face = ".list-head .search-face";
         let applied = |window: &mut Window| {
             search(window, "from:ada lunch");
@@ -589,7 +589,7 @@ fn the_header_offers_the_server_only_while_a_searchable_account_is_searched() {
             window.harness.attr(OFFER, "aria-label").as_deref(),
             Some(copy::aria::SEARCH_ON_SERVER)
         );
-        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::CLEAR_SEARCH));
+        window.click(&format!("[aria-label=\"{}\"]", copy::aria::CLEAR_SEARCH));
         window.until("the offer goes with the search", |h| h.count(any) == 0);
 
         let mut plain = Window::open(on_local).await;

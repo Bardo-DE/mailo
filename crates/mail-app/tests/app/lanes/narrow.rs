@@ -15,12 +15,12 @@ const LIST: &str = ".list .ds-virtual-list";
 /// The reader's way back to the list.
 const BACK: &str = ".back-bar button";
 /// The sidebar, in its column.
-const PINNED: &str = ".side[*|data-side=\"shown\"]";
+const PINNED: &str = ".side[data-side=\"shown\"]";
 /// The sidebar, open over the content.
-const DRAWN_OVER: &str = ".side[*|data-side=\"peek\"]";
+const DRAWN_OVER: &str = ".side[data-side=\"peek\"]";
 
 /// The sidebar's list of places.
-const PLACES: &str = ".side .ds-list[*|aria-label=\"Places\"]";
+const PLACES: &str = ".side .ds-list[aria-label=\"Places\"]";
 
 /// Whether what `selector` names is on screen and takes the pointer.
 fn on_screen(harness: &Harness, selector: &str) -> bool {
@@ -60,7 +60,7 @@ fn a_narrow_window_shows_one_pane_and_the_sidebar_opens_over_it() {
         window.click(BACK);
         window.until("the list once more", |h| on_screen(h, LIST));
 
-        let show = format!("[*|aria-label=\"{}\"]", copy::aria::SHOW_SIDEBAR);
+        let show = format!("[aria-label=\"{}\"]", copy::aria::SHOW_SIDEBAR);
         window.click(&show);
         window.until("the sidebar opens over the list", |h| {
             on_screen(h, DRAWN_OVER)
@@ -69,7 +69,7 @@ fn a_narrow_window_shows_one_pane_and_the_sidebar_opens_over_it() {
         window.until("Escape closes it", |h| h.count(DRAWN_OVER) == 0);
         window.click(&show);
         window.until("the button opens it again", |h| on_screen(h, DRAWN_OVER));
-        window.click(".side [*|data-place=\"Inbox\"]");
+        window.click(".side [data-place=\"Inbox\"]");
         window.until("choosing the place it is at closes it", |h| {
             h.count(DRAWN_OVER) == 0
         });
@@ -83,7 +83,7 @@ fn a_narrow_window_shows_one_pane_and_the_sidebar_opens_over_it() {
         }
         window.press(&[], Key::Down, 1);
         window.until("an arrow moves to the next place, the sidebar open", |h| {
-            h.count(".side [*|data-place=\"Inbox\"][*|aria-selected=\"false\"]") == 1
+            h.count(".side [data-place=\"Inbox\"][aria-selected=\"false\"]") == 1
                 && on_screen(h, DRAWN_OVER)
         });
         window.press(&[], Key::Enter, 1);
@@ -109,7 +109,7 @@ fn a_letter_and_return_open_a_message_with_the_keyboard_on_the_window() {
         });
         window.press(&[], Key::Char('j'), 1);
         window.until("a row is stood on", |h| {
-            h.count(".list .ds-row[*|aria-selected=\"true\"]") == 1
+            h.count(".list .ds-row[aria-selected=\"true\"]") == 1
         });
         assert_eq!(window.harness.count(BACK), 0, "nothing opened yet");
         window.press(&[], Key::Enter, 1);

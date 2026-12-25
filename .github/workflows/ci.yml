@@ -114,6 +114,14 @@ jobs:
       - name: The window's words are in copy/
         run: ./scripts/check-copy.sh
 
+      # Rust says what is true and CSS how it looks (docs/design-language.md, section 1): Stylelint
+      # holds the stylesheets to it and Biome to one layout. Both are tools of this check alone.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The stylesheets keep the rule
+        run: ./scripts/check-css.sh
+
       # The [patch] block follows the UI kit's (vello, anyrender, dioxus): checked against the kit's root
       # Cargo.toml at the pinned tag, never against a copy kept here.
       - name: The fork patches follow the UI kit's

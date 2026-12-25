@@ -79,7 +79,7 @@ async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
     let editing = pick_named(&mut dom, &opened, copy::menus::EDIT_CONTACT).await;
     let editing = settled(&mut dom, editing).await;
     let page = dioxus_ssr::render(&dom);
-    assert!(page.contains("contact-editor"), "no editor: {page}");
+    assert!(page.contains("data-ask=\"contact\""), "no editor: {page}");
 
     type_into(
         &mut dom,
@@ -96,7 +96,7 @@ async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
         &mut Seen::default(),
         std::time::Duration::from_millis(20),
         ui_harness::harness::SETTLE_BOUND,
-        |dom| !dioxus_ssr::render(dom).contains("contact-editor"),
+        |dom| !dioxus_ssr::render(dom).contains("data-ask=\"contact\""),
     )
     .await;
     let kept = client

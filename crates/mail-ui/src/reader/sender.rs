@@ -94,7 +94,8 @@ fn ContactForm(
             arrow: false,
             onclose: move |()| on_close.call(()),
             div {
-                class: css::contact_editor,
+                class: shared::popover_form,
+    "data-ask": "contact",
                 onkeydown: move |event: KeyboardEvent| match menu_key(&event.key().to_string()) {
                     // Return that takes an input method's candidate keeps nothing yet.
                     _ if event.is_composing() => {}

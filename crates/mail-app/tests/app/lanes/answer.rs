@@ -44,7 +44,7 @@ async fn seeded(store: &Store) {
 /// Open the reader's ⋯.
 fn more(window: &mut Window) {
     window.click(&format!(
-        ".reader-head [*|aria-label=\"{}\"]",
+        ".reader-head [aria-label=\"{}\"]",
         copy::aria::MORE
     ));
     window.until("the ⋯ opens", |h| h.count(".ds-menu .ds-menu-item") > 0);
@@ -58,7 +58,7 @@ fn reply_to_list_answers_at_the_lists_address() {
         more(&mut window);
         window.menu_item(copy::menus::REPLY_TO_LIST);
         window.until("Reply to List opens a reply", |h| h.count(".c-body") == 1);
-        let to = ".c-props [*|data-row=to]";
+        let to = ".c-props [data-row=to]";
         window.until("the list is in To", |h| {
             chips(h, to) == 1 && h.text_of(to).is_some_and(|to| to.contains("rust"))
         });
@@ -109,7 +109,7 @@ fn edit_as_new_opens_a_copy_to_send_again_and_redirect_sends_the_message_on() {
             h.text_of(".c-body")
                 .is_some_and(|body| body.contains("First the budget"))
         });
-        let to = ".c-props [*|data-row=to]";
+        let to = ".c-props [data-row=to]";
         window.until("Grace is in To again", |h| {
             chips(h, to) == 1 && h.text_of(to).is_some_and(|to| to.contains("Grace"))
         });
@@ -134,7 +134,7 @@ fn edit_as_new_opens_a_copy_to_send_again_and_redirect_sends_the_message_on() {
         more(&mut window);
         window.menu_item(copy::menus::REDIRECT);
         window.until("Redirect… asks whom", |h| {
-            h.count("[*|data-ask=redirect] input") == 1
+            h.count("[data-ask=redirect] input") == 1
         });
         window.type_text("alan@example.test\n");
         window.until("the redirect is said", |h| {

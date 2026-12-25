@@ -8,6 +8,6 @@
   white-space:nowrap; overflow:hidden; box-shadow:var(--shadow-2); animation:fade var(--t-quick) var(--e-out); pointer-events:auto; cursor:pointer; }
 .ds-link-pill b{ color:var(--paper); flex:none; }
 .ds-link-pill-dim{ opacity:.6; flex:none; }
-.ds-link-pill-dim[*|data-part=path]{ flex:0 1 auto; min-width:0; overflow:hidden; }
-.ds-link-pill[*|data-truth=lying]{ background:var(--danger); color:var(--danger-ink); }
-.ds-link-pill[*|data-truth=lying] b{ color:var(--danger-ink); }
+.ds-link-pill-dim[data-part=path]{ flex:0 1 auto; min-width:0; overflow:hidden; }
+.ds-link-pill[data-truth=lying]{ background:var(--danger); color:var(--danger-ink); }
+.ds-link-pill[data-truth=lying] b{ color:var(--danger-ink); }

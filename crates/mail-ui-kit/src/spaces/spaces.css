@@ -27,7 +27,7 @@
   width:4px; height:4px; border-radius:var(--r-pill); background:var(--f-ink-faint);
   transition:width var(--t-quick) var(--e-out), height var(--t-quick) var(--e-out), background-color var(--t-quick) var(--e-out);
 }
-.ds-space-dot[*|aria-pressed=true] > .ds-space-pip{ width:6px; height:6px; background:var(--f-ink); }
+.ds-space-dot[aria-pressed=true] > .ds-space-pip{ width:6px; height:6px; background:var(--f-ink); }
 
 .ds-space-name{ display:grid; gap:var(--s-10); padding:var(--s-12); width:240px; }
 
@@ -36,15 +36,15 @@
 .ds-preset{
   width:24px; height:24px; box-sizing:border-box; border-radius:var(--r-pill); border:var(--hair) solid var(--line); cursor:default; padding:0;
 }
-.ds-preset[*|aria-checked=true]{ box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.ds-preset[aria-checked=true]{ box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 /* One stop is flat, two are the ends of a gradient, three its ends and middle: the gradient the
    frame is drawn with. */
-.ds-preset[*|data-stops="1"]{ background:var(--dot-c1); }
-.ds-preset[*|data-stops="2"]{ background:linear-gradient(135deg,var(--dot-c1) 0%,var(--dot-c2) 100%); }
-.ds-preset[*|data-stops="3"]{ background:linear-gradient(135deg,var(--dot-c1) 0%,var(--dot-c2) 50%,var(--dot-c3) 100%); }
+.ds-preset[data-stops="1"]{ background:var(--dot-c1); }
+.ds-preset[data-stops="2"]{ background:linear-gradient(135deg,var(--dot-c1) 0%,var(--dot-c2) 100%); }
+.ds-preset[data-stops="3"]{ background:linear-gradient(135deg,var(--dot-c1) 0%,var(--dot-c2) 50%,var(--dot-c3) 100%); }
 /* Custom: the hue wheel's colours while no look of its own is set (then it wears the look, inline).
    Its popover is the colour field, the stops and the grain, on the popover's own surface. */
-.ds-preset-custom:not([*|data-stops]){
+.ds-preset-custom:not([data-stops]){
   background:linear-gradient(135deg,var(--swatch-red) 0%,var(--swatch-yellow) 25%,var(--swatch-green) 50%,var(--swatch-blue) 75%,var(--swatch-purple) 100%); }
 .ds-custom-colour{ width:240px; padding:var(--s-12); display:grid; gap:var(--s-10); color:var(--ink); }
 /* The slider's knob overhangs its track by half; inset so it stays inside the small card. */
@@ -62,5 +62,5 @@
   position:absolute; width:22px; height:22px; margin:calc(var(--s-11) * -1) 0 0 calc(var(--s-11) * -1); box-sizing:border-box; border-radius:var(--r-pill);
   border:3px solid var(--mark-ground); box-shadow:var(--shadow-handle); cursor:grab; touch-action:none; background:var(--dot-c1);
 }
-.ds-handle[*|aria-pressed=true]{ transform:scale(1.15); }
+.ds-handle[aria-pressed=true]{ transform:scale(1.15); }
 .ds-stops{ display:flex; gap:var(--s-6); align-items:center; margin-top:var(--s-8); flex-wrap:wrap; }

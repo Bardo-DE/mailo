@@ -37,7 +37,7 @@ fn a_reply_goes_out_quoted_its_answer_threads_back_and_reply_all_answers_everyon
         window.until("r opens a reply", |h| {
             h.count(&format!("{REPLY} .c-body")) == 1
         });
-        let to = format!("{REPLY} .c-props [*|data-row=to]");
+        let to = format!("{REPLY} .c-props [data-row=to]");
         assert!(
             chips(&window.harness, &to) == 1 && window.text(&to).contains("Ada Lovelace"),
             "Ada is not in To: {}",
@@ -116,7 +116,7 @@ fn a_reply_goes_out_quoted_its_answer_threads_back_and_reply_all_answers_everyon
             .await;
         window.until("the answer shows in the open conversation", |h| {
             h.count(".reader article.frame") == 2
-                && h.text_of(".reader [*|data-row=cc]")
+                && h.text_of(".reader [data-row=cc]")
                     .is_some_and(|cc| cc.contains("Grace Hopper"))
         });
         assert_eq!(
@@ -161,10 +161,10 @@ fn a_reply_goes_out_quoted_its_answer_threads_back_and_reply_all_answers_everyon
         window.until("a opens a reply to all", replying);
         let props = format!("{REPLY} .c-props");
         window.until("Grace is in Cc", |h| {
-            h.text_of(&format!("{props} [*|data-row=cc]"))
+            h.text_of(&format!("{props} [data-row=cc]"))
                 .is_some_and(|cc| cc.contains("Grace Hopper"))
         });
-        let to = window.text(&format!("{props} [*|data-row=to]"));
+        let to = window.text(&format!("{props} [data-row=to]"));
         assert!(to.contains("Ada Lovelace"), "Ada is not in To: {to:?}");
         assert_eq!(
             chips(&window.harness, &props),

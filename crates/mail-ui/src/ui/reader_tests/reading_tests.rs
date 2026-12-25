@@ -134,7 +134,7 @@ fn Open(thread: ThreadId) -> Element {
 }
 
 fn consent_buttons(markup: &str) -> usize {
-    let Some(at) = markup.find(r#"class="images-hidden""#) else {
+    let Some(at) = markup.find(r#"data-about="images""#) else {
         panic!("no images line:\n{markup}");
     };
     let rest = &markup[at..];
@@ -169,7 +169,7 @@ async fn showing_images_removes_the_consent_button() {
     let after = dioxus_ssr::render(&dom);
     // Once shown, images say nothing more: the bar goes with the question it asked.
     assert!(
-        !after.contains(r#"class="images-hidden""#) && !after.contains("Showing remote images"),
+        !after.contains(r#"data-about="images""#) && !after.contains("Showing remote images"),
         "a banner stayed after consent:\n{after}"
     );
     assert!(
@@ -728,7 +728,7 @@ async fn always_opens_with_images_and_no_blocked_banner() {
     let markup = dioxus_ssr::render(&dom);
     assert!(loaded_pixel(&markup), "Always still blocked:\n{markup}");
     assert!(
-        !markup.contains(r#"class="images-hidden""#),
+        !markup.contains(r#"data-about="images""#),
         "a line over images that were always going to load:\n{markup}"
     );
     assert!(

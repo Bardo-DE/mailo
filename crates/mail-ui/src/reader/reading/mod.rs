@@ -744,8 +744,8 @@ pub fn Reader(
     ));
     rsx! {
         div { class: css::reader_head,
-            div { class: css::head_row,
-                div { class: css::bar_tools,
+            div { class: shared::head_row,
+                div { class: shared::bar_tools,
                     if tools {
                         tools::ReaderTools { summary: loaded.summary.clone(), ops: toolbar.clone(), shell }
                         tools::ReaderMore {
@@ -767,7 +767,7 @@ pub fn Reader(
             }
             h2 { dir: dir_of(&subject),
                 if loaded.summary.star == Star::Starred {
-                    span { class: css::flag_mark, "data-flag": loaded.summary.flag.as_str(),
+                    span { class: css::flag_mark, "data-hue": loaded.summary.flag.as_str(),
                         role: "img", aria_label: mail_ui_model::copy::aria::flagged(loaded.summary.flag),
                         ui_components::style::icon::render::Glyph { icon: Icon::Star, size: IconSize::Compact }
                     }
@@ -1024,13 +1024,13 @@ fn ImagesHidden(
     use ui_components::root::common::Common;
     if let Some(problem) = problem {
         return rsx! {
-            p { class: css::images_hidden, role: "status",
+            p { class: shared::quiet_line, "data-about": "images", role: "status",
                 Label { text: status::images_not_routed(problem), role: ui_components::components::content::label::LabelRole::Secondary, style: LabelStyle::Footnote }
             }
         };
     }
     rsx! {
-        p { class: css::images_hidden, role: "status",
+        p { class: shared::quiet_line, "data-about": "images", role: "status",
             Label { text: status::IMAGES_HIDDEN, role: ui_components::components::content::label::LabelRole::Secondary, style: LabelStyle::Footnote }
             Button {
                 bezel: Bezel::Inline,

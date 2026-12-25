@@ -174,7 +174,7 @@ fn centre(harness: &Harness, selector: &str) -> Point {
 }
 
 fn open_row(harness: &mut Harness, n: usize) {
-    let subject = format!(".list .ds-list-item[*|aria-posinset=\"{n}\"] .ds-thread .ds-thread-sub");
+    let subject = format!(".list .ds-list-item[aria-posinset=\"{n}\"] .ds-thread .ds-thread-sub");
     let rect = harness
         .rect(&subject)
         .unwrap_or_else(|| panic!("{subject} is not drawn:\n{}", harness.html()));

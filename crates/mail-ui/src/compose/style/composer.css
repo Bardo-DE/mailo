@@ -1,4 +1,3 @@
-.c-title { font-size: var(--fs-subject); line-height: var(--lh-title); }
 .c-body, .held-text {
   font-family: var(--font-ui); font-size: var(--fs-reading); line-height: var(--lh-read); color: var(--ink);
 }
@@ -7,8 +6,6 @@
 .o-img .pick, .o-table .tbl, .plain, .c-body pre {
   border: var(--hair) solid var(--line); border-radius: var(--r-media); background: var(--surface-2);
 }
-.c-head .head-row { display: flex; gap: var(--s-6); align-items: center; min-height: var(--ctl-h-l); margin-bottom: var(--s-9); }
-.c-head .bar-tools { gap: var(--s-5); }
 /* THE COMPOSER — a page, not a panel. Ported from the Spaces mockup's `.cpage`, `.c-props`,
    `.c-body` and the rest; the one departure is that every paragraph is drawn by Rust. */
 /* THE COMPOSER: a page in the reader's column. Its parts are the UI kit's (the title is a plain
@@ -26,7 +23,9 @@
 /* the head band: `.reader-head`'s, the subject the reader's subject (20/700 in the display face),
    at the top of the page as a message's title is at the top of the reader: there is no bar above */
 .c-head { padding: var(--s-16) var(--s-18) 0; }
-.c-title { display: flex; width: 100%; font-family: var(--font-display); font-weight: 700; }
+.c-title {
+  display: flex; width: 100%; font-family: var(--font-display); font-size: var(--fs-subject); font-weight: 700; line-height: var(--lh-title);
+}
 /* the header lines (`props::Line`): each label starts on the pane's leading edge, where the
    subject and the body start, in one column as wide as the widest label ("Security"), no colons,
    and every value from the same x. The one hairline is
@@ -129,8 +128,10 @@
 }
 .o-rq .rq-body p { margin: .3em 0; }
 /* Who wrote and when, then Show Quoted Text: in a narrow column the line wraps, nothing cut. */
+/* stylelint-disable selector-class-pattern -- the original's line is a whole sentence, and the UI kit's button is one line */
 .o-rq .ds-button { height: auto; max-width: 100%; white-space: normal; line-height: var(--lh-read); }
 .o-rq .ds-button-label { min-width: 0; white-space: normal; text-align: start; }
+/* stylelint-enable selector-class-pattern */
 /* the / and @ menus sit at the caret; the glue measures where that is */
 .c-float { position: absolute; left: 0; top: 0; z-index: var(--z-menu); }
 /* the format bar over a selection: the UI kit's pop-up, segmented control and buttons in a row */
@@ -141,7 +142,8 @@
 }
 .link-field { width: 220px; padding: 0 var(--s-6); }
 /* The error under the link field starts where the field's text does. */
-.bubble [*|data-bubble=link] .ds-label { padding: 0 var(--s-6); }
+/* stylelint-disable-next-line selector-class-pattern -- the label's element is the UI kit's own */
+.bubble [data-bubble=link] .ds-label { padding: 0 var(--s-6); }
 /* ⋯ › Show Plain Text: what the message carries as plain text, under the body */
 .plain { margin-top: var(--s-14); padding: var(--s-12) var(--s-14); white-space: pre-wrap; color: var(--ink); }
 /* the inset boxes of `reader.css` that the page draws with the softer line */
@@ -164,24 +166,23 @@
 .inline-reply .c-scroll { overflow: visible; }
 .inline-reply .c-body { min-height: 90px; }
 /* files dragged in from a file manager: the page says it takes them, and lights under them */
-.cpage[*|data-drop="accepts"], .inline-reply[*|data-drop="accepts"] { box-shadow: inset 0 0 0 var(--s-2) var(--accent-soft); }
-.cpage[*|data-drop="target"], .inline-reply[*|data-drop="target"] { box-shadow: inset 0 0 0 var(--s-2) var(--accent-text); background: var(--accent-soft); }
+.cpage[data-drop="accepts"], .inline-reply[data-drop="accepts"] { box-shadow: inset 0 0 0 var(--s-2) var(--accent-soft); }
+.cpage[data-drop="target"], .inline-reply[data-drop="target"] { box-shadow: inset 0 0 0 var(--s-2) var(--accent-text); background: var(--accent-soft); }
 /* undo send: the UI kit's SendPill, centred over the card rather than the window. The pill is
    in the flow of the box, which so has the pill's size: centred between the card's edges by its
    auto margins, covering nothing else the pointer wants, and pressed where it is drawn. */
 .send-at {
-  position: absolute; left: var(--side-w, 0px); right: 0; bottom: var(--s-14); width: max-content; margin: 0 auto;
+  position: absolute; left: var(--side-w, 0); right: 0; bottom: var(--s-14); width: max-content; margin: 0 auto;
   max-width: calc(100% - var(--side-w, 0px) - var(--s-14) * 2); z-index: var(--z-card);
 }
 .app.no-side .send-at { left: 0; max-width: calc(100% - var(--s-14) * 2); }
 /* The pill and the toast stand on one line, `--s-14` up, where the UI kit puts a toast; while a
    message is written both stand above the composer's action row, whose buttons are there. The
    toast is drawn by the UI kit's root, after the window and not in it. */
-.app.writing .send-at, .app.writing ~ .ds-overlay .ds-toast:not([*|data-place=top]) {
+/* stylelint-disable-next-line selector-class-pattern, selector-max-specificity -- no box of mailo's holds the toast */
+.app.writing .send-at, .app.writing ~ .ds-overlay .ds-toast:not([data-place=top]) {
   bottom: calc(var(--s-14) + var(--ctl-h-l) + var(--s-10) * 2);
 }
-/* The popover that names a template, and the time fields: as `.pick-time` is (`parts.css`). */
-.tpl-save { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); width: 260px; padding: var(--s-8); }
 .tpl-name, .remind-field { min-width: 0; width: 100%; }
 .em-picker { display: flex; flex-direction: column; width: 516px; padding: var(--s-8); box-sizing: border-box; }
 .em-tabs { margin: var(--s-4) 0; }

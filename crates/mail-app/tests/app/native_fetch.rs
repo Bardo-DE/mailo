@@ -106,12 +106,12 @@ fn an_account_never_fetched_shows_placeholder_rows_and_no_caption() {
             .with_contexts(contexts);
         let mut harness = Harness::new(mail_ui::ui::native::root, config);
         harness.advance(Duration::from_millis(300));
-        settle_until(&mut harness, |h| h.count("[*|data-outline=row]") > 0);
+        settle_until(&mut harness, |h| h.count("[data-outline=row]") > 0);
 
-        let rows = harness.count("[*|data-outline=row]");
+        let rows = harness.count("[data-outline=row]");
         assert!(rows >= 8, "{rows} placeholder rows");
         let rect = harness
-            .rect("[*|data-outline=row]")
+            .rect("[data-outline=row]")
             .expect("a placeholder row is drawn");
         assert!(
             rect.size.height.0 > 20.0 && rect.size.width.0 > 100.0,
@@ -157,7 +157,7 @@ fn an_account_added_while_the_window_is_open_is_said() {
             .with_contexts(contexts);
         let mut harness = Harness::new(mail_ui::ui::native::root, config);
         harness.advance(Duration::from_millis(300));
-        settle_until(&mut harness, |h| h.count("[*|data-outline=row]") > 0);
+        settle_until(&mut harness, |h| h.count("[data-outline=row]") > 0);
         assert!(
             !harness.html().contains("Added me@example.test"),
             "an account the window opened with is not news"

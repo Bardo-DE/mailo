@@ -257,7 +257,8 @@ fn ChooseTime(
             arrow: false,
             onclose: move |()| on_close.call(()),
             div {
-                class: css::pick_time,
+                class: css::popover_form,
+    "data-ask": "time",
                 onkeydown: move |event: KeyboardEvent| {
                     // A key pressed while an input method composes is the input method's.
                     if event.is_composing() {

@@ -144,7 +144,7 @@ fn a_name_after_a_colon_and_the_picker_put_emoji_in_and_a_new_window_has_the_pic
         assert_eq!(harness.count(CELL), 1, "only what was picked is recent");
         assert_eq!(
             harness
-                .text_of(".em-tabs [*|aria-checked=true]")
+                .text_of(".em-tabs [aria-checked=true]")
                 .as_deref()
                 .map(str::trim),
             Some("🕘"),

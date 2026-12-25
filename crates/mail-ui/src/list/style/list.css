@@ -90,18 +90,9 @@
 .outline-row {
   display: flex; flex: none; flex-direction: column; justify-content: center; gap: var(--s-6);
   box-sizing: border-box; margin: 0 var(--s-4) var(--s-5); font-size: var(--fs-meta);
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- 10px is the card's dot column, a width */
   padding: 0 var(--s-11) 0 calc(var(--s-11) + 10px + var(--s-10));
 }
 .outline-name { width: 42%; }
 .outline-subject { width: 70%; }
 .outline-snippet { width: 88%; }
-/* A flag's colour: the row's star (the UI kit draws it in --warn) and the reader's mark before the
-   subject wear the tag colour of the flag's name, which has its own dark value; so does a label's
-   tag in the sidebar. */
-.row[data-flag="red"] { --warn: var(--tag-red); }
-.row[data-flag="orange"] { --warn: var(--tag-orange); }
-.row[data-flag="yellow"] { --warn: var(--tag-yellow); }
-.row[data-flag="green"] { --warn: var(--tag-green); }
-.row[data-flag="blue"] { --warn: var(--tag-blue); }
-.row[data-flag="purple"] { --warn: var(--tag-purple); }
-.row[data-flag="gray"] { --warn: var(--tag-gray); }

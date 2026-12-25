@@ -1,11 +1,9 @@
-/* A window beside the frame reads the same line heights (`.app`, `parts.css`). */
-.add-account-window { --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25; }
 /* The frame's two gradient layers are the `Ds` root's (`.ds-layer`): it cross-fades them itself
    when the Space changes. The sidebar covers them flat, in the Space's first colour: no tint
    gradient (docs/design-language.md, 0.5). */
 .side, .card { min-height: 0; min-width: 0; }
 /* Pinned, the sidebar fills its pane; peeking it is placed by its own rule. */
-.side[*|data-side="shown"] { height: 100%; box-sizing: border-box; }
+.side[data-side="shown"] { height: 100%; box-sizing: border-box; }
 /* The sidebar is the UI kit's `EdgePeek` (`nav.ds-side`): pinned it is this column; hidden and peeking
    the UI kit floats it over the card, so nothing here may set its `position`. */
 .side {
@@ -22,7 +20,7 @@
 /* A sideways swipe over the sidebar carries the Space's name and its lists with the fingers, and
    springs them home from where they were left (`sidebar::pager`, which sets `--space-dx` on each
    while it is off its place). A switch plays the UI kit's Space slide on them instead. */
-.side-title[*|data-swipe="live"], .slide[*|data-swipe="live"] { transform: translateX(var(--space-dx)); }
+.side-title[data-swipe="live"], .slide[data-swipe="live"] { transform: translateX(var(--space-dx)); }
 /* The sidebar's head and foot are the kit's (`mail_ui_kit::spaces`). The head is
    a row of mailo's: the Space's name takes what is free on the left, Downloads stands at the
    right inset, where the foot's chevron stands below it. */
@@ -54,7 +52,7 @@
   min-width: 0; min-height: 0; background: var(--surface); color: var(--ink);
   overflow: hidden;
 }
-.app[*|data-peek="center"] .card, .app[*|data-peek="full"] .card { overflow: visible; }
+.app[data-peek="center"] .card, .app[data-peek="full"] .card { overflow: visible; }
 .app.message-window { grid-template-columns: minmax(0, 1fr); }
 .message-window .card { grid-template-columns: minmax(0, 1fr); }
 /* A label's row in the sidebar wears its colour on its tag, and its
@@ -67,20 +65,11 @@
 .spotlight-line { position: absolute; left: 0; right: 0; top: 14%; height: var(--hair); pointer-events: none; }
 .doctor { display: flex; flex-direction: column; gap: var(--s-12); padding: var(--s-16); }
 .doctor-foot { display: flex; justify-content: flex-end; gap: var(--s-8); }
-.label-hue[data-hue="red"] { --warn: var(--tag-red); }
-.label-hue[data-hue="orange"] { --warn: var(--tag-orange); }
-.label-hue[data-hue="yellow"] { --warn: var(--tag-yellow); }
-.label-hue[data-hue="green"] { --warn: var(--tag-green); }
-.label-hue[data-hue="blue"] { --warn: var(--tag-blue); }
-.label-hue[data-hue="purple"] { --warn: var(--tag-purple); }
-.label-hue[data-hue="gray"] { --warn: var(--tag-gray); }
 /* Tidy Up: a Settings page in a sheet. the UI kit's `Form` brings the 20 margin; the title above it
    and the buttons below share it, as the UI kit's Edit Space sheet does. */
 .tidy-sheet { display: flex; flex-direction: column; min-width: 0; }
 .tidy-title { padding: var(--s-20) var(--s-20) 0; }
 .tidy-sheet > .sheet-actions { padding: 0 var(--s-20) var(--s-20); }
-/* The Keyboard Shortcuts and Report a Problem sheets. */
-.help-sheet { display: flex; flex-direction: column; gap: var(--s-12); padding: var(--s-20); min-width: 0; width: 640px; max-width: 100%; box-sizing: border-box; }
 .help-scroll { max-height: 60vh; overflow: auto; }
 .report-text {
   max-height: 50vh; overflow: auto; padding: var(--s-10) var(--s-12); box-sizing: border-box;
@@ -90,8 +79,9 @@
 }
 /* The Add Account window: each step is one column, centred in the window: a bold title, the body
    in the soft ink, and a row of buttons at the end with the default last. An account's own page in Settings
-   (`settings_window::account`) lines its Remove Account… up under its servers, at the end. */
-.add-account-window { display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; height: 100%; overflow-y: auto; background: var(--paper); color: var(--ink); }
+   (`settings_window::account`) lines its Remove Account… up under its servers, at the end.
+   A window beside the frame reads the same line heights (`.app`, `parts.css`). */
+.add-account-window { --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25; display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; height: 100%; overflow-y: auto; background: var(--paper); color: var(--ink); }
 .add-account-window:focus { outline: none; }
 .add-account-step { display: flex; flex-direction: column; width: 100%; min-width: 0; }
 .add-account-column { display: flex; flex-direction: column; gap: var(--s-12); box-sizing: border-box; width: 100%; padding: var(--s-22); color: var(--ink); }
@@ -114,4 +104,5 @@
 .damaged-why { margin-top: var(--s-2); font-family: var(--font-code); font-size: var(--fs-help); color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 /* A window too narrow for the sidebar's column has no divider to drag it by, and no stop of Tab's
    there. */
-.app[*|data-narrow] .ds-split-divider[*|data-shown=hidden] { visibility: hidden; }
+/* stylelint-disable-next-line selector-class-pattern -- the divider is the UI kit's element, between two panes of mailo's */
+.app[data-narrow] .ds-split-divider[data-shown=hidden] { visibility: hidden; }

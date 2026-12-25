@@ -254,7 +254,7 @@ fn the_reader_s_menu_and_shift_enter_ask_for_a_window_of_its_own() {
         // The reader's ⋯, View, its window row.
         click_row(&mut harness, 2);
         assert_eq!(recorder.asked(), want, "opening a row asked for a window");
-        let more = centre(&mut harness, ".reader-head [*|aria-label=\"More\"]");
+        let more = centre(&mut harness, ".reader-head [aria-label=\"More\"]");
         harness.click(more);
         harness.advance(ms(300));
         crate::row_menu::press_menu_item(&mut harness, "View");
@@ -310,7 +310,7 @@ fn the_window_s_root_draws_the_reader_for_its_conversation_and_nothing_else() {
         // The window is the page: no View, so no peek and no second "Open in new window".
         for tool in ["View", "Side peek", "Centre peek", "Full page"] {
             assert_eq!(
-                harness.count(&format!(".reader-head [*|aria-label=\"{tool}\"]")),
+                harness.count(&format!(".reader-head [aria-label=\"{tool}\"]")),
                 0,
                 "{tool} is drawn"
             );
@@ -498,22 +498,22 @@ fn show_all_headers_opens_a_sheet_in_a_window_of_its_own() {
         let lunch = thread(&store, INBOX[2].1).await.id;
         let mut window = message_window(&store, lunch);
         assert_eq!(
-            window.count(".raw-sheet"),
+            window.count(".text-sheet"),
             0,
             "the sheet was open at the start"
         );
 
         window.chord(&[PRIMARY, Key::Shift], Key::Char('h'));
-        settle_until(&mut window, |h| h.count(".raw-sheet") == 1);
+        settle_until(&mut window, |h| h.count(".text-sheet") == 1);
         // Read in a task: the sheet says so, then shows the text or why there is none.
         settle_until(&mut window, |h| {
             h.count(".raw-text") == 1
-                || h.text_of(".raw-sheet")
+                || h.text_of(".text-sheet")
                     .is_some_and(|text| text.contains("downloaded"))
         });
 
         window.key(Key::Escape);
-        settle_until(&mut window, |h| h.count(".raw-sheet") == 0);
+        settle_until(&mut window, |h| h.count(".text-sheet") == 0);
     });
 }
 

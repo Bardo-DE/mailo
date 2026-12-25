@@ -1,20 +1,19 @@
 /* ThreadRow: a mail row's content inside a `Row` of the Card density. The row is a card with the dot and the words in a grid, the tail ending the first line. The
    `Row`'s own state draws the selection (a raised card with an accent hairline), the dragged source
    (.35) and the drop target. Name, subject and snippet truncate with `.ds-truncate`. The star's fill is an SVG
-   attribute, so this file colours it with `color`. Attribute selectors carry `*|`
-  . */
+   attribute, so this file colours it with `color`. */
 
-.ds-row[*|data-density=card]{
+.ds-row[data-density=card]{
   display:block; padding:0; margin-bottom:var(--s-5); border-radius:var(--r-card); background:var(--surface); color:var(--ink);
   border:var(--hair) solid transparent; min-height:0;
 }
-.ds-row[*|data-density=card] > .ds-row-words{ display:block; height:100%; }
-.ds-row[*|data-density=card][*|aria-selected=true]{ background:var(--raise); border-color:var(--accent-text); box-shadow:var(--shadow-1); color:var(--ink); }
-.ds-row[*|data-density=card][*|data-drop=target]{ background:var(--accent-soft); }
+.ds-row[data-density=card] > .ds-row-words{ display:block; height:100%; }
+.ds-row[data-density=card][aria-selected=true]{ background:var(--raise); border-color:var(--accent-text); box-shadow:var(--shadow-1); color:var(--ink); }
+.ds-row[data-density=card][data-drop=target]{ background:var(--accent-soft); }
 
 /* The card under the keys shows where the keyboard is, so the list that holds it has no ring of
    its own round the cards. A list with no card under the keys draws one over them (the UI kit's). */
-.ds[*|data-modality=keyboard] .ds-virtual-list:focus{ outline:none; }
+.ds[data-modality=keyboard] .ds-virtual-list:focus{ outline:none; }
 
 .ds-thread{ position:relative; box-sizing:border-box; height:100%; display:grid; grid-template-columns:10px minmax(0,1fr); gap:var(--s-10); align-items:start; padding:var(--s-10) var(--s-11); }
 
@@ -24,7 +23,7 @@
   display:block; width:8px; height:8px; border-radius:var(--r-pill); background:var(--accent-text);
   transition:opacity var(--t-quick) var(--e-out);
 }
-.ds-row[*|data-emphasis=plain] .ds-dot{ opacity:0; }
+.ds-row[data-emphasis=plain] .ds-dot{ opacity:0; }
 
 /* Text. */
 .ds-thread-main{ min-width:0; }
@@ -32,8 +31,8 @@
 .ds-thread-name{ white-space:nowrap; overflow:hidden; font-size:var(--fs-body); font-weight:700; color:var(--ink); min-width:0; }
 /* A right-to-left line is faded over its last 1.5em, whether it fits or not (`.ds-truncate`): the
    room is the name's own, so one that fits ends before the fade. */
-.ds-thread-name[*|dir=rtl]{ padding-left:1.5em; }
-.ds-row[*|data-emphasis=plain] .ds-thread-name{ font-weight:500; color:var(--ink-soft); }
+.ds-thread-name[dir=rtl]{ padding-left:1.5em; }
+.ds-row[data-emphasis=plain] .ds-thread-name{ font-weight:500; color:var(--ink-soft); }
 .ds-thread-via{ display:inline-flex; align-items:center; flex:none; font-family:var(--font-data); font-variant-numeric:tabular-nums; font-size:var(--fs-micro); color:var(--ink-soft); }
 .ds-thread-sub{ font-size:var(--fs-body); line-height:1.35; color:var(--ink); }
 /* Unread is said once, by the dot and the sender's weight: the subject keeps its own. */
@@ -50,6 +49,6 @@
   cursor:default; display:grid; place-items:center; opacity:0; color:var(--ink-faint);
   transition:opacity var(--t-quick) var(--e-out), color var(--t-quick) var(--e-out);
 }
-.ds-row:hover .ds-star, .ds-star[*|aria-pressed=true]{ opacity:1; }
-.ds-star[*|aria-pressed=true]{ color:var(--warn); }
+.ds-row:hover .ds-star, .ds-star[aria-pressed=true]{ opacity:1; }
+.ds-star[aria-pressed=true]{ color:var(--warn); }
 .ds-star-glyph{ display:grid; place-items:center; }

@@ -266,17 +266,17 @@ fn the_sender_s_card_and_a_preview_give_the_keyboard_back_to_what_opened_them() 
         window.harness.press(at, PointerButton::Secondary);
         window.menu_item(copy::menus::EDIT_CONTACT);
         window.until("the editor is inset", |h| {
-            let edge = h.rect(".contact-editor").map(|rect| rect.origin.x.0);
+            let edge = h.rect("[data-ask=contact]").map(|rect| rect.origin.x.0);
             let words = h
-                .rect(".contact-editor > *:first-child")
+                .rect("[data-ask=contact] > *:first-child")
                 .map(|rect| rect.origin.x.0);
             matches!((edge, words), (Some(edge), Some(words)) if words >= edge + 4.0)
         });
         window.press(&[], Key::Escape, 1);
-        window.until("the editor closes", |h| h.count(".contact-editor") == 0);
+        window.until("the editor closes", |h| h.count("[data-ask=contact]") == 0);
 
         let thumb = format!(
-            ".att-tile [*|aria-label=\"{}\"]",
+            ".att-tile [aria-label=\"{}\"]",
             copy::aria::preview("notes.txt")
         );
         window.click(&thumb);

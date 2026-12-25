@@ -15,7 +15,7 @@ use super::window::Window;
 const INBOX_ID: mail_logic::place_id::PlaceId = mail_logic::place_id::PlaceId::INBOX;
 
 fn more() -> String {
-    format!(".list-head button[*|aria-label=\"{}\"]", copy::aria::MORE)
+    format!(".list-head button[aria-label=\"{}\"]", copy::aria::MORE)
 }
 
 /// The subjects of the list's rows, top to bottom.

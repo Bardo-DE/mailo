@@ -491,8 +491,8 @@ fn PageView(
                 // reply, under its thread, has the thread's bar above it and keeps its own foot.
                 if !reply {
                     div { class: css::c_head,
-                        div { class: css::head_row,
-                            div { class: css::bar_tools,
+                        div { class: shared::head_row,
+                            div { class: shared::bar_tools,
                                 Attach { page, label: mail_ui_model::copy::controls::ATTACH, bezel: Bezel::Toolbar }
                                 MoreButton {
                                     page,

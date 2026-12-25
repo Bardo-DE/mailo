@@ -67,7 +67,7 @@ fn an_invitation_is_accepted_with_a_note_then_declined_and_saved_as_ics() {
             })
             .await;
         window.until("the card settles on the answer", |h| {
-            h.count(&format!("{CARD} [*|data-invite=change]")) == 1
+            h.count(&format!("{CARD} [data-invite=change]")) == 1
         });
         let sent = queued(&window.client).await;
         assert_eq!(sent.len(), 1, "not one answer");
@@ -83,12 +83,12 @@ fn an_invitation_is_accepted_with_a_note_then_declined_and_saved_as_ics() {
         assert!(raw.contains("Glad to join"), "the note did not go:\n{raw}");
 
         // Change answer, Decline, Send answer: a second reply, declining.
-        window.click(&format!("{CARD} [*|data-invite=change]"));
+        window.click(&format!("{CARD} [data-invite=change]"));
         window.until("the answers are offered again", |h| {
             h.count(&answer(3)) == 1
         });
         window.click(&answer(3));
-        window.click(&format!("{CARD} [*|data-invite=send]"));
+        window.click(&format!("{CARD} [data-invite=send]"));
         window
             .until_stored("the second answer is queued", async |client| {
                 queued(client).await.len() == 2
@@ -104,10 +104,10 @@ fn an_invitation_is_accepted_with_a_note_then_declined_and_saved_as_ics() {
 
         // Save .ics, one of the Details: the event lands where the window saves files, named for it.
         window.click(&format!(
-            "{CARD} [*|aria-label=\"{}\"]",
+            "{CARD} [aria-label=\"{}\"]",
             copy::aria::SHOW_DETAILS
         ));
-        window.click(&format!("{CARD} [*|data-invite=save]"));
+        window.click(&format!("{CARD} [data-invite=save]"));
         let saved = window.saves().join("Design review.ics");
         let said = copy::toasts::saved_to(&saved);
         window.until("the toast says where it was saved", |h| {

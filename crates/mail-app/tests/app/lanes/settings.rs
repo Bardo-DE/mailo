@@ -23,12 +23,12 @@ pub fn open_at(contexts: RootContexts, page: &str) -> Harness {
         .with_clock(Clock::Virtual)
         .with_contexts(contexts.with(printer));
     let mut harness = Harness::new(mail_ui::ui::native::settings_root, config);
-    let entry = format!(".ds-sidebar [*|aria-label=\"{page}\"]");
+    let entry = format!(".ds-sidebar [aria-label=\"{page}\"]");
     until(&mut harness, "Settings draws its sidebar", |h| {
         h.count(&entry) == 1
     });
     click(&mut harness, &entry);
-    let shown = format!(".settings-page[*|data-page=\"{page}\"]");
+    let shown = format!(".settings-page[data-page=\"{page}\"]");
     let what = format!("Settings shows {page}");
     until(&mut harness, &what, |h| h.count(&shown) == 1);
     harness

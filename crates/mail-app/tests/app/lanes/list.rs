@@ -110,7 +110,7 @@ fn a_list_sorted_anew_starts_at_its_top() {
             h.count(&item(1)) == 0
         });
 
-        let more = format!(".list-head button[*|aria-label=\"{}\"]", copy::aria::MORE);
+        let more = format!(".list-head button[aria-label=\"{}\"]", copy::aria::MORE);
         window.click(&more);
         window.until("the ⋯ opens", |h| h.count(".ds-menu") >= 1);
         window.submenu_item(
@@ -289,7 +289,7 @@ fn a_dragged_row_let_go_clicks_nothing() {
         );
 
         // Onto a place that takes it: filed, and the window stays where it is.
-        let archive = window.centre(".side [*|data-place=\"Archive\"]");
+        let archive = window.centre(".side [data-place=\"Archive\"]");
         drag(&mut window, from, archive);
         window.until("the row is filed away", |h| row_of(h, second).is_none());
         assert!(
@@ -343,8 +343,8 @@ fn a_label_made_from_a_row_s_menu_is_made_and_put_on_it() {
 fn drafts_keeps_the_filter_button_and_disables_it() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;
-        let filter = format!(".list-head [*|aria-label=\"{}\"]", copy::aria::FILTER);
-        window.click("[*|data-place=\"Drafts\"]");
+        let filter = format!(".list-head [aria-label=\"{}\"]", copy::aria::FILTER);
+        window.click("[data-place=\"Drafts\"]");
         window.until("the button is there, and disabled", |h| {
             h.attr(&filter, "aria-disabled").as_deref() == Some("true")
         });

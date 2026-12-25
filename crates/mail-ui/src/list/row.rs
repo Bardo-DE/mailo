@@ -196,7 +196,7 @@ pub fn ListRow(
     let open_on = listed.clone();
     let id = thread.as_ref().map(|summary| summary.id);
     rsx! {
-        div { key: "{listed.key()}", class: css::row, role: "none", "data-flag": flag,
+        div { key: "{listed.key()}", class: css::row, role: "none", "data-hue": flag,
             onmounted: move |event: MountedEvent| row_box.set(Some(MountedRef(event.data()))),
             oncontextmenu: move |event: MouseEvent| {
                 event.prevent_default();

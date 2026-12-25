@@ -3,11 +3,13 @@
    hairline under it, so the popover is the one outline (a bezeled field inside it drew a second
    frame and ring); its query is at the control size, as a popover's is. The rows are the
    palette's, at the popover's inset, and the list scrolls past 264 px. Attribute selectors carry
-   `*|`. */
+. */
 
 .ds-pick-list{ display:flex; flex-direction:column; width:280px; box-sizing:border-box; }
-.ds-pick-list .ds-text-field[*|data-kind=search][*|data-variant=plain] .ds-text-field-frame{ padding:var(--s-8) var(--s-12); gap:var(--s-8); }
-.ds-pick-list .ds-text-field[*|data-kind=search][*|data-variant=plain] .ds-input,
-.ds-pick-list .ds-text-field[*|data-kind=search][*|data-variant=plain] .ds-input-placeholder{ font-size:var(--fs-control); }
+/* stylelint-disable selector-max-specificity -- the UI kit's own rule for a plain search field is as specific */
+.ds-pick-list .ds-text-field[data-kind=search][data-variant=plain] .ds-text-field-frame{ padding:var(--s-8) var(--s-12); gap:var(--s-8); }
+.ds-pick-list .ds-text-field[data-kind=search][data-variant=plain] .ds-input,
+.ds-pick-list .ds-text-field[data-kind=search][data-variant=plain] .ds-input-placeholder{ font-size:var(--fs-control); }
+/* stylelint-enable selector-max-specificity */
 .ds-pick-list-rows{ overflow-y:auto; scrollbar-width:none; max-height:264px; padding:var(--s-8); outline:none; }
 .ds-pick-list-empty{ padding:var(--s-8); font-size:var(--fs-meta); color:var(--ink-soft); }

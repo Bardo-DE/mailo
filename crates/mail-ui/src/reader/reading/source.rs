@@ -195,7 +195,7 @@ fn RawBody(asked: RawAsked, title: &'static str, shell: Signal<Shell>) -> Elemen
     let read_so_far: Option<Read> = (*reading.read()).clone();
     let Some((text, note)) = read_so_far else {
         return rsx! {
-            div { class: css::raw_sheet,
+            div { class: shared::text_sheet,
                 Label { text: title, style: LabelStyle::Title }
                 mail_ui_kit::pending::Pending { label: copy::status::LOADING.to_owned() }
                 div { class: shared::sheet_actions,
@@ -205,7 +205,7 @@ fn RawBody(asked: RawAsked, title: &'static str, shell: Signal<Shell>) -> Elemen
         };
     };
     rsx! {
-        div { class: css::raw_sheet,
+        div { class: shared::text_sheet,
             Label { text: title, style: LabelStyle::Title }
             if let Some(note) = note {
                 Label { text: note, role: LabelRole::Secondary, style: LabelStyle::Footnote }

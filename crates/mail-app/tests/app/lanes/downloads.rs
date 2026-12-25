@@ -432,7 +432,7 @@ fn save_to_asks_for_a_folder_and_save_follows_the_setting() {
 /// Open the reader's ⋯ and pick `name`, which the menu says by how many files the message has.
 fn more_menu(window: &mut Window, name: &str) {
     window.click(&format!(
-        ".reader-head button[*|aria-label=\"{}\"]",
+        ".reader-head button[aria-label=\"{}\"]",
         mail_ui_model::copy::aria::MORE
     ));
     window.menu_item(name);

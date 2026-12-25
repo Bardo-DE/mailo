@@ -5,17 +5,17 @@
 .ds-send-pill{ transform:translateY(160%); display:flex; align-items:center; gap:var(--s-10);
   background:var(--ink); color:var(--paper); border-radius:var(--r-pill); padding:var(--s-6) var(--s-6) var(--s-6) var(--s-12); font-size:var(--fs-meta); font-weight:600; box-shadow:var(--shadow-2);
   transition:transform var(--t-move) var(--e-out); white-space:nowrap; }
-.ds-send-pill[*|data-shown=visible]{ transform:translateY(0); }
-.ds-send-pill .ds-progress[*|data-style=ring] .ds-progress-track{ color:var(--paper); opacity:.25; }
-.ds-send-pill .ds-progress[*|data-style=ring] .ds-progress-fill{ color:var(--paper); }
+.ds-send-pill[data-shown=visible]{ transform:translateY(0); }
+.ds-send-pill .ds-progress[data-style=ring] .ds-progress-track{ color:var(--paper); opacity:.25; }
+.ds-send-pill .ds-progress[data-style=ring] .ds-progress-fill{ color:var(--paper); }
 .ds-send-pill .ds-send-pill-undo{ border:0; cursor:default; background:var(--paper); color:var(--ink); border-radius:var(--r-pill); padding:var(--s-4) var(--s-12); font-size:var(--fs-small); font-weight:700; }
 
-.ds-send-pill[*|data-mood=fatal]{ background:var(--danger); color:var(--danger-ink); }
+.ds-send-pill[data-mood=fatal]{ background:var(--danger); color:var(--danger-ink); }
 .ds-send-pill-text{ display:flex; flex-direction:column; gap:var(--s-2); }
 .ds-send-pill-why{ font-weight:500; opacity:.8; white-space:normal; max-width:280px; }
-.ds-send-pill[*|data-mood=fatal] .ds-send-pill-undo{ background:var(--danger-ink); color:var(--danger); }
+.ds-send-pill[data-mood=fatal] .ds-send-pill-undo{ background:var(--danger-ink); color:var(--danger); }
 /* A send that did not go: the words are two lines at most (the tip holds the rest) and the whole
    of them opens the draft; the cross dismisses. */
-.ds-send-pill[*|data-stopped]{ white-space:normal; box-sizing:border-box; max-width:100%; }
+.ds-send-pill[data-stopped]{ white-space:normal; box-sizing:border-box; max-width:100%; }
 .ds-send-pill .ds-send-pill-open{ border:0; cursor:default; background:transparent; color:inherit; font:inherit; text-align:start; padding:0; min-width:0; max-width:420px; max-height:2.8em; line-height:1.4; overflow:hidden; overflow-wrap:anywhere; }
 .ds-send-pill .ds-send-pill-dismiss{ flex:none; display:inline-flex; border:0; cursor:default; background:transparent; color:inherit; border-radius:var(--r-pill); padding:var(--s-4) var(--s-6); }

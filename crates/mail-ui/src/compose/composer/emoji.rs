@@ -140,7 +140,7 @@ pub(super) fn Picker(page: Signal<Page>, on_done: EventHandler<()>) -> Element {
         let from = selected.peek().unwrap_or(0);
         if let GridMove::To(next) = grid_step(from, step, count, COLUMNS) {
             selected.set(Some(next));
-            Host::scroll_into_view(".em-cells [*|aria-selected=true]");
+            Host::scroll_into_view(".em-cells [aria-selected=true]");
         }
     };
     let grid: Vec<EmojiCell<&'static str>> = cells

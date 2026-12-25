@@ -1,16 +1,9 @@
-.flag-mark[data-flag="red"] { --warn: var(--tag-red); }
-.flag-mark[data-flag="orange"] { --warn: var(--tag-orange); }
-.flag-mark[data-flag="yellow"] { --warn: var(--tag-yellow); }
-.flag-mark[data-flag="green"] { --warn: var(--tag-green); }
-.flag-mark[data-flag="blue"] { --warn: var(--tag-blue); }
-.flag-mark[data-flag="purple"] { --warn: var(--tag-purple); }
-.flag-mark[data-flag="gray"] { --warn: var(--tag-gray); }
 /* ---- reader ---- */
 .reader { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; background: var(--surface); }
 .reader-head { padding: var(--s-16) var(--s-18) var(--s-12); }
 .reader-head h2 { margin: 0; display: flex; }
 /* A subject that reads right to left starts at the right, its star with it. */
-.reader-head h2[*|dir=rtl] { direction: rtl; }
+.reader-head h2[dir=rtl] { direction: rtl; }
 /* The subject: the display face at 20, tight, over the metadata lines (`--fs-subject`). */
 .reader-subject, .peek-own-title, .peek-link-title { font-size: var(--fs-subject); line-height: var(--lh-title); }
 /* Message text, read or written, is one setting: the reader's body and its plain text, a peeked
@@ -18,22 +11,14 @@
 .reader-body, .peek-own-text {
   font-family: var(--font-ui); font-size: var(--fs-reading); line-height: var(--lh-read); color: var(--ink);
 }
-/* An inset box: a hairline, the media radius and the second surface. The composer's and the
-   plain text's draw their line softer, and a picker's is dashed (`composer.css`). */
-.att-tile {
-  border: var(--hair) solid var(--line); border-radius: var(--r-media); background: var(--surface-2);
-}
-/* The bar over the subject, a message's and a new one's alike (`.c-head`, `composer.css`). */
-.reader-head .head-row { display: flex; gap: var(--s-6); align-items: center; min-height: var(--ctl-h-l); margin-bottom: var(--s-9); }
-/* ⌘F's bar, at the start of the reader's bar: the field with its count, the steps, and Done. */
 /* A message's header, as Mail draws it: the avatar, then the sender's line (name, address, and
    the date at its end) over whom it went to. The compact one, an earlier message's, is a small
    avatar, the name and the date on one line. */
 .msg-head { display: flex; align-items: flex-start; gap: var(--s-10); min-width: 0; }
-.msg-head[*|data-detail="compact"] { align-items: center; gap: var(--s-8); }
+.msg-head[data-detail="compact"] { align-items: center; gap: var(--s-8); }
 .msg-line { display: flex; align-items: baseline; gap: var(--s-6); min-width: 0; }
 .msg-line > :not(.msg-when) { min-width: 0; flex: 0 1 auto; }
-.msg-head[*|data-detail="compact"] .msg-line { flex: 1; }
+.msg-head[data-detail="compact"] .msg-line { flex: 1; }
 .msg-when { margin-left: auto; flex: none; padding-left: var(--s-8); white-space: nowrap; }
 .reader-av {
   border-radius: var(--r-pill); display: grid; place-items: center; flex: none;
@@ -46,7 +31,7 @@
 .person-name { display: inline-flex; min-width: 0; cursor: default; }
 .people { display: flex; flex-wrap: wrap; align-items: baseline; min-width: 0; column-gap: var(--s-2); }
 .people .person { display: inline-flex; align-items: baseline; min-width: 0; }
-.people:not([*|data-all="true"]) { flex-wrap: nowrap; }
+.people:not([data-all="true"]) { flex-wrap: nowrap; }
 /* A person's card, hung from their name: their face, name and address, then the menu of what can
    be done with them, drawn in the card. */
 .person-card { display: grid; gap: var(--s-6); width: 260px; }
@@ -56,12 +41,6 @@
 .trust { display: inline-flex; align-items: center; flex: none; color: var(--ink-faint); }
 /* What is wrong with a sender, under the head, as the seal's banners are. */
 .trust-warn { margin-bottom: var(--s-10); }
-/* One quiet line under a message that carries a one-time code: the code, then Copy Code. */
-.otp-code { margin: 0 0 var(--s-10); display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-8); }
-/* One quiet line over a message whose remote images are held back: what, then its actions. */
-.images-hidden { margin: 0 0 var(--s-10); display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-8); }
-/* The same quiet line under the subject, for a message that asks for a read receipt under "Ask
-   each time": who asked, then the two answers. */
 /* the message body is an opaque sandboxed frame: we animate the container,
    never its contents, because we cannot reach inside it and must not try. */
 /* Each message is its header, what is said about it (seal, invitation, attachments) inset as the
@@ -71,7 +50,7 @@ article.frame { display: flex; flex-direction: column; flex: none; }
 article.frame:last-of-type { flex: 1 0 auto; }
 article.frame > :not(.html) { margin-left: var(--s-18); margin-right: var(--s-18); }
 article.frame header { margin-top: var(--s-14); margin-bottom: var(--s-12); }
-article.frame header[*|data-detail="compact"] { margin-top: var(--s-10); margin-bottom: var(--s-10); }
+article.frame header[data-detail="compact"] { margin-top: var(--s-10); margin-bottom: var(--s-10); }
 /* The newest message's header is the composer's lines (`.c-props`): From, To and Cc in one label
    column, across the reader with the one hairline under them, the subject's band above it. */
 article.frame header.reader-meta {
@@ -81,7 +60,7 @@ article.frame header.reader-meta {
 article.frame + article.frame header.reader-meta { padding-top: var(--s-12); }
 /* A sender's page has a ground of its own, which meets the header's rule: it takes back the
    space the header leaves under itself, so there is no band between. */
-article.frame header.reader-meta + .html[*|data-plain="false"] { margin-top: calc(-1 * var(--s-12)); }
+article.frame header.reader-meta + .html[data-plain="false"] { margin-top: calc(-1 * var(--s-12)); }
 /* An earlier message folded to one line: who, a snippet of what, and when; a press opens it. */
 .fold-line { display: flex; align-items: center; gap: var(--s-8); min-width: 0; margin-top: var(--s-10); margin-bottom: var(--s-10); }
 /* The name is drawn whole; the snippet takes what is left and ends in an ellipsis. */
@@ -107,16 +86,16 @@ article.frame + article.frame { border-top: var(--hair) solid var(--line-soft); 
    is little, 320px or what its page holds (`--page-height`) if that is less, so a short message
    gives the reader nothing blank to scroll to. */
 .html { width: 100%; height: 240px; flex: none; border: 0; background: var(--foreign-ground); display: block; }
-.html[*|data-fit="true"] { height: 48px; }
+.html[data-fit="true"] { height: 48px; }
 article.frame:last-of-type .html {
   height: auto; min-height: min(320px, var(--page-height, 320px)); flex: 1 0 min(320px, var(--page-height, 320px));
 }
 /* A plain-text message has no page of its own: it sits on the reader's ground. */
-.html[*|data-plain="true"] { background: var(--surface); }
+.html[data-plain="true"] { background: var(--surface); }
 /* A message drawn dark sits on the dark surface from the first frame, before its page is laid
    out; a plain one shown light in a dark window has a light page under its dark ink. */
-.html[*|data-dark="true"] { background: var(--surface); }
-.html[*|data-plain="true"][*|data-lit="true"] { background: var(--foreign-ground); }
+.html[data-dark="true"] { background: var(--surface); }
+.html[data-plain="true"][data-lit="true"] { background: var(--foreign-ground); }
 .attachments { margin: var(--s-13) 0 0; display: grid; gap: var(--s-8); }
 /* Under the body, the tiles: a preview over the name and the size, then Save. They go on to further
    rows where one is too narrow, so none is out of sight. */
@@ -124,6 +103,7 @@ article.frame:last-of-type .html {
 .att-head { display: flex; justify-content: flex-end; }
 .att-strip { display: flex; flex-wrap: wrap; gap: var(--s-10); }
 .att-tile {
+  border: var(--hair) solid var(--line); border-radius: var(--r-media); background: var(--surface-2);
   flex: none; width: 120px; display: flex; flex-direction: column; align-items: center; gap: var(--s-4);
   padding: var(--s-8);
 }
@@ -182,7 +162,6 @@ article.frame:last-of-type .html {
 .reader-loading { flex: 1; padding: var(--s-22); }
 /* The off-thread render keeps the frame's box, and the outline inside it stays inside. */
 .html[aria-busy="true"] { overflow: hidden; }
-.reader-head .bar-tools { gap: var(--s-5); }
 /* The centre and full peeks are the UI kit's `Peek`, drawn over the window: nothing here places them. */
 
 /* The reader's trust glyph popover. */
@@ -217,14 +196,9 @@ article.frame:last-of-type .html {
 .inv-noting .inv-note-field { flex: 1 1 auto; min-width: 0; }
 /* A message's headers or its source: the title, a line about what is left out, the text as it
    came in the code face, selectable and scrolling inside the sheet, then the buttons. */
-.raw-sheet { display: flex; flex-direction: column; gap: var(--s-12); padding: var(--s-20); min-width: 0; width: 640px; max-width: 100%; box-sizing: border-box; }
 .raw-text {
   max-height: 60vh; overflow: auto; padding: var(--s-10) var(--s-12); box-sizing: border-box;
   font-family: var(--font-code); font-size: var(--fs-meta); line-height: var(--lh-read); color: var(--ink);
   white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
   background: var(--surface-2); border: var(--hair) solid var(--line-soft); border-radius: var(--r-tiny);
 }
-/* A person, edited from their name in mail: a name in the reader's header, whose card and menu
-   offer Edit Contact…, and the popover that hangs from it, the address over the name field and
-   its Save. */
-.contact-editor { display: grid; gap: var(--s-6); width: 260px; padding: var(--s-8); }

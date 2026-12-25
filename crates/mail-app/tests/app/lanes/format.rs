@@ -103,7 +103,7 @@ fn a_message_formatted_by_typing_undoes_and_redoes_whole_and_goes_out_as_html_an
         );
 
         window.press(&[], Key::End, 1);
-        window.click(".c-props [*|data-row=to] .c-pin input");
+        window.click(".c-props [data-row=to] .c-pin input");
         window.type_text("ada@example.test\n");
         window.click(".c-title input");
         window.type_text("Plan");
@@ -277,7 +277,7 @@ fn the_slash_menu_makes_a_quote_and_a_code_block_and_an_at_sign_puts_a_person_in
             ["blockquote Measure twice", "pre cargo test"]
         );
         window.until("Grace is in Cc", |h| {
-            h.text_of(".c-props [*|data-row=cc]")
+            h.text_of(".c-props [data-row=cc]")
                 .is_some_and(|cc| cc.contains("Grace Hopper"))
         });
     });
@@ -484,7 +484,7 @@ fn alignment_nesting_quote_levels_size_and_colour_go_out_in_the_html() {
             h.count(&mark_segment(1)) == 1
         });
         window.click(&format!(
-            ".bubble [*|aria-label=\"{}\"]",
+            ".bubble [aria-label=\"{}\"]",
             mail_ui_model::copy::aria::TEXT_COLOUR
         ));
         window.until("the swatches are in the bar's place", |h| {
@@ -504,7 +504,7 @@ fn alignment_nesting_quote_levels_size_and_colour_go_out_in_the_html() {
                 .is_some_and(|style| style.contains("font-size"))
         });
 
-        window.click(".c-props [*|data-row=to] .c-pin input");
+        window.click(".c-props [data-row=to] .c-pin input");
         window.type_text("ada@example.test\n");
         window.click(".c-title input");
         window.type_text("Styles");
@@ -643,7 +643,7 @@ fn the_bubble_s_menus_open_over_the_bubble_and_turn_into_turns_the_line() {
         select_back(&mut window, 5);
         window.until("the bubble shows", |h| h.count(".bubble") == 1);
         for label in ["Text Size", "Paragraph"] {
-            window.click(&format!(".bubble [*|aria-label=\"{label}\"]"));
+            window.click(&format!(".bubble [aria-label=\"{label}\"]"));
             window.until(&format!("{label} opens its menu"), |h| {
                 h.count(".ds-menu .ds-menu-item") > 0
             });
@@ -720,7 +720,7 @@ fn the_link_field_takes_the_keyboard_and_typing_leaves_the_words_alone() {
         select_back(&mut window, 5);
         window.press(&[PRIMARY], Key::Char('k'), 1);
         window.until("the field has the keyboard", |h| {
-            h.focus_of("[*|data-bubble=link] input")
+            h.focus_of("[data-bubble=link] input")
         });
         window.type_text("https://example.test\n");
         window.until("the words are a link", |h| h.count(".c-body .m-a") == 1);
@@ -732,7 +732,7 @@ fn the_link_field_takes_the_keyboard_and_typing_leaves_the_words_alone() {
 #[test]
 fn a_link_is_edited_and_taken_off_from_its_field() {
     crate::lane(async move {
-        const FIELD: &str = "[*|data-bubble=link] input";
+        const FIELD: &str = "[data-bubble=link] input";
         let mut window = composing().await;
         window.type_text("hello world");
         select_back(&mut window, 5);
@@ -780,7 +780,7 @@ fn saving_a_template_gives_the_body_the_keyboard_back() {
         window.type_text("hello");
         // A new message's tools are at the page's head; only a reply has them in its foot.
         window.click(&format!(
-            ".cpage [*|aria-label=\"{}\"]",
+            ".cpage [aria-label=\"{}\"]",
             mail_ui_model::copy::aria::MORE
         ));
         window.menu_item(mail_ui_model::copy::menus::SAVE_AS_TEMPLATE);
@@ -856,7 +856,7 @@ fn page_down_and_page_up_move_a_screenful_and_shift_selects_it() {
 #[test]
 fn a_press_in_the_link_field_puts_its_caret_there() {
     crate::lane(async move {
-        const FIELD: &str = "[*|data-bubble=link] input";
+        const FIELD: &str = "[data-bubble=link] input";
         let mut window = composing().await;
         window.type_text("hello world");
         select_back(&mut window, 5);
@@ -1064,11 +1064,11 @@ fn escape_in_the_link_field_leaves_the_composer() {
         select_back(&mut window, 5);
         window.press(&[PRIMARY], Key::Char('k'), 1);
         window.until("the field has the keyboard", |h| {
-            h.focus_of("[*|data-bubble=link] input")
+            h.focus_of("[data-bubble=link] input")
         });
         window.press(&[], Key::Escape, 1);
         window.until("the bar is back", |h| {
-            h.count("[*|data-bubble=link]") == 0 && h.count(".bubble") == 1
+            h.count("[data-bubble=link]") == 0 && h.count(".bubble") == 1
         });
         assert_eq!(
             window.harness.count(".cpage .c-body"),
@@ -1085,13 +1085,13 @@ fn escape_on_the_colour_row_keeps_the_selection() {
         let mut window = composing().await;
         window.type_text("hello world");
         select_back(&mut window, 5);
-        window.click(".bubble [*|aria-label=\"Text Colour\"]");
+        window.click(".bubble [aria-label=\"Text Colour\"]");
         window.until("the swatches show", |h| {
-            h.count("[*|data-bubble=colours]") == 1
+            h.count("[data-bubble=colours]") == 1
         });
         window.press(&[], Key::Escape, 1);
         window.until("the bar is back", |h| {
-            h.count("[*|data-bubble=colours]") == 0 && h.count(".bubble") == 1
+            h.count("[data-bubble=colours]") == 0 && h.count(".bubble") == 1
         });
         assert_eq!(window.harness.count(".c-sel"), 1, "the selection went");
     });
@@ -1174,7 +1174,7 @@ fn a_font_picked_in_the_bubble_sets_the_words_in_it() {
         let mut window = composing().await;
         window.type_text("hello world");
         select_back(&mut window, 5);
-        window.click(".bubble [*|aria-label=\"Font\"]");
+        window.click(".bubble [aria-label=\"Font\"]");
         window.menu_item("Georgia");
         window.until("the words are in Georgia", |h| {
             run_is(h, "[style*=\"Georgia\"]", "world")
@@ -1182,7 +1182,7 @@ fn a_font_picked_in_the_bubble_sets_the_words_in_it() {
         assert!(run_is(&window.harness, "[style*=\"serif\"]", "world"));
 
         window.press(&[], Key::End, 1);
-        window.click(".c-props [*|data-row=to] .c-pin input");
+        window.click(".c-props [data-row=to] .c-pin input");
         window.type_text("ada@example.test\n");
         window.click(".c-title input");
         window.type_text("Type");
