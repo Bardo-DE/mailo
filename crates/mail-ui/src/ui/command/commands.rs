@@ -140,6 +140,7 @@ pub(in crate::ui) const COMMANDS: &[&dyn Command] = &[
     &ReplyList,
     &Redirect,
     &EditAsNew,
+    &ReportPhishing,
     &ApplyRules,
     &Print,
     &SyncNow,
@@ -408,6 +409,34 @@ impl Command for EditAsNew {
         on_open(acts.shell, |open| {
             crate::reader::reading::compose_on(acts.shell, open, Composes::Again);
         });
+    }
+}
+
+/// Report the open conversation as phishing, asked about first.
+#[derive(Debug)]
+pub(in crate::ui) struct ReportPhishing;
+
+impl Command for ReportPhishing {
+    fn key(&self) -> &'static str {
+        "report-phishing"
+    }
+
+    fn label(&self) -> &'static str {
+        menus::REPORT_PHISHING
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::TriangleAlert
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::Open
+    }
+
+    fn run(&self, acts: Acts) {
+        let mut shell = acts.shell;
+        on_open(acts.shell, |open| shell.write().reporting = Some(open));
+        close(acts.shell);
     }
 }
 

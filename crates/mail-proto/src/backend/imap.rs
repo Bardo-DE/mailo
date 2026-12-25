@@ -747,11 +747,18 @@ impl ImapBackend {
                 self.job = Job::Applied;
                 self.queue(commands)
             }
-            Ask::AddKeyword { remotes, keyword } => {
-                // A server that keeps no keywords is not asked to keep `$Forwarded`: the mark
-                // stays here. `\Answered` is a system flag, which every server keeps.
-                let refused = keyword == mail_domain::Keyword::Forwarded
-                    && self.caps.labels == ServerLabels::LocalOnly;
+            Ask::Keyword {
+                remotes,
+                keyword,
+                membership,
+            } => {
+                // A server that keeps no keywords is not asked to keep `$Forwarded` or
+                // `$Phishing`: the mark stays here. `\Answered` is a system flag, which every
+                // server keeps.
+                let refused = matches!(
+                    keyword,
+                    mail_domain::Keyword::Forwarded | mail_domain::Keyword::Phishing
+                ) && self.caps.labels == ServerLabels::LocalOnly;
                 let Some(set) = uid_set(&remotes).filter(|_| !refused) else {
                     return Progress::Done(Told::Applied);
                 };
@@ -765,8 +772,18 @@ impl ImapBackend {
                     Self::select(&mailbox, Access::ReadWrite),
                     ImapCommand::UidStore {
                         set,
-                        what: format!("+FLAGS ({})", keyword_atom(keyword)),
-                        tolerate: false,
+                        what: format!(
+                            "{}FLAGS ({})",
+                            match membership {
+                                mail_domain::Membership::In => '+',
+                                mail_domain::Membership::Out => '-',
+                            },
+                            keyword_atom(keyword)
+                        ),
+                        // A report's keyword only informs: a server that refuses it (Exchange
+                        // answers `BAD` to one it does not keep) has the move to Junk all the
+                        // same, and the message stays reported here.
+                        tolerate: keyword == mail_domain::Keyword::Phishing,
                     },
                 ])
             }
@@ -1415,6 +1432,7 @@ fn keyword_atom(keyword: mail_domain::Keyword) -> &'static str {
         mail_domain::Keyword::MdnSent => "$MDNSent",
         mail_domain::Keyword::Answered => "\\Answered",
         mail_domain::Keyword::Forwarded => FORWARDED,
+        mail_domain::Keyword::Phishing => "$Phishing",
     }
 }
 

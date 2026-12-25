@@ -16,6 +16,7 @@ pub mod reading;
 pub mod receipt;
 pub mod sender;
 pub mod unsubscribe;
+pub mod warning;
 
 /// Space or Return, alone, on something that stands for a button and has the keyboard presses
 /// it, as a click does; the key then goes no further, so the reader behind does not scroll. A

@@ -52,6 +52,8 @@ pub enum Pick {
     /// Unsubscribe…: the popover that says what leaving the list will do. The reader's ⋯ only,
     /// and only while the conversation offers a way out.
     Unsubscribe,
+    /// Report Phishing…: Junk, a mark and `$Phishing`, asked about first. The reader's ⋯ only.
+    ReportPhishing,
     /// Block Sender: a rule that files the sender's mail in Spam, and this conversation there
     /// now. The reader's ⋯ only, beside Mark as Spam.
     BlockSender,
@@ -146,6 +148,7 @@ pub fn reader_groups(
     picks[1].push(op(OpKind::Mute));
     if offers(summary, OpKind::Spam) {
         picks[3].push(op(OpKind::Spam));
+        picks[3].push(Pick::ReportPhishing);
         if block {
             picks[3].push(Pick::BlockSender);
         }
@@ -210,6 +213,7 @@ pub fn name(pick: Pick, summary: &ThreadSummary, now: Timestamp) -> &'static str
         Pick::Print => menus::PRINT,
         Pick::View => menus::VIEW,
         Pick::Unsubscribe => menus::UNSUBSCRIBE,
+        Pick::ReportPhishing => menus::REPORT_PHISHING,
         Pick::BlockSender => menus::BLOCK_SENDER,
         Pick::Headers => menus::SHOW_ALL_HEADERS,
         Pick::Source => menus::VIEW_SOURCE,
@@ -250,6 +254,7 @@ fn icon(pick: Pick) -> Icon {
         Pick::Print => Icon::Printer,
         Pick::View => Icon::Panel,
         Pick::Unsubscribe => Icon::LogOut,
+        Pick::ReportPhishing => Icon::TriangleAlert,
         Pick::BlockSender => Icon::Hand,
         Pick::Headers => Icon::ListTree,
         Pick::Source => Icon::FileCode,
@@ -579,6 +584,7 @@ mod tests {
                 m::COPY_TO,
                 "-",
                 m::MARK_AS_SPAM,
+                m::REPORT_PHISHING,
                 m::BLOCK_SENDER,
                 "-",
                 m::PRINT,
@@ -608,7 +614,12 @@ mod tests {
                 "beside Mark as Spam",
                 &toolbar,
                 true,
-                Some(vec![spam, Pick::BlockSender, Pick::Unsubscribe]),
+                Some(vec![
+                    spam,
+                    Pick::ReportPhishing,
+                    Pick::BlockSender,
+                    Pick::Unsubscribe,
+                ]),
             ),
             (
                 "after Archive and Move to Trash where the toolbar has neither",
@@ -618,6 +629,7 @@ mod tests {
                     archive,
                     trash,
                     spam,
+                    Pick::ReportPhishing,
                     Pick::BlockSender,
                     Pick::Unsubscribe,
                 ]),

@@ -49,6 +49,12 @@ toml.workspace = true
 # which needs the list shipped and parsed at run time; this one compiles the list in, so a check
 # needs no file and no I/O. MIT/Apache-2.0, with one dependency, `psl-types`.
 psl.workspace = true
+# Internationalised domains, to ASCII to compare them and back to see what they look like
+# (`trust/warnings.rs`). Already locked through the `url` crate. MIT/Apache-2.0.
+idna.workspace = true
+# The confusables skeleton of Unicode TS #39, for a domain or a name drawn to look like another.
+# The unicode-rs project's own, MIT/Apache-2.0; its two dependencies are already in the lock.
+unicode-security = "0.1"
 # A typed password is overwritten when it is dropped (`password.rs`). Already in the lock through
 # rustls and the keyring.
 zeroize.workspace = true

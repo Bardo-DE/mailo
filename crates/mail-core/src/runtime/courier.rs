@@ -1149,7 +1149,15 @@ impl Courier {
                 star,
             },
             ProtoOp::SetFlag { remotes, hue } => Action::Hue { remotes, hue },
-            ProtoOp::AddKeyword { remotes, keyword } => Action::Keyword { remotes, keyword },
+            ProtoOp::SetKeyword {
+                remotes,
+                keyword,
+                membership,
+            } => Action::Keyword {
+                remotes,
+                keyword,
+                membership,
+            },
             ProtoOp::SetMailbox { remotes, role } => Action::Role { remotes, role },
             ProtoOp::SetLabels {
                 remotes,

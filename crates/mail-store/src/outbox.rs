@@ -253,9 +253,14 @@ fn addressed_op(
             add: names(add),
             remove: names(remove),
         }),
-        RemoteIntent::AddKeyword { keyword, .. } => Some(ProtoOp::AddKeyword {
+        RemoteIntent::SetKeyword {
+            keyword,
+            membership,
+            ..
+        } => Some(ProtoOp::SetKeyword {
             remotes,
             keyword: *keyword,
+            membership: *membership,
         }),
         RemoteIntent::File { label, .. } => labels.get(label).map(|folder| ProtoOp::File {
             remotes,

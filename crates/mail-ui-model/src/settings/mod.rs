@@ -293,6 +293,15 @@ pub struct ReadingSettings {
         section = "Reading"
     )]
     pub trusted_image_senders: Vec<String>,
+    /// The senders the person said are fine, whose mail draws no warning: addresses, in
+    /// lowercase, added by "This Sender Is Fine" in the reader. Not the list above: trusting a
+    /// sender's pictures says nothing about who they are.
+    #[settings(
+        label = "Senders not warned about",
+        help = "No warning over their mail, unless it fails the sender checks.",
+        section = "Reading"
+    )]
+    pub senders_not_warned: Vec<String>,
     #[settings(
         label = "Prefer plain text",
         help = "Show a message's plain-text version instead of its formatted one, when it has one.",
@@ -337,6 +346,14 @@ impl ReadingSettings {
         self.trusted_image_senders
             .iter()
             .any(|trusted| trusted.eq_ignore_ascii_case(email))
+    }
+
+    /// "This Sender Is Fine": `email` joins [`Self::senders_not_warned`], in lowercase and once.
+    pub fn stop_warning_about(&mut self, email: &str) {
+        let email = email.trim().to_lowercase();
+        if !email.is_empty() && !self.senders_not_warned.contains(&email) {
+            self.senders_not_warned.push(email);
+        }
     }
 
     /// "Always load from" `email`: the address joins the trusted senders, in lowercase and once.

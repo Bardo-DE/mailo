@@ -654,17 +654,19 @@ async fn a_reply_mark_the_server_has_not_seen_survives_a_sync() {
     message::set_reply_marks(&mut write, &[(id, ReplyMark::Replied, Membership::In)])
         .await
         .unwrap();
-    let intent = RemoteIntent::AddKeyword {
+    let intent = RemoteIntent::SetKeyword {
         messages: vec![id],
         keyword: Keyword::Answered,
+        membership: mail_domain::Membership::In,
     };
     outbox::enqueue(
         &mut write,
         &outbox::Queued {
             account: &ada,
-            op: &ProtoOp::AddKeyword {
+            op: &ProtoOp::SetKeyword {
                 remotes: Vec::new(),
                 keyword: Keyword::Answered,
+                membership: mail_domain::Membership::In,
             },
             intent: &intent,
             raw: None,

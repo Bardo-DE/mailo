@@ -268,6 +268,25 @@ impl<'de> Deserialize<'de> for ReplyMarks {
     }
 }
 
+/// Whether a message is reported as phishing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Report {
+    Phishing,
+    /// Not reported: a report taken back, or never made.
+    Withdrawn,
+}
+
+/// The membership a queued keyword has when none is written: added.
+pub(crate) fn added() -> Membership {
+    Membership::In
+}
+
+/// Whether `membership` is the one left unwritten ([`added`]).
+pub(crate) fn is_added(membership: &Membership) -> bool {
+    *membership == Membership::In
+}
+
 /// Which way a label assignment moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

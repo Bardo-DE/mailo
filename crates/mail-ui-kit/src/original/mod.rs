@@ -20,7 +20,7 @@ mod net;
 pub use consent::Consent;
 pub use consent::Holder;
 pub use links::LinkAsked;
-pub use links::{Browse, FrameImages, FrameMenus, FramePill};
+pub use links::{Asking, Browse, FrameImages, FrameMenus, FramePill, LinkAlert, Questions};
 pub use net::data_uri;
 pub use net::follow as follow_privacy;
 pub use net::{Fetch, FetchImage, Got};
@@ -63,11 +63,11 @@ impl Original {
     pub fn new(fetch: std::sync::Arc<dyn Fetch>, browse: std::sync::Arc<dyn Browse>) -> Self {
         let consent = Consent::new();
         let (pill, hovered) = links::FramePill::new();
-        let menus = FrameMenus::new(browse.clone());
+        let menus = FrameMenus::new(browse);
         let (clicked, clicks) = FrameImages::new();
         Original {
             net: std::sync::Arc::new(net::MailNet::new(consent.clone(), fetch)),
-            links: links::frame_links(browse, hovered, menus.clone(), clicks),
+            links: links::frame_links(hovered, menus.clone(), clicks),
             pill,
             menus,
             clicked,

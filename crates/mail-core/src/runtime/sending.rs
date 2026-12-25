@@ -243,9 +243,10 @@ pub async fn mark_parent(
         };
         let account = held.record.account;
         mail_store::message::set_reply_marks(&mut write, &[(parent, mark, Membership::In)]).await?;
-        let intent = RemoteIntent::AddKeyword {
+        let intent = RemoteIntent::SetKeyword {
             messages: vec![parent],
             keyword: Keyword::of(mark),
+            membership: mail_domain::Membership::In,
         };
         // A message that has been sent cannot be taken back, and nor can what it says.
         let nothing = Patch {

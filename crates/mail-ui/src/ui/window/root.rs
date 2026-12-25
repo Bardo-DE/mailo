@@ -225,6 +225,12 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 tabindex: "-1",
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,
+                if shell.read().link_question.is_some() {
+                    mail_ui_kit::original::LinkAlert { shell }
+                }
+                if shell.read().reporting.is_some() {
+                    mail_ui_kit::phishing::ReportAlert { shell }
+                }
                 if shell.read().preview.is_some() {
                     crate::reader::reading::PeekView { shell }
                 }

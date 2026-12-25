@@ -49,6 +49,7 @@ pub mod message;
 pub mod notify;
 pub mod offline;
 pub mod pgp;
+pub mod phishing;
 pub mod profile;
 pub mod protect;
 pub mod provider;

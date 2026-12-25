@@ -9,6 +9,12 @@
 //! domain matches only when the registered domains are equal, so `evil-paypal.com` and
 //! `paypal.com.evil.example` are both somebody else.
 
+mod links;
+pub mod warnings;
+mod words;
+
+pub use links::{Link, links_of};
+
 /// The registered domain of `host`, lower-cased. `None` for an IP literal, a bare suffix, or a
 /// name that is not ASCII (a Unicode host arrives here already in its `xn--` form or not at all).
 pub fn registered(host: &str) -> Option<String> {
@@ -87,13 +93,12 @@ pub fn destination(text: &str, href: &str) -> Destination {
     let Some(reg) = registered(&host) else {
         return Destination::Other(href.to_owned());
     };
-    if let Some(claims) = named_domain(text)
-        && claims != reg
-    {
-        return Destination::Lies {
-            goes_to: reg,
-            claims,
-        };
+    if let Some(claims) = named_domain(text) {
+        // A link wrapped by Microsoft's Safe Links is judged by the address it wraps.
+        let goes_to = wrapped(&host, href).unwrap_or_else(|| reg.clone());
+        if claims != goes_to && !one_brand(&claims, &goes_to) {
+            return Destination::Lies { goes_to, claims };
+        }
     }
     let sub = host[..host.len() - reg.len()].to_owned();
     Destination::Web {
@@ -102,6 +107,23 @@ pub fn destination(text: &str, href: &str) -> Destination {
         registered: reg,
         path,
     }
+}
+
+/// The registered domain a Safe Links address wraps, from its `url` parameter.
+fn wrapped(host: &str, href: &str) -> Option<String> {
+    host.strip_suffix(".safelinks.protection.outlook.com")?;
+    // An address that does not parse wraps nothing, and is judged as it stands.
+    let outer = url::Url::parse(href).ok()?;
+    let (_, inner) = outer.query_pairs().find(|(name, _)| name == "url")?;
+    let (_, host, _) = split_url(&inner)?;
+    registered(&host)
+}
+
+/// Whether both domains are one brand's (`providers.toml`): `google.com` and `youtube.com`.
+fn one_brand(a: &str, b: &str) -> bool {
+    mail_domain::providers::brands()
+        .iter()
+        .any(|brand| brand.domains.iter().any(|d| d == a) && brand.domains.iter().any(|d| d == b))
 }
 
 /// `(scheme, host, path)` of an `http` or `https` URL. The host is lower-cased, and the
@@ -135,6 +157,8 @@ fn named_domain(text: &str) -> Option<String> {
     text.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '(' | ')' | ','))
         .filter_map(|word| {
             let word = word.trim_matches(|c: char| matches!(c, '.' | ':' | ';' | '!' | '?'));
+            // Written as an address, it is one whatever it ends in.
+            let written = word.contains("://") || word.starts_with("www.");
             let word = word
                 .split_once("://")
                 .map_or(word, |(_, rest)| rest)
@@ -146,7 +170,11 @@ fn named_domain(text: &str) -> Option<String> {
                 && word
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
-            (looks && known_suffix(&word.to_ascii_lowercase()))
+            let file = !written
+                && word
+                    .rsplit_once('.')
+                    .is_some_and(|(_, end)| words::words().file_suffixes.iter().any(|s| s == end));
+            (looks && !file && known_suffix(&word.to_ascii_lowercase()))
                 .then(|| registered(word))
                 .flatten()
         })

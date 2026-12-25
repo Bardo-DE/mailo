@@ -10,8 +10,8 @@
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    Change, DraftId, FolderWork, Hue, LabelId, MailboxRole, Membership, MessageId, NonEmpty, Patch,
-    ReadState, RemoteIntent, Star, Subscription, ThreadId,
+    Change, DraftId, FolderWork, Hue, Keyword, LabelId, MailboxRole, Membership, MessageId,
+    NonEmpty, Patch, ReadState, RemoteIntent, Star, Subscription, ThreadId,
 };
 use std::collections::BTreeMap;
 
@@ -108,6 +108,7 @@ impl UndoStack {
                 | Change::MessageStar(m, _)
                 | Change::MessageFlag(m, _)
                 | Change::MessageMark(m, _, _)
+                | Change::MessageReport(m, _)
                 | Change::MessageMailbox(m, _)
                 | Change::MessageLabel(m, _, _)
                 | Change::MessageDelete(m) => messages.contains(m),
@@ -218,8 +219,19 @@ pub fn reverse_intent(remote: &RemoteIntent, inverse: &Patch) -> Option<RemoteIn
             })
         }
         RemoteIntent::Folder(work) => reverse_folder(work).map(RemoteIntent::Folder),
-        // A submission is not taken back by a patch; the outbox owns that. Nor is a keyword:
-        // `$MDNSent` records a receipt answered, which no undo un-answers.
+        // A report withdrawn takes its keyword off again, so no client goes on treating the
+        // message as phishing.
+        RemoteIntent::SetKeyword {
+            messages,
+            keyword: Keyword::Phishing,
+            membership,
+        } => Some(RemoteIntent::SetKeyword {
+            messages: messages.clone(),
+            keyword: Keyword::Phishing,
+            membership: membership.flip(),
+        }),
+        // A submission is not taken back by a patch; the outbox owns that. Nor is the receipt's
+        // keyword or a reply mark's: each records something that was sent, which no undo unsends.
         //
         // Nor a filing: the message has left the mailbox this client knew it by, and the server
         // address that would name it in the folder arrives only with that folder's next sync.
@@ -238,7 +250,10 @@ pub fn reverse_intent(remote: &RemoteIntent, inverse: &Patch) -> Option<RemoteIn
         // A draft's copy on the server follows the draft, which has undo of its own: a discard
         // taken back puts the draft here, and its next save puts a copy there again.
         RemoteIntent::Send { .. }
-        | RemoteIntent::AddKeyword { .. }
+        | RemoteIntent::SetKeyword {
+            keyword: Keyword::MdnSent | Keyword::Answered | Keyword::Forwarded,
+            ..
+        }
         | RemoteIntent::Append { .. }
         | RemoteIntent::File { .. }
         | RemoteIntent::Copy { .. }

@@ -14,8 +14,8 @@ use super::field::{malformed, object};
 use super::mailbox::DELIMITER;
 use crate::{ProtoError, Refusal};
 use mail_domain::{
-    FLAG_BIT_KEYWORDS, FolderWork, Hue, JmapMailboxId, Keyword, MailboxRole, ReadState, Star,
-    Subscription,
+    FLAG_BIT_KEYWORDS, FolderWork, Hue, JmapMailboxId, Keyword, MailboxRole, Membership, ReadState,
+    Star, Subscription,
 };
 use serde_json::{Map, Value, json};
 use std::time::Duration;
@@ -58,15 +58,16 @@ pub fn flag_patch(hue: Hue) -> Map<String, Value> {
     patch
 }
 
-/// The patch that adds one keyword.
-pub fn keyword_patch(keyword: Keyword) -> Map<String, Value> {
+/// The patch that adds one keyword or takes it off.
+pub fn keyword_patch(keyword: Keyword, membership: Membership) -> Map<String, Value> {
     let name = match keyword {
         Keyword::MdnSent => "$MDNSent",
         Keyword::Answered => "$answered",
         Keyword::Forwarded => "$forwarded",
+        Keyword::Phishing => "$phishing",
     };
     let mut patch = Map::new();
-    patch.insert(keyword_path(name), json!(true));
+    patch.insert(keyword_path(name), on(membership == Membership::In));
     patch
 }
 

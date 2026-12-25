@@ -225,13 +225,14 @@ fn the_window_opens_on_the_inbox_and_reads_what_a_click_opens() {
             "a pass warned about"
         );
 
-        // A pass forged under the server's fail: one line naming the sender, and their initial.
+        // A pass forged under the server's fail: one warning naming the sender, and their initial.
         window.open_subject(LOCKED);
         window.until("the checks failed", |h| standing(h, "fail"));
         window.harness.advance(ms(300));
-        assert_eq!(
-            window.text(".trust-warn").trim(),
-            copy::errors::may_not_be_from("grace@brand.example")
+        let warned = window.text(".trust-warn");
+        assert!(
+            warned.contains(&copy::errors::may_not_be_from("grace@brand.example")),
+            "{warned}"
         );
         assert_eq!(window.harness.count(".reader-logo"), 0, "a logo for a fail");
         assert_eq!(window.text(".reader-meta .reader-av").trim(), "G");

@@ -711,6 +711,61 @@ pub async fn spam_and_offer_unblock(
     tell(text, Follow::Unblock { rule, undo: moved });
 }
 
+/// Report `thread` as phishing, then block `sender` when asked to, and say it once with the one
+/// Undo that takes back the report and the move, and the rule just made.
+pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Option<String>) {
+    let client = crate::live::client();
+    let motion = motion();
+    // The alert that asked is gone by now, so the task is the window's.
+    dioxus::core::spawn_forever(async move {
+        let undos = match client.phishing().report(thread).await {
+            Ok(undos) => undos,
+            Err(why) => {
+                let why = crate::remedy::told(why);
+                tell_through(motion, copy::warnings::not_reported(&why));
+                return;
+            }
+        };
+        // A conversation gone by now has nothing to say or block.
+        let Some(account) = undos.first().map(|undo| undo.account.clone()) else {
+            return;
+        };
+        let Some(sender) = sender else {
+            record_through(
+                motion,
+                shell,
+                undos,
+                copy::warnings::REPORTED_TOAST.to_owned(),
+            );
+            return;
+        };
+        match client.blocking().block(account, &sender).await {
+            Ok(blocked) => {
+                let rule = match blocked {
+                    mail_core::client::rules::block::Blocked::Made(rule) => Some(rule),
+                    mail_core::client::rules::block::Blocked::Already(_) => None,
+                };
+                let undo = shell.write().undo.push_all(undos);
+                if let Some(motion) = motion {
+                    motion.say(
+                        copy::warnings::REPORTED_AND_BLOCKED.to_owned(),
+                        Follow::Unblock { rule, undo },
+                    );
+                }
+            }
+            Err(why) => {
+                let why = crate::remedy::told(why);
+                record_through(
+                    motion,
+                    shell,
+                    undos,
+                    copy::toasts::not_blocked(&sender, &why),
+                );
+            }
+        }
+    });
+}
+
 /// Take back the newest op: ⌘Z.
 ///
 /// A gesture asked a moment ago and not done yet is the newest one: the undo waits for it and

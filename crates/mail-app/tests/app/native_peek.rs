@@ -320,6 +320,10 @@ fn a_links_card_shows_where_it_goes_and_warns_when_its_text_lies() {
             h.frame(FRAME)
                 .is_some_and(|f| f.text().contains("the agenda"))
         });
+        // The warning comes with the sender's checks and moves the letter down.
+        until(harness, "the warning over the letter", |h| {
+            h.count(".trust-warn") == 1
+        });
 
         preview_link(harness, "#honest");
         assert_eq!(
@@ -371,6 +375,18 @@ fn a_links_card_shows_where_it_goes_and_warns_when_its_text_lies() {
         let at = centre(harness, &open_link);
         harness.click(at);
         until(harness, "Peek to close", |h| h.count(PEEK) == 0);
+        // A link that lies is asked about first, as a click on it in the message is.
+        until(harness, "the question", |h| h.count(".ds-alert") == 1);
+        harness.advance(ms(300));
+        assert_eq!(*opened.0.lock().unwrap(), vec![HONEST.to_owned()]);
+        let anyway = centre(
+            harness,
+            &format!(".ds-alert [aria-label=\"{}\"]", copy::warnings::OPEN_ANYWAY),
+        );
+        harness.click(anyway);
+        until(harness, "the question to close", |h| {
+            h.count(".ds-alert") == 0
+        });
         assert_eq!(
             *opened.0.lock().unwrap(),
             vec![HONEST.to_owned(), LYING.to_owned()]

@@ -591,3 +591,37 @@ fn no_script_engine_is_built_into_the_native_window() {
         "a script engine is in the native build: {found:?}"
     );
 }
+
+/// A link whose text names another site asks before it opens, and the keyboard's default is to
+/// leave it: Return and Escape both do.
+#[test]
+fn a_link_that_lies_asks_first_and_the_keyboard_s_default_is_cancel() {
+    crate::lane(async move {
+        let mut window = open().await;
+        open_row(&mut window.harness, 1);
+        until_laid_out(&mut window.harness);
+        let ask = |window: &mut Window| {
+            let liar = window
+                .harness
+                .frame(FRAME)
+                .and_then(|frame| frame.centre(LIAR))
+                .expect("the second link is drawn");
+            window.harness.click(liar);
+            until(&mut window.harness, "the question", |h| {
+                h.count(".ds-alert") == 1
+            });
+            window.harness.advance(ms(300));
+        };
+        for key in [Key::Enter, Key::Escape] {
+            ask(&mut window);
+            window.harness.key(key);
+            until(&mut window.harness, "the question to close", |h| {
+                h.count(".ds-alert") == 0
+            });
+            assert!(opened(&window).is_empty(), "{:?}", opened(&window));
+        }
+        ask(&mut window);
+        click(&mut window.harness, ".ds-alert [aria-label=\"Open Link\"]");
+        assert_eq!(opened(&window), ["https://g00gle-security.xyz/verify"]);
+    });
+}

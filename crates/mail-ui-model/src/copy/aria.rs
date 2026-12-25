@@ -123,6 +123,11 @@ pub fn save_contact(address: &str) -> String {
     format!("Save the Name for {address}")
 }
 
+/// Remove, beside a sender the person said is fine.
+pub fn warn_about_again(sender: &str) -> String {
+    format!("Warn About {sender} Again")
+}
+
 /// A trusted sender's Remove.
 pub fn stop_loading_images(sender: &str) -> String {
     format!("Stop Loading Images from {sender}")

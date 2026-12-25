@@ -486,7 +486,7 @@ fn touches(later: &Waiting, messages: &[MessageId], filing: &ProtoOp) -> bool {
         | ProtoOp::SetLabels { remotes, .. }
         | ProtoOp::File { remotes, .. }
         | ProtoOp::Copy { remotes, .. }
-        | ProtoOp::AddKeyword { remotes, .. }
+        | ProtoOp::SetKeyword { remotes, .. }
         | ProtoOp::Expunge { remotes }
         | ProtoOp::Destroy { remotes } => remotes.iter().any(|r| ours.contains(r)),
         // A new message, a sent one, a mailbox or a draft's copy on the server: none of them is a

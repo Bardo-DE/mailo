@@ -54,7 +54,11 @@ impl Jmap {
                 star,
             } => (remotes, jmap::flags_patch(read, star)),
             Action::Hue { remotes, hue } => (remotes, jmap::flag_patch(hue)),
-            Action::Keyword { remotes, keyword } => (remotes, jmap::keyword_patch(keyword)),
+            Action::Keyword {
+                remotes,
+                keyword,
+                membership,
+            } => (remotes, jmap::keyword_patch(keyword, membership)),
             Action::Role { remotes, role } => (remotes, jmap::filing_patch(role, &mailboxes)?),
             Action::Labels {
                 remotes,

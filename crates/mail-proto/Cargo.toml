@@ -23,8 +23,8 @@ hex.workspace = true
 # The secret text of a credential: kept out of `Debug` and zeroed when dropped.
 secrecy.workspace = true
 # A-labels for an envelope domain when the server did not list SMTPUTF8 (RFC 6531).
-# The major is already locked at 1.1.0 by the `url` crate; this calls `idna::domain_to_ascii`.
-idna = "1"
+# Calls `idna::domain_to_ascii`.
+idna.workspace = true
 # IMAP response parsing. Chosen over imap-codec because imap-types::MessageDataItem has no
 # catch-all, so an X-GM-* attribute makes the whole untagged FETCH a parse error. This crate
 # ships parser/gmail.rs. nom::streaming Err::Incomplete maps onto Progress::Need(Read).

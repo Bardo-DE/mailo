@@ -117,11 +117,13 @@ pub enum Ask {
         remotes: Vec<RemoteRef>,
         folder: String,
     },
-    /// Add a keyword to messages: `UID STORE +FLAGS (…)`. A server that cannot keep keywords
-    /// treats it as done.
-    AddKeyword {
+    /// Add a keyword to messages or take it off: `UID STORE ±FLAGS (…)`. A server that cannot
+    /// keep keywords treats it as done.
+    Keyword {
         remotes: Vec<RemoteRef>,
         keyword: mail_domain::receipt::Keyword,
+        /// Put on, or taken off.
+        membership: mail_domain::Membership,
     },
     /// Upload a message into a mailbox: imported mail, or the copy of a sent message.
     Append {

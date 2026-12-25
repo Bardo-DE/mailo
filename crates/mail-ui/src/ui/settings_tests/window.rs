@@ -148,6 +148,7 @@ fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
     let left = [
         "window.provider_marks",
         "reading.trusted_image_senders",
+        "reading.senders_not_warned",
         "notifications.muted_accounts",
         "calendar.default",
     ];

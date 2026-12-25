@@ -662,6 +662,21 @@ fn Opened(boot: Booted) -> Element {
             }
             return;
         }
+        // The question about a link: Esc leaves the link alone, and no other key reaches the
+        // mail behind it.
+        if shell.read().link_question.is_some() {
+            if key == "Escape" {
+                shell.write().link_question = None;
+            }
+            return;
+        }
+        // Report Phishing likewise.
+        if shell.read().reporting.is_some() {
+            if key == "Escape" {
+                mail_ui_kit::phishing::close(shell);
+            }
+            return;
+        }
         // Tidy Up likewise: Esc cancels it, and only its button archives.
         if shell.read().applying_rules.is_some() {
             if key == "Escape" {
@@ -1117,6 +1132,12 @@ fn Opened(boot: Booted) -> Element {
             }
             if shell.read().preview.is_some() {
                 crate::reader::reading::PeekView { shell }
+            }
+            if shell.read().link_question.is_some() {
+                mail_ui_kit::original::LinkAlert { shell }
+            }
+            if shell.read().reporting.is_some() {
+                mail_ui_kit::phishing::ReportAlert { shell }
             }
             if shell.read().destroying.is_some() {
                 mail_ui_kit::destroy::DestroyAlert { shell }

@@ -237,6 +237,7 @@ fn message_of(change: &Change) -> Option<MessageId> {
         | Change::MessageMark(message, _, _)
         | Change::MessageMailbox(message, _)
         | Change::MessageLabel(message, _, _)
+        | Change::MessageReport(message, _)
         | Change::MessageDelete(message) => Some(*message),
         Change::MessageUpsert(message) => Some(message.id),
         Change::ThreadSnooze(..)
@@ -274,6 +275,7 @@ async fn put_back(
     let mut folders = Vec::new();
     let mut threads = Vec::new();
     let mut deletes = Vec::new();
+    let mut reports = Vec::new();
     let mut draft_deletes = Vec::new();
     for change in changes {
         match change {
@@ -290,6 +292,7 @@ async fn put_back(
             }
             Change::MessageLabel(id, label, membership) => labels.push((id, label, membership)),
             Change::MessageDelete(id) => deletes.push(id),
+            Change::MessageReport(id, report) => reports.push((id, report)),
             Change::LabelUpsert(label) => label_upserts.push(label),
             Change::LabelRemove(id) => label_removes.push(id),
             Change::DraftDelete(id) => draft_deletes.push(id),
@@ -315,6 +318,10 @@ async fn put_back(
     message::set_reply_marks(write, &marks).await?;
     for change in threads {
         put_back_thread(write, change).await?;
+    }
+    // A message gone since keeps nothing: `set_report` writes only for one that is held.
+    for (id, report) in reports {
+        message::set_report(write, id, report).await?;
     }
     if !deletes.is_empty() {
         message::delete(write, &deletes).await?;

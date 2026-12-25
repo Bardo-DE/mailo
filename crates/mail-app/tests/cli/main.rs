@@ -26,6 +26,7 @@ mod folders;
 mod import_export;
 mod invites;
 mod pgp;
+mod phishing;
 mod printing;
 mod receipts;
 mod rules;

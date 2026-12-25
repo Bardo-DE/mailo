@@ -47,7 +47,15 @@ impl Imap {
                 star,
             },
             Action::Hue { remotes, hue } => Ask::SetFlag { remotes, hue },
-            Action::Keyword { remotes, keyword } => Ask::AddKeyword { remotes, keyword },
+            Action::Keyword {
+                remotes,
+                keyword,
+                membership,
+            } => Ask::Keyword {
+                remotes,
+                keyword,
+                membership,
+            },
             Action::Role { remotes, role } => Ask::SetMailbox { remotes, role },
             Action::Labels {
                 remotes,
@@ -131,7 +139,7 @@ fn remotes_of(op: &Ask) -> &[RemoteRef] {
         | Ask::SetLabels { remotes, .. }
         | Ask::File { remotes, .. }
         | Ask::Copy { remotes, .. }
-        | Ask::AddKeyword { remotes, .. }
+        | Ask::Keyword { remotes, .. }
         | Ask::Expunge { remotes }
         | Ask::Destroy { remotes } => remotes,
         _ => &[],

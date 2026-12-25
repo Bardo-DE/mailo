@@ -6,7 +6,7 @@
 //! A conversation of one message has one header. In a longer one every message keeps a compact
 //! header (a small avatar, the name, the date) and only the message the conversation opens on,
 //! the newest, says whom it went to and carries the trust glyph beside the sender's name
-//! (`ui::checks`), with one line under the head when the sender may not be who they say.
+//! (`ui::checks`). What is wrong with a sender or a link is said under each head (`warning`).
 
 use super::sender_face;
 use crate::reader::checks::{TrustMark, trust_of, use_checks};
@@ -19,7 +19,6 @@ use mail_ui_kit::style as shared;
 use mail_ui_kit::text::{address, from_name};
 use ui_components::components::content::avatar::{AvatarFace, AvatarSize};
 use ui_components::components::content::label::{LabelRole, LabelStyle};
-use ui_components::components::overlays::inline_banner::InlineBanner;
 use ui_components::prelude::*;
 
 /// How much a message's header says.
@@ -127,17 +126,7 @@ fn FullHead(
             face,
         }
     };
-    let forged = trust
-        .forged()
-        .then(|| mail_ui_model::copy::errors::may_not_be_from(&named(&message).0));
-    rsx! {
-        {full_head(&message, date, &yours, Some(avatar), Some(trust))}
-        if let Some(said) = forged {
-            div { class: css::trust_warn,
-                InlineBanner { severity: Severity::Warn, icon: Some(Icon::TriangleAlert), text: said }
-            }
-        }
-    }
+    full_head(&message, date, &yours, Some(avatar), Some(trust))
 }
 
 /// The sender's face in the From row, at the size the composer's rows draw a person at.

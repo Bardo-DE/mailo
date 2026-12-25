@@ -251,6 +251,49 @@ pub fn Reader(
     let finding_card = use_memo(
         move || matches!(&shell.read().bar, Bar::Open(open) if open.listing == BarListing::Message),
     );
+    // Whom the person knows, which the warnings over the messages are judged against.
+    let known = use_resource({
+        let client = client.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(
+                mail_core::client::Watch::CONTACTS | mail_core::client::Watch::ACCOUNTS,
+            );
+            let client = client.clone();
+            async move {
+                match client.phishing().known().await {
+                    Ok(known) => Some(Arc::new(known)),
+                    Err(why) => {
+                        log::warn!("sender warnings: {why}");
+                        None
+                    }
+                }
+            }
+        }
+    });
+    // Which of the conversation's messages are reported as phishing.
+    let reported = use_resource({
+        let client = client.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::THREADS);
+            let ids: Vec<MessageId> = read
+                .read()
+                .value()
+                .and_then(|value| value.as_ref().as_ref())
+                .map(|loaded| loaded.messages.iter().map(|message| message.id).collect())
+                // Not read yet: there is no message to ask about.
+                .unwrap_or_default();
+            let client = client.clone();
+            async move {
+                match client.phishing().reported(&ids).await {
+                    Ok(reported) => reported,
+                    Err(why) => {
+                        log::warn!("reported messages: {why}");
+                        Vec::new()
+                    }
+                }
+            }
+        }
+    });
     // The client may have moved under this conversation, here or in another window.
     let _ = mail_ui_kit::live::moved_for(
         mail_core::client::Watch::THREADS
@@ -302,12 +345,17 @@ pub fn Reader(
     });
     {
         let consent = consent.clone();
+        let menus = frame_menus.peek().clone();
         use_drop(move || {
             if let Some((consent, holder)) = consent {
+                if let Some(menus) = menus {
+                    menus.shut(holder, &[]);
+                }
                 consent.release(holder);
             }
         });
     }
+    use_link_questions(shell, consent.as_ref().map(|(_, holder)| *holder));
     // The images each shown message's frame embeds, as last drawn, for a click on one of them in
     // the frame (`original::FrameImages`) to open in Peek.
     let embedded = use_hook(|| Rc::new(RefCell::new(Embedded::new())));
@@ -423,6 +471,8 @@ pub fn Reader(
     let kept = use_hook(|| Rc::new(RefCell::new(render::Kept::default())));
     let mut wanted = Vec::new();
     let mut later = Vec::new();
+    // Not read yet: nothing is known to be reported.
+    let reported = reported.read().clone().unwrap_or_default();
     // Newest first, so the message the conversation opens on is the one the frame's room goes
     // to; drawn oldest first as before.
     //
@@ -443,7 +493,10 @@ pub fn Reader(
         .map(|message| {
             // A body decrypted without proof it is unchanged never loads remote content, and is
             // offered no button to: the seal's line says why (`Looks::opened_may_load_remote`).
-            let may = looks.opened_may_load_remote(&message) && !block_all;
+            // A message reported as phishing loads nothing either.
+            let may = looks.opened_may_load_remote(&message)
+                && !block_all
+                && !reported.contains(&message.id);
             let showing = may
                 && (pressed
                     || images::auto_allow_message(
@@ -525,6 +578,10 @@ pub fn Reader(
                 .collect()
         });
         consent.hold(*holder, thread, allowed);
+        // A reported message's links are dead.
+        if let Some(menus) = frame_menus.peek().as_ref() {
+            menus.shut(*holder, &reported);
+        }
     }
 
     // What the list lookup is a function of. Ids and blob ids only: nothing here reads a blob.
@@ -767,6 +824,15 @@ pub fn Reader(
                         }
                     }
                     if fold != fold::Fold::Folded {
+                        crate::reader::warning::Warning {
+                            key: "{message.id}-{message.body.raw():?}-warning",
+                            message: message.clone(),
+                            body: body.clone(),
+                            known: known.read().clone().flatten(),
+                            reported: reported.contains(&message.id),
+                        }
+                    }
+                    if fold != fold::Fold::Folded {
                         code::CodeLine {
                             key: "{message.id}-{message.body.raw():?}-code",
                             message: message.id,
@@ -854,11 +920,47 @@ pub fn Reader(
                 LinkMenu { asked, menus: frame_menus, open: link_menu, shell }
             }
             if let Some(asked) = message_menu() {
-                MessageMenu { asked, open: message_menu, shell }
+                MessageMenu {
+                    reportable: loaded.messages.iter().any(|message| {
+                        message.id == asked.message
+                            && !matches!(message.mailbox, MailboxRole::Sent | MailboxRole::Drafts)
+                    }),
+                    thread,
+                    asked,
+                    open: message_menu,
+                    shell,
+                }
             }
             {children}
         }
     }
+}
+
+/// A press on a link that names another site, in a frame this reader drew (`holder`), asks in
+/// this window before anything opens (`mail_ui_kit::original::LinkAlert`).
+fn use_link_questions(shell: Signal<Shell>, holder: Option<mail_ui_kit::original::Holder>) {
+    let questions = use_hook(|| {
+        try_consume_context::<mail_ui_kit::original::FrameMenus>().map(|menus| menus.questions())
+    });
+    use_future(move || {
+        let questions = questions.clone();
+        let mut shell = shell;
+        async move {
+            let (Some(mut questions), Some(holder)) = (questions, holder) else {
+                return;
+            };
+            while let Some(asking) = questions.next().await {
+                let ours = asking
+                    .tag
+                    .as_deref()
+                    .and_then(mail_ui_kit::original::Holder::of_tag)
+                    .is_some_and(|(by, _)| by == holder);
+                if ours {
+                    shell.write().link_question = Some(asking.question);
+                }
+            }
+        }
+    });
 }
 
 /// Each shown message and the images its frame embeds (`FrameBody::embedded`).
@@ -983,6 +1085,7 @@ fn LinkMenu(
     };
     let href = asked.href.clone();
     let text = asked.text.clone();
+    let tag = asked.tag.clone();
     rsx! {
         mail_ui_kit::menu::Floating {
             anchor: None,
@@ -999,7 +1102,7 @@ fn LinkMenu(
                     ),
                     OPEN_LINK => {
                         if let Some(menus) = menus.peek().as_ref() {
-                            menus.open(&href);
+                            menus.follow(tag.as_deref(), &text, &href);
                         }
                     }
                     _ => {}
@@ -1024,6 +1127,9 @@ struct MessageAsked {
 #[component]
 fn MessageMenu(
     asked: MessageAsked,
+    thread: ThreadId,
+    /// Whether the message is someone else's, which Report Phishing is offered on.
+    reportable: bool,
     open: Signal<Option<MessageAsked>>,
     shell: Signal<Shell>,
 ) -> Element {
@@ -1045,7 +1151,9 @@ fn MessageMenu(
             anchor: None,
             placed: Some(placed),
             title: String::new(),
-            items: keys.with_keymap(|keymap| message_items(keymap, text.is_some(), question.is_some())),
+            items: keys.with_keymap(|keymap| {
+                message_items(keymap, text.is_some(), question.is_some(), reportable)
+            }),
             on_pick: move |key: String| {
                 open.set(None);
                 if let Some(answer) = crate::reader::receipt::answer_of(&key) {
@@ -1061,6 +1169,11 @@ fn MessageMenu(
                     }
                     SHOW_HEADERS => Raw::Headers,
                     VIEW_SOURCE => Raw::Source,
+                    REPORT_PHISHING => {
+                        let mut shell = shell;
+                        shell.write().reporting = Some(thread);
+                        return;
+                    }
                     _ => return,
                 };
                 source::ask_message(shell, message, raw);
@@ -1073,12 +1186,14 @@ fn MessageMenu(
 const COPY: &str = "copy";
 const SHOW_HEADERS: &str = "show-headers";
 const VIEW_SOURCE: &str = "view-source";
+const REPORT_PHISHING: &str = "report-phishing";
 
 /// A message's own menu's rows, each with its chord as `keymap` has it.
 fn message_items(
     keymap: &keymap::Keymap,
     copy: bool,
     receipt: bool,
+    report: bool,
 ) -> Vec<mail_ui_kit::menu::MenuItem> {
     use mail_ui_kit::actions::{Own, hint_own};
     use mail_ui_kit::menu::{MenuItem, Right};
@@ -1106,7 +1221,18 @@ fn message_items(
     let receipt = receipt
         .then(crate::reader::receipt::items)
         .unwrap_or_default();
-    copy.into_iter().chain(rows).chain(receipt).collect()
+    let report = report.then(|| {
+        MenuItem::icon(
+            REPORT_PHISHING,
+            Icon::TriangleAlert,
+            mail_ui_model::copy::menus::REPORT_PHISHING,
+        )
+    });
+    copy.into_iter()
+        .chain(rows)
+        .chain(receipt)
+        .chain(report)
+        .collect()
 }
 
 const OPEN_LINK: &str = "open-link";

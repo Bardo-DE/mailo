@@ -392,9 +392,10 @@ fn proto_ops() -> Vec<ProtoOp> {
                 uidl: "UID-1".to_owned(),
             }],
         },
-        ProtoOp::AddKeyword {
+        ProtoOp::SetKeyword {
             remotes: vec![imap_ref()],
             keyword: Keyword::MdnSent,
+            membership: Membership::In,
         },
     ]
 }
@@ -1500,9 +1501,10 @@ fixtures! {
     "draft_receipt.json" => Draft = Draft { receipt: ReceiptRequest::Requested, ..draft() },
     "receipt_answers.json" => Vec<ReceiptAnswer> = vec![ReceiptAnswer::Sent, ReceiptAnswer::Declined],
     // The keyword op, added after `proto_ops.json` was frozen.
-    "proto_ops_keywords.json" => Vec<ProtoOp> = vec![ProtoOp::AddKeyword {
+    "proto_ops_keywords.json" => Vec<ProtoOp> = vec![ProtoOp::SetKeyword {
         remotes: vec![imap_ref()],
         keyword: Keyword::MdnSent,
+        membership: Membership::In,
     }],
     // Delete forever (plan item 4), added after the files above were frozen: the op, its kind in a
     // view's hover strip, and the outbox row that carries it to the server.
@@ -1834,8 +1836,8 @@ fixtures! {
         ],
     },
     "proto_ops_reply_marks.json" => Vec<ProtoOp> = vec![
-        ProtoOp::AddKeyword { remotes: vec![imap_ref()], keyword: Keyword::Answered },
-        ProtoOp::AddKeyword { remotes: vec![imap_ref()], keyword: Keyword::Forwarded },
+        ProtoOp::SetKeyword { remotes: vec![imap_ref()], keyword: Keyword::Answered , membership: mail_domain::Membership::In},
+        ProtoOp::SetKeyword { remotes: vec![imap_ref()], keyword: Keyword::Forwarded , membership: mail_domain::Membership::In},
     ],
     "proto_ops_flag.json" => Vec<ProtoOp> = vec![ProtoOp::SetFlag {
         remotes: vec![imap_ref()],

@@ -13,7 +13,7 @@ use ui_components::style::appearance::peek::PeekMode;
 use ui_components::style::icon::family::PlateFamily;
 use ui_components::style::icon::render::IconPx;
 
-use mail_ui_kit::view::{LinkCard, Shell};
+use mail_ui_kit::view::{LinkCard, LinkQuestion, Shell};
 use mail_ui_model::copy;
 
 /// What the card says of a link: a title, the site, and a warning when the text lies.
@@ -53,10 +53,14 @@ pub(super) fn said(card: &LinkCard) -> Said {
     }
 }
 
-/// Go where the link goes, as a click on it would: through the window's frames' opener, which
-/// takes only an address already checked.
-pub(super) fn open(card: &LinkCard) {
-    if let Some(menus) = try_consume_context::<mail_ui_kit::original::FrameMenus>() {
+/// Go where the link goes, as a click on it would: asked about first when its text names
+/// another site, else through the window's frames' opener, which takes only an address already
+/// checked.
+pub(super) fn open(card: &LinkCard, shell: Signal<Shell>) {
+    let mut shell = shell;
+    if let Some(question) = LinkQuestion::of(&card.text, &card.href) {
+        shell.write().link_question = Some(question);
+    } else if let Some(menus) = try_consume_context::<mail_ui_kit::original::FrameMenus>() {
         menus.open(&card.href);
     }
 }
@@ -102,7 +106,7 @@ pub(super) fn LinkPeek(card: LinkCard, shell: Signal<Shell>) -> Element {
                         onclick: mail_ui_kit::press::on_primary({
                             let card = card.clone();
                             move || {
-                                open(&card);
+                                open(&card, shell);
                                 super::close(shell);
                             }
                         }),

@@ -1,10 +1,11 @@
 //! Changing: flags, moves, copies, deletions, drafts and folders.
 
 use super::client::{said, segment, unless_gone};
+use super::error::{GraphError, Refused};
 use super::{Asked, Graph, INBOX, refused_here, well_known};
 use crate::{Action, Answer, Did, Error, Got, Remote};
 use base64::Engine as _;
-use mail_domain::{FolderWork, MailboxRole, ReadState, RemoteRef, Star};
+use mail_domain::{FolderWork, Keyword, MailboxRole, Membership, ReadState, RemoteRef, Star};
 use reqwest::{Method, header};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -31,6 +32,10 @@ enum Change {
     /// every client's reach. Written from that description; it could not be checked against
     /// Microsoft's live documentation or a tenant from where this was built.
     Destroy,
+    /// `POST /me/messages/{id}/reportMessage` (Graph v1.0, `message: reportMessage`), leaving
+    /// the message where it is: the move to Junk Email is queued as its own change. The body is
+    /// the action's `ReportAction`.
+    Report(&'static str),
 }
 
 /// `Projects/2026` as its parent and its own name.
@@ -100,18 +105,41 @@ impl Graph {
                 Some(json!({ "destinationId": id })),
             ),
             Change::Destroy => (Method::POST, format!("{at}/permanentDelete"), None),
+            Change::Report(action) => (
+                Method::POST,
+                format!("{at}/reportMessage"),
+                Some(json!({ "IsMessageMoveRequested": false, "ReportAction": action })),
+            ),
         };
         let answered = self
             .client
             .ask(Asked::Mail, method, &url, body.as_ref())
             .await;
+        // A refused report only loses what Microsoft would have learned (some national clouds
+        // have no such action): the message is in Junk Email and reported here regardless, which
+        // failing the change would undo.
+        let answered = match (change, answered) {
+            (
+                Change::Report(_),
+                Err(
+                    why @ Error::Graph(GraphError::Refused(Refused {
+                        status: 400 | 403 | 501,
+                        ..
+                    })),
+                ),
+            ) => {
+                log::warn!("Microsoft Graph took no report of a message: {why}");
+                return Ok(Some(Did::Changed(remote.clone())));
+            }
+            (_, answered) => answered,
+        };
         // Gone since it was listed: the next delta says where, and nothing is left to change here.
         let Some(answered) = unless_gone(answered)? else {
             return Ok(Some(Did::Changed(remote.clone())));
         };
         let from = remote.clone();
         let to = match change {
-            Change::Patch(_) | Change::Destroy => None,
+            Change::Patch(_) | Change::Destroy | Change::Report(_) => None,
             Change::Move { path, .. } | Change::Copy { path, .. } => {
                 named(&said(answered).await, path)
             }
@@ -281,7 +309,18 @@ impl Graph {
                 self.folder_work(work).await?;
                 return Ok(Got::nothing());
             }
-            // Labels and keywords stay here; see `super`.
+            Action::Keyword {
+                remotes,
+                keyword: Keyword::Phishing,
+                membership,
+            } => {
+                let action = match membership {
+                    Membership::In => "phish",
+                    Membership::Out => "notJunk",
+                };
+                (remotes, Change::Report(action))
+            }
+            // Labels and the other keywords stay here; see `super`.
             Action::Labels { .. } | Action::Keyword { .. } => return Ok(Got::nothing()),
             // Not kept through Graph: it makes a message from MIME only as a new draft with an
             // id of its own, so replacing one would be a search by `internetMessageId` and a
@@ -337,6 +376,37 @@ mod tests {
 
     async fn run(server: &Graph, action: Action) -> Got<Did> {
         server.carry_out(action, &CancellationToken::new()).await
+    }
+
+    /// A report is Graph's own call and moves nothing, as the move is queued as itself; a cloud
+    /// without the action is not a failure, which would undo the report here.
+    #[tokio::test]
+    async fn a_report_is_told_to_microsoft_and_a_cloud_without_the_action_is_no_failure() {
+        let (server, asked) = graph(listed_caps(), |line| match line {
+            "POST /v1.0/me/messages/old/reportMessage" => ("400 Bad Request", "{}".to_owned()),
+            _ => ("200 OK", "{}".to_owned()),
+        })
+        .await;
+        let report = Action::Keyword {
+            remotes: vec![at("INBOX", "G1"), at("INBOX", "old")],
+            keyword: Keyword::Phishing,
+            membership: Membership::In,
+        };
+        run(&server, report).await.end.unwrap();
+        assert_eq!(
+            requests(&asked),
+            [
+                "POST /v1.0/me/messages/G1/reportMessage",
+                "POST /v1.0/me/messages/old/reportMessage",
+            ]
+        );
+        for (_, request) in asked.lock().unwrap().iter() {
+            assert!(request.contains(r#""ReportAction":"phish""#), "{request}");
+            assert!(
+                request.contains(r#""IsMessageMoveRequested":false"#),
+                "{request}"
+            );
+        }
     }
 
     #[tokio::test]

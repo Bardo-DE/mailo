@@ -14,6 +14,11 @@ impl Own {
         Own(all)
     }
 
+    /// Each of them, once.
+    pub fn addresses(&self) -> &[EmailAddress] {
+        &self.0
+    }
+
     /// Whether `email` is one of them, in any case. Takes anything that reads as text, so an
     /// address a caller holds as a string is looked up without being parsed first.
     pub fn includes(&self, email: impl AsRef<str>) -> bool {

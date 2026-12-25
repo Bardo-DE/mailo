@@ -181,11 +181,18 @@ pub enum ProtoOp {
         remotes: Vec<RemoteRef>,
         folder: String,
     },
-    /// Add a keyword to messages: `UID STORE +FLAGS (…)` on IMAP. A server that cannot keep
-    /// keywords, and POP3, which has no flags at all, treat it as done.
-    AddKeyword {
+    /// Add a keyword to messages or take it off: `UID STORE ±FLAGS (…)` on IMAP. A server that
+    /// cannot keep keywords, and POP3, which has no flags at all, treat it as done.
+    /// [`crate::Keyword::Phishing`] on Microsoft Graph is `message: reportMessage`.
+    #[serde(rename = "add_keyword")]
+    SetKeyword {
         remotes: Vec<RemoteRef>,
         keyword: crate::receipt::Keyword,
+        #[serde(
+            default = "crate::state::added",
+            skip_serializing_if = "crate::state::is_added"
+        )]
+        membership: crate::state::Membership,
     },
     /// Upload a message into a mailbox: imported mail, or the copy of a sent message. A draft's
     /// copy in Drafts is [`ProtoOp::KeepDraft`], which also replaces the copy before it.

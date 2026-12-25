@@ -169,9 +169,10 @@ pub async fn answer(
     crate::write::enqueue(
         write,
         &original.account,
-        RemoteIntent::AddKeyword {
+        RemoteIntent::SetKeyword {
             messages: vec![message],
             keyword: Keyword::MdnSent,
+            membership: Membership::In,
         },
         &nothing_to_undo(),
         None,

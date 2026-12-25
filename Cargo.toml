@@ -107,6 +107,8 @@ html5ever = "0.40"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
 mail-parser = { version = "1.0", features = ["full_encoding"] }
 # The extension <-> media type table (data only, no I/O); default features for the reverse lookup.
+# Internationalised domain names. Already locked through the `url` crate.
+idna = "1"
 mime = "0.3"
 mime_guess = "2"
 # What the system says of a file written to: how the store hears another process commit.

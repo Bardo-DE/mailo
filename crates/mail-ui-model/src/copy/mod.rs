@@ -31,3 +31,4 @@ pub mod status;
 pub mod titles;
 pub mod toasts;
 pub mod tooltips;
+pub mod warnings;

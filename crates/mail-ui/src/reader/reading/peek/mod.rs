@@ -147,7 +147,7 @@ pub fn peek_key(shell: Signal<Shell>, keys: Keys, event: &KeyboardEvent) {
         match preview {
             Some(Preview::Part(viewing)) => part::open_in_app(viewing),
             Some(Preview::Link(card)) => {
-                link::open(&card);
+                link::open(&card, shell);
                 close(shell);
             }
             None => {}

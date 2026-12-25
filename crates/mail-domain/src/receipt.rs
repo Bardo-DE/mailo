@@ -47,13 +47,16 @@ pub enum Keyword {
     Answered,
     /// The message has been forwarded: `$Forwarded` (RFC 9051 §2.3.2), JMAP's `$forwarded`.
     Forwarded,
+    /// `$Phishing`: the message was reported as an attempt to deceive (RFC 9051 §2.3.2,
+    /// RFC 8621 §4.1.1).
+    Phishing,
 }
 
 impl Keyword {
     /// The reply mark this keyword says a message has.
     pub const fn mark(self) -> Option<ReplyMark> {
         match self {
-            Keyword::MdnSent => None,
+            Keyword::MdnSent | Keyword::Phishing => None,
             Keyword::Answered => Some(ReplyMark::Replied),
             Keyword::Forwarded => Some(ReplyMark::Forwarded),
         }

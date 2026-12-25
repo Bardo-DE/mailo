@@ -143,7 +143,7 @@ fn messages_of(intent: &RemoteIntent) -> &[MessageId] {
         | RemoteIntent::SetLabels { messages, .. }
         | RemoteIntent::File { messages, .. }
         | RemoteIntent::Copy { messages, .. }
-        | RemoteIntent::AddKeyword { messages, .. }
+        | RemoteIntent::SetKeyword { messages, .. }
         | RemoteIntent::Destroy { messages } => messages,
         RemoteIntent::Send { .. }
         | RemoteIntent::Folder(_)
@@ -207,7 +207,7 @@ pub fn unaddressed(intent: &RemoteIntent) -> Option<ProtoOp> {
         | RemoteIntent::SetFlag { .. }
         | RemoteIntent::File { .. }
         | RemoteIntent::Copy { .. }
-        | RemoteIntent::AddKeyword { .. }
+        | RemoteIntent::SetKeyword { .. }
         | RemoteIntent::Destroy { .. } => return None,
     })
 }
@@ -257,7 +257,15 @@ pub fn readdress(op: ProtoOp, remotes: Vec<RemoteRef>) -> ProtoOp {
         },
         ProtoOp::File { folder, .. } => ProtoOp::File { remotes, folder },
         ProtoOp::Copy { folder, .. } => ProtoOp::Copy { remotes, folder },
-        ProtoOp::AddKeyword { keyword, .. } => ProtoOp::AddKeyword { remotes, keyword },
+        ProtoOp::SetKeyword {
+            keyword,
+            membership,
+            ..
+        } => ProtoOp::SetKeyword {
+            remotes,
+            keyword,
+            membership,
+        },
         ProtoOp::Destroy { .. } => ProtoOp::Destroy { remotes },
         other => other,
     }

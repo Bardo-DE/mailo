@@ -11,7 +11,8 @@ use mail_core::Store;
 use mail_domain::*;
 use std::sync::Arc;
 
-const ASKING: MessageId = MessageId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"));
+pub(crate) const ASKING: MessageId =
+    MessageId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"));
 
 fn at(n: i64) -> Timestamp {
     Timestamp::from_second(1_700_000_000 + n).unwrap()
@@ -21,7 +22,7 @@ async fn exercise(store: &Arc<Store>, command: &cli::Command) -> Result<String, 
     cli::run(&crate::cli_mail::mail_at(store, at(100)), command).await
 }
 
-fn raw_asking(dnt: &str) -> Vec<u8> {
+pub(crate) fn raw_asking(dnt: &str) -> Vec<u8> {
     format!(
         "Return-Path: <ada@example.test>\r\n\
          From: Ada <ada@example.test>\r\n\
@@ -37,7 +38,7 @@ fn raw_asking(dnt: &str) -> Vec<u8> {
 
 /// A store with one account and identity, holding one message built from `raw` — or its
 /// headers only when `raw` is `None`.
-async fn seeded(raw: Option<Vec<u8>>) -> (Arc<Store>, tempfile::TempDir, ThreadId) {
+pub(crate) async fn seeded(raw: Option<Vec<u8>>) -> (Arc<Store>, tempfile::TempDir, ThreadId) {
     let (dir, store) = mail_core::fixtures::seed::open().await;
     mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
     mail_core::fixtures::seed::add_identity(
@@ -123,7 +124,7 @@ async fn seeded(raw: Option<Vec<u8>>) -> (Arc<Store>, tempfile::TempDir, ThreadI
     (Arc::new(store), dir, thread)
 }
 
-async fn queued(store: &Store) -> Vec<ProtoOp> {
+pub(crate) async fn queued(store: &Store) -> Vec<ProtoOp> {
     mail_core::fixtures::seed::outbox_ops(store, &acct_account()).await
 }
 
@@ -221,13 +222,14 @@ async fn sending_queues_the_receipt_and_mdnsent_and_asks_once() {
     }
     assert_eq!(
         ops[1],
-        ProtoOp::AddKeyword {
+        ProtoOp::SetKeyword {
             remotes: vec![RemoteRef::Imap {
                 mailbox: "INBOX".to_owned(),
                 uidvalidity: 7,
                 uid: 42,
             }],
             keyword: Keyword::MdnSent,
+            membership: mail_domain::Membership::In,
         }
     );
     assert_eq!(receipt_answer(&store).await, Some(ReceiptAnswer::Sent));
@@ -261,7 +263,7 @@ async fn declining_sends_nothing_but_still_settles_the_question() {
     assert!(
         ops.iter().any(|op| matches!(
             op,
-            ProtoOp::AddKeyword {
+            ProtoOp::SetKeyword {
                 keyword: Keyword::MdnSent,
                 ..
             }

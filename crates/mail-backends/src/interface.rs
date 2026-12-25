@@ -262,6 +262,8 @@ pub enum Action {
     Keyword {
         remotes: Vec<RemoteRef>,
         keyword: mail_domain::receipt::Keyword,
+        /// Put on, or taken off.
+        membership: mail_domain::Membership,
     },
     /// File under a role.
     Role {

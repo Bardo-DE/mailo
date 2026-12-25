@@ -20,7 +20,8 @@
 //!   downstream parses real RFC 5322 bytes.
 //! - **Changes made here** ([`remote`]) go back as `PATCH isRead`, `PATCH flag`, `POST …/move` and
 //!   `POST …/copy`. A move gives the message a new id, which the move's answer names; a copy is a
-//!   new message with its own.
+//!   new message with its own. A message reported as phishing is told to Microsoft too
+//!   (`POST …/reportMessage`), which moves nothing.
 //!
 //! Labels stay on this computer. Outlook's categories look like labels and are not the thing
 //! this client means by one: [`mail_domain::ServerLabels::Supported`] says a folder *is* a label,

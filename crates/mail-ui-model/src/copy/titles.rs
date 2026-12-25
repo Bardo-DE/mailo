@@ -38,6 +38,8 @@ pub const RULES: &str = "Rules";
 pub const KEYBOARD: &str = "Keyboard";
 /// Privacy's page of the senders whose images load.
 pub const TRUSTED_SENDERS: &str = "Trusted Senders";
+/// The senders whose mail draws no warning, under the trusted senders.
+pub const NOT_WARNED_ABOUT: &str = "Not Warned About";
 /// The page of the VIPs under Notifications, and the row that opens it.
 pub const VIPS: &str = "VIPs";
 /// The page of the keys and certificates no account here owns, under Accounts.

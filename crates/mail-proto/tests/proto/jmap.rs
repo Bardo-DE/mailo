@@ -554,17 +554,36 @@ fn patches_name_only_what_changed() {
         Value::Object(filing_patch(MailboxRole::Archive, &m).unwrap())
     );
     assert_eq!(
-        Value::Object(keyword_patch(mail_domain::Keyword::MdnSent)),
+        Value::Object(keyword_patch(
+            mail_domain::Keyword::MdnSent,
+            mail_domain::Membership::In
+        )),
         json!({ "keywords/$mdnsent": true })
     );
     assert_eq!(
-        Value::Object(keyword_patch(mail_domain::Keyword::Answered)),
+        Value::Object(keyword_patch(
+            mail_domain::Keyword::Answered,
+            mail_domain::Membership::In
+        )),
         json!({ "keywords/$answered": true })
     );
     assert_eq!(
-        Value::Object(keyword_patch(mail_domain::Keyword::Forwarded)),
+        Value::Object(keyword_patch(
+            mail_domain::Keyword::Forwarded,
+            mail_domain::Membership::In
+        )),
         json!({ "keywords/$forwarded": true })
     );
+    // RFC 8621 §4.1.1: put on with `true`, taken off with `null`.
+    for (membership, value) in [
+        (mail_domain::Membership::In, json!(true)),
+        (mail_domain::Membership::Out, Value::Null),
+    ] {
+        assert_eq!(
+            Value::Object(keyword_patch(mail_domain::Keyword::Phishing, membership)),
+            json!({ "keywords/$phishing": value })
+        );
+    }
 }
 
 #[test]

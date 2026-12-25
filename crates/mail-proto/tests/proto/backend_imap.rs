@@ -645,9 +645,39 @@ fn a_receipt_answered_sets_mdnsent() {
     );
     let mut driven = Driven::new(
         backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
-        Ask::AddKeyword {
+        Ask::Keyword {
             remotes: vec![imap_ref("INBOX", 42)],
             keyword: Keyword::MdnSent,
+            membership: mail_domain::Membership::In,
+        },
+    );
+    assert!(matches!(replay(&mut driven, trace).unwrap(), Told::Applied));
+}
+
+/// A report withdrawn takes `$Phishing` off, and a server that refuses the keyword has still
+/// done what was asked: the move is its own command.
+#[test]
+fn a_phishing_report_is_a_keyword_a_server_may_refuse() {
+    let trace = concat!(
+        "# SYNTHETIC. A STORE of $Phishing refused, as a server that keeps no such keyword does.\n",
+        "S: * OK Gimap ready\n",
+        "C: a001 AUTHENTICATE XOAUTH2 dXNlcj1hZGFAZXhhbXBsZS50ZXN0AWF1dGg9QmVhcmVyIHlhMjkudG9rZW4BAQ==\n",
+        "S: a001 OK authenticated\n",
+        "C: a002 SELECT \"INBOX\"\n",
+        "S: * FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\n",
+        "S: * OK [PERMANENTFLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)] Flags permitted.\n",
+        "S: * OK [UIDVALIDITY 1] UIDs valid.\n",
+        "S: a002 OK [READ-WRITE] SELECT completed\n",
+        "C: a003 UID STORE 42 -FLAGS ($Phishing)\n",
+        "S: a003 BAD Invalid flag\n",
+        "DONE\n"
+    );
+    let mut driven = Driven::new(
+        backend(caps(ServerLabels::Supported, ArchiveMeans::DropInbox)),
+        Ask::Keyword {
+            remotes: vec![imap_ref("INBOX", 42)],
+            keyword: Keyword::Phishing,
+            membership: mail_domain::Membership::Out,
         },
     );
     assert!(matches!(replay(&mut driven, trace).unwrap(), Told::Applied));
@@ -677,9 +707,10 @@ fn a_reply_mark_is_stored_as_its_flag() {
     ];
     for (keyword, labels, atom) in cases {
         let Some(atom) = atom else {
-            let outcome = backend(caps(labels, ArchiveMeans::DropInbox)).begin(Ask::AddKeyword {
+            let outcome = backend(caps(labels, ArchiveMeans::DropInbox)).begin(Ask::Keyword {
                 remotes: vec![imap_ref("INBOX", 42)],
                 keyword,
+                membership: mail_domain::Membership::In,
             });
             assert!(
                 matches!(outcome, Progress::Done(Told::Applied)),
@@ -702,9 +733,10 @@ fn a_reply_mark_is_stored_as_its_flag() {
         .join("\n");
         let mut driven = Driven::new(
             backend(caps(labels, ArchiveMeans::DropInbox)),
-            Ask::AddKeyword {
+            Ask::Keyword {
                 remotes: vec![imap_ref("INBOX", 42)],
                 keyword,
+                membership: mail_domain::Membership::In,
             },
         );
         assert!(

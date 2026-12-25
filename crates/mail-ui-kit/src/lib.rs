@@ -50,6 +50,7 @@ pub mod pasted_image;
 pub mod pending;
 pub mod person;
 pub mod pgp;
+pub mod phishing;
 pub mod pick;
 pub mod picks;
 pub mod prefs;

@@ -1,8 +1,7 @@
 //! What can be said about who sent a message, as the reader's head shows it: one glyph beside the
 //! sender's name when the message is signed or encrypted, which opens a popover listing what is
 //! known, and nothing at all for ordinary mail. Only what is wrong is said on the screen at rest:
-//! a sender whose own domain says the server that sent it is not its gets one line under the
-//! head, and a signature that does not check is the seal's banner (`pgp::Seal`).
+//! what is wrong with a sender is the warning under the head (`warning`), and a signature that does not check is the seal's banner (`pgp::Seal`).
 //!
 //! What the receiving server checked is in the stored raw message ([`mail_core::client::auth`]), so
 //! finding it reads a blob. That is done off the thread that draws, once per message and body,
@@ -37,14 +36,6 @@ pub struct Trust {
     pub lines: Vec<Said>,
     /// What the receiving server's checks come to, once they are known.
     pub standing: Option<Standing>,
-}
-
-impl Trust {
-    /// Whether the sender's domain says this message is not its own: the one thing about a
-    /// sender said under the head.
-    pub fn forged(&self) -> bool {
-        self.standing == Some(Standing::Failed)
-    }
 }
 
 /// What the head says for a message whose seal found `look` and whose receiving server checked
@@ -308,7 +299,7 @@ mod tests {
             let trust: Trust = trust_of(look.as_ref(), results);
             assert_eq!(trust.mark, mark, "{case}");
             assert_eq!(trust.lines.len(), lines, "{case}: {:?}", trust.lines);
-            assert_eq!(trust.forged(), forged, "{case}");
+            assert_eq!(trust.standing == Some(Standing::Failed), forged, "{case}");
             assert!(
                 trust.lines.iter().all(|line| line.tone != Tone::Plain),
                 "{case}: {:?}",

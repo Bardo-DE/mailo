@@ -95,7 +95,9 @@ pub use junk::{Judged, JunkCounts};
 pub use keyword::{THUNDERBIRD_TAGS, keyword_label, label_keyword};
 pub use message::{Message, MessageKey, SortFacts, Thread, ThreadSummary};
 pub use message_id::RfcMessageId;
-pub use op::{Action, Applied, Change, Op, OpKind, OpPreview, Patch, RemoteIntent, Target};
+pub use op::{
+    Action, Applied, Change, Op, OpKind, OpPreview, Patch, RemoteIntent, Target, report_phishing,
+};
 pub use parts::PartTree;
 pub use pgp::{
     Encryption, KeySource, KeyTrust, PgpKey, SecretHeld, SignatureProblem, Verification,
@@ -115,7 +117,7 @@ pub use smime::{
 };
 pub use state::{
     Attachments, FollowUp, IsDefault, LabelOrigin, MailboxRole, MailboxSet, Membership, Mute, Pin,
-    ReadState, ReplyMark, ReplyMarks, Snooze, Star, Threading,
+    ReadState, ReplyMark, ReplyMarks, Report, Snooze, Star, Threading,
 };
 pub use template::Template;
 pub use term::Term;

@@ -41,6 +41,7 @@ async fn apply_change(
                 .await
                 .map(drop)
         }
+        Change::MessageReport(id, report) => message::set_report(write, *id, *report).await,
         Change::MessageMailbox(id, role) => {
             message::set_role(write, &[*id], *role, now).await.map(drop)
         }

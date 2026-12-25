@@ -422,6 +422,18 @@ pub enum Preview {
     Link(LinkCard),
 }
 
+/// A link whose text names one site and goes to another, as the question before following it
+/// says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkQuestion {
+    /// Where it goes, already checked (`mail_logic::reader::SafeUrl::link`).
+    pub href: String,
+    /// The registered domain it goes to.
+    pub goes_to: String,
+    /// The registered domain its text names.
+    pub claims: String,
+}
+
 /// A link's destination, as Peek's card draws it: what its anchor said, and where it goes,
 /// already checked as a click on it would be (`mail_logic::reader::SafeUrl::link`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -723,6 +735,10 @@ pub struct Shell {
     pub keyboard: KeyboardPage,
     /// The Delete forever / Empty Trash confirmation while it is open. `None` is closed.
     pub destroying: Option<crate::bin::Destroying>,
+    /// The link whose text names another site, while the person is asked whether to follow it.
+    pub link_question: Option<LinkQuestion>,
+    /// The conversation Report Phishing is asking about, while its alert is open.
+    pub reporting: Option<ThreadId>,
     /// The conversations Apply Rules is asking about, while its alert is open: a rule of theirs
     /// replies or forwards, and the person says whether it may. `None` is closed.
     pub applying_rules: Option<Vec<ThreadId>>,
@@ -851,6 +867,8 @@ impl Default for Shell {
             vacation_pane: PanePath::new(VacationAt::List),
             settings: None,
             destroying: None,
+            link_question: None,
+            reporting: None,
             applying_rules: None,
             tidying: None,
             no_account: false,

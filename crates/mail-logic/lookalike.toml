@@ -1,0 +1,18 @@
+# The words the sender warnings are judged by (`src/trust/warnings.rs`, `src/trust.rs`).
+
+# Words a brand's own notices put beside its name. A display name that holds a brand's name and
+# only these claims to be the brand; "Apple Pie Bakery" holds other words and claims nothing.
+brand_words = [
+  "account", "accounts", "alert", "alerts", "billing", "care", "center", "centre", "com",
+  "customer", "delivery", "express", "help", "helpdesk", "id", "inc", "info", "login", "no",
+  "noreply", "notification", "notifications", "of", "order", "orders", "pay", "payment",
+  "payments", "prime", "reply", "secure", "security", "service", "services", "support", "team",
+  "the", "update", "verification", "verify",
+]
+
+# Words that claim to speak for the person's own organisation.
+staff_words = ["admin", "desk", "helpdesk", "hr", "it", "payroll", "security", "support"]
+
+# Endings that are both a top-level domain and a file's: link text ending in one, written with no
+# scheme and no "www.", names a file and not a site.
+file_suffixes = ["md", "mov", "py", "rs", "sh", "zip"]

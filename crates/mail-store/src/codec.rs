@@ -639,7 +639,7 @@ pub(crate) fn op_kind(op: &mail_domain::ProtoOp) -> &'static str {
         ProtoOp::SetMailbox { .. } => "set_mailbox",
         ProtoOp::SetLabels { .. } => "set_labels",
         ProtoOp::File { .. } => "file",
-        ProtoOp::AddKeyword { .. } => "add_keyword",
+        ProtoOp::SetKeyword { .. } => "add_keyword",
         ProtoOp::Append { .. } => "append",
         ProtoOp::Submit { .. } => "submit",
         ProtoOp::Expunge { .. } => "expunge",

@@ -8,6 +8,10 @@
 //! and without the query parameters that only tell the sender who clicked). Anything else
 //! (`file:`, `javascript:`, a `data:` document) does nothing.
 //!
+//! A link whose text names one site and goes to another ([`mail_logic::trust::destination`]) is
+//! not opened by the press: the reader that drew the frame asks first ([`LinkAlert`]). A frame
+//! of a message reported as phishing has no links at all ([`FrameMenus::shut`]).
+//!
 //! The pointer coming onto a link in a frame, or leaving it, is reported once per crossing with
 //! the anchor's own text and where it goes. mailo reads the two as it reads a Reader view link
 //! ([`mail_logic::trust::destination`]: the pill is loud when the text names somewhere else), so the
@@ -22,11 +26,19 @@
 //! the frame's tag and the `src` the image was drawn from. The reader that drew the frame opens
 //! it in Peek when it is one of that message's own parts ([`FrameImages`]).
 
+use super::Holder;
+use crate::view::{LinkQuestion, Shell};
+use dioxus::prelude::*;
+use mail_domain::MessageId;
 use mail_logic::reader::SafeUrl;
+use mail_logic::trust::{Destination, destination};
+use mail_ui_model::copy;
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::watch;
 use ui_blitz::{FrameImageClick, FrameLink, FrameLinkHover, FrameLinkMenu, FrameLinks, HoverPhase};
-use ui_components::prelude::Point;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::{Alert, Common, Point, TextLine};
 
 /// Whatever opens a link: the system browser in the window, a recorder in a test.
 pub trait Browse: Send + Sync + 'static {
@@ -89,6 +101,31 @@ pub struct LinkAsked {
     /// What the anchor said (its title when it has no text): what Preview Link's card is titled.
     pub text: String,
     pub at: Point,
+    /// The frame's tag (`Holder::tag`): which message the link is in.
+    pub tag: Option<String>,
+}
+
+/// A link pressed in a frame that has to be asked about first, and the frame it is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asking {
+    pub tag: Option<String>,
+    pub question: LinkQuestion,
+}
+
+/// The questions about pressed links, heard by the reader that drew the frame.
+#[derive(Debug, Clone)]
+pub struct Questions(watch::Receiver<Option<Asking>>);
+
+impl Questions {
+    /// Wait for the next one; `None` once the frames' reporter is gone for good.
+    pub async fn next(&mut self) -> Option<Asking> {
+        loop {
+            self.0.changed().await.ok()?;
+            if let Some(asking) = self.0.borrow_and_update().clone() {
+                return Some(asking);
+            }
+        }
+    }
 }
 
 /// The last context menu asked over a link in any Original frame, until the reader's own
@@ -99,6 +136,9 @@ pub struct LinkAsked {
 pub struct FrameMenus {
     asked: Arc<Mutex<Option<LinkAsked>>>,
     browse: Arc<dyn Browse>,
+    question: watch::Sender<Option<Asking>>,
+    /// The tags of the frames whose links do nothing.
+    shut: Arc<Mutex<HashSet<String>>>,
 }
 
 impl std::fmt::Debug for FrameMenus {
@@ -113,6 +153,44 @@ impl FrameMenus {
         FrameMenus {
             asked: Arc::default(),
             browse,
+            question: watch::Sender::new(None),
+            shut: Arc::default(),
+        }
+    }
+
+    /// The questions asked from now on.
+    pub fn questions(&self) -> Questions {
+        Questions(self.question.subscribe())
+    }
+
+    /// The links of `holder`'s frames of `messages`, and of no other of its frames, do nothing:
+    /// those messages were reported as phishing. An empty list opens all of them again.
+    pub fn shut(&self, holder: Holder, messages: &[MessageId]) {
+        let mut shut = self.shut.lock().unwrap_or_else(PoisonError::into_inner);
+        shut.retain(|tag| Holder::of_tag(tag).is_none_or(|(by, _)| by != holder));
+        shut.extend(messages.iter().map(|message| holder.tag(*message)));
+    }
+
+    fn is_shut(&self, tag: Option<&str>) -> bool {
+        let shut = self.shut.lock().unwrap_or_else(PoisonError::into_inner);
+        tag.is_some_and(|tag| shut.contains(tag))
+    }
+
+    /// The person pressed a link reading `text` that goes to `href`, already checked
+    /// ([`SafeUrl::link`]), in the frame tagged `tag`: opened, unless its text names another
+    /// site, when the frame's reader asks first.
+    pub fn follow(&self, tag: Option<&str>, text: &str, href: &str) {
+        if self.is_shut(tag) {
+            return;
+        }
+        match LinkQuestion::of(text, href) {
+            Some(question) => {
+                self.question.send_replace(Some(Asking {
+                    tag: tag.map(str::to_owned),
+                    question,
+                }));
+            }
+            None => self.browse.open(href),
         }
     }
 
@@ -132,15 +210,20 @@ impl FrameMenus {
         } else {
             menu.text.clone()
         };
-        let asked = SafeUrl::link(&menu.href).map(|url| LinkAsked {
-            href: url.as_str().to_owned(),
-            text,
-            at: menu.at,
-        });
+        let tag = menu.tag.as_ref().map(|tag| tag.as_str().to_owned());
+        let asked = SafeUrl::link(&menu.href)
+            .filter(|_| !self.is_shut(tag.as_deref()))
+            .map(|url| LinkAsked {
+                href: url.as_str().to_owned(),
+                text,
+                at: menu.at,
+                tag,
+            });
         *self.asked.lock().unwrap_or_else(PoisonError::into_inner) = asked;
     }
 
-    /// Open Link: `href`, already checked when the menu was asked, opened as a click opens it.
+    /// Open `href`, already checked, without asking: the person has answered, or there is
+    /// nothing to ask.
     pub fn open(&self, href: &str) {
         self.browse.open(href);
     }
@@ -192,18 +275,77 @@ impl FrameImages {
     }
 }
 
-/// What a click in any frame does: `browse` opens it, if it is a link a reader may follow. A
+impl LinkQuestion {
+    /// What has to be asked before following a link reading `text` to `href`, if anything.
+    pub fn of(text: &str, href: &str) -> Option<LinkQuestion> {
+        match destination(text, href) {
+            Destination::Lies { goes_to, claims } => Some(LinkQuestion {
+                href: href.to_owned(),
+                goes_to,
+                claims,
+            }),
+            Destination::Web { .. } | Destination::Other(_) => None,
+        }
+    }
+}
+
+/// The question before a link that names one site and goes to another. Cancel comes first and
+/// is the default: Return and Escape both leave the link alone.
+#[component]
+pub fn LinkAlert(shell: Signal<Shell>) -> Element {
+    let mut shell = shell;
+    let Some(asked) = shell.read().link_question.clone() else {
+        return rsx! {};
+    };
+    let href = asked.href.clone();
+    let menus = try_consume_context::<FrameMenus>();
+    rsx! {
+        Alert {
+            title: copy::warnings::goes_to(&asked.goes_to),
+            message: Some(TextLine::from(copy::warnings::named_but_goes(&asked.claims, &asked.href))),
+            style: AlertStyle::Critical,
+            buttons: vec![
+                AlertButton::new(
+                    copy::controls::CANCEL,
+                    AlertRole::Cancel,
+                    EventHandler::new(move |()| shell.write().link_question = None),
+                )
+                .with_common(Common {
+                    aria_label: Some(copy::controls::CANCEL.to_owned()),
+                    ..Common::default()
+                }),
+                AlertButton::new(
+                    copy::warnings::OPEN_ANYWAY,
+                    AlertRole::Normal,
+                    EventHandler::new(move |()| {
+                        if let Some(menus) = &menus {
+                            menus.open(&href);
+                        }
+                        shell.write().link_question = None;
+                    }),
+                )
+                .with_common(Common {
+                    aria_label: Some(copy::warnings::OPEN_ANYWAY.to_owned()),
+                    ..Common::default()
+                }),
+            ],
+        }
+    }
+}
+
+/// What a click in any frame does: `menus` follows it, if it is a link a reader may follow. A
 /// crossing goes to `pill`: `Enter` names the link, `Leave` clears it. A context menu over a link
 /// goes to `menus`, and a click on an image in a frame that mailo tagged, to `images`.
 pub(crate) fn frame_links(
-    browse: Arc<dyn Browse>,
     pill: watch::Sender<Option<Pointed>>,
     menus: FrameMenus,
     images: watch::Sender<Option<ImageClicked>>,
 ) -> FrameLinks {
+    let pressed = menus.clone();
     FrameLinks::intercept(move |link: FrameLink| {
         if let Some(url) = SafeUrl::link(&link.href) {
-            browse.open(url.as_str());
+            let tag = link.tag.as_ref().map(|tag| tag.as_str());
+            pressed.follow(tag, &link.text, url.as_str());
         }
     })
     .with_hover(move |hover: FrameLinkHover| {

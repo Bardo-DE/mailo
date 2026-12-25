@@ -33,7 +33,8 @@ use crate::message::{Message, Thread};
 use crate::receipt::{DeliveryReport, Keyword};
 use crate::remote::MailboxRef;
 use crate::state::{
-    FollowUp, MailboxRole, MailboxSet, Membership, Mute, Pin, ReadState, ReplyMark, Snooze, Star,
+    FollowUp, MailboxRole, MailboxSet, Membership, Mute, Pin, ReadState, ReplyMark, Report, Snooze,
+    Star, added, is_added,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -178,6 +179,9 @@ pub enum Change {
     MessageFlag(MessageId, Hue),
     /// A reply mark put on a message, or taken off it.
     MessageMark(MessageId, ReplyMark, Membership),
+    /// Whether a message is reported as phishing, which keeps its links and remote pictures
+    /// off.
+    MessageReport(MessageId, Report),
 }
 
 /// A set of mutations applied as one unit.
@@ -220,14 +224,18 @@ pub enum RemoteIntent {
         add: Vec<LabelId>,
         remove: Vec<LabelId>,
     },
-    /// Put a keyword on messages, for other clients to read.
+    /// Put a keyword on messages, for other clients to read, or take it off.
     ///
-    /// Add only: each records that something happened, and nothing un-happens it. A reply mark's
+    /// [`Keyword::Phishing`] is taken off when a report is withdrawn. The others are only ever
+    /// added: each records that something happened, and nothing un-happens it. A reply mark's
     /// ([`Keyword::mark`]) is also on the message here and re-layered until the server has it;
-    /// [`Keyword::MdnSent`]'s answer is kept by the store beside the message.
-    AddKeyword {
+    /// what the rest record is kept by the store beside the message.
+    #[serde(rename = "add_keyword")]
+    SetKeyword {
         messages: Vec<MessageId>,
         keyword: Keyword,
+        #[serde(default = "added", skip_serializing_if = "is_added")]
+        membership: Membership,
     },
     /// Submit a composed message.
     ///
@@ -655,6 +663,36 @@ impl Op {
             // Copying is labelling with a folder: the row stays, and gains a place.
             Op::Copy(_) => OpKind::AddLabel,
         }
+    }
+}
+
+/// Report what `messages` hold that was received as phishing: the mark that keeps links and
+/// pictures off, and `$Phishing` for the server. `already` are those reported before, which
+/// taking this back leaves reported. Moving the conversation to Junk is [`Op::Spam`]'s.
+///
+/// The person's own sent mail and drafts are nobody's attempt on them and are left alone.
+pub fn report_phishing(messages: &[Message], already: &[MessageId]) -> Applied {
+    let fresh: Vec<MessageId> = messages
+        .iter()
+        .filter(|m| !matches!(m.mailbox, MailboxRole::Sent | MailboxRole::Drafts))
+        .map(|m| m.id)
+        .filter(|id| !already.contains(id))
+        .collect();
+    let patch = |report| Patch {
+        id: ChangeId::generate(),
+        changes: fresh
+            .iter()
+            .map(|id| Change::MessageReport(*id, report))
+            .collect(),
+    };
+    Applied {
+        forward: patch(Report::Phishing),
+        inverse: patch(Report::Withdrawn),
+        remote: (!fresh.is_empty()).then(|| RemoteIntent::SetKeyword {
+            messages: fresh.clone(),
+            keyword: Keyword::Phishing,
+            membership: Membership::In,
+        }),
     }
 }
 

@@ -284,6 +284,7 @@ pub(super) fn ReaderMore(
                             further.set(Further::Unsubscribe);
                         }
                         Pick::Download => download(id),
+                        Pick::ReportPhishing => shell.write().reporting = Some(id),
                         Pick::BlockSender => {
                             if let Some((account, email)) = sender.clone() {
                                 block_sender(shell, id, account, &email);

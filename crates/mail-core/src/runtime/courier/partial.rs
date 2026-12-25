@@ -36,7 +36,7 @@ fn remotes(op: &ProtoOp) -> &[RemoteRef] {
         | ProtoOp::SetLabels { remotes, .. }
         | ProtoOp::File { remotes, .. }
         | ProtoOp::Copy { remotes, .. }
-        | ProtoOp::AddKeyword { remotes, .. }
+        | ProtoOp::SetKeyword { remotes, .. }
         | ProtoOp::Expunge { remotes }
         | ProtoOp::Destroy { remotes } => remotes,
         _ => &[],

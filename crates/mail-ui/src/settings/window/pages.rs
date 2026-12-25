@@ -540,6 +540,8 @@ fn TrustedSenders() -> Element {
     let senders = settings.reading.trusted_image_senders.clone();
     let mut failed = use_signal(|| None::<String>);
     let none = senders.is_empty();
+    let fine = settings.reading.senders_not_warned.clone();
+    let none_fine = fine.is_empty();
     rsx! {
         Form {
             FormSection {
@@ -562,6 +564,34 @@ fn TrustedSenders() -> Element {
                                     let gone = sender.clone();
                                     let changed = mail_ui_kit::prefs::change(move |settings| {
                                         settings.reading.trusted_image_senders.retain(|kept| *kept != gone);
+                                    });
+                                    failed.set(changed.err());
+                                })
+                            },
+                        }
+                    }
+                }
+            }
+            FormSection { title: Some(copy::titles::NOT_WARNED_ABOUT.to_owned()),
+                if none_fine {
+                    FieldRow { label: copy::empty::NO_SENDERS_FINE }
+                }
+                for sender in fine {
+                    FieldRow {
+                        key: "{sender}",
+                        label: sender.clone(),
+                        Button {
+                            label: copy::controls::REMOVE,
+                            common: Common {
+                                aria_label: Some(copy::aria::warn_about_again(&sender)),
+                                ..Common::default()
+                            },
+                            onclick: {
+                                let sender = sender.clone();
+                                on_primary(move || {
+                                    let gone = sender.clone();
+                                    let changed = mail_ui_kit::prefs::change(move |settings| {
+                                        settings.reading.senders_not_warned.retain(|kept| *kept != gone);
                                     });
                                     failed.set(changed.err());
                                 })

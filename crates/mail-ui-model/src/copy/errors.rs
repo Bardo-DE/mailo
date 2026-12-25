@@ -114,7 +114,7 @@ pub fn link_goes_elsewhere(goes_to: &str, claims: &str) -> String {
 
 /// Under a message's head when the sender's domain says the server that sent it is not its own.
 pub fn may_not_be_from(sender: &str) -> String {
-    format!("This may not be from {sender}.")
+    format!("This may not be from {sender}")
 }
 
 /// A Space's name field, emptied.

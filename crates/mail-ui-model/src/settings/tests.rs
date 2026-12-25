@@ -94,6 +94,10 @@ fn the_schema_names_every_key_on_mailo_s_page_in_mailo_s_file() {
             "reading.trusted_image_senders",
             KeyKind::List(Box::new(KeyKind::Text)),
         ),
+        (
+            "reading.senders_not_warned",
+            KeyKind::List(Box::new(KeyKind::Text)),
+        ),
         ("reading.prefer_plain_text", pair("on", "off")),
         (
             "reading.dark_messages",
