@@ -42,11 +42,10 @@ impl Query for StillListed {
         // the first page when it is in it at all.
         let moment = DateRange {
             from: Some(held.last_date),
-            // `.ok()`: there is no end past the last instant there is.
             to: held
                 .last_date
                 .checked_add(SignedDuration::from_secs(1))
-                .ok(),
+                .ok(), // There is no end past the last instant there is.
         };
         let query = mail_domain::Query {
             filter: Filter::And(vec![within.filter.clone(), Filter::Date(moment)]),
