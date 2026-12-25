@@ -224,6 +224,9 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # `mailow.exe`, the Windows installer's launcher, is linted and tested where it runs.
+      LAUNCHER: ${{ matrix.os == 'windows-latest' && '--features mail-app/windows-launcher' || '' }}
     # Cold, this builds Blitz, stylo and wgpu twice (clippy, then the tests), which `check` puts at
     # ~15-18 minutes on a four-core Linux runner. The macOS runners are about as fast; Windows is
     # the slowest runner and the most expensive minute in this file, and was once the job that
@@ -241,13 +244,15 @@ jobs:
       # the session bus) is our desktop's extras and is on by default for a Linux build; here the
       # portable build is what is built and tested (the UI kit design/36 rule 3).
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+        shell: bash
+        run: cargo clippy --workspace --all-targets --no-default-features $LAUNCHER -- -D warnings
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
       # No network, as in `check`: everything that talks to a socket is `#[ignore]`d.
       - name: Tests
-        run: cargo nextest run --workspace --no-fail-fast --no-default-features
+        shell: bash
+        run: cargo nextest run --workspace --no-fail-fast --no-default-features $LAUNCHER
       - name: Doctests
         run: cargo test --workspace --doc --no-default-features
       # The default features on a Mac: the build a person gets from a plain `cargo build`, which
