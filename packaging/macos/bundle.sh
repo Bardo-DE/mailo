@@ -64,7 +64,12 @@ stage="$out/dmg"
 mkdir -p "$stage"
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname mailo -srcfolder "$stage" -ov -format UDZO "$out/mailo-$version.dmg"
+# hdiutil sizes the volume by the disk the files use and then copies every byte of them. The linker
+# leaves holes in the binary, which use no disk, so the volume is given its size: the files' own,
+# and 32 MB for the file system.
+bytes="$(find "$stage" -type f -exec stat -f %z {} + | awk '{ n += $1 } END { print n }')"
+hdiutil create -volname mailo -srcfolder "$stage" -size "$((bytes / 1048576 + 32))m" -ov \
+    -format UDZO "$out/mailo-$version.dmg"
 rm -rf "$stage"
 
 # The app as the updater takes it: a zip of mailo.app, made by ditto so the signature, the

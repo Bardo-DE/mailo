@@ -131,6 +131,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends libfontconfig1-dev
       - name: Packaging tools
         run: cargo install --locked cargo-deb cargo-generate-rpm
+      # The last link holds the whole program (fat LTO over one codegen unit) and on ARM needs some
+      # 21 GB, 5 more than the runner has. Without room to swap, the runner itself is killed.
+      - name: Room for the link
+        if: matrix.deb == 'arm64'
+        run: |
+          sudo fallocate -l 16G /swap-for-link
+          sudo chmod 600 /swap-for-link
+          sudo mkswap /swap-for-link
+          sudo swapon /swap-for-link
       - name: .deb and .rpm
         env:
           MAILO_PACKAGE_VERSION: ${{ needs.plan.outputs.package }}
