@@ -300,9 +300,10 @@ mod tests {
     use crate::support_tests::{account, caps};
     use std::sync::Mutex;
 
-    /// An account whose protocol is whatever the test hands in, so nothing is connected to.
+    /// An account whose protocol is whatever the test hands in, so nothing is connected to. The
+    /// clock is paused once it is written: a write waits for its connection with a timer.
     async fn configured_account() -> (tempfile::TempDir, Arc<Store>, Configured) {
-        let (dir, store) = mail_store::testing::open_paused().await;
+        let (dir, store) = mail_store::testing::open().await;
         let store = Arc::new(store);
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
@@ -332,6 +333,7 @@ mod tests {
             .await
             .unwrap();
         let one = connected_one(&accounts, &account()).unwrap();
+        tokio::time::pause();
         (dir, store, one)
     }
 

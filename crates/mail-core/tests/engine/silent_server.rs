@@ -179,12 +179,13 @@ struct Fixture {
 /// An IMAP account whose every connection is one of `script`'s. The connection is in memory and
 /// asks for no sign-in, so the session sends none first.
 ///
-/// The store is opened on a running clock and the clock paused after, as a store cannot be opened
-/// on a paused one.
+/// The store is opened and written on a running clock and the clock paused after: both wait for a
+/// connection with a timer, which a paused clock fires at once.
 async fn engine(script: Arc<Script>) -> Fixture {
-    let (dir, store) = seed::open_paused().await;
+    let (dir, store) = seed::open().await;
     let store = Arc::new(store);
     seed::add(&store, &acct_account(), "me@example.test").await;
+    tokio::time::pause();
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
         incoming: Incoming::Imap(Endpoint {
