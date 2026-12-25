@@ -8,7 +8,7 @@
 use super::app::App;
 use dioxus::prelude::*;
 use mail_core::client::Client;
-use mail_core::client::profile::ProfileId;
+use mail_core::client::profile::Profiles;
 use mail_core::client::provider::icon::Loaded;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::Spaces;
@@ -23,8 +23,9 @@ pub(super) mod native;
 /// goes on after its last window (macOS), what keeps it so.
 pub struct Program {
     pub client: Client,
-    /// Another program's ask to open a conversation here names it (`handoff`).
-    pub profile: ProfileId,
+    /// The profiles there are, and which this window is of: another program's ask to open a
+    /// conversation here names it (`handoff`).
+    pub profiles: Profiles,
     /// The app's own watch and what it does when the last window closes.
     pub resident: Resident,
 }
@@ -33,7 +34,7 @@ impl std::fmt::Debug for Program {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Program")
             .field("client", &self.client)
-            .field("profile", &self.profile)
+            .field("profiles", &self.profiles)
             .finish_non_exhaustive()
     }
 }

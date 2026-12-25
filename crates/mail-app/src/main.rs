@@ -161,6 +161,7 @@ fn main() {
     }
     // Another Profile's folders are made as private as the default's, which already are.
     make_private([chosen.data_dir(&roots), config.clone(), state.clone()]);
+    let current = chosen.id().clone();
     mail_os::process::install_profile(chosen);
     if let Err(e) = std::fs::create_dir_all(&dirs.blobs) {
         eprintln!("cannot create {}: {e}", dirs.blobs.display());
@@ -220,6 +221,7 @@ fn main() {
             dirs,
             Some(config),
             start.unwrap_or_else(mail_ui_model::ask::Open::raise),
+            mail_core::client::profile::Profiles::new(roots, current),
         ) {
             eprintln!("mailo: the window could not open: {why}");
             std::process::exit(1);

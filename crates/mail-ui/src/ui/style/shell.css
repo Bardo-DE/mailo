@@ -29,6 +29,8 @@
 .side-head { display: flex; align-items: center; gap: var(--s-6); min-width: 0; }
 .side-head > .side-title { flex: 1 1 auto; min-width: 0; }
 .side-head > .downloads-hold { flex: none; }
+/* Which profile the window is of, under the head, where there are several. */
+.side-profile { padding: 0 var(--s-12) var(--s-6); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-soft); }
 /* The foot's two ends are mailo's holds. The dots group takes the foot's free width and
    sets its dots from its start; the ends here outweigh it a thousand to one for that width and
    share it equally, so the group is left as wide as its dots and stands at the foot's centre

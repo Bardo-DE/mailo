@@ -335,3 +335,5 @@ pub const PASTE_A_LINK: &str = "Paste a link, then Enter";
 // An address book added on its own.
 pub const BOOK_ADDRESS: &str = "Server address";
 pub const BOOK_ADDRESS_EXAMPLE: &str = "dav.example.org";
+
+pub const PROFILE_NAME: &str = "Profile Name";

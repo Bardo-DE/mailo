@@ -55,6 +55,7 @@ pub mod pick;
 pub mod picks;
 pub mod prefs;
 pub mod press;
+pub mod profiles;
 pub mod provider_chip;
 pub mod queued;
 pub mod quick;

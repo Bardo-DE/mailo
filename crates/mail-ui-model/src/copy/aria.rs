@@ -295,3 +295,21 @@ pub fn sign_in_for_contacts(address: &str) -> String {
 pub fn remove_address_book(name: &str) -> String {
     format!("Remove Address Book {name}")
 }
+
+/// The sidebar's line that says which profile the window is of.
+pub fn profile_shown(name: &str) -> String {
+    format!("Profile: {name}")
+}
+
+/// Open, on a profile's page.
+pub fn open_profile(name: &str) -> String {
+    format!("Open {name} in Its Window")
+}
+
+/// Remove Profile…, on a profile's page.
+pub fn remove_profile(name: &str) -> String {
+    format!("Remove Profile {name}")
+}
+
+/// The list that holds Add Profile….
+pub const ADD_A_PROFILE: &str = "Add a Profile";

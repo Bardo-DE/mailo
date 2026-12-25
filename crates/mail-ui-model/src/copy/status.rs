@@ -597,3 +597,18 @@ pub fn contacts_synced(seconds: u64) -> String {
         _ => ago(seconds / 86_400, "day"),
     }
 }
+
+/// What a profile is called: the name it was given. Only the default profile can have none.
+pub fn profile_name(name: Option<&str>) -> String {
+    name.unwrap_or("Default").to_owned()
+}
+
+/// Under the name of the profile the window is of.
+pub const THIS_WINDOW: &str = "This window";
+/// Under the name of a profile whose removal began and did not finish.
+pub const PARTLY_REMOVED: &str = "Partly removed";
+/// On the default profile's page, where Remove would be.
+pub const DEFAULT_PROFILE_STAYS: &str = "The default profile can’t be removed.";
+/// On the page of the profile the window is of, where Remove would be.
+pub const SHOWN_PROFILE_STAYS: &str =
+    "This window shows this profile. To remove it, use another profile’s window.";

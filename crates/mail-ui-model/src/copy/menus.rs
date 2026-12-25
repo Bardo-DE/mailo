@@ -391,3 +391,6 @@ pub fn sort_dirs(property: mail_domain::Property) -> [&'static str; 2] {
 pub fn search_account_on_server(address: &str) -> String {
     format!("Search {address}")
 }
+
+/// The sidebar menu's way to Settings' Profiles page.
+pub const PROFILES: &str = "Profiles…";

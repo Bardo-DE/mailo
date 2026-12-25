@@ -163,6 +163,9 @@ pub(super) fn Places(
             !crate::compose::composer::scheduled_in(drafts.to_vec()).is_empty()
         })
     });
+    // Which profile this window is of, said only where there are several.
+    let profiles = mail_ui_kit::profiles::use_profiles();
+    let profile = mail_ui_kit::profiles::named_apart(&profiles.read());
     let show = use_signal(|| Show::Followed);
     let folders = use_memo(move || {
         let accounts = accounts.read();
@@ -238,6 +241,13 @@ pub(super) fn Places(
                     SpaceHead { handle }
                 }
                 mail_ui_kit::downloads::DownloadsButton { shell }
+            }
+            if let Some(name) = profile {
+                div {
+                    class: css::side_profile,
+                    "aria-label": copy::aria::profile_shown(&name),
+                    "{name}"
+                }
             }
             div { class: moved(css::slide), oncontextmenu: space_menu,
                 "data-swipe": swiping,

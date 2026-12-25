@@ -58,7 +58,8 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // Which mailboxes, which sound and which accounts are muted are read as well, for the same
     // reason (`settings::Notices`).
     let notices = dirs.as_ref().map(|dirs| {
-        let desktop = mail_os::desktop::connect_in_window(&runtime, program.profile.clone());
+        let desktop =
+            mail_os::desktop::connect_in_window(&runtime, program.profiles.current().clone());
         mail_ui_kit::notices::Notices(std::sync::Arc::new(mail_ui_model::settings::Notices::new(
             Box::new(move |notification, sound| desktop.show_with(notification, sound)),
             Some(mail_ui_kit::prefs::file_in(dirs)),
@@ -72,9 +73,10 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // The one client every window reads mail through, reaching the servers as the program does.
     let super::Program {
         client,
-        profile,
+        profiles,
         resident,
     } = program;
+    let profile = profiles.current().clone();
     // Held past the windows: what they were still writing as they closed is waited for.
     let quit_client = client.clone();
     // Whose watch the window asks about before it schedules any fetching of its own.
@@ -128,6 +130,11 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         .with_context(Listener::server(&client, lock.clone()))
         .with_context(keys)
         .with_context(removals)
+        .with_context(profiles)
+        // Another profile's window is a mailo of its own. A test's window has none to start.
+        .with_context(mail_ui_kit::profiles::OpenProfile(std::sync::Arc::new(
+            mail_os::profile_window::open,
+        )))
         .with_context(icons)
         .with_context(found)
         // The count of the configuration files a window writes (key bindings, Spaces).

@@ -332,3 +332,93 @@ pub fn contacts_not_turned_on(why: &str) -> String {
 pub fn book_not_added(why: &str) -> String {
     format!("The address book wasn’t added: {why}")
 }
+
+/// Why a profile could not be named, made or removed, for a person in the window.
+pub fn profile(failed: &mail_core::client::profile::Failed) -> String {
+    use mail_core::client::profile::{Failed, ProfileError};
+    let why = match failed {
+        Failed::Refused(why) => why,
+        Failed::Other(other) => return other.to_string(),
+    };
+    match why {
+        ProfileError::Unknown(_) => "That profile is no longer there.".to_owned(),
+        ProfileError::NameUnusable(_) => {
+            "A profile needs a name, and one that doesn’t look like a profile id.".to_owned()
+        }
+        ProfileError::NameTaken(name) => format!("Another profile is already called “{name}”."),
+        ProfileError::DefaultStays => super::status::DEFAULT_PROFILE_STAYS.to_owned(),
+        ProfileError::BeingRemoved { name, .. } => {
+            format!("“{name}” is partly removed. Remove it to finish.")
+        }
+        ProfileError::Claimed(name) => {
+            format!("Another mailo is checking or removing “{name}”. Try again in a moment.")
+        }
+        ProfileError::Current(name) => {
+            format!("This window shows “{name}”. To remove it, use another profile’s window.")
+        }
+        ProfileError::InUse(name) => format!(
+            "“{name}” is in use by its window, or by a mailo command or mail check running for \
+             it. Close that and try again."
+        ),
+        ProfileError::HasAccounts {
+            name, addresses, ..
+        } => {
+            let count = match addresses.len() {
+                1 => "1 account".to_owned(),
+                n => format!("{n} accounts"),
+            };
+            format!(
+                "“{name}” still has {count}: {}. Open it and remove them in Settings, under \
+                 Accounts. Their mail stays on the server.",
+                addresses.join(", ")
+            )
+        }
+        ProfileError::HasPrivateKeys { name, .. } => format!(
+            "“{name}” still has private keys in the keyring. Open it and delete them in \
+             Settings, under Accounts, keeping a copy of any you need to read old mail."
+        ),
+        ProfileError::UnreadableAccount(name) => {
+            format!("“{name}” holds an account this mailo can’t read, so it can’t be removed.")
+        }
+        // The rest say which file is at fault, in their own words.
+        _ => why.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use mail_core::client::profile::{
+        Failed, Leaving, LocalMail, Profile, ProfileError, ProfileId, Stage,
+    };
+
+    #[test]
+    fn a_refused_removal_says_why_and_who_holds_the_profile() {
+        let said = |why| super::profile(&Failed::Refused(why));
+        assert!(said(ProfileError::DefaultStays).contains("default profile can’t be removed"));
+        let in_use = said(ProfileError::InUse("Work".to_owned()));
+        assert!(in_use.contains("“Work” is in use"), "{in_use}");
+        assert!(in_use.contains("window"), "{in_use}");
+    }
+
+    #[test]
+    fn the_question_names_what_is_lost_and_what_stays() {
+        let id = ProfileId::try_from("1a2b3c4d".to_owned()).expect("a profile id");
+        let asked = crate::copy::confirm::remove_profile_loses(&Leaving {
+            profile: Profile::named(id, "Work".to_owned()),
+            folder: "profiles/1a2b3c4d".into(),
+            local: vec![LocalMail {
+                address: "Archive".to_owned(),
+                messages: 12,
+            }],
+            stage: Stage::Untouched,
+        });
+        for part in [
+            "It holds 1 account.",
+            "Archive holds 12 messages kept only on this computer",
+            "drafts that aren’t on a mail server",
+            "Mail on mail servers stays there.",
+        ] {
+            assert!(asked.contains(part), "no {part:?} in {asked}");
+        }
+    }
+}

@@ -3,7 +3,7 @@
 //! already open. Laid out as Settings lays out a program's page: a sidebar of pages, each a column
 //! of titled groups of rows.
 //!
-//! Pages: General, Accounts, Contacts, Signatures, Spaces, Composing, Viewing, Notifications, Privacy, Junk Mail, Rules,
+//! Pages: General, Accounts, Contacts, Signatures, Spaces, Profiles, Composing, Viewing, Notifications, Privacy, Junk Mail, Rules,
 //! Vacation Reply and Keyboard. General, Composing, Viewing, Notifications, Privacy and Junk Mail draw
 //! mailo's settings schema (`mail_ui_model::settings`) as groups of rows ([`pages`], each row a key's,
 //! drawn by [`keys`]), the same keys Settings draws on mailo's page and writes to the same
@@ -40,6 +40,7 @@ pub mod keys;
 pub mod offline;
 pub mod page;
 pub mod pages;
+pub mod profiles;
 pub mod push_relay;
 pub mod root;
 pub mod rows;
@@ -56,8 +57,8 @@ use crate::settings::unsaved::leave;
 use dioxus::prelude::*;
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAsked, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::{
-    AccountStep, AccountsPane, ContactsPage, PageId, RulesAt, Shell, SignaturesAt, SpacesPage,
-    VacationAt,
+    AccountStep, AccountsPane, ContactsPage, PageId, ProfileStep, ProfilesPane, RulesAt, Shell,
+    SignaturesAt, SpacesPage, VacationAt,
 };
 use mail_ui_model::copy;
 use std::cell::RefCell;
@@ -136,6 +137,9 @@ fn turn(mut shell: Signal<Shell>, page: PageId) {
     write.vacation_pane = PanePath::new(VacationAt::List);
     write.spaces_pane = PanePath::new(SpacesPage::List);
     write.contacts_pane = PanePath::new(ContactsPage::List);
+    if write.profiles_pane.step != ProfileStep::Removing {
+        write.profiles_pane = ProfilesPane::default();
+    }
 }
 
 /// Turn this Settings window to `at`: a page, an account's page over Accounts, or a Space's

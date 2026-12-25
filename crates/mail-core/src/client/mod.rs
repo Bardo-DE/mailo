@@ -21,6 +21,7 @@ mod files;
 mod handle;
 mod live;
 mod net;
+pub mod profile;
 mod protect;
 mod pure;
 pub mod query;

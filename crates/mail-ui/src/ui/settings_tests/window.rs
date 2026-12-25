@@ -356,6 +356,7 @@ const PAGES: &[(PageId, &str)] = &[
     (PageId::CONTACTS, mail_ui_model::copy::controls::NEW_CONTACT),
     (PageId::SIGNATURES, "id=\"signatures-pane\""),
     (PageId::SPACES, mail_ui_model::copy::controls::NEW_SPACE_ROW),
+    (PageId::PROFILES, "id=\"profiles-pane\""),
     (PageId::COMPOSING, "Check spelling"),
     (PageId::VIEWING, "Brand logos"),
     (PageId::NOTIFICATIONS, "aria-label=\"Notifications\""),

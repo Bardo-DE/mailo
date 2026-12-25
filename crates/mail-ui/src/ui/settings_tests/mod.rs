@@ -7,6 +7,7 @@ pub(in crate::ui) mod contacts;
 pub(in crate::ui) mod contacts_page;
 pub(in crate::ui) mod default_mail;
 pub(in crate::ui) mod offline;
+pub(in crate::ui) mod profiles;
 pub(in crate::ui) mod push_relay;
 pub(in crate::ui) mod rules_apply;
 pub(in crate::ui) mod rules_away;

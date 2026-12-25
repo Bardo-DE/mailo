@@ -112,3 +112,8 @@ pub fn not_added(provider: &str) -> String {
 
 /// The page of Settings › Contacts that says which servers the book is kept in step with.
 pub const CONTACT_SYNC: &str = "Contact Sync";
+
+pub const PROFILES: &str = "Profiles";
+pub const NEW_PROFILE: &str = "New Profile";
+pub const PROFILE_NOT_REMOVED: &str = "The Profile Wasn’t Removed";
+pub const PROFILE_NOT_OPENED: &str = "The Profile Wasn’t Opened";

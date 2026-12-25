@@ -243,3 +243,11 @@ pub const REMOVE_BOOK: &str = "Remove…";
 pub const ADD_ADDRESS_BOOK: &str = "Add Address Book";
 pub const KEEP_CONTACTS: &str = "Keep Contacts";
 pub const REMOVE_CONTACTS: &str = "Remove Contacts";
+
+/// The row on Settings' Profiles page that pushes a new profile's page.
+pub const ADD_PROFILE: &str = "Add Profile…";
+pub const CREATE_PROFILE: &str = "Create Profile";
+pub const RENAME: &str = "Rename";
+/// Another profile's window, opened or brought forward.
+pub const OPEN_IN_NEW_WINDOW: &str = "Open in Its Window";
+pub const REMOVE_PROFILE: &str = "Remove Profile…";

@@ -112,3 +112,38 @@ pub fn remove_book(name: &str) -> String {
 
 pub const REMOVE_BOOK_CONTACTS: &str =
     "Keep the contacts it brought, or remove them too? Nothing is deleted on the server.";
+
+/// Asked on a profile's page before it goes.
+pub fn remove_profile(name: &str) -> String {
+    format!("Remove “{name}”?")
+}
+
+/// What removing a profile deletes from this computer, and what it leaves.
+pub fn remove_profile_loses(leaving: &mail_core::client::profile::Leaving) -> String {
+    let mut said = String::new();
+    if leaving.stage == mail_core::client::profile::Stage::Begun {
+        said.push_str("Removing this profile was begun and not finished. ");
+    }
+    match leaving.local.len() {
+        0 => said.push_str("It holds no accounts. "),
+        1 => said.push_str("It holds 1 account. "),
+        n => said.push_str(&format!("It holds {n} accounts. ")),
+    }
+    said.push_str(
+        "Its settings, Spaces, rules and contacts kept only here are deleted from this computer, \
+         with any drafts that aren’t on a mail server. ",
+    );
+    for local in &leaving.local {
+        let messages = match local.messages {
+            1 => "1 message".to_owned(),
+            n => format!("{n} messages"),
+        };
+        said.push_str(&format!(
+            "{} holds {messages} kept only on this computer, which will be gone for good. ",
+            local.address
+        ));
+    }
+    said.push_str("Mail on mail servers stays there. ");
+    said.push_str(CANT_BE_UNDONE);
+    said
+}

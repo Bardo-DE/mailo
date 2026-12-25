@@ -343,6 +343,48 @@ impl Default for AccountsPane {
     }
 }
 
+/// A page of Settings' Profiles pane: the list of profiles, or one profile's own page pushed over
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProfilesPage {
+    List,
+    Profile(mail_core::client::profile::ProfileId),
+    /// A new profile, before there is one: it is added by its page's Create Profile.
+    New,
+}
+
+/// Settings' Profiles pane: the pages shown, and how far a removal or an opening has got.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfilesPane {
+    pub path: PanePath<ProfilesPage>,
+    pub step: ProfileStep,
+}
+
+impl Default for ProfilesPane {
+    fn default() -> Self {
+        ProfilesPane {
+            path: PanePath::new(ProfilesPage::List),
+            step: ProfileStep::Showing,
+        }
+    }
+}
+
+/// What the Profiles pane is doing about a profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProfileStep {
+    Showing,
+    /// Looking at what removing it would delete, or why it may not be.
+    Looking,
+    /// Asking whether to remove it, with what that deletes.
+    Asking(mail_core::client::profile::Leaving),
+    Removing,
+    /// Something was not done: what, and why.
+    Refused {
+        title: &'static str,
+        why: String,
+    },
+}
+
 /// A page of Settings: the id its `settings_window::Page` goes by. The sidebar lists them in
 /// the order of `settings_window::PAGES`; a test holds each of these to being in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -361,6 +403,8 @@ impl PageId {
     pub const SIGNATURES: PageId = PageId("signatures");
     /// Every Space, each with its own page: its name, colour, theme and accounts, and Delete.
     pub const SPACES: PageId = PageId("spaces");
+    /// Every profile, each with its own page: its name, opening it and removing it.
+    pub const PROFILES: PageId = PageId("profiles");
     /// What a message is written with: spelling.
     pub const COMPOSING: PageId = PageId("composing");
     /// How a message looks when it is read.
@@ -719,6 +763,8 @@ pub struct Shell {
     pub spaces_pane: PanePath<SpacesPage>,
     /// Settings' Contacts pane: the people and groups, or a card or group over them.
     pub contacts_pane: PanePath<ContactsPage>,
+    /// Settings' Profiles pane.
+    pub profiles_pane: ProfilesPane,
     /// Settings' Signatures pane: the accounts, an account's signatures over them, a signature
     /// over those.
     pub signatures_pane: PanePath<SignaturesAt>,
@@ -863,6 +909,7 @@ impl Default for Shell {
             accounts_pane: AccountsPane::default(),
             spaces_pane: PanePath::new(SpacesPage::List),
             contacts_pane: PanePath::new(ContactsPage::List),
+            profiles_pane: ProfilesPane::default(),
             signatures_pane: PanePath::new(SignaturesAt::List),
             vacation_pane: PanePath::new(VacationAt::List),
             settings: None,

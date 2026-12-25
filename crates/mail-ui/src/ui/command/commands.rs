@@ -817,6 +817,28 @@ impl Command for NewView {
     }
 }
 
+/// Settings on its Profiles page. The sidebar's menu offers it where there are several.
+#[derive(Debug)]
+pub(in crate::ui) struct Profiles;
+
+impl Command for Profiles {
+    fn key(&self) -> &'static str {
+        "profiles"
+    }
+
+    fn label(&self) -> &'static str {
+        menus::PROFILES
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Window
+    }
+
+    fn run(&self, _acts: Acts) {
+        mail_ui_kit::settings_at::open_at(mail_ui_kit::view::PageId::PROFILES);
+    }
+}
+
 #[derive(Debug)]
 pub(in crate::ui) struct Settings;
 

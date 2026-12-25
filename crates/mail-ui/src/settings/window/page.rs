@@ -39,6 +39,7 @@ pub const PAGES: &[&dyn Page] = &[
     &Contacts,
     &Signatures,
     &Spaces,
+    &Profiles,
     &Composing,
     &Viewing,
     &Notifications,
@@ -188,6 +189,26 @@ impl Page for Spaces {
             Some(handle) => rsx! { super::spaces::Spaces { shell, handle } },
             None => rsx! {},
         }
+    }
+}
+
+struct Profiles;
+
+impl Page for Profiles {
+    fn id(&self) -> PageId {
+        PageId::PROFILES
+    }
+
+    fn name(&self) -> &'static str {
+        copy::titles::PROFILES
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Window
+    }
+
+    fn body(&self, shell: Signal<Shell>) -> Element {
+        rsx! { super::profiles::Profiles { shell } }
     }
 }
 

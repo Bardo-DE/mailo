@@ -238,11 +238,13 @@ async fn ctrl_p_with_nothing_open_does_nothing_and_with_a_thread_starts_printing
     let seen = crate::ui::fixtures::rebuild_settled(&mut dom).await;
     let shell = ElementId::from_raw(INSIDE_THE_SHELL as usize);
 
-    let before = dioxus_ssr::render(&dom);
+    // The sidebar's rows may still be sliding in, which is not ⌘P's doing.
+    let drawn = |dom: &VirtualDom| dioxus_ssr::render(dom).replace("\"entering\"", "\"present\"");
+    let before = drawn(&dom);
     chord(&mut dom, "p", crate::ui::fixtures::PRIMARY, shell);
     assert!(started().is_empty(), "printed with nothing open");
     assert_eq!(
-        dioxus_ssr::render(&dom),
+        drawn(&dom),
         before,
         "⌘P with nothing open changed the window"
     );

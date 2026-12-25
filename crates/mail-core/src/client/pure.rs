@@ -371,9 +371,6 @@ pub mod html_document {
         )?)
     }
 }
-pub mod profile {
-    pub use mail_logic::profile::{Profile, ProfileId};
-}
 pub mod provider {
     pub use mail_discover::provider::{Provider, provider, service_name};
     pub mod icon {

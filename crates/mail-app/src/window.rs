@@ -16,8 +16,8 @@ pub fn open(
     dirs: Option<mail_ui_kit::appearance::WindowDirs>,
     config: Option<std::path::PathBuf>,
     start: mail_ui_model::ask::Open,
+    profiles: mail_core::client::profile::Profiles,
 ) -> Result<(), mail_ui::ui::LaunchError> {
-    let profile = mail_os::process::profile().id().clone();
     // On macOS the app goes on with no window open, checking for mail, until it is quit, and is
     // the one that does whether a window is open or not (`crate::background`): its scheduler
     // starts here, before the window, so the window finds it.
@@ -32,7 +32,7 @@ pub fn open(
     if stays {
         crate::background::start(
             store.clone(),
-            profile.clone(),
+            profiles.current().clone(),
             config.clone(),
             client.wanted().clone(),
         );
@@ -57,7 +57,7 @@ pub fn open(
     };
     let program = mail_ui::ui::Program {
         client,
-        profile,
+        profiles,
         resident,
     };
     mail_ui::ui::run(program, look, spaces, dirs, start)

@@ -152,6 +152,10 @@ fn SettingsShell(slots: Slots) -> Element {
         if key == "Escape" && space_pushed && shell.read().settings == Some(PageId::SPACES) {
             super::spaces::back(shell, handle);
         }
+        let profile_pushed = !shell.read().profiles_pane.path.is_root();
+        if key == "Escape" && profile_pushed && shell.read().settings == Some(PageId::PROFILES) {
+            super::profiles::back(shell);
+        }
         let card_pushed = !shell.read().contacts_pane.is_root();
         if key == "Escape" && card_pushed && shell.read().settings == Some(PageId::CONTACTS) {
             crate::settings::contacts::page::back(shell);
