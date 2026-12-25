@@ -109,7 +109,7 @@ pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
 }
 
 /// `Name <address>`, or the address alone.
-fn shown(name: Option<&str>, address: &str) -> String {
+pub(super) fn shown(name: Option<&str>, address: &str) -> String {
     // An address the book holds that is no address is shown as it stands.
     match address.parse() {
         Ok(email) => mail_domain::Address {

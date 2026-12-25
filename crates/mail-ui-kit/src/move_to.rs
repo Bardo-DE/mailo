@@ -23,7 +23,6 @@ use crate::widgets::pick_list::PickList;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::AccountId;
-use mail_domain::Label;
 use mail_domain::*;
 use mail_ui_model::copy;
 use ui_components::components::content::avatar::AvatarSize;
@@ -56,64 +55,31 @@ pub struct Destination {
     pub path: String,
 }
 
-/// The account's own folders that hold mail, by path: never the inbox or a special-use folder,
-/// which are places with ops of their own, never a label that is only a label, and never a
-/// mailbox with no name of the person's ([`Folder::named`]).
+/// Where `account`'s conversations can be moved to (`mail_core::folder::destinations`).
 pub async fn destinations(client: &Client, account: AccountId) -> Vec<Destination> {
-    let mut folders: Vec<Folder> = client
-        .stored()
-        .folders(account)
+    client
+        .folder()
+        .destinations(account)
         .await
         // An account whose folders cannot be read offers none.
         .unwrap_or_default()
-        .into_iter()
-        .filter(|f| f.protected().is_none() && f.named() && f.holds == Holds::Mail)
-        .collect();
-    folders.sort_by(|a, b| a.path.cmp(&b.path));
-    folders
         .into_iter()
         .map(|f| Destination { path: f.path })
         .collect()
 }
 
-/// The label `Op::File` files under for the folder at `path`: the server's own label of that
-/// name where there is one, made (as the server's) where there is not.
+/// The label `Op::File` files under for the folder at `path`
+/// (`mail_core::folder::label_of`).
 pub async fn folder_label(
     client: &Client,
     account: AccountId,
     path: &str,
 ) -> Result<LabelId, String> {
-    let labels = client
-        .stored()
-        .labels(account.clone())
-        .await
-        .map_err(|e| e.to_string())?;
-    if let Some(label) = labels
-        .iter()
-        .find(|l| l.origin == LabelOrigin::Provider && l.name == path)
-    {
-        return Ok(label.id);
-    }
-    let label = Label {
-        id: LabelId::generate(),
-        account: account.clone(),
-        name: path.to_owned(),
-        color: None,
-        origin: LabelOrigin::Provider,
-    };
     client
-        .stored()
-        .apply(
-            account,
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::LabelUpsert(label.clone())],
-            },
-            jiff::Timestamp::now(),
-        )
+        .folder()
+        .label_of(account, path, jiff::Timestamp::now())
         .await
-        .map_err(|e| e.to_string())?;
-    Ok(label.id)
+        .map_err(|e| e.to_string())
 }
 
 /// The account `thread` belongs to.

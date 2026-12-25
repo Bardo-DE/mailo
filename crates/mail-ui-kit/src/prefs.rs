@@ -267,23 +267,13 @@ pub fn change_later(
 /// window's copy, so an edit made meanwhile elsewhere (Settings, `mailo notify`) is kept.
 pub fn change_key(path: &str, value: toml::Value) -> Result<(), String> {
     let mut refused = None;
-    change(|settings| match with_key(settings, path, value) {
-        Ok(next) => *settings = next,
-        Err(why) => refused = Some(why),
-    })?;
+    change(
+        |settings| match mail_ui_model::settings::with_key(settings, path, value) {
+            Ok(next) => *settings = next,
+            Err(why) => refused = Some(why),
+        },
+    )?;
     refused.map_or(Ok(()), Err)
-}
-
-/// `settings` with the key at `path` set to `value`, or why it cannot hold it.
-fn with_key(
-    settings: &MailSettings,
-    path: &str,
-    value: toml::Value,
-) -> Result<MailSettings, String> {
-    let values = toml::Value::try_from(settings).map_err(|e| e.to_string())?;
-    mail_ui_model::settings::with_value(values, path, value)
-        .try_into()
-        .map_err(|e: toml::de::Error| e.to_string())
 }
 
 #[cfg(test)]

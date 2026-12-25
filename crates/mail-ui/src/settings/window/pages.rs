@@ -9,7 +9,7 @@
 //! The trusted senders are a page of Privacy's own, as System Settings pushes a list it keeps: a
 //! row per sender with its Remove. The pages are the UI kit's `PaneStack`, its path each page's own.
 
-use super::keys::{KeyRow, value_of};
+use super::keys::KeyRow;
 use super::rows::link_row;
 use crate::settings::field::leave_field;
 use dioxus::prelude::*;
@@ -17,6 +17,7 @@ use mail_ui_kit::common::Problem;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::style as shared;
 use mail_ui_model::copy;
+use mail_ui_model::settings::value_of;
 use settings_types::schema::{Help, KeySpec};
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::fields::text_field_model::Invalid;

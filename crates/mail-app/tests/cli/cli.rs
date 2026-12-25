@@ -244,7 +244,7 @@ fn the_parser_understands_the_composing_verbs() {
     ));
     assert!(matches!(
         crate::cli_mail::parse(&args("drafts")).unwrap(),
-        cli::Command::Drafts
+        cli::Command::Drafts { draft: None }
     ));
     // Mistyped input is explained, never panicked on.
     assert!(crate::cli_mail::parse(&args("send not-a-uuid")).is_err());
@@ -847,15 +847,9 @@ mod composing {
 
     #[test]
     fn an_option_nobody_recognises_is_refused_rather_than_ignored() {
-        let err = parse(&[
-            "compose",
-            "--to",
-            "kim@elsewhere.test",
-            "--priority",
-            "high",
-        ])
-        .unwrap_err();
-        assert!(err.contains("unexpected argument '--priority'"), "{err}");
+        let err =
+            parse(&["compose", "--to", "kim@elsewhere.test", "--perfume", "rose"]).unwrap_err();
+        assert!(err.contains("unexpected argument '--perfume'"), "{err}");
     }
 
     /// The flags that ask for a receipt, OpenPGP or S/MIME. A receipt can be asked for in either

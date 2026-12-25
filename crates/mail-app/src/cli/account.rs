@@ -236,13 +236,21 @@ pub(super) fn listed(accounts: &[Listed]) -> String {
     let mut out = String::new();
     for Listed {
         address,
+        description,
+        syncing,
         state,
         syncs,
     } in accounts
     {
+        let called = description
+            .as_ref()
+            .map_or_else(String::new, |name| format!(", called {name}"));
         let waiting = match state {
             Readiness::Local => {
-                putln!(out, "{address:<28} kept on this computer; nothing to sync");
+                putln!(
+                    out,
+                    "{address:<28} kept on this computer; nothing to sync{called}"
+                );
                 continue;
             }
             Readiness::Ready => "ready",
@@ -250,7 +258,11 @@ pub(super) fn listed(accounts: &[Listed]) -> String {
             Readiness::NoCredential => "no credential stored",
             Readiness::KeyringUnreachable { why } => *why,
         };
-        putln!(out, "{address:<28} {waiting}");
+        let paused = match syncing {
+            mail_core::account::Syncing::On => "",
+            mail_core::account::Syncing::Paused => ", paused",
+        };
+        putln!(out, "{address:<28} {waiting}{paused}{called}");
         if let Some(paths) = syncs {
             putln!(out, "{:<28} syncs {}", "", paths.join(", "));
         }
@@ -611,6 +623,8 @@ mod render_tests {
     fn the_listing_says_what_each_account_waits_for() {
         let account = |state| Listed {
             address: "ada@example.test".to_owned(),
+            description: None,
+            syncing: mail_core::account::Syncing::On,
             state,
             syncs: None,
         };

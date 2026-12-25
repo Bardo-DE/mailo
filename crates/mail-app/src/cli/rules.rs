@@ -14,6 +14,7 @@ use mail_core::rules::server::{
 };
 use mail_core::rules::{AccountRules, RulesCmd, RulesDone, RunProgress};
 use mail_domain::{AfterMatch, Rule, RuleAction, RuleState, Vacation};
+use mail_logic::rules::manage::Step;
 use mail_logic::rules::server::AwayServer;
 use mail_os::said::rules::said;
 use mail_proto::sieve::Takeover;
@@ -47,6 +48,13 @@ pub enum RulesCommand {
     Enable(Named),
     /// Switch a rule off
     Disable(Named),
+    /// Have a rule run one place earlier or later
+    Move {
+        #[command(flatten)]
+        rule: Named,
+        #[arg(value_enum)]
+        to: Way,
+    },
     /// Run a rule now over the mail already here
     ///
     /// It forwards, replies and notifies only as mail arrives.
@@ -60,6 +68,13 @@ pub enum RulesCommand {
         #[arg(long, default_value_t = 200, value_parser = clap::value_parser!(u32).range(1..))]
         batch: u32,
     },
+}
+
+/// Which way a rule moves in the order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Way {
+    Up,
+    Down,
 }
 
 /// One rule, by its name.
@@ -173,6 +188,14 @@ impl From<&Rules> for RulesCmd {
             },
             Some(RulesCommand::Enable(rule)) => set(rule, RuleState::Enabled),
             Some(RulesCommand::Disable(rule)) => set(rule, RuleState::Disabled),
+            Some(RulesCommand::Move { rule, to }) => RulesCmd::Move {
+                name: rule.name.clone(),
+                account: rule.account.clone(),
+                step: match to {
+                    Way::Up => Step::Up,
+                    Way::Down => Step::Down,
+                },
+            },
             Some(RulesCommand::Run {
                 rule,
                 folder,
@@ -359,6 +382,13 @@ pub fn rules_text(done: &RulesDone) -> String {
             match state {
                 RuleState::Enabled => "enabled",
                 RuleState::Disabled => "disabled",
+            }
+        ),
+        RulesDone::Moved { name, step } => format!(
+            "rule {name:?} moved {}\n",
+            match step {
+                Step::Up => "up",
+                Step::Down => "down",
             }
         ),
         RulesDone::Ran {

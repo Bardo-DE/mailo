@@ -22,6 +22,7 @@ mod store;
 
 mod cli;
 mod cli_watch_notify_offline;
+mod everyday;
 mod folders;
 mod import_export;
 mod invites;

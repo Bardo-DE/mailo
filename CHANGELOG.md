@@ -19,6 +19,9 @@ First public release.
 
 - A command line that does the app's work from a terminal: `mailo --help` lists its commands,
   `mailo <command> --help` says what each takes, and `mailo completions <shell>` completes them.
+  It files, flags and labels conversations, changes drafts and signatures, marks VIPs, blocks
+  senders, keeps contact groups and saved searches, sets up accounts, and reads or changes any
+  setting.
 
 ### Accounts and protocols
 

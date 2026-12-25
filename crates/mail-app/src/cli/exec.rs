@@ -85,9 +85,23 @@ pub fn prepare(command: Option<Command>, network: Network) -> Result<Prepared, S
             *body = stdin("the message body")?;
         }
         Some(Command::Forward { body, .. }) => *body = stdin("the covering note")?,
-        Some(Command::Signature {
-            clear: false, text, ..
-        }) => *text = stdin("the signature")?,
+        Some(
+            Command::Signature {
+                verb: None,
+                clear: false,
+                text,
+                ..
+            }
+            | Command::Signature {
+                verb: Some(super::signature::SignatureCommand::Add { text, .. }),
+                ..
+            },
+        ) => *text = stdin("the signature")?,
+        Some(Command::Edit(super::edit::Edit {
+            read_text: true,
+            text,
+            ..
+        })) => *text = stdin("the message's text")?,
         // `print` with no `--out` goes to stdout when that is a pipe or a file, and to a new file
         // here when it is a terminal, where a page of HTML would only scroll past.
         Some(Command::Print {
@@ -144,8 +158,13 @@ fn reads_settings(command: &Command) -> bool {
         Command::Sync { .. }
             | Command::Watch { .. }
             | Command::Notify { .. }
+            | Command::Settings { .. }
             | Command::Account {
-                verb: Some(AccountCommand::Add(_) | AccountCommand::Remove { .. })
+                verb: Some(
+                    AccountCommand::Add(_)
+                        | AccountCommand::Remove { .. }
+                        | AccountCommand::Check(_)
+                )
             }
     )
 }
@@ -276,6 +295,28 @@ pub async fn execute(
         print!("{said}");
         return Ok(());
     }
+    if let Command::Settings {
+        key,
+        value,
+        default,
+    } = &command
+    {
+        let file = config.map(mail_ui_model::settings::SettingsFile::in_dir);
+        let set = match (value, default) {
+            (Some(value), _) => super::settings::Set::To(value),
+            (None, true) => super::settings::Set::Default,
+            (None, false) => super::settings::Set::Nothing,
+        };
+        let said = super::settings::settings(file.as_ref(), key.as_deref(), set)?;
+        print!("{said}");
+        if let Some(file) = &file
+            && set != super::settings::Set::Nothing
+            && key.as_deref() == Some(mail_ui_model::settings::WHILE_QUIT)
+        {
+            follow_login_item(file)?;
+        }
+        return Ok(());
+    }
     if let Command::Offline { account, set } = &command {
         let accounts = crate::reach::mail(&store, config)
             .roster()
@@ -392,4 +433,32 @@ fn flush() {
         reason = "a terminal that cannot be flushed shows the words late; the watch carries on"
     )]
     let _ = std::io::stdout().flush();
+}
+
+/// Make the login item what "Check for mail when quit" now says, as the window's switch does: on
+/// the default profile, where the system has login items. One the system would not register
+/// turns the setting off again.
+fn follow_login_item(file: &mail_ui_model::settings::SettingsFile) -> Result<(), String> {
+    use mail_os::login_item::{Registered, apply, platform};
+    use mail_ui_model::copy::errors;
+    use mail_ui_model::settings::{WhileQuit, change, load};
+    if !mail_os::process::profile().id().is_default() {
+        return Ok(());
+    }
+    let Some(items) = platform() else {
+        return Ok(());
+    };
+    let wanted = load(file).sync.while_quit;
+    match (apply(&*items.0, wanted == WhileQuit::On), wanted) {
+        (Ok(Some(Registered::NeedsApproval)), _) => {
+            println!("{}", errors::ALLOW_LOGIN_ITEM);
+            Ok(())
+        }
+        (Ok(_), _) => Ok(()),
+        (Err(why), WhileQuit::On) => {
+            change(file, |now| now.sync.while_quit = WhileQuit::Off)?;
+            Err(errors::login_item_not_registered(&why))
+        }
+        (Err(why), WhileQuit::Off) => Err(errors::login_item_not_removed(&why)),
+    }
 }

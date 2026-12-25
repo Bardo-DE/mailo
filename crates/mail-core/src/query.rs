@@ -4,6 +4,11 @@
 //! `mail_logic::query`; the names it resolves against are asked of the store here, and handed to
 //! its `Known`.
 
+/// A label the person names, on one account.
+pub use mail_store::label::create as create_label;
+/// The saved views: every one, one kept, one forgotten.
+pub use mail_store::view::{list as views, put as put_view, remove as remove_view};
+
 use crate::error::Logged;
 use mail_domain::AccountId;
 use mail_domain::LabelId;

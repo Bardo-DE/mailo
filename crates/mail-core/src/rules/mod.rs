@@ -19,6 +19,7 @@ use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleAction, RuleId, RuleState};
 use mail_logic::accounts::Accounts;
+use mail_logic::rules::manage::Step;
 use mail_store::{Reads, Store};
 
 /// What `mailo rules …` asked for.
@@ -42,6 +43,12 @@ pub enum RulesCmd {
         name: String,
         account: Option<String>,
         state: RuleState,
+    },
+    /// Run it one place earlier or later.
+    Move {
+        name: String,
+        account: Option<String>,
+        step: Step,
     },
     /// Run one rule over the mail already here, or in one folder.
     Run {
@@ -112,6 +119,10 @@ pub enum RulesDone {
     Set {
         name: String,
         state: RuleState,
+    },
+    Moved {
+        name: String,
+        step: Step,
     },
     Ran {
         name: String,
@@ -230,6 +241,21 @@ pub async fn run(
             Ok(RulesDone::Set {
                 name: name.clone(),
                 state: *state,
+            })
+        }
+        RulesCmd::Move {
+            name,
+            account,
+            step,
+        } => {
+            let mut read = store.read().await?;
+            let (account, rule) = named_rule(&mut read, accounts, name, account.as_deref()).await?;
+            // Moving it is a transaction of its own.
+            drop(read);
+            manage::reorder(store, account.id, rule.id, *step).await?;
+            Ok(RulesDone::Moved {
+                name: name.clone(),
+                step: *step,
             })
         }
         RulesCmd::Run {

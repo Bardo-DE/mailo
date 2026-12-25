@@ -4,6 +4,7 @@
 //! functions through its client.
 
 use jiff::tz::TimeZone;
+use mail_core::account::Syncing;
 use mail_core::{Mail, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
@@ -26,18 +27,23 @@ macro_rules! putln {
 }
 
 mod account;
+pub mod account_settings;
 pub mod attach;
 mod command;
 pub mod compose;
 pub mod contacts;
+pub mod conversation;
 pub mod discover;
+pub mod edit;
 pub mod exec;
 pub mod export;
 mod folder;
+pub mod groups;
 mod icons;
 pub mod import;
 pub mod invite;
 pub mod offline;
+pub mod people;
 pub mod pgp;
 pub mod profile;
 pub mod receipt;
@@ -46,13 +52,17 @@ pub mod rules;
 mod search;
 pub mod session;
 pub mod settings;
+pub mod signature;
 pub mod smime;
 pub mod snooze;
 pub mod sync;
 pub mod template;
 pub mod unsubscribe;
+pub mod view;
 
 pub use command::*;
+use command::{ROWS, flag};
+use conversation::Plain;
 
 /// Run a command over `mail`, returning what to print.
 ///
@@ -227,6 +237,7 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         | Command::Export(_)
         | Command::Watch { .. }
         | Command::Notify { .. }
+        | Command::Settings { .. }
         | Command::Offline { .. }
         | Command::Profile { .. }
         | Command::Completions { .. }
@@ -310,7 +321,15 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 Ok(format!("deleted template {name:?}\n"))
             }
         },
-        Command::Drafts => {
+        Command::Again { message } => edit::again(store, *message, now)
+            .await
+            .map_err(remedy::error),
+        Command::Redirect { message, to } => edit::redirect(store, *message, to, now).await,
+        Command::Edit(change) => edit::edit(store, change, now).await,
+        Command::Drafts { draft: Some(draft) } => {
+            edit::show(store, *draft).await.map_err(remedy::error)
+        }
+        Command::Drafts { draft: None } => {
             let mut read = store.read().await.map_err(remedy::error)?;
             mail_core::compose::drafts(&mut read)
                 .await
@@ -327,11 +346,42 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 .map(|at| snooze::snoozed(at, clock))
                 .map_err(remedy::error)
         }
-        Command::Archive { thread } => {
-            match mail_core::act::perform(store, *thread, mail_domain::Op::Archive).await {
-                Some(_) => Ok(snooze::archived()),
-                None => Err("that conversation could not be archived".to_owned()),
-            }
+        Command::Archive(on) => conversation::plain(store, Plain::Archive, on).await,
+        Command::Trash(on) => conversation::plain(store, Plain::Trash, on).await,
+        Command::Restore(on) => conversation::plain(store, Plain::Restore, on).await,
+        Command::Spam(on) => conversation::plain(store, Plain::Spam, on).await,
+        Command::Read(on) => conversation::plain(store, Plain::Read, on).await,
+        Command::Unread(on) => conversation::plain(store, Plain::Unread, on).await,
+        Command::Star(on) => conversation::plain(store, Plain::Star, on).await,
+        Command::Unstar(on) => conversation::plain(store, Plain::Unstar, on).await,
+        Command::Mute(on) => conversation::plain(store, Plain::Mute, on).await,
+        Command::Unmute(on) => conversation::plain(store, Plain::Unmute, on).await,
+        Command::Erase { on, consent } => conversation::erase(store, on, *consent).await,
+        Command::Flag { colour, on } => conversation::flag(store, *colour, on).await,
+        Command::Label { verb } => {
+            let verb = verb.as_ref().unwrap_or(&conversation::LabelCommand::List);
+            conversation::labels(store, verb).await
+        }
+        Command::Move { folder, on } => conversation::move_to(store, folder, on).await,
+        Command::Copy { folder, on } => conversation::copy_to(store, folder, on).await,
+        Command::Remind { thread, when } => {
+            conversation::remind(store, *thread, &when.join(" "), now, clock).await
+        }
+        Command::View { verb } => {
+            let verb = verb.as_ref().unwrap_or(&view::ViewCommand::List);
+            view::run(store, verb, now, clock).await
+        }
+        Command::Vip { verb } => {
+            let verb = verb.as_ref().unwrap_or(&people::VipCommand::List);
+            people::vip(store, verb).await
+        }
+        Command::Block { sender, account } => {
+            people::block(store, sender, account.as_deref()).await
+        }
+        Command::Phishing { thread } => people::phishing(store, *thread).await,
+        Command::Group { verb } => {
+            let verb = verb.as_ref().unwrap_or(&groups::GroupCommand::List);
+            groups::run(store, verb).await
         }
         Command::Wake { thread } => mail_core::snooze::wake(store, *thread, now)
             .await
@@ -405,9 +455,11 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             receipt,
             openpgp,
             smime,
+            priority,
+            delivery,
         }) => {
             let mut write = store.write().await.map_err(remedy::error)?;
-            let made = mail_core::compose::new_sealed_message(
+            let mut made = mail_core::compose::new_sealed_message(
                 &mut write,
                 from.as_deref(),
                 [to, cc, bcc],
@@ -418,6 +470,13 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             )
             .await
             .map_err(remedy::error)?;
+            if *priority != Priority::Normal || *delivery != DeliveryReport::Unrequested {
+                made.draft.priority = *priority;
+                made.draft.delivery = *delivery;
+                mail_core::compose::save(&mut write, &made.draft)
+                    .await
+                    .map_err(remedy::error)?;
+            }
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::composed(&made))
         }
@@ -536,6 +595,29 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             AccountCommand::Remove { address, consent } => {
                 account::remove(mail, address, *consent).await
             }
+            AccountCommand::Pause { address } => {
+                account_settings::sync(store, address, Syncing::Paused).await
+            }
+            AccountCommand::Resume { address } => {
+                account_settings::sync(store, address, Syncing::On).await
+            }
+            AccountCommand::Name { address, name } => {
+                account_settings::describe(store, address, &name.join(" ")).await
+            }
+            AccountCommand::Sender { address, name } => {
+                account_settings::sender(store, address, &name.join(" ")).await
+            }
+            AccountCommand::Alias(alias) => account_settings::alias(store, alias).await,
+            AccountCommand::Check(check) => account_settings::check(mail, check).await,
+            AccountCommand::Contacts { address, set } => {
+                account_settings::contacts(mail, address, *set).await
+            }
+            AccountCommand::Labels { address, set } => {
+                account_settings::keep_labels(store, address, *set).await
+            }
+            AccountCommand::Relay { address, url } => {
+                account_settings::relay(mail, address, url.as_deref()).await
+            }
         },
         Command::Folder { verb } => folders(mail, verb.as_ref(), now).await,
         Command::Icons(IconsCommand::Refresh) => {
@@ -566,10 +648,15 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             Ok(icons::report(&results))
         }
         Command::Signature {
+            verb: Some(verb), ..
+        } => signature::run(store, verb).await,
+        Command::Signature {
+            verb: None,
             address,
             clear,
             text,
         } => {
+            let address = address.as_deref().ok_or("name the account it signs for")?;
             let account = account_named(store, address).await?;
             let mut write = store.write().await.map_err(remedy::error)?;
             let change = mail_core::compose::set_signature(
@@ -667,6 +754,11 @@ async fn folders(
         Some(FolderCommand::Subscribe { account, name }) => {
             (account, subscribe(name, Subscription::Subscribed))
         }
+        Some(FolderCommand::Use {
+            account,
+            role,
+            name,
+        }) => return folder_use(store, account, (*role).into(), name.as_deref()).await,
         Some(FolderCommand::Unsubscribe { account, name }) => {
             (account, subscribe(name, Subscription::Unsubscribed))
         }
@@ -677,6 +769,42 @@ async fn folders(
         .await
         .map(|_| folder::said(&work, account))
         .map_err(|e| e.to_string())
+}
+
+/// `mailo folder use`: the folder at `path` plays `role`, or whichever the server says.
+async fn folder_use(
+    store: &Store,
+    address: &str,
+    role: MailboxRole,
+    path: Option<&str>,
+) -> Result<String, String> {
+    let account = account_named(store, address).await?;
+    let mut write = store.write().await.map_err(remedy::error)?;
+    // Only a folder the server lists, and never the inbox: another would be given the role and
+    // hold nothing.
+    if let Some(path) = path {
+        let listed = mail_core::folder::listed(&mut write, &account)
+            .await
+            .map_err(remedy::error)?;
+        if path.eq_ignore_ascii_case("INBOX")
+            || !listed
+                .iter()
+                .any(|had| had.listed && had.folder.path == path)
+        {
+            return Err(format!(
+                "{path:?} is no folder of {address} that can be {role}; `mailo folder list \
+                 {address}` shows them"
+            ));
+        }
+    }
+    mail_core::folder::pick_role(&mut write, &account, role, path)
+        .await
+        .map_err(remedy::error)?;
+    write.commit().await.map_err(remedy::error)?;
+    Ok(match path {
+        Some(path) => format!("{path} is {role} on {address}\n"),
+        None => format!("{role} on {address} is the folder its server says\n"),
+    })
 }
 
 /// `mailo folder list [account]`.

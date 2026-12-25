@@ -25,6 +25,10 @@ mod error;
 mod remove;
 mod switch;
 
+/// What the person sets of an account in the store: what it is called, whether it syncs, and
+/// whether its labels are kept on its server.
+pub use mail_store::account::{Syncing, set_description, set_keep_labels, set_syncing};
+
 pub use advice::{no_client_id, no_credential};
 pub use direct::{Direct, sign_in_with};
 pub use error::AccountError;
@@ -60,6 +64,9 @@ pub struct Added {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
     pub address: String,
+    /// What the person calls it, when they gave it a name.
+    pub description: Option<String>,
+    pub syncing: Syncing,
     pub state: Readiness,
     /// The folders it fetches, where the store could say.
     pub syncs: Option<Vec<String>>,
@@ -835,10 +842,13 @@ pub async fn list(
     let mut out = Vec::new();
     for stored in stored_accounts {
         let (account, address) = (stored.id, stored.plan.address);
+        let (description, syncing) = (stored.description, stored.syncing);
         // Asked of the keyring for no reason otherwise: there is no credential to have.
         if local.contains(&account) {
             out.push(Listed {
                 address,
+                description,
+                syncing,
                 state: Readiness::Local,
                 syncs: None,
             });
@@ -870,6 +880,8 @@ pub async fn list(
             .map(|(_, paths)| paths.clone());
         out.push(Listed {
             address,
+            description,
+            syncing,
             state,
             syncs,
         });

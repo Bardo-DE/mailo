@@ -5,15 +5,70 @@
 //! the outbox, so a folder made on a train is there immediately and on the server after the
 //! next sync — or put back, if the server refuses it for good.
 
+/// The folders an account's server lists, and which of them plays a role.
+pub use mail_store::folder::{list as listed, pick_role};
+
 use crate::account::AccountError;
 use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::folder::Refusal;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
-use mail_domain::{Applied, Folder, FolderWork, Incoming, LabelOrigin, MailboxRef};
+use mail_domain::{
+    Applied, Change, ChangeId, Folder, FolderWork, Holds, Incoming, Label, LabelId, LabelOrigin,
+    MailboxRef, Patch,
+};
 use mail_logic::accounts::Accounts;
-use mail_store::{Reads, Store, StoreError, folder, label, remote};
+use mail_store::{Reads, Store, StoreError, Write, folder, label, remote};
+
+/// The account's own folders that hold mail, by path: never the inbox or a special-use folder,
+/// which are places with ops of their own, never a label that is only a label, and never a
+/// mailbox with no name of the person's ([`Folder::named`]).
+pub async fn destinations(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<Vec<Folder>, StoreError> {
+    let mut folders: Vec<Folder> = folder::list(reads, account)
+        .await?
+        .into_iter()
+        .filter(|stored| stored.listed)
+        .map(|stored| stored.folder)
+        .filter(|f| f.protected().is_none() && f.named() && f.holds == Holds::Mail)
+        .collect();
+    folders.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(folders)
+}
+
+/// The label [`mail_domain::Op::File`] files under for the folder at `path`: the server's own
+/// label of that name where there is one, made (as the server's) where there is not.
+pub async fn label_of(
+    write: &mut Write,
+    account: &AccountId,
+    path: &str,
+    now: Timestamp,
+) -> Result<LabelId, StoreError> {
+    if let Some(held) = label::list(write, account)
+        .await?
+        .into_iter()
+        .find(|l| l.origin == LabelOrigin::Provider && l.name == path)
+    {
+        return Ok(held.id);
+    }
+    let made = Label {
+        id: LabelId::generate(),
+        account: account.clone(),
+        name: path.to_owned(),
+        color: None,
+        origin: LabelOrigin::Provider,
+    };
+    let id = made.id;
+    let patch = Patch {
+        id: ChangeId::generate(),
+        changes: vec![Change::LabelUpsert(made)],
+    };
+    crate::write::apply(write, account, &patch, now).await?;
+    Ok(id)
+}
 
 /// Make a folder change: here at once, on the server when the outbox next drains.
 ///

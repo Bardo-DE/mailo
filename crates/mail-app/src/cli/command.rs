@@ -3,6 +3,13 @@
 //! A doc comment here is what `mailo --help` prints of the command or the option under it. What
 //! each command does is [`super::run`]'s and [`super::exec`]'s.
 
+use super::account_settings::{AliasCommand, Check};
+use super::conversation::{FlagColour, LabelCommand, Threads};
+use super::edit::{Edit, Urgency};
+use super::groups::GroupCommand;
+use super::people::{Sender, VipCommand};
+use super::signature::SignatureCommand;
+use super::view::ViewCommand;
 use super::{contacts, invite, pgp, profile, rules, smime};
 use clap::builder::{BoolValueParser, NonEmptyStringValueParser, TypedValueParser};
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
@@ -115,6 +122,11 @@ pub enum Command {
         #[arg(long, default_value_t = ROWS)]
         limit: u32,
     },
+    /// The saved views: searches kept under a name
+    View {
+        #[command(subcommand)]
+        verb: Option<ViewCommand>,
+    },
     /// How much mail each mailbox holds, and how much is unread
     Status,
 
@@ -146,8 +158,26 @@ pub enum Command {
     },
     /// Start a new message; the body is read from stdin
     Compose(Compose),
-    /// Drafts, and where each one got to
-    Drafts,
+    /// Start a new draft that says what a message here said, to send it again
+    Again {
+        /// The message's id, as `show` prints it
+        message: MessageId,
+    },
+    /// Pass a message on as it came, from who sent it
+    Redirect {
+        /// The message's id, as `show` prints it
+        message: MessageId,
+        /// Who it goes to: a@b[,c@d]
+        #[arg(long, required = true, value_name = "ADDRESSES")]
+        to: Vec<Recipients>,
+    },
+    /// Drafts, and where each one got to; or all that one says
+    Drafts {
+        /// The draft's id
+        draft: Option<DraftId>,
+    },
+    /// Change a draft: who it goes to, what it says
+    Edit(Edit),
     /// Delete a draft
     Discard {
         /// The draft's id, as `drafts` prints it
@@ -190,10 +220,15 @@ pub enum Command {
         #[command(subcommand)]
         verb: Option<TemplateCommand>,
     },
-    /// Set the signature of an account from stdin, or take it off
+    /// Set the signature of an account from stdin, or take it off; or keep several
+    #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
     Signature {
-        #[arg(value_parser = lowercase)]
-        address: String,
+        #[command(subcommand)]
+        verb: Option<SignatureCommand>,
+        /// The account it signs for
+        // clap asks for it unless a verb is given.
+        #[arg(required = true, value_parser = lowercase)]
+        address: Option<String>,
         /// Take it off
         #[arg(long)]
         clear: bool,
@@ -201,10 +236,68 @@ pub enum Command {
         text: String,
     },
 
-    /// File a conversation in Archive
-    Archive {
+    /// File conversations in Archive
+    Archive(Threads),
+    /// Move conversations to Trash
+    Trash(Threads),
+    /// Move conversations back to the inbox; out of Spam, this says they are not spam
+    Restore(Threads),
+    /// Move conversations to Spam, and teach the junk filter
+    Spam(Threads),
+    /// Delete for good what conversations hold in Trash or Spam
+    Erase {
+        #[command(flatten)]
+        on: Threads,
+        /// Delete it; this cannot be taken back
+        #[arg(long = "yes", action = ArgAction::SetTrue,
+              value_parser = flag(Consent::Ask, Consent::Given))]
+        consent: Consent,
+    },
+    /// Mark conversations read
+    Read(Threads),
+    /// Mark conversations unread
+    Unread(Threads),
+    /// Star conversations
+    Star(Threads),
+    /// Take the star off conversations
+    Unstar(Threads),
+    /// Flag conversations in a colour, or take the flag off
+    Flag {
+        #[arg(value_enum)]
+        colour: FlagColour,
+        #[command(flatten)]
+        on: Threads,
+    },
+    /// Keep new mail in conversations out of the inbox
+    Mute(Threads),
+    /// Let new mail in conversations into the inbox again
+    Unmute(Threads),
+    /// Labels: the ones there are, and putting them on conversations
+    Label {
+        #[command(subcommand)]
+        verb: Option<LabelCommand>,
+    },
+    /// Move conversations out of the inbox into a folder, or a label
+    Move {
+        /// The folder's path, or the label's name
+        folder: String,
+        #[command(flatten)]
+        on: Threads,
+    },
+    /// Put conversations in a folder too, or under a label, and leave them where they are
+    Copy {
+        /// The folder's path, or the label's name
+        folder: String,
+        #[command(flatten)]
+        on: Threads,
+    },
+    /// Bring a conversation back at a time unless somebody answers it before
+    Remind {
         /// Its id, as `list` prints it
         thread: ThreadId,
+        /// When, in the words `snooze` takes; or off
+        #[arg(required = true)]
+        when: Vec<String>,
     },
     /// Put a conversation off until later
     Snooze {
@@ -278,6 +371,30 @@ pub enum Command {
     /// The calendar invitation a message carries: show it, answer it, or save it
     Invite(invite::InviteCommand),
 
+    /// The people whose mail matters most
+    Vip {
+        #[command(subcommand)]
+        verb: Option<VipCommand>,
+    },
+    /// Send a person's new mail to Spam
+    Block {
+        /// Their address, or a conversation's id for whoever wrote in it last
+        #[arg(value_name = "ADDRESS-OR-THREAD")]
+        sender: Sender,
+        /// The account to block them on, for an address, when there is more than one
+        #[arg(long, value_name = "ADDRESS")]
+        account: Option<String>,
+    },
+    /// Report a conversation as phishing: it goes to Spam and the server is told
+    Phishing {
+        /// Its id, as `list` prints it
+        thread: ThreadId,
+    },
+    /// The groups of the address book, which a message can be written to by name
+    Group {
+        #[command(subcommand)]
+        verb: Option<GroupCommand>,
+    },
     /// The address book: the contacts that match the words, as a recipient field offers them
     Contacts(contacts::Contacts),
     /// What to do with mail as it arrives
@@ -314,6 +431,17 @@ pub enum Command {
         /// When another watch is running, wait and take over when it ends
         #[arg(long)]
         wait: bool,
+    },
+    /// Every setting of the window; or one, to read or change
+    Settings {
+        /// Its name, as the list prints it: reading.mark_read
+        // Several of one group with only the group's name.
+        key: Option<String>,
+        /// What to set it to; a list is separated by commas, and "" empties one
+        value: Option<String>,
+        /// Set it to what it is unless somebody chooses
+        #[arg(long, requires = "key", conflicts_with = "value")]
+        default: bool,
     },
     /// Turn new-mail notifications on or off, or say which they are
     Notify { set: Option<Switch> },
@@ -354,7 +482,7 @@ pub enum Command {
 }
 
 /// How many conversations are listed unless a number is given.
-const ROWS: u32 = 20;
+pub(super) const ROWS: u32 = 20;
 
 /// What `mailo list` lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -514,6 +642,29 @@ pub enum AccountCommand {
               value_parser = flag(Consent::Ask, Consent::Given))]
         consent: Consent,
     },
+    /// Stop syncing an account; its mail stays here
+    Pause { address: String },
+    /// Sync a paused account again
+    Resume { address: String },
+    /// Call an account something other than its address in the window, or its address again
+    Name { address: String, name: Vec<String> },
+    /// The name an account's mail goes out under, or none
+    Sender { address: String, name: Vec<String> },
+    /// The other addresses an account sends as
+    #[command(subcommand)]
+    Alias(AliasCommand),
+    /// How often an account is checked, and how much of it is kept here
+    Check(Check),
+    /// Sync the contacts a Google or Microsoft account keeps, or stop
+    Contacts { address: String, set: Switch },
+    /// Keep an account's labels on its server too, where it takes them, or here alone
+    Labels { address: String, set: Switch },
+    /// The relay that pushes a Microsoft 365 account's new mail, or off
+    Relay {
+        address: String,
+        /// The relay's address, or off
+        url: Option<String>,
+    },
 }
 
 /// `mailo icons …`.
@@ -552,6 +703,36 @@ pub enum FolderCommand {
     Subscribe { account: String, name: String },
     /// Stop following a folder
     Unsubscribe { account: String, name: String },
+    /// Use a folder as the account's Sent, Archive, Drafts, Trash or Spam
+    Use {
+        account: String,
+        #[arg(value_enum)]
+        role: Role,
+        /// The folder's path; the server's own choice without one
+        name: Option<String>,
+    },
+}
+
+/// What a folder is used as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Role {
+    Archive,
+    Sent,
+    Drafts,
+    Trash,
+    Spam,
+}
+
+impl From<Role> for MailboxRole {
+    fn from(role: Role) -> Self {
+        match role {
+            Role::Archive => MailboxRole::Archive,
+            Role::Sent => MailboxRole::Sent,
+            Role::Drafts => MailboxRole::Drafts,
+            Role::Trash => MailboxRole::Trash,
+            Role::Spam => MailboxRole::Spam,
+        }
+    }
 }
 
 /// A message that answers nothing.
@@ -570,6 +751,8 @@ pub struct Compose {
     pub openpgp: Option<Mode>,
     /// What S/MIME does to it instead.
     pub smime: Option<Mode>,
+    pub priority: Priority,
+    pub delivery: DeliveryReport,
 }
 
 #[derive(Debug, Args)]
@@ -595,6 +778,14 @@ struct ComposeWords {
     #[arg(long = "request-receipt", visible_alias = "receipt-request", action = ArgAction::SetTrue,
           value_parser = flag(ReceiptRequest::Unrequested, ReceiptRequest::Requested))]
     receipt: ReceiptRequest,
+    /// How urgent it says it is
+    #[arg(long, value_enum, value_name = "HOW", default_value_t = Urgency::Normal,
+          hide_default_value = true)]
+    priority: Urgency,
+    /// Ask the servers to report its delivery
+    #[arg(long = "delivery-report", action = ArgAction::SetTrue,
+          value_parser = flag(DeliveryReport::Unrequested, DeliveryReport::Requested))]
+    delivery: DeliveryReport,
     /// Sign it, with OpenPGP unless --smime
     #[arg(long)]
     sign: bool,
@@ -629,6 +820,8 @@ impl From<ComposeWords> for Compose {
             receipt: words.receipt,
             openpgp,
             smime,
+            priority: words.priority.into(),
+            delivery: words.delivery,
         }
     }
 }
@@ -856,7 +1049,7 @@ pub fn read(args: &[String]) -> Result<Cli, clap::Error> {
     let (before, rest) = args.split_at(verb);
     let takes_a_search = matches!(
         rest.first().map(String::as_str),
-        Some("search" | "rules" | "export")
+        Some("search" | "rules" | "export" | "view")
     );
     let open = rest
         .first()
@@ -958,7 +1151,7 @@ pub(super) mod tests {
             (
                 &["--profile", "work", "drafts"],
                 Some("work"),
-                Some(Command::Drafts),
+                Some(Command::Drafts { draft: None }),
             ),
             (&["--profile=work", "open", id], Some("work"), open(id)),
             (&["--profile", "work", link], Some("work"), open(link)),
@@ -971,7 +1164,7 @@ pub(super) mod tests {
             (
                 &["--profile", "a", "--profile=b", "drafts"],
                 Some("b"),
-                Some(Command::Drafts),
+                Some(Command::Drafts { draft: None }),
             ),
         ];
         for (words, profile, command) in cases {

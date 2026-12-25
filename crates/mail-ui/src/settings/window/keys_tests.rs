@@ -1,5 +1,5 @@
-use super::{Control, Pair, control_of, shown, value_of};
-use mail_ui_model::settings::with_value;
+use super::{Control, Pair, control_of, shown};
+use mail_ui_model::settings::{value_of, with_value};
 use settings_types::schema::KeyKind;
 
 fn words(list: &[&str]) -> Vec<String> {

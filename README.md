@@ -161,7 +161,9 @@ mailo completions bash                # tab completion, for zsh, fish, elvish an
 mailo                                 # open the window
 ```
 
-Run `mailo` with an unknown command to print the full command list.
+`mailo --help` lists every command and `mailo <command> --help` says what each takes. Almost
+everything the window does has one: filing and labelling, drafts, contacts, rules, accounts, and
+`mailo settings` for each of its settings.
 
 ### Adding a mail provider
 

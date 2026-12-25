@@ -972,6 +972,28 @@ pub fn change(
     file.change(edit)
 }
 
+/// The value at `key`'s path (`domain.key`) in `values`, else the key's default.
+pub fn value_of(values: &toml::Value, key: &KeySpec) -> toml::Value {
+    key.path
+        .0
+        .split('.')
+        .try_fold(values, |at, part| at.get(part))
+        .cloned()
+        .unwrap_or_else(|| key.default.clone())
+}
+
+/// `settings` with the key at `path` set to `value`, or why it cannot hold it.
+pub fn with_key(
+    settings: &MailSettings,
+    path: &str,
+    value: toml::Value,
+) -> Result<MailSettings, String> {
+    let values = toml::Value::try_from(settings).map_err(|e| e.to_string())?;
+    with_value(values, path, value)
+        .try_into()
+        .map_err(|e: toml::de::Error| e.message().to_owned())
+}
+
 /// `values` with `path` set to `value`, the tables on the way made where missing.
 pub fn with_value(mut values: toml::Value, path: &str, value: toml::Value) -> toml::Value {
     let mut at = &mut values;

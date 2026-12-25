@@ -114,6 +114,8 @@ mail-os.workspace = true
 # The one logger the libraries write through (`main.rs`): warnings to stderr, as they were printed.
 log.workspace = true
 settings-types.workspace = true
+# A setting's value, as `mailo settings` reads and writes it.
+toml.workspace = true
 jiff.workspace = true
 
 email-crypto.workspace = true
@@ -139,8 +141,6 @@ clap = { version = "4.6", features = ["derive", "wrap_help"] }
 clap_complete = "4.6"
 
 [dev-dependencies]
-# The words `settings.toml` holds, as the test that walks every setting reads them.
-toml.workspace = true
 # The accessibility tree as the platform's adapter reads it (`tests/app/lanes/a11y.rs`), at the
 # versions blitz-dom and the window shell already lock. MIT OR Apache-2.0.
 accesskit = "0.25"

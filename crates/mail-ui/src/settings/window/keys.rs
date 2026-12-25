@@ -1,6 +1,6 @@
 //! A settings schema's keys drawn as rows, the way the desktop's Settings app draws them:
 //! one row per key, and the control a key's kind gets (the UI kit design/22 section 9.1). Nothing here knows a key by name, so it can move to the UI kit's proposed shared
-//! `SettingsPage` whole; the values are the caller's (`value_of`, `settings::with_value`), and a change is
+//! `SettingsPage` whole; the values are the caller's (`settings::value_of`, `settings::with_key`), and a change is
 //! handed back as the new value.
 
 use dioxus::prelude::*;
@@ -125,16 +125,6 @@ pub fn shown(kind: &KeyKind, value: &toml::Value) -> String {
         ) => format!("{n}{unit}"),
         _ => value.to_string(),
     }
-}
-
-/// The value at `path` (`domain.key`) in `values`, else the key's default.
-pub fn value_of(values: &toml::Value, key: &KeySpec) -> toml::Value {
-    key.path
-        .0
-        .split('.')
-        .try_fold(values, |at, part| at.get(part))
-        .cloned()
-        .unwrap_or_else(|| key.default.clone())
 }
 
 /// A key's row: its label, its help when the schema gives one, and its control.
