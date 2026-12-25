@@ -160,24 +160,30 @@ fn rows_of(threads: Vec<ThreadSummary>, messages: &[MessageId]) -> Vec<Row> {
 /// The page depth that reads a whole list: no list holds more rows than it asks for.
 const WHOLE: u32 = u32::MAX / PAGE;
 
+/// The rows a list has read, and how far it is with them.
+#[derive(Clone, Copy)]
+pub(crate) struct Read {
+    pub more: Memo<bool>,
+    pub paging: Memo<bool>,
+    pub current: Memo<bool>,
+    pub threads: Memo<Vec<ThreadSummary>>,
+    pub messages: Memo<Vec<MessageId>>,
+}
+
 /// Do `what` to the whole list, not only the pages read: now if every row of it is, else once
 /// it is read to its end.
 pub(crate) fn on_whole_list(
     mut shell: Signal<Shell>,
     mut pages: Signal<u32>,
-    more: Memo<bool>,
-    paging: Memo<bool>,
-    current: Memo<bool>,
-    threads: Memo<Vec<ThreadSummary>>,
-    messages: Memo<Vec<MessageId>>,
+    read: Read,
     what: Whole,
 ) {
     // Rows that still answer the last question are not this one's, however many there are.
-    if more() || paging() || !current() {
+    if (read.more)() || (read.paging)() || !(read.current)() {
         shell.write().want_whole(what);
         pages.set(WHOLE);
     } else {
-        on_listed(shell, &threads.peek(), &messages.peek(), what);
+        on_listed(shell, &read.threads.peek(), &read.messages.peek(), what);
     }
 }
 
@@ -489,16 +495,16 @@ pub fn ThreadList(
         }
         match event.key().to_string().as_str() {
             "Home" => open_at(shell, &threads.peek(), &messages.peek(), 0),
-            "End" => on_whole_list(
-                shell,
-                pages,
-                more,
-                paging,
-                current,
-                threads,
-                messages,
-                Whole::OpenLast,
-            ),
+            "End" => {
+                let read = Read {
+                    more,
+                    paging,
+                    current,
+                    threads,
+                    messages,
+                };
+                on_whole_list(shell, pages, read, Whole::OpenLast);
+            }
             // The row gone back from is the keyboard's: Return opens it again.
             "Enter" if shell.peek().open.is_none() && shell.peek().rested.is_some() => {
                 shell.write().reopen();

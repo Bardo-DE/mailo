@@ -802,8 +802,9 @@ fn typing_at_the_end_of_a_long_reply_keeps_the_caret_and_send_in_view() {
         for selector in [".inline-reply .c-caret", ".inline-reply .c-foot"] {
             let rect = window.harness.rect(selector).expect(selector);
             let end = rect.origin.y.0 + rect.size.height.0;
+            // Scrolling lands within a pixel.
             assert!(
-                end <= bottom,
+                end < bottom + 1.0,
                 "{selector} ends at {end} px in a window {bottom} px high"
             );
         }

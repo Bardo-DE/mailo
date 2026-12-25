@@ -2,7 +2,6 @@
 //! before its action is done waits for it, and where a window's motion state is found.
 
 use super::drag::{drop_op, view_kind};
-use dioxus::prelude::{Element, ScopeId, VNode, component, rsx};
 use mail_domain::*;
 
 #[test]
@@ -134,22 +133,27 @@ fn answers_are_handed_on_in_the_order_the_tickets_were_asked() {
     assert_eq!(*seen.borrow(), [1, 2, 3, 4]);
 }
 
-#[component]
-fn Window() -> Element {
-    super::use_motion();
-    rsx! {}
-}
+/// The window's motion state, in a tree of its own.
+mod in_a_window {
+    use dioxus::prelude::*;
 
-fn app() -> Element {
-    rsx! {
-        Window {}
+    #[component]
+    fn Window() -> Element {
+        super::super::use_motion();
+        rsx! {}
     }
-}
 
-/// What a task on the root scope says reaches the window's toast, whose state is made below it.
-#[test]
-fn the_window_s_motion_is_found_from_the_root_scope() {
-    let mut dom = dioxus::core::VirtualDom::new(app);
-    dom.rebuild_in_place();
-    assert!(dom.in_scope(ScopeId::ROOT, || super::motion().is_some()));
+    fn app() -> Element {
+        rsx! {
+            Window {}
+        }
+    }
+
+    /// What a task on the root scope says reaches the window's toast, whose state is made below it.
+    #[test]
+    fn the_window_s_motion_is_found_from_the_root_scope() {
+        let mut dom = dioxus::core::VirtualDom::new(app);
+        dom.rebuild_in_place();
+        assert!(dom.in_scope(ScopeId::ROOT, || super::super::motion().is_some()));
+    }
 }

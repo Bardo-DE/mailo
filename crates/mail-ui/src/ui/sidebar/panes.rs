@@ -386,6 +386,7 @@ fn PlaceRow(
                     return;
                 }
                 super::go_to(shell, pages, index);
+                super::chosen();
             },
             onpointerenter: move |_| {
                 if accepts {
@@ -457,7 +458,10 @@ pub(super) fn Favourites(
                     emphasis: pinned.unread,
                     ..RowState::default()
                 },
-                onclick: move |_| shell.write().open_from(thread, SideList::Favourites),
+                onclick: move |_| {
+                    shell.write().open_from(thread, SideList::Favourites);
+                    super::chosen();
+                },
             }
         };
         items.push(ListItem::row(
@@ -484,6 +488,7 @@ pub(super) fn Favourites(
                 onclick: move |_| {
                     shell.write().search = query.clone();
                     pages.set(1);
+                    super::chosen();
                 },
             }
         };

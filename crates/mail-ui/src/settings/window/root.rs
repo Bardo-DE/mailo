@@ -40,6 +40,7 @@ fn SettingsShell(slots: Slots) -> Element {
     use_context_provider(|| slots);
     let guard = crate::settings::unsaved::Guard::use_new();
     use_context_provider(|| guard);
+    crate::settings::unsaved::use_ask_before_closing(guard);
     let loaded =
         try_consume_context::<mail_core::client::provider::icon::Loaded>().unwrap_or_default();
     let icons = use_signal(|| loaded);

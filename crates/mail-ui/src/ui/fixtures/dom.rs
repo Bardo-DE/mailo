@@ -589,7 +589,8 @@ impl Seen {
             .retain(|attr| attr.node != node || attr.name != name);
     }
 
-    /// The first element in the document, in paint order, that has an id and listens for keys.
+    /// The first element in the document, in paint order, that has an id and listens for keys,
+    /// past the UI kit's root (`data-material`): a key sent there reaches nothing of the window's.
     fn first_key_listener(&self) -> Option<dioxus::core::ElementId> {
         let mut open: Vec<usize> = (0..self.nodes.len())
             .rev()
@@ -599,6 +600,10 @@ impl Seen {
             let node = &self.nodes[next];
             if let Some(id) = node.id
                 && node.keydown
+                && !self
+                    .attrs
+                    .iter()
+                    .any(|attr| attr.node == next && attr.name == "data-material")
                 && self.by_id.get(&id) == Some(&next)
             {
                 return Some(id);

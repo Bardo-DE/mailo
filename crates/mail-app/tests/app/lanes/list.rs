@@ -7,8 +7,10 @@ use mail_core::Store;
 use mail_core::client::Perform;
 use mail_domain::Op;
 use mail_ui_model::copy;
+use ui_blitz::Extent;
 
 use super::drive::{Drive, Key, PRIMARY};
+use super::hands::ms;
 use super::look::conversation;
 use super::row_menu::{open_row_menu, press_menu_item};
 use super::seed::deliver;
@@ -17,6 +19,9 @@ use super::window::{INBOX, Window, account, hours_ago, row_of};
 
 /// How many older conversations [`older`] adds: more than a page of the list.
 const OLDER: usize = 120;
+
+/// How many snapshots the store has open at once, at most (`mail-store`'s `connect.rs`).
+const STORE_READERS: usize = 4;
 
 /// `Report 001` to `Report 120` under the seeded inbox, newest first.
 async fn older(store: &Store) {
@@ -153,6 +158,17 @@ fn under_the_unread_filter_the_open_row_stays_until_another_is_opened() {
                 && row_of(h, second) == Some(1)
         });
 
+        // Gone back from in a narrow window, it is still the row the keyboard is on.
+        window.harness.resize_window(Extent::new(480, 800));
+        window.click(".back-bar button");
+        window.until("the list again", |h| {
+            h.count(".back-bar") == 0 && h.is_focused(".list .ds-virtual-list")
+        });
+        window.harness.advance(ms(600));
+        assert_eq!(row_of(&window.harness, second), Some(1));
+        assert_eq!(picked(&window), [1]);
+        window.harness.resize_window(Extent::new(1200, 800));
+
         window.press(&[], Key::Char('j'), 1);
         window.until("j opens the next unread", |h| reading(h, third));
         window.until("the one left behind goes", |h| row_of(h, second).is_none());
@@ -210,10 +226,22 @@ fn a_key_after_select_all_drops_it_while_it_waits_for_the_list() {
         let mut window = Window::open(older).await;
         window.open_subject(INBOX[0].1);
 
-        window.harness.chord(&[PRIMARY], Key::Char('a'));
-        window.harness.chord(&[], Key::Down);
-        window.harness.advance(super::window::ms(800));
-        assert_eq!(picked(&window), Vec::<usize>::new());
+        // Every connection the store reads on, taken: what the window asks now waits for them.
+        let mut readers = Vec::new();
+        for _ in 0..STORE_READERS {
+            readers.push(window.store.read().await.expect("a reader"));
+        }
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        // A key that does nothing of its own here.
+        window.press(&[], Key::PageDown, 1);
+        drop(readers);
+
+        window.until("the whole list is read", |h| {
+            h.attr(&item(1), "aria-setsize")
+                .and_then(|rows| rows.parse::<usize>().ok())
+                .is_some_and(|rows| rows >= INBOX.len() + OLDER)
+        });
+        assert_eq!(picked(&window), [1], "only the open row is selected");
     });
 }
 

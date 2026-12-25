@@ -85,7 +85,8 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
     let mut read_at = use_signal(Generation::default);
     let mut hides = use_signal(Vec::<Hide>::new);
     let listed = use_memo(move || request().0.filter());
-    let open = use_memo(move || shell.read().open);
+    // The open conversation, or the one gone back from: its row stays the keyboard's.
+    let open = use_memo(move || shell.read().on_row().map(|(thread, _)| thread));
     // Whether the open conversation would be listed were it unread, asked while the list is one
     // of unread mail.
     let still = use_live_as_read(move || {

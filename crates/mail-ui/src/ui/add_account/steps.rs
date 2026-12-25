@@ -28,6 +28,7 @@ use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::components::menus::item::item::MenuItem;
 use ui_components::components::menus::pop_up_button::PopUpButton;
+use ui_components::focus::soon::focus_soon;
 use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::{
     ExternalIcon, FieldFocus, FieldKind, FieldText, Form, FormSection, IconSize, IconSource,
@@ -90,10 +91,11 @@ pub(super) fn draw(
                 send,
                 body: waiting(status::THIS_TAKES_A_MOMENT.to_owned()),
                 actions: rsx! {
-                    // The keyboard lands here without being asked, so Return is not taken: the
-                    // Return that sent the form, pressed twice, must not cancel it.
-                    Press { label: controls::CANCEL, answers: Answers::Escape, landing: true, event: Pressed::Cancel, send }
+                    Press { label: controls::CANCEL, answers: Answers::Escape, event: Pressed::Cancel, send }
                 },
+                // Not Cancel, which takes Return: the Return that sent the form, pressed twice,
+                // must not cancel it.
+                holds_keyboard: true,
             }
         },
         Step::Failed {
@@ -392,10 +394,18 @@ fn Frame(
     send: Callback<Event>,
     body: Element,
     actions: Element,
+    // The column takes the keyboard as it mounts, for a step where no button should.
+    #[props(default)] holds_keyboard: bool,
 ) -> Element {
     rsx! {
         div {
             class: css::add_account_column,
+            tabindex: holds_keyboard.then_some("-1"),
+            onmounted: move |event: MountedEvent| {
+                if holds_keyboard {
+                    focus_soon(event.data());
+                }
+            },
             onkeydown: move |event| {
                 if event.key() == Key::Named(NamedKey::Escape) {
                     event.stop_propagation();

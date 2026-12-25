@@ -149,6 +149,14 @@ fn a_part_mailo_does_not_draw_gets_anyviews_card_and_an_svg_stays_unpreviewed() 
             Some("picture"),
             "the text file was drawn as a picture"
         );
+        // It is read in the height there is, and scrolls inside it.
+        let panel = harness.rect(".ds-peek .peek-main").expect("the preview");
+        let words = harness.rect(".ds-peek .anyview-scroll").expect("the text");
+        let bottom = |rect: &ui_components::prelude::Rect| rect.origin.y.0 + rect.size.height.0;
+        assert!(
+            words.size.height.0 > panel.size.height.0 / 2.0 && bottom(&words) <= bottom(&panel),
+            "the text is {words:?} in {panel:?}"
+        );
 
         harness.key(Key::Right);
         settle_until(harness, |h| {

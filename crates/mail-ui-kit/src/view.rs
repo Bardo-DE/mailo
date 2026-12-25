@@ -2745,8 +2745,8 @@ mod finding_tests {
 
 #[cfg(test)]
 mod card_find_tests {
-    use super::{Bar, BarListing, BarOpen, Finding, Further, FurtherMenu, Opened, Shell};
-    use mail_domain::ThreadId;
+    use super::{Bar, BarListing, BarOpen, Finding, Further, FurtherMenu, Opened, Shell, Whole};
+    use mail_domain::{Property, Sort, SortDir, ThreadId};
 
     fn reading() -> Shell {
         let mut shell = Shell::default();

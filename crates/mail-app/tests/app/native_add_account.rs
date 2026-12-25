@@ -43,6 +43,8 @@ struct Script {
     found: bool,
     /// Whether the build has a client for a browser provider: without one, the sign-in fails.
     client: bool,
+    /// Whether an add never answers, so the window stays on the step that waits for it.
+    hold: bool,
 }
 
 impl Default for Script {
@@ -52,6 +54,7 @@ impl Default for Script {
             release: Arc::new(Notify::new()),
             found: true,
             client: true,
+            hold: false,
         }
     }
 }
@@ -104,7 +107,13 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
             request.signed.is_some(),
         ));
         let added = s.add.clone();
-        Box::pin(async move { added })
+        let (hold, release) = (s.hold, s.release.clone());
+        Box::pin(async move {
+            if hold {
+                release.notified().await;
+            }
+            added
+        })
     };
     let s = script.clone();
     Seams {
@@ -486,6 +495,35 @@ fn return_on_cancel_cancels_a_full_form() {
         on_step(&mut w, "none");
         assert!(w.log.lookups.lock().unwrap().is_empty());
         assert!(w.log.adds.lock().unwrap().is_empty());
+    });
+}
+
+/// The Return that sends the form, pressed again while the add is under way, cancels nothing:
+/// the step that waits does not put the keyboard on its Cancel.
+#[test]
+fn return_pressed_twice_does_not_cancel_the_add() {
+    crate::lane(async move {
+        let script = Script {
+            hold: true,
+            ..Script::default()
+        };
+        let mut w = open(script, None).await;
+        on_step(&mut w, "providers");
+        type_text(&mut w, "fast");
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "sign-in");
+        type_text(&mut w, "ada@example.test");
+        w.harness.key(Key::Tab);
+        type_text(&mut w, SECRET);
+        w.harness.key(Key::Enter);
+        on_step(&mut w, "working");
+        w.harness.advance(Duration::from_millis(300));
+        w.harness.key(Key::Enter);
+        w.harness.advance(Duration::from_millis(300));
+        assert_eq!(step_of(&w.harness).as_deref(), Some("working"));
+        // Escape still does.
+        w.harness.key(Key::Escape);
+        on_step(&mut w, "none");
     });
 }
 

@@ -41,6 +41,14 @@ pub(in crate::ui) fn go_to(mut shell: Signal<Shell>, mut pages: Signal<u32>, ind
     pages.set(1);
 }
 
+/// The sidebar's work is done with what was just clicked in it: one open over the content closes,
+/// even on the place the window is at already.
+pub(super) fn chosen() {
+    if let Some(side) = try_consume_context::<mail_ui_kit::side::Side>() {
+        side.close_over();
+    }
+}
+
 /// `common`, with the class that quietens a folder the person does not follow.
 pub(super) fn dimmed(common: Common) -> Common {
     Common {
@@ -171,7 +179,9 @@ pub(super) fn Places(
     let space_id = space.id;
     let counts_now = counted.read().clone();
     let pinned = side.in_column();
-    // A place or an account chosen in the sidebar opened over the content closes it.
+    use_context_provider(|| side);
+    // Another place or account, chosen by a key or from elsewhere, closes the sidebar opened over
+    // the content; a click in it does so itself ([`chosen`]).
     let listed = use_memo(move || {
         let shell = shell.read();
         (shell.selected, shell.account.clone())

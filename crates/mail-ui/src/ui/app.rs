@@ -33,6 +33,7 @@ use ui_components::components::chrome::split_view::model::{
     PaneArrangement, PaneAt, PaneSize, PaneSpec, SplitPane,
 };
 use ui_components::components::chrome::split_view::view::SplitView;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::prelude::*;
 
 /// Put the window in the Space [`ask::space_for`] chooses for a window started on `ask` (`mailo
@@ -218,7 +219,9 @@ fn Opened(boot: Booted) -> Element {
     // Every account with its folders and labels, and the saved views, kept read by the client:
     // the places are made of them.
     let every = use_live(|| mail_core::client::query::Accounts);
-    let views = use_live(|| mail_core::client::query::Views);
+    // Every reading of them, not only one that differs: the window takes a deleted view out of the
+    // sidebar itself, and an Undo in the store before the next reading leaves that one as the last.
+    let views = mail_ui_kit::live::use_live_as_read(|| mail_core::client::query::Views);
     // The VIPs, whom the VIPs place lists and its badge counts.
     let vips_live = use_live(|| mail_core::client::query::VipList);
     let vip_list = use_memo(move || {
@@ -247,6 +250,7 @@ fn Opened(boot: Booted) -> Element {
     let saved_views = use_memo(move || {
         views
             .read()
+            .1
             .value()
             .map(|views| views.as_ref().clone())
             .unwrap_or_default()
@@ -324,7 +328,7 @@ fn Opened(boot: Booted) -> Element {
     use_effect(move || {
         // Not before both are read: the places of an account list not read yet are not "no
         // labels", and the chosen place must not be lost to them.
-        if every.read().value().is_none() || views.read().value().is_none() {
+        if every.read().value().is_none() || views.read().1.value().is_none() {
             return;
         }
         let known = known();
@@ -785,16 +789,14 @@ fn Opened(boot: Booted) -> Element {
         let listed = || -> Vec<ThreadId> { threads().iter().map(|t| t.id).collect() };
         // ⌘A picks every listed conversation. In a field it is the field's select-all.
         if intent == Some(Intent::SelectAll) {
-            crate::list::pane::on_whole_list(
-                shell,
-                pages,
+            let read = crate::list::pane::Read {
                 more,
                 paging,
                 current,
                 threads,
                 messages,
-                Whole::SelectAll,
-            );
+            };
+            crate::list::pane::on_whole_list(shell, pages, read, Whole::SelectAll);
             return;
         }
         // Esc lets go of a selection before it closes anything behind it.
@@ -978,12 +980,10 @@ fn Opened(boot: Booted) -> Element {
     let pinned = side.in_column();
     // Too narrow for both, the card shows the list or the reader, one at a time.
     let single = side.arrangement() == PaneArrangement::Single;
-    let only = single.then(|| {
-        if floating {
-            PaneAt::Rest
-        } else {
-            PaneAt::Pane(0)
-        }
+    let only = single.then_some(if floating {
+        PaneAt::Rest
+    } else {
+        PaneAt::Pane(0)
     });
     // The card: the list in a pane of its own (resizable, with a hairline between it and the
     // reader), then the reader, which takes what is left.

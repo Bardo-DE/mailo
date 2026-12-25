@@ -686,7 +686,7 @@ pub fn Reader(
                         ui_components::style::icon::render::Glyph { icon: Icon::Star, size: IconSize::Compact }
                     }
                 }
-                Label { text: subject, style: LabelStyle::Title, common: mail_ui_kit::common::classed(css::reader_subject) }
+                Label { text: subject.clone(), style: LabelStyle::Title, common: mail_ui_kit::common::classed(css::reader_subject) }
             }
             crate::reader::receipt::Receipts { key: "{leave_key}", bodies: bodies.clone(), settled: !is_unread(&snapshot, thread, only) }
             crate::reader::unsubscribe::Lookout { key: "{leave_key}", thread, bodies: bodies.clone(), tag: leave_key.clone(), found: way_out }

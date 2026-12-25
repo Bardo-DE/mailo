@@ -135,6 +135,7 @@ pub(super) fn FolderRow(
             open.set(Open::Closed);
         }
         super::go_to(shell, pages, index);
+        super::chosen();
         if let Some(mailbox) = fetched.clone() {
             fetching::opened(mailbox);
         }

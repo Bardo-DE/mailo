@@ -84,6 +84,7 @@
 .add-account-window:focus { outline: none; }
 .add-account-step { display: flex; flex-direction: column; width: 100%; min-width: 0; }
 .add-account-column { display: flex; flex-direction: column; gap: var(--s-12); box-sizing: border-box; width: 100%; padding: var(--s-22); color: var(--ink); }
+.add-account-column:focus { outline: none; }
 .add-account-header { display: flex; align-items: center; gap: var(--s-12); }
 .add-account-disc { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: var(--r-pill); overflow: hidden; }
 .add-account-title { font-family: var(--font-display); font-size: var(--fs-title); font-weight: 700; line-height: var(--lh-head); color: var(--ink); }

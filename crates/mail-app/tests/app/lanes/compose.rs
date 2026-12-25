@@ -321,17 +321,12 @@ fn a_new_message_opens_here_every_way_and_a_draft_is_parked_brought_back_and_del
         window.until("Esc closes the reply", |h| {
             h.count(".inline-reply .c-body") == 0
         });
-        let drafts = async |window: &Window| {
-            window
-                .client
-                .stored()
-                .drafts(account())
-                .await
-                // A read that fails counts as nothing, so it matches no count a test expects.
-                .map(|d| d.len())
-                .ok()
-        };
-        let kept = drafts(&window).await;
+        // A reply is kept, as it answers something; a new message nothing was put in is not. A
+        // read that fails is no count.
+        let only_the_reply = async |client: &mail_core::client::Client| matches!(client.stored().drafts(account()).await, Ok(drafts) if drafts.len() == 1);
+        window
+            .until_stored("the reply is kept", only_the_reply)
+            .await;
 
         // New Message, ⌘N and ⌘K's New Message each compose in the reader column, and an empty
         // composer leaves no draft.
@@ -348,11 +343,9 @@ fn a_new_message_opens_here_every_way_and_a_draft_is_parked_brought_back_and_del
         });
         window.press(&[], Key::Enter, 1);
         composes_here_then_closes(&mut window, "⌘K's New Message composes here");
-        assert_eq!(
-            drafts(&window).await,
-            kept,
-            "an empty composer left a draft"
-        );
+        window
+            .until_stored("an empty composer left a draft", only_the_reply)
+            .await;
 
         // What is not an address: left, To keeps it and marks itself, with no banner and no line
         // under it, and Send stays put; typed over, the mark goes.
@@ -436,7 +429,9 @@ fn a_new_message_opens_here_every_way_and_a_draft_is_parked_brought_back_and_del
         window.until("it goes, and its composer", |h| {
             h.count(&row) == 0 && h.count(".cpage") == 0
         });
-        assert_eq!(drafts(&window).await, kept, "the draft is still stored");
+        window
+            .until_stored("the draft is still stored", only_the_reply)
+            .await;
         assert!(
             window
                 .text(".ds-toast-body")

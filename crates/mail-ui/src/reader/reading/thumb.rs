@@ -173,7 +173,11 @@ pub(super) fn Thumb(
             css::att_thumb,
             rsx! {
                 // Its picture alone: a tile has no room for facts.
-                anyview_card::Card { name: looked.name.clone(), page: looked.page.clone() }
+                anyview_card::Card {
+                    name: looked.name.clone(),
+                    page: looked.page.clone(),
+                    form: anyview_card::Form::Thumbnail,
+                }
             },
         ),
     };

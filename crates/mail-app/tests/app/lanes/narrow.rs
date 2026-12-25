@@ -5,7 +5,7 @@ use mail_ui_model::copy;
 use ui_blitz::Extent;
 use ui_harness::Harness;
 
-use super::drive::Key;
+use super::drive::{Drive, Key};
 use super::seed::INBOX;
 use super::triage::picked;
 use super::window::Window;
@@ -56,6 +56,12 @@ fn a_narrow_window_shows_one_pane_and_the_sidebar_opens_over_it() {
         window.until("Escape closes it", |h| h.count(DRAWN_OVER) == 0);
         window.click(&show);
         window.until("the button opens it again", |h| on_screen(h, DRAWN_OVER));
+        window.click(".side [*|data-place=\"Inbox\"]");
+        window.until("choosing the place it is at closes it", |h| {
+            h.count(DRAWN_OVER) == 0
+        });
+        window.click(&show);
+        window.until("and it opens once more", |h| on_screen(h, DRAWN_OVER));
 
         window.harness.resize_window(Extent::new(1200, 800));
         window.until("the person's sidebar is back in its column", |h| {

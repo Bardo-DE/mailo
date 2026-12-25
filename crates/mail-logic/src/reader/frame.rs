@@ -682,10 +682,11 @@ mod tests {
     /// among the frame's: the message lists it with its files.
     #[test]
     fn a_picture_only_drawn_hidden_is_not_one_of_the_frame_s() {
-        let part = |name: &str| {
+        // Two pictures of their own: the same bytes would be the same `data:` URI.
+        let part = |name: &str, bytes: &str| {
             format!(
                 "--b\r\nContent-Type: image/png\r\nContent-ID: <{name}@x>\r\n\
-                 Content-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n"
+                 Content-Transfer-Encoding: base64\r\n\r\n{bytes}\r\n"
             )
         };
         let raw = format!(
@@ -694,8 +695,8 @@ mod tests {
              --b\r\nContent-Type: text/html\r\n\r\n\
              <img src=\"cid:A@x\" style=\"display: none\"><img src=\"cid:B@x\">\r\n\
              {}{}--b--\r\n",
-            part("A"),
-            part("B")
+            part("A", "iVBORw0KGgo="),
+            part("B", "iVBORw0KGgoA")
         );
         let parsed = mail_domain::mime::parse(raw.as_bytes()).expect("a message");
         let body = html_frame(

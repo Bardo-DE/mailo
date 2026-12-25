@@ -5,7 +5,8 @@
 //! is left without a word.
 //!
 //! A page with a Save button says what it holds with [`use_unsaved`]; whatever would take it off
-//! screen (its back button, the sidebar, another window's request) goes through [`leave`].
+//! screen (its back button, the sidebar, another window's request) goes through [`leave`], and
+//! closing the window asks too ([`use_ask_before_closing`]).
 //! Going back after Save or Delete does not: there is nothing left to lose.
 
 use dioxus::prelude::*;
@@ -55,6 +56,18 @@ impl Guard {
         }
     }
 
+    /// Whether the window may close now. While a page holds changes it may not: the question
+    /// goes up, and Discard Changes calls `close`.
+    fn may_close(mut self, close: impl Fn() + 'static) -> bool {
+        match self.holding() {
+            Edits::Kept => true,
+            Edits::Unsaved => {
+                self.parked.set(Some(Rc::new(close)));
+                false
+            }
+        }
+    }
+
     fn keep_editing(mut self) {
         self.parked.set(None);
     }
@@ -65,6 +78,20 @@ impl Guard {
             go();
         }
     }
+}
+
+/// Hold the window open when the person closes it with changes unsaved, and ask; Discard
+/// Changes then closes it. One per window.
+pub(crate) fn use_ask_before_closing(guard: Guard) {
+    let window = ui_blitz::use_window_handle();
+    ui_blitz::use_close_request(move || {
+        let window = window.clone();
+        guard.may_close(move || {
+            if let Some(window) = &window {
+                window.close();
+            }
+        })
+    });
 }
 
 /// Say what this page holds: `edits` is asked when something would leave it.
@@ -147,7 +174,8 @@ mod tests {
 
     #[component]
     fn Page() -> Element {
-        let guard = use_context_provider(Guard::use_new);
+        let guard = Guard::use_new();
+        use_context_provider(|| guard);
         let open = use_signal(|| true);
         GUARD.set(Some(guard));
         OPEN.set(Some(open));
@@ -174,5 +202,28 @@ mod tests {
         dom.in_scope(ScopeId::APP, || open.set(false));
         dom.render_immediate(&mut NoOpMutations);
         assert!(dom.in_scope(ScopeId::APP, || guard.parked.peek().is_none()));
+    }
+
+    /// Closing the window over unsaved changes is held back until Discard, which closes it.
+    #[test]
+    fn a_window_with_unsaved_changes_closes_only_after_discard() {
+        let mut dom = VirtualDom::new(Page);
+        dom.rebuild_in_place();
+        let guard = GUARD.get().expect("the page provides the guard");
+        let mut open = OPEN.get().expect("the page holds its editor");
+        let closed = std::rc::Rc::new(Cell::new(0));
+
+        let close = {
+            let closed = closed.clone();
+            move || closed.set(closed.get() + 1)
+        };
+        assert!(!dom.in_scope(ScopeId::APP, || guard.may_close(close)));
+        assert_eq!(closed.get(), 0);
+        dom.in_scope(ScopeId::APP, || guard.discard());
+        assert_eq!(closed.get(), 1);
+
+        dom.in_scope(ScopeId::APP, || open.set(false));
+        dom.render_immediate(&mut NoOpMutations);
+        assert!(dom.in_scope(ScopeId::APP, || guard.may_close(|| ())));
     }
 }
