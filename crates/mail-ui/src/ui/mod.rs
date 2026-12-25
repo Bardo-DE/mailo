@@ -14,6 +14,7 @@ mod command;
 pub use crate::settings::default_mail;
 mod erase;
 mod follow_up;
+mod help;
 #[cfg(test)]
 pub(in crate::ui) use crate::list::row;
 pub(in crate::ui) use crate::list::{organise, pane, views};
@@ -51,7 +52,7 @@ mod shell_tests;
 #[cfg(test)]
 mod tips_tests;
 
-pub use launch::{KeepBadge, Program, Resident, run};
+pub use launch::{KeepBadge, Program, ReportSource, Resident, run};
 pub use ui_blitz::LaunchError;
 
 /// The window on Blitz, for a test to drive through `ui_harness::Harness`.

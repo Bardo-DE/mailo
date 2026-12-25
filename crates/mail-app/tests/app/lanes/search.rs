@@ -688,11 +688,14 @@ fn the_panels_chips_type_an_operator_and_take_one_out() {
         let tokens = ".ds-search-card .ds-text-field-tokens";
         let first = format!("{tokens} .ds-chip:nth-child(1)");
         search(&mut window, "");
-        window.until("the syntax is offered, each chip a button", |h| {
-            h.text_of(&format!("{first} .ds-chip-press"))
-                .is_some_and(|chip| chip.trim() == "from:")
-                && h.count(&format!("{tokens} .ds-chip-remove")) == 0
-        });
+        window.until(
+            "the syntax is offered by example, each chip a button",
+            |h| {
+                h.text_of(&format!("{first} .ds-chip-press"))
+                    .is_some_and(|chip| chip.trim() == "from:ada")
+                    && h.count(&format!("{tokens} .ds-chip-remove")) == 0
+            },
+        );
         window.click(&format!("{first} .ds-chip-press"));
         window.until("the press types from:", |h| {
             h.attr(FIELD, "value").as_deref() == Some("from:")

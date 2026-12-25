@@ -16,9 +16,10 @@ use keymap::Keymap;
 use mail_core::client::Client;
 use mail_core::client::search::{self, ActionHit, PersonHit, Results, Top};
 use mail_domain::ThreadId;
+use mail_logic::operators::{self, Tip};
 use mail_ui_kit::actions;
 use mail_ui_kit::menu::{MenuItem, Right, Run, Tile, Tone};
-use mail_ui_model::copy::menus;
+use mail_ui_model::copy::{help, menus};
 
 /// The commands as the matcher takes them: their words, in the panel's order.
 pub(in crate::ui) fn commands() -> Vec<search::Command> {
@@ -211,34 +212,21 @@ fn initial(name: &str) -> char {
     name.chars().next().unwrap_or('·').to_ascii_uppercase()
 }
 
-/// The search's syntax, as ⌘K suggests it: the operators a person can type, most used first.
-pub(in crate::ui) const SYNTAX: &[&str] = &[
-    "from:",
-    "to:",
-    "subject:",
-    "has:attachment",
-    "filename:",
-    "is:unread",
-    "is:starred",
-    "label:",
-    "before:",
-    "after:",
-];
-
 /// The chips under the field: operators offered to type, a press on one typing it, or the
 /// operators the search holds, each with a remove button that takes it out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::ui) enum Chips {
-    Offered(Vec<&'static str>),
+    Offered(Vec<Tip>),
     Held(Vec<String>),
 }
 
-/// The chips under the field for `query`: the whole syntax while nothing is typed, the operators
-/// the last word is the start of while it is one ("fr" is offered "from:", "is:" both of its
-/// kinds), and otherwise the operators the search holds, so the person sees what narrows it.
+/// The chips under the field for `query`: one for each of the search's fields while nothing is
+/// typed, the operators the last word is the start of while it is one ("fr" is offered "from:",
+/// "is:" all of its kinds), and otherwise the operators the search holds, so the person sees what
+/// narrows it. Both come from the parser's own table ([`mail_logic::operators`]).
 pub(in crate::ui) fn chips(query: &str) -> Chips {
     if query.trim().is_empty() {
-        return Chips::Offered(SYNTAX.to_vec());
+        return Chips::Offered(operators::field_tips().collect());
     }
     let started = starting(query);
     if !started.is_empty() {
@@ -255,13 +243,28 @@ pub(in crate::ui) fn chips(query: &str) -> Chips {
 pub(in crate::ui) fn take_chip(query: &str, chip: &str) -> String {
     let kept = query.trim_end_matches(|c: char| !c.is_whitespace());
     let kept = if kept.trim().is_empty() { "" } else { kept };
-    let space = if chip.ends_with(':') { "" } else { " " };
+    let space = if chip.ends_with([':', '-', '"', '/']) {
+        ""
+    } else {
+        " "
+    };
     format!("{kept}{chip}{space}")
+}
+
+/// `query` with `typed`, picked from the list of search words: it completes the last word when
+/// that is the start of it, and otherwise follows what was typed, which stays.
+pub(in crate::ui) fn add_tip(query: &str, typed: &str) -> String {
+    let last = query.rsplit(char::is_whitespace).next().unwrap_or_default();
+    if query.trim().is_empty() || last.is_empty() || typed.starts_with(&last.to_lowercase()) {
+        take_chip(query, typed)
+    } else {
+        take_chip(&format!("{query} "), typed)
+    }
 }
 
 /// The operators `query`'s last word is the start of, and not yet one of: none when the query
 /// ends in a space, the word is whole, it starts nothing, or it is inside a quoted phrase.
-fn starting(query: &str) -> Vec<&'static str> {
+fn starting(query: &str) -> Vec<Tip> {
     if query.ends_with(char::is_whitespace) || query.matches('"').count() % 2 == 1 {
         return Vec::new();
     }
@@ -273,18 +276,47 @@ fn starting(query: &str) -> Vec<&'static str> {
     if last.is_empty() {
         return Vec::new();
     }
-    SYNTAX
+    operators::OPERATORS
         .iter()
-        .copied()
-        .filter(|chip| chip.starts_with(&last) && *chip != last)
+        .map(|operator| operator.tip)
+        .filter(|tip| tip.typed.starts_with(&last) && tip.typed != last)
+        .collect()
+}
+
+/// The key of the `at`th search word's row.
+fn tip_key(at: usize) -> String {
+    format!("tip:{at}")
+}
+
+/// The search word the row keyed `key` is.
+pub(in crate::ui) fn tip_of_key(key: &str) -> Option<Tip> {
+    let at: usize = key.strip_prefix("tip:")?.parse().ok()?;
+    operators::tips().nth(at)
+}
+
+/// Every search word as a row, its example and what it does, narrowed by `typed`.
+pub(in crate::ui) fn tip_rows(typed: &str) -> Vec<MenuItem> {
+    let typed = typed.trim().to_lowercase();
+    operators::tips()
+        .enumerate()
+        .filter(|(_, tip)| {
+            typed.is_empty()
+                || tip.example.to_lowercase().contains(&typed)
+                || help::search_tip(tip.about).to_lowercase().contains(&typed)
+        })
+        .map(|(at, tip)| MenuItem {
+            help: Some(help::search_tip(tip.about).to_owned()),
+            group: Some(help::SEARCH_TIPS.to_owned()),
+            ..MenuItem::icon(tip_key(at), Icon::Search, tip.example)
+        })
         .collect()
 }
 
 /// `query` with its last word completed to the first operator it starts, for Tab; `None` when
 /// it starts none.
 pub(in crate::ui) fn complete_syntax(query: &str) -> Option<String> {
-    let chip = starting(query).into_iter().next()?;
-    Some(take_chip(query, chip))
+    let tip = starting(query).into_iter().next()?;
+    Some(take_chip(query, tip.typed))
 }
 
 /// Run the menu's search. Its People are the contact book's, as [`super::people::from_book`]

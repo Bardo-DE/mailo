@@ -157,6 +157,8 @@ pub(in crate::ui) const COMMANDS: &[&dyn Command] = &[
     &ExportContacts,
     &NewView,
     &Settings,
+    &KeyboardShortcuts,
+    &ReportProblem,
 ];
 
 /// Run the conversation open behind the menu through `then`, as Reply's `r` takes it.
@@ -857,5 +859,49 @@ impl Command for Settings {
 
     fn run(&self, _acts: Acts) {
         mail_ui_kit::settings_at::open();
+    }
+}
+
+/// The sheet of every keyboard shortcut.
+#[derive(Debug)]
+pub(in crate::ui) struct KeyboardShortcuts;
+
+impl Command for KeyboardShortcuts {
+    fn key(&self) -> &'static str {
+        "keyboard-shortcuts"
+    }
+
+    fn label(&self) -> &'static str {
+        menus::KEYBOARD_SHORTCUTS
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Keyboard
+    }
+
+    fn run(&self, acts: Acts) {
+        crate::ui::help::open_shortcuts(acts.shell);
+    }
+}
+
+/// What a problem report would share, shown before anything is done with it.
+#[derive(Debug)]
+pub(in crate::ui) struct ReportProblem;
+
+impl Command for ReportProblem {
+    fn key(&self) -> &'static str {
+        "report-problem"
+    }
+
+    fn label(&self) -> &'static str {
+        menus::REPORT_PROBLEM
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Info
+    }
+
+    fn run(&self, acts: Acts) {
+        crate::ui::help::open_report(acts.shell);
     }
 }

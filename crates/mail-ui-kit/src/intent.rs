@@ -97,6 +97,7 @@ pub fn intent(heard: Option<Heard>, scope: Scope) -> Option<Intent> {
                 | Shortcut::ExtendNext
                 | Shortcut::ExtendPrevious
                 | Shortcut::Compose
+                | Shortcut::Help
         ),
         (Scope::Window, _) => false,
         (Scope::Typing, Intent::SelectAll | Intent::OpenInWindow | Intent::FilterUnread) => false,
@@ -164,6 +165,8 @@ mod tests {
             (mail(Shortcut::Next), Window, None),
             (mail(Shortcut::ExtendPrevious), Window, None),
             (mail(Shortcut::Compose), Window, None),
+            (mail(Shortcut::Help), List, Some(Mail(Shortcut::Help))),
+            (mail(Shortcut::Help), Window, None),
             (
                 standard(StandardAction::New),
                 List,

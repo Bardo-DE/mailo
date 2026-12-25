@@ -47,6 +47,7 @@ pub trait Browse: Send + Sync + 'static {
 }
 
 /// The system browser, as the Add account sheet's sign-in opens it.
+#[derive(Debug)]
 pub struct System;
 
 impl Browse for System {

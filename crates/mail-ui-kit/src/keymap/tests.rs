@@ -26,6 +26,7 @@ fn before(key: &str, typing: bool) -> Option<Shortcut> {
         "p" => Shortcut::TogglePin,
         "m" => Shortcut::ToggleMute,
         "c" => Shortcut::Compose,
+        "?" => Shortcut::Help,
         _ => return None,
     })
 }

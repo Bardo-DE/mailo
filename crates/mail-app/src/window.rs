@@ -14,10 +14,11 @@ pub fn open(
     look: mail_ui_kit::view::Appearance,
     spaces: mail_ui_kit::space::Spaces,
     dirs: Option<mail_ui_kit::appearance::WindowDirs>,
-    config: Option<std::path::PathBuf>,
     start: mail_ui_model::ask::Open,
     profiles: mail_core::client::profile::Profiles,
+    log: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
 ) -> Result<(), mail_ui::ui::LaunchError> {
+    let config = dirs.as_ref().map(|dirs| dirs.config.clone());
     // On macOS the app goes on with no window open, checking for mail, until it is quit, and is
     // the one that does whether a window is open or not (`crate::background`): its scheduler
     // starts here, before the window, so the window finds it.
@@ -59,6 +60,11 @@ pub fn open(
         client,
         profiles,
         resident,
+        report: mail_ui::ui::ReportSource {
+            version: env!("CARGO_PKG_VERSION"),
+            log,
+            browse: Arc::new(mail_ui_kit::original::System),
+        },
     };
     mail_ui::ui::run(program, look, spaces, dirs, start)
 }

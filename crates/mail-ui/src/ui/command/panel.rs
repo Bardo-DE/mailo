@@ -20,7 +20,7 @@ use mail_ui_kit::space::{SpaceId, Spaces};
 use mail_ui_kit::template_list::every;
 use mail_ui_kit::today::Today;
 use mail_ui_kit::view::{Bar, BarListing, PlaceId, Shell, Source};
-use mail_ui_model::copy::empty;
+use mail_ui_model::copy::{empty, help};
 use std::collections::HashMap;
 
 /// What the panel's rows are read from besides the answer.
@@ -68,6 +68,7 @@ pub(super) fn nothing_to_list(reads: &Reads, listing: &BarListing) -> Option<&'s
         BarListing::Templates(_) if reads.templates.is_empty() => Some(empty::NO_TEMPLATES),
         BarListing::Templates(_) => Some(empty::NO_TEMPLATE_MATCHES),
         BarListing::Recipient(_) => Some(empty::NO_ONE_FOUND),
+        BarListing::Tips(_) => Some(help::NO_TIP_MATCHES),
         BarListing::Search | BarListing::Message | BarListing::Person { .. } => None,
     }
 }
@@ -86,7 +87,7 @@ impl Wanted {
     /// What `listing` needs read.
     pub(super) fn of(listing: Option<&BarListing>) -> Self {
         match listing {
-            None | Some(BarListing::Message) => Self::Nothing,
+            None | Some(BarListing::Message | BarListing::Tips(_)) => Self::Nothing,
             Some(BarListing::Templates(_)) => Self::Templates,
             Some(BarListing::Search) => Self::Search,
             Some(BarListing::Recipient(typed)) => Self::Recipients(typed.clone()),
@@ -205,6 +206,7 @@ pub(super) fn panel_rows(
     match listing {
         // The find lists no rows: the reader marks what it finds.
         BarListing::Message => Vec::new(),
+        BarListing::Tips(typed) => super::items::tip_rows(typed),
         BarListing::Templates(typed) => super::templates::rows(&reads.templates, typed)
             .into_iter()
             .map(|row| MenuItem {

@@ -1,0 +1,59 @@
+# Words a line of the log may keep when it is shared (`report.rs`): everyday words of mailo's own
+# messages and of the errors they carry. Every other word is removed, so no name, subject or folder
+# is let through by being unrecognised. One or more words a line; a line starting `#` is a comment.
+a abort aborted about above accept access account account's accounts add added address addresses
+administratively after again alert all allow alone already among an and announced another answer
+answered any api app apple application archive are argument arrives as ascii ask asked asking asks
+at attach attached attaching attachment attachment's attachments attendees authentication
+authorization back bad bcc be bearer been before begin being belongs bin blank blind blob block body
+book both brand brings broken browser browser's buffer build busy but by bytes calendar called came
+can can't cancelled cannot cannotcalculatechanges capabilities card cards carried carries carry case
+certificate certificates change changed changing channel character checked checking choose chunk
+clear click clicks client clients close closed closing code column come command commit company's
+complete compose composer composing compression computer config configuration configured connect
+connected connecting connection constraint contact contacts contains content conversation
+conversation's conversations copied copies copy corrupt corrupted could couldn't count counted
+create created credential cross cryptography cur current d data database date day days deadline
+decided decline declined decode decoding default defaults delegate delete deleted deleting delivers
+delivery delta denied depend descriptor desktop desktop's device did different digits directory
+discarded disconnected disk dock does domain domains done down downloaded downloads draft draft's
+dropped edit eight elapsed else email emoji empty encode encrypt encrypted encrypting end endpoint
+entry envelope eof error errors event event's every exactly exist exists expected expired explicitly
+export failed failure fatal field file files filesystem find finish finished first folder folder's
+folders followed for forbidden forget format forward found fragment fri from frozen full gateway
+gave gif given gnome go goes gone graph graph's group groups h had half handle handshake has hash
+have head header headers heard held help here hex hold holds home host hours how http https hung
+hyphens i icon id identifier identities identity ids if ignored illegal images imap import imported
+in inbox incomplete info information ingest inline input inside install instant instead internal
+internet interrupted into invalid invitation io is isn't issuer issuer's it its jmap join jpeg json
+just kde keep keeping keeps kept key keyring keys know known knows label labels large larger later
+leaves left length letters level like limit limiting line link list list's listed lists local lock
+locked login logos long longer look looking lookup loop low lower lowercase m made mail mail's
+mailbox mailboxes maildir mailo main make makes malformed many may maybe mb mbox means memory
+message message's messages microsoft mid migration minutes mismatch missing moment month more most
+move ms must myself name named names needs neither network never new newer no none nor not nothing
+notification now nowhere number numbered oauth occurred odd of off offer offers old on one only open
+opened opening openpgp opens operation option or organise organised organiser os other out output
+outside over overflow own package packet panel panic panicked park parse parsed parsing part parts
+pass passed passphrase password past path peer people permission person's pick picture pictures pin
+pipe place plan png post preset preview print printing private process process's profile program
+protected protocol provider provider's providers public published push put putting query queue
+queued quota range rate rather reach reached read reader reading reads ready reason rebuilt receipt
+received receiver recipient recipients record recorded redirect redirected redirecting redirects
+referenced refresh refuse refused refusing registered registry rejected relay relay's released
+reminders remote removal remove removed removing rename renewed reply report reported request
+requests required reset resolver resource response result returned revoked rsa rule run running s
+save saved say school scope search searched secret section see send send's sender sender's sending
+sends sent separate sequence server server's servers service session set settings settles setup
+share show shown sign signed signing signs size skipped smaller snooze so socket someone's something
+space spaces split staged start state status stay stays still stop stopped store store's stored
+stream string style submission subscribe subscription such suite supplied support switch switched
+sync synced syncing syntax system taken takes task taught tell template temporarily temporary
+terminal text than that the theirs them then there they this those thread through thunderbird time
+timed timeout tls tmp to together token told tomorrow tonight too took transport truncated try
+trying twice type unable unauthorized unavailable unedited unexpected unexpectedly unique unknown
+unlocked unreachable unreadable unreadably unsubscribe unsubscribed unsuccessful unsupported until
+up upgrade upgraded upload url usable use used user using utf valid value variant version view
+violated vips wait waiting wallet warn warning warnings was watch watch's watched watching way web
+webp weekend well went were what when whether which while who whoever will window window's with
+without words work would write writes written wrong year yet you you're your yours zero zone

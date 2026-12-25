@@ -28,6 +28,33 @@ pub struct Program {
     pub profiles: Profiles,
     /// The app's own watch and what it does when the last window closes.
     pub resident: Resident,
+    /// What Report a Problem reads and opens.
+    pub report: ReportSource,
+}
+
+/// What Report a Problem needs from the program, as a root context: its version, the recent
+/// log its logger holds (cleaned as it was kept), and the browser. A window without one, as a
+/// test draws it, has no log and opens nothing.
+#[derive(Clone)]
+pub struct ReportSource {
+    pub version: &'static str,
+    pub log: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    pub browse: Arc<dyn mail_ui_kit::original::Browse>,
+}
+
+impl ReportSource {
+    /// The recent log lines, oldest first.
+    pub fn lines(&self) -> Vec<String> {
+        (self.log)()
+    }
+}
+
+impl std::fmt::Debug for ReportSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReportSource")
+            .field("version", &self.version)
+            .finish_non_exhaustive()
+    }
 }
 
 impl std::fmt::Debug for Program {

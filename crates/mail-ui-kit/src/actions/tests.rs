@@ -720,6 +720,11 @@ fn the_table_is_the_keyboard_as_it_was_for_every_key() {
             let asked = table.map(Heard::Mail);
             assert_eq!(heard, asked, "{key:?}, typing {typing}");
             if !key.chars().all(char::is_alphanumeric) {
+                // Shift and `/` is `?` on a US keyboard, and is taken for it.
+                let asked = match key.as_str() {
+                    "/" => user.action("?", typing).map(Heard::Mail),
+                    _ => asked,
+                };
                 assert_eq!(shifted, asked, "{key:?} with Shift, typing {typing}");
             }
         }

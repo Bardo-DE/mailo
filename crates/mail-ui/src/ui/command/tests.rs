@@ -119,33 +119,74 @@ async fn the_renamed_sidebar_row_is_marked_for_its_own_wording() {
 /// operator, which Tab completes; otherwise the operators the search holds.
 #[test]
 fn the_chips_offer_the_syntax_until_a_search_holds_operators() {
-    let syntax = Chips::Offered(super::items::SYNTAX.to_vec());
+    let fields = Chips::Offered(mail_logic::operators::field_tips().collect());
+    // What Tab or a press would type, for the chips offered.
+    let typed = |query: &str| match chips(query) {
+        Chips::Offered(tips) => tips.iter().map(|tip| tip.typed).collect::<Vec<_>>(),
+        Chips::Held(_) => Vec::new(),
+    };
     let offered: &[(&str, &[&str])] = &[
         ("lunch fr", &["from:"]),
-        ("is:", &["is:unread", "is:starred"]),
-        ("lunch is:u", &["is:unread"]),
+        (
+            "is:",
+            &[
+                "is:unread",
+                "is:read",
+                "is:starred",
+                "is:unstarred",
+                "is:pinned",
+                "is:snoozed",
+                "is:kept",
+                "is:vip",
+            ],
+        ),
+        ("lunch is:unr", &["is:unread"]),
     ];
     let held: &[(&str, &[&str])] = &[
         ("from:dana spec", &["from:dana"]),
         ("lunch ", &[]),
         ("from:", &[]),
     ];
-    assert_eq!(chips(""), syntax);
-    assert_eq!(chips("   "), syntax);
+    assert_eq!(chips(""), fields);
+    assert_eq!(chips("   "), fields);
     for (query, want) in offered {
-        assert_eq!(chips(query), Chips::Offered(want.to_vec()), "{query:?}");
+        assert_eq!(typed(query), *want, "{query:?}");
     }
     for (query, want) in held {
         let want = want.iter().map(|chip| (*chip).to_owned()).collect();
         assert_eq!(chips(query), Chips::Held(want), "{query:?}");
     }
     assert_eq!(complete_syntax("lunch fr").as_deref(), Some("lunch from:"));
-    assert_eq!(complete_syntax("is:u").as_deref(), Some("is:unread "));
+    assert_eq!(complete_syntax("is:unr").as_deref(), Some("is:unread "));
     assert!(
         !matches!(chips("subject:\"lunch fr"), Chips::Offered(_)),
         "nothing is offered inside a phrase"
     );
     assert_eq!(complete_syntax("lunch"), None);
+}
+
+/// The list of search words holds every one of the parser's, and a pick keeps what was typed.
+#[test]
+fn every_search_word_is_listed_and_picking_one_keeps_what_was_typed() {
+    let rows = super::items::tip_rows("");
+    for tip in mail_logic::operators::tips() {
+        assert!(
+            rows.iter()
+                .any(|row| super::items::tip_of_key(&row.key) == Some(tip)),
+            "{}",
+            tip.example
+        );
+    }
+    const CASES: &[(&str, &str, &str)] = &[
+        ("", "from:", "from:"),
+        ("lunch", "from:", "lunch from:"),
+        ("lunch fr", "from:", "lunch from:"),
+        ("lunch ", "is:unread", "lunch is:unread "),
+        ("lunch", "-", "lunch -"),
+    ];
+    for (query, typed, want) in CASES {
+        assert_eq!(super::items::add_tip(query, typed), *want, "{query:?}");
+    }
 }
 
 /// A press on an offered chip types it, in place of the word it completes; a held operator's
@@ -224,6 +265,8 @@ const EVERY_COMMAND: &[&str] = &[
     "action:export-contacts",
     "action:new-view",
     "action:settings",
+    "action:keyboard-shortcuts",
+    "action:report-problem",
 ];
 
 /// Each row the panel draws for a command carries its key, and that key reads back as that

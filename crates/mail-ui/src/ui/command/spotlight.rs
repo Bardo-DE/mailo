@@ -15,7 +15,7 @@
 //! [`QUIET`](mail_ui_kit::debounce::QUIET), and an answer to text a newer keystroke has replaced
 //! is dropped, so Return runs a row on screen, not one from a query run afresh.
 
-use super::items::{Chips, chips, complete_syntax, take_chip};
+use super::items::{Chips, add_tip, chips, complete_syntax, take_chip, tip_of_key};
 use super::keys::{BarKey, Plain, Step, Typed, bar_key, step};
 use super::message;
 use super::panel::{Drawn, Fetch, Reads, World, nothing_to_list, panel_rows};
@@ -25,10 +25,12 @@ use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_core::client::search::without_operator;
 use mail_ui_kit::menu::anchor_at;
+use mail_ui_kit::press::on_primary;
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::{Bar, BarListing, BarOpen, Shell};
 use mail_ui_model::copy;
 use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::style::tokens::control_size::ControlSize;
@@ -93,7 +95,9 @@ pub(in crate::ui) fn Spotlight(
     // search holds has a remove button that takes it out. The keyboard stays in the field. A
     // press acts on the field as it is then, and only while it still shows the chip pressed.
     let (tokens, on_token, on_token_remove) = match &open.listing {
-        BarListing::Templates(_) | BarListing::Recipient(_) => (Vec::new(), None, None),
+        BarListing::Templates(_) | BarListing::Recipient(_) | BarListing::Tips(_) => {
+            (Vec::new(), None, None)
+        }
         // The person opened is the one chip; taking it out goes back to the search.
         BarListing::Person { person, .. } => (
             vec![person.shown().to_owned()],
@@ -102,15 +106,26 @@ pub(in crate::ui) fn Spotlight(
         ),
         BarListing::Message => (message::chips(&shell.read()), None, None),
         BarListing::Search => match chips(&text) {
+            // With nothing typed a chip is an example of its field; while a word is being
+            // completed it is what the press will type.
             Chips::Offered(offered) => (
-                offered.iter().map(|chip| (*chip).to_owned()).collect(),
+                offered
+                    .iter()
+                    .map(|tip| {
+                        if text.trim().is_empty() {
+                            tip.example.to_owned()
+                        } else {
+                            tip.typed.to_owned()
+                        }
+                    })
+                    .collect(),
                 Some(EventHandler::new(move |at: usize| {
                     let typed = field_text(&shell.peek());
                     let Chips::Offered(now) = chips(&typed) else {
                         return;
                     };
                     if let Some(chip) = now.get(at).filter(|chip| offered.get(at) == Some(chip)) {
-                        set_text(shell, pages, take_chip(&typed, chip));
+                        set_text(shell, pages, take_chip(&typed, chip.typed));
                     }
                 })),
                 None,
@@ -135,12 +150,13 @@ pub(in crate::ui) fn Spotlight(
         BarListing::Templates(_) => (LABEL, copy::menus::FIND_A_TEMPLATE),
         BarListing::Person { .. } => (LABEL, copy::fields::FIND),
         BarListing::Recipient(_) => (LABEL, copy::fields::ADD_A_PERSON),
+        BarListing::Tips(_) => (LABEL, copy::fields::FIND),
     };
     // A person's acts and New Message to…'s people are a pick list: the first row is lit as
     // typing narrows it, so Return writes to the one named.
     let picking = matches!(
         open.listing,
-        BarListing::Person { .. } | BarListing::Recipient(_)
+        BarListing::Person { .. } | BarListing::Recipient(_) | BarListing::Tips(_)
     );
     // The highlighted row, by its key: the UI kit's cursor names a row by what picking it hands back.
     // Typed text lights a row only once it names it, or once a key or the pointer chose one.
@@ -167,7 +183,11 @@ pub(in crate::ui) fn Spotlight(
             tokens,
             on_token,
             on_token_remove,
-            token_actions: (open.listing == BarListing::Message).then(|| message::steps(shell)).flatten(),
+            token_actions: match open.listing {
+                BarListing::Message => message::steps(shell),
+                BarListing::Search => Some(tips_button(shell)),
+                _ => None,
+            },
             suggestions: vec![SuggestionSection::bare(items)],
             // The rows are the person's to run before a key is typed, and Escape on an empty field
             // is ours: it leaves the panel (or the templates), the rows staying until then.
@@ -281,7 +301,10 @@ fn on_key(ctx: Ctx, keys: Keys, rows: &[mail_ui_kit::menu::MenuItem], event: Key
                     row.name.clone(),
                 )]
                 .into(),
-                BarListing::Person { .. } | BarListing::Templates(_) | BarListing::Message => {
+                BarListing::Person { .. }
+                | BarListing::Templates(_)
+                | BarListing::Message
+                | BarListing::Tips(_) => {
                     return;
                 }
             };
@@ -325,6 +348,14 @@ fn run_row(ctx: Ctx, key: &str) {
         }
         BarListing::Recipient(_) => super::person::write(ctx.shell, key),
         BarListing::Message => {}
+        BarListing::Tips(_) => {
+            let Some(tip) = tip_of_key(key) else {
+                return;
+            };
+            list_search(ctx.shell);
+            let search = add_tip(&ctx.shell.peek().search, tip.typed);
+            set_text(ctx.shell, ctx.pages, search);
+        }
         BarListing::Search => {
             let choice = super::sections::choice_of(&ctx.drawn.peek().results, key);
             super::act(ctx, choice);
@@ -340,6 +371,7 @@ fn field_text(shell: &Shell) -> String {
             listing:
                 BarListing::Templates(typed)
                 | BarListing::Recipient(typed)
+                | BarListing::Tips(typed)
                 | BarListing::Person { typed, .. },
             ..
         }) => typed.clone(),
@@ -360,6 +392,7 @@ fn set_text(mut shell: Signal<Shell>, mut pages: Signal<u32>, text: String) {
             open.moved = false;
             if let BarListing::Templates(typed)
             | BarListing::Recipient(typed)
+            | BarListing::Tips(typed)
             | BarListing::Person { typed, .. } = &mut open.listing
             {
                 *typed = text;
@@ -387,14 +420,46 @@ fn set_active(mut shell: Signal<Shell>, to: usize) {
     }
 }
 
-/// Escape in an empty field: back to the search from the templates, a person or New Message
-/// to…, else the panel goes and the keyboard goes back to the window.
+/// The help button at the end of the chips' line: the panel lists every search word.
+fn tips_button(mut shell: Signal<Shell>) -> Element {
+    rsx! {
+        Button {
+            bezel: Bezel::Toolbar,
+            size: ControlSize::Small,
+            image: ImagePosition::Only,
+            label: copy::aria::SEARCH_TIPS,
+            icon: Some(IconSource::Glyph(Icon::Info)),
+            title: Some(copy::aria::SEARCH_TIPS.to_owned()),
+            onclick: on_primary(move || {
+                if let Bar::Open(open) = &mut shell.write().bar {
+                    open.listing = BarListing::Tips(String::new());
+                    open.active = 0;
+                    open.moved = false;
+                }
+            }),
+        }
+    }
+}
+
+/// The panel lists the search again.
+fn list_search(mut shell: Signal<Shell>) {
+    if let Bar::Open(open) = &mut shell.write().bar {
+        open.listing = BarListing::Search;
+        open.active = 0;
+    }
+}
+
+/// Escape in an empty field: back to the search from the templates, a person, the search words
+/// or New Message to…, else the panel goes and the keyboard goes back to the window.
 fn back(shell: Signal<Shell>) {
     let mut shell = shell;
     if let Bar::Open(open) = &mut shell.write().bar
         && matches!(
             open.listing,
-            BarListing::Templates(_) | BarListing::Person { .. } | BarListing::Recipient(_)
+            BarListing::Templates(_)
+                | BarListing::Person { .. }
+                | BarListing::Recipient(_)
+                | BarListing::Tips(_)
         )
     {
         open.listing = BarListing::Search;

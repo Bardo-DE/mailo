@@ -1,23 +1,33 @@
 //! The sidebar's one menu, under the chevron at the right of the foot: Tidy Up…, Profiles… where
-//! there are several, Settings and the sidebar's own toggle.
+//! there are several, Settings, the sidebar's own toggle, the keyboard shortcuts and Report a
+//! Problem.
 //!
 //! Everything else the foot once listed has a home of its own: what was opened lately and the
 //! drafts put aside are ⌘K's Recent, History is in ⌘K, and New Space is in the Space's menu, a
 //! right click on the foot. What the rows are is data ([`menu_items`]) and pure, so a table test
 //! can say what the menu lists; [`MoreMenu`] draws the button and acts on a pick.
 
-use crate::ui::command::{Acts, Command, Profiles, Settings, Sidebar, TidyUp, perform};
+use crate::ui::command::{
+    Acts, Command, KeyboardShortcuts, Profiles, ReportProblem, Settings, Sidebar, TidyUp, perform,
+};
 use dioxus::prelude::*;
-use mail_ui_kit::actions::tip_standard;
+use mail_ui_kit::actions::{tip, tip_standard};
+use mail_ui_kit::view::Shortcut;
 use mail_ui_kit::widgets::pull_down_button::{PullDownButton, PullDownFace};
 use mail_ui_model::copy;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
-/// The menu's rows: Tidy Up…, Profiles… when there are `several`, Settings and the sidebar's
-/// toggle, named by whether the sidebar is pinned open (`sidebar`).
-pub(super) fn menu_items(sidebar: bool, several: bool) -> Vec<MenuItem<&'static dyn Command>> {
+/// The menu's rows: Tidy Up…, Profiles… when there are `several`, Settings, the sidebar's toggle,
+/// named by whether the sidebar is pinned open (`sidebar`), and the two of Help, the first with
+/// the key that opens it (`help`).
+pub(super) fn menu_items(
+    sidebar: bool,
+    several: bool,
+    help: Option<ui_components::prelude::Shortcut>,
+) -> Vec<MenuItem<&'static dyn Command>> {
+    let shortcuts = row(&KeyboardShortcuts, KeyboardShortcuts.label());
     let toggle = if sidebar {
         copy::menus::HIDE_SIDEBAR
     } else {
@@ -31,6 +41,12 @@ pub(super) fn menu_items(sidebar: bool, several: bool) -> Vec<MenuItem<&'static 
             row(&Settings, Settings.label())
                 .with_key(tip_standard(keymap::StandardAction::Settings)),
             row(&Sidebar, toggle).with_key(tip_standard(keymap::StandardAction::ToggleSidebar)),
+            MenuItem::Separator,
+            match help {
+                Some(keys) => shortcuts.with_key(keys),
+                None => shortcuts,
+            },
+            row(&ReportProblem, ReportProblem.label()),
         ])
         .collect()
 }
@@ -53,7 +69,7 @@ pub(in crate::ui) fn MoreMenu(
     let mut tool = use_signal(|| None::<MountedRef>);
     let profiles = mail_ui_kit::profiles::use_profiles();
     let items = if open() {
-        menu_items(side.shown(), profiles.read().len() > 1)
+        menu_items(side.shown(), profiles.read().len() > 1, tip(Shortcut::Help))
     } else {
         Vec::new()
     };
@@ -94,7 +110,7 @@ mod tests {
     #[test]
     fn the_menu_names_profiles_only_when_there_are_several() {
         let names = |several| {
-            menu_items(true, several)
+            menu_items(true, several, None)
                 .iter()
                 .any(|item| format!("{item:?}").contains(copy::menus::PROFILES))
         };

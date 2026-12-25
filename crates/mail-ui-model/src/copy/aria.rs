@@ -313,3 +313,9 @@ pub fn remove_profile(name: &str) -> String {
 
 /// The list that holds Add Profile….
 pub const ADD_A_PROFILE: &str = "Add a Profile";
+/// The help button beside the search field.
+pub const SEARCH_TIPS: &str = "Search Tips";
+/// The shortcuts sheet's field.
+pub const FILTER_SHORTCUTS: &str = "Search Shortcuts";
+/// The text a problem report would share.
+pub const REPORT_TEXT: &str = "What Would Be Shared";

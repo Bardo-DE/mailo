@@ -15,6 +15,7 @@ pub mod ask;
 pub mod copy;
 pub mod damage;
 pub mod fetching;
+pub mod report;
 pub mod selection;
 pub mod settings;
 pub mod watched;

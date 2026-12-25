@@ -5,7 +5,8 @@
 //! over all of them — proptested against the SQL that answers it. This turns a typed line into
 //! it, so "from Bob about the invoice, some time last year" is a question a person can ask.
 //!
-//! The vocabulary is the one every mail client uses, because the point is to be guessable:
+//! The vocabulary is the one every mail client uses, because the point is to be guessable. The
+//! fields are [`crate::operators`]'s table; this file is how a line is split and joined:
 //!
 //! ```text
 //! from:ada  to:bob  subject:lunch      a word in that field
@@ -37,13 +38,8 @@
 //! dinner` is Ada's mail about lunch or dinner. Two words joined that way are searched each on
 //! its own rather than together.
 
-use jiff::Timestamp;
-use jiff::civil::Date;
 use mail_domain::AccountId;
-use mail_domain::{
-    Category, DateRange, FileNameMatch, Filter, LabelId, MailboxRole, ReadState, Star, TextMatch,
-    Words,
-};
+use mail_domain::{Filter, LabelId, MailboxRole, TextMatch, Words};
 
 /// Resolve one name against `mail_core::query::known_labels`, for [`parse_with`].
 ///
@@ -316,150 +312,8 @@ fn term(token: &Token, zone: &jiff::tz::TimeZone, names: &dyn Names) -> Option<F
     if value.is_empty() {
         return None;
     }
-    let matched = |v: &str| TextMatch::Contains(v.to_owned());
-    let filter = match field.to_ascii_lowercase().as_str() {
-        "from" => Filter::From(matched(value)),
-        "to" => Filter::To(matched(value)),
-        // The Cc line alone: `to:` reads everyone the conversation was addressed to, copied or not.
-        "cc" => Filter::Cc(matched(value)),
-        "subject" => Filter::Subject(matched(value)),
-        "has" => match value.to_ascii_lowercase().as_str() {
-            "attachment" | "attachments" | "file" => Filter::HasAttachment,
-            _ => return None,
-        },
-        "filename" => Filter::FileName(match value.strip_prefix("*.") {
-            Some(extension) if !extension.is_empty() => {
-                FileNameMatch::Extension(extension.to_owned())
-            }
-            _ => FileNameMatch::Contains(value.to_owned()),
-        }),
-        "is" => match value.to_ascii_lowercase().as_str() {
-            "unread" => Filter::Read(ReadState::Unread),
-            "read" => Filter::Read(ReadState::Read),
-            "starred" | "flagged" => Filter::Starred(Star::Starred),
-            "unstarred" => Filter::Starred(Star::Unstarred),
-            "pinned" => Filter::Pinned,
-            "snoozed" => Filter::Snoozed,
-            // Starred or pinned. The one `Or` a term stands for.
-            "kept" => crate::mailbox_filter::kept_filter(),
-            // Whoever is on the VIP list when the filter is asked, not whoever was when it was
-            // typed: a saved view or a rule that says it follows the list.
-            "vip" | "vips" => Filter::Vip,
-            _ => return None,
-        },
-        "in" => Filter::InMailbox(mailbox(value)?),
-        // A name that is not one of Gmail's tabs is text, like any unknown value.
-        "category" => Filter::Category(Category::named(value)?),
-        "label" => match names.labels(value).as_slice() {
-            // Nothing bears that name: the term becomes text, like any other unknown one.
-            [] => return None,
-            [one] => Filter::HasLabel(*one),
-            // The same word on more than one account. `Or`, because the user meant the word.
-            many => Filter::Or(many.iter().map(|id| Filter::HasLabel(*id)).collect()),
-        },
-        // `before` is exclusive and `after` inclusive, matching `DateRange`'s own `>= from` and
-        // `< to`: a day named is a whole day, and "before the 25th" should not include it.
-        "before" => Filter::Date(DateRange {
-            from: None,
-            to: Some(midnight(value, zone)?),
-        }),
-        "after" => Filter::Date(DateRange {
-            from: Some(midnight(value, zone)?),
-            to: None,
-        }),
-        // Counted back from whenever the filter is asked, so a saved search or a rule means
-        // "the last week" each time it runs.
-        "newer" | "newer_than" => Filter::NewerThan(span(value)?),
-        "older" | "older_than" => Filter::OlderThan(span(value)?),
-        "account" => match names.accounts(value).as_slice() {
-            [] => return None,
-            [one] => Filter::Account(one.clone()),
-            many => Filter::Or(many.iter().cloned().map(Filter::Account).collect()),
-        },
-        "larger" => Filter::Larger(bytes(value)?),
-        "smaller" => Filter::Smaller(bytes(value)?),
-        "size" => match value.as_bytes().first()? {
-            b'>' => Filter::Larger(bytes(&value[1..])?),
-            b'<' => Filter::Smaller(bytes(&value[1..])?),
-            _ => return None,
-        },
-        _ => return None,
-    };
-    Some(wrap(filter))
-}
-
-fn mailbox(value: &str) -> Option<MailboxRole> {
-    // A value that names no mailbox is not a mailbox filter.
-    value.parse().ok()
-}
-
-/// The start of a named day, in the reader's zone.
-///
-/// In their zone and not UTC for the reason every date in this project is: "after 2026-09-22"
-/// typed in Taipei means after midnight there, which is eight hours before midnight in London.
-fn midnight(value: &str, zone: &jiff::tz::TimeZone) -> Option<Timestamp> {
-    // A value that is no date is no bound, and a midnight past the last instant is none either.
-    let date = Date::strptime("%Y-%m-%d", value).ok()?;
-    zone.to_timestamp(date.to_datetime(jiff::civil::Time::midnight()))
-        // a midnight past the last instant is no bound
-        .ok()
-}
-
-/// A span typed as a count and a unit: `7d`, `2w`, `3m` (months of thirty days), `1y`. A bare
-/// count is days.
-fn span(value: &str) -> Option<u32> {
-    let value = value.trim();
-    let (count, unit) = match value.char_indices().last()? {
-        (at, unit) if unit.is_ascii_alphabetic() => (&value[..at], unit.to_ascii_lowercase()),
-        _ => (value, 'd'),
-    };
-    // A count that is not a number is not a span: the term is read as text.
-    let count: u32 = count.parse().ok().filter(|n| *n > 0)?;
-    let days = match unit {
-        'd' => count,
-        'w' => count.checked_mul(7)?,
-        'm' => count.checked_mul(30)?,
-        'y' => count.checked_mul(365)?,
-        _ => return None,
-    };
-    Some(days)
-}
-
-/// A size typed as bytes, or with `K`, `M` or `G` (powers of 1024, as sizes are shown): `500`,
-/// `100K`, `5M`, `1.5M`.
-fn bytes(value: &str) -> Option<u64> {
-    let value = value.trim();
-    let (number, scale) = match value.char_indices().last()? {
-        (at, unit) if unit.is_ascii_alphabetic() => {
-            let scale: u64 = match unit.to_ascii_uppercase() {
-                'B' => 1,
-                'K' => 1024,
-                'M' => 1024 * 1024,
-                'G' => 1024 * 1024 * 1024,
-                _ => return None,
-            };
-            (&value[..at], scale)
-        }
-        _ => (value, 1),
-    };
-    // A whole number, or one with a decimal part, multiplied out in thousandths so `1.5M`
-    // needs no float.
-    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
-    if whole.is_empty() && fraction.is_empty() {
-        return None;
-    }
-    let whole: u64 = if whole.is_empty() {
-        0
-    } else {
-        // A size that is not a number is not a size: the term is read as text.
-        whole.parse().ok()?
-    };
-    let fraction = format!("{fraction:0<3}");
-    // Likewise a fraction that is not digits.
-    let thousandths: u64 = fraction.get(..3)?.parse().ok()?;
-    whole
-        .checked_mul(scale)?
-        .checked_add(thousandths.checked_mul(scale)? / 1000)
+    // A field or value the table has no row for is a word.
+    crate::operators::read(field, value, zone, names).map(wrap)
 }
 
 /// A filter written back in the search language, as near as it goes.
@@ -522,6 +376,7 @@ mod tests;
 #[cfg(test)]
 mod category_tests {
     use super::*;
+    use mail_domain::Category;
 
     fn parsed(input: &str) -> Filter {
         parse_with(input, &jiff::tz::TimeZone::UTC, &super::unnamed)
@@ -567,6 +422,7 @@ mod category_tests {
 #[cfg(test)]
 mod filename_tests {
     use super::*;
+    use mail_domain::FileNameMatch;
 
     fn parsed(input: &str) -> Filter {
         parse_with(input, &jiff::tz::TimeZone::UTC, &super::unnamed)

@@ -1,8 +1,22 @@
 use mail_core::Store;
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// The last lines of the log, cleaned, for Report a Problem. In memory alone: no file is written.
+static RECENT: Mutex<mail_logic::report::Recent> = Mutex::new(mail_logic::report::Recent::new());
+
+/// The lines [`RECENT`] holds now.
+fn recent_log() -> Vec<String> {
+    // A push that panicked left whole lines behind it, so a poisoned list is still the list.
+    RECENT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .lines()
+}
 
 /// The one logger. What the libraries warn of (`log::warn!`) goes to stderr as a line, the way
 /// they printed it before they logged: no level, no target, the text is the whole message. Which
-/// records it writes is [`mail_app::edge::logged`]'s.
+/// records it writes is [`mail_app::edge::logged`]'s, and which it keeps for a problem report
+/// [`mail_app::edge::kept`]'s.
 struct Stderr;
 
 impl log::Log for Stderr {
@@ -11,6 +25,13 @@ impl log::Log for Stderr {
     }
 
     fn log(&self, record: &log::Record<'_>) {
+        if mail_app::edge::kept(record.level(), record.target()) {
+            RECENT.lock().unwrap_or_else(PoisonError::into_inner).push(
+                record.level().as_str(),
+                record.target(),
+                &record.args().to_string(),
+            );
+        }
         if self.enabled(record.metadata()) {
             eprintln!("{}", record.args());
         }
@@ -207,10 +228,7 @@ fn main() {
         // were theirs.
         let legacy = mail_ui_kit::appearance::legacy(&config);
         let ids = mail_os::process::block_on(account_ids(&store));
-        let dirs = Some(mail_ui_kit::appearance::WindowDirs {
-            config: config.clone(),
-            state,
-        });
+        let dirs = Some(mail_ui_kit::appearance::WindowDirs { config, state });
         // The stored Spaces, or a first run over the accounts, written where the window
         // keeps them.
         let spaces = mail_ui_kit::space::boot(dirs.as_ref(), &ids, &legacy);
@@ -219,9 +237,9 @@ fn main() {
             look,
             spaces,
             dirs,
-            Some(config),
             start.unwrap_or_else(mail_ui_model::ask::Open::raise),
             mail_core::client::profile::Profiles::new(roots, current),
+            Arc::new(recent_log),
         ) {
             eprintln!("mailo: the window could not open: {why}");
             std::process::exit(1);

@@ -75,6 +75,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         client,
         profiles,
         resident,
+        report,
     } = program;
     let profile = profiles.current().clone();
     // Held past the windows: what they were still writing as they closed is waited for.
@@ -135,6 +136,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         .with_context(mail_ui_kit::profiles::OpenProfile(std::sync::Arc::new(
             mail_os::profile_window::open,
         )))
+        .with_context(report)
         .with_context(icons)
         .with_context(found)
         // The count of the configuration files a window writes (key bindings, Spaces).

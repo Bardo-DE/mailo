@@ -251,3 +251,5 @@ pub const RENAME: &str = "Rename";
 /// Another profile's window, opened or brought forward.
 pub const OPEN_IN_NEW_WINDOW: &str = "Open in Its Window";
 pub const REMOVE_PROFILE: &str = "Remove Profile…";
+/// Report a Problem: open the project's new-issue page.
+pub const OPEN_ISSUE_PAGE: &str = "Open the Issue Page";

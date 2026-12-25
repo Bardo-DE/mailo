@@ -53,11 +53,12 @@ const IDS: &[(Shortcut, &str)] = &[
     (Shortcut::ReplyAll, "mail.reply-all"),
     (Shortcut::Forward, "mail.forward"),
     (Shortcut::Compose, "mail.compose"),
+    (Shortcut::Help, "mail.help"),
 ];
 
 /// Chords an action has besides its keys in [`DEFAULTS`]: Shift with an arrow extends the
 /// selection as Shift with its letter does.
-const ALSO: &[(Shortcut, &str)] = &[
+pub(crate) const ALSO: &[(Shortcut, &str)] = &[
     (Shortcut::ExtendNext, "Shift+Down"),
     (Shortcut::ExtendPrevious, "Shift+Up"),
 ];
@@ -109,7 +110,7 @@ pub enum Own {
 }
 
 /// Each [`Own`] action with its id and its default chords. `Primary` is ⌘ or Ctrl.
-const OWN: &[(Own, &str, &[&str])] = &[
+pub(crate) const OWN: &[(Own, &str, &[&str])] = &[
     (Own::Search, "mail.search", &["Primary+K"]),
     (
         Own::Strikethrough,

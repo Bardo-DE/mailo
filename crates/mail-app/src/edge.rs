@@ -82,9 +82,46 @@ pub fn logged(level: log::Level, target: &str) -> bool {
     level <= log::Level::Warn && !INPUT_PARSERS.contains(&root)
 }
 
+/// The crates whose records are kept for a problem report: mailo's own. What another library
+/// says may quote the mail it was handed, which no cleaning can be sure to recognise.
+const OWN: &[&str] = &[
+    "mailo",
+    "mail_app",
+    "mail_appkit",
+    "mail_auth",
+    "mail_backends",
+    "mail_core",
+    "mail_discover",
+    "mail_domain",
+    "mail_logic",
+    "mail_net",
+    "mail_os",
+    "mail_proto",
+    "mail_store",
+    "mail_ui",
+    "mail_ui_kit",
+    "mail_ui_model",
+];
+
+/// Whether the one logger keeps a record at `level` from `target` in memory for a problem
+/// report: info and above, from mailo itself.
+pub fn kept(level: log::Level, target: &str) -> bool {
+    let root = target.split("::").next().unwrap_or_default(); // a split always has a first part
+    level <= log::Level::Info && OWN.contains(&root)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_keeps_mailos_own_records_at_info_and_above() {
+        assert!(kept(log::Level::Info, "mail_core::client"));
+        assert!(kept(log::Level::Error, "mailo"));
+        assert!(!kept(log::Level::Debug, "mail_core::client"));
+        assert!(!kept(log::Level::Error, "mail_parser::decoders"));
+        assert!(!kept(log::Level::Warn, "html5ever::tree_builder"));
+    }
 
     fn taken(words: &[&str]) -> Result<(Vec<String>, Option<String>), String> {
         take_profile_flag(words.iter().map(|word| (*word).to_owned()))

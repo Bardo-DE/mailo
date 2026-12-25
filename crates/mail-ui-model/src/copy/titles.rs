@@ -117,3 +117,7 @@ pub const PROFILES: &str = "Profiles";
 pub const NEW_PROFILE: &str = "New Profile";
 pub const PROFILE_NOT_REMOVED: &str = "The Profile Wasn’t Removed";
 pub const PROFILE_NOT_OPENED: &str = "The Profile Wasn’t Opened";
+/// The sheet that lists the keyboard shortcuts.
+pub const KEYBOARD_SHORTCUTS: &str = "Keyboard Shortcuts";
+/// The sheet that shows what a problem report would share.
+pub const REPORT_PROBLEM: &str = "Report a Problem";

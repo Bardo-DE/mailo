@@ -690,6 +690,13 @@ fn Opened(boot: Booted) -> Element {
             }
             return;
         }
+        // The shortcuts sheet and Report a Problem likewise: the sheet's field takes letters.
+        if shell.read().help.is_some() {
+            if key == "Escape" {
+                super::help::close(shell);
+            }
+            return;
+        }
         // A message's headers or source likewise: Esc closes the sheet, and no key reaches the
         // rows behind it.
         if shell.read().raw.is_some() {
@@ -985,6 +992,7 @@ fn Opened(boot: Booted) -> Element {
                     let _ = open_composer(&client, shell, Writes::New).await;
                 });
             }
+            Shortcut::Help => super::help::open_shortcuts(shell),
             _ => {
                 // The picked conversations, or with none picked the open one. Resolved against
                 // their own summaries, so the keyboard reaches exactly what their rows offer and
@@ -1150,6 +1158,9 @@ fn Opened(boot: Booted) -> Element {
             }
             if shell.read().raw.is_some() {
                 crate::reader::reading::RawSheet { shell }
+            }
+            if shell.read().help.is_some() {
+                super::help::HelpSheets { shell }
             }
             if shell.read().no_account {
                 super::no_account::NoAccountAlert { shell }

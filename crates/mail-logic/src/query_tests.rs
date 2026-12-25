@@ -2,6 +2,7 @@
 //! `OR`. The rest are tested from the window's side, in `mail-app/tests/app/searching.rs`.
 
 use super::*;
+use mail_domain::{ReadState, Star};
 fn account(n: u128) -> AccountId {
     mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(n))
 }

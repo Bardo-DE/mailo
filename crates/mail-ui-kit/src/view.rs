@@ -233,6 +233,15 @@ impl BarOpen {
     }
 }
 
+/// A sheet of the Help kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HelpSheet {
+    /// Every keyboard shortcut, narrowed by what is typed.
+    Shortcuts(String),
+    /// Report a Problem: the text that would be shared.
+    Report,
+}
+
 /// What the bar's panel lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BarListing {
@@ -252,6 +261,10 @@ pub enum BarListing {
         person: crate::person::Person,
         typed: String,
     },
+    /// The words the search understands, from the help button beside the field, narrowed by the
+    /// text held here; picking one puts it in the search. The list's search is left alone until
+    /// then.
+    Tips(String),
     /// New Message to…: the book's people for the text held here; picking one writes to them.
     /// The list's search is left alone.
     Recipient(String),
@@ -790,6 +803,8 @@ pub struct Shell {
     pub applying_rules: Option<Vec<ThreadId>>,
     /// The Tidy Up sheet while it is open, at the age chosen. `None` is closed.
     pub tidying: Option<Age>,
+    /// The help sheet over the window, if one is up.
+    pub help: Option<HelpSheet>,
     /// A new message was asked for with no account to send it from: the alert that says so,
     /// and offers Add Account, is up.
     pub no_account: bool,
@@ -918,6 +933,7 @@ impl Default for Shell {
             reporting: None,
             applying_rules: None,
             tidying: None,
+            help: None,
             no_account: false,
             undo: mail_logic::undo::UndoStack::default(),
             preview: None,
@@ -1703,6 +1719,8 @@ pub enum Shortcut {
     /// The one shortcut here that does not act on the conversation under the cursor, which is
     /// why it is also the one that works with an empty mailbox.
     Compose,
+    /// Show the sheet of every keyboard shortcut.
+    Help,
 }
 
 /// The shortcut a key press means with the keys the window ships with, or `None` for a key that
@@ -1744,7 +1762,8 @@ pub fn op_for_selection(shortcut: Shortcut, summaries: &[ThreadSummary]) -> Opti
         | Shortcut::Previous
         | Shortcut::ExtendNext
         | Shortcut::ExtendPrevious
-        | Shortcut::Back => &[],
+        | Shortcut::Back
+        | Shortcut::Help => &[],
         // Both open or carry rather than performing a payload-free operation. `TogglePin` needs
         // the clock as well as the state, so it goes through `pin_op` instead, and `ToggleMute`
         // the state of every picked conversation at once (`mute_for_all`). `Compose` is not

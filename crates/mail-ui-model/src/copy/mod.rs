@@ -26,6 +26,7 @@ pub mod errors;
 pub mod facts;
 pub mod fields;
 pub mod headers;
+pub mod help;
 pub mod menus;
 pub mod status;
 pub mod titles;

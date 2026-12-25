@@ -79,6 +79,15 @@
 .tidy-sheet { display: flex; flex-direction: column; min-width: 0; }
 .tidy-title { padding: var(--s-20) var(--s-20) 0; }
 .tidy-sheet > .sheet-actions { padding: 0 var(--s-20) var(--s-20); }
+/* The Keyboard Shortcuts and Report a Problem sheets. */
+.help-sheet { display: flex; flex-direction: column; gap: var(--s-12); padding: var(--s-20); min-width: 0; width: 640px; max-width: 100%; box-sizing: border-box; }
+.help-scroll { max-height: 60vh; overflow: auto; }
+.report-text {
+  max-height: 50vh; overflow: auto; padding: var(--s-10) var(--s-12); box-sizing: border-box;
+  font-family: var(--font-code); font-size: var(--fs-meta); line-height: var(--lh-read); color: var(--ink);
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  background: var(--surface-2); border: var(--hair) solid var(--line-soft); border-radius: var(--r-tiny);
+}
 /* The Add Account window: each step is one column, centred in the window: a bold title, the body
    in the soft ink, and a row of buttons at the end with the default last. An account's own page in Settings
    (`settings_window::account`) lines its Remove Account… up under its servers, at the end. */

@@ -43,6 +43,7 @@ pub const DEFAULTS: &[(Shortcut, &[&str])] = &[
     (Shortcut::ReplyAll, &["a"]),
     (Shortcut::Forward, &["f"]),
     (Shortcut::Compose, &["c"]),
+    (Shortcut::Help, &["?"]),
 ];
 
 /// Keys the window keeps for itself, which no action can be given: Esc closes, Enter and Space
@@ -248,6 +249,7 @@ pub fn name(action: Shortcut) -> &'static str {
         Shortcut::ReplyAll => "Reply all",
         Shortcut::Forward => "Forward",
         Shortcut::Compose => "Compose",
+        Shortcut::Help => copy::menus::KEYBOARD_SHORTCUTS,
     }
 }
 
