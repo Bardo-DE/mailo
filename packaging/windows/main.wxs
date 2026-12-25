@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="windows-1252"?>
 <!--
-  mailo's Windows installer, for WiX Toolset v3 through cargo-wix, which the `package` job in
-  .github/workflows/ci.yml runs on this file after a release build. cargo-wix defines Version, CargoTargetDir and CargoTargetBinDir. The icon,
-  packaging/windows/mailo.ico, is copied to $(var.CargoTargetDir)\wix\mailo.ico before this is built
-  (the `package` job in .github/workflows/ci.yml).
+  mailo's Windows installer, for WiX Toolset v3 through cargo-wix, which
+  packaging/windows/msi.ps1 runs on this file after a release build. cargo-wix defines Version,
+  CargoTargetDir and CargoTargetBinDir. The icon, packaging/windows/mailo.ico, is copied to
+  $(var.CargoTargetDir)\wix\mailo.ico before this is built.
 
   Per machine, into Program Files\mailo, with a Start menu entry. mailo is registered as a handler
   for mailto: links (Settings, Apps, Default apps), which starts `mailo.exe "mailto:…"`, the
@@ -39,7 +39,12 @@
             InstallScope="perMachine"
             SummaryCodepage="1252" />
 
+        <!--
+          Same-version upgrades: every daily has Cargo.toml's version, and without this each
+          would install beside the one before (Windows Installer compares three fields only).
+        -->
         <MajorUpgrade
+            AllowSameVersionUpgrades="yes"
             Schedule="afterInstallInitialize"
             DowngradeErrorMessage="A newer version of [ProductName] is already installed. Setup will now exit." />
 

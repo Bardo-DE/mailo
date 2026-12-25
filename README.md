@@ -69,33 +69,37 @@ the least exercised.
 ## Install
 
 Take mailo from [the releases](https://github.com/Bardo-DE/mailo/releases)
-(`.github/workflows/release.yml`). Every push to master publishes a **daily**, a pre-release tagged
-`daily-<build>` (the newest five are kept); a tag `vX.Y.Z` drafts a **stable** release, published
-by hand. Each release holds:
+(`.github/workflows/release.yml`). A push to master publishes a **daily**, a pre-release tagged
+`daily-<build>` (the newest five are kept), whose notes list the commits since the daily before. A
+tag `vX.Y.Z` drafts a **stable** release with that version's section of `CHANGELOG.md`, published
+by hand. Nothing is released unless the checks (`.github/workflows/ci.yml`) pass on that commit
+and every package installs, starts and uninstalls on a clean machine. Each release holds:
 
 | OS | Package |
 | --- | --- |
 | macOS (Apple silicon) | `mailo-<version>.dmg` holding `mailo.app`, and the zip the updater takes |
-| Debian, Ubuntu | `mailo-<version>-amd64.deb` |
-| Fedora | `mailo-<version>-x86_64.rpm` |
+| Debian, Ubuntu (24.04 or newer) | `mailo-<version>-amd64.deb`, `mailo-<version>-arm64.deb` |
+| Fedora | `mailo-<version>-x86_64.rpm`, `mailo-<version>-aarch64.rpm` |
+| Windows (x64) | `mailo-<version>-x86_64.msi` |
+| Any Linux with Flatpak (x86_64) | `mailo-<version>-x86_64.flatpak` |
 
-and `update.json`, the signed manifest the app's updater reads (each file's SHA-256, signed with
-the Ed25519 key whose public half is `packaging/update-key.pub`). A daily's packages are versioned
-`<version>~daily.<build>`, so a package manager orders it before the release it leads to. The
-Windows MSI (`mailo-x86_64.msi`) is not released yet: take it from a CI run's artifacts (the
-`package` job of `.github/workflows/ci.yml`).
+and `update.json`, the signed manifest the app's updater reads (the SHA-256 of the files it
+names, signed with the Ed25519 key whose public half is `packaging/update-key.pub`). Only
+`mailo.app` updates itself. A daily's `.deb` and `.rpm` are versioned `<version>~daily.<build>`,
+so a package manager orders it before the release it leads to.
 
 ```sh
 sudo apt install ./mailo-*.deb          # Debian, Ubuntu
 sudo dnf install ./mailo-*.rpm          # Fedora
+flatpak install --user ./mailo-*.flatpak  # Flatpak; the runtime comes from Flathub
 ```
 
 The macOS and Windows packages are unsigned. macOS says the developer cannot be verified: open
 mailo once from Finder with Control-click, Open. Windows SmartScreen warns about an unrecognised
 app: More info, Run anyway.
 
-`./scripts/package.sh` also builds a Flatpak (`packaging/flatpak/`) if `flatpak-builder` is
-installed; CI does not publish one. `dist/install.sh` installs from a checkout into `/usr/local`
+`./scripts/package.sh` builds the `.deb`, `.rpm` and Flatpak from a checkout.
+`dist/install.sh` installs from a checkout into `/usr/local`
 along with a systemd user unit, `mailo-watch.service`, that runs `mailo watch` from login
 (`dist/install.sh --dry-run` prints every step; `dist/uninstall.sh` removes it again, and leaves
 your mail and settings).
@@ -121,9 +125,9 @@ cargo build --release -p mail-app      # produces target/release/mailo
   regional face CJK mail is set in.
 - **macOS:** Xcode's command line tools. `./packaging/macos/bundle.sh` makes `mailo.app` and the
   `.dmg` in `target/macos/`.
-- **Windows:** Visual Studio's build tools. CI builds the release with
-  `--no-default-features`, then `cargo wix --package mail-app` with `packaging/windows/main.wxs`
-  makes the MSI (WiX Toolset v3).
+- **Windows:** Visual Studio's build tools. `./packaging/windows/msi.ps1` builds with
+  `--no-default-features` and makes the MSI with `cargo wix` and `packaging/windows/main.wxs`
+  (WiX Toolset v3).
 
 The default features (`desktop`, `anyview`) add links to the UI kit desktop's own services and previews of every other kind of attachment;
 the macOS and Windows packages are built without them.
