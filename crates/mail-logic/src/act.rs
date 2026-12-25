@@ -72,6 +72,11 @@ impl ThreadView {
                         m.star = *star;
                     }
                 }
+                Change::MessageMark(m, mark, membership) => {
+                    if let Some(m) = self.message_mut(*m) {
+                        m.marks = m.marks.set(*mark, *membership);
+                    }
+                }
                 Change::MessageFlag(m, hue) => {
                     if let Some(m) = self.message_mut(*m) {
                         m.flag = *hue;
@@ -450,6 +455,7 @@ fn messages_in(patch: &Patch) -> Vec<MessageId> {
         .filter_map(|change| match change {
             Change::MessageRead(m, _)
             | Change::MessageStar(m, _)
+            | Change::MessageMark(m, _, _)
             | Change::MessageMailbox(m, _)
             | Change::MessageLabel(m, _, _)
             | Change::MessageDelete(m) => Some(*m),

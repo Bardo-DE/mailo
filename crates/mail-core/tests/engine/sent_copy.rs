@@ -524,3 +524,96 @@ async fn an_imap_account_whose_server_names_no_sent_mailbox_keeps_its_copy_here(
             .contains("Bcc: dee@example.test\r\n")
     );
 }
+
+/// Puts a message here for the draft of `it` to answer, and makes the draft its reply.
+async fn answering(it: &Sending) -> MessageId {
+    let parent = Message {
+        account: acct_account(),
+        body: Body::Absent,
+        ..mail_domain::testing::message(1, "bea@example.test", "lunch", "")
+    };
+    let id = parent.id;
+    let draft = Draft {
+        in_reply_to: Some(id),
+        state: SendState::Queued,
+        ..it.draft.clone()
+    };
+    in_write!(it.store, |write| mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![
+                Change::MessageUpsert(Box::new(parent)),
+                Change::DraftUpsert(Box::new(draft)),
+            ],
+        },
+        now(),
+    )
+    .await
+    .unwrap());
+    id
+}
+
+async fn marks_of(store: &Store, id: MessageId) -> ReplyMarks {
+    in_read!(store, |reader| read::message(&mut reader, id)
+        .await
+        .unwrap()
+        .expect("the parent is held")
+        .marks)
+}
+
+/// The message a reply answers is marked once the server has taken the reply, and not for one
+/// taken back before it left or one that never got there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_a_reply_the_server_accepted_marks_what_it_answers() {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Case {
+        Accepted,
+        Undone,
+        Failed,
+    }
+    for case in [Case::Accepted, Case::Undone, Case::Failed] {
+        let smtp = match case {
+            Case::Accepted | Case::Undone => serve_smtp(SmtpSeen::default()).await,
+            // A port nothing listens on any more.
+            Case::Failed => TcpListener::bind("127.0.0.1:0")
+                .await
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port(),
+        };
+        let imap = serve_imap(Stored::default(), false).await;
+        let mut it = compose(smtp, imap, false).await;
+        let parent = answering(&it).await;
+        assert!(
+            marks_of(&it.store, parent).await.is_empty(),
+            "queued: {case:?}"
+        );
+        if case == Case::Undone {
+            in_write!(it.store, |write| mail_core::compose::unsend(
+                &mut write,
+                it.draft.id,
+                now()
+            )
+            .await
+            .unwrap());
+        }
+
+        let cancel = CancellationToken::new();
+        let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
+
+        assert_eq!(
+            report.submitted,
+            usize::from(case == Case::Accepted),
+            "{case:?}: {report:?}"
+        );
+        let marks = marks_of(&it.store, parent).await;
+        assert_eq!(
+            marks.contains(ReplyMark::Replied),
+            case == Case::Accepted,
+            "{case:?}: {marks:?}"
+        );
+    }
+}

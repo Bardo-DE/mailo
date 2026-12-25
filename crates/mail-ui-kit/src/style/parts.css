@@ -56,6 +56,8 @@
 .meter { display: grid; gap: var(--s-4); width: 100%; min-width: 0; }
 /* A VIP's mark, beside their name in a row and in the reader: small, and in the quiet ink. */
 .vip-mark { display: inline-flex; align-items: center; flex: none; color: var(--ink-faint); }
+/* The mark of a message replied to or forwarded, in a row's tail and in the reader's header. */
+.reply-mark { display: inline-flex; align-items: center; flex: none; color: var(--ink-soft); }
 /* The middle of a page with nothing on it, the reader's and the composer's. */
 .reader-empty { flex: 1; display: grid; place-items: center; padding: var(--s-22); }
 /* A header line (`lines`), read or written: its label in one column, its value from the same x. */

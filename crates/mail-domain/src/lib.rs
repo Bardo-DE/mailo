@@ -115,7 +115,7 @@ pub use smime::{
 };
 pub use state::{
     Attachments, FollowUp, IsDefault, LabelOrigin, MailboxRole, MailboxSet, Membership, Mute, Pin,
-    ReadState, Snooze, Star, Threading,
+    ReadState, ReplyMark, ReplyMarks, Snooze, Star, Threading,
 };
 pub use template::Template;
 pub use term::Term;

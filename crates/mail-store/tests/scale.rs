@@ -144,6 +144,7 @@ fn record(account: &AccountId, thread: ThreadId, raw: BlobHash, n: i64) -> Recor
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: Hue::Red,
+        marks: Default::default(),
         role: MailboxRole::Inbox,
         labels: Vec::new(),
         body: Body::Whole {

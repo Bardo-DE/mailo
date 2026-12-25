@@ -65,6 +65,7 @@ async fn writing_to_someone_is_what_replied_means() {
         read: ReadState::Read,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
+        marks: Default::default(),
         mailbox: MailboxRole::Sent,
         labels: vec![],
         body: Body::Present {
@@ -93,6 +94,7 @@ async fn writing_to_someone_is_what_replied_means() {
             }],
             flags: vec![],
             flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
             labels: vec![],
             label_names: Vec::new(),
             provider_threads: Vec::new(),

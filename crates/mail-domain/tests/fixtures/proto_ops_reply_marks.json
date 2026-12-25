@@ -1,0 +1,34 @@
+[
+  {
+    "kind": "add_keyword",
+    "v": {
+      "remotes": [
+        {
+          "kind": "imap",
+          "v": {
+            "mailbox": "[Gmail]/All Mail",
+            "uidvalidity": 12,
+            "uid": 4294967295
+          }
+        }
+      ],
+      "keyword": "answered"
+    }
+  },
+  {
+    "kind": "add_keyword",
+    "v": {
+      "remotes": [
+        {
+          "kind": "imap",
+          "v": {
+            "mailbox": "[Gmail]/All Mail",
+            "uidvalidity": 12,
+            "uid": 4294967295
+          }
+        }
+      ],
+      "keyword": "forwarded"
+    }
+  }
+]

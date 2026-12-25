@@ -78,9 +78,16 @@ pub fn pending_of(intent: &RemoteIntent) -> Vec<(MessageId, Vec<Change>)> {
             .collect(),
         // A submission re-layers nothing: it has no existing message to be overwritten by the
         // next ingest, as the store keeps it.
-        // A keyword has no local mirror on the message to re-layer: the answer it records is
-        // kept by the store beside the message, written when the user answered.
-        RemoteIntent::AddKeyword { .. } => Vec::new(),
+        // A reply mark is on the message here until the server has it. A receipt's keyword has
+        // no local mirror to re-layer: the answer it records is kept by the store beside the
+        // message, written when the user answered.
+        RemoteIntent::AddKeyword { messages, keyword } => match keyword.mark() {
+            Some(mark) => messages
+                .iter()
+                .map(|id| (*id, vec![Change::MessageMark(*id, mark, Membership::In)]))
+                .collect(),
+            None => Vec::new(),
+        },
         // A destroyed message has nothing to re-layer, as the store keeps it.
         RemoteIntent::Destroy { .. } => Vec::new(),
         RemoteIntent::Send { .. }

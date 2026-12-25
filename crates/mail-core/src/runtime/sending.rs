@@ -23,8 +23,9 @@ use mail_backends::graph::Client;
 use mail_backends::socket::Smtp;
 use mail_backends::{Answer, Error, Letter, Submit};
 use mail_domain::{
-    AccountId, AccountPlan, DraftId, Endpoint, Incoming, MailboxRef, MessageId, Outgoing, ProtoOp,
-    RemoteRef, Retry, Retryable, SendState, SystemFlag,
+    AccountId, AccountPlan, ChangeId, DraftId, Endpoint, Incoming, Keyword, MailboxRef, Membership,
+    MessageId, Outgoing, Patch, ProtoOp, RemoteIntent, RemoteRef, ReplyMark, Retry, Retryable,
+    SendState, SystemFlag,
 };
 use mail_net::NetError;
 use mail_net::time::Clock;
@@ -215,6 +216,50 @@ pub async fn mark_draft(
     }
     .await;
     crate::runtime::pass::note_state(written);
+}
+
+/// Marks what `draft`, accepted by its server, answers or forwards: on the message here, and
+/// queued for the server of the account that holds it, which may not be the one that sent. The
+/// accounts something was queued for.
+pub async fn mark_parent(
+    store: &mail_store::Store,
+    draft: DraftId,
+    now: Timestamp,
+) -> Result<Vec<AccountId>, RuntimeError> {
+    let mut write = store.write().await?;
+    let Some(draft) = mail_store::draft::get(&mut write, draft).await? else {
+        return Ok(Vec::new());
+    };
+    let mut queued = Vec::new();
+    let parents = [
+        (draft.in_reply_to, ReplyMark::Replied),
+        (draft.forward_of, ReplyMark::Forwarded),
+    ];
+    for (parent, mark) in parents {
+        let Some(parent) = parent else { continue };
+        // Deleted since the draft was written: there is nothing left to mark.
+        let Some(held) = mail_store::message::get(&mut write, parent).await? else {
+            continue;
+        };
+        let account = held.record.account;
+        mail_store::message::set_reply_marks(&mut write, &[(parent, mark, Membership::In)]).await?;
+        let intent = RemoteIntent::AddKeyword {
+            messages: vec![parent],
+            keyword: Keyword::of(mark),
+        };
+        // A message that has been sent cannot be taken back, and nor can what it says.
+        let nothing = Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        };
+        let entry =
+            crate::write::enqueue(&mut write, &account, intent, &nothing, None, now).await?;
+        if entry.is_some() {
+            queued.push(account);
+        }
+    }
+    write.commit().await?;
+    Ok(queued)
 }
 
 /// How a submission's failure settles its outbox row.

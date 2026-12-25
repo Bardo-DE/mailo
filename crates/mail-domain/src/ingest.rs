@@ -5,7 +5,7 @@ use crate::content::Label;
 use crate::hue::Hue;
 use crate::message::{Message, MessageKey};
 use crate::remote::{MailboxRef, RemoteRef, SyncCursor, UidValidity};
-use crate::state::{ReadState, Star};
+use crate::state::{Membership, ReadState, ReplyMark, Star};
 use serde::{Deserialize, Serialize};
 
 /// One message as the server just gave it to us.
@@ -53,6 +53,11 @@ pub struct Ingest {
     /// here stands. Added after the first release, hence the default.
     #[serde(default)]
     pub flag_colors: Vec<(RemoteRef, Hue)>,
+    /// Whether each message has each reply mark, for the marks the server can speak to. A mark
+    /// it says nothing of stands as held here: all of them on Graph and POP3, and `$Forwarded`
+    /// on an IMAP server that keeps no keywords and shows none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reply_marks: Vec<(RemoteRef, ReplyMark, Membership)>,
     /// Label definitions this batch learned about.
     pub labels: Vec<Label>,
     /// What the server says each message is labelled, by name.

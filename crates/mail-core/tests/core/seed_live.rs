@@ -68,6 +68,7 @@ async fn seed() {
             messages: vec![],
             flags: vec![],
             flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
             labels: vec![],
             label_names: vec![(
                 RemoteRef::Pop {

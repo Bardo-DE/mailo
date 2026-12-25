@@ -28,6 +28,7 @@ fn message(to: Vec<Address>, cc: Vec<Address>) -> Message {
         read: ReadState::Read,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
+        marks: Default::default(),
         mailbox: MailboxRole::Inbox,
         labels: vec![],
         body: Body::Absent,

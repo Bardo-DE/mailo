@@ -364,6 +364,7 @@ async fn prepare(
         let placement = item.placement;
         message.read = placement.read();
         message.star = placement.star();
+        message.marks = placement.marks();
         mail_domain::Kept {
             key: message.key.clone(),
             raw: BlobHash::from_bytes(*parsed.digest.as_bytes()),
@@ -406,6 +407,9 @@ pub async fn appended(
         }
         if flags.contains(&SystemFlag::Flagged) {
             fetched.message.star = Star::Starred;
+        }
+        if flags.contains(&SystemFlag::Answered) {
+            fetched.message.marks = fetched.message.marks.with(ReplyMark::Replied);
         }
     }
     Assembly { ingest, rows }

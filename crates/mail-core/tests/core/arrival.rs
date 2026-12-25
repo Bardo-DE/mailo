@@ -121,6 +121,7 @@ pub(crate) fn ingest(messages: Vec<Fetched>) -> Ingest {
         messages,
         flags: vec![],
         flag_colors: Vec::new(),
+        reply_marks: Vec::new(),
         labels: vec![],
         label_names: Vec::new(),
         provider_threads: Vec::new(),

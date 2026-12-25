@@ -3,8 +3,8 @@
 use crate::Error;
 use jiff::Timestamp;
 use mail_domain::{
-    AccountCaps, DeliveryReport, Filter, Folder, FolderWork, Hue, LabelId, MailboxRole, PartTree,
-    ReadState, RemoteRef, Section, Star, SyncCursor, SystemFlag, Vacation,
+    AccountCaps, DeliveryReport, Filter, Folder, FolderWork, Hue, LabelId, MailboxRole, Membership,
+    PartTree, ReadState, RemoteRef, ReplyMark, Section, Star, SyncCursor, SystemFlag, Vacation,
 };
 use mail_proto::{SizeLimit, Storage};
 use std::collections::HashMap;
@@ -72,6 +72,9 @@ pub struct Seen {
     pub star: Star,
     /// `None` where the server keeps no colours: what is held here stands.
     pub hue: Option<Hue>,
+    /// Whether it has each reply mark the server can speak to. A mark not listed stands as held
+    /// here.
+    pub marks: Vec<(ReplyMark, Membership)>,
     /// Every label it has, not only those added. `None` where the server keeps no labels: what is
     /// held here stands.
     pub labels: Option<Vec<String>>,

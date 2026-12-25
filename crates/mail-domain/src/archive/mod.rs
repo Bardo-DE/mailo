@@ -18,7 +18,7 @@ pub mod mbox;
 pub mod takeout;
 pub mod thunderbird;
 
-use crate::{MailboxRole, ReadState, Star, SystemFlag};
+use crate::{MailboxRole, ReadState, ReplyMark, ReplyMarks, Star, SystemFlag};
 
 /// Where a message sat and what had been done to it, as the file recorded it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +57,15 @@ impl Placement {
         } else {
             ReadState::Unread
         }
+    }
+
+    /// Replied to when the message is `\Answered`. No archive here records a forward.
+    pub fn marks(&self) -> ReplyMarks {
+        self.flags
+            .iter()
+            .filter(|flag| **flag == SystemFlag::Answered)
+            .map(|_| ReplyMark::Replied)
+            .collect()
     }
 
     pub fn star(&self) -> Star {

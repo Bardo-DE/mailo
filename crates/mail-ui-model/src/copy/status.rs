@@ -78,6 +78,12 @@ pub fn match_of(at: usize, total: usize) -> String {
     format!("{at} of {total}")
 }
 pub const NO_MATCHES: &str = "No matches";
+/// The composer's warning on Send: the words speak of an attachment and there is none.
+pub const NO_FILE_ATTACHED: &str = "No file attached";
+/// The composer's warning on Send: the subject is empty.
+pub const NO_SUBJECT_WRITTEN: &str = "No subject";
+/// The composer's warning on Send: both of the above.
+pub const NO_SUBJECT_NO_FILE: &str = "No subject and no file attached";
 
 // Peek, while it draws an attachment or when it cannot.
 /// A PDF's page, counted from 1.

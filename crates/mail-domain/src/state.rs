@@ -185,6 +185,89 @@ pub enum Star {
     Starred,
 }
 
+/// Something done in answer to a message: what a row and the reader mark it with. On the wire,
+/// IMAP's `\Answered` and `$Forwarded`, JMAP's `$answered` and `$forwarded`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplyMark {
+    Replied,
+    Forwarded,
+}
+
+impl ReplyMark {
+    /// Both marks, in display order.
+    pub const ALL: [ReplyMark; 2] = [ReplyMark::Replied, ReplyMark::Forwarded];
+
+    const fn bit(self) -> u8 {
+        1 << (self as u8)
+    }
+}
+
+/// The reply marks on a message: neither, either or both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub struct ReplyMarks(u8);
+
+impl ReplyMarks {
+    /// No mark.
+    pub const fn empty() -> Self {
+        Self(0)
+    }
+
+    /// Whether `mark` is present.
+    pub const fn contains(self, mark: ReplyMark) -> bool {
+        self.0 & mark.bit() != 0
+    }
+
+    /// These marks with `mark` added.
+    pub const fn with(self, mark: ReplyMark) -> Self {
+        Self(self.0 | mark.bit())
+    }
+
+    /// These marks with `mark` removed.
+    pub const fn without(self, mark: ReplyMark) -> Self {
+        Self(self.0 & !mark.bit())
+    }
+
+    /// These marks with `mark` present or not, as `membership` says.
+    pub const fn set(self, mark: ReplyMark, membership: Membership) -> Self {
+        match membership {
+            Membership::In => self.with(mark),
+            Membership::Out => self.without(mark),
+        }
+    }
+
+    /// Whether no mark is present.
+    pub const fn is_empty(&self) -> bool {
+        self.0 == 0
+    }
+
+    /// The marks present, in [`ReplyMark::ALL`] order.
+    pub fn iter(self) -> impl Iterator<Item = ReplyMark> {
+        ReplyMark::ALL
+            .into_iter()
+            .filter(move |mark| self.contains(*mark))
+    }
+}
+
+impl FromIterator<ReplyMark> for ReplyMarks {
+    fn from_iter<I: IntoIterator<Item = ReplyMark>>(iter: I) -> Self {
+        iter.into_iter().fold(Self::empty(), Self::with)
+    }
+}
+
+// Persisted as a list of names, as `MailboxSet` is.
+impl Serialize for ReplyMarks {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.iter().collect::<Vec<_>>().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for ReplyMarks {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Vec::<ReplyMark>::deserialize(d)?.into_iter().collect())
+    }
+}
+
 /// Which way a label assignment moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

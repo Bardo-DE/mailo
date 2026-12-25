@@ -12,8 +12,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use jiff::Timestamp;
 use mail_domain::{
     AccountId, BlobHash, Change, ChangeId, Fetched, Label, LabelId, LabelOrigin, MailboxRole,
-    Membership, Message, MessageId, Patch, ReadState, RemoteRef, Row, ServerLabels, Star, ThreadId,
-    UidValidity,
+    Membership, Message, MessageId, Patch, ReadState, RemoteRef, ReplyMark, Row, ServerLabels,
+    Star, ThreadId, UidValidity,
 };
 use mail_domain::{Ingest, label_keyword};
 use mail_logic::contact::learn::{self, Seen};
@@ -160,6 +160,7 @@ pub async fn ingest_chunk(
     let held = Held::of(write, account, &chunk).await?;
     flags(write, &chunk, &held, &mut done).await?;
     colours(write, &chunk, &held, &mut done).await?;
+    reply_marks(write, &chunk, &held, &mut done).await?;
     label_names(write, account, &chunk, &held, &mut done).await?;
     for (address, thread_id) in &chunk.provider_threads {
         remote::hold_thread_id(write, account, address, thread_id).await?;
@@ -387,6 +388,7 @@ impl Held {
             .iter()
             .map(|(address, ..)| address)
             .chain(chunk.flag_colors.iter().map(|(address, _)| address))
+            .chain(chunk.reply_marks.iter().map(|(address, ..)| address))
             .chain(chunk.label_names.iter().map(|(address, _)| address))
             .cloned()
             .collect();
@@ -444,6 +446,35 @@ async fn flags(
     message::sync_flags(write, &said).await?;
     for (_, thread, _, _, changes) in differing {
         done.record(Some(thread), changes);
+    }
+    Ok(())
+}
+
+/// Reply marks, for those the server can speak to. A mark put on here that the server has not
+/// seen is laid back over by [`relayer`].
+async fn reply_marks(
+    write: &mut Write,
+    chunk: &Ingest,
+    held: &Held,
+    done: &mut Done,
+) -> Result<(), StoreError> {
+    let differing: Vec<(MessageId, ThreadId, ReplyMark, Membership, Change)> = chunk
+        .reply_marks
+        .iter()
+        .filter_map(|(remote, mark, said)| {
+            let stored = held.get(remote)?;
+            let id = stored.record.id;
+            let change = decide::mark_change(id, stored.record.marks, *mark, *said)?;
+            Some((id, stored.record.thread, *mark, *said, change))
+        })
+        .collect();
+    let said: Vec<_> = differing
+        .iter()
+        .map(|(id, _, mark, said, _)| (*id, *mark, *said))
+        .collect();
+    message::set_reply_marks(write, &said).await?;
+    for (_, thread, _, _, change) in differing {
+        done.record(Some(thread), [change]);
     }
     Ok(())
 }

@@ -58,6 +58,7 @@ fn message(n: u128, t: ThreadId, from: &str, at: Timestamp, role: MailboxRole) -
         read: ReadState::Read,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
+        marks: Default::default(),
         mailbox: role,
         labels: vec![],
         body: Body::Absent,

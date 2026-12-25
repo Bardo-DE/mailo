@@ -49,6 +49,8 @@ pub(super) fn message(remote: RemoteRef, item: &Value) -> Message {
             read,
             star,
             hue: None,
+            // A message here has no plain field for them.
+            marks: Vec::new(),
             labels: None,
             role: None,
             thread: None,

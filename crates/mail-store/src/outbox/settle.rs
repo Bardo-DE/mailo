@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use jiff::Timestamp;
 use mail_domain::{
     Change, Hue, LabelId, MailboxRole, Membership, MessageId, OutboxId, Patch, ProtoOp, ReadState,
-    Retry, Star, UndoId,
+    ReplyMark, Retry, Star, UndoId,
 };
 
 use super::{Entry, get, touch};
@@ -234,6 +234,7 @@ fn message_of(change: &Change) -> Option<MessageId> {
         Change::MessageRead(message, _)
         | Change::MessageStar(message, _)
         | Change::MessageFlag(message, _)
+        | Change::MessageMark(message, _, _)
         | Change::MessageMailbox(message, _)
         | Change::MessageLabel(message, _, _)
         | Change::MessageDelete(message) => Some(*message),
@@ -265,6 +266,7 @@ async fn put_back(
     let mut reads: BTreeMap<MessageId, ReadState> = BTreeMap::new();
     let mut stars: BTreeMap<MessageId, Star> = BTreeMap::new();
     let mut flags: Vec<(MessageId, Hue)> = Vec::new();
+    let mut marks: Vec<(MessageId, ReplyMark, Membership)> = Vec::new();
     let mut roles: BTreeMap<MessageId, MailboxRole> = BTreeMap::new();
     let mut labels: Vec<(MessageId, LabelId, Membership)> = Vec::new();
     let mut label_upserts = Vec::new();
@@ -282,6 +284,7 @@ async fn put_back(
                 stars.insert(id, state);
             }
             Change::MessageFlag(id, hue) => flags.push((id, hue)),
+            Change::MessageMark(id, mark, membership) => marks.push((id, mark, membership)),
             Change::MessageMailbox(id, role) => {
                 roles.insert(id, role);
             }
@@ -309,6 +312,7 @@ async fn put_back(
         put_back_folder(write, change).await?;
     }
     put_back_messages(write, reads, stars, flags, roles, labels, now).await?;
+    message::set_reply_marks(write, &marks).await?;
     for change in threads {
         put_back_thread(write, change).await?;
     }

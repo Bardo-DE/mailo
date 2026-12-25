@@ -148,7 +148,14 @@ fn each_row_draws_the_lines_it_has() {
     );
     assert_eq!(
         row.label,
-        copy::aria::row(&row.name, false, false, copy::empty::NO_SUBJECT, &row.time)
+        copy::aria::row(
+            &row.name,
+            false,
+            false,
+            mail_domain::ReplyMarks::empty(),
+            copy::empty::NO_SUBJECT,
+            &row.time
+        )
     );
     assert_eq!(held.held(), Some(at));
 }

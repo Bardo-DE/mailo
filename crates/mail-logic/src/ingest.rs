@@ -2,8 +2,8 @@
 //! queued behind it does not wait for the mailbox.
 
 use mail_domain::{
-    Change, FolderRoles, Hue, Ingest, LabelId, MailboxRole, Membership, MessageId, ReadState, Star,
-    THUNDERBIRD_TAGS, UidValidity, label_keyword,
+    Change, FolderRoles, Hue, Ingest, LabelId, MailboxRole, Membership, MessageId, ReadState,
+    ReplyMark, ReplyMarks, Star, THUNDERBIRD_TAGS, UidValidity, label_keyword,
 };
 
 /// How many entries of an [`Ingest`] one transaction writes: messages, flags, label lists and
@@ -39,6 +39,7 @@ pub fn chunks(ingest: Ingest, size: usize) -> Vec<Ingest> {
         labels,
         label_names,
         flag_colors,
+        reply_marks,
         provider_threads,
         gone,
     } = ingest;
@@ -47,6 +48,7 @@ pub fn chunks(ingest: Ingest, size: usize) -> Vec<Ingest> {
         + flags.len()
         + label_names.len()
         + flag_colors.len()
+        + reply_marks.len()
         + provider_threads.len()
         + gone.len();
     let count = entries.div_ceil(size).max(1);
@@ -60,6 +62,7 @@ pub fn chunks(ingest: Ingest, size: usize) -> Vec<Ingest> {
             labels: Vec::new(),
             label_names: Vec::new(),
             flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
             provider_threads: Vec::new(),
             gone: Vec::new(),
         })
@@ -82,6 +85,9 @@ pub fn chunks(ingest: Ingest, size: usize) -> Vec<Ingest> {
     }
     for colour in flag_colors {
         out[next()].flag_colors.push(colour);
+    }
+    for mark in reply_marks {
+        out[next()].reply_marks.push(mark);
     }
     for thread in provider_threads {
         out[next()].provider_threads.push(thread);
@@ -121,6 +127,17 @@ pub fn flag_changes(
     let read = (held.0 != said.0).then_some(Change::MessageRead(message, said.0));
     let star = (held.1 != said.1).then_some(Change::MessageStar(message, said.1));
     read.into_iter().chain(star).collect()
+}
+
+/// The change a server's word on one of a message's reply marks makes, if it differs from what
+/// is held.
+pub fn mark_change(
+    message: MessageId,
+    held: ReplyMarks,
+    mark: ReplyMark,
+    said: Membership,
+) -> Option<Change> {
+    (held.set(mark, said) != held).then_some(Change::MessageMark(message, mark, said))
 }
 
 /// The change to a message's flag colour that the server's word makes, if it differs from what is
@@ -254,6 +271,7 @@ mod tests {
             labels: Vec::new(),
             label_names: Vec::new(),
             flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
             provider_threads: Vec::new(),
             gone: (0..count)
                 .map(|n| RemoteRef::Pop {

@@ -14,11 +14,10 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use super::page::{Guard, Page, Phase, Saved, When, Wire};
+use super::page::{Guard, Lacking, Page, Phase, Saved, When, Wire};
 use super::protection::Protection;
 use super::recipients::commit_typed;
 use super::seal::SealBar;
-use mail_logic::editor::missing_attachment;
 use mail_ui_kit::lines::List;
 use mail_ui_model::settings::{ComposeSettings, MessageFormat};
 
@@ -436,8 +435,9 @@ impl std::fmt::Debug for Dated<'_> {
 /// for.
 type Planned = (Leaves, Option<Timestamp>);
 
-/// The guards of a send, on `page`: no recipients shakes the To row, a mentioned attachment with
-/// nothing attached shows the warning bar once, and a draft too large says so. `None` when one
+/// The guards of a send, on `page`: no recipients shakes the To row, an empty subject or a
+/// mentioned attachment with nothing attached ([`Lacking`]) shows the warning bar once, and a
+/// draft too large says so. `None` when one
 /// stopped the send; else when it leaves, and its reminder's time. A time or a reminder that has
 /// gone is refused in the page's words.
 fn plan(
@@ -461,8 +461,10 @@ fn plan(
         page.guard = Guard::NoRecipient(count);
         return Ok(None);
     }
-    if anyway == Anyway::No && page.attached.is_empty() && missing_attachment(&page.session.doc) {
-        page.guard = Guard::Warn;
+    if anyway == Anyway::No
+        && let Some(lacking) = Lacking::of(&page.session.doc, page.attached.len(), &page.subject)
+    {
+        page.guard = Guard::Warn(lacking);
         return Ok(None);
     }
     // Larger than its server takes: said before Send, and held once, for Send Anyway or a

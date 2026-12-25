@@ -33,7 +33,7 @@ use crate::message::{Message, Thread};
 use crate::receipt::{DeliveryReport, Keyword};
 use crate::remote::MailboxRef;
 use crate::state::{
-    FollowUp, MailboxRole, MailboxSet, Membership, Mute, Pin, ReadState, Snooze, Star,
+    FollowUp, MailboxRole, MailboxSet, Membership, Mute, Pin, ReadState, ReplyMark, Snooze, Star,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -176,6 +176,8 @@ pub enum Change {
     },
     /// A message's flag colour. Means something only while the message is starred.
     MessageFlag(MessageId, Hue),
+    /// A reply mark put on a message, or taken off it.
+    MessageMark(MessageId, ReplyMark, Membership),
 }
 
 /// A set of mutations applied as one unit.
@@ -220,9 +222,9 @@ pub enum RemoteIntent {
     },
     /// Put a keyword on messages, for other clients to read.
     ///
-    /// Add only. The one keyword this client sets, [`Keyword::MdnSent`], records that
-    /// something happened, and nothing un-happens it; there is no local state to re-layer
-    /// either, since the answer itself is kept by the store beside the message.
+    /// Add only: each records that something happened, and nothing un-happens it. A reply mark's
+    /// ([`Keyword::mark`]) is also on the message here and re-layered until the server has it;
+    /// [`Keyword::MdnSent`]'s answer is kept by the store beside the message.
     AddKeyword {
         messages: Vec<MessageId>,
         keyword: Keyword,

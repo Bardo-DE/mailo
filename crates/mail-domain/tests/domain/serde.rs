@@ -141,6 +141,7 @@ fn message() -> Message {
         read: ReadState::Read,
         star: Star::Starred,
         flag: mail_domain::Hue::Red,
+        marks: Default::default(),
         mailbox: MailboxRole::Inbox,
         labels: vec![LabelId::from_uuid(uuid(3))],
         body: Body::Present {
@@ -633,6 +634,7 @@ fn ingest() -> Ingest {
         }],
         flags: vec![(imap_ref(), ReadState::Unread, Star::Starred)],
         flag_colors: Vec::new(),
+        reply_marks: Vec::new(),
         labels: vec![label()],
         // Non-empty, so the round trip covers a shape a Gmail survey actually produces.
         label_names: vec![(imap_ref(), vec!["travel".to_owned(), "家人".to_owned()])],
@@ -1815,12 +1817,33 @@ fixtures! {
             Change::MessageFlag(MessageId::from_uuid(uuid(4)), Hue::Orange),
         ],
     },
+    // The marks of a message replied to or forwarded: the change, and the keywords that carry it.
+    "patch_reply_marks.json" => Patch = Patch {
+        id: ChangeId::from_uuid(uuid(9)),
+        changes: vec![
+            Change::MessageMark(
+                MessageId::from_uuid(uuid(4)),
+                mail_domain::ReplyMark::Replied,
+                mail_domain::Membership::In,
+            ),
+            Change::MessageMark(
+                MessageId::from_uuid(uuid(4)),
+                mail_domain::ReplyMark::Forwarded,
+                mail_domain::Membership::Out,
+            ),
+        ],
+    },
+    "proto_ops_reply_marks.json" => Vec<ProtoOp> = vec![
+        ProtoOp::AddKeyword { remotes: vec![imap_ref()], keyword: Keyword::Answered },
+        ProtoOp::AddKeyword { remotes: vec![imap_ref()], keyword: Keyword::Forwarded },
+    ],
     "proto_ops_flag.json" => Vec<ProtoOp> = vec![ProtoOp::SetFlag {
         remotes: vec![imap_ref()],
         hue: Hue::Purple,
     }],
     "ingest_flag_colors.json" => Ingest = Ingest {
         flag_colors: vec![(imap_ref(), Hue::Gray)],
+        reply_marks: Vec::new(),
         ..ingest()
     },
     // Labels as keywords on a plain IMAP server, added after the caps files above were frozen.

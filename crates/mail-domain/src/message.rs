@@ -7,7 +7,7 @@ use crate::id::AccountId;
 use crate::id::{LabelId, MessageId, ThreadId};
 use crate::message_id::RfcMessageId;
 use crate::state::{
-    Attachments, FollowUp, MailboxRole, MailboxSet, Mute, Pin, ReadState, Snooze, Star,
+    Attachments, FollowUp, MailboxRole, MailboxSet, Mute, Pin, ReadState, ReplyMarks, Snooze, Star,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -91,6 +91,9 @@ pub struct Message {
     /// flag with no colour is.
     #[serde(default)]
     pub flag: Hue,
+    /// Whether it has been replied to or forwarded, here or in another program.
+    #[serde(default, skip_serializing_if = "ReplyMarks::is_empty")]
+    pub marks: ReplyMarks,
     /// A single role: an individual message really is in one place.
     pub mailbox: MailboxRole,
     pub labels: Vec<LabelId>,
@@ -131,6 +134,9 @@ pub struct ThreadSummary {
     /// the first release, so a summary written before it reads back red.
     #[serde(default)]
     pub flag: Hue,
+    /// Derived: the reply marks of the newest message that has any.
+    #[serde(default, skip_serializing_if = "ReplyMarks::is_empty")]
+    pub marks: ReplyMarks,
     /// Derived: the union over messages. A thread is not in one place.
     pub mailboxes: MailboxSet,
     /// Derived: the union over messages, deduplicated.
@@ -196,6 +202,7 @@ impl ThreadSummary {
         let mut read = ReadState::Read;
         let mut star = Star::Unstarred;
         let mut flag = Hue::Red;
+        let mut marks = ReplyMarks::empty();
         let mut attachments: usize = 0;
 
         for m in &order {
@@ -230,6 +237,10 @@ impl ThreadSummary {
                 star = Star::Starred;
                 flag = m.flag;
             }
+            // Likewise the newest marked message's marks.
+            if !m.marks.is_empty() {
+                marks = m.marks;
+            }
             // Files, not the images an HTML body embeds: a paperclip on every newsletter would be
             // a paperclip nobody could find a file behind.
             let files = m
@@ -255,6 +266,7 @@ impl ThreadSummary {
             read,
             star,
             flag,
+            marks,
             mailboxes: order.iter().map(|m| m.mailbox).collect(),
             labels,
             attachments: Attachments::of(u32::try_from(attachments).unwrap_or(u32::MAX)),

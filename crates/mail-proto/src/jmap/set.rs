@@ -62,6 +62,8 @@ pub fn flag_patch(hue: Hue) -> Map<String, Value> {
 pub fn keyword_patch(keyword: Keyword) -> Map<String, Value> {
     let name = match keyword {
         Keyword::MdnSent => "$MDNSent",
+        Keyword::Answered => "$answered",
+        Keyword::Forwarded => "$forwarded",
     };
     let mut patch = Map::new();
     patch.insert(keyword_path(name), json!(true));

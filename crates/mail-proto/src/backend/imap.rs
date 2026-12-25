@@ -17,8 +17,8 @@ use crate::machine::{IoReady, Machine, Progress, ProtoError};
 use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ExpungeMeans, FolderWork, Ingest, MailboxRef,
-    MailboxRole, MoveExt, PartTree, RemoteRef, ServerLabels, ServerThreads, SyncCursor, SystemFlag,
-    UidValidity,
+    MailboxRole, Membership, MoveExt, PartTree, RemoteRef, ReplyMark, ServerLabels, ServerThreads,
+    SyncCursor, SystemFlag, UidValidity,
 };
 
 /// Builds a session for one command walk, owning the credential so the backend never sees it.
@@ -216,6 +216,30 @@ impl ImapBackend {
         }
         rows.iter()
             .map(|row| (row.remote.clone(), row.hue))
+            .collect()
+    }
+
+    /// Whether each surveyed message has each reply mark. `\Answered` is a system flag, said
+    /// either way. `$Forwarded` is a keyword: seen, it is there; not seen, it is gone only
+    /// where the server keeps keywords, and otherwise what is held here stands.
+    fn reply_marks(&self, rows: &[Surveyed]) -> Vec<(RemoteRef, ReplyMark, Membership)> {
+        let said = |there: bool| match there {
+            true => Membership::In,
+            false => Membership::Out,
+        };
+        rows.iter()
+            .flat_map(|row| {
+                let forwarded = row
+                    .keywords
+                    .iter()
+                    .any(|keyword| keyword.eq_ignore_ascii_case(FORWARDED));
+                let kept = forwarded || self.caps.labels != ServerLabels::LocalOnly;
+                [
+                    Some((row.remote.clone(), ReplyMark::Replied, said(row.answered))),
+                    kept.then(|| (row.remote.clone(), ReplyMark::Forwarded, said(forwarded))),
+                ]
+            })
+            .flatten()
             .collect()
     }
 
@@ -724,7 +748,11 @@ impl ImapBackend {
                 self.queue(commands)
             }
             Ask::AddKeyword { remotes, keyword } => {
-                let Some(set) = uid_set(&remotes) else {
+                // A server that keeps no keywords is not asked to keep `$Forwarded`: the mark
+                // stays here. `\Answered` is a system flag, which every server keeps.
+                let refused = keyword == mail_domain::Keyword::Forwarded
+                    && self.caps.labels == ServerLabels::LocalOnly;
+                let Some(set) = uid_set(&remotes).filter(|_| !refused) else {
                     return Progress::Done(Told::Applied);
                 };
                 let mailbox = mailbox_of(&remotes, self.account.clone());
@@ -1118,6 +1146,7 @@ impl ImapBackend {
                     messages: Vec::new(),
                     flags: Vec::new(),
                     flag_colors: Vec::new(),
+                    reply_marks: Vec::new(),
                     labels: Vec::new(),
                     label_names: Vec::new(),
                     provider_threads: Vec::new(),
@@ -1133,6 +1162,7 @@ impl ImapBackend {
                     messages: Vec::new(),
                     flags: Vec::new(),
                     flag_colors: Vec::new(),
+                    reply_marks: Vec::new(),
                     labels: Vec::new(),
                     label_names: Vec::new(),
                     provider_threads: Vec::new(),
@@ -1158,6 +1188,7 @@ impl ImapBackend {
                             modseq,
                         }),
                         flag_colors: self.flag_colors(&changed),
+                        reply_marks: self.reply_marks(&changed),
                         label_names: self.keyword_labels(&changed),
                         flags: changed
                             .into_iter()
@@ -1200,6 +1231,7 @@ impl ImapBackend {
                         .map(|row| (row.remote.clone(), row.read, row.star))
                         .collect(),
                     flag_colors: self.flag_colors(&seen),
+                    reply_marks: self.reply_marks(&seen),
                     labels: Vec::new(),
                     // Only where the server has them. Everywhere else this is empty and the
                     // store does nothing, which is what "labels are local" means on POP3. As
@@ -1253,6 +1285,7 @@ impl ImapBackend {
                 );
                 let flag_colors = self.flag_colors(&rows);
                 let label_names = self.keyword_labels(&rows);
+                let reply_marks = self.reply_marks(&rows);
                 let flags = rows
                     .into_iter()
                     .map(|row| (row.remote, row.read, row.star))
@@ -1267,6 +1300,7 @@ impl ImapBackend {
                         .collect(),
                     flags,
                     flag_colors,
+                    reply_marks,
                     label_names,
                 })
             }
@@ -1372,10 +1406,15 @@ fn draft_search(message_id: &str) -> Option<String> {
     fits.then(|| format!("DRAFT HEADER Message-ID \"<{message_id}>\""))
 }
 
+/// The registered keyword for a message that has been forwarded (RFC 9051 §2.3.2).
+const FORWARDED: &str = "$Forwarded";
+
 /// The wire spelling of a keyword. `$`-prefixed keywords are the registered ones (RFC 5788).
 fn keyword_atom(keyword: mail_domain::Keyword) -> &'static str {
     match keyword {
         mail_domain::Keyword::MdnSent => "$MDNSent",
+        mail_domain::Keyword::Answered => "\\Answered",
+        mail_domain::Keyword::Forwarded => FORWARDED,
     }
 }
 
@@ -1386,6 +1425,8 @@ struct Surveyed {
     size: u64,
     read: mail_domain::ReadState,
     star: mail_domain::Star,
+    /// Whether `FLAGS` has `\Answered`.
+    answered: bool,
     /// Gmail's user labels, empty everywhere else. See [`user_labels`].
     labels: Vec<String>,
     /// Gmail's conversation id for it (`X-GM-THRID`), absent everywhere else.
@@ -1458,7 +1499,9 @@ fn user_labels(line: &str) -> Vec<String> {
         let colour_bit = mail_domain::FLAG_BIT_KEYWORDS
             .iter()
             .any(|bit| bit.eq_ignore_ascii_case(&value));
-        if value.is_empty() || value.starts_with('\\') || colour_bit {
+        // Nor is the mark of a forwarded message, listed there as the bits are.
+        let forwarded = value.eq_ignore_ascii_case(FORWARDED);
+        if value.is_empty() || value.starts_with('\\') || colour_bit || forwarded {
             continue;
         }
         out.push(crate::mutf7::decode(&value));
@@ -1502,6 +1545,7 @@ fn parse_fetches(untagged: &[crate::Untagged], mailbox: &str, uidvalidity: u32) 
             .unwrap_or(0);
         let flags = flag_list(&text);
         out.push(Surveyed {
+            answered: flags.iter().any(|f| f.eq_ignore_ascii_case("\\Answered")),
             labels: user_labels(&text),
             thread: after_atom(&text, "X-GM-THRID ")
                 .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())),

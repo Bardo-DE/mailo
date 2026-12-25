@@ -113,6 +113,7 @@ pub fn message(
         read,
         star,
         flag: mail_domain::Hue::Red,
+        marks: Default::default(),
         mailbox: MailboxRole::Inbox,
         labels: vec![],
         body: Body::Present {

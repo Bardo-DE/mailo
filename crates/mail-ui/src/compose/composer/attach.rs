@@ -241,8 +241,17 @@ async fn as_file(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(),
     let attached = client.compose().attached_to(&stored).await;
     let mut write = page.write();
     write.attached = attached;
-    write.guard = Guard::Clear;
+    cleared(&mut write);
     Ok(())
+}
+
+/// The files changed: what stopped the last Send is forgotten, and a warning names what is still
+/// lacking.
+fn cleared(page: &mut Page) {
+    if !matches!(page.guard, Guard::Warn(_)) {
+        page.guard = Guard::Clear;
+    }
+    page.recheck_warning();
 }
 
 /// Take `file` off the draft, `copies` of which the strip showed ([`detach_file`]).
@@ -266,7 +275,7 @@ pub(super) fn remove(mut page: Signal<Page>, file: Carried, copies: usize) {
                 let attached = client.compose().attached_to(&stored).await;
                 let mut write = page.write();
                 write.attached = attached;
-                write.guard = Guard::Clear;
+                cleared(&mut write);
             }
             Err(why) => page.write().notice = Some(why),
         }

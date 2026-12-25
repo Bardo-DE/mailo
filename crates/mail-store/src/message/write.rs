@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use jiff::Timestamp;
 use mail_domain::{
     AccountId, BlobHash, Hue, InviteAnswer, LabelId, MailboxRole, Membership, MessageId,
-    MessageKey, ReadState, ReceiptAnswer, Section, Star, ThreadId,
+    MessageKey, ReadState, ReceiptAnswer, ReplyMark, ReplyMarks, Section, Star, ThreadId,
 };
 use sqlx::query::Query;
 use sqlx::query_builder::Separated;
@@ -37,6 +37,7 @@ const ATTACHMENTS_DELETE: &str = include_str!("../../sql/message/attachments_del
 const RECOMPUTE_SIZE: &str = include_str!("../../sql/message/recompute_size.sql");
 const SET_READ: &str = include_str!("../../sql/message/set_read.sql");
 const SET_STAR: &str = include_str!("../../sql/message/set_star.sql");
+const SET_REPLY_MARK: &str = include_str!("../../sql/message/set_reply_mark.sql");
 const SET_FLAG_HUE: &str = include_str!("../../sql/message/set_flag_hue.sql");
 const SET_ROLE: &str = include_str!("../../sql/message/set_role.sql");
 const SET_BODY: &str = include_str!("../../sql/message/set_body.sql");
@@ -338,6 +339,7 @@ async fn insert_all(
                 .push_bind(codec::is_read(record.read))
                 .push_bind(codec::is_starred(record.star))
                 .push_bind(record.flag.word())
+                .push_bind(codec::reply_marks_bits(record.marks))
                 .push_bind(record.role.word())
                 .push_bind(record.body.raw().as_ref().map(codec::hash_blob))
                 .push_bind(record.body.text().map(str::to_owned))
@@ -542,6 +544,26 @@ pub async fn set_flag(
         changed.extend(
             each(write, &[*id], |id| {
                 sqlx::query(SET_FLAG_HUE).bind(id).bind(hue.word())
+            })
+            .await?,
+        );
+    }
+    settle(write, changed).await
+}
+
+/// Puts each reply mark on its message or takes it off. The messages that changed; each thread
+/// of them is refreshed once.
+pub async fn set_reply_marks(
+    write: &mut Write,
+    marks: &[(MessageId, ReplyMark, Membership)],
+) -> Result<Vec<MessageId>, StoreError> {
+    let mut changed = Vec::new();
+    for (id, mark, membership) in marks {
+        let bit = codec::reply_marks_bits(ReplyMarks::empty().with(*mark));
+        let set = codec::reply_marks_bits(ReplyMarks::empty().set(*mark, *membership));
+        changed.extend(
+            each(write, &[*id], |id| {
+                sqlx::query(SET_REPLY_MARK).bind(id).bind(bit).bind(set)
             })
             .await?,
         );

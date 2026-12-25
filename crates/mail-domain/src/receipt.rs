@@ -8,6 +8,7 @@
 //! Nothing here sends anything. RFC 8098 §2.1 is explicit that a receipt must not go out
 //! without the user's say-so, and the only path that builds one is a command the user runs.
 
+use crate::state::ReplyMark;
 use serde::{Deserialize, Serialize};
 
 /// Whether a draft asks its recipients to confirm they have displayed it.
@@ -42,6 +43,29 @@ pub enum ReceiptAnswer {
 pub enum Keyword {
     /// RFC 3503 `$MDNSent`: a receipt for this message was sent or declined.
     MdnSent,
+    /// The message has been replied to: IMAP's system flag `\Answered`, JMAP's `$answered`.
+    Answered,
+    /// The message has been forwarded: `$Forwarded` (RFC 9051 §2.3.2), JMAP's `$forwarded`.
+    Forwarded,
+}
+
+impl Keyword {
+    /// The reply mark this keyword says a message has.
+    pub const fn mark(self) -> Option<ReplyMark> {
+        match self {
+            Keyword::MdnSent => None,
+            Keyword::Answered => Some(ReplyMark::Replied),
+            Keyword::Forwarded => Some(ReplyMark::Forwarded),
+        }
+    }
+
+    /// The keyword that says a message has `mark`.
+    pub const fn of(mark: ReplyMark) -> Keyword {
+        match mark {
+            ReplyMark::Replied => Keyword::Answered,
+            ReplyMark::Forwarded => Keyword::Forwarded,
+        }
+    }
 }
 
 /// Whether a draft asks the servers that carry it to report its delivery: a delivery status

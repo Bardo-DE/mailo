@@ -36,6 +36,11 @@ async fn apply_change(
         Change::MessageRead(id, read) => message::set_read(write, &[*id], *read).await.map(drop),
         Change::MessageStar(id, star) => message::set_star(write, &[*id], *star).await.map(drop),
         Change::MessageFlag(id, hue) => message::set_flag(write, &[(*id, *hue)]).await.map(drop),
+        Change::MessageMark(id, mark, membership) => {
+            message::set_reply_marks(write, &[(*id, *mark, *membership)])
+                .await
+                .map(drop)
+        }
         Change::MessageMailbox(id, role) => {
             message::set_role(write, &[*id], *role, now).await.map(drop)
         }
@@ -93,6 +98,12 @@ async fn upsert_message(
             message::set_read(write, &[id], upserted.read).await?;
             message::set_star(write, &[id], upserted.star).await?;
             message::set_flag(write, &[(id, upserted.flag)]).await?;
+            let marks: Vec<_> = upserted
+                .marks
+                .iter()
+                .map(|mark| (id, mark, mail_domain::Membership::In))
+                .collect();
+            message::set_reply_marks(write, &marks).await?;
             message::set_role(write, &[id], upserted.mailbox, now).await?;
             let labels: Vec<_> = upserted
                 .labels

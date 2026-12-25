@@ -4,7 +4,7 @@ use ui_components::prelude::*;
 
 use super::*;
 use crate::compose::composer::desk::reopen;
-use crate::compose::composer::page::{Guard, Phase};
+use crate::compose::composer::page::{Guard, Lacking, Phase};
 use crate::ui::fixtures::{acct_account, click, press, seeded};
 use mail_logic::editor::{to_flowed, to_html};
 use mail_ui_kit::lines::List;
@@ -239,6 +239,23 @@ async fn send_with_a_mistyped_recipient_beside_a_good_one_queues_nothing() {
     });
 }
 
+/// `(name, body, files attached, subject, what the send is warned of)`.
+#[test]
+fn a_send_is_warned_of_what_it_lacks() {
+    let cases = [
+        ("nothing", "Hello.", 0, "Plans", None),
+        ("a file", "See attached.", 0, "Plans", Some(Lacking::File)),
+        ("the file is there", "See attached.", 1, "Plans", None),
+        ("an empty subject", "Hello.", 0, "", Some(Lacking::Subject)),
+        ("only space", "Hello.", 0, " \t ", Some(Lacking::Subject)),
+        ("both", "See attached.", 0, "", Some(Lacking::Both)),
+    ];
+    for (name, body, files, subject, want) in cases {
+        let doc = mail_logic::editor::Doc::from_text(body);
+        assert_eq!(Lacking::of(&doc, files, subject), want, "{name}");
+    }
+}
+
 #[tokio::test]
 async fn an_attachment_mentioned_and_missing_shows_one_bar_until_send_anyway() {
     let (store, _dir) = seeded().await;
@@ -250,6 +267,7 @@ async fn an_attachment_mentioned_and_missing_shows_one_bar_until_send_anyway() {
     window.dom.in_runtime(|| {
         let mut write = page.write();
         write.to = vec![dana()];
+        write.subject = "Agenda".to_owned();
         type_text(&mut write, "I attached the agenda.");
     });
     let markup = window.render();
@@ -273,7 +291,10 @@ async fn an_attachment_mentioned_and_missing_shows_one_bar_until_send_anyway() {
         "{markup}"
     );
     assert_eq!(queued(&store).await, before, "the guard let it through");
-    assert_eq!(window.dom.in_runtime(|| page.peek().guard), Guard::Warn);
+    assert_eq!(
+        window.dom.in_runtime(|| page.peek().guard),
+        Guard::Warn(Lacking::File)
+    );
 
     click(&mut window.dom, after_send.one("aria-label", "Send anyway"));
     window.settled().await;
@@ -593,6 +614,7 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
     window.dom.in_runtime(|| {
         let mut write = page.write();
         write.to = vec![dana()];
+        write.subject = "Friday".to_owned();
         type_text(&mut write, "See you then.");
     });
     window.render();

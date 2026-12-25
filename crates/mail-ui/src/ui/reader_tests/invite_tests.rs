@@ -111,6 +111,7 @@ pub(super) async fn put(store: &Store, calendar: &str, method: &str) -> (ThreadI
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
+        marks: Default::default(),
         mailbox: MailboxRole::Inbox,
         labels: vec![],
         body: Body::Present {
@@ -137,6 +138,7 @@ pub(super) async fn put(store: &Store, calendar: &str, method: &str) -> (ThreadI
             }],
             flags: vec![],
             flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
             labels: vec![],
             label_names: Vec::new(),
             provider_threads: Vec::new(),

@@ -5,7 +5,8 @@ use jiff::Timestamp;
 use mail_domain::{
     Address, Attendance, BlobHash, EmailAddress, FollowUp, Holds, Hue, IsDefault, KeySource,
     KeyTrust, LabelOrigin, MailboxRole, MessageKey, Mute, Pin, ReadState, ReceiptAnswer, RemoteRef,
-    RfcMessageId, SecretHeld, Section, Snooze, SpecialUse, Star, Subscription,
+    ReplyMark, ReplyMarks, RfcMessageId, SecretHeld, Section, Snooze, SpecialUse, Star,
+    Subscription,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -496,6 +497,26 @@ pub(crate) fn star_of(flag: bool) -> Star {
 /// The flag column of a [`Star`].
 pub(crate) fn is_starred(star: Star) -> bool {
     star == Star::Starred
+}
+
+/// The reply marks a column of bits says: 1 replied, 2 forwarded.
+pub(crate) fn reply_marks_of(bits: i64) -> ReplyMarks {
+    [(1, ReplyMark::Replied), (2, ReplyMark::Forwarded)]
+        .into_iter()
+        .filter(|(bit, _)| bits & bit != 0)
+        .map(|(_, mark)| mark)
+        .collect()
+}
+
+/// The column of bits of [`ReplyMarks`].
+pub(crate) fn reply_marks_bits(marks: ReplyMarks) -> i64 {
+    marks
+        .iter()
+        .map(|mark| match mark {
+            ReplyMark::Replied => 1,
+            ReplyMark::Forwarded => 2,
+        })
+        .sum()
 }
 
 /// Whether a thread is muted, as its flag column says.

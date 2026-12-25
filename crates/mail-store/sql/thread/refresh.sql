@@ -10,7 +10,8 @@ SET message_count = a.message_count,
     sort_subject = ?2,
     sort_sender = ?3,
     size = a.size,
-    flag_hue = a.flag_hue
+    flag_hue = a.flag_hue,
+    reply_marks = coalesce(a.reply_marks, 0)
 FROM (
   SELECT count(*) AS message_count,
          coalesce(sum(m.read = 0), 0) AS unread_count,
@@ -24,7 +25,10 @@ FROM (
          (SELECT subject FROM message WHERE thread = ?1 ORDER BY date, id LIMIT 1) AS subject,
          (SELECT size FROM message WHERE thread = ?1 ORDER BY date DESC, id DESC LIMIT 1) AS size,
          (SELECT flag_hue FROM message
-           WHERE thread = ?1 AND starred = 1 ORDER BY date DESC, id DESC LIMIT 1) AS flag_hue
+           WHERE thread = ?1 AND starred = 1 ORDER BY date DESC, id DESC LIMIT 1) AS flag_hue,
+         (SELECT reply_marks FROM message
+           WHERE thread = ?1 AND reply_marks <> 0
+           ORDER BY date DESC, id DESC LIMIT 1) AS reply_marks
     FROM message m
    WHERE m.thread = ?1
 ) AS a

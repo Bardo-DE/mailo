@@ -16,7 +16,7 @@ use mail_logic::when::HourCycle;
 use mail_ui_model::settings::MessageFormat;
 
 use mail_core::client::compose::{Carried, doc_of};
-use mail_logic::editor::{Person, Pos, Range, Session};
+use mail_logic::editor::{Doc, Person, Pos, Range, Session};
 
 /// Whether the page stands alone in the reader column or sits under a thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,10 +195,33 @@ pub enum Guard {
     /// No recipients: the To field is marked invalid. The count says which refusal this is, so a
     /// second press is a new one.
     NoRecipient(u32),
-    /// An attachment is mentioned and none is attached.
-    Warn,
+    /// The message lacks something it looks meant to have: said once, for Send anyway.
+    Warn(Lacking),
     /// The message is larger than its server takes.
     TooLarge,
+}
+
+/// What a message about to be sent is without, worth a warning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lacking {
+    /// An attachment is mentioned and none is attached.
+    File,
+    /// The subject is empty, or only space.
+    Subject,
+    Both,
+}
+
+impl Lacking {
+    /// What a message of `doc`, with `files` attached to it and `subject` over it, is without.
+    pub fn of(doc: &Doc, files: usize, subject: &str) -> Option<Lacking> {
+        let file = files == 0 && mail_logic::editor::missing_attachment(doc);
+        match (file, subject.trim().is_empty()) {
+            (false, false) => None,
+            (true, false) => Some(Lacking::File),
+            (false, true) => Some(Lacking::Subject),
+            (true, true) => Some(Lacking::Both),
+        }
+    }
 }
 
 /// Whether the page's changes are in the client. Never drawn: autosave is silent, and a save that
@@ -467,9 +490,14 @@ impl Page {
     pub fn touch(&mut self) {
         self.saved = Saved::Dirty;
         self.edits = self.edits.wrapping_add(1);
-        // The warning is about words that say a file is attached: with them gone, so is it.
-        if self.guard == Guard::Warn && !mail_logic::editor::missing_attachment(&self.session.doc) {
-            self.guard = Guard::Clear;
+        self.recheck_warning();
+    }
+
+    /// What the warning is about may have been put right: it names what is still lacking, or goes.
+    pub fn recheck_warning(&mut self) {
+        if let Guard::Warn(_) = self.guard {
+            self.guard = Lacking::of(&self.session.doc, self.attached.len(), &self.subject)
+                .map_or(Guard::Clear, Guard::Warn);
         }
     }
 

@@ -65,6 +65,7 @@ mod searching_in_the_window {
                 messages: vec![],
                 flags: vec![],
                 flag_colors: Vec::new(),
+                reply_marks: Vec::new(),
                 labels: vec![],
                 label_names: vec![(
                     RemoteRef::Pop {
@@ -225,4 +226,58 @@ async fn the_unread_filter_key_waits_for_an_open_menu() {
     let _ = drain_seen(&mut dom);
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(FILTER_ROW), "the key with no menu open");
+}
+
+/// A message the server says was answered and forwarded wears both marks on its row, named, and
+/// its row's own name says so.
+#[tokio::test]
+async fn a_row_draws_the_marks_of_a_message_answered_and_forwarded() {
+    let (store, _dir) = seeded().await;
+    mail_core::client::testing::core::write::ingest(
+        &store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
+            },
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: vec![],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            reply_marks: ReplyMark::ALL
+                .map(|mark| {
+                    let remote = RemoteRef::Pop {
+                        uidl: "u1".to_owned(),
+                    };
+                    (remote, mark, Membership::In)
+                })
+                .to_vec(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+
+    dispatching();
+    let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
+    crate::ui::fixtures::rebuild_into(&mut dom);
+    let page = until(&mut dom, |page| page.contains("data-reply-mark")).await;
+    for (word, name) in [
+        ("replied", mail_ui_model::copy::aria::REPLIED),
+        ("forwarded", mail_ui_model::copy::aria::FORWARDED),
+    ] {
+        assert!(
+            page.contains(&format!(r#"data-reply-mark="{word}""#))
+                && page.contains(&format!(r#"aria-label="{name}""#)),
+            "no {word} mark:\n{page}"
+        );
+    }
+    assert!(page.contains(", replied, forwarded, hi, "), "{page}");
 }

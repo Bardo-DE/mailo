@@ -5,7 +5,8 @@ use super::field::{date, malformed, opt_string, string, strings, true_ids, true_
 use crate::ProtoError;
 use jiff::Timestamp;
 use mail_domain::{
-    Address, JmapBlobId, JmapEmailId, JmapMailboxId, JmapThreadId, MailboxRole, ReadState, Star,
+    Address, JmapBlobId, JmapEmailId, JmapMailboxId, JmapThreadId, MailboxRole, Membership,
+    ReadState, ReplyMark, Star,
 };
 use serde_json::Value;
 
@@ -131,6 +132,21 @@ impl EmailSummary {
         } else {
             Star::Unstarred
         }
+    }
+
+    /// Whether it has each reply mark, from `$answered` and `$forwarded`.
+    pub fn reply_marks(&self) -> [(ReplyMark, Membership); 2] {
+        ReplyMark::ALL.map(|mark| {
+            let keyword = match mark {
+                ReplyMark::Replied => "$answered",
+                ReplyMark::Forwarded => "$forwarded",
+            };
+            let said = match self.has_keyword(keyword) {
+                true => Membership::In,
+                false => Membership::Out,
+            };
+            (mark, said)
+        })
     }
 
     /// The flag's colour, from Apple Mail's keywords, which JMAP carries as it carries any

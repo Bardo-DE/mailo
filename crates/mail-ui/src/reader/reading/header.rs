@@ -81,6 +81,7 @@ pub fn MessageHead(
                 div { class: css::msg_line,
                     Label { text: name, style: LabelStyle::Headline, common: mail_ui_kit::common::classed(shared::truncate) }
                     crate::reader::receipt::ReceiptMark { message: message.id }
+                    mail_ui_kit::reply_marks::ReplyMarkGlyphs { marks: message.marks }
                     {date}
                 }
             }
@@ -219,6 +220,7 @@ fn full_head(
                     TrustMark { mark, lines }
                 }
                 crate::reader::receipt::ReceiptMark { message: message.id }
+                mail_ui_kit::reply_marks::ReplyMarkGlyphs { marks: message.marks }
                 {date}
             }
             if let Some(to) = to {

@@ -85,6 +85,8 @@ pub enum Then {
     KeepSentCopy,
     /// Record where the draft got to.
     Mark(DraftId, Mark),
+    /// Mark the message the draft answers as replied to, or the one it forwards as forwarded.
+    MarkParent(DraftId),
     /// Queue the removal of the draft's copy on the server.
     DropDraftCopies(DraftId),
 }
@@ -119,6 +121,7 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
                     Then::SettleRow(Settle::Ok),
                     Then::KeepSentCopy,
                     Then::Mark(draft, Mark::Sent { at: now }),
+                    Then::MarkParent(draft),
                     Then::DropDraftCopies(draft),
                 ],
                 (ProtoOp::Append { .. }, None) => {
@@ -284,6 +287,7 @@ mod tests {
                 Then::SettleRow(Settle::Ok),
                 Then::KeepSentCopy,
                 Then::Mark(draft, Mark::Sent { at: now() }),
+                Then::MarkParent(draft),
                 Then::DropDraftCopies(draft),
             ]
         );

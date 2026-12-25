@@ -2,7 +2,7 @@
 
 use super::later::held_as;
 use super::*;
-use crate::compose::composer::page::{Float, Guard};
+use crate::compose::composer::page::{Float, Guard, Lacking};
 use crate::compose::composer::recipients::typed;
 use crate::ui::fixtures::{click, press, seeded};
 use mail_logic::editor::Doc;
@@ -206,11 +206,11 @@ async fn a_refused_sends_pill_opens_the_draft_with_the_reason() {
 fn the_missing_file_warning_goes_with_the_words_that_raised_it() {
     let mut page = page_of("");
     page.session.doc = Doc::from_text("See the attachment.");
-    page.guard = Guard::Warn;
+    page.guard = Guard::Warn(Lacking::File);
     page.touch();
     assert_eq!(
         page.guard,
-        Guard::Warn,
+        Guard::Warn(Lacking::File),
         "the words still say a file is attached"
     );
     page.session.doc = Doc::from_text("Nothing.");

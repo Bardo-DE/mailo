@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use jiff::Timestamp;
 use mail_domain::{
     AccountId, Address, FollowUp, Hue, LabelId, MailboxRole, MailboxSet, MessageId, Mute, Pin,
-    ReadState, Snooze, Star, ThreadId, ThreadSummary,
+    ReadState, ReplyMarks, Snooze, Star, ThreadId, ThreadSummary,
 };
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
@@ -75,6 +75,8 @@ pub struct ThreadRow {
     pub size: u64,
     /// The flag colour of the newest starred message, red when none is starred.
     pub flag: Hue,
+    /// The reply marks of the newest message that has any.
+    pub marks: ReplyMarks,
     /// The roles the thread has a message in.
     pub mailboxes: MailboxSet,
     /// The labels the thread has a message with, by id.
@@ -120,6 +122,7 @@ impl ThreadRow {
             last_date: self.last_date,
             message_count: self.message_count,
             flag: self.flag,
+            marks: self.marks,
             mailboxes: self.mailboxes,
             labels: self.labels,
             attachments: mail_domain::Attachments::of(self.attached_count),
@@ -427,6 +430,7 @@ pub(crate) fn row_of(row: &SqliteRow) -> Result<ThreadRow, StoreError> {
             .map_err(unreadable("thread flag"))?
             // No flag colour means nothing is starred: the default hue is never shown.
             .unwrap_or_default(),
+        marks: codec::reply_marks_of(row.try_get("reply_marks")?),
         mailboxes,
         labels,
         snooze: codec::snooze_of(row.try_get("snoozed_until")?).map_err(unreadable(what))?,

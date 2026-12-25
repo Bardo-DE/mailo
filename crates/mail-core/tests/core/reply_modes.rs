@@ -169,6 +169,7 @@ async fn message(store: &Store, stored: Stored<'_>) -> MessageId {
             read: ReadState::Unread,
             star: Star::Unstarred,
             flag: mail_domain::Hue::Red,
+            marks: Default::default(),
             role: MailboxRole::Inbox,
             labels: vec![],
             body: stored_message::Body::Whole {

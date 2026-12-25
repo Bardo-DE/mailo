@@ -211,7 +211,7 @@ proptest! {
                             Then::Mark(draft, mark) => {
                                 mark_draft(&store, *draft, mark.clone().state(kept), now).await;
                             }
-                            Then::KeepUpload | Then::DropDraftCopies(_) => {}
+                            Then::KeepUpload | Then::MarkParent(_) | Then::DropDraftCopies(_) => {}
                         }
                     }
                     if settled.submitted {

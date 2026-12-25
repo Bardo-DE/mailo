@@ -557,6 +557,14 @@ fn patches_name_only_what_changed() {
         Value::Object(keyword_patch(mail_domain::Keyword::MdnSent)),
         json!({ "keywords/$mdnsent": true })
     );
+    assert_eq!(
+        Value::Object(keyword_patch(mail_domain::Keyword::Answered)),
+        json!({ "keywords/$answered": true })
+    );
+    assert_eq!(
+        Value::Object(keyword_patch(mail_domain::Keyword::Forwarded)),
+        json!({ "keywords/$forwarded": true })
+    );
 }
 
 #[test]

@@ -2,6 +2,8 @@
 //!
 //! Case: Title Case for a control's name ("Sync Now", "More"); a fuller phrase may carry a value ("Settings for {name}").
 
+use mail_domain::{ReplyMark, ReplyMarks};
+
 /// The count at the end of a line of recipients in the reader: it names them all.
 pub fn show_all_people(count: usize) -> String {
     format!("Show All {count} Recipients")
@@ -170,12 +172,28 @@ pub const REMOVE_CONDITION: &str = "Remove condition";
 pub const ADD_ACTION: &str = "Add an action";
 /// An account tile's right-click menu.
 pub const ACCOUNT_MENU: &str = "Account";
-/// What a list row is called, as it is drawn: who, whether it is unread or starred, its subject
-/// and its date.
-pub fn row(who: &str, unread: bool, starred: bool, subject: &str, date: &str) -> String {
-    let marks = [(unread, "unread"), (starred, "starred")]
-        .into_iter()
-        .filter_map(|(is, word)| is.then_some(word));
+/// The mark on a message that has been replied to.
+pub const REPLIED: &str = "Replied";
+/// The mark on a message that has been forwarded.
+pub const FORWARDED: &str = "Forwarded";
+/// What a list row is called, as it is drawn: who, whether it is unread, starred, replied to or
+/// forwarded, its subject and its date.
+pub fn row(
+    who: &str,
+    unread: bool,
+    starred: bool,
+    answered: ReplyMarks,
+    subject: &str,
+    date: &str,
+) -> String {
+    let marks = [
+        (unread, "unread"),
+        (starred, "starred"),
+        (answered.contains(ReplyMark::Replied), "replied"),
+        (answered.contains(ReplyMark::Forwarded), "forwarded"),
+    ]
+    .into_iter()
+    .filter_map(|(is, word)| is.then_some(word));
     [who]
         .into_iter()
         .chain(marks)

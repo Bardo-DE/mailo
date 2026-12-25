@@ -51,6 +51,7 @@ pub(in crate::ui) async fn fetched(store: &Store, account: &AccountId, path: &st
             messages: vec![],
             flags: vec![],
             flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
             labels: vec![],
             label_names: Vec::new(),
             provider_threads: Vec::new(),
@@ -147,6 +148,7 @@ impl Filing<'_> {
             read: self.read,
             star: Star::Unstarred,
             flag: mail_domain::Hue::Red,
+            marks: Default::default(),
             mailbox: MailboxRole::Inbox,
             labels: vec![],
             body: Body::Present {
@@ -180,6 +182,7 @@ impl Filing<'_> {
                 }],
                 flags: vec![],
                 flag_colors: Vec::new(),
+                reply_marks: Vec::new(),
                 labels: vec![],
                 label_names: Vec::new(),
                 provider_threads: Vec::new(),

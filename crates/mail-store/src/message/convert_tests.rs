@@ -19,6 +19,7 @@ fn full() -> Record {
         read: ReadState::Read,
         star: Star::Starred,
         flag: Hue::Blue,
+        marks: Default::default(),
         role: MailboxRole::Archive,
         body: Body::Whole {
             raw: hash(1),

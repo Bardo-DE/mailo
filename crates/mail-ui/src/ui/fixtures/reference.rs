@@ -395,6 +395,7 @@ async fn build(
         }
         let message = Message {
             flag: mail_domain::Hue::Red,
+            marks: Default::default(),
             id: MessageId::generate(),
             thread,
             account: item.account.clone(),
@@ -491,6 +492,7 @@ async fn ingest(
             messages,
             flags: vec![],
             flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
             labels: vec![],
             label_names: names,
             provider_threads: Vec::new(),

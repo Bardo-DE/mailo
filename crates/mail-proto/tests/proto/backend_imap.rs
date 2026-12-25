@@ -653,6 +653,128 @@ fn a_receipt_answered_sets_mdnsent() {
     assert!(matches!(replay(&mut driven, trace).unwrap(), Told::Applied));
 }
 
+/// A reply mark's wire name: the system flag for a reply, the registered keyword for a forward,
+/// and no forward's keyword at all on a server that keeps none.
+#[test]
+fn a_reply_mark_is_stored_as_its_flag() {
+    let cases = [
+        (
+            Keyword::Answered,
+            ServerLabels::Keywords,
+            Some("\\Answered"),
+        ),
+        (
+            Keyword::Answered,
+            ServerLabels::LocalOnly,
+            Some("\\Answered"),
+        ),
+        (
+            Keyword::Forwarded,
+            ServerLabels::Keywords,
+            Some("$Forwarded"),
+        ),
+        (Keyword::Forwarded, ServerLabels::LocalOnly, None),
+    ];
+    for (keyword, labels, atom) in cases {
+        let Some(atom) = atom else {
+            let outcome = backend(caps(labels, ArchiveMeans::DropInbox)).begin(Ask::AddKeyword {
+                remotes: vec![imap_ref("INBOX", 42)],
+                keyword,
+            });
+            assert!(
+                matches!(outcome, Progress::Done(Told::Applied)),
+                "{keyword:?} on {labels:?}: {outcome:?}"
+            );
+            continue;
+        };
+        let trace = [
+            "# SYNTHETIC. One STORE of the flag, and nothing removed.",
+            "S: * OK Gimap ready",
+            "C: a001 AUTHENTICATE XOAUTH2 dXNlcj1hZGFAZXhhbXBsZS50ZXN0AWF1dGg9QmVhcmVyIHlhMjkudG9rZW4BAQ==",
+            "S: a001 OK authenticated",
+            "C: a002 SELECT \"INBOX\"",
+            "S: a002 OK [READ-WRITE] SELECT completed",
+            &format!("C: a003 UID STORE 42 +FLAGS ({atom})"),
+            "S: a003 OK Success",
+            "DONE",
+            "",
+        ]
+        .join("\n");
+        let mut driven = Driven::new(
+            backend(caps(labels, ArchiveMeans::DropInbox)),
+            Ask::AddKeyword {
+                remotes: vec![imap_ref("INBOX", 42)],
+                keyword,
+            },
+        );
+        assert!(
+            matches!(replay(&mut driven, &trace).unwrap(), Told::Applied),
+            "{keyword:?} on {labels:?}"
+        );
+    }
+}
+
+/// `\Answered` is said either way; `$Forwarded` missing says nothing where no keyword is kept.
+#[test]
+fn a_fetch_says_each_reply_mark_the_server_can_speak_to() {
+    use Membership::{In, Out};
+    use ReplyMark::{Forwarded, Replied};
+    type Said = &'static [(ReplyMark, Membership)];
+    let cases: [(ServerLabels, &str, Said); 4] = [
+        (
+            ServerLabels::Keywords,
+            "\\Answered $Forwarded",
+            &[(Replied, In), (Forwarded, In)],
+        ),
+        (
+            ServerLabels::Keywords,
+            "\\Seen",
+            &[(Replied, Out), (Forwarded, Out)],
+        ),
+        (ServerLabels::LocalOnly, "\\Seen", &[(Replied, Out)]),
+        (
+            ServerLabels::LocalOnly,
+            "$forwarded",
+            &[(Replied, Out), (Forwarded, In)],
+        ),
+    ];
+    for (labels, flags, want) in cases {
+        let trace = [
+            "# SYNTHETIC. A full flag fetch of one message.",
+            "S: * OK Gimap ready",
+            "C: a001 AUTHENTICATE XOAUTH2 dXNlcj1hZGFAZXhhbXBsZS50ZXN0AWF1dGg9QmVhcmVyIHlhMjkudG9rZW4BAQ==",
+            "S: a001 OK authenticated",
+            "C: a002 EXAMINE \"INBOX\"",
+            "S: a002 OK [READ-ONLY] EXAMINE completed",
+            "C: a003 UID FETCH 1:* (UID FLAGS)",
+            &format!("S: * 1 FETCH (UID 42 FLAGS ({flags}))"),
+            "S: a003 OK Success",
+            "DONE",
+            "",
+        ]
+        .join("\n");
+        let mut driven = Driven::new(
+            backend(caps(labels, ArchiveMeans::DropInbox)),
+            Ask::FetchFlags {
+                mailbox: MailboxRef {
+                    account: account(),
+                    path: "INBOX".to_owned(),
+                },
+                since_modseq: None,
+            },
+        );
+        let Told::Ingested(ingest) = replay(&mut driven, &trace).unwrap() else {
+            panic!("{flags} on {labels:?}: not a listing");
+        };
+        let said: Vec<_> = ingest
+            .reply_marks
+            .iter()
+            .map(|(_, mark, said)| (*mark, *said))
+            .collect();
+        assert_eq!(said, want, "{flags} on {labels:?}");
+    }
+}
+
 /// Expunging is refused outright, not gated on a capability.
 #[test]
 fn expunge_is_refused_because_the_setting_cannot_be_read() {

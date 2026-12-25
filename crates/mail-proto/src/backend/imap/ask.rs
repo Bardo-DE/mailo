@@ -2,8 +2,8 @@
 
 use jiff::Timestamp;
 use mail_domain::{
-    AccountCaps, Folder, FolderWork, Hue, Ingest, MailboxRef, MailboxRole, PartTree, ReadState,
-    RemoteRef, Section, Star, SyncCursor, SystemFlag,
+    AccountCaps, Folder, FolderWork, Hue, Ingest, MailboxRef, MailboxRole, Membership, PartTree,
+    ReadState, RemoteRef, ReplyMark, Section, Star, SyncCursor, SystemFlag,
 };
 
 /// A mailbox state the server can resynchronise from: `SELECT … (QRESYNC (uidvalidity modseq))`.
@@ -221,6 +221,9 @@ pub enum Told {
         /// Each message's flag colour, from the same `FLAGS`, where the server keeps keywords;
         /// [`mail_domain::Ingest::flag_colors`] says how it is applied.
         flag_colors: Vec<(RemoteRef, Hue)>,
+        /// Each message's reply marks, from the same `FLAGS`;
+        /// [`mail_domain::Ingest::reply_marks`] says how they are applied.
+        reply_marks: Vec<(RemoteRef, ReplyMark, Membership)>,
         /// Each message's labels read from its keywords, where labels are keywords
         /// ([`mail_domain::ServerLabels::Keywords`]); empty everywhere else. Complete, as
         /// [`mail_domain::Ingest::label_names`] is.

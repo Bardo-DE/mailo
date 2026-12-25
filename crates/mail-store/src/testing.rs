@@ -339,6 +339,7 @@ pub fn record(
         read: mail_domain::ReadState::Unread,
         star: mail_domain::Star::Unstarred,
         flag: mail_domain::Hue::Red,
+        marks: mail_domain::ReplyMarks::empty(),
         role: mail_domain::MailboxRole::Inbox,
         labels: Vec::new(),
         body: crate::message::Body::Headers,

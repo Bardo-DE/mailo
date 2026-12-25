@@ -77,6 +77,7 @@ fn domain(stored: &message::Stored) -> Message {
         read: r.read,
         star: r.star,
         flag: r.flag,
+        marks: r.marks,
         mailbox: r.role,
         labels: r.labels.clone(),
         body: match &r.body {

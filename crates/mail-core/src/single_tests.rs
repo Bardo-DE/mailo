@@ -56,6 +56,7 @@ fn message(
         read,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
+        marks: Default::default(),
         mailbox: role,
         labels: vec![],
         body: Body::Absent,

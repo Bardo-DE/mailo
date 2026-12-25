@@ -1799,6 +1799,7 @@ async fn a_rewritten_message_reads_back_with_its_new_headers_and_keeps_what_the_
         read: ReadState::Read,
         star: Star::Starred,
         flag: mail_domain::Hue::Blue,
+        marks: Default::default(),
         role: MailboxRole::Archive,
         labels: vec![receipts],
         ..new.clone()

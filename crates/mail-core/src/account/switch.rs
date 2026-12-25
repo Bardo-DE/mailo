@@ -213,6 +213,7 @@ mod tests {
                 labels: Vec::new(),
                 label_names: Vec::new(),
                 flag_colors: Vec::new(),
+                reply_marks: Vec::new(),
                 provider_threads: Vec::new(),
                 gone: Vec::new(),
             },

@@ -1,7 +1,8 @@
 use mail_domain::{
-    AccountId, Body, Change, ChangeId, Fetched, Hue, Ingest, Label, LabelOrigin, MailboxRef,
-    MailboxRole, Membership, Message, MessageId, Patch, ProtoOp, ReadState, RemoteIntent,
-    RemoteRef, Row, ServerLabels, Sighting, Star, SyncCursor, Taught, UidValidity,
+    AccountId, Body, Change, ChangeId, Fetched, Hue, Ingest, Keyword, Label, LabelOrigin,
+    MailboxRef, MailboxRole, Membership, Message, MessageId, Patch, ProtoOp, ReadState,
+    RemoteIntent, RemoteRef, ReplyMark, Row, ServerLabels, Sighting, Star, SyncCursor, Taught,
+    UidValidity,
 };
 use mail_store::message::Stored;
 use mail_store::testing as seed;
@@ -41,6 +42,7 @@ fn nothing(ada: &AccountId, path: &str) -> Ingest {
         labels: Vec::new(),
         label_names: Vec::new(),
         flag_colors: Vec::new(),
+        reply_marks: Vec::new(),
         provider_threads: Vec::new(),
         gone: Vec::new(),
     }
@@ -641,6 +643,51 @@ async fn what_the_person_did_that_the_server_has_not_confirmed_goes_back_on_top(
         ]
     );
     assert_eq!(stored(&store, id).await.record.read, ReadState::Read);
+}
+
+#[tokio::test]
+async fn a_reply_mark_the_server_has_not_seen_survives_a_sync() {
+    let (_dir, store, ada) = ada().await;
+    let all = delivered(&store, &ada, 1).await;
+    let id = all[0].message.id;
+    let mut write = store.write().await.unwrap();
+    message::set_reply_marks(&mut write, &[(id, ReplyMark::Replied, Membership::In)])
+        .await
+        .unwrap();
+    let intent = RemoteIntent::AddKeyword {
+        messages: vec![id],
+        keyword: Keyword::Answered,
+    };
+    outbox::enqueue(
+        &mut write,
+        &outbox::Queued {
+            account: &ada,
+            op: &ProtoOp::AddKeyword {
+                remotes: Vec::new(),
+                keyword: Keyword::Answered,
+            },
+            intent: &intent,
+            raw: None,
+            messages: &[id],
+            undo: &Patch {
+                id: ChangeId::generate(),
+                changes: Vec::new(),
+            },
+            undo_blobs: &[],
+            forward: None,
+            now: seed::at(5),
+        },
+    )
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
+
+    let mut unseen = flags_of(&ada, 1, &[]);
+    unseen.reply_marks = vec![(imap("INBOX", 1), ReplyMark::Replied, Membership::Out)];
+    run(&store, &ada, unseen).await;
+
+    let marks = stored(&store, id).await.record.marks;
+    assert!(marks.contains(ReplyMark::Replied), "{marks:?}");
 }
 
 #[tokio::test]

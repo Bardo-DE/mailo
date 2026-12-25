@@ -367,6 +367,7 @@ mod tests {
             read: ReadState::Unread,
             star: Star::Unstarred,
             flag: mail_domain::Hue::Red,
+            marks: Default::default(),
             mailbox: MailboxRole::Inbox,
             labels: Vec::new(),
             body: Body::Absent,

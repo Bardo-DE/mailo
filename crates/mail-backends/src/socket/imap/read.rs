@@ -8,8 +8,8 @@ use crate::{
 };
 use jiff::Timestamp;
 use mail_domain::{
-    AccountCaps, Condstore, Hue, Ingest, MailboxRef, PartTree, ReadState, RemoteRef, Section,
-    SpecialUse, Star, SyncCursor, UidValidity,
+    AccountCaps, Condstore, Hue, Ingest, MailboxRef, Membership, PartTree, ReadState, RemoteRef,
+    ReplyMark, Section, SpecialUse, Star, SyncCursor, UidValidity,
 };
 use mail_proto::backend::{Ask, FetchSince, Resync, Told};
 use mail_proto::{ProtoError, SizeLimit};
@@ -61,6 +61,7 @@ impl Imap {
             items,
             flags,
             flag_colors,
+            reply_marks,
             label_names,
         } = self.run(op, cancel).await?
         else {
@@ -68,10 +69,11 @@ impl Imap {
         };
         // The headers came with the state, so the whole message is fetched for its bytes alone.
         let flags = if whole { Vec::new() } else { flags };
-        let mut seen: HashMap<RemoteRef, Seen> = said(flags, flag_colors, label_names, Vec::new())
-            .into_iter()
-            .map(|seen| (seen.remote.clone(), seen))
-            .collect();
+        let mut seen: HashMap<RemoteRef, Seen> =
+            said(flags, flag_colors, reply_marks, label_names, Vec::new())
+                .into_iter()
+                .map(|seen| (seen.remote.clone(), seen))
+                .collect();
         let mut came: Vec<Message> = items
             .into_iter()
             .map(|(remote, raw)| Message {
@@ -104,15 +106,22 @@ fn unasked(what: &str) -> Error {
 fn said(
     flags: Vec<(RemoteRef, ReadState, Star)>,
     hues: Vec<(RemoteRef, Hue)>,
+    reply_marks: Vec<(RemoteRef, ReplyMark, Membership)>,
     labels: Vec<(RemoteRef, Vec<String>)>,
     threads: Vec<(RemoteRef, String)>,
 ) -> Vec<Seen> {
     let mut hues: HashMap<RemoteRef, Hue> = hues.into_iter().collect();
     let mut labels: HashMap<RemoteRef, Vec<String>> = labels.into_iter().collect();
     let mut threads: HashMap<RemoteRef, String> = threads.into_iter().collect();
+    let mut marks: HashMap<RemoteRef, Vec<(ReplyMark, Membership)>> = HashMap::new();
+    for (remote, mark, said) in reply_marks {
+        marks.entry(remote).or_default().push((mark, said));
+    }
     flags
         .into_iter()
         .map(|(remote, read, star)| Seen {
+            // none said of it: what is held stands
+            marks: marks.remove(&remote).unwrap_or_default(),
             hue: hues.remove(&remote),
             labels: labels.remove(&remote),
             thread: threads.remove(&remote),
@@ -132,6 +141,7 @@ fn page(ingest: Ingest, named: Vec<Named>) -> Result<Page, Error> {
     let seen = said(
         ingest.flags,
         ingest.flag_colors,
+        ingest.reply_marks,
         ingest.label_names,
         ingest.provider_threads,
     );
@@ -314,6 +324,7 @@ impl Recheck for Imap {
                 seen: said(
                     ingest.flags,
                     ingest.flag_colors,
+                    ingest.reply_marks,
                     ingest.label_names,
                     ingest.provider_threads,
                 ),

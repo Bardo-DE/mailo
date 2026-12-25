@@ -7,7 +7,9 @@
 //! leaves — and each has its menu on a right click, built here from its own state.
 
 use super::runs;
-use mail_domain::{Draft, DraftId, MessageId, ReadState, SendState, Star, ThreadId, ThreadSummary};
+use mail_domain::{
+    Draft, DraftId, MessageId, ReadState, ReplyMarks, SendState, Star, ThreadId, ThreadSummary,
+};
 use mail_ui_kit::list_search::RowHit;
 use mail_ui_kit::menus::when_words;
 use mail_ui_kit::row_menu::{self as menu, Pick};
@@ -143,7 +145,7 @@ impl Listed {
                 let unread = summary.read == ReadState::Unread;
                 let starred = summary.star == Star::Starred;
                 RowModel {
-                    label: copy::aria::row(&name, unread, starred, &subject, &time),
+                    label: copy::aria::row(&name, unread, starred, summary.marks, &subject, &time),
                     name,
                     // With none, the words a draft with none says.
                     subject: if summary.subject.trim().is_empty() {
@@ -180,7 +182,14 @@ impl Listed {
                     who
                 };
                 RowModel {
-                    label: copy::aria::row(&name, false, false, &subject, &time),
+                    label: copy::aria::row(
+                        &name,
+                        false,
+                        false,
+                        ReplyMarks::empty(),
+                        &subject,
+                        &time,
+                    ),
                     name,
                     subject: TextLine::from(subject),
                     lines: lines(snippet.is_some()),

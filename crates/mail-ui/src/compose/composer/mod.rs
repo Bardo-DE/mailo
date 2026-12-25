@@ -56,7 +56,7 @@ use mail_domain::{Change, ChangeId, Draft, DraftId, Patch, SendState, ThreadId};
 use attach::Attach;
 use foot::{MoreButton, SendButton};
 use life::{Anyway, Claim, Sent};
-use page::{Fold, Guard, Phase, Saved};
+use page::{Fold, Guard, Lacking, Phase, Saved};
 use props::{Attached, Props};
 use seal::{BarAct, SealBar, SealWarn, Sealed, seal_and_queue};
 
@@ -391,7 +391,10 @@ fn PageView(
     };
     let subject = read.subject.clone();
     let notice = read.notice.clone();
-    let warn = read.guard == Guard::Warn;
+    let warn = match read.guard {
+        Guard::Warn(lacking) => Some(lacking),
+        _ => None,
+    };
     let over = sizing::over(&read).is_some();
     let seal_bar = read.seal_bar.clone();
     let anyway_label = "Send anyway";
@@ -504,15 +507,25 @@ fn PageView(
             }
             // What stands between the page and its sending, said under it; a reply's foot is its
             // bar as well.
-            if reply || warn || over || seal_bar != SealBar::Clear {
+            if reply || warn.is_some() || over || seal_bar != SealBar::Clear {
             div { class: css::c_foot,
-                if warn {
+                if let Some(lacking) = warn {
                     InlineBanner {
                         severity: Severity::Warn,
-                        icon: Some(Icon::Paperclip),
-                        text: "No file attached",
+                        icon: Some(match lacking {
+                            Lacking::File | Lacking::Both => Icon::Paperclip,
+                            Lacking::Subject => Icon::TriangleAlert,
+                        }),
+                        text: match lacking {
+                            Lacking::File => copy::status::NO_FILE_ATTACHED,
+                            Lacking::Subject => copy::status::NO_SUBJECT_WRITTEN,
+                            Lacking::Both => copy::status::NO_SUBJECT_NO_FILE,
+                        }
+                        .to_owned(),
                         actions: rsx! {
-                            Attach { page, label: "Attach a file", bezel: Bezel::Push }
+                            if lacking != Lacking::Subject {
+                                Attach { page, label: "Attach a file", bezel: Bezel::Push }
+                            }
                             Button {
                                 label: "Send anyway",
                                 onclick: on_primary(move || send(Anyway::Yes)),

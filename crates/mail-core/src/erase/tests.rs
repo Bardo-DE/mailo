@@ -196,6 +196,7 @@ fn message(n: u128, mailbox: MailboxRole) -> Message {
         read: ReadState::Read,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
+        marks: Default::default(),
         mailbox,
         labels: vec![],
         body: Body::Absent,

@@ -149,6 +149,7 @@ pub(super) fn resolve(
             messages,
             flags: Vec::new(),
             flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
             labels: Vec::new(),
             label_names: Vec::new(),
             provider_threads: Vec::new(),
@@ -279,6 +280,7 @@ pub(super) fn messages(
                 read: ReadState::Unread,
                 star: Star::Unstarred,
                 flag: mail_domain::Hue::Red,
+                marks: mail_domain::ReplyMarks::empty(),
                 mailbox: entry.role,
                 labels: Vec::new(),
                 body: Body::Present {

@@ -62,6 +62,7 @@ async fn seeded() -> (Arc<Store>, tempfile::TempDir, ThreadId) {
             },
             star: Star::Unstarred,
             flag: mail_domain::Hue::Red,
+            marks: Default::default(),
             mailbox: MailboxRole::Inbox,
             labels: vec![],
             // The second message has headers only, which is the normal mid-sync state and the

@@ -514,6 +514,9 @@ fn flags_of(message: &Message) -> Vec<SystemFlag> {
     if message.star == mail_domain::Star::Starred {
         flags.push(SystemFlag::Flagged);
     }
+    if message.marks.contains(mail_domain::ReplyMark::Replied) {
+        flags.push(SystemFlag::Answered);
+    }
     if message.mailbox == MailboxRole::Drafts {
         flags.push(SystemFlag::Draft);
     }

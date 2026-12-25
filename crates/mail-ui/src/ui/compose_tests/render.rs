@@ -3,7 +3,7 @@
 use base64::Engine as _;
 
 use super::*;
-use crate::compose::composer::page::{Float, Fold, Guard, RowShown, When};
+use crate::compose::composer::page::{Float, Fold, Guard, Lacking, RowShown, When};
 use crate::ui::app::App;
 use crate::ui::fixtures::{key, settle_quiet, work};
 use mail_core::client::testing::Store;
@@ -62,7 +62,7 @@ fn composed(page: &mut Page) {
         anchor: Pos::new(7, 0),
         active: 0,
     };
-    page.guard = Guard::Warn;
+    page.guard = Guard::Warn(Lacking::File);
 }
 
 /// One way to dress the page before it is drawn.

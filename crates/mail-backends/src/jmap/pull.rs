@@ -31,6 +31,7 @@ fn seen(email: &EmailSummary, mailboxes: &Mailboxes) -> Option<Seen> {
             read: email.read(),
             star: email.star(),
             hue: Some(email.hue()),
+            marks: email.reply_marks().to_vec(),
             labels: Some(labels),
             role: Some(role),
             thread: None,

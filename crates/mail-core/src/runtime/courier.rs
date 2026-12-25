@@ -670,6 +670,7 @@ impl Courier {
             messages: Vec::new(),
             flags: Vec::new(),
             flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
             labels: Vec::new(),
             label_names: Vec::new(),
             provider_threads: Vec::new(),
@@ -721,6 +722,7 @@ impl Courier {
             read,
             star,
             hue,
+            marks,
             labels,
             role,
             thread,
@@ -729,6 +731,11 @@ impl Courier {
             ingest
                 .flag_colors
                 .extend(hue.map(|hue| (remote.clone(), hue)));
+            ingest.reply_marks.extend(
+                marks
+                    .into_iter()
+                    .map(|(mark, said)| (remote.clone(), mark, said)),
+            );
             ingest
                 .label_names
                 .extend(labels.map(|labels| (remote.clone(), labels)));
@@ -1034,6 +1041,14 @@ impl Courier {
                 },
                 Then::Mark(draft, mark) => {
                     sending::mark_draft(&self.store, draft, mark.state(kept_as), now).await;
+                }
+                Then::MarkParent(draft) => {
+                    match sending::mark_parent(&self.store, draft, now).await {
+                        Ok(accounts) => queued |= accounts.contains(&self.account),
+                        Err(e) => report.needs_attention.push(format!(
+                            "sent, but the message it answers is not marked as answered: {e}"
+                        )),
+                    }
                 }
                 Then::DropDraftCopies(draft) => match self.drop_draft_copies(draft, now).await {
                     Ok(removes) => queued |= removes,

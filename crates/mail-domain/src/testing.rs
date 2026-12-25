@@ -53,6 +53,7 @@ pub fn summary() -> ThreadSummary {
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: crate::Hue::Red,
+        marks: Default::default(),
         mailboxes: MailboxSet::only(MailboxRole::Inbox),
         labels: vec![],
         attachments: Attachments::None,
@@ -130,6 +131,7 @@ pub fn message(n: u128, from: &str, subject: &str, text: &str) -> crate::Message
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: crate::Hue::Red,
+        marks: Default::default(),
         mailbox: MailboxRole::Inbox,
         labels: vec![],
         body: Body::Present {

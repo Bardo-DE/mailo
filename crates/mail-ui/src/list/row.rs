@@ -312,7 +312,7 @@ pub fn ListRow(
 }
 
 /// A conversation's marks at the end of its row: its labels, muted, a reply that never came,
-/// files.
+/// replied to or forwarded, files.
 #[component]
 fn Tags(summary: ThreadSummary, chips: Vec<String>, shown: bool) -> Element {
     let no_reply = mail_logic::follow_up::returned_words(&summary.follow_up);
@@ -347,6 +347,7 @@ fn Tags(summary: ThreadSummary, chips: Vec<String>, shown: bool) -> Element {
                 "{words}"
             }
         }
+        mail_ui_kit::reply_marks::ReplyMarkGlyphs { marks: summary.marks }
         if files {
             span { class: css::clip, aria_label: copy::aria::HAS_ATTACHMENTS,
                 Glyph { icon: Icon::Paperclip, size: IconSize::Compact }

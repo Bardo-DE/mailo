@@ -107,6 +107,7 @@ impl UndoStack {
                 Change::MessageRead(m, _)
                 | Change::MessageStar(m, _)
                 | Change::MessageFlag(m, _)
+                | Change::MessageMark(m, _, _)
                 | Change::MessageMailbox(m, _)
                 | Change::MessageLabel(m, _, _)
                 | Change::MessageDelete(m) => messages.contains(m),

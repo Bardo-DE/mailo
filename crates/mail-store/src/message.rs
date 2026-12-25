@@ -15,7 +15,8 @@ use std::collections::{HashMap, HashSet};
 use jiff::Timestamp;
 use mail_domain::{
     AccountId, Address, Attendance, BlobHash, Hue, Inline, InviteAnswer, LabelId, MailboxRole,
-    MessageId, MessageKey, ReadState, ReceiptAnswer, RfcMessageId, Section, Star, ThreadId,
+    MessageId, MessageKey, ReadState, ReceiptAnswer, ReplyMarks, RfcMessageId, Section, Star,
+    ThreadId,
 };
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
@@ -42,7 +43,7 @@ pub use lookup::{
 pub use write::{
     answer_invite, answer_receipt, change_labels, delete, erase_soon, hold_part, hold_server_sizes,
     mark_contacts_counted, mark_found, put, put_all, rewrite, set_body, set_flag, set_read,
-    set_role, set_star, sync_flags,
+    set_reply_marks, set_role, set_star, sync_flags,
 };
 
 const COLUMNS: &str = include_str!("../sql/message/columns.sql");
@@ -92,6 +93,7 @@ pub struct Record {
     pub star: Star,
     /// The flag's colour, which means something only while the message is starred.
     pub flag: Hue,
+    pub marks: ReplyMarks,
     pub role: MailboxRole,
     /// The labels on it, which must exist.
     pub labels: Vec<LabelId>,
@@ -565,6 +567,7 @@ fn stored_of(row: &SqliteRow, children: &mut Children) -> Result<Stored, StoreEr
         read: codec::read_of(row.try_get("read")?),
         star: codec::star_of(row.try_get("starred")?),
         flag: Hue::from_word(&row.try_get::<String, _>("flag_hue")?).map_err(unreadable(what))?,
+        marks: codec::reply_marks_of(row.try_get("reply_marks")?),
         role: MailboxRole::from_word(&row.try_get::<String, _>("role")?)
             .map_err(unreadable(what))?,
         labels: children.labels.remove(&id).unwrap_or_default(),

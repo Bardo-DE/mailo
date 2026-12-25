@@ -359,6 +359,7 @@ mod tests {
             read: ReadState::Unread,
             star: Star::Unstarred,
             flag: crate::Hue::Red,
+            marks: Default::default(),
             mailbox: MailboxRole::Inbox,
             labels: Vec::new(),
             body: Body::Present {
