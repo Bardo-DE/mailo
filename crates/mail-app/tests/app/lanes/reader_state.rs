@@ -11,7 +11,7 @@ use ui_harness::Harness;
 
 use super::drive::{Drive, Key};
 use super::look::conversation;
-use super::window::{Window, deliver, hours_ago, ms};
+use super::window::{Window, deliver, hours_ago, ms, subjects_of};
 
 const THREAD: &str = "The offsite";
 const OTHER: &str = "Lunch";
@@ -153,6 +153,11 @@ fn a_reply_is_read_where_it_arrives_and_a_conversation_left_folds_again() {
             })
             .await;
 
+        // The reply takes its conversation to the top, and every row under it moves: a click before
+        // that lands on the row beside the one aimed at.
+        window.until("its conversation is the newest", |h| {
+            subjects_of(h).first().is_some_and(|first| first == THREAD)
+        });
         window.open_subject(OTHER);
         window.open_subject(THREAD);
         window.until("read messages are folded again", |h| {

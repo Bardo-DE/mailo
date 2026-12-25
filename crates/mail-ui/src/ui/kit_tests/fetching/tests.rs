@@ -3,8 +3,9 @@
 //! are the test's own, held shut until it lets them go, so that "running" can be looked at.
 
 use crate::ui::app::App;
-use crate::ui::fixtures::settle_quiet;
-use crate::ui::fixtures::{Seen, click, dispatching, empty, fetched_inbox, rebuild_settled};
+use crate::ui::fixtures::{
+    Seen, click, dispatching, empty, fetched_inbox, rebuild_settled, settle_quiet, settle_until,
+};
 use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
 use mail_core::client::testing::core::fetch::{Count, Event, First, Link, Step, Trigger};
@@ -391,7 +392,13 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
         Some(&preset.expected_caps),
     )
     .await;
-    settle_quiet(&mut dom).await;
+    // What the store announces reaches the window through the client's own task, which a loaded
+    // machine may run after the dom has been quiet a while: so what is waited for is named.
+    let (quiet, bound) = (Duration::from_millis(20), Duration::from_secs(10));
+    settle_until(&mut dom, &mut Seen::default(), quiet, bound, |dom| {
+        matches!(link_of(dom, acct_later()), Some(Link::Syncing { .. }))
+    })
+    .await;
     let added = link_of(&dom, acct_later());
     assert!(
         matches!(
@@ -411,8 +418,10 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
 
     // Gone: its link goes, and the pass it was running is cancelled and forgotten.
     seed::delete_account_row(&store, &acct_later()).await;
-    settle_quiet(&mut dom).await;
-    assert_eq!(link_of(&dom, acct_later()), None);
+    settle_until(&mut dom, &mut Seen::default(), quiet, bound, |dom| {
+        link_of(dom, acct_later()).is_none()
+    })
+    .await;
     assert!(
         matches!(link_of(&dom, acct_account()), Some(Link::Current { .. })),
         "the other account is untouched"
