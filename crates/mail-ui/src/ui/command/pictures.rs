@@ -14,7 +14,7 @@ thread_local! {
 #[derive(Clone, Copy)]
 pub(in crate::ui) struct Held {
     pub shell: Signal<Shell>,
-    pub side_hidden: Signal<bool>,
+    pub side: mail_ui_kit::side::Side,
 }
 
 /// What the last [`BarAlone`] drawn holds.
@@ -34,8 +34,8 @@ pub(in crate::ui) fn BarAlone(typed: String) -> Element {
         bar: Bar::Open(mail_ui_kit::view::BarOpen::over(String::new())),
         ..Shell::default()
     });
-    let side_hidden = use_signal(|| false);
-    HELD.with(|slot| slot.set(Some(Held { shell, side_hidden })));
+    let side = mail_ui_kit::side::use_side(false);
+    HELD.with(|slot| slot.set(Some(Held { shell, side })));
     let pages = use_signal(|| 1u32);
     let spaces = use_signal(|| mail_ui_kit::space::first_run(&[]));
     rsx! {
@@ -43,7 +43,7 @@ pub(in crate::ui) fn BarAlone(typed: String) -> Element {
             appearance: Appearance::default(),
             material: Material::Window,
             stylesheet: ui_components::assembly::ds::Inject::Host,
-            Spotlight { shell, pages, side_hidden, spaces }
+            Spotlight { shell, pages, side, spaces }
         }
     }
 }

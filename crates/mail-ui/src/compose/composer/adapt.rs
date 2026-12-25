@@ -66,6 +66,10 @@ pub(super) enum Step {
     Up,
     /// A line down.
     Down,
+    /// A screenful up, which the surface measures.
+    PageUp,
+    /// A screenful down.
+    PageDown,
     /// The start of the laid-out line.
     LineStart,
     /// The end of the laid-out line.
@@ -135,6 +139,8 @@ fn key_asked(key: &KeyInput, platform: Platform) -> Asked {
         Key::Named(NamedKey::ArrowRight) => Asked::Move(Step::Right, reach),
         Key::Named(NamedKey::ArrowUp) => Asked::Move(Step::Up, reach),
         Key::Named(NamedKey::ArrowDown) => Asked::Move(Step::Down, reach),
+        Key::Named(NamedKey::PageUp) => Asked::Move(Step::PageUp, reach),
+        Key::Named(NamedKey::PageDown) => Asked::Move(Step::PageDown, reach),
         Key::Named(NamedKey::Home) if command => Asked::Move(Step::DocStart, reach),
         Key::Named(NamedKey::End) if command => Asked::Move(Step::DocEnd, reach),
         Key::Named(NamedKey::Home) => Asked::Move(Step::LineStart, reach),
@@ -215,7 +221,14 @@ pub(super) fn step(doc: &Doc, from: Pos, step: Step) -> Pos {
         Step::DocStart => Pos::new(0, 0),
         Step::DocEnd => Pos::new(last, len(last)),
         // The rest are the surface's, or the edge of the document.
-        Step::Left | Step::Right | Step::Up | Step::Down | Step::LineStart | Step::LineEnd => from,
+        Step::Left
+        | Step::Right
+        | Step::Up
+        | Step::Down
+        | Step::PageUp
+        | Step::PageDown
+        | Step::LineStart
+        | Step::LineEnd => from,
     }
 }
 

@@ -7,7 +7,7 @@
 //! What a reply quotes of the message it answers is folded behind a small toggle in the
 //! document itself (`fold.rs`, over `email-quote`), so the reader keeps no state for it.
 
-use crate::reader::{Dir, SanitizePolicy, anchors, escape_html, fold, missing};
+use crate::reader::{Dir, SanitizePolicy, anchors, escape_html, fold, markup, missing};
 use mail_domain::{Body, Message};
 
 /// What the reader displays for one message body in its sandboxed frame.
@@ -186,7 +186,12 @@ fn html_frame(
     policy: SanitizePolicy,
     words: &FrameWords<'_>,
 ) -> Option<FrameBody> {
-    // HTML too large or too deep to sanitize has no frame
+    // HTML too large or too deep to sanitize has no frame. The size is asked first, so nothing
+    // here reads a text the sanitizer would refuse.
+    if html.len() > email_sanitize::Limits::default().max_input() {
+        return None;
+    }
+    // past the sanitizer's limits there is no frame, and the text is shown instead
     let safe = crate::reader::sanitize(&anchors::carried(html), policy).ok()?;
     let blocked_remote = safe.blocked_remote() > 0;
     let fetches = safe.remote_fetches().to_vec();
@@ -197,6 +202,7 @@ fn html_frame(
         &parsed.attachments,
         mail_domain::mime::INLINE_BUDGET,
     );
+    let inline = seen(&embedded, inline);
     Some(FrameBody::Present {
         html: frame_document(&html_sheet(), safe.body_style(), &missing::boxed(&embedded)),
         blocked_remote,
@@ -205,6 +211,45 @@ fn html_frame(
         inline,
         cut_short: false,
     })
+}
+
+/// Of the pictures `inline` that `html` holds, those a reader can see: one drawn only by tags
+/// that hide it is left out, so that it is listed with the message's files.
+fn seen(
+    html: &str,
+    mut inline: Vec<mail_domain::mime::EmbeddedImage>,
+) -> Vec<mail_domain::mime::EmbeddedImage> {
+    let mut hidden = vec![false; inline.len()];
+    let mut shown = vec![false; inline.len()];
+    markup::each(html, |tag| {
+        let Some(src) = tag.attr("src").filter(|_| tag.name() == "img") else {
+            return;
+        };
+        let by = if hides(tag) { &mut hidden } else { &mut shown };
+        for (image, drawn) in inline.iter().zip(by) {
+            *drawn |= image.written_as(src);
+        }
+    });
+    let mut marks = hidden.into_iter().zip(shown);
+    inline.retain(|_| marks.next().is_none_or(|(hidden, shown)| shown || !hidden));
+    inline
+}
+
+/// Whether `tag`'s own attributes keep it from being drawn.
+fn hides(tag: &markup::Tag) -> bool {
+    tag.attr("hidden").is_some()
+        || tag.attr("style").is_some_and(|style| {
+            style.split(';').any(|declaration| {
+                let Some((name, value)) = declaration.split_once(':') else {
+                    return false;
+                };
+                let value = value.split('!').next().unwrap_or_default().trim(); // split yields one
+                let is = |of: &str, what: &str| {
+                    name.trim().eq_ignore_ascii_case(of) && value.eq_ignore_ascii_case(what)
+                };
+                is("display", "none") || is("visibility", "hidden")
+            })
+        })
 }
 
 /// The type a frame's document is set in, a mail client's own: the system's sans rather than
@@ -631,6 +676,40 @@ mod tests {
             panic!("a plain frame is present");
         };
         assert!(html.contains("a &lt;b&gt; &amp; &quot;c&quot;"), "{html}");
+    }
+
+    /// A picture drawn only by a tag that hides it is not one the reader sees, so it is not
+    /// among the frame's: the message lists it with its files.
+    #[test]
+    fn a_picture_only_drawn_hidden_is_not_one_of_the_frame_s() {
+        let part = |name: &str| {
+            format!(
+                "--b\r\nContent-Type: image/png\r\nContent-ID: <{name}@x>\r\n\
+                 Content-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n"
+            )
+        };
+        let raw = format!(
+            "From: a@example.test\r\nMIME-Version: 1.0\r\n\
+             Content-Type: multipart/related; boundary=\"b\"\r\n\r\n\
+             --b\r\nContent-Type: text/html\r\n\r\n\
+             <img src=\"cid:A@x\" style=\"display: none\"><img src=\"cid:B@x\">\r\n\
+             {}{}--b--\r\n",
+            part("A"),
+            part("B")
+        );
+        let parsed = mail_domain::mime::parse(raw.as_bytes()).expect("a message");
+        let body = html_frame(
+            parsed.html.as_deref().expect("html"),
+            &parsed,
+            SanitizePolicy::FRAME,
+            &WORDS,
+        )
+        .expect("sanitized");
+        let FrameBody::Present { inline, .. } = body else {
+            panic!("a frame");
+        };
+        let drawn: Vec<_> = inline.iter().map(|image| Some(image.cid.clone())).collect();
+        assert_eq!(drawn, [mail_domain::ContentId::parse("B@x")]);
     }
 
     /// An image the frame embedded reads back as its part, by the URI the frame reports it with

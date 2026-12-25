@@ -126,10 +126,9 @@ async fn counted(client: &Client, bin: Bin, reach: Reach, threads: Vec<ThreadId>
     }
 }
 
-/// Close the alert, deleting nothing, and give the keyboard back to the window.
+/// Close the alert, deleting nothing.
 pub fn close(mut shell: Signal<Shell>) {
     shell.write().destroying = None;
-    crate::host::Host::focus_app();
 }
 
 /// The alert's own button: delete what it named, then close.

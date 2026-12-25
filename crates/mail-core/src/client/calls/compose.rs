@@ -2,6 +2,7 @@
 
 use crate::client::CallError;
 use crate::client::Client;
+use crate::compose::Carried;
 use crate::error::Logged;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
@@ -9,6 +10,7 @@ use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::compose::*;
 use mail_store::Read;
+use mail_store::Store;
 
 /// What the client calls in `crate::compose`.
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +31,22 @@ pub(super) async fn snapshot(client: &Client) -> Option<Read> {
         .read()
         .await
         .or_log("the store could not be read")
+}
+
+/// Read the stored draft, and write what `edit` makes of it, in one transaction.
+async fn rewritten(
+    store: &Store,
+    draft: DraftId,
+    edit: impl FnOnce(&Draft) -> Draft,
+) -> Result<Option<Draft>, CallError> {
+    let mut write = store.write().await?;
+    let Some(base) = crate::read::draft(&mut write, draft).await? else {
+        return Ok(None);
+    };
+    let edited = edit(&base);
+    crate::compose::save(&mut write, &edited).await?;
+    write.commit().await?;
+    Ok(Some(edited))
 }
 
 impl Compose<'_> {
@@ -67,51 +85,55 @@ impl Compose<'_> {
     pub async fn detach_file(
         &self,
         draft: DraftId,
-        nth: usize,
+        file: Carried,
+        copies: usize,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
         self.0
             .on_runtime(async move |client| {
                 let mut write = client.store().write().await?;
-                let done = crate::compose::detach_file(&mut write, draft, nth, now).await?;
+                let done =
+                    crate::compose::detach_file(&mut write, draft, &file, copies, now).await?;
                 write.commit().await?;
                 Ok(done)
             })
             .await
     }
 
-    /// Rewrite the stored draft `draft` as `edit` says, in a task of the client's own: nothing
-    /// waits for it here, the caller going away cannot cancel it, and a stop of the client waits
-    /// for it. `turn` is awaited first and its value held while the draft is written; `None`
-    /// from it, or from `edit`, writes nothing. A draft that is gone is not written back.
+    /// Rewrite the stored draft `draft` as `edit` says. It is read and written in one
+    /// transaction, so `edit` is made over what is there, and a draft on its way or sent is
+    /// refused ([`crate::compose::save`]). `None` when the draft is gone: it is not written back.
+    pub async fn rewrite(
+        &self,
+        draft: DraftId,
+        edit: impl FnOnce(&Draft) -> Draft + Send + 'static,
+    ) -> Result<Option<Draft>, CallError> {
+        self.0
+            .on_runtime(async move |client| rewritten(client.store(), draft, edit).await)
+            .await
+    }
+
+    /// [`Compose::rewrite`] in a task of the client's own: nothing waits for it here, the caller
+    /// going away cannot cancel it, and a stop of the client waits for it. `turn` is awaited
+    /// first and its value held while the draft is written; `None` from it writes nothing.
     pub fn save_behind<T: Send + 'static>(
         &self,
         draft: DraftId,
         turn: impl Future<Output = Option<T>> + Send + 'static,
-        edit: impl FnOnce(&Draft) -> Option<Draft> + Send + 'static,
+        edit: impl FnOnce(&Draft) -> Draft + Send + 'static,
     ) {
         self.0.task(move |shared| async move {
             let Some(_turn) = turn.await else {
                 return;
             };
-            let wrote: Result<(), CallError> = async {
-                let mut write = shared.store().write().await?;
-                let Some(base) = crate::read::draft(&mut write, draft).await? else {
-                    return Ok(());
-                };
-                if let Some(edited) = edit(&base) {
-                    crate::compose::save(&mut write, &edited).await?;
-                    write.commit().await?;
-                }
-                Ok(())
-            }
-            .await;
-            wrote.or_log("a draft could not be written as its page closed");
+            rewritten(shared.store(), draft, edit)
+                .await
+                .or_log("a draft could not be written as its page closed");
         });
     }
 
     /// `crate::compose::attached_to`.
-    pub async fn attached_to(&self, draft: &Draft) -> Vec<(String, String)> {
+    pub async fn attached_to(&self, draft: &Draft) -> Vec<Carried> {
         let draft = draft.clone();
         self.0
             .on_runtime(async move |client| match snapshot(&client).await {
@@ -261,19 +283,6 @@ impl Compose<'_> {
                 let done = crate::compose::move_draft_to(&mut write, draft, account, now).await?;
                 write.commit().await?;
                 Ok(done)
-            })
-            .await
-    }
-
-    /// `crate::compose::save`.
-    pub async fn save(&self, draft: &Draft) -> Result<(), CallError> {
-        let draft = draft.clone();
-        self.0
-            .on_runtime(async move |client| {
-                let mut write = client.store().write().await?;
-                crate::compose::save(&mut write, &draft).await?;
-                write.commit().await?;
-                Ok(())
             })
             .await
     }

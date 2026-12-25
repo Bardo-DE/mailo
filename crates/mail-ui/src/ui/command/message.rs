@@ -3,7 +3,8 @@
 //! the card lists no rows; under the field a chip names the scope and another says where the
 //! find is. The reader marks the matches; the card steps through them.
 //!
-//! Once there is a match, two more chips step through them with the mouse, Previous and Next.
+//! Once there is a match, Previous and Next stand at the end of the chips' line, to step through
+//! them with the mouse.
 //!
 //! Its keys are the card's own: Return and ⌘G go to the next match, Shift+Return and ⇧⌘G to the
 //! previous; Backspace on the empty field takes the scope's chip away, and the card is the
@@ -15,10 +16,13 @@ use dioxus::prelude::*;
 use keymap::StandardAction;
 use mail_core::client::search::Step;
 use mail_ui_kit::actions::{self, Heard, Own};
+use mail_ui_kit::press::on_primary;
 use mail_ui_kit::summon::FIELD;
 use mail_ui_kit::view::{Bar, BarListing, Finding, Shell};
 use mail_ui_model::copy;
+use ui_components::components::controls::button_model::Bezel;
 use ui_components::prelude::*;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// Whether the card is listing the message's find.
 pub(super) fn is_on(shell: &Shell) -> bool {
@@ -37,31 +41,44 @@ pub(super) fn text(shell: &Shell) -> String {
         .unwrap_or_default()
 }
 
-/// The chips under the field: the scope, where the find is while there is something to say,
-/// and, while there are matches, the steps to the one before and the one after.
+/// The chips under the field: the scope, and where the find is while there is something to say.
 pub(super) fn chips(shell: &Shell) -> Vec<String> {
     let mut chips = vec![copy::fields::IN_THIS_MESSAGE.to_owned()];
     chips.extend(shell.find.as_ref().and_then(count));
-    if shell
-        .find
-        .as_ref()
-        .is_some_and(|finding| finding.at().is_some())
-    {
-        chips.extend([copy::controls::PREVIOUS, copy::controls::NEXT].map(str::to_owned));
-    }
     chips
 }
 
-/// A press on the chip at `at`: a step chip steps; the scope and the count only say. Whether
-/// it stepped.
-pub(super) fn press_chip(mut shell: Signal<Shell>, at: usize) -> bool {
-    let step = match chips(&shell.peek()).get(at).map(String::as_str) {
-        Some(copy::controls::PREVIOUS) => Step::Previous,
-        Some(copy::controls::NEXT) => Step::Next,
-        _ => return false,
-    };
-    shell.write().step_find(step);
-    true
+/// The buttons at the end of the chips' line, while there are matches to step between.
+pub(super) fn steps(shell: Signal<Shell>) -> Option<Element> {
+    let can_step = shell
+        .read()
+        .find
+        .as_ref()
+        .is_some_and(|finding| finding.at().is_some());
+    can_step.then(|| {
+        rsx! {
+            {step_button(shell, Step::Previous, copy::controls::PREVIOUS, "previous")}
+            {step_button(shell, Step::Next, copy::controls::NEXT, "next")}
+        }
+    })
+}
+
+/// One of [`steps`]' buttons, found by `data-find`.
+fn step_button(
+    mut shell: Signal<Shell>,
+    step: Step,
+    label: &'static str,
+    name: &'static str,
+) -> Element {
+    rsx! {
+        Button {
+            bezel: Bezel::Toolbar,
+            size: ControlSize::Small,
+            label,
+            common: mail_ui_kit::common::tagged("find", name),
+            onclick: on_primary(move || shell.write().step_find(step)),
+        }
+    }
 }
 
 /// What is said of the find: the match it is on, or that there is none; nothing while nothing is

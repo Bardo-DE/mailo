@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::MessageId;
+use ui_components::base::text::base::dir_of;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 #[cfg(feature = "anyview")]
 use ui_components::components::fields::fact_list::Fact;
@@ -455,7 +456,7 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
             onclose: move |()| super::close(shell),
             div { class: css::peek_body,
                 div { class: css::peek_head,
-                    h3 { class: css::peek_name, "{name}" }
+                    h3 { class: css::peek_name, dir: dir_of(&name), "{name}" }
                     if let Some(count) = pages {
                         Button {
                             bezel: Bezel::Toolbar,
@@ -507,7 +508,7 @@ fn SheetView(sheet: Sheet) -> Element {
         .collect();
     rsx! {
         div { class: css::peek_own,
-            h2 { class: css::peek_own_title, "{sheet.title}" }
+            h2 { class: css::peek_own_title, dir: dir_of(&sheet.title), "{sheet.title}" }
             ui_components::components::fields::fact_list::FactList { facts }
             if let Some(text) = sheet.text {
                 p { class: css::peek_own_text, "{text}" }

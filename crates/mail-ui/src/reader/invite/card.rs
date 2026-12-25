@@ -47,15 +47,16 @@ impl Tag {
         }
     }
 
-    pub fn class(self) -> String {
+    /// The title's class: a cancelled event's is struck through.
+    pub fn title_class(self) -> String {
         match self {
-            Tag::Cancelled => format!("{} {}", css::inv_tag, css::cancelled),
+            Tag::Cancelled => format!("{} {}", css::inv_title, css::cancelled),
             Tag::Invitation
             | Tag::Event
             | Tag::Updated
             | Tag::Answer
             | Tag::Proposal
-            | Tag::Refresh => css::inv_tag.to_owned(),
+            | Tag::Refresh => css::inv_title.to_owned(),
         }
     }
 }

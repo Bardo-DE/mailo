@@ -8,9 +8,9 @@
    under it), a heading written in a message 1.25. the UI kit has no line-height token. */
 .app { --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25; }
 /* One line, cut short with an ellipsis where it no longer fits (Blitz draws `text-overflow`), and
-   whole where it does: no fade over text that fits. mailo's own, since a `ds-` class is the UI kit's to
+   whole where it does: no fade over text that fits. The line reads the way its own first letter does. mailo's own, since a `ds-` class is the UI kit's to
    put on its elements (`common::classed`). */
-.truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; unicode-bidi: plaintext; }
 /* Positioned: the edge strip, the peeking sidebar and the send pill are placed against the window. */
 .app {
   position: relative;

@@ -9,6 +9,10 @@ pub fn show_all_people(count: usize) -> String {
 
 // The sidebar.
 pub const SIDEBAR: &str = "Sidebar";
+/// The divider between the sidebar and the rest of the window.
+pub const RESIZE_SIDEBAR: &str = "Resize Sidebar";
+/// The divider between the message list and the reader.
+pub const RESIZE_LIST: &str = "Resize Message List";
 /// The chevron at the foot's right.
 pub const SIDEBAR_MENU: &str = "Sidebar Menu";
 /// The foot's sync mark.

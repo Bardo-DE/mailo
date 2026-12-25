@@ -4,6 +4,8 @@
 //! open row stays until another is opened; and a label made from a row's menu is made.
 
 use mail_core::Store;
+use mail_core::client::Perform;
+use mail_domain::Op;
 use mail_ui_model::copy;
 
 use super::drive::{Drive, Key, PRIMARY};
@@ -154,6 +156,64 @@ fn under_the_unread_filter_the_open_row_stays_until_another_is_opened() {
         window.press(&[], Key::Char('j'), 1);
         window.until("j opens the next unread", |h| reading(h, third));
         window.until("the one left behind goes", |h| row_of(h, second).is_none());
+    });
+}
+
+#[test]
+fn the_open_row_held_under_the_unread_filter_goes_once_it_is_archived_elsewhere() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let [first, second, ..] = INBOX.map(|(_, subject)| subject);
+        window.press(&[PRIMARY, Key::Alt], Key::Char('u'), 1);
+        window.open_subject(second);
+        window.until("it is read and stays", |h| {
+            reading(h, second) && row_of(h, second).is_some()
+        });
+
+        // Not by the window: as another device's sync would have it.
+        let thread = conversation(&window.store, second).await.id;
+        window
+            .client
+            .act(Perform {
+                ops: vec![(thread, Op::Archive)],
+                alone: Vec::new(),
+                then_erase: false,
+            })
+            .await
+            .expect("the archive is made");
+
+        window.until("its row goes, the others stay", |h| {
+            row_of(h, second).is_none() && row_of(h, first).is_some()
+        });
+    });
+}
+
+#[test]
+fn select_all_while_an_archive_is_written_still_takes_the_whole_list() {
+    crate::lane(async move {
+        let mut window = Window::open(older).await;
+        window.open_subject(INBOX[0].1);
+
+        // No time passes between the two, so the row is gone from the list and the write not yet
+        // answered.
+        window.harness.chord(&[], Key::Char('e'));
+        window.harness.chord(&[PRIMARY], Key::Char('a'));
+        window.until("every conversation left is picked", |h| {
+            counts(h, INBOX.len() + OLDER - 1)
+        });
+    });
+}
+
+#[test]
+fn a_key_after_select_all_drops_it_while_it_waits_for_the_list() {
+    crate::lane(async move {
+        let mut window = Window::open(older).await;
+        window.open_subject(INBOX[0].1);
+
+        window.harness.chord(&[PRIMARY], Key::Char('a'));
+        window.harness.chord(&[], Key::Down);
+        window.harness.advance(super::window::ms(800));
+        assert_eq!(picked(&window), Vec::<usize>::new());
     });
 }
 

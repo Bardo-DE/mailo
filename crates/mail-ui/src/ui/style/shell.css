@@ -1,10 +1,5 @@
 /* A window beside the frame reads the same line heights (`.app`, `parts.css`). */
 .add-account-window { --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25; }
-/* Hidden, the sidebar stays drawn while its pane folds, so it slides away with all it holds; the
-   UI kit's `EdgePeek` alone would hide it at once. */
-[*|data-folded="peeks"]:not([*|data-away="true"]) .side[*|data-side="hidden"] {
-  visibility: visible; height: 100%; box-sizing: border-box;
-}
 /* The frame's two gradient layers are the `Ds` root's (`.ds-layer`): it cross-fades them itself
    when the Space changes. The sidebar covers them flat, in the Space's first colour: no tint
    gradient (docs/design-language.md, 0.5). */
@@ -50,6 +45,8 @@
   border-radius: var(--r-pill); background: var(--warn); pointer-events: none;
 }
 .sync-dot.bad { background: var(--danger); }
+/* Over the reader where the list is not beside it: Back, at the start of the pane. */
+.back-bar { display: flex; flex: none; padding: var(--s-6) var(--s-8) 0; }
 .card {
   height: 100%; box-sizing: border-box;
   min-width: 0; min-height: 0; background: var(--surface); color: var(--ink);

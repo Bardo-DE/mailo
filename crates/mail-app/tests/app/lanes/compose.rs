@@ -609,3 +609,52 @@ fn a_photo_past_what_the_server_takes_is_warned_of_before_send_and_goes_smaller(
         assert_eq!(kept, beach, "the draft's photo was changed");
     });
 }
+
+/// A file's long name gives way to its size, which stays inside the strip.
+#[test]
+fn a_long_file_name_is_cut_and_its_size_is_not() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        window.press(&[], Key::Char('c'), 1);
+        window.until("c opens a composer", |h| h.count(".cpage .c-body") == 1);
+        let long = format!("{}.txt", "minutes-of-the-meeting-".repeat(8));
+        let file = window.file(&long, b"Speaker notes.");
+        window.answer(vec![file]);
+        window.click(&format!(
+            ".cpage [*|aria-label=\"{}\"]",
+            copy::controls::ATTACH
+        ));
+        window.until("the picked file is attached", |h| h.count(ATTACHED) == 1);
+        let right = |selector: &str| {
+            let rect = window.harness.rect(selector).expect(selector);
+            (rect.origin.x.0 + rect.size.width.0, rect.size.width.0)
+        };
+        let (strip, _) = right(".c-attached");
+        let (size, width) = right(".c-attached .ds-chip-trail");
+        assert!(width > 0.0, "the size is not drawn");
+        assert!(
+            size <= strip,
+            "the size ends at {size} px, the strip at {strip} px"
+        );
+    });
+}
+
+/// Addresses on their own lines, pasted into To, become one person each.
+#[test]
+fn a_pasted_list_of_lines_becomes_people() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        window.press(&[], Key::Char('c'), 1);
+        window.until("c opens a composer", |h| h.count(".cpage .c-body") == 1);
+        window.click(".c-body");
+        window.type_text("a1@example.test\na2@example.test");
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        window.press(&[PRIMARY], Key::Char('c'), 1);
+        window.press(&[], Key::Backspace, 1);
+        window.click(TO);
+        window.press(&[PRIMARY], Key::Char('v'), 1);
+        window.until("both are in To", |h| {
+            h.count(".c-props [*|data-row=to] .ds-chip") == 2
+        });
+    });
+}

@@ -15,7 +15,7 @@ use mail_logic::picture::PictureSize;
 use mail_logic::when::HourCycle;
 use mail_ui_model::settings::MessageFormat;
 
-use mail_core::client::compose::doc_of;
+use mail_core::client::compose::{Carried, doc_of};
 use mail_logic::editor::{Person, Pos, Range, Session};
 
 /// Whether the page stands alone in the reader column or sits under a thread.
@@ -329,7 +329,7 @@ pub struct Page {
     /// What stands between that and Send, in the warning bar.
     pub seal_bar: super::seal::SealBar,
     /// What the draft carries, as `(name, size)`.
-    pub attached: Vec<(String, String)>,
+    pub attached: Vec<Carried>,
     /// The pictures the body's images are drawn from.
     pub images: Images,
     /// How large the pictures it carries are sent. The draft keeps them as attached; this is
@@ -368,7 +368,7 @@ impl Page {
     /// The page for `draft`, with `people` to suggest and `attached` to list, and no pictures
     /// to draw its images from.
     #[cfg(any(test, feature = "testing"))]
-    pub fn of(draft: &Draft, people: Vec<Person>, attached: Vec<(String, String)>) -> Self {
+    pub fn of(draft: &Draft, people: Vec<Person>, attached: Vec<Carried>) -> Self {
         Self::opened(draft, people, attached, &[])
     }
 
@@ -377,7 +377,7 @@ impl Page {
     pub fn opened(
         draft: &Draft,
         people: Vec<Person>,
-        attached: Vec<(String, String)>,
+        attached: Vec<Carried>,
         inline: &[mail_domain::mime::ParsedPart],
     ) -> Self {
         let kind = if draft.in_reply_to.is_some() {

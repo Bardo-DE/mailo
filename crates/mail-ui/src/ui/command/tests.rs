@@ -303,7 +303,7 @@ fn Runs(command: &'static dyn Command) -> Element {
         ..Shell::default()
     });
     let pages = use_signal(|| 1u32);
-    let side_hidden = use_signal(|| false);
+    let side = mail_ui_kit::side::use_side(false);
     // Named by its command, not a fixed word: the fixture sees only attributes the template fills
     // in.
     let name = format!("run {command:?}");
@@ -316,7 +316,7 @@ fn Runs(command: &'static dyn Command) -> Element {
                     Acts {
                         shell,
                         pages,
-                        side_hidden,
+                        side,
                     },
                 );
             },

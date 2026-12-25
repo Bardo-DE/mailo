@@ -121,7 +121,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     // The search card, which ⌘F brings up over this conversation to find in it. There is no list
     // here, so the card is only ever the find.
     let pages = use_signal(|| 1_u32);
-    let side_hidden = use_signal(|| true);
+    let side = mail_ui_kit::side::use_side(true);
 
     let on_key = move |event: Event<KeyboardData>| {
         let key = event.key().to_string();
@@ -235,7 +235,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                     }
                     SendPill { shell }
                 }
-                crate::ui::command::Spotlight { shell, pages, side_hidden, spaces }
+                crate::ui::command::Spotlight { shell, pages, side, spaces }
                 mail_ui_kit::motion::Toast { shell }
             }
         }

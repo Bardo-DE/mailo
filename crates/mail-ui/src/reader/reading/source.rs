@@ -130,7 +130,6 @@ pub fn ask_message(mut shell: Signal<Shell>, message: MessageId, raw: Raw) {
 /// Close the sheet.
 pub fn close(mut shell: Signal<Shell>) {
     shell.write().raw = None;
-    mail_ui_kit::host::Host::focus_app();
 }
 
 /// The sheet, over the window while it is asked for.

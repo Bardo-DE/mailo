@@ -768,8 +768,9 @@ fn saving_a_template_gives_the_body_the_keyboard_back() {
     crate::lane(async move {
         let mut window = composing().await;
         window.type_text("hello");
+        // A new message's tools are at the page's head; only a reply has them in its foot.
         window.click(&format!(
-            ".cpage .c-foot [*|aria-label=\"{}\"]",
+            ".cpage [*|aria-label=\"{}\"]",
             mail_ui_model::copy::aria::MORE
         ));
         window.menu_item(mail_ui_model::copy::menus::SAVE_AS_TEMPLATE);
@@ -806,6 +807,38 @@ fn typing_at_the_end_of_a_long_reply_keeps_the_caret_and_send_in_view() {
                 "{selector} ends at {end} px in a window {bottom} px high"
             );
         }
+    });
+}
+
+/// The paragraph of the body that holds `mark`.
+fn line_of(harness: &ui_harness::Harness, mark: char) -> usize {
+    outline(harness)
+        .iter()
+        .position(|line| line.contains(mark))
+        .unwrap_or_else(|| panic!("no line holds {mark:?}: {:?}", outline(harness)))
+}
+
+#[test]
+fn page_down_and_page_up_move_a_screenful_and_shift_selects_it() {
+    crate::lane(async move {
+        let mut window = composing().await;
+        for n in 0..60 {
+            window.type_text(&format!("line {n}\n"));
+        }
+        window.press(&[PRIMARY], Key::Home, 1);
+        window.harness.advance(ms(300));
+        window.press(&[], Key::PageDown, 1);
+        window.harness.advance(ms(300));
+        window.type_text("#");
+        let down = line_of(&window.harness, '#');
+        assert!((5..59).contains(&down), "Page Down went to line {down}");
+        window.press(&[], Key::PageUp, 1);
+        window.harness.advance(ms(300));
+        window.type_text("%");
+        let up = line_of(&window.harness, '%');
+        assert!(up < down, "Page Up stayed at line {up}");
+        window.press(&[Key::Shift], Key::PageDown, 1);
+        window.until("a screenful is selected", |h| h.count(".c-sel") > 5);
     });
 }
 

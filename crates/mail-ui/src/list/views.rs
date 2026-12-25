@@ -36,10 +36,9 @@ pub fn open_edit(mut shell: Signal<Shell>, view: &View) {
     shell.write().view_editor = Some(draft);
 }
 
-/// Close the sheet and give the keyboard back to the window. Nothing typed is kept.
+/// Close the sheet. Nothing typed is kept.
 pub fn close(mut shell: Signal<Shell>) {
     shell.write().view_editor = None;
-    mail_ui_kit::host::Host::focus_app();
 }
 
 /// Change the open draft, if the sheet is still open.

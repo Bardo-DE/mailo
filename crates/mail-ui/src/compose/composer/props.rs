@@ -457,12 +457,24 @@ pub(super) fn Attached(page: Signal<Page>) -> Element {
     }
     rsx! {
         div { class: css::c_attached, role: "group", aria_label: "Attachments", "data-row": "attached",
-            for (index, (name, size)) in attached.into_iter().enumerate() {
-                Chip {
-                    key: "{index}-{name}",
-                    variant: ChipVariant::Neutral,
-                    text: format!("{} · {name} · {size}", kind_of(&name)),
-                    onremove: move |()| super::attach::remove(page, index),
+            for (index, file) in attached.iter().cloned().enumerate() {
+                {
+                    // How many the strip shows of this file, which is what a press on its cross
+                    // was made over.
+                    let copies = attached
+                        .iter()
+                        .filter(|other| other.blob == file.blob && other.name == file.name)
+                        .count();
+                    let pressed = file.clone();
+                    rsx! {
+                        Chip {
+                            key: "{index}-{file.name}",
+                            variant: ChipVariant::Neutral,
+                            text: format!("{} · {}", kind_of(&file.name), file.name),
+                            trailing: Some(file.size.clone()),
+                            onremove: move |()| super::attach::remove(page, pressed.clone(), copies),
+                        }
+                    }
                 }
             }
             super::sizing::Sizing { page }
@@ -525,14 +537,11 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                     shape: AvatarShape::Round,
                 };
                 rsx! {
-                    span {
+                    Chip {
                         key: "{address}",
-                        class: css::c_chip,
-                        Chip {
-                            variant: ChipVariant::Person(avatar),
-                            text: person.name.clone(),
-                            onremove: move |()| remove(&mut page.write(), list, &address),
-                        }
+                        variant: ChipVariant::Person(avatar),
+                        text: person.name.clone(),
+                        onremove: move |()| remove(&mut page.write(), list, &address),
                     }
                 }
             }
@@ -540,6 +549,22 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
         div {
             class: css::c_pin,
             onmounted: move |event| field_at.set(Some(MountedRef(event.data()))),
+            // Lines pasted at once are a list of people; the field would join them into one.
+            onpaste: move |event: ClipboardEvent| {
+                let Some(text) = event
+                    .data_transfer()
+                    .get_as_text()
+                    .filter(|text| text.trim().contains(['\n', '\r']))
+                else {
+                    return;
+                };
+                event.prevent_default();
+                let before = page.peek().typed(list).to_owned();
+                let value = if before.is_empty() { text } else { format!("{before}\n{text}") };
+                spawn(async move {
+                    typed(page, list, value, &mail_ui_kit::live::client()).await;
+                });
+            },
             onkeydown: move |event: KeyboardEvent| {
                 // Only a key that changes the page writes it: a write is a render, and one under
                 // every key the field types would race the text the field is editing.

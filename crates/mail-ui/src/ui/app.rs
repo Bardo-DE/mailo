@@ -3,7 +3,7 @@ use super::pane::ThreadList;
 use super::sidebar::Places;
 use super::style::STYLE;
 use super::window_core::{use_window_core, use_window_desk};
-use crate::compose::composer::{self, SendPill};
+use crate::compose::composer::{self, Desk, SendPill};
 use crate::reader::reading::{ReaderIn, reading_column};
 use crate::ui::ask::{self, Window};
 use crate::ui::style::css;
@@ -17,6 +17,8 @@ use mail_ui_kit::intent::{Intent, Scope, intent, on_thread};
 use mail_ui_kit::list_query::{ListView, use_list};
 use mail_ui_kit::live::use_live;
 use mail_ui_kit::ops::{Writes, open_composer};
+use mail_ui_kit::press::on_primary;
+use mail_ui_kit::side::use_side;
 use mail_ui_kit::space::Handle;
 use mail_ui_kit::spaces::{Showing, Switched, space_pressed, use_spaces};
 use mail_ui_kit::style as shared;
@@ -25,8 +27,11 @@ use mail_ui_kit::view::{
     scoped_unread_filter,
 };
 use mail_ui_model::ask::{Ask, Open};
+use mail_ui_model::copy;
 use mail_ui_model::selection::Toward;
-use ui_components::components::chrome::split_view::model::{PaneSize, PaneSpec, SplitPane};
+use ui_components::components::chrome::split_view::model::{
+    PaneArrangement, PaneAt, PaneSize, PaneSpec, SplitPane,
+};
 use ui_components::components::chrome::split_view::view::SplitView;
 use ui_components::prelude::*;
 
@@ -197,7 +202,7 @@ fn Opened(boot: Booted) -> Element {
     });
     // The files this window saves, behind the sidebar's Downloads button.
     mail_ui_kit::downloads::use_provide_shelf(dirs.as_ref());
-    let mut side_hidden = use_signal(|| false);
+    let side = use_side(false);
     let prefs = mail_ui_kit::prefs::use_prefs(dirs.as_ref());
     // The places' orders follow `settings.toml`, so one chosen in another window sorts this one.
     use_effect(move || {
@@ -486,6 +491,7 @@ fn Opened(boot: Booted) -> Element {
     let ListView {
         threads,
         messages,
+        read,
         top,
         marking,
         current,
@@ -497,8 +503,11 @@ fn Opened(boot: Booted) -> Element {
     // once that row has left, `j` and `k` go on from where it was.
     let mut stood = use_hook(|| CopyValue::new((Vec::<ThreadId>::new(), Vec::<MessageId>::new())));
     let at = use_memo(move || {
-        let shell = shell.read();
-        (shell.open, shell.focus)
+        let on = shell.read().on_row();
+        (
+            on.map(|(thread, _)| thread),
+            on.and_then(|(_, message)| message),
+        )
     });
     use_effect(move || {
         let (Some(open), focus) = at() else {
@@ -568,7 +577,9 @@ fn Opened(boot: Booted) -> Element {
     // few thousand indexed rows at the sizes this client is
     // for, and needs no invalidation logic at all. Revisit when a mailbox is large enough to
     // measure, at which point the cursor is already there.
-    let more = use_memo(move || threads().len() as u32 >= PAGE * pages());
+    // Of the rows read, not those drawn: a row an archive under way has taken out is still one
+    // the list was asked for.
+    let more = use_memo(move || read() as u32 >= PAGE * pages());
 
     // Why the pane is empty, when it is. Counted rather than assumed: the shell cannot add an
     // account, so the first run needs to name the command that can.
@@ -597,6 +608,11 @@ fn Opened(boot: Booted) -> Element {
     let on_key = move |event: Event<KeyboardData>| {
         // `Key`'s Display is the DOM key name: "e", "ArrowDown", "Escape".
         let key = event.key().to_string();
+        // A Select All still waiting for its whole list is dropped by the next key: what the
+        // person does after it is about what they see, not what they will.
+        if !matches!(key.as_str(), "Shift" | "Control" | "Alt" | "Meta" | "Super") {
+            drop_wanted(shell);
+        }
         // Peek owns it while it is open: Esc closes it, the arrows move between attachments and
         // turn a PDF's pages, and nothing reaches the conversation behind it.
         if shell.read().preview.is_some() {
@@ -704,7 +720,7 @@ fn Opened(boot: Booted) -> Element {
         }
         match intent {
             Some(Intent::ToggleSidebar) => {
-                side_hidden.set(!side_hidden());
+                side.toggle();
                 return;
             }
             Some(Intent::Print) => {
@@ -758,7 +774,6 @@ fn Opened(boot: Booted) -> Element {
                 let mut write = shell.write();
                 write.page_menu = PageMenu::Closed;
                 write.further = None;
-                mail_ui_kit::host::Host::focus_app();
             }
             return;
         }
@@ -775,6 +790,7 @@ fn Opened(boot: Booted) -> Element {
                 pages,
                 more,
                 paging,
+                current,
                 threads,
                 messages,
                 Whole::SelectAll,
@@ -814,6 +830,8 @@ fn Opened(boot: Booted) -> Element {
         };
         let client = mail_ui_kit::live::client();
         let open = shell.read().open;
+        // What the keys that move go from: the open row, else the one gone back from.
+        let on = shell.read().on_row();
         // A list with the focus that moves by these keys itself has moved already.
         if matches!(
             action,
@@ -847,7 +865,7 @@ fn Opened(boot: Booted) -> Element {
                 let rows = threads();
                 if !singles.is_empty() && singles.len() == rows.len() {
                     // A message to a row: the cursor moves by message, and opens each alone.
-                    let here = shell.read().focus.filter(|_| open.is_some());
+                    let here = on.and_then(|(_, message)| message);
                     if let Some(next) = neighbour(here, &singles, &stood.peek().1, forward)
                         && let Some(at) = singles.iter().position(|m| *m == next)
                     {
@@ -855,7 +873,8 @@ fn Opened(boot: Booted) -> Element {
                     }
                 } else {
                     let ids: Vec<ThreadId> = rows.iter().map(|t| t.id).collect();
-                    if let Some(id) = neighbour(open, &ids, &stood.peek().0, forward) {
+                    let here = on.map(|(thread, _)| thread);
+                    if let Some(id) = neighbour(here, &ids, &stood.peek().0, forward) {
                         shell.write().open(id);
                     }
                 }
@@ -879,9 +898,13 @@ fn Opened(boot: Booted) -> Element {
                     // Parked, not closed: saved, and waiting in Today.
                     composer::park_current(desk, shell);
                 } else if open.is_some() {
-                    let mut write = shell.write();
-                    write.open = None;
-                    write.focus = None;
+                    if side.arrangement() == PaneArrangement::Single {
+                        back_to_list(desk, shell);
+                    } else {
+                        let mut write = shell.write();
+                        write.open = None;
+                        write.focus = None;
+                    }
                 } else if matches!(
                     super::command::affordance(&shell.read().search, &shell.read().bar),
                     super::command::Affordance::Searching(_)
@@ -941,7 +964,7 @@ fn Opened(boot: Booted) -> Element {
 
     let peek = shell.read().peek;
     let mut frame_class = shared::app.to_owned();
-    if side_hidden() {
+    if !side.in_column() {
         frame_class = format!("{frame_class} {}", crate::compose::css::no_side);
     }
     if composer::composing(&shell.read()).is_some() {
@@ -952,20 +975,43 @@ fn Opened(boot: Booted) -> Element {
         {reading_column(shell.read().open, shell, ReaderIn::Pane, composer::beside(shell))}
     };
     let floating = shell.read().open.is_some() || composer::composing(&shell.read()).is_some();
-    let pinned = !side_hidden();
+    let pinned = side.in_column();
+    // Too narrow for both, the card shows the list or the reader, one at a time.
+    let single = side.arrangement() == PaneArrangement::Single;
+    let only = single.then(|| {
+        if floating {
+            PaneAt::Rest
+        } else {
+            PaneAt::Pane(0)
+        }
+    });
     // The card: the list in a pane of its own (resizable, with a hairline between it and the
     // reader), then the reader, which takes what is left.
     let card = rsx! {
         div { class: css::card,
             SplitView {
                 label: "List and reader",
+                divider_label: copy::aria::RESIZE_LIST,
+                only,
+                least_rest: if single { Px(0.0) } else { READER_LEAST },
                 panes: vec![SplitPane::new(LIST, rsx! {
                     ThreadList {
                         shell, pages, threads, messages, drafts, nothing, more,
-                        marking, top, paging, current, side_hidden, question: asked, failed,
+                        marking, top, paging, current, side, question: asked, failed,
                     }
                 })],
                 section { class: crate::reader::css::reader,
+                    if single && floating {
+                        div { class: css::back_bar,
+                            Button {
+                                bezel: Bezel::Toolbar,
+                                image: ImagePosition::Leading,
+                                label: copy::controls::BACK,
+                                icon: Some(IconSource::Glyph(Icon::ChevronLeft)),
+                                onclick: on_primary(move || back_to_list(desk, shell)),
+                            }
+                        }
+                    }
                     match (peek, floating) {
                         (Peek::Float(mode), true) => rsx! {
                             ui_components::components::app::peek::Peek {
@@ -992,6 +1038,7 @@ fn Opened(boot: Booted) -> Element {
             tabindex: "-1",
             onmounted: mail_ui_kit::host::Host::app_mounted,
             onkeydown: on_key,
+            onpointerdown: move |_| drop_wanted(shell),
             onpointermove: move |event| {
                 let at = event.client_coordinates();
                 let held = !event.held_buttons().is_empty();
@@ -1006,22 +1053,33 @@ fn Opened(boot: Booted) -> Element {
             // away with all it holds and then lets stand over the card from the window's edge.
             SplitView {
                 label: "Mail",
+                divider_label: copy::aria::RESIZE_SIDEBAR,
+                least_rest: if single {
+                    Px(0.0)
+                } else {
+                    Px(LIST_LEAST.0 + READER_LEAST.0)
+                },
+                on_extent: move |width| {
+                    side.arrange(
+                        PaneArrangement::at(width, SIDEBAR_LEAST, LIST_LEAST, READER_LEAST),
+                    );
+                },
                 panes: vec![SplitPane::new(SIDEBAR, rsx! {
                     Places {
                         shell, pages, badges, handle,
-                        side_hidden,
+                        side,
                     }
                 })
                 .shown(pinned)
                 .peeking()],
-                on_shown: move |(_, shown): (usize, bool)| side_hidden.set(!shown),
+                on_shown: move |(_, shown): (usize, bool)| side.folded(shown),
                 {card}
             }
             super::space_menu::MailSpaceMenu { handle, today: today_list }
             // A sign-in straight in the browser: run here, and said here when it ends.
             super::add_account::DirectSignInWatch { spaces }
             // The search panel, at the top centre of the window while it is up.
-            super::command::Spotlight { shell, pages, side_hidden, spaces }
+            super::command::Spotlight { shell, pages, side, spaces }
             if shell.read().files.is_some() {
                 mail_ui_kit::files::FilesSheet { shell }
             }
@@ -1058,11 +1116,42 @@ fn Opened(boot: Booted) -> Element {
 /// since the send pill is centred over what is right of the sidebar.
 pub(super) const SIDEBAR_WIDTH: f32 = 232.0;
 
+/// The least the sidebar, the list and the reader are drawn at: together, what says how the
+/// window stands at its width ([`PaneArrangement`]).
+const SIDEBAR_LEAST: Px = Px(212.0);
+const LIST_LEAST: Px = Px(280.0);
+const READER_LEAST: Px = Px(360.0);
+
+/// Back from the reader to the list, where only one of the two is shown: a draft being written
+/// is parked, the conversation closed with its row still the keyboard's, and the list given the
+/// keyboard once it is drawn.
+fn back_to_list(desk: Desk, mut shell: Signal<Shell>) {
+    let draft = composer::composing(&shell.peek());
+    if draft.is_some() {
+        composer::park_current(desk, shell);
+    }
+    {
+        let mut write = shell.write();
+        write.back();
+        if draft.is_some() {
+            write.draft_cursor = draft;
+        }
+    }
+    mail_ui_kit::host::Host::focus_next_frame(".list .ds-virtual-list");
+}
+
+/// Drop a Select All or End still waiting for its whole list.
+fn drop_wanted(mut shell: Signal<Shell>) {
+    if shell.peek().wanted.is_some() {
+        shell.write().wanted = None;
+    }
+}
+
 /// The sidebar pane: 232 wide, 212 to 320, and it folds away past half of its least. 212 is
 /// what the sidebar's rows need; the foot (Downloads, the Space dots, one chevron) needs less.
 const SIDEBAR: PaneSpec = PaneSpec {
     preferred: PaneSize::Fixed(Px(SIDEBAR_WIDTH)),
-    min: PaneSize::Fixed(Px(212.0)),
+    min: PaneSize::Fixed(SIDEBAR_LEAST),
     max: PaneSize::Fixed(Px(320.0)),
     collapsing: true,
 };
@@ -1070,7 +1159,7 @@ const SIDEBAR: PaneSpec = PaneSpec {
 /// The list pane: 400 wide, 280 to 640, and it does not fold.
 const LIST: PaneSpec = PaneSpec {
     preferred: PaneSize::Fixed(Px(400.0)),
-    min: PaneSize::Fixed(Px(280.0)),
+    min: PaneSize::Fixed(LIST_LEAST),
     max: PaneSize::Fixed(Px(640.0)),
     collapsing: false,
 };

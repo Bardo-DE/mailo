@@ -197,6 +197,20 @@ pub async fn outbox_due(
     crate::outbox::due(&mut read, account, now).await.unwrap()
 }
 
+/// Leaves `draft` in `state` as of `now`, as the outbox does when it moves one on, and commits.
+pub async fn set_draft_state(
+    store: &Store,
+    draft: mail_domain::DraftId,
+    state: &mail_domain::SendState,
+    now: Timestamp,
+) {
+    let mut write = store.write().await.unwrap();
+    crate::draft::set_state(&mut write, draft, state, now)
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
 /// The bytes of the blob `hash`; a blob not held fails the test.
 pub async fn blob_bytes(store: &Store, hash: &mail_domain::BlobHash) -> Vec<u8> {
     let mut read = store.read().await.unwrap();

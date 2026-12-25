@@ -83,6 +83,11 @@ pub(crate) fn use_unsaved(edits: impl Fn() -> Edits + 'static) {
         if let Ok(mut editors) = guard.editors.try_write() {
             editors.retain(|(other, _)| *other != at);
         }
+        // A page that goes by another road, as one does once a save lands, takes the question
+        // with it: what was parked would now act on the page under it.
+        if guard.parked.try_peek().is_ok_and(|parked| parked.is_some()) {
+            guard.parked.set(None);
+        }
     });
 }
 
@@ -119,5 +124,55 @@ pub(crate) fn AskBeforeLeaving() -> Element {
                 ),
             ],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Edits, Guard, leave, use_unsaved};
+    use dioxus::core::{NoOpMutations, VirtualDom};
+    use dioxus::prelude::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        static OPEN: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
+        static GUARD: Cell<Option<Guard>> = const { Cell::new(None) };
+    }
+
+    #[component]
+    fn Editor() -> Element {
+        use_unsaved(|| Edits::Unsaved);
+        rsx! {}
+    }
+
+    #[component]
+    fn Page() -> Element {
+        let guard = use_context_provider(Guard::use_new);
+        let open = use_signal(|| true);
+        GUARD.set(Some(guard));
+        OPEN.set(Some(open));
+        rsx! {
+            if open() {
+                Editor {}
+            }
+        }
+    }
+
+    /// Save lands after Back was asked and pops the page: Discard must not then go back again.
+    #[test]
+    fn a_question_is_withdrawn_when_its_page_goes_some_other_way() {
+        let mut dom = VirtualDom::new(Page);
+        dom.rebuild_in_place();
+        let guard = GUARD.get().expect("the page provides the guard");
+        let mut open = OPEN.get().expect("the page holds its editor");
+
+        dom.in_scope(ScopeId::APP, || {
+            leave(|| panic!("went with changes unsaved"))
+        });
+        assert!(dom.in_scope(ScopeId::APP, || guard.parked.peek().is_some()));
+
+        dom.in_scope(ScopeId::APP, || open.set(false));
+        dom.render_immediate(&mut NoOpMutations);
+        assert!(dom.in_scope(ScopeId::APP, || guard.parked.peek().is_none()));
     }
 }

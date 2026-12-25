@@ -9,6 +9,8 @@
 .reader { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; background: var(--surface); }
 .reader-head { padding: var(--s-16) var(--s-18) var(--s-12); }
 .reader-head h2 { margin: 0; display: flex; }
+/* A subject that reads right to left starts at the right, its star with it. */
+.reader-head h2[*|dir=rtl] { direction: rtl; }
 /* The subject: the display face at 20, tight, over the metadata lines (`--fs-subject`). */
 .reader-subject, .peek-own-title, .peek-link-title { font-size: var(--fs-subject); line-height: var(--lh-title); }
 /* Message text, read or written, is one setting: the reader's body and its plain text, a peeked
@@ -84,8 +86,8 @@ article.frame header.reader-meta + .html[*|data-plain="false"] { margin-top: cal
 .fold-line { display: flex; align-items: center; gap: var(--s-8); min-width: 0; margin-top: var(--s-10); margin-bottom: var(--s-10); }
 /* The name is drawn whole; the snippet takes what is left and fades out at its end, as the UI kit's
    `.ds-truncate` does (Blitz draws no ellipsis; a mask reads only the alpha). */
-.fold-name { flex: none; white-space: nowrap; }
-.fold-snippet { flex: 1 1 0; overflow: hidden; white-space: nowrap; min-width: 0; mask-image: linear-gradient(to right, var(--ink) calc(100% - 1.5em), transparent); }
+.fold-name { flex: none; white-space: nowrap; unicode-bidi: plaintext; }
+.fold-snippet { flex: 1 1 0; overflow: hidden; white-space: nowrap; min-width: 0; unicode-bidi: plaintext; mask-image: linear-gradient(to right, var(--ink) calc(100% - 1.5em), transparent); }
 article.frame + article.frame { border-top: var(--hair) solid var(--line-soft); }
 /* Whatever else the reader puts under the messages (the inline reply) is inset as their heads are. */
 .reader-body > :not(.frame):not(.inline-reply) { margin-left: var(--s-18); margin-right: var(--s-18); margin-bottom: var(--s-18); }
@@ -147,7 +149,7 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
   margin: var(--s-8) calc(var(--s-10) + var(--ctl-h-l) + var(--s-8)) 0 0; padding-left: var(--s-18);
 }
 .peek-name {
-  margin: 0; margin-right: auto; min-width: 0; overflow: hidden; white-space: nowrap;
+  margin: 0; margin-right: auto; min-width: 0; overflow: hidden; white-space: nowrap; unicode-bidi: plaintext;
   font-size: var(--fs-title); font-weight: 700;
 }
 .peek-page { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
@@ -194,7 +196,7 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
 .inv-tag { flex: none; }
 .inv-what { flex: 1 1 200px; min-width: 0; display: grid; gap: var(--s-1); }
 .inv-title { margin: 0; overflow-wrap: anywhere; }
-.invite:has(.inv-tag.cancelled) .inv-title { text-decoration: line-through; }
+.inv-title.cancelled { text-decoration: line-through; }
 .inv-details { display: grid; gap: var(--s-10); padding-top: var(--s-9); border-top: var(--hair) solid var(--line-soft); }
 .inv-save { display: flex; justify-content: flex-end; }
 .inv-people { display: flex; flex-wrap: wrap; gap: var(--s-4); margin: 0; padding: 0; list-style: none; }

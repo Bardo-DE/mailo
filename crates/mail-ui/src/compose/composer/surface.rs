@@ -33,11 +33,12 @@ use ui_components::prelude::*;
 use dioxus::prelude::*;
 use keymap::StandardAction;
 use ui_components::edit::caret::use_caret_rect;
-use ui_components::edit::handle::{EditHandle, use_edit_handle};
+use ui_components::edit::handle::{EditHandle, Page as Paging, use_edit_handle};
 use ui_components::edit::input::{Composition, EditInput};
 use ui_components::edit::pointer::{EditFocus, EditPointer};
 use ui_components::edit::selection::use_selection_rects;
 use ui_components::host::found::Found;
+use ui_components::host::measure::Measured;
 use ui_components::host::position::{TextPosition, TextRange};
 use ui_components::host::reveal::reveal;
 use ui_components::root::common::Common;
@@ -310,17 +311,24 @@ fn scroller_of(page: &Page) -> &'static str {
     }
 }
 
-/// An inline reply's foot, while the caret is in the last of its lines: typing there grows the
-/// reply, and Send is kept under the line being written rather than off the window's edge.
-fn foot_below_caret(page: &Page) -> Option<&'static str> {
-    let last = page
-        .session
-        .doc
-        .nodes
-        .iter()
-        .rposition(|node| matches!(node, mail_logic::editor::Node::Para { .. }))?;
-    (page.kind == PageKind::Reply && page.session.caret.pos.node >= last)
-        .then_some(".inline-reply .c-foot")
+/// An inline reply's foot: typing grows the reply, and Send is kept in view under it.
+fn foot_of(page: &Page) -> Option<&'static str> {
+    (page.kind == PageKind::Reply).then_some(".inline-reply .c-foot")
+}
+
+/// Whether the line at `caret` and everything down to `foot`'s end fit in `view` at once: a
+/// quoted original under the line is in the way only while the two are a view apart.
+fn in_one_view(view: &MountedData, caret: &MountedData, foot: &MountedData) -> bool {
+    let host = use_document_host();
+    let at = |element: &MountedData| match host.geometry().measure(element) {
+        Measured::At(rect) => Some(rect),
+        Measured::Busy | Measured::Unknown => None,
+    };
+    matches!(
+        (at(view), at(caret), at(foot)),
+        (Some(view), Some(caret), Some(foot))
+            if foot.origin.y.0 + foot.size.height.0 - caret.origin.y.0 <= view.size.height.0
+    )
 }
 
 /// The view coming to the caret, after what a person does at the keyboard: not after what only
@@ -340,7 +348,7 @@ impl Follow {
         let turn = asked() + 1;
         asked.set(turn);
         let view = scroller_of(&page.peek());
-        let foot = foot_below_caret(&page.peek());
+        let foot = foot_of(&page.peek());
         spawn(async move {
             base_machine::time::clock::sleep(base_machine::time::FRAME_TICK * 2).await;
             let Some(item) = mark.peek().clone().filter(|_| asked() == turn) else {
@@ -351,6 +359,7 @@ impl Follow {
                 // The foot first, then the caret, which stays in view whatever the foot needs.
                 if let Some(foot) = foot
                     && let Found::Element(foot) = host.geometry().find(foot)
+                    && in_one_view(&view, &item, &foot)
                 {
                     reveal(&view, &foot).await;
                 }
@@ -616,6 +625,8 @@ fn move_caret(page: Signal<Page>, handle: EditHandle, step: Step, reach: Reach) 
             (Step::Up | Step::Down | Step::LineStart | Step::LineEnd, _, _) => {
                 line_step(handle, doc, caret, step)
             }
+            (Step::PageUp, _, _) => page_step(handle, doc, caret, Paging::Up),
+            (Step::PageDown, _, _) => page_step(handle, doc, caret, Paging::Down),
             _ => adapt::step(doc, caret, step),
         };
         let anchor = match reach {
@@ -625,6 +636,16 @@ fn move_caret(page: Signal<Page>, handle: EditHandle, step: Step, reach: Reach) 
         (to, anchor)
     };
     select(page, anchor, to);
+}
+
+/// A screenful up or down at the caret's x.
+fn page_step(handle: EditHandle, doc: &Doc, from: Pos, way: Paging) -> Pos {
+    handle
+        .page_from(&adapt::text_position(doc, from), way)
+        .found()
+        .and_then(|at| adapt::pos_of(doc, &at))
+        // Geometry that cannot be read leaves the caret where it is, as a line's move does.
+        .unwrap_or(from)
 }
 
 /// A move over the laid-out lines, through the surface's geometry: the line above or below at

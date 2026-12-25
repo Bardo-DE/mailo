@@ -29,8 +29,6 @@ use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::{Bar, BarListing, BarOpen, Shell};
 use mail_ui_model::copy;
 use ui_components::base::geometry::placement::{Align, Side};
-use ui_components::components::fields::text_field_focus::FieldFocus;
-use ui_components::focus::request::use_focus_request;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::style::tokens::control_size::ControlSize;
@@ -43,7 +41,7 @@ pub(in crate::ui) const LABEL: &str = "Search mail and commands";
 pub(in crate::ui) fn Spotlight(
     shell: Signal<Shell>,
     pages: Signal<u32>,
-    side_hidden: Signal<bool>,
+    side: mail_ui_kit::side::Side,
     spaces: Signal<Spaces>,
 ) -> Element {
     let keys = use_keys();
@@ -54,14 +52,11 @@ pub(in crate::ui) fn Spotlight(
     // What was opened and put aside, for Recent. The window provides it; a test may not.
     let today = try_use_context::<Signal<mail_ui_kit::today::Today>>();
     let mut top = use_signal(|| None::<MountedRef>);
-    // The field selects what it holds as it mounts, and again after a press on a step chip,
-    // which takes the keyboard from it: the next key typed replaces the words, as before it.
-    let reselect = use_focus_request().with_select_all();
     let open = match &shell.read().bar {
         Bar::Open(open) => Some(open.clone()),
         Bar::Closed => None,
     };
-    let sidebar = !side_hidden();
+    let sidebar = side.shown();
     let rows = open.as_ref().map_or_else(Vec::new, |open| {
         keys.with_keymap(|keymap| {
             let world = World {
@@ -78,7 +73,7 @@ pub(in crate::ui) fn Spotlight(
     let ctx = Ctx {
         shell,
         pages,
-        side_hidden,
+        side,
         drawn,
         desk,
     };
@@ -105,15 +100,7 @@ pub(in crate::ui) fn Spotlight(
             None,
             Some(EventHandler::new(move |_: usize| back(shell))),
         ),
-        BarListing::Message => (
-            message::chips(&shell.read()),
-            Some(EventHandler::new(move |at: usize| {
-                if message::press_chip(shell, at) {
-                    reselect.request();
-                }
-            })),
-            None,
-        ),
+        BarListing::Message => (message::chips(&shell.read()), None, None),
         BarListing::Search => match chips(&text) {
             Chips::Offered(offered) => (
                 offered.iter().map(|chip| (*chip).to_owned()).collect(),
@@ -177,10 +164,10 @@ pub(in crate::ui) fn Spotlight(
             placeholder: placeholder.to_owned(),
             size: ControlSize::ExtraLarge,
             value: text,
-            focus: FieldFocus::Controlled(reselect),
             tokens,
             on_token,
             on_token_remove,
+            token_actions: (open.listing == BarListing::Message).then(|| message::steps(shell)).flatten(),
             suggestions: vec![SuggestionSection::bare(items)],
             // The rows are the person's to run before a key is typed, and Escape on an empty field
             // is ours: it leaves the panel (or the templates), the rows staying until then.
@@ -317,7 +304,7 @@ fn on_key(ctx: Ctx, keys: Keys, rows: &[mail_ui_kit::menu::MenuItem], event: Key
 pub(super) struct Ctx {
     pub shell: Signal<Shell>,
     pub pages: Signal<u32>,
-    pub side_hidden: Signal<bool>,
+    pub side: mail_ui_kit::side::Side,
     pub drawn: Signal<Drawn>,
     /// Where a draft put aside comes back from, picked in Recent. Taken when the panel is made,
     /// as a handler may run outside the window's scope.

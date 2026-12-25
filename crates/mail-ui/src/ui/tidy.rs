@@ -85,10 +85,9 @@ pub(in crate::ui) fn open(mut shell: Signal<Shell>) {
     shell.write().tidying = Some(Age::default());
 }
 
-/// Close the sheet, archiving nothing, and give the keyboard back to the window.
+/// Close the sheet, archiving nothing.
 pub(in crate::ui) fn close(mut shell: Signal<Shell>) {
     shell.write().tidying = None;
-    mail_ui_kit::host::Host::focus_app();
 }
 
 /// The sheet's button: archive what it listed, as one gesture, then close.

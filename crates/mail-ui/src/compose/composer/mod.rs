@@ -77,20 +77,6 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 
-/// The fold after Send: the UI kit's timer for the fade, and what happens once it has
-/// settled, which is that the page is taken away. Made by the page, so it belongs to it.
-#[derive(Clone, Copy)]
-struct Folding {
-    timer: ui_components::motion::timer::MotionTimer,
-    then: EventHandler<()>,
-}
-
-impl Folding {
-    fn start(self) {
-        self.timer.start(self.then);
-    }
-}
-
 /// The draft being composed and where its page goes, or `None` when nothing is. A new message
 /// is written in the reader column, as a reply is under its thread.
 pub fn composing(shell: &Shell) -> Option<DraftId> {
@@ -377,10 +363,16 @@ fn PageView(
     let mut desk = use_context::<Desk>();
     let keys = use_keys();
     let client = mail_ui_kit::live::use_client();
-    let folding = Folding {
-        timer: use_motion_timer(Anim::Fade),
-        then: use_callback(move |()| close(page, shell, desk)),
-    };
+    // A sent page folds away on the UI kit's motion clock, and goes once the fold has settled.
+    // Watched from the page, so whichever view draws it when the send is queued folds it.
+    let fold = use_motion_timer(Anim::Fade);
+    let folded = use_callback(move |()| close(page, shell));
+    let folding = use_memo(move || page.read().phase == Phase::Folding);
+    use_effect(move || {
+        if folding() {
+            fold.start(folded);
+        }
+    });
     use_hook(|| desk.current.set(Some(page)));
     // Whatever takes this view, the words are the desk's and are written at once.
     use_drop(move || desk::leave(desk, &client, page, shell, under));
@@ -416,12 +408,12 @@ fn PageView(
     };
     drop(read);
 
-    let send = move |anyway: Anyway| {
-        spawn(async move { send_page(page, desk, folding, anyway, None).await });
-    };
+    // A send is the desk's task, as the autosave is: leaving the page does not cancel it half
+    // way, with nothing queued, or queued with no pill to take it back from.
+    let send = move |anyway: Anyway| desk.spawn(send_page(page, desk, anyway, None));
     // Made here, so a send or a lookup the bar starts belongs to the page and not to the bar,
     // which goes away as it starts.
-    let on_seal = use_callback(move |act: BarAct| seal_act(page, desk, folding, act));
+    let on_seal = use_callback(move |act: BarAct| seal_act(page, desk, act));
 
     rsx! {
         div {
@@ -542,11 +534,10 @@ fn PageView(
 
 /// Send, through the guards. Queued, the page folds away and the pill takes over. A draft to be
 /// signed or encrypted is sealed, awaited off the frame, with `passphrase` for its key when one
-/// was typed; it is dropped once the send is done. Called from a press, in a task.
+/// was typed; it is dropped once the send is done. Run as a task of the desk's.
 async fn send_page(
     mut page: Signal<Page>,
     desk: Desk,
-    folding: Folding,
     anyway: Anyway,
     passphrase: Option<Password>,
 ) {
@@ -572,7 +563,7 @@ async fn send_page(
             match seal_and_queue(client, draft, going, remind, passphrase).await {
                 Ok(due) => {
                     let sent = life::folded(&mut page.write(), due, going.grace);
-                    queued(page, desk, folding, sent);
+                    queued(page, desk, sent);
                 }
                 Err(Sealed::Locked { key, tried }) => {
                     let mut page = page;
@@ -582,20 +573,31 @@ async fn send_page(
                     let mut page = page;
                     let mut write = page.write();
                     write.seal_bar = SealBar::Clear;
-                    write.notice = Some(why);
+                    write.notice = Some(why.clone());
+                    drop(write);
+                    say_if_left(page, desk, why);
                 }
             }
         }
-        Ok(sent) => queued(page, desk, folding, sent),
+        Ok(sent) => queued(page, desk, sent),
         Err(why) => {
             let mut page = page;
-            page.write().notice = Some(why);
+            page.write().notice = Some(why.clone());
+            say_if_left(page, desk, why);
         }
     }
 }
 
+/// A send that failed after its page was left is said in the toast as well: the notice on the
+/// page is not on screen.
+fn say_if_left(page: Signal<Page>, desk: Desk, why: String) {
+    if *desk.current.peek() != Some(page) {
+        mail_ui_kit::motion::tell(why, mail_ui_kit::motion::Follow::Nothing);
+    }
+}
+
 /// What the signing and encrypting bar's buttons do.
-fn seal_act(mut page: Signal<Page>, desk: Desk, folding: Folding, act: BarAct) {
+fn seal_act(mut page: Signal<Page>, desk: Desk, act: BarAct) {
     // The bar is only ever reached past the other guards, so its sends go as "anyway".
     match act {
         BarAct::WithoutEncryption | BarAct::Plain => {
@@ -607,12 +609,10 @@ fn seal_act(mut page: Signal<Page>, desk: Desk, folding: Folding, act: BarAct) {
             write.seal_bar = SealBar::Clear;
             write.touch();
             drop(write);
-            spawn(async move { send_page(page, desk, folding, Anyway::Yes, None).await });
+            desk.spawn(send_page(page, desk, Anyway::Yes, None));
         }
         BarAct::Unlock(passphrase) => {
-            spawn(async move {
-                send_page(page, desk, folding, Anyway::Yes, Some(passphrase)).await;
-            });
+            desk.spawn(send_page(page, desk, Anyway::Yes, Some(passphrase)));
         }
         // Making a key or importing a certificate is the sending account's page's, in Settings.
         BarAct::OpenKeys => {
@@ -660,7 +660,7 @@ fn seal_act(mut page: Signal<Page>, desk: Desk, folding: Folding, act: BarAct) {
 }
 
 /// A press of Send's outcome: queued, the page folds away and the pill takes over.
-fn queued(page: Signal<Page>, mut desk: Desk, folding: Folding, sent: Sent) {
+fn queued(page: Signal<Page>, mut desk: Desk, sent: Sent) {
     match sent {
         Sent::Queued {
             draft,
@@ -681,8 +681,11 @@ fn queued(page: Signal<Page>, mut desk: Desk, folding: Folding, sent: Sent) {
             };
             desk.outbox.set(Some(outgoing));
             desk::unpark(desk, draft);
-            // The page folds away on the UI kit's clock, and goes once the fold has settled.
-            folding.start();
+            // Left while it was being sent: there is no view to fold it, and nothing of it is
+            // written again. A view on it folds it ([`PageView`]).
+            if *desk.current.peek() != Some(page) {
+                desk.release(draft);
+            }
         }
         // Sealing is answered by the send that started it; a stop has already said why.
         Sent::Stopped | Sent::Sealing { .. } => {}
@@ -699,7 +702,7 @@ fn escape(mut page: Signal<Page>, shell: Signal<Shell>) {
 }
 
 /// The fold has run: the page goes, the pill stays.
-fn close(mut page: Signal<Page>, mut shell: Signal<Shell>, _desk: Desk) {
+fn close(mut page: Signal<Page>, mut shell: Signal<Shell>) {
     if page.peek().phase != Phase::Folding {
         return;
     }

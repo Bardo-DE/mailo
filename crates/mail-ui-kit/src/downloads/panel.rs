@@ -56,8 +56,8 @@ pub fn DownloadsButton(shell: Signal<Shell>) -> Element {
         return rsx! {};
     };
     let mut open = use_signal(|| false);
-    // The button's hold: what the list hangs below, edge to edge with the button.
-    let mut hold = use_signal(|| None::<MountedRef>);
+    // The button, which the list hangs below: the keyboard goes into the list from it, and back.
+    let mut button = use_signal(|| None::<MountedRef>);
     let menu = use_signal(|| None::<Held>);
     let going = !shelf.read().going.is_empty();
     let dot = if going {
@@ -69,7 +69,6 @@ pub fn DownloadsButton(shell: Signal<Shell>) -> Element {
     };
     rsx! {
         span { class: css::downloads_hold,
-            onmounted: move |event: MountedEvent| hold.set(Some(MountedRef(event.data()))),
             // The title row's right click is the Space's menu; here it is nobody's.
             oncontextmenu: move |event: MouseEvent| {
                 event.prevent_default();
@@ -81,6 +80,12 @@ pub fn DownloadsButton(shell: Signal<Shell>) -> Element {
                 icon: Icon::Download,
                 label: "Downloads",
                 title: "Downloads".to_owned(),
+                common: Common {
+                    mounted: Some(EventHandler::new(move |event: MountedEvent| {
+                        button.set(Some(MountedRef(event.data())));
+                    })),
+                    ..Common::default()
+                },
                 // A primary press only: a right click on the button is nobody's, and does not
                 // open the list either.
                 onclick: crate::press::on_primary(move || {
@@ -100,7 +105,7 @@ pub fn DownloadsButton(shell: Signal<Shell>) -> Element {
             }
             if open() {
                 DownloadsList {
-                    anchor: crate::menu::anchor_at(hold()),
+                    anchor: crate::menu::anchor_at(button()),
                     shelf,
                     menu,
                     onclose: move |()| open.set(false),

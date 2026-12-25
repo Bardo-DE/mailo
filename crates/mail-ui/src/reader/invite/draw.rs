@@ -169,9 +169,9 @@ pub fn InviteCard(
     rsx! {
         section { class: css::invite, role: "group", aria_label: "Calendar invitation",
             div { class: css::inv_row,
-                span { class: card.tag.class(), Chip { variant: card.tag.chip(), text: card.tag.word().to_owned() } }
+                span { class: css::inv_tag, Chip { variant: card.tag.chip(), text: card.tag.word().to_owned() } }
                 div { class: css::inv_what,
-                    h3 { class: css::inv_title, Label { text: card.title.clone(), style: LabelStyle::Headline } }
+                    h3 { class: card.tag.title_class(), Label { text: card.title.clone(), style: LabelStyle::Headline } }
                     Label { text: card.when.clone(), role: LabelRole::Secondary, style: LabelStyle::Footnote }
                 }
                 if offered {

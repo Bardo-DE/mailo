@@ -33,6 +33,10 @@ pub(super) fn restore(shell: &mut Shell, recall: &Recall) {
         .unwrap_or(0);
     shell.open = recall.open;
     shell.picked = mail_ui_model::selection::Picked::none();
+    // A Select All or End still waiting was asked of the list left, and so was the row gone
+    // back from.
+    shell.wanted = None;
+    shell.rested = None;
     shell.show_remote_images = false;
     shell.search.clear();
     shell.page_menu = PageMenu::Closed;

@@ -47,6 +47,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 pub use tools::compose_on;
+use ui_components::base::text::base::dir_of;
 use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
 };
@@ -678,7 +679,7 @@ pub fn Reader(
                     }
                 }
             }
-            h2 {
+            h2 { dir: dir_of(&subject),
                 if loaded.summary.star == Star::Starred {
                     span { class: css::flag_mark, "data-flag": loaded.summary.flag.as_str(),
                         role: "img", aria_label: mail_ui_model::copy::aria::flagged(loaded.summary.flag),

@@ -608,13 +608,8 @@ mod sending_later {
         .await
         .unwrap();
         // What the engine writes as it hands the message over.
-        let sending = Draft {
-            state: SendState::Sending,
-            ..stored_draft(&store, draft.id)
-                .await
-                .expect("the draft is stored")
-        };
-        save_draft(&store, &sending).await;
+        mail_core::fixtures::seed::set_draft_state(&store, draft.id, &SendState::Sending, now())
+            .await;
         let err = exercise(&store, &cli::Command::Unsend { draft: draft.id })
             .await
             .unwrap_err();

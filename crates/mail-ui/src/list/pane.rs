@@ -167,11 +167,13 @@ pub(crate) fn on_whole_list(
     mut pages: Signal<u32>,
     more: Memo<bool>,
     paging: Memo<bool>,
+    current: Memo<bool>,
     threads: Memo<Vec<ThreadSummary>>,
     messages: Memo<Vec<MessageId>>,
     what: Whole,
 ) {
-    if more() || paging() {
+    // Rows that still answer the last question are not this one's, however many there are.
+    if more() || paging() || !current() {
         shell.write().want_whole(what);
         pages.set(WHOLE);
     } else {
@@ -228,7 +230,7 @@ pub fn ThreadList(
     /// Whether the rows answer the question asked now (`list_query::ListView::current`).
     current: Memo<bool>,
     /// Whether the sidebar is folded away; while it is, the header offers the way back.
-    side_hidden: Signal<bool>,
+    side: mail_ui_kit::side::Side,
     /// Which question the rows answer (`list_query::ListView::asked`).
     question: ReadSignal<u64>,
     /// Whether the client could not read the rows (`list_query::ListView::failed`).
@@ -244,7 +246,7 @@ pub fn ThreadList(
     });
     // What waited for the whole list is done once it is read to its end.
     use_effect(move || {
-        if shell.read().wanted.is_none() || paging() || more() {
+        if shell.read().wanted.is_none() || paging() || more() || !current() {
             return;
         }
         let what = shell.write().take_wanted();
@@ -382,7 +384,7 @@ pub fn ThreadList(
         let current = shell.read();
         match message {
             Some(message) if !current.picked.any(&keys) => {
-                current.open == Some(id) && current.focus == Some(message)
+                current.on_row() == Some((id, Some(message)))
             }
             _ => current.is_selected(id, &keys),
         }
@@ -472,12 +474,12 @@ pub fn ThreadList(
         }
     }
     let draft_at = resting.filter(|resting| drafts().iter().any(|draft| draft.id == *resting));
-    let cursor = match (shell.read().open, shell.read().focus) {
+    let cursor = match shell.read().on_row() {
         _ if draft_at.is_some() => draft_at.map(|draft| Slot::Draft(draft.to_string())),
-        (Some(_), Some(message)) if order.contains(&Slot::Message(message)) => {
+        Some((_, Some(message))) if order.contains(&Slot::Message(message)) => {
             Some(Slot::Message(message))
         }
-        (open, _) => open.map(Slot::Thread),
+        on => on.map(|(thread, _)| Slot::Thread(thread)),
     };
     // Home and End are the list's ends, loaded or not. The arrows are the window's
     // (`ui::app`), so the list is given no `onselect` to move by.
@@ -492,10 +494,15 @@ pub fn ThreadList(
                 pages,
                 more,
                 paging,
+                current,
                 threads,
                 messages,
                 Whole::OpenLast,
             ),
+            // The row gone back from is the keyboard's: Return opens it again.
+            "Enter" if shell.peek().open.is_none() && shell.peek().rested.is_some() => {
+                shell.write().reopen();
+            }
             _ => return,
         }
         event.prevent_default();
@@ -651,7 +658,7 @@ pub fn ThreadList(
                 center: rsx! {
                     div { class: head_class,
                         // The sidebar's own toggle lives in its footer, which is gone with it.
-                        if side_hidden() {
+                        if !side.in_column() {
                             Button {
                                 bezel: Bezel::Toolbar,
                                 size: ControlSize::Large,
@@ -660,7 +667,7 @@ pub fn ThreadList(
                                 icon: Some(IconSource::Glyph(Icon::PanelLeft)),
                                 title: Some(copy::tooltips::SHOW_SIDEBAR.to_owned()),
                                 title_shortcut: mail_ui_kit::actions::tip_standard(keymap::StandardAction::ToggleSidebar),
-                                onclick: on_primary(move || side_hidden.set(false)),
+                                onclick: on_primary(move || side.toggle()),
                             }
                         }
                         match head {
@@ -668,7 +675,7 @@ pub fn ThreadList(
                             Head::Searching(Said { text, bad }) => rsx! {
                                 crate::list::bar::SearchHead { shell, pages, scope: text, bad, line: line.clone(), servers: servers.clone(), asked }
                             },
-                            Head::Idle => rsx! { PlaceTools { shell, place: place.clone(), pages, syncs: !quiet, side_hidden } },
+                            Head::Idle => rsx! { PlaceTools { shell, place: place.clone(), pages, syncs: !quiet, side } },
                         }
                     }
                 },
@@ -806,7 +813,7 @@ fn PlaceTools(
     place: String,
     pages: Signal<u32>,
     syncs: bool,
-    side_hidden: Signal<bool>,
+    side: mail_ui_kit::side::Side,
 ) -> Element {
     rsx! {
         div { class: css::list_title,
@@ -867,7 +874,7 @@ fn PlaceTools(
         // brings up the search panel. The ⋯ closes the row: Sort By, Group, Row Properties and
         // Sync Now.
         crate::list::bar::SearchBox { shell }
-        ListMore { shell, syncs, side_hidden }
+        ListMore { shell, syncs, side }
     }
 }
 

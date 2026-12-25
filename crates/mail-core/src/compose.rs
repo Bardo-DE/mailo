@@ -714,32 +714,34 @@ pub async fn detach(
     Ok(draft)
 }
 
-/// Take the draft's `nth` file off it, counted as [`attached_to`] lists them: the pictures shown
-/// in its body are not among them.
+/// Take `file` off the draft: one of its files with those bytes and that name, as
+/// [`attached_to`] lists them, when it carries `copies` of them, which is how many the person was
+/// shown. With fewer, it has been taken off already and nothing is written, so a second press
+/// does not take another file.
 pub async fn detach_file(
     write: &mut Write,
     draft: DraftId,
-    nth: usize,
+    file: &Carried,
+    copies: usize,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let stored = draft_of(write, draft).await?;
     if on_its_way(&stored.state) {
         return Err(CoreError::from(DraftError::OnItsWay));
     }
-    let files: Vec<usize> = stored
+    let same: Vec<usize> = stored
         .attachments
         .iter()
         .enumerate()
-        .filter(|(_, attachment)| attachment.cid.is_none())
+        .filter(|(_, attachment)| {
+            attachment.cid.is_none() && attachment.blob == file.blob && attachment.name == file.name
+        })
         .map(|(index, _)| index)
         .collect();
-    let Some(index) = files.get(nth).copied() else {
-        return Err(CoreError::from(AttachError::NoAttachment {
-            have: files.len(),
-            index: nth,
-        }));
-    };
-    detach(write, draft, index, now).await
+    match same.last() {
+        Some(&index) if same.len() >= copies => detach(write, draft, index, now).await,
+        _ => Ok(stored),
+    }
 }
 
 /// The bytes a draft is already carrying.
@@ -772,11 +774,21 @@ async fn sizes_of<'a>(
     sizes
 }
 
-/// What a draft carries, as `(name, size)` ready to show.
+/// One file in the composer's strip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carried {
+    /// Its bytes, which with its name say which file it is.
+    pub blob: BlobHash,
+    pub name: String,
+    /// Ready to show, `missing` when the store no longer has the bytes.
+    pub size: String,
+}
+
+/// What a draft carries, ready to show.
 ///
 /// The sizes come from the store rather than from whatever was just handed over, so a file that
 /// failed to store cannot appear in the list as though it had.
-pub async fn attached_to(reads: &mut impl Reads, draft: &Draft) -> Vec<(String, String)> {
+pub async fn attached_to(reads: &mut impl Reads, draft: &Draft) -> Vec<Carried> {
     // An image shown in the body is in the body, not in the list of files.
     let files: Vec<&PendingAttachment> = draft
         .attachments
@@ -789,7 +801,11 @@ pub async fn attached_to(reads: &mut impl Reads, draft: &Draft) -> Vec<(String, 
         .zip(sizes)
         .map(|(a, size)| {
             let size = size.map_or_else(|| "missing".to_owned(), mail_domain::human_size);
-            (a.name.clone(), size)
+            Carried {
+                blob: a.blob,
+                name: a.name.clone(),
+                size,
+            }
         })
         .collect()
 }
@@ -962,7 +978,19 @@ pub async fn forward(
 ///
 /// Used by the composer on every save. A replacement underneath, so this is also what an
 /// autosave calls: the draft row is the document, and the widgets are only a view of it.
+///
+/// Refused when the stored draft is on its way or sent: what goes out was frozen when it was
+/// queued, and a write over that row would show something else, or make it editable while it
+/// still leaves. The state is read in `write`, so nothing can queue the draft in between.
 pub async fn save(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
+    if let Some(stored) = crate::read::draft(write, draft.id).await? {
+        if matches!(stored.state, SendState::Sent { .. }) {
+            return Err(CoreError::from(DraftError::AlreadySent));
+        }
+        if on_its_way(&stored.state) {
+            return Err(CoreError::from(DraftError::OnItsWay));
+        }
+    }
     // The Reply-To the stored draft has is kept: the draft here has no place for one.
     crate::write::apply(
         write,
@@ -1623,6 +1651,36 @@ mod server_copy_tests {
         let mut write = store.write().await.unwrap();
         save(&mut write, draft).await.unwrap();
         write.commit().await.unwrap();
+    }
+
+    /// A write made from a draft read before it was queued does not take it back: it would
+    /// still leave, and be editable.
+    #[tokio::test]
+    async fn a_draft_on_its_way_or_sent_is_not_written_over() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        for state in [
+            SendState::Queued,
+            SendState::Scheduled { at: at(500) },
+            SendState::Sending,
+            SendState::Sent {
+                at: at(3),
+                message: None,
+            },
+        ] {
+            crate::runtime::sending::mark_draft(&store, draft.id, state.clone(), at(3)).await;
+            let mut write = store.write().await.unwrap();
+            let late = Draft {
+                subject: "changed".to_owned(),
+                updated: at(4),
+                ..draft.clone()
+            };
+            assert!(save(&mut write, &late).await.is_err(), "{state:?}");
+            let stored = draft_of(&mut write, draft.id).await.unwrap();
+            assert_eq!(
+                (stored.state, stored.subject.as_str()),
+                (state, "half a thought")
+            );
+        }
     }
 
     /// Everything queued, whenever it is due: a discard queues at the clock's now.

@@ -273,10 +273,12 @@ impl Query for DraftsOf {
 mod conversation;
 mod conversations;
 mod paces;
+mod still_listed;
 mod summaries;
 pub use conversation::{Conversation, Messages};
 pub use conversations::{Conversations, Found, How, Search};
 pub use paces::Paces;
+pub use still_listed::StillListed;
 pub use summaries::Summaries;
 
 /// The people marked as VIPs.

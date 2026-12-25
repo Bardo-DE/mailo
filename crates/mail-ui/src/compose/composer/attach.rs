@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
+use mail_core::client::compose::Carried;
 use mail_core::client::{CallError, Fault};
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::file_drop::drag::FileDrop;
@@ -244,8 +245,10 @@ async fn as_file(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(),
     Ok(())
 }
 
-/// Take the `index`th file of the strip off the draft.
-pub(super) fn remove(mut page: Signal<Page>, index: usize) {
+/// Take `file` off the draft, `copies` of which the strip showed ([`detach_file`]).
+///
+/// [`detach_file`]: mail_core::client::Compose::detach_file
+pub(super) fn remove(mut page: Signal<Page>, file: Carried, copies: usize) {
     spawn(async move {
         let client = mail_ui_kit::live::client();
         let draft = page.peek().draft;
@@ -254,7 +257,7 @@ pub(super) fn remove(mut page: Signal<Page>, index: usize) {
             life::save_shown(&client, page, now).await?;
             client
                 .compose()
-                .detach_file(draft, index, now)
+                .detach_file(draft, file, copies, now)
                 .await
                 .map_err(mail_ui_kit::remedy::told)
         };

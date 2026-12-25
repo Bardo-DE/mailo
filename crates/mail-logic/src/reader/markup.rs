@@ -74,7 +74,16 @@ const RAW: [&str; 7] = [
 
 /// `html` with each start tag that `change` answers for written as it answers, the rest as it
 /// was.
-pub(crate) fn rewrite(html: &str, mut change: impl FnMut(&Tag) -> Option<String>) -> String {
+pub(crate) fn rewrite(html: &str, change: impl FnMut(&Tag) -> Option<String>) -> String {
+    walk(html, change, |_| ())
+}
+
+/// [`rewrite`], telling `read` how many bytes each look for a tag went through.
+fn walk(
+    html: &str,
+    mut change: impl FnMut(&Tag) -> Option<String>,
+    mut read: impl FnMut(usize),
+) -> String {
     let mut out = String::with_capacity(html.len());
     let mut kept = 0;
     let mut at = 0;
@@ -89,10 +98,21 @@ pub(crate) fn rewrite(html: &str, mut change: impl FnMut(&Tag) -> Option<String>
                 .map_or(html.len(), |end| open + 4 + end + 3);
             continue;
         }
-        let Some((tag, length)) = start_tag(rest) else {
-            at = open + 1;
-            continue;
+        let (tag, length) = match start_tag(rest) {
+            Opened::Tag(tag, length) => (tag, length),
+            Opened::NoTag => {
+                at = open + 1;
+                continue;
+            }
+            // A tag the text ends inside is dropped by a parser with all it holds: there is no
+            // tag after it, and looking for one at each `<` it holds would read the rest again
+            // every time.
+            Opened::Unended => {
+                read(rest.len());
+                break;
+            }
         };
+        read(length);
         at = open + length;
         if let Some(written) = change(&tag) {
             out.push_str(html.get(kept..open).unwrap_or_default()); // both ends are boundaries
@@ -128,13 +148,31 @@ fn closing_of(html: &str, from: usize, name: &str) -> usize {
         .unwrap_or(bytes.len()) // never closed: the rest is its text
 }
 
-/// The start tag `text` opens with, and its length; `None` when it opens with no start tag, or
-/// one that never ends.
-fn start_tag(text: &str) -> Option<(Tag, usize)> {
+/// What a `<` opens.
+enum Opened {
+    /// A start tag, and its length.
+    Tag(Tag, usize),
+    /// No start tag.
+    NoTag,
+    /// A start tag the text ends before the end of.
+    Unended,
+}
+
+/// What `text` opens with.
+fn start_tag(text: &str) -> Opened {
     let bytes = text.as_bytes();
-    if bytes.first() != Some(&b'<') || !bytes.get(1)?.is_ascii_alphabetic() {
-        return None;
+    if bytes.first() != Some(&b'<') || !bytes.get(1).is_some_and(u8::is_ascii_alphabetic) {
+        return Opened::NoTag;
     }
+    match to_its_end(text) {
+        Some((tag, length)) => Opened::Tag(tag, length),
+        None => Opened::Unended,
+    }
+}
+
+/// The start tag that begins `text`, and its length; `None` when the text ends first.
+fn to_its_end(text: &str) -> Option<(Tag, usize)> {
+    let bytes = text.as_bytes();
     let space = |byte: u8| byte.is_ascii_whitespace();
     let skip = |mut at: usize, past: &dyn Fn(u8) -> bool| {
         while bytes.get(at).is_some_and(|byte| past(*byte)) {
@@ -188,6 +226,18 @@ fn start_tag(text: &str) -> Option<(Tag, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tags that never close, by the thousand, are read through once, not once from each `<`.
+    #[test]
+    fn a_tag_that_never_closes_is_read_once() {
+        for piece in ["<a ", "<a x=\"", "<a x='<b "] {
+            let html = piece.repeat(100_000);
+            let mut read = 0;
+            let same = walk(&html, |_| None, |bytes| read += bytes);
+            assert_eq!(same, html);
+            assert!(read <= html.len(), "{piece:?}: {read} of {}", html.len());
+        }
+    }
 
     #[test]
     fn only_the_tags_answered_for_are_written_again() {

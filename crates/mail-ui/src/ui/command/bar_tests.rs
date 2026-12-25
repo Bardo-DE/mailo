@@ -209,7 +209,7 @@ async fn return_on_a_command_runs_it_on_the_search_there_was() {
     .await;
     bar.key("Enter");
     assert!(
-        bar.dom.in_runtime(|| *held().side_hidden.peek()),
+        bar.dom.in_runtime(|| !held().side.in_column()),
         "Return on Hide sidebar left the sidebar"
     );
     // The panel is gone, the keyboard is the list's, and the command's name was never a search.

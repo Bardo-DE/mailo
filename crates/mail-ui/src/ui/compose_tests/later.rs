@@ -165,18 +165,9 @@ fn a_day_from_now() -> jiff::Timestamp {
 }
 
 /// `draft` held as `state`, as the outbox leaves it after its own moves.
-pub(super) async fn held_as(client: &Client, store: &Store, draft: DraftId, state: SendState) {
-    let mut held = client
-        .stored()
-        .draft(draft)
-        .await
-        .unwrap_or_else(|why| panic!("{why}"));
-    held.state = state;
-    mail_core::client::testing::in_write!(store, |write| {
-        mail_core::client::testing::core::compose::save(&mut write, &held)
-            .await
-            .unwrap_or_else(|why| panic!("{why}"))
-    });
+pub(super) async fn held_as(store: &Store, draft: DraftId, state: SendState) {
+    mail_core::client::testing::seed::set_draft_state(store, draft, &state, jiff::Timestamp::now())
+        .await;
 }
 
 /// The state of the stored draft.
@@ -510,7 +501,7 @@ async fn scheduled_lists_only_the_spaces_accounts() {
     let draft = fresh_draft(&store).await;
     let at = a_day_from_now();
     let client = crate::ui::fixtures::client(&store);
-    held_as(&client, &store, draft.id, SendState::Scheduled { at }).await;
+    held_as(&store, draft.id, SendState::Scheduled { at }).await;
     let ids = async |scope: &Scope| -> Vec<DraftId> {
         scheduled(&client, scope)
             .await
@@ -550,7 +541,7 @@ async fn cancel_of_a_send_already_on_the_wire_says_so_and_changes_nothing() {
     let far = at + jiff::SignedDuration::from_hours(24);
     let queued = due_at(&store, far).await;
     // The outbox took it between the pill being drawn and the press.
-    held_as(&client, &store, draft.id, SendState::Sending).await;
+    held_as(&store, draft.id, SendState::Sending).await;
 
     click(
         &mut window.dom,

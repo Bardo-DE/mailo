@@ -573,9 +573,19 @@ pub enum Whole {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wanted {
     what: Whole,
-    selected: usize,
-    account: Option<AccountId>,
+    of: ListedNow,
+}
+
+/// Everything that says which rows a list holds and in what order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ListedNow {
+    place: Option<PlaceId>,
+    /// The Space's accounts.
+    scope: crate::space::Scope,
+    /// The line as typed: two patterns can ask the same of the store.
     search: String,
+    /// The query, its accounts and quick filter, its order, and conversations or messages.
+    listing: Listing,
 }
 
 /// Everything the shell is currently showing.
@@ -589,6 +599,11 @@ pub struct Shell {
     /// [`Self::search`]; this is only whether their row is up, and is never written anywhere.
     pub filter_row: crate::quick::Row,
     pub open: Option<ThreadId>,
+    /// The conversation left by going back to the list from the reader where the two are not
+    /// shown together ([`Self::back`]), and the message of it that was read alone: its row stays
+    /// selected, the keyboard is on it and the keys act on it, until another is opened or
+    /// another place is chosen.
+    pub rested: Option<(ThreadId, Option<MessageId>)>,
     /// The one message of the open conversation the reader shows, when it was opened from a list
     /// of single messages ([`Self::threading`]). `None` shows the conversation whole. Belongs to
     /// the open conversation: [`Self::open`], [`Self::select`] and [`Self::close`] drop it.
@@ -874,6 +889,7 @@ impl Default for Shell {
             peek: Peek::Side,
             composing: None,
             left_replies: Vec::new(),
+            rested: None,
             draft_cursor: None,
             further: None,
             accounts: Vec::new(),
@@ -1200,6 +1216,7 @@ impl Shell {
         if index < self.places.len() {
             self.selected = index;
             self.open = None;
+            self.rested = None;
             self.focus = None;
             self.from_side = None;
             // What was picked was picked in the old list.
@@ -1218,6 +1235,7 @@ impl Shell {
     /// selection in any list, and a Shift range measures from it next.
     pub fn open(&mut self, thread: ThreadId) {
         self.open = Some(thread);
+        self.rested = None;
         self.focus = None;
         self.from_side = None;
         self.picked = Picked::clicked(thread);
@@ -1256,6 +1274,29 @@ impl Shell {
         self.open.filter(|_| self.from_side == Some(list))
     }
 
+    /// The conversation whose row the keyboard is on, and the message of it read alone: the open
+    /// one, else the one gone back from.
+    pub fn on_row(&self) -> Option<(ThreadId, Option<MessageId>)> {
+        self.open.map(|open| (open, self.focus)).or(self.rested)
+    }
+
+    /// Close the reader and go back to the list, staying on the row that was open.
+    pub fn back(&mut self) {
+        let left = self.on_row();
+        self.close();
+        self.rested = left;
+    }
+
+    /// Open again what was gone back from, when nothing is open. Whether it did.
+    pub fn reopen(&mut self) -> bool {
+        let (None, Some((thread, message))) = (self.open, self.rested) else {
+            return false;
+        };
+        self.open(thread);
+        self.focus = message;
+        true
+    }
+
     /// Close the reader.
     ///
     /// Consent is per thread, so closing revokes it the way [`Self::open`] and
@@ -1292,13 +1333,15 @@ impl Shell {
     /// Shift+j or Shift+k among the rows of a list of single messages.
     pub fn extend_rows(&mut self, toward: Toward, ids: &[ThreadId]) {
         self.wanted = None;
-        self.picked = self.picked.extend_rows(toward, self.open, ids);
+        let on = self.on_row().map(|(thread, _)| thread);
+        self.picked = self.picked.extend_rows(toward, on, ids);
     }
 
     /// Shift+j or Shift+k among the listed `ids`.
     pub fn extend(&mut self, toward: Toward, ids: &[ThreadId]) {
         self.wanted = None;
-        self.picked = self.picked.extend(toward, self.open, ids);
+        let on = self.on_row().map(|(thread, _)| thread);
+        self.picked = self.picked.extend(toward, on, ids);
     }
 
     /// Select all: every listed conversation.
@@ -1311,20 +1354,24 @@ impl Shell {
     pub fn want_whole(&mut self, what: Whole) {
         self.wanted = Some(Wanted {
             what,
-            selected: self.selected,
-            account: self.account.clone(),
-            search: self.search.clone(),
+            of: self.listed_now(),
         });
+    }
+
+    fn listed_now(&self) -> ListedNow {
+        ListedNow {
+            place: self.places.get(self.selected).map(|place| place.id.clone()),
+            scope: self.scope.clone(),
+            search: self.search.clone(),
+            listing: self.listing(0),
+        }
     }
 
     /// What waited for the whole list, taken: `None` when nothing did, or the list asked for is
     /// no longer the one listed.
     pub fn take_wanted(&mut self) -> Option<Whole> {
         let wanted = self.wanted.take()?;
-        (wanted.selected == self.selected
-            && wanted.account == self.account
-            && wanted.search == self.search)
-            .then_some(wanted.what)
+        (wanted.of == self.listed_now()).then_some(wanted.what)
     }
 
     /// Drop the selection, leaving the reader as it is. Returns whether anything listed was
@@ -1341,7 +1388,7 @@ impl Shell {
         if self.picked.any(ids) {
             self.picked.holds(thread, ids)
         } else {
-            self.open == Some(thread)
+            self.on_row().is_some_and(|(on, _)| on == thread)
         }
     }
 
@@ -1350,7 +1397,8 @@ impl Shell {
     pub fn acted_on(&self, ids: &[ThreadId]) -> Vec<ThreadId> {
         let chosen = self.picked.chosen(ids);
         if chosen.is_empty() {
-            self.open
+            self.on_row()
+                .map(|(thread, _)| thread)
                 .filter(|id| ids.contains(id))
                 .into_iter()
                 .collect()
@@ -2859,5 +2907,34 @@ mod card_find_tests {
         shell.open_bar();
         shell.toggle_further(menu(Further::Snooze));
         assert!(shell.bar != Bar::Closed);
+    }
+
+    /// A Select All waiting for its whole list is done to that list only: another Space's
+    /// accounts, another order or a narrowing drops it.
+    #[test]
+    fn a_waiting_select_all_is_dropped_once_the_list_is_another() {
+        fn wanted(change: impl FnOnce(&mut Shell)) -> Option<Whole> {
+            let mut shell = Shell::default();
+            shell.want_whole(Whole::SelectAll);
+            change(&mut shell);
+            shell.take_wanted()
+        }
+        assert_eq!(wanted(|_| {}), Some(Whole::SelectAll));
+        assert_eq!(wanted(|shell| shell.search = "is:unread".to_owned()), None);
+        assert_eq!(
+            wanted(|shell| shell.scope = crate::space::Scope::Accounts(Vec::new())),
+            None
+        );
+        assert_eq!(
+            wanted(|shell| {
+                let place = shell.places[shell.selected].id.clone();
+                let sort = Sort {
+                    property: Property::Subject,
+                    dir: SortDir::Asc,
+                };
+                shell.sorts.insert(place, sort);
+            }),
+            None
+        );
     }
 }

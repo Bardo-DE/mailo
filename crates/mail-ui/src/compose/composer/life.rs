@@ -124,10 +124,9 @@ pub fn flush(client: &Client, page: &Page) {
         written.insert(draft, stamp);
         Some(written)
     };
-    client.compose().save_behind(draft, turn, move |base| {
-        matches!(base.state, SendState::Editing | SendState::Failed { .. })
-            .then(|| taken.apply_to(base, now))
-    });
+    client
+        .compose()
+        .save_behind(draft, turn, move |base| taken.apply_to(base, now));
 }
 
 /// The page for `draft`, built from the stored draft, written as [`format_of`] says under
@@ -169,13 +168,17 @@ pub(crate) async fn format_of(
 
 /// Write the page to its draft. The dot goes clean only when the client took it.
 pub async fn save(client: &Client, page: &mut Page, now: Timestamp) -> Result<Draft, String> {
-    let edited = {
-        let ledger = ledger(client);
-        let mut written = ledger.written().await;
-        let edited = put(client, page, now).await?;
-        // This page is the newest there is: nothing was taken after it.
-        written.insert(page.draft, ledger.stamp());
-        edited
+    // Taken with the page, before anything is awaited: a page flushed while this one waits to be
+    // written is the later of the two, and is written after it.
+    let taken = stamp(client);
+    let edited = match save_stamped(client, page, taken, now).await? {
+        Some(edited) => edited,
+        // A later page of this draft was written first, which holds these words and more.
+        None => client
+            .stored()
+            .draft(page.draft)
+            .await
+            .map_err(|e| e.to_string())?,
     };
     page.saved = Saved::Clean;
     Ok(edited)
@@ -311,19 +314,15 @@ pub async fn keep_on_server(
     }
 }
 
+/// Write `page` over its stored draft in one transaction, which refuses one on its way or sent.
 async fn put(client: &Client, page: &Page, now: Timestamp) -> Result<Draft, String> {
-    let base = client
-        .stored()
-        .draft(page.draft)
-        .await
-        .map_err(|e| e.to_string())?;
-    let edited = page.apply_to(&base, now);
+    let taken = page.clone();
     client
         .compose()
-        .save(&edited)
+        .rewrite(page.draft, move |base| taken.apply_to(base, now))
         .await
-        .map_err(|e| e.to_string())?;
-    Ok(edited)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| mail_ui_model::copy::empty::DRAFT_GONE.to_owned())
 }
 
 /// What became of a page put aside.
@@ -334,6 +333,8 @@ pub enum Aside {
     /// Nothing was put in it ([`Draft::untouched`]): closing a composer opened by mistake leaves
     /// no draft behind.
     Thrown,
+    /// It was queued or sent while its view was going: nothing is put aside.
+    Left,
 }
 
 /// Save a page its view has left, as it was when `stamp` was taken, and keep a copy of it on the
@@ -344,7 +345,19 @@ pub async fn set_aside(
     stamp: u64,
     now: Timestamp,
 ) -> Result<Aside, String> {
-    let saved = save_stamped(client, page, stamp, now).await?;
+    let saved = match save_stamped(client, page, stamp, now).await {
+        Ok(saved) => saved,
+        Err(why) => {
+            return match client.stored().draft(page.draft).await {
+                Ok(stored)
+                    if !matches!(stored.state, SendState::Editing | SendState::Failed { .. }) =>
+                {
+                    Ok(Aside::Left)
+                }
+                _ => Err(why),
+            };
+        }
+    };
     if saved.as_ref().is_some_and(Draft::untouched) {
         discard(client, page.draft)
             .await

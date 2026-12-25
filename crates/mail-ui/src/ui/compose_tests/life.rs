@@ -293,7 +293,7 @@ async fn attach_puts_the_files_the_dialog_chose_on_the_draft() {
     let (attached, notice) = window
         .dom
         .in_runtime(|| (page.peek().attached.clone(), page.peek().notice.clone()));
-    let names: Vec<&str> = attached.iter().map(|(name, _)| name.as_str()).collect();
+    let names: Vec<&str> = attached.iter().map(|file| file.name.as_str()).collect();
     assert_eq!(names, ["agenda.txt"], "{attached:?}");
     assert_eq!(notice.as_deref(), Some("huge.bin is too large to send."));
     let stored = client
@@ -742,4 +742,88 @@ async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
         markup.contains("<img src=\"data:image/png;base64,"),
         "the picture is not drawn:\n{markup}"
     );
+}
+
+/// A save of a page taken before its draft was queued is refused: the message does not leave and
+/// stay editable, and what is shown is what is sent. Putting the page aside keeps nothing.
+#[tokio::test]
+async fn a_page_written_late_does_not_take_a_queued_draft_back() {
+    use crate::compose::composer::life;
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let mut page = life::load(
+        &client,
+        draft.id,
+        &mail_ui_model::settings::ComposeSettings::default(),
+    )
+    .await
+    .expect("the draft's page");
+    page.subject = "Typed late".to_owned();
+    super::later::held_as(&store, draft.id, SendState::Queued).await;
+
+    let now = jiff::Timestamp::now();
+    let saved = life::save_stamped(&client, &page, life::stamp(&client), now).await;
+    assert!(saved.is_err(), "{saved:?}");
+    let aside = life::set_aside(&client, &page, life::stamp(&client), now).await;
+    assert_eq!(aside, Ok(life::Aside::Left));
+    let stored = client
+        .stored()
+        .draft(draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("the draft: {why}"));
+    assert_eq!(
+        (stored.state, stored.subject.as_str()),
+        (SendState::Queued, "")
+    );
+}
+
+/// Words flushed while an earlier save of the page is still under way are later than it, and are
+/// written.
+#[tokio::test]
+async fn words_flushed_while_a_save_is_under_way_are_written() {
+    use crate::compose::composer::life;
+    use crate::compose::composer::page::Saved;
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let mut older = life::load(
+        &client,
+        draft.id,
+        &mail_ui_model::settings::ComposeSettings::default(),
+    )
+    .await
+    .expect("the draft's page");
+    older.subject = "Fri".to_owned();
+    let mut newer = older.clone();
+    newer.subject = "Friday lunch".to_owned();
+    newer.saved = Saved::Dirty;
+
+    {
+        let mut saving = std::pin::pin!(life::save(&client, &mut older, jiff::Timestamp::now()));
+        // Polled once: the save is under way.
+        tokio::select! {
+            biased;
+            done = &mut saving => panic!("saved at once: {done:?}"),
+            () = std::future::ready(()) => {}
+        }
+        life::flush(&client, &newer);
+        saving.await.unwrap_or_else(|why| panic!("{why}"));
+    }
+
+    // The flush is a task of the client's: waited for.
+    tokio::time::timeout(SETTLE_BOUND, async {
+        while client
+            .stored()
+            .draft(draft.id)
+            .await
+            .unwrap_or_else(|why| panic!("the draft: {why}"))
+            .subject
+            != "Friday lunch"
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the flushed words were lost");
 }

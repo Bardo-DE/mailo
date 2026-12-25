@@ -56,7 +56,7 @@ pub(super) fn Places(
     pages: Signal<u32>,
     badges: Memo<Vec<Option<u64>>>,
     handle: Handle,
-    side_hidden: Signal<bool>,
+    side: mail_ui_kit::side::Side,
 ) -> Element {
     let spaces = handle.spaces();
     let space = spaces.read().current().clone();
@@ -170,7 +170,16 @@ pub(super) fn Places(
         .unwrap_or_default();
     let space_id = space.id;
     let counts_now = counted.read().clone();
-    let pinned = !side_hidden();
+    let pinned = side.in_column();
+    // A place or an account chosen in the sidebar opened over the content closes it.
+    let listed = use_memo(move || {
+        let shell = shell.read();
+        (shell.selected, shell.account.clone())
+    });
+    use_effect(move || {
+        listed();
+        side.close_over();
+    });
     // A sideways swipe over the sidebar goes to the Space beside this one (`pager`): the
     // Space's name and its lists follow the fingers (`--space-dx`), and every switch slides
     // them in from the side the new Space stands on.
@@ -211,7 +220,9 @@ pub(super) fn Places(
         EdgePeek {
             label: copy::aria::SIDEBAR,
             pinned,
-            onpin: move |()| side_hidden.set(false),
+            onpin: move |()| side.show(),
+            open: side.over(),
+            on_close: move |()| side.close_over(),
             common: Common {
                 extra_class: ExtraClass::parse(css::side).ok(),
                 mounted: Some(EventHandler::new(move |event: MountedEvent| pager.on_mounted(event))),
@@ -257,7 +268,7 @@ pub(super) fn Places(
                     },
                     trailing: rsx! {
                         div { class: css::foot_end,
-                            foot::MoreMenu { shell, pages, side_hidden }
+                            foot::MoreMenu { shell, pages, side }
                         }
                     },
                 }

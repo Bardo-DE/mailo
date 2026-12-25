@@ -254,15 +254,19 @@ pub fn use_motion() -> Motion {
 
 /// [`use_motion`] for a window that composes: a send taken back by Undo goes again by `resend`.
 pub fn use_motion_resending(resend: Resender) -> Motion {
-    use_context_provider(|| Motion {
-        toast: Signal::new(None),
-        toasts: CopyValue::new(None),
-        dest: Signal::new(None),
-        drag: Signal::new(drag::Drag::Idle),
-        order: CopyValue::new(Vec::new()),
-        messages: CopyValue::new(Vec::new()),
-        underway: CopyValue::new(Underway::default()),
-        resend,
+    // At the root, not at this component: a task that outlives the component that started it
+    // runs on the window's root scope, and what it has to say is looked up from there.
+    use_hook(|| {
+        dioxus::core::provide_root_context(Motion {
+            toast: Signal::new(None),
+            toasts: CopyValue::new(None),
+            dest: Signal::new(None),
+            drag: Signal::new(drag::Drag::Idle),
+            order: CopyValue::new(Vec::new()),
+            messages: CopyValue::new(Vec::new()),
+            underway: CopyValue::new(Underway::default()),
+            resend,
+        })
     })
 }
 

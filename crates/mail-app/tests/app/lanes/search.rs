@@ -227,6 +227,41 @@ fn put_away(window: &mut Window) {
 }
 
 #[test]
+fn return_on_the_view_sheets_cancel_cancels_it() {
+    crate::lane(async move {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut window = open(&asked, |_| {}).await;
+        search(&mut window, "in:inbox");
+        window.harness.advance(ms(800));
+        put_away(&mut window);
+        window.click(&format!("[*|aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
+        window.until("the sheet opens with the keyboard in Name", |h| {
+            h.is_focused(".sheet-form input")
+        });
+        window.press(&[PRIMARY], Key::Char('a'), 1);
+        window.type_text("Mine");
+        let cancel = "[*|data-sheet=close]";
+        for _ in 0..12 {
+            if window.harness.is_focused(cancel) {
+                break;
+            }
+            window.press(&[], Key::Tab, 1);
+        }
+        assert!(
+            window.harness.is_focused(cancel),
+            "Tab never reached Cancel"
+        );
+        window.press(&[], Key::Enter, 1);
+        window.until("the sheet goes", |h| h.count(".sheet-form") == 0);
+        assert_eq!(
+            window.harness.count("[*|data-place=\"Mine\"]"),
+            0,
+            "Return on Cancel saved the view"
+        );
+    });
+}
+
+#[test]
 fn the_view_sheet_saves_on_return_and_a_deleted_view_comes_back_from_its_toast() {
     crate::lane(async move {
         let asked = Arc::new(Mutex::new(Vec::new()));

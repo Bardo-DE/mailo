@@ -309,3 +309,13 @@ async fn no_space_writes_an_accent_before_or_after_a_switch() {
         "the switch wrote an accent: {switched}"
     );
 }
+
+/// A Select All still waiting for its whole list is dropped by the switch: done in the Space
+/// switched to, it would pick mail nobody asked for, and Delete would take it.
+#[test]
+fn a_switch_drops_a_select_all_still_waiting() {
+    let mut shell = Shell::default();
+    shell.want_whole(mail_ui_kit::view::Whole::SelectAll);
+    restore(&mut shell, &recall_of(&Shell::default()));
+    assert_eq!(shell.take_wanted(), None);
+}

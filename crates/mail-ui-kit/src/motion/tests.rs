@@ -1,7 +1,8 @@
-//! The parts of motion that need no window: where a drag may drop, and how an Undo pressed
-//! before its action is done waits for it.
+//! The parts of motion that need no window drawn: where a drag may drop, how an Undo pressed
+//! before its action is done waits for it, and where a window's motion state is found.
 
 use super::drag::{drop_op, view_kind};
+use dioxus::prelude::{Element, ScopeId, VNode, component, rsx};
 use mail_domain::*;
 
 #[test]
@@ -131,4 +132,24 @@ fn answers_are_handed_on_in_the_order_the_tickets_were_asked() {
     assert_eq!(*seen.borrow(), [1, 2, 3]);
     drop(gone);
     assert_eq!(*seen.borrow(), [1, 2, 3, 4]);
+}
+
+#[component]
+fn Window() -> Element {
+    super::use_motion();
+    rsx! {}
+}
+
+fn app() -> Element {
+    rsx! {
+        Window {}
+    }
+}
+
+/// What a task on the root scope says reaches the window's toast, whose state is made below it.
+#[test]
+fn the_window_s_motion_is_found_from_the_root_scope() {
+    let mut dom = dioxus::core::VirtualDom::new(app);
+    dom.rebuild_in_place();
+    assert!(dom.in_scope(ScopeId::ROOT, || super::motion().is_some()));
 }

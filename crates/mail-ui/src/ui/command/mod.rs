@@ -64,7 +64,7 @@ fn act(ctx: Ctx, choice: Option<Choice>) {
     let Ctx {
         mut shell,
         mut pages,
-        side_hidden,
+        side,
         desk,
         ..
     } = ctx;
@@ -103,14 +103,7 @@ fn act(ctx: Ctx, choice: Option<Choice>) {
                 let _ = handle.switch_index(index);
             }
         }
-        Choice::Pick(Pick::Action(command)) => perform(
-            command,
-            Acts {
-                shell,
-                pages,
-                side_hidden,
-            },
-        ),
+        Choice::Pick(Pick::Action(command)) => perform(command, Acts { shell, pages, side }),
     }
 }
 

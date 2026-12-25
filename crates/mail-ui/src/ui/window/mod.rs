@@ -70,7 +70,8 @@ fn open_window(ask: Ask) {
         handle.focus();
         return;
     }
-    let spec = WindowSpec::new(ask.title, ui_blitz::WindowSize::new(SIZE.0, SIZE.1));
+    let size = ui_blitz::WindowSize::new(SIZE.0, SIZE.1).with_least(420, 360);
+    let spec = WindowSpec::new(ask.title, size);
     match ui_blitz::open_window_with(
         spec,
         root::MessageWindow,

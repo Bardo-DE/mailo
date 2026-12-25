@@ -13,6 +13,7 @@ use crate::widgets::thread_row_hooks::{PartHooks, use_back};
 use crate::widgets::thread_row_star::StarButton;
 use dioxus::prelude::*;
 use ui_components::base::press::Press;
+use ui_components::base::text::base::dir_of;
 use ui_components::base::text::clip::clip_chars;
 use ui_components::base::vocab::{Check, RowState, Shortcut};
 use ui_components::components::content::text_runs::{TextLine, text};
@@ -91,6 +92,7 @@ pub fn ThreadRow(
                 div { class: css::ds_thread_from,
                     span {
                         class: name_class(&name, NAME_BUDGET),
+                        dir: dir_of(&name),
                         onpointerenter: back.part_enter(on_sender),
                         onpointerleave: back.part_leave(on_sender),
                         "{name}"
@@ -113,9 +115,17 @@ pub fn ThreadRow(
                         }
                     }
                 }
-                div { class: "{css::ds_thread_sub} {TRUNCATE}", {text(&subject)} }
+                div {
+                    class: "{css::ds_thread_sub} {TRUNCATE}",
+                    dir: dir_of(&subject.plain_text()),
+                    {text(&subject)}
+                }
                 if let Some(snippet) = snippet {
-                    div { class: "{css::ds_thread_snip} {TRUNCATE}", {text(&snippet)} }
+                    div {
+                        class: "{css::ds_thread_snip} {TRUNCATE}",
+                        dir: dir_of(&snippet.plain_text()),
+                        {text(&snippet)}
+                    }
                 }
             }
             if let Some((state, onchange)) = star {

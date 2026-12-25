@@ -27,10 +27,9 @@ fn say(said: &str) {
     mail_ui_kit::motion::tell(said.to_owned(), mail_ui_kit::motion::Follow::Nothing);
 }
 
-/// Close the alert, applying nothing, and give the keyboard back to the window.
+/// Close the alert, applying nothing.
 pub fn close(mut shell: Signal<Shell>) {
     shell.write().applying_rules = None;
-    mail_ui_kit::host::Host::focus_app();
 }
 
 fn answer(shell: Signal<Shell>, sending: Sending) {

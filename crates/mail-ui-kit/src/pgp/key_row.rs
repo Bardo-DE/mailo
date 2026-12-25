@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use ui_components::base::press::{PointerButton, Press};
 use ui_components::components::content::label::LabelRole;
 use ui_components::components::content::text_runs::RunTone;
-use ui_components::components::controls::button_model::Answers;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::components::menus::item::item::MenuItem as Line;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
@@ -313,7 +312,6 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
                         div { class: css::sheet_actions,
                             Button {
                                 label: "Cancel",
-                                answers: Answers::Escape,
                                 onclick: on_primary(move || confirm.set(Confirm::Nothing)),
                                 common: Common { aria_label: Some(format!("Cancel: Import {file}")), ..Common::default() },
                             }

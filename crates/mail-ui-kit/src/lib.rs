@@ -64,6 +64,7 @@ pub mod row_menu;
 pub mod saved;
 pub mod sensitive_copy;
 pub mod settings_at;
+pub mod side;
 pub mod space;
 pub mod spaces;
 pub mod style;

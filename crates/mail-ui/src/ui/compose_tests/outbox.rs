@@ -4,7 +4,7 @@ use super::later::held_as;
 use super::*;
 use crate::compose::composer::page::{Float, Guard};
 use crate::compose::composer::recipients::typed;
-use crate::ui::fixtures::{click, seeded};
+use crate::ui::fixtures::{click, press, seeded};
 use mail_logic::editor::Doc;
 use mail_ui_kit::lines::List;
 use mail_ui_model::copy;
@@ -14,7 +14,7 @@ async fn a_queued_draft_is_read_and_is_written_again_once_it_is_cancelled() {
     let (store, _dir) = seeded().await;
     let draft = fresh_draft(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    held_as(&client, &store, draft.id, SendState::Queued).await;
+    held_as(&store, draft.id, SendState::Queued).await;
 
     let (mut window, _seen) = Window::open(client.clone(), draft.clone(), None).await;
     let markup = window.settled().await;
@@ -32,7 +32,7 @@ async fn a_queued_draft_is_read_and_is_written_again_once_it_is_cancelled() {
     );
 
     // Cancelled from somewhere else: the page follows.
-    held_as(&client, &store, draft.id, SendState::Editing).await;
+    held_as(&store, draft.id, SendState::Editing).await;
     let mut seen = crate::ui::fixtures::Seen::default();
     let markup = window
         .drawn_until(&mut seen, |markup| markup.contains("c-body"))
@@ -58,10 +58,12 @@ async fn an_attached_file_is_taken_off_by_its_cross() {
 
     let (mut window, seen) = Window::open(client.clone(), stored, None).await;
     let page = window.page();
-    let (name, size) = window.dom.in_runtime(|| page.peek().attached[0].clone());
+    let name = window
+        .dom
+        .in_runtime(|| page.peek().attached[0].name.clone());
     click(
         &mut window.dom,
-        seen.one("aria-label", &format!("Remove TXT · {name} · {size}")),
+        seen.one("aria-label", &format!("Remove TXT · {name}")),
     );
     let markup = window.settled().await;
     assert!(!markup.contains("note.txt"), "{markup}");
@@ -71,6 +73,78 @@ async fn an_attached_file_is_taken_off_by_its_cross() {
         .await
         .unwrap_or_else(|why| panic!("{why}"));
     assert!(kept.attachments.is_empty(), "{:?}", kept.attachments);
+}
+
+/// Two presses on one cross before the strip is drawn again, as a double click makes, take off
+/// the one file.
+#[tokio::test]
+async fn a_cross_pressed_twice_takes_one_file_off() {
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    for (name, bytes) in [("first.txt", b"one"), ("second.txt", b"two")] {
+        client
+            .compose()
+            .attach_bytes(draft.id, name, bytes, jiff::Timestamp::now())
+            .await
+            .unwrap_or_else(|why| panic!("{why}"));
+    }
+    let stored = client
+        .stored()
+        .draft(draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
+
+    let (mut window, seen) = Window::open(client.clone(), stored, None).await;
+    let cross = seen.one("aria-label", "Remove TXT · first.txt");
+    click(&mut window.dom, cross);
+    click(&mut window.dom, cross);
+    window.settled().await;
+    let kept = client
+        .stored()
+        .draft(draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
+    let names: Vec<&str> = kept.attachments.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["second.txt"]);
+}
+
+/// Escape straight after Send leaves the page, not the send: the message is queued and the pill
+/// offers Undo.
+#[tokio::test]
+async fn a_page_left_as_it_is_sent_is_still_sent_and_can_be_undone() {
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, seen) = Window::open(client.clone(), draft.clone(), None).await;
+    let mut page = window.page();
+    window.dom.in_runtime(|| {
+        let mut write = page.write();
+        write.to = vec![dana()];
+        write.subject = "Friday".to_owned();
+    });
+    window.render();
+
+    let root = seen.one("class", "cpage");
+    click(
+        &mut window.dom,
+        seen.one("aria-label", copy::controls::SEND),
+    );
+    press(
+        &mut window.dom,
+        "Escape",
+        u32::try_from(root.raw()).unwrap_or_else(|why| panic!("{why}")),
+    );
+    let mut seen = crate::ui::fixtures::Seen::default();
+    window
+        .drawn_until(&mut seen, |markup| markup.contains("Sending in"))
+        .await;
+    let kept = client
+        .stored()
+        .draft(draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(kept.state, SendState::Queued);
 }
 
 #[test]

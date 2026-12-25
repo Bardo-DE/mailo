@@ -6,6 +6,7 @@
 use crate::reader::css;
 use dioxus::prelude::*;
 use mail_logic::trust::Destination;
+use ui_components::base::text::base::dir_of;
 use ui_components::components::controls::button_model::Answers;
 use ui_components::prelude::*;
 use ui_components::style::appearance::peek::PeekMode;
@@ -80,7 +81,7 @@ pub(super) fn LinkPeek(card: LinkCard, shell: Signal<Shell>) -> Element {
                     size: IconSize::Px(IconPx(64)),
                     plate: Some(if warning.is_some() { PlateFamily::Red } else { PlateFamily::Blue }),
                 }
-                h2 { class: css::peek_link_title, "{title}" }
+                h2 { class: css::peek_link_title, dir: dir_of(&title), "{title}" }
                 p { class: css::peek_link_site, "{site}" }
                 p { class: css::peek_link_url, {mail_ui_kit::hover::url_spans(&href)} }
                 if let Some(warning) = warning {

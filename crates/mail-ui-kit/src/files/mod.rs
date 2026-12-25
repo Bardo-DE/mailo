@@ -58,10 +58,9 @@ fn focus() {
     crate::host::Host::focus_next_frame(".sheet-form input");
 }
 
-/// Close the sheet and give the keyboard back to the window.
+/// Close the sheet.
 pub fn close(mut shell: Signal<Shell>) {
     shell.write().files = None;
-    crate::host::Host::focus_app();
 }
 
 /// Whichever sheet is open. Mounted while `shell.files` is `Some`.

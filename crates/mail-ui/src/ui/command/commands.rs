@@ -28,7 +28,7 @@ use ui_components::prelude::Icon;
 pub(in crate::ui) struct Acts {
     pub shell: Signal<Shell>,
     pub pages: Signal<u32>,
-    pub side_hidden: Signal<bool>,
+    pub side: mail_ui_kit::side::Side,
 }
 
 /// What there has to be for a command to be offered.
@@ -602,8 +602,7 @@ impl Command for Sidebar {
     }
 
     fn run(&self, acts: Acts) {
-        let mut side_hidden = acts.side_hidden;
-        side_hidden.set(!side_hidden());
+        acts.side.toggle();
         close(acts.shell);
     }
 }

@@ -287,12 +287,13 @@ pub fn sort_list(mut shell: Signal<Shell>, sort: Sort) {
 /// opens with them. Sync Now is the sidebar's sync mark's press, so it is here only while the
 /// sidebar is hidden; `syncs` is false with only local folders in view.
 #[component]
-pub fn ListMore(shell: Signal<Shell>, syncs: bool, side_hidden: Signal<bool>) -> Element {
+pub fn ListMore(shell: Signal<Shell>, syncs: bool, side: mail_ui_kit::side::Side) -> Element {
     let open = shell.read().page_menu == PageMenu::More;
     let mut tool = use_signal(|| None::<MountedRef>);
     let line = use_status(shell);
     let items = if open {
-        let sync = (syncs && side_hidden()).then(|| line.map(|line| line.text).unwrap_or_default());
+        let sync =
+            (syncs && !side.in_column()).then(|| line.map(|line| line.text).unwrap_or_default());
         let organise = shell.read().organises().then(|| shell.read().threading());
         let shown = shell.read();
         let sort = shown.sortable().then(|| shown.sort());

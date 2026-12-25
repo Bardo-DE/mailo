@@ -39,8 +39,6 @@
 /* "Cc" and "Bcc" at the To row's end: the last one's right edge is the pane's inset */
 .c-reveal { flex: none; align-self: flex-start; }
 .c-to { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: var(--s-8); min-width: 0; }
-/* a chip's box is the chip's: as a line of text it would sit high and make its row taller */
-.c-chip { display: flex; }
 /* the document: one surface, like writing a letter, set as the reader sets a message (its frame's
    14 px, 1.5 and paragraph gap in `reading::html_sheet`), so what is written is what is read */
 .c-main { flex: 1 0 auto; display: flex; flex-direction: column; padding: var(--s-16) var(--s-18) var(--s-18); background: var(--surface); }

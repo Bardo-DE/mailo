@@ -168,7 +168,10 @@ fn open_window(root: fn() -> Element) {
         return;
     }
     match ui_blitz::open_window(
-        WindowSpec::new(TITLE, ui_blitz::WindowSize::new(SIZE.0, SIZE.1)),
+        WindowSpec::new(
+            TITLE,
+            ui_blitz::WindowSize::new(SIZE.0, SIZE.1).with_least(640, 440),
+        ),
         root,
     ) {
         Some(handle) => {

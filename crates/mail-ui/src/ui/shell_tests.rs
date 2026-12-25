@@ -259,12 +259,12 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
         .unwrap_or_else(|why| panic!("{why}"));
     client
         .compose()
-        .save(&mail_domain::Draft {
+        .rewrite(draft.id, move |base| mail_domain::Draft {
             state: mail_domain::SendState::Scheduled {
                 at: now + jiff::SignedDuration::from_hours(24),
             },
             updated: now,
-            ..draft
+            ..base.clone()
         })
         .await
         .unwrap_or_else(|why| panic!("{why}"));

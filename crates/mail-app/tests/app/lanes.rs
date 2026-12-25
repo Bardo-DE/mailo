@@ -87,5 +87,8 @@ mod editors;
 // 22: what is typed is kept, whatever takes the page.
 mod parking;
 
+// 23: a window too narrow for the list and the reader together.
+mod narrow;
+
 // A window that is dropped takes its client, and the client's threads, with it.
 mod closing;

@@ -22,7 +22,7 @@ const TITLE: &str = "mailo";
 
 /// The main window's size as it opens, the first time and each time it is opened again.
 fn size() -> ui_blitz::WindowSize {
-    ui_blitz::WindowSize::new(1200, 800)
+    ui_blitz::WindowSize::new(1200, 800).with_least(480, 400)
 }
 
 /// How long the quit waits for what was typed last to reach the store.

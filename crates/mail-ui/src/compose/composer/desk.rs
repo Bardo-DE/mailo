@@ -148,10 +148,15 @@ impl Desk {
         }
         let held = Signal::new_in_scope(page, self.scope);
         self.pages.write().push((draft, held));
-        Runtime::current().in_scope(self.scope, || {
-            spawn(autosave(self, draft, held));
-        });
+        self.spawn(autosave(self, draft, held));
         held
+    }
+
+    /// Run `future` as a task of the desk's, which no view going away cancels.
+    pub(super) fn spawn(self, future: impl Future<Output = ()> + 'static) {
+        Runtime::current().in_scope(self.scope, || {
+            spawn(future);
+        });
     }
 
     /// Let go of `draft`'s page: its draft is sent or gone, so nothing of it is written again.
@@ -280,16 +285,14 @@ pub(super) fn leave(
             && under.is_none_or(|thread| shell.open == Some(thread))
     });
     if !drawn_again {
-        Runtime::current().in_scope(desk.scope, || {
-            spawn(set_aside(desk, draft, page));
-        });
+        desk.spawn(set_aside(desk, draft, page));
     }
 }
 
 /// Save a page whose view has gone, and list it in Today; one nothing was put in is thrown away.
 async fn set_aside(desk: Desk, draft: DraftId, page: Signal<Page>) {
-    // Opened again before this ran: it is being written, not put aside.
-    if *desk.current.peek() == Some(page) {
+    // Opened again before this ran, so it is being written, not put aside; or sent, and let go.
+    if *desk.current.peek() == Some(page) || desk.page(draft) != Some(page) {
         return;
     }
     let client = mail_ui_kit::live::client();
@@ -297,12 +300,12 @@ async fn set_aside(desk: Desk, draft: DraftId, page: Signal<Page>) {
     let space = desk.spaces.peek().current().id;
     let now = Timestamp::now();
     let aside = life::set_aside(&client, &snapshot, stamp, now).await;
-    if *desk.current.peek() == Some(page) {
+    if *desk.current.peek() == Some(page) || desk.page(draft) != Some(page) {
         return;
     }
     let mut today = desk.today;
     match aside {
-        Ok(life::Aside::Thrown) => {
+        Ok(life::Aside::Thrown | life::Aside::Left) => {
             desk.release(draft);
             today.write().unpark(&draft);
         }

@@ -174,7 +174,11 @@ async fn every_state_of_the_composer_draws() {
                     crate::compose::composer::protection::Protection::OpenPgp(Mode::Sign);
                 page.receipt = ReceiptRequest::Requested;
                 page.plain = Fold::Open;
-                page.attached = vec![("agenda.pdf".to_owned(), "1.2 MB".to_owned())];
+                page.attached = vec![mail_core::client::compose::Carried {
+                    blob: BlobHash::of(b"agenda"),
+                    name: "agenda.pdf".to_owned(),
+                    size: "1.2 MB".to_owned(),
+                }];
             }),
         ),
         (

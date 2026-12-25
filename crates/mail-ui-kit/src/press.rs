@@ -6,7 +6,6 @@
 
 use dioxus::prelude::*;
 use ui_components::base::press::{PointerButton, Press};
-use ui_components::components::controls::button_model::Answers;
 use ui_components::prelude::*;
 
 /// `act`, on a primary press (a click, or the keyboard) and on no other.
@@ -18,8 +17,8 @@ pub fn on_primary(mut act: impl FnMut() + 'static) -> impl FnMut(Press) + 'stati
     }
 }
 
-/// A sheet's Close: the UI kit's push button answering Escape, as an `NSAlert`'s Cancel does, so
-/// Escape and a click do the same and the sheet shows no key of its own.
+/// A sheet's Close. Focused, Return and Space press it, so a Return on it is never the sheet's
+/// default button's. Escape is the sheet's own: its `onclose` does what this does.
 #[component]
 pub fn SheetClose(
     #[props(default = "Close".to_owned())] label: String,
@@ -28,7 +27,7 @@ pub fn SheetClose(
     rsx! {
         Button {
             label,
-            answers: Answers::Escape,
+            common: crate::common::tagged("sheet", "close"),
             onclick: on_primary(move || on_close.call(())),
         }
     }

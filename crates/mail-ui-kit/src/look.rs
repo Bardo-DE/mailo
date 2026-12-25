@@ -28,15 +28,22 @@ pub enum System {
     Fixed(SystemSettings),
 }
 
-/// The longest the system is waited for before it has said anything: a stuck desktop portal
-/// answers nothing.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// The longest a window's first frame waits to hear the system: a desktop portal that is still
+/// starting answers late, and is followed from when it does.
+const PATIENCE: Duration = Duration::from_millis(250);
+
+fn asked() -> Interest {
+    Interest::ColorScheme | Interest::ReducedMotion | Interest::Contrast
+}
 
 /// Follow what the system prefers, and provide it to everything under the caller.
 pub(crate) fn use_system() {
     let source = use_hook(|| try_consume_context::<System>().unwrap_or_default());
     let heard = use_signal(|| match source {
-        System::Followed => SystemSettings::default(),
+        // Read before the first frame, which it dresses.
+        System::Followed => Preferences::once_blocking(asked(), PATIENCE)
+            .map(system_settings)
+            .unwrap_or_default(), // The system has not said yet.
         System::Fixed(fixed) => fixed,
     });
     use_context_provider(|| ReadSignal::new(heard));
@@ -50,15 +57,12 @@ pub(crate) fn use_system() {
 /// Set `heard` to what the system prefers, and again each time that changes. On macOS the stream
 /// must be made on the main thread, which is where a window's futures are polled.
 async fn follow(mut heard: Signal<SystemSettings>) {
-    let asked = Interest::ColorScheme | Interest::ReducedMotion | Interest::Contrast;
-    let mut said = Preferences::stream(asked);
-    let Ok(mut now) = tokio::time::timeout(PATIENCE, said.next()).await else {
-        log::debug!("the system did not say its look in time");
-        return;
-    };
-    while let Some(preferences) = now {
-        heard.set(system_settings(preferences));
-        now = said.next().await;
+    let mut said = Preferences::stream(asked());
+    while let Some(preferences) = said.next().await {
+        let next = system_settings(preferences);
+        if *heard.peek() != next {
+            heard.set(next);
+        }
     }
 }
 

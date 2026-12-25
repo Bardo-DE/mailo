@@ -43,12 +43,12 @@ fn row(command: &'static dyn Command, name: &str) -> MenuItem<&'static dyn Comma
 pub(in crate::ui) fn MoreMenu(
     shell: Signal<mail_ui_kit::view::Shell>,
     pages: Signal<u32>,
-    side_hidden: Signal<bool>,
+    side: mail_ui_kit::side::Side,
 ) -> Element {
     let mut open = use_signal(|| false);
     let mut tool = use_signal(|| None::<MountedRef>);
     let items = if open() {
-        menu_items(!side_hidden())
+        menu_items(side.shown())
     } else {
         Vec::new()
     };
@@ -73,7 +73,7 @@ pub(in crate::ui) fn MoreMenu(
                     Acts {
                         shell,
                         pages,
-                        side_hidden,
+                        side,
                     },
                 );
             },

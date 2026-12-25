@@ -634,7 +634,8 @@ fn the_queued_bytes_are_frozen_against_a_later_edit() {
 
         draft.subject = "something else entirely".to_owned();
         draft.updated = at(25);
-        writing!(store, |write| compose::save(&mut write, &draft).await).unwrap();
+        writing!(store, |write| compose::save(&mut write, &draft).await)
+            .expect_err("a queued draft is not written over");
 
         let due = outbox(&store).await;
         let ProtoOp::Submit { raw, .. } = &due[0] else {
@@ -673,12 +674,11 @@ fn sending_the_same_draft_twice_is_refused() {
         )
         .await
         .unwrap();
-        let mut sent = draft_of(&store, draft.id).await;
-        sent.state = SendState::Sent {
+        let sent = SendState::Sent {
             at: at(21),
             message: None,
         };
-        writing!(store, |write| compose::save(&mut write, &sent).await).unwrap();
+        mail_core::fixtures::seed::set_draft_state(&store, draft.id, &sent, at(21)).await;
 
         let err = compose::send(
             &store,
@@ -1052,12 +1052,11 @@ mod discarding {
             )
             .await
             .unwrap();
-            let mut draft = draft_of(&store, id).await;
-            draft.state = SendState::Failed {
+            let failed = SendState::Failed {
                 reason: "535 5.7.139".to_owned(),
                 retry: Retry::NeedsReauth,
             };
-            writing!(store, |write| compose::save(&mut write, &draft).await).unwrap();
+            mail_core::fixtures::seed::set_draft_state(&store, id, &failed, at(21)).await;
             assert_eq!(outbox(&store).await.len(), 1, "precondition");
 
             writing!(store, |write| compose::discard(&mut write, id).await).unwrap();
@@ -2451,7 +2450,11 @@ mod carrying_a_file {
             let carried = draft_of(&store, draft).await;
             let shown = in_read!(store, |read| compose::attached_to(&mut read, &carried)
                 .await);
-            assert_eq!(shown, vec![("report.txt".to_owned(), "10 B".to_owned())]);
+            let shown: Vec<(&str, &str)> = shown
+                .iter()
+                .map(|file| (file.name.as_str(), file.size.as_str()))
+                .collect();
+            assert_eq!(shown, vec![("report.txt", "10 B")]);
         });
     }
 

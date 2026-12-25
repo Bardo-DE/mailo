@@ -89,6 +89,7 @@ pub mod bimi {
 }
 pub mod compose {
     pub use crate::client::protect::SendError;
+    pub use crate::compose::Carried;
     pub use mail_logic::compose::addresses;
     pub use mail_logic::compose::doc::doc_of;
     pub use mail_logic::compose::weight::{Fit, Said, SendLimit, Weight, fit};
