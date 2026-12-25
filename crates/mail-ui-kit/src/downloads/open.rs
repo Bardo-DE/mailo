@@ -96,7 +96,7 @@ fn failed(why: opener::OpenError) -> NotOpened {
     NotOpened::Failed(format!("{why:?}"))
 }
 
-/// anyview's `Open` on the session bus (`org.bardo.Anyview1`, which starts anyview when it is not
+/// anyview's `Open` on the session bus (`io.github.PoHsuanLai.Anyview1`, which starts anyview when it is not
 /// running): an array of absolute paths to files that exist.
 #[cfg(all(feature = "desktop", not(any(target_os = "macos", windows))))]
 fn in_anyview(path: &Path) -> Result<(), String> {
@@ -111,9 +111,9 @@ fn in_anyview(path: &Path) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         connection
             .call_method(
-                Some("org.bardo.Anyview1"),
-                "/org/bardo/Anyview1",
-                Some("org.bardo.Anyview1"),
+                Some("io.github.PoHsuanLai.Anyview1"),
+                "/io/github/PoHsuanLai/Anyview1",
+                Some("io.github.PoHsuanLai.Anyview1"),
                 "Open",
                 &(vec![full],),
             )
