@@ -1,5 +1,7 @@
-//! Where an account's secrets were kept before the vault: the names bardo's accounts layer filed
-//! them under, which the vault reads once and moves ([`super::Vault`]'s `move_in`).
+//! Where an account's secrets were kept before the vault: the names the accounts layer filed them
+//! under, which the vault reads once and moves ([`super::Vault`]'s `move_in`). That layer was
+//! called porter and then bardo, and wrote the same entries under each name ([`NAMES`]); `bardo`
+//! below stands for either.
 //!
 //! Every format here was written by released builds and is pinned by
 //! `tests/secrets/legacy_formats.rs`, which writes with the layer that wrote them:
@@ -21,11 +23,25 @@ use super::{Slot, parts};
 use keyring_core::{CredentialStore, Entry, Error, Result};
 use mail_domain::AccountId;
 
-/// The service every item was filed under.
-pub(super) const SERVICE: &str = "bardo";
+/// One name the layer wrote under.
+pub(super) struct Name {
+    /// The service every item was filed under.
+    pub(super) service: &'static str,
+    /// What the head of a value in parts begins with.
+    marker: &'static str,
+}
 
-/// What the head of a value in parts begins with.
-pub(super) const MARKER: &str = "bardo-parts:";
+/// The layer's names, the later one first: where both hold a secret, it holds the newer.
+pub(super) const NAMES: [Name; 2] = [
+    Name {
+        service: "bardo",
+        marker: "bardo-parts:",
+    },
+    Name {
+        service: "porter",
+        marker: "porter-parts:",
+    },
+];
 
 /// The purposes, as their JSON, that held what `slot` holds now, in the order they are tried.
 ///
@@ -69,6 +85,7 @@ const BY_ATTRIBUTES: bool = cfg!(all(
 /// was asked.
 fn items(
     store: &CredentialStore,
+    name: &Name,
     account: &AccountId,
     purpose: Option<&str>,
 ) -> Result<Vec<Entry>> {
@@ -76,7 +93,7 @@ fn items(
         return Ok(Vec::new());
     }
     let mut spec =
-        std::collections::HashMap::from([("service", SERVICE), ("account", account.as_str())]);
+        std::collections::HashMap::from([("service", name.service), ("account", account.as_str())]);
     if let Some(purpose) = purpose {
         spec.insert("purpose", purpose);
     }
@@ -105,13 +122,14 @@ fn items(
 
 fn read_purpose(
     store: &CredentialStore,
+    name: &Name,
     account: &AccountId,
     purpose: &str,
 ) -> Result<Option<String>> {
-    if let Some(value) = parts::read(store, SERVICE, &user(account, purpose), MARKER)? {
+    if let Some(value) = parts::read(store, name.service, &user(account, purpose), name.marker)? {
         return Ok(Some(value));
     }
-    for entry in items(store, account, Some(purpose))? {
+    for entry in items(store, name, account, Some(purpose))? {
         match entry.get_password() {
             Ok(value) => return Ok(Some(value)),
             Err(Error::NoEntry) => {}
@@ -121,9 +139,14 @@ fn read_purpose(
     Ok(None)
 }
 
-fn remove_purpose(store: &CredentialStore, account: &AccountId, purpose: &str) -> Result<()> {
-    parts::remove(store, SERVICE, &user(account, purpose), MARKER)?;
-    for entry in items(store, account, Some(purpose))? {
+fn remove_purpose(
+    store: &CredentialStore,
+    name: &Name,
+    account: &AccountId,
+    purpose: &str,
+) -> Result<()> {
+    parts::remove(store, name.service, &user(account, purpose), name.marker)?;
+    for entry in items(store, name, account, Some(purpose))? {
         match entry.delete_credential() {
             Ok(()) | Err(Error::NoEntry) => {}
             Err(e) => return Err(e),
@@ -138,9 +161,11 @@ pub(super) fn read(
     account: &AccountId,
     slot: Slot,
 ) -> Result<Option<String>> {
-    for purpose in purposes(slot) {
-        if let Some(value) = read_purpose(store, account, purpose)? {
-            return Ok(Some(value));
+    for name in &NAMES {
+        for purpose in purposes(slot) {
+            if let Some(value) = read_purpose(store, name, account, purpose)? {
+                return Ok(Some(value));
+            }
         }
     }
     Ok(None)
@@ -148,8 +173,10 @@ pub(super) fn read(
 
 /// Removes everything the old layer kept for `slot` of `account`.
 pub(super) fn remove(store: &CredentialStore, account: &AccountId, slot: Slot) -> Result<()> {
-    for purpose in purposes(slot) {
-        remove_purpose(store, account, purpose)?;
+    for name in &NAMES {
+        for purpose in purposes(slot) {
+            remove_purpose(store, name, account, purpose)?;
+        }
     }
     Ok(())
 }
@@ -157,16 +184,22 @@ pub(super) fn remove(store: &CredentialStore, account: &AccountId, slot: Slot) -
 /// Removes everything the old layer kept for `account`, whatever the purpose: what its index
 /// lists, and every item with its attributes.
 pub(super) fn remove_account(store: &CredentialStore, account: &AccountId) -> Result<()> {
+    NAMES
+        .iter()
+        .try_for_each(|name| remove_account_under(store, name, account))
+}
+
+fn remove_account_under(store: &CredentialStore, name: &Name, account: &AccountId) -> Result<()> {
     // An unreadable index lists nothing; the purposes mailo moves are removed by name below.
-    let listed = parts::read(store, SERVICE, &index(account), MARKER)?
+    let listed = parts::read(store, name.service, &index(account), name.marker)?
         // an unreadable index lists nothing
         .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
         .unwrap_or_default(); // see above
     for purpose in listed {
-        parts::remove(store, SERVICE, &user(account, &purpose), MARKER)?;
+        parts::remove(store, name.service, &user(account, &purpose), name.marker)?;
     }
-    parts::remove(store, SERVICE, &index(account), MARKER)?;
-    for entry in items(store, account, None)? {
+    parts::remove(store, name.service, &index(account), name.marker)?;
+    for entry in items(store, name, account, None)? {
         match entry.delete_credential() {
             Ok(()) | Err(Error::NoEntry) => {}
             Err(e) => return Err(e),
@@ -190,7 +223,7 @@ mod tests {
         let store = keyring_core::mock::Store::new().unwrap();
         let put = |purpose: &str, text: &str| {
             store
-                .build(SERVICE, &user(&account(), purpose), None)
+                .build(NAMES[0].service, &user(&account(), purpose), None)
                 .unwrap()
                 .set_password(text)
                 .unwrap();
@@ -297,7 +330,7 @@ mod tests {
             fn file(&self, account: &AccountId, purpose: &str, text: &str) {
                 self.0.lock().unwrap().push(Arc::new(Item {
                     attributes: HashMap::from([
-                        ("service".to_owned(), SERVICE.to_owned()),
+                        ("service".to_owned(), NAMES[0].service.to_owned()),
                         ("account".to_owned(), account.to_string()),
                         ("purpose".to_owned(), purpose.to_owned()),
                     ]),
@@ -368,7 +401,7 @@ mod tests {
         fn a_store_that_ignores_attributes_does_not_hand_over_other_items() {
             let store = keyring_core::mock::Store::new().unwrap();
             store
-                .build(SERVICE, "somebody-else", None)
+                .build(NAMES[0].service, "somebody-else", None)
                 .unwrap()
                 .set_password("x")
                 .unwrap();

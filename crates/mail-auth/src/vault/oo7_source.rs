@@ -4,7 +4,8 @@
 //! sandbox (the Flatpak) a file keyring unlocked through the Secret portal, anywhere else the
 //! user's Secret Service collection. keyring-core cannot read the file one, so a person whose
 //! secrets are in it would be signed out by the move to the vault. This reads both exactly as
-//! the old writer chose, by the old attributes (`service` = `bardo`, `account`, `purpose`).
+//! the old writer chose, by the old attributes (`service` = `bardo`, or `porter` before
+//! it, `account`, `purpose`).
 //!
 //! Remove this module, the `oo7` dependency and the `legacy` reads in `vault.rs` together with
 //! the rest of the move from bardo's names, once no supported release wrote them (the release
@@ -44,9 +45,13 @@ mod real {
         legacy::purposes(slot)[0]
     }
 
-    fn attributes(account: &AccountId, purpose: &str) -> HashMap<&'static str, String> {
+    fn attributes(
+        name: &legacy::Name,
+        account: &AccountId,
+        purpose: &str,
+    ) -> HashMap<&'static str, String> {
         HashMap::from([
-            ("service", legacy::SERVICE.to_owned()),
+            ("service", name.service.to_owned()),
             ("account", account.to_string()),
             ("purpose", purpose.to_owned()),
         ])
@@ -126,12 +131,16 @@ mod real {
         account: &AccountId,
         slot: Slot,
     ) -> oo7::Result<Option<String>> {
-        for purpose in legacy::purposes(slot) {
-            let items = keyring.search_items(&attributes(account, purpose)).await?;
-            if let Some(item) = items.first() {
-                let secret = item.secret().await?;
-                if let Ok(text) = String::from_utf8(secret.as_bytes().to_vec()) {
-                    return Ok(Some(text));
+        for name in &legacy::NAMES {
+            for purpose in legacy::purposes(slot) {
+                let items = keyring
+                    .search_items(&attributes(name, account, purpose))
+                    .await?;
+                if let Some(item) = items.first() {
+                    let secret = item.secret().await?;
+                    if let Ok(text) = String::from_utf8(secret.as_bytes().to_vec()) {
+                        return Ok(Some(text));
+                    }
                 }
             }
         }
@@ -143,8 +152,10 @@ mod real {
         account: &AccountId,
         slot: Slot,
     ) -> oo7::Result<()> {
-        for purpose in legacy::purposes(slot) {
-            keyring.delete(&attributes(account, purpose)).await?;
+        for name in &legacy::NAMES {
+            for purpose in legacy::purposes(slot) {
+                keyring.delete(&attributes(name, account, purpose)).await?;
+            }
         }
         Ok(())
     }
@@ -153,11 +164,14 @@ mod real {
         keyring: &oo7::Keyring,
         account: &AccountId,
     ) -> oo7::Result<()> {
-        let all = HashMap::from([
-            ("service", legacy::SERVICE.to_owned()),
-            ("account", account.to_string()),
-        ]);
-        keyring.delete(&all).await
+        for name in &legacy::NAMES {
+            let all = HashMap::from([
+                ("service", name.service.to_owned()),
+                ("account", account.to_string()),
+            ]);
+            keyring.delete(&all).await?;
+        }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -188,7 +202,7 @@ mod real {
                 // As bardo's oo7 store wrote it: the purpose's JSON in the attributes, the
                 // credential's JSON as the blob.
                 let put = |who: &AccountId, purpose: &str, text: &str| {
-                    let attributes = attributes(who, purpose);
+                    let attributes = attributes(&legacy::NAMES[0], who, purpose);
                     let secret = oo7::Secret::blob(text.as_bytes());
                     let keyring = &keyring;
                     async move {

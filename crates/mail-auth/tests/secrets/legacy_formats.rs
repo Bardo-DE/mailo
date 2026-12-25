@@ -112,3 +112,58 @@ async fn removing_an_account_removes_everything_its_index_lists() {
     }
     assert!(!held(&store, &index));
 }
+
+/// The layer was porter before it was bardo, and wrote the same entries under that name: both
+/// secrets of an account whose mail is read and sent by password, its index, and a sign-in in
+/// parts, as a macOS and a Windows keyring held them.
+#[tokio::test]
+async fn what_was_kept_under_porters_name_is_moved_too() {
+    let store = keyring_core::mock::Store::new().unwrap();
+    let entry = |user: &str| store.build("porter", user, None).unwrap();
+    let refresh = "r".repeat(3000);
+    let whole = SIGN_IN.replace("1//refresh", &refresh);
+    let head = name("incoming_password");
+    let parts: Vec<&[u8]> = whole.as_bytes().chunks(1280).collect();
+    entry(&head)
+        .set_password(&format!("porter-parts:{}", parts.len()))
+        .unwrap();
+    for (index, part) in parts.iter().enumerate() {
+        entry(&format!("{head}#{}", index + 1))
+            .set_password(std::str::from_utf8(part).unwrap())
+            .unwrap();
+    }
+    entry(&name("outgoing_password"))
+        .set_password(PASSWORD)
+        .unwrap();
+    let index = format!("{ACCOUNT}:index");
+    entry(&index).set_password("[]").unwrap();
+
+    let vault = Vault::over(store.clone(), "mailo");
+    assert_eq!(refresh_of(&vault.get(&incoming()).await.unwrap()), refresh);
+    let account = AccountId::parse(ACCOUNT).unwrap();
+    let outgoing = Entry::new(&account, Slot::OutgoingPassword);
+    let sent_with = vault.get(&outgoing).await.unwrap();
+    assert!(matches!(&sent_with, Credential::Password(text) if text.expose() == "x"));
+    for user in [head.clone(), format!("{head}#1"), name("outgoing_password")] {
+        assert!(entry(&user).get_password().is_err(), "{user} is left");
+    }
+    vault.delete_account(&account).await.unwrap();
+    assert!(entry(&index).get_password().is_err());
+}
+
+/// A person who used both has the newer secret under the later name.
+#[tokio::test]
+async fn where_both_names_hold_a_sign_in_bardos_is_the_one_kept() {
+    let store = keyring_core::mock::Store::new().unwrap();
+    let older = SIGN_IN.replace("1//refresh", "older");
+    let user = name("incoming_password");
+    let porter = store.build("porter", &user, None).unwrap();
+    porter.set_password(&older).unwrap();
+    put(&store, &user, SIGN_IN);
+    let vault = Vault::over(store.clone(), "mailo");
+    assert_eq!(
+        refresh_of(&vault.get(&incoming()).await.unwrap()),
+        "1//refresh"
+    );
+    assert!(porter.get_password().is_err(), "the older one goes with it");
+}
