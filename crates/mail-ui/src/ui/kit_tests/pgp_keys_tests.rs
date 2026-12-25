@@ -87,16 +87,17 @@ pub(super) fn alert_button(asked: &Seen, answers: Option<&str>) -> dioxus::core:
 /// loaded machine takes seconds: generous against that, and a job that never ends still fails.
 const SETTLE_BOUND: Duration = Duration::from_secs(60);
 
-/// Whether the page is running a job: its import button, always drawn, is disabled while one
-/// runs (`KeysPage`'s `busy`).
+/// Whether either page is running a job: a page's import button, always drawn, is disabled while
+/// one runs (`KeysPage`'s `busy`).
 fn working(dom: &VirtualDom) -> bool {
     let markup = dioxus_ssr::render(dom);
-    let label = markup
-        .find("aria-label=\"Import from a file…\"")
-        .expect("the page's import button is drawn");
-    let start = markup[..label].rfind('<').unwrap_or(0);
-    let end = label + markup[label..].find('>').unwrap_or(markup.len() - label);
-    markup[start..end].contains("aria-disabled=\"true\"")
+    let mut buttons = markup
+        .split('<')
+        .filter_map(|rest| rest.split('>').next())
+        .filter(|tag| tag.contains("aria-label=\"Import from a file…\""))
+        .peekable();
+    assert!(buttons.peek().is_some(), "a page's import button is drawn");
+    buttons.any(|tag| tag.contains("aria-disabled=\"true\""))
 }
 
 /// Let the sheet's job on its blocking thread land and redraw: until the sheet is no longer
