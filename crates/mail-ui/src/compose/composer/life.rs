@@ -22,6 +22,10 @@ use mail_logic::editor::missing_attachment;
 use mail_ui_kit::lines::List;
 use mail_ui_model::settings::{ComposeSettings, MessageFormat};
 
+/// The token of the window a draft is on screen in, and of the view drawing it there: each dead
+/// once its owner has gone.
+type Shown = (Weak<()>, Weak<()>);
+
 /// What a window has done with its drafts, kept with its client ([`Client::local`]): two clients
 /// each have their own, and it goes with the client.
 #[derive(Debug, Default)]
@@ -32,9 +36,8 @@ struct Ledger {
     /// writes of one draft go one at a time and in the order their pages were taken. Held across
     /// the awaits of that write, so it waits rather than blocks.
     written: Arc<tokio::sync::Mutex<BTreeMap<DraftId, u64>>>,
-    /// The window each draft is on screen in, and the view drawing it there ([`claim`]): the
-    /// window's token and the view's, each dead once its owner has gone.
-    shown: Mutex<BTreeMap<DraftId, (Weak<()>, Weak<()>)>>,
+    /// Where each draft is on screen ([`claim`]).
+    shown: Mutex<BTreeMap<DraftId, Shown>>,
     /// The picture size each draft was last queued to send at. The draft keeps its pictures as
     /// attached and the size is the page's choice, so a send taken back and queued again
     /// ([`pictures_queued`]) asks here rather than send at full size. Held as long as the client

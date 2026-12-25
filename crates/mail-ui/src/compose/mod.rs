@@ -17,5 +17,6 @@ pub const STYLE: &str = include_str!("style/composer.css");
 stylance::import_style!(pub(crate) css, "style/composer.css");
 
 /// Classes a rule here names for what is drawn elsewhere, so they are not constants of the
-/// drawing code: the window's root, which the send pill is placed against.
-const _: &[&str] = &[css::app];
+/// drawing code: the window's root, which the send pill is placed against,
+/// and the UI kit's toast, which stands above the foot.
+const _: &[&str] = &[css::app, css::ds_toast];

@@ -203,6 +203,9 @@ pub fn taken_out_of_calendar(calendar: &str) -> String {
     format!("Removed from {calendar}.")
 }
 
+/// The body refused what was typed or pressed, and is as it was.
+pub const EDIT_REFUSED: &str = "That can’t be done there.";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,6 +251,3 @@ mod tests {
         }
     }
 }
-
-/// The body refused what was typed or pressed, and is as it was.
-pub const EDIT_REFUSED: &str = "That can’t be done there.";
