@@ -182,8 +182,16 @@ fn under_the_unread_filter_the_open_row_stays_until_another_is_opened() {
 fn the_open_row_held_under_the_unread_filter_goes_once_it_is_archived_elsewhere() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;
-        let [first, second, ..] = INBOX.map(|(_, subject)| subject);
+        let [first, second, third, ..] = INBOX.map(|(_, subject)| subject);
+        window.open_subject(first);
+        let first_row = format!("{} .ds-row", item(1));
+        window.until("the first is read", |h| {
+            h.attr(&first_row, "data-emphasis").as_deref() == Some("plain")
+        });
         window.press(&[PRIMARY, Key::Alt], Key::Char('u'), 1);
+        window.until("the filter keeps the unread", |h| {
+            row_of(h, first).is_none()
+        });
         window.open_subject(second);
         window.until("it is read and stays", |h| {
             reading(h, second) && row_of(h, second).is_some()
@@ -202,7 +210,7 @@ fn the_open_row_held_under_the_unread_filter_goes_once_it_is_archived_elsewhere(
             .expect("the archive is made");
 
         window.until("its row goes, the others stay", |h| {
-            row_of(h, second).is_none() && row_of(h, first).is_some()
+            row_of(h, second).is_none() && row_of(h, third).is_some()
         });
     });
 }

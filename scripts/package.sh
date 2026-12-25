@@ -92,7 +92,8 @@ flatpak() {
         --repo="$target/flatpak/repo" "$target/flatpak/build" "$manifest" ||
         { failed=$((failed + 1)); return; }
     # --runtime-repo: installing the bundle fetches the runtime from there.
-    flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+    # `command`: this function has the program's name.
+    command flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
         "$target/flatpak/repo" "$target/flatpak/mailo.flatpak" \
         io.github.PoHsuanLai.mailo || failed=$((failed + 1))
 }

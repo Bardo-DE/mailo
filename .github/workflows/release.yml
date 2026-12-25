@@ -180,7 +180,7 @@ jobs:
     runs-on: ubuntu-24.04
     # A cold release build every time (nothing of cargo's is kept between sandbox builds), after
     # the runtime, the SDK and every crate are downloaded.
-    timeout-minutes: 150
+    timeout-minutes: 60
     env:
       MAILO_VERSION: ${{ needs.plan.outputs.version }}
     steps:
