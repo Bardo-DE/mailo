@@ -5168,6 +5168,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "toml",
  "ui-blitz",
  "ui-components",
  "ui-harness",

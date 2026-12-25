@@ -135,6 +135,8 @@ futures-util.workspace = true
 rpassword = "7"
 
 [dev-dependencies]
+# The words `settings.toml` holds, as the test that walks every setting reads them.
+toml.workspace = true
 # The accessibility tree as the platform's adapter reads it (`tests/app/lanes/a11y.rs`), at the
 # versions blitz-dom and the window shell already lock. MIT OR Apache-2.0.
 accesskit = "0.25"

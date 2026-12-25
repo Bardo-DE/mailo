@@ -53,6 +53,7 @@ mod rules;
 mod triage;
 
 // 13–14: the sidebar's Spaces, tiles and folders; the Settings window.
+mod every_setting;
 mod find;
 mod preferences;
 mod search;
