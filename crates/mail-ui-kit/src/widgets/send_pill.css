@@ -89,3 +89,21 @@
   border-radius: var(--r-pill);
   padding: var(--s-4) var(--s-6);
 }
+/* Its buttons, on ink: Undo's plate goes a step darker under the pointer and another while pressed,
+   the words that open the draft are underlined, and the cross takes a plate like Undo's. */
+.ds-send-pill .ds-send-pill-undo:hover {
+  background: var(--surface-2);
+}
+.ds-send-pill .ds-send-pill-undo:active {
+  background: var(--line);
+}
+.ds-send-pill .ds-send-pill-open:hover {
+  text-decoration: underline;
+}
+.ds-send-pill .ds-send-pill-dismiss:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+.ds-send-pill .ds-send-pill-dismiss:active {
+  background: var(--line);
+}

@@ -145,6 +145,7 @@
   transition:
     opacity var(--t-quick) var(--e-out),
     color var(--t-quick) var(--e-out);
+  border-radius: var(--r-pill);
 }
 .ds-row:hover .ds-star,
 .ds-star[aria-pressed="true"] {
@@ -152,6 +153,12 @@
 }
 .ds-star[aria-pressed="true"] {
   color: var(--warn);
+}
+.ds-star:hover {
+  background: var(--fill-btn);
+}
+.ds-star:active {
+  background: var(--fill);
 }
 .ds-star-glyph {
   display: grid;

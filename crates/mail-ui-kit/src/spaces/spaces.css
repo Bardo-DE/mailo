@@ -59,6 +59,10 @@
 .ds-space-dot:hover {
   background: var(--f-pill-hover);
 }
+.ds-space-dot:active {
+  background: var(--f-pill);
+  transition: none;
+}
 .ds-space-pip {
   width: 4px;
   height: 4px;
@@ -97,6 +101,17 @@
   border: var(--hair) solid var(--line);
   cursor: default;
   padding: 0;
+}
+/* Its fill is a Space's colour, so the ring answers: faint under the pointer, dark while pressed. */
+.ds-preset:hover {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--line);
+}
+.ds-preset:active {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink-faint);
 }
 .ds-preset[aria-checked="true"] {
   box-shadow:
