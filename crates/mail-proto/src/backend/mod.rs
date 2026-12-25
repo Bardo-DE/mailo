@@ -6,7 +6,9 @@
 mod folders;
 pub mod imap;
 
-pub use imap::{Ask, FetchSince, Found, ImapBackend, Moved, Quota, Resync, Searching, Told};
+pub use imap::{
+    Ask, FetchSince, Found, ImapBackend, Moved, Quota, Resync, Searching, Told, fits_draft_search,
+};
 
 /// Whether a command walk needs the account's authentication in front of it.
 ///

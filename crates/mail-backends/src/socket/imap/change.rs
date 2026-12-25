@@ -3,12 +3,16 @@
 //! What is on messages is done a mailbox at a time ([`by_mailbox`]).
 
 use super::{Imap, by_mailbox};
-use crate::{Action, Answer, Did, Got, Remote};
+use crate::{Action, Answer, Did, Drafts, Got, Remote};
 use mail_domain::RemoteRef;
 use mail_proto::backend::{Ask, Moved, Told};
 use tokio_util::sync::CancellationToken;
 
 impl Remote for Imap {
+    fn drafts(&self) -> Option<&dyn Drafts> {
+        Some(self)
+    }
+
     fn pieces(&self, action: Action) -> Vec<Action> {
         pieces(action)
     }
@@ -82,24 +86,10 @@ impl Imap {
                 date,
                 raw,
             },
-            Action::Draft {
-                folder,
+            Action::DropDraft { folder, message_id } => Ask::DropDraft {
+                mailbox: self.mailbox(&folder),
                 message_id,
-                raw,
-            } => {
-                let mailbox = self.mailbox(&folder);
-                match raw {
-                    Some(raw) => Ask::KeepDraft {
-                        mailbox,
-                        message_id,
-                        raw,
-                    },
-                    None => Ask::DropDraft {
-                        mailbox,
-                        message_id,
-                    },
-                }
-            }
+            },
         }
     }
 }

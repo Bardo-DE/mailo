@@ -521,3 +521,91 @@ async fn removing_a_draft_id_with_no_row_withdraws_what_is_queued_under_it() {
     let mut read = store.read().await.unwrap();
     assert_eq!(outbox::get(&mut read, submit).await.unwrap(), None);
 }
+
+/// A draft replaced on the server and then discarded: its links say what is still to go, and
+/// outlast it.
+#[tokio::test]
+async fn a_draft_s_links_follow_its_copies_and_outlive_it() {
+    use mail_domain::{BlobHash, RemoteRef};
+    use mail_logic::draft_copy::Wanted;
+
+    let (_dir, store, ada, identity) = composer().await;
+    let draft = fixture::draft(&ada, identity, "Half written", 10);
+    committed!(store, w => put(&mut w, &draft).await.unwrap());
+    let at_uid = |uid| Place {
+        remote: RemoteRef::Imap {
+            mailbox: "Drafts".to_owned(),
+            uidvalidity: 7,
+            uid,
+        },
+        version: None,
+    };
+    let first = DraftCopy {
+        account: ada.clone(),
+        draft: draft.id,
+        place: Some(at_uid(1)),
+        message_id: "one@example.test".to_owned(),
+        put: None,
+        agreed: BlobHash::from_bytes([1; 32]),
+        wanted: Wanted::Kept,
+    };
+    let second = DraftCopy {
+        place: None,
+        put: Some(BlobHash::from_bytes([2; 32])),
+        agreed: BlobHash::from_bytes([3; 32]),
+        ..first.clone()
+    };
+    let (old, _) = committed!(store, w => link(&mut w, &first).await.unwrap());
+    let (new, _) = committed!(store, w => link(&mut w, &second).await.unwrap());
+    let mut read = store.read().await.unwrap();
+    assert_eq!(
+        links_of(&mut read, draft.id).await.unwrap(),
+        [(old, first.clone()), (new, second.clone())]
+    );
+    drop(read);
+
+    let graph = Place {
+        remote: RemoteRef::Graph {
+            mailbox: "Drafts".to_owned(),
+            id: "AAMk".to_owned(),
+        },
+        version: Some("CQAAAB".to_owned()),
+    };
+    committed!(store, w => {
+        assert!(place(&mut w, new, &graph).await.unwrap());
+        assert_eq!(unwant(&mut w, draft.id, Some(new)).await.unwrap(), 1);
+    });
+    let gone = DraftCopy {
+        wanted: Wanted::Removed,
+        ..first
+    };
+    let placed = DraftCopy {
+        place: Some(graph),
+        ..second
+    };
+    let mut read = store.read().await.unwrap();
+    assert_eq!(
+        links(&mut read, &ada).await.unwrap(),
+        [(old, gone), (new, placed.clone())]
+    );
+    drop(read);
+
+    committed!(store, w => {
+        assert!(unlink(&mut w, old).await.unwrap());
+        assert!(!unlink(&mut w, old).await.unwrap());
+        assert_eq!(unwant(&mut w, draft.id, None).await.unwrap(), 1);
+        assert!(remove(&mut w, draft.id).await.unwrap());
+    });
+    let mut read = store.read().await.unwrap();
+    assert_eq!(
+        links(&mut read, &ada).await.unwrap(),
+        [(
+            new,
+            DraftCopy {
+                wanted: Wanted::Removed,
+                ..placed
+            }
+        )],
+        "a discarded draft's copy is still to be removed"
+    );
+}

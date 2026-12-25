@@ -195,6 +195,12 @@ async fn send_as_draft(
     if !packed.is_empty() {
         message["attachments"] = Value::Array(packed);
     }
+    // Marked while it is a draft, so no other client of ours takes it for one.
+    let marked = json!({ "id": super::SENDING, "value": "1" });
+    match message["singleValueExtendedProperties"].as_array_mut() {
+        Some(properties) => properties.push(marked),
+        None => message["singleValueExtendedProperties"] = json!([marked]),
+    }
 
     let messages = client.url("messages");
     let created = client

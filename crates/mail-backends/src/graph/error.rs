@@ -54,6 +54,9 @@ pub enum GraphError {
     Refused(Refused),
     #[error("Microsoft Graph created the draft and did not say what it is called")]
     DraftUnnamed,
+    /// The listing of drafts was not whole, so nothing is decided from it.
+    #[error("Microsoft Graph did not list the whole of the Drafts folder")]
+    DraftsUnlisted,
     #[error("Microsoft Graph opened an upload session and gave no address for it")]
     NoUploadAddress,
     /// The upload address is plain HTTP under an HTTPS Graph, which would send the attachment, and
@@ -216,7 +219,8 @@ impl Retryable for GraphError {
             },
             GraphError::DraftUnnamed
             | GraphError::NoUploadAddress
-            | GraphError::UploadNeverEnds { .. } => Retry::After(WAIT),
+            | GraphError::UploadNeverEnds { .. }
+            | GraphError::DraftsUnlisted => Retry::After(WAIT),
             GraphError::SubscriptionUnnamed => Retry::After(WAIT),
             GraphError::DeltaWontStart { .. } => Retry::After(Duration::from_secs(300)),
             GraphError::RelayRefused { status, .. } => {

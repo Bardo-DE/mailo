@@ -2,9 +2,10 @@
 //! at a time, and gone once the draft is sent.
 //!
 //! The IMAP server holds a Drafts folder for real: `APPEND` puts a message in it under a new UID,
-//! `UID SEARCH DRAFT HEADER Message-ID` reads the messages it holds, `UID STORE` sets their flags
-//! and `UID EXPUNGE` removes the `\Deleted` ones it names. So a copy left behind, or one removed that
+//! `UID SEARCH` and `UID FETCH` read the messages it holds, `UID STORE` sets their flags and
+//! `UID EXPUNGE` removes the `\Deleted` ones it names. So a copy left behind, or one removed that
 //! should not have been, shows in what the folder holds afterwards, whatever the client said.
+//! Two clients on one server are two devices.
 
 use crate::fixture::{IDENTITY, acct_account, now};
 use mail_auth::{Credential, SecretText};
@@ -24,31 +25,102 @@ const PASSWORD: &str = "s3cr3t";
 
 /// One message in the server's Drafts folder.
 #[derive(Debug, Clone)]
-struct Held {
-    uid: u32,
-    flags: Vec<String>,
-    body: String,
+pub(crate) struct Held {
+    pub uid: u32,
+    pub flags: Vec<String>,
+    pub body: String,
 }
 
 /// The Drafts folder, and every command the server was sent.
 #[derive(Debug, Default)]
-struct Folder {
-    held: Vec<Held>,
-    next_uid: u32,
-    commands: Vec<String>,
+pub(crate) struct Folder {
+    pub held: Vec<Held>,
+    pub next_uid: u32,
+    pub commands: Vec<String>,
+    /// The next upload is kept, and the connection dropped before it is answered.
+    pub lose_answer: bool,
+    /// What was moved to Trash and not yet expunged.
+    pub trash: Vec<Held>,
+    /// Offers `MOVE`, as Gmail does.
+    pub moves: bool,
 }
 
-type Shared = Arc<Mutex<Folder>>;
+pub(crate) type Shared = Arc<Mutex<Folder>>;
 
 impl Folder {
     /// The messages not marked `\Deleted`: what another client shows.
-    fn live(&self) -> Vec<Held> {
+    pub(crate) fn live(&self) -> Vec<Held> {
         self.held
             .iter()
             .filter(|held| !held.flags.iter().any(|f| f == "\\Deleted"))
             .cloned()
             .collect()
     }
+}
+
+impl Held {
+    /// The `Message-ID` line, as a header fetch gives it.
+    fn id_header(&self) -> String {
+        let line = self
+            .body
+            .lines()
+            .find(|line| line.to_ascii_lowercase().starts_with("message-id:"));
+        // No such header: the blank line alone.
+        line.map_or_else(|| "\r\n".to_owned(), |line| format!("{line}\r\n\r\n"))
+    }
+}
+
+/// The answer to `UID SEARCH <criteria>`, for the criteria this client sends.
+fn search(folder: &Folder, criteria: &str) -> String {
+    let upper = criteria.to_uppercase();
+    let id = criteria
+        .split_once('"')
+        .and_then(|(_, after)| after.rsplit_once('"'))
+        .map(|(id, _)| id.to_owned());
+    let uid: Option<u32> = upper
+        .strip_prefix("UID ")
+        .and_then(|rest| rest.split(' ').next())
+        // A set that is not a number names no UID.
+        .and_then(|uid| uid.parse().ok());
+    let found: Vec<String> = folder
+        .held
+        .iter()
+        .filter(|held| {
+            // DRAFT matches the \Draft flag (RFC 9051 §6.4.4.1).
+            held.flags.iter().any(|f| f == "\\Draft")
+                && !(upper.starts_with("UNDELETED") && held.flags.iter().any(|f| f == "\\Deleted"))
+                && id
+                    .as_ref()
+                    .is_none_or(|id| held.body.contains(&format!("Message-ID: {id}\r\n")))
+                && uid.is_none_or(|uid| held.uid == uid)
+        })
+        .map(|held| held.uid.to_string())
+        .collect();
+    format!("* SEARCH {}\r\n", found.join(" "))
+}
+
+/// The answer to `UID FETCH <set> <items>`: each message whole, or its `Message-ID` alone.
+fn fetch(folder: &Folder, set: &str, items: &str) -> String {
+    let uids = uids_of(set);
+    folder
+        .held
+        .iter()
+        .enumerate()
+        .filter(|(_, held)| uids.contains(&held.uid))
+        .map(|(at, held)| {
+            let (section, text) = if items.to_uppercase().contains("HEADER.FIELDS") {
+                ("BODY[HEADER.FIELDS (MESSAGE-ID)]", held.id_header())
+            } else {
+                ("BODY[]", held.body.clone())
+            };
+            format!(
+                "* {} FETCH (UID {} {section} {{{}}}\r\n{text})\r\n",
+                at + 1,
+                held.uid,
+                text.len()
+            )
+        })
+        .collect()
 }
 
 /// The UIDs a set like `3,5` names.
@@ -58,13 +130,14 @@ fn uids_of(set: &str) -> Vec<u32> {
 }
 
 /// An IMAP server with a Drafts folder. `uidplus` decides whether it offers `UID EXPUNGE`.
-async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
+pub(crate) async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let caps = if uidplus {
-        "IMAP4rev1 UIDPLUS UNSELECT"
-    } else {
-        "IMAP4rev1 UNSELECT"
+    let caps = match (uidplus, folder.lock().unwrap().moves) {
+        (true, true) => "IMAP4rev1 UIDPLUS MOVE UNSELECT",
+        (true, false) => "IMAP4rev1 UIDPLUS UNSELECT",
+        (false, true) => "IMAP4rev1 MOVE UNSELECT",
+        (false, false) => "IMAP4rev1 UNSELECT",
     };
     tokio::spawn(async move {
         while let Ok((mut sock, _)) = listener.accept().await {
@@ -75,6 +148,8 @@ async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
                     return;
                 }
                 let mut buf = Vec::new();
+                // Whether the mailbox selected on this connection is the Trash.
+                let mut trashed = false;
                 loop {
                     let mut chunk = [0u8; 4096];
                     match sock.read(&mut chunk).await {
@@ -100,6 +175,7 @@ async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
                         } else if upper.starts_with("LSUB") {
                             format!("* LSUB () \"/\" \"INBOX\"\r\n{tag} OK done\r\n")
                         } else if upper.starts_with("SELECT") || upper.starts_with("EXAMINE") {
+                            trashed = upper.contains("TRASH");
                             let folder = folder.lock().unwrap();
                             format!(
                                 "* {} EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n\
@@ -107,31 +183,44 @@ async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
                                 folder.held.len(),
                                 folder.next_uid.max(1)
                             )
-                        } else if upper.starts_with("UID SEARCH DRAFT HEADER MESSAGE-ID") {
-                            let wanted = rest
-                                .split_once('"')
-                                .and_then(|(_, after)| after.rsplit_once('"'))
-                                .map(|(id, _)| id.to_owned())
-                                // No quoted id: an empty one, which no copy carries.
-                                .unwrap_or_default();
-                            let found: Vec<String> = folder
-                                .lock()
-                                .unwrap()
-                                .held
-                                .iter()
-                                .filter(|held| {
-                                    // DRAFT matches the \Draft flag (RFC 9051 §6.4.4.1).
-                                    held.flags.contains(&"\\Draft".to_owned())
-                                        && held.body.contains(&format!("Message-ID: {wanted}\r\n"))
-                                })
-                                .map(|held| held.uid.to_string())
-                                .collect();
-                            format!("* SEARCH {}\r\n{tag} OK done\r\n", found.join(" "))
+                        } else if upper.starts_with("UID SEARCH ") {
+                            let found =
+                                search(&folder.lock().unwrap(), &rest["UID SEARCH ".len()..]);
+                            format!("{found}{tag} OK done\r\n")
+                        } else if upper.starts_with("UID FETCH ") {
+                            let asked = &rest["UID FETCH ".len()..];
+                            let (set, items) = asked.split_once(' ').unwrap_or((asked, ""));
+                            let found = fetch(&folder.lock().unwrap(), set, items);
+                            format!("{found}{tag} OK done\r\n")
+                        } else if let Some(asked) = upper.strip_prefix("UID MOVE ") {
+                            let (set, _) = asked.split_once(' ').unwrap_or((asked, ""));
+                            let uids = uids_of(set);
+                            let mut folder = folder.lock().unwrap();
+                            let (mut moved, kept): (Vec<Held>, Vec<Held>) =
+                                std::mem::take(&mut folder.held)
+                                    .into_iter()
+                                    .partition(|held| uids.contains(&held.uid));
+                            folder.held = kept;
+                            let mut copied = String::new();
+                            for held in &mut moved {
+                                let from = held.uid;
+                                held.uid = folder.next_uid;
+                                folder.next_uid += 1;
+                                copied = format!("* OK [COPYUID 7 {from} {}] moved\r\n", held.uid);
+                            }
+                            folder.trash.append(&mut moved);
+                            format!("{copied}{tag} OK done\r\n")
                         } else if let Some(store) = upper.strip_prefix("UID STORE ") {
                             let (set, what) = store.split_once(' ').unwrap_or((store, ""));
                             assert_eq!(what, "+FLAGS.SILENT (\\DELETED)", "{rest}");
                             let uids = uids_of(set);
-                            for held in folder.lock().unwrap().held.iter_mut() {
+                            let mut folder = folder.lock().unwrap();
+                            let selected = if trashed {
+                                &mut folder.trash
+                            } else {
+                                &mut folder.held
+                            };
+                            for held in selected.iter_mut() {
                                 if uids.contains(&held.uid) {
                                     held.flags.push("\\Deleted".to_owned());
                                 }
@@ -142,7 +231,13 @@ async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
                                 format!("{tag} BAD no UIDPLUS here\r\n")
                             } else {
                                 let uids = uids_of(set);
-                                folder.lock().unwrap().held.retain(|held| {
+                                let mut folder = folder.lock().unwrap();
+                                let selected = if trashed {
+                                    &mut folder.trash
+                                } else {
+                                    &mut folder.held
+                                };
+                                selected.retain(|held| {
                                     !(uids.contains(&held.uid)
                                         && held.flags.iter().any(|f| f == "\\Deleted"))
                                 });
@@ -187,9 +282,15 @@ async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
                                 flags,
                                 body: String::from_utf8_lossy(&body).to_string(),
                             });
-                            // No `APPENDUID`, as UW IMAP: the copies are found by their
-                            // Message-ID, never by where an upload said it landed.
-                            format!("{tag} OK append done\r\n")
+                            if std::mem::take(&mut folder.lose_answer) {
+                                return;
+                            }
+                            // Without UIDPLUS, no `APPENDUID`: the new copy is searched for.
+                            if uidplus {
+                                format!("{tag} OK [APPENDUID 7 {uid}] append done\r\n")
+                            } else {
+                                format!("{tag} OK append done\r\n")
+                            }
                         } else if upper.starts_with("LOGOUT") {
                             #[expect(
                                 clippy::let_underscore_must_use,
@@ -219,7 +320,7 @@ async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
 }
 
 /// A submission server that accepts every message, and counts them.
-async fn serve_smtp(sent: Arc<Mutex<usize>>) -> u16 {
+pub(crate) async fn serve_smtp(sent: Arc<Mutex<usize>>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -277,7 +378,7 @@ async fn serve_smtp(sent: Arc<Mutex<usize>>) -> u16 {
     port
 }
 
-fn identity() -> Identity {
+pub(crate) fn identity() -> Identity {
     Identity {
         id: IDENTITY,
         account: acct_account(),
@@ -291,7 +392,7 @@ fn identity() -> Identity {
     }
 }
 
-fn draft() -> Draft {
+pub(crate) fn draft() -> Draft {
     Draft {
         id: DraftId::generate(),
         account: acct_account(),
@@ -322,16 +423,36 @@ fn draft() -> Draft {
     }
 }
 
-struct Writing {
-    store: Arc<Store>,
-    engine: ImapEngine,
-    draft: Draft,
+pub(crate) struct Writing {
+    pub store: Arc<Store>,
+    pub engine: ImapEngine,
+    pub draft: Draft,
     _dir: tempfile::TempDir,
+}
+
+impl Writing {
+    /// The store, the engine and the directory the store is in.
+    pub(crate) fn into_parts(self) -> (Arc<Store>, ImapEngine, tempfile::TempDir) {
+        (self.store, self.engine, self._dir)
+    }
 }
 
 /// An IMAP account on the server at `imap`, sending through `smtp`, whose server names a Drafts
 /// folder, with a draft being written.
 async fn writing(imap: u16, smtp: u16) -> Writing {
+    let it = device(imap, smtp).await;
+    save(&it.store, &it.draft).await;
+    it
+}
+
+/// [`writing`] with nothing written yet: another device on the same account. Its `draft` is not
+/// stored.
+pub(crate) async fn device(imap: u16, smtp: u16) -> Writing {
+    device_of(imap, smtp, |caps| caps).await
+}
+
+/// [`device`], with what its server is believed to support changed by `of`.
+async fn device_of(imap: u16, smtp: u16, of: fn(AccountCaps) -> AccountCaps) -> Writing {
     let (dir, store) = seed::open().await;
     let store = Arc::new(store);
     seed::add(&store, &acct_account(), "me@example.test").await;
@@ -349,7 +470,6 @@ async fn writing(imap: u16, smtp: u16) -> Writing {
         )
         .unwrap();
     let draft = draft();
-    save(&store, &draft).await;
 
     let caps = AccountCaps {
         labels: ServerLabels::LocalOnly,
@@ -367,6 +487,7 @@ async fn writing(imap: u16, smtp: u16) -> Writing {
         connections: ConnectionBudget { max: 1 },
         observed_at: now(),
     };
+    let caps = of(caps);
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
         credential: mail_proto::Credential::password(PASSWORD.to_owned()),
@@ -417,7 +538,7 @@ async fn writing(imap: u16, smtp: u16) -> Writing {
     }
 }
 
-async fn save(store: &Store, draft: &Draft) {
+pub(crate) async fn save(store: &Store, draft: &Draft) {
     in_write!(store, |write| mail_core::write::apply(
         &mut write,
         &acct_account(),
@@ -431,15 +552,48 @@ async fn save(store: &Store, draft: &Draft) {
     .unwrap());
 }
 
-fn drafts() -> MailboxRef {
+pub(crate) fn drafts() -> MailboxRef {
     MailboxRef {
         account: acct_account(),
         path: "Drafts".to_owned(),
     }
 }
 
+/// Queue `draft` to be sent, as Send does.
+pub(crate) async fn queue_send(store: &Store, draft: &Draft) {
+    let post = posting(draft, &identity(), None, &[]).unwrap();
+    let mut write = store.write().await.unwrap();
+    let raw = mail_store::blob::put(&mut write, &post.message)
+        .await
+        .unwrap();
+    mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        RemoteIntent::Send {
+            draft: draft.id,
+            raw,
+            mail_from: post.mail_from.clone(),
+            rcpt_to: post.rcpt_to.clone(),
+            delivery: post.delivery,
+        },
+        &Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        },
+        None,
+        now(),
+    )
+    .await
+    .unwrap()
+    .expect("a submission is always queued");
+    mail_store::draft::set_state(&mut write, draft.id, &SendState::Queued, now())
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
 /// Queue the draft's copy as it now stands, as the composer's autosave does.
-async fn keep(store: &Store, draft: &Draft) {
+pub(crate) async fn keep(store: &Store, draft: &Draft) {
     let queued = in_write!(store, |write| {
         mail_core::runtime::server_drafts::queue_keep(&mut write, draft, drafts(), now())
             .await
@@ -516,35 +670,7 @@ async fn a_draft_kept_twice_leaves_one_copy_and_sending_it_removes_that_copy() {
         );
     }
 
-    let post = posting(&edited, &identity(), None, &[]).unwrap();
-    let mut write = it.store.write().await.unwrap();
-    let raw = mail_store::blob::put(&mut write, &post.message)
-        .await
-        .unwrap();
-    mail_core::write::enqueue(
-        &mut write,
-        &acct_account(),
-        RemoteIntent::Send {
-            draft: edited.id,
-            raw,
-            mail_from: post.mail_from.clone(),
-            rcpt_to: post.rcpt_to.clone(),
-            delivery: post.delivery,
-        },
-        &Patch {
-            id: ChangeId::generate(),
-            changes: Vec::new(),
-        },
-        None,
-        now(),
-    )
-    .await
-    .unwrap()
-    .expect("a submission is always queued");
-    mail_store::draft::set_state(&mut write, edited.id, &SendState::Queued, now())
-        .await
-        .unwrap();
-    write.commit().await.unwrap();
+    queue_send(&it.store, &edited).await;
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(report.submitted, 1, "{report:?}");
     assert!(report.needs_attention.is_empty(), "{report:?}");
@@ -573,7 +699,12 @@ async fn without_uidplus_the_old_copy_is_left_marked_deleted_and_nothing_is_expu
 
     keep(&it.store, &it.draft).await;
     it.engine.drain_outbox(&cancel, now()).await.unwrap();
-    keep(&it.store, &it.draft).await;
+    let edited = Draft {
+        text: "and more\r\n".to_owned(),
+        ..it.draft.clone()
+    };
+    save(&it.store, &edited).await;
+    keep(&it.store, &edited).await;
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert!(report.needs_attention.is_empty(), "{report:?}");
 
@@ -588,4 +719,282 @@ async fn without_uidplus_the_old_copy_is_left_marked_deleted_and_nothing_is_expu
         "{:?}",
         folder.commands
     );
+}
+
+/// The drafts `store` holds, by their text.
+pub(crate) async fn texts(store: &Store) -> Vec<(DraftId, String)> {
+    let mut read = store.read().await.unwrap();
+    let mut drafts: Vec<(DraftId, String)> = mail_core::read::drafts(&mut read, &acct_account())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|draft| (draft.id, draft.text.trim().to_owned()))
+        .collect();
+    drafts.sort_by(|a, b| a.1.cmp(&b.1));
+    drafts
+}
+
+pub(crate) fn words(drafts: &[(DraftId, String)]) -> Vec<&str> {
+    drafts.iter().map(|(_, text)| text.as_str()).collect()
+}
+
+/// One pass over drafts: the folder read, then the outbox.
+pub(crate) async fn pass(it: &mut Writing, later: i64) {
+    let cancel = CancellationToken::new();
+    let at = now() + jiff::SignedDuration::from_secs(later);
+    it.engine.sync_drafts(&cancel, at).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, at).await.unwrap();
+    assert!(report.needs_attention.is_empty(), "{report:?}");
+}
+
+/// Change the words of the draft `id` as the composer saves them, and ask for its copy.
+pub(crate) async fn write_on(store: &Store, id: DraftId, text: &str) {
+    let mut read = store.read().await.unwrap();
+    let held = mail_core::read::draft(&mut read, id)
+        .await
+        .unwrap()
+        .expect("the draft is here");
+    drop(read);
+    let edited = Draft {
+        text: format!("{text}\r\n"),
+        ..held
+    };
+    save(store, &edited).await;
+    keep(store, &edited).await;
+}
+
+pub(crate) fn uploads(folder: &Shared) -> usize {
+    let folder = folder.lock().unwrap();
+    folder
+        .commands
+        .iter()
+        .filter(|c| c.starts_with("APPEND"))
+        .count()
+}
+
+/// Two devices, one holding the draft written on `ada`, brought to `bea`.
+pub(crate) async fn passed_on(folder: &Shared) -> (Writing, Writing, DraftId) {
+    let imap = serve_imap(folder.clone(), true).await;
+    let smtp = serve_smtp(Arc::default()).await;
+    let mut ada = writing(imap, smtp).await;
+    let mut bea = device(imap, smtp).await;
+    keep(&ada.store, &ada.draft).await;
+    pass(&mut ada, 0).await;
+    pass(&mut bea, 0).await;
+    let there = texts(&bea.store).await;
+    assert_eq!(words(&there), ["to be continued"]);
+    let id = there[0].0;
+    (ada, bea, id)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_goes_back_and_forth_between_two_devices_and_one_copy_stands() {
+    let folder: Shared = Arc::default();
+    let (mut ada, mut bea, id) = passed_on(&folder).await;
+
+    // Looked at and left as it is: nothing goes up.
+    let mut read = bea.store.read().await.unwrap();
+    let held = mail_core::read::draft(&mut read, id)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(read);
+    assert_eq!(held.bcc, ada.draft.bcc);
+    keep(&bea.store, &held).await;
+    pass(&mut bea, 1).await;
+    assert_eq!(uploads(&folder), 1);
+
+    write_on(&bea.store, id, "finished by bea").await;
+    pass(&mut bea, 2).await;
+    pass(&mut ada, 2).await;
+    assert_eq!(words(&texts(&ada.store).await), ["finished by bea"]);
+    assert_eq!(folder.lock().unwrap().held.len(), 1);
+
+    let back = texts(&ada.store).await[0].0;
+    write_on(&ada.store, back, "and again by ada").await;
+    pass(&mut ada, 3).await;
+    pass(&mut bea, 3).await;
+    assert_eq!(words(&texts(&bea.store).await), ["and again by ada"]);
+    assert_eq!(folder.lock().unwrap().held.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_changed_on_both_devices_becomes_two_and_loses_no_word() {
+    let folder: Shared = Arc::default();
+    let (mut ada, mut bea, id) = passed_on(&folder).await;
+
+    write_on(&bea.store, id, "what bea wrote").await;
+    pass(&mut bea, 1).await;
+    let edited = Draft {
+        text: "what ada wrote\r\n".to_owned(),
+        ..ada.draft.clone()
+    };
+    save(&ada.store, &edited).await;
+    pass(&mut ada, 2).await;
+    assert_eq!(
+        words(&texts(&ada.store).await),
+        ["what ada wrote", "what bea wrote"]
+    );
+
+    pass(&mut bea, 3).await;
+    assert_eq!(
+        words(&texts(&bea.store).await),
+        ["what ada wrote", "what bea wrote"]
+    );
+    assert_eq!(folder.lock().unwrap().held.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_discarded_on_one_device_leaves_both_and_does_not_return() {
+    let folder: Shared = Arc::default();
+    let (mut ada, mut bea, id) = passed_on(&folder).await;
+
+    let mut write = bea.store.write().await.unwrap();
+    mail_core::compose::discard(&mut write, id).await.unwrap();
+    write.commit().await.unwrap();
+    pass(&mut bea, 1).await;
+    pass(&mut bea, 2).await;
+    assert!(texts(&bea.store).await.is_empty());
+    assert!(folder.lock().unwrap().held.is_empty());
+
+    pass(&mut ada, 3).await;
+    assert!(texts(&ada.store).await.is_empty());
+    assert_eq!(uploads(&folder), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_upload_whose_answer_is_lost_does_not_leave_two_copies() {
+    let folder: Shared = Arc::default();
+    let mut it = writing(
+        serve_imap(folder.clone(), true).await,
+        serve_smtp(Arc::default()).await,
+    )
+    .await;
+    folder.lock().unwrap().lose_answer = true;
+    keep(&it.store, &it.draft).await;
+    it.engine
+        .drain_outbox(&CancellationToken::new(), now())
+        .await
+        .unwrap();
+    assert_eq!(folder.lock().unwrap().held.len(), 1);
+
+    // Long past the retry's wait.
+    pass(&mut it, 86_400).await;
+    assert_eq!(folder.lock().unwrap().held.len(), 1);
+    assert_eq!(uploads(&folder), 1);
+    assert_eq!(words(&texts(&it.store).await), ["to be continued"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_sent_from_one_device_disappears_from_the_other() {
+    let folder: Shared = Arc::default();
+    let (mut ada, mut bea, id) = passed_on(&folder).await;
+
+    let mut read = bea.store.read().await.unwrap();
+    let held = mail_core::read::draft(&mut read, id)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(read);
+    queue_send(&bea.store, &held).await;
+    pass(&mut bea, 1).await;
+    assert!(folder.lock().unwrap().held.is_empty());
+
+    pass(&mut ada, 2).await;
+    assert!(texts(&ada.store).await.is_empty());
+    assert_eq!(uploads(&folder), 1);
+}
+
+/// Gmail as it is believed to be: mailboxes are labels, there is `MOVE`, and the server names a
+/// Trash.
+fn gmail(caps: AccountCaps) -> AccountCaps {
+    AccountCaps {
+        archive: ArchiveMeans::DropInbox,
+        move_ext: MoveExt::Supported,
+        folders: FolderRoles(vec![
+            ("Drafts".to_owned(), MailboxRole::Drafts),
+            ("Trash".to_owned(), MailboxRole::Trash),
+        ]),
+        ..caps
+    }
+}
+
+/// A device on a Gmail server, with Gmail's drafts turned on or left off.
+async fn on_gmail(folder: &Shared, uidplus: bool, on: bool) -> Writing {
+    folder.lock().unwrap().moves = true;
+    let imap = serve_imap(folder.clone(), uidplus).await;
+    let smtp = serve_smtp(Arc::default()).await;
+    let mut it = device_of(imap, smtp, gmail).await;
+    if on {
+        it.engine = it.engine.with_gmail_drafts_awaiting_a_real_account();
+    }
+    save(&it.store, &it.draft).await;
+    it
+}
+
+async fn discard(store: &Store, id: DraftId) {
+    let mut write = store.write().await.unwrap();
+    mail_core::compose::discard(&mut write, id).await.unwrap();
+    write.commit().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gmail_moves_an_old_copy_of_its_own_to_trash_and_destroys_it_there() {
+    let folder: Shared = Arc::default();
+    let mut it = on_gmail(&folder, true, true).await;
+    keep(&it.store, &it.draft).await;
+    pass(&mut it, 0).await;
+    write_on(&it.store, it.draft.id, "finished").await;
+    pass(&mut it, 1).await;
+    {
+        let folder = folder.lock().unwrap();
+        assert_eq!(folder.held.len(), 1, "{:?}", folder.commands);
+        assert!(folder.held[0].body.contains("finished"));
+        assert!(folder.trash.is_empty(), "{:?}", folder.commands);
+        assert!(folder.commands.iter().any(|c| c.starts_with("UID MOVE 1 ")));
+    }
+
+    discard(&it.store, it.draft.id).await;
+    pass(&mut it, 2).await;
+    let folder = folder.lock().unwrap();
+    assert!(folder.held.is_empty(), "{:?}", folder.commands);
+    assert!(folder.trash.is_empty(), "{:?}", folder.commands);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gmail_leaves_a_copy_another_client_wrote() {
+    let folder: Shared = Arc::default();
+    let mut it = on_gmail(&folder, true, true).await;
+    discard(&it.store, it.draft.id).await;
+    folder.lock().unwrap().held.push(Held {
+        uid: 40,
+        flags: vec!["\\Draft".to_owned()],
+        body: "From: Me <me@example.test>\r\nTo: bea@example.test\r\nSubject: elsewhere\r\n\
+               Message-ID: <else@example.test>\r\n\r\nfrom the phone\r\n"
+            .to_owned(),
+    });
+    folder.lock().unwrap().next_uid = 41;
+    pass(&mut it, 0).await;
+    let there = texts(&it.store).await;
+    assert_eq!(words(&there), ["from the phone"]);
+
+    discard(&it.store, there[0].0).await;
+    pass(&mut it, 1).await;
+    pass(&mut it, 2).await;
+    assert!(texts(&it.store).await.is_empty());
+    let folder = folder.lock().unwrap();
+    assert_eq!(folder.held.len(), 1, "{:?}", folder.commands);
+    assert!(!folder.commands.iter().any(|c| c.starts_with("UID MOVE")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gmail_is_sent_nothing_without_uidplus_or_while_it_is_off() {
+    for (uidplus, on) in [(false, true), (true, false)] {
+        let folder: Shared = Arc::default();
+        let mut it = on_gmail(&folder, uidplus, on).await;
+        keep(&it.store, &it.draft).await;
+        pass(&mut it, 0).await;
+        assert_eq!(uploads(&folder), 0, "{uidplus} {on}");
+        assert_eq!(words(&texts(&it.store).await), ["to be continued"]);
+    }
 }

@@ -33,15 +33,23 @@ pub(super) async fn snapshot(client: &Client) -> Option<Read> {
         .or_log("the store could not be read")
 }
 
-/// Read the stored draft, and write what `edit` makes of it, in one transaction.
+/// Read the stored draft, and write what `edit` makes of it, in one transaction. When it is
+/// gone and `apart` says what it last was, that is written instead, as a draft of its own.
 async fn rewritten(
     store: &Store,
     draft: DraftId,
+    apart: Option<Draft>,
     edit: impl FnOnce(&Draft) -> Draft,
 ) -> Result<Option<Draft>, CallError> {
     let mut write = store.write().await?;
-    let Some(base) = crate::read::draft(&mut write, draft).await? else {
-        return Ok(None);
+    let base = match (crate::read::draft(&mut write, draft).await?, apart) {
+        (Some(base), _) => base,
+        (None, Some(last)) => Draft {
+            id: DraftId::generate(),
+            state: SendState::Editing,
+            ..last
+        },
+        (None, None) => return Ok(None),
     };
     let edited = edit(&base);
     crate::compose::save(&mut write, &edited).await?;
@@ -102,33 +110,41 @@ impl Compose<'_> {
 
     /// Rewrite the stored draft `draft` as `edit` says. It is read and written in one
     /// transaction, so `edit` is made over what is there, and a draft on its way or sent is
-    /// refused ([`crate::compose::save`]). `None` when the draft is gone: it is not written back.
+    /// refused ([`crate::compose::save`]). A draft that is gone is not written back: `None`, or,
+    /// when `apart` says what it last was, the words go into a new draft, which is returned.
     pub async fn rewrite(
         &self,
         draft: DraftId,
+        apart: Option<Draft>,
         edit: impl FnOnce(&Draft) -> Draft + Send + 'static,
     ) -> Result<Option<Draft>, CallError> {
         self.0
-            .on_runtime(async move |client| rewritten(client.store(), draft, edit).await)
+            .on_runtime(async move |client| rewritten(client.store(), draft, apart, edit).await)
             .await
     }
 
     /// [`Compose::rewrite`] in a task of the client's own: nothing waits for it here, the caller
     /// going away cannot cancel it, and a stop of the client waits for it. `turn` is awaited
     /// first and its value held while the draft is written; `None` from it writes nothing.
+    /// `wrote` is told what was written, while that value is still held.
     pub fn save_behind<T: Send + 'static>(
         &self,
         draft: DraftId,
         turn: impl Future<Output = Option<T>> + Send + 'static,
+        apart: Option<Draft>,
         edit: impl FnOnce(&Draft) -> Draft + Send + 'static,
+        wrote: impl FnOnce(&Draft) + Send + 'static,
     ) {
         self.0.task(move |shared| async move {
             let Some(_turn) = turn.await else {
                 return;
             };
-            rewritten(shared.store(), draft, edit)
+            if let Some(Some(written)) = rewritten(shared.store(), draft, apart, edit)
                 .await
-                .or_log("a draft could not be written as its page closed");
+                .or_log("a draft could not be written as its page closed")
+            {
+                wrote(&written);
+            }
         });
     }
 
@@ -139,6 +155,22 @@ impl Compose<'_> {
             .on_runtime(async move |client| match snapshot(&client).await {
                 Some(mut read) => crate::compose::attached_to(&mut read, &draft).await,
                 None => Vec::new(),
+            })
+            .await
+    }
+
+    /// Whether `draft` came from a server's Drafts folder, where its copy still is. Read as so
+    /// when that cannot be told.
+    pub async fn fetched(&self, draft: DraftId) -> bool {
+        self.0
+            .on_runtime(async move |client| {
+                let Some(mut read) = snapshot(&client).await else {
+                    return true;
+                };
+                mail_store::draft::links_of(&mut read, draft)
+                    .await
+                    .or_log("a draft's copies could not be read")
+                    .is_none_or(|links| links.iter().any(|(_, link)| link.put.is_none()))
             })
             .await
     }

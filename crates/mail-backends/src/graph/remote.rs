@@ -1,9 +1,10 @@
-//! Changing: flags, moves, copies, deletions, drafts and folders.
+//! Changing: flags, moves, copies, deletions, uploads and folders. The copies of drafts are
+//! [`super::drafts`]'s.
 
 use super::client::{said, segment, unless_gone};
 use super::error::{GraphError, Refused};
 use super::{Asked, Graph, INBOX, refused_here, well_known};
-use crate::{Action, Answer, Did, Error, Got, Remote};
+use crate::{Action, Answer, Did, Drafts, Error, Got, Remote};
 use base64::Engine as _;
 use mail_domain::{FolderWork, Keyword, MailboxRole, Membership, ReadState, RemoteRef, Star};
 use reqwest::{Method, header};
@@ -174,7 +175,7 @@ impl Graph {
     }
 
     /// Where this client keeps `role`'s mail, for a move to Graph's own folder for it.
-    fn path_for(&self, role: MailboxRole) -> String {
+    pub(super) fn path_for(&self, role: MailboxRole) -> String {
         match self.known().caps.folders.path(role) {
             Some(path) => path.to_owned(),
             None if role == MailboxRole::Inbox => INBOX.to_owned(),
@@ -322,18 +323,19 @@ impl Graph {
             }
             // Labels and the other keywords stay here; see `super`.
             Action::Labels { .. } | Action::Keyword { .. } => return Ok(Got::nothing()),
-            // Not kept through Graph: it makes a message from MIME only as a new draft with an
-            // id of its own, so replacing one would be a search by `internetMessageId` and a
-            // `DELETE` of each found, which nothing here does yet. A draft on a Graph account is
-            // this client's alone; nothing queues these for one, and a row that got into the
-            // outbox some other way is done with.
-            Action::Draft { .. } => return Ok(Got::nothing()),
+            // Queued for a protocol that found copies by `Message-ID`, which this one does not:
+            // each copy here is removed by its address ([`super::drafts`]).
+            Action::DropDraft { .. } => return Ok(Got::nothing()),
         };
         Ok(self.each(&remotes, &change, cancel).await)
     }
 }
 
 impl Remote for Graph {
+    fn drafts(&self) -> Option<&dyn Drafts> {
+        Some(self)
+    }
+
     fn carry_out<'a>(
         &'a self,
         action: Action,

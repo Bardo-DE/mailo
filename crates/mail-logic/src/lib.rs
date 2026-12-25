@@ -27,6 +27,8 @@ pub mod contact;
 pub mod contacts;
 pub mod conversation;
 pub mod dispatch;
+pub mod draft_copy;
+pub mod draft_incoming;
 pub mod editor;
 pub mod erase;
 pub mod fetch;

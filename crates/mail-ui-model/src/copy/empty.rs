@@ -100,3 +100,7 @@ pub fn nothing_in(place: &PlaceId) -> &'static str {
 pub const DRAFT_GONE: &str = "That draft is gone.";
 pub const DRAFT_SENT: &str = "That message has been sent.";
 pub const DRAFT_ELSEWHERE: &str = "That draft is open in another window.";
+
+/// Over a page whose draft was changed or removed under it while it had unsaved words.
+pub const DRAFT_KEPT_APART: &str =
+    "This draft was changed or removed elsewhere. Yours is kept here.";

@@ -892,6 +892,15 @@ async fn pass_on<E: Driven>(
         return Ok(done);
     }
 
+    // Drafts before the outbox: what other devices did is known before anything is put up, so a
+    // copy whose upload lost its answer is found rather than put up twice. Its failure stops
+    // nothing that was waiting to be sent.
+    if report::hold(&done.trouble).is_none()
+        && let Err(e) = engine.drafts(cancel, now).await
+    {
+        done.trouble(None, e.retry(), format!("drafts: {e}"));
+    }
+
     say(emit, Progress::Sending);
     let drained = engine
         .drain(cancel, now)

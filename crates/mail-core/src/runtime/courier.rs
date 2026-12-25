@@ -10,18 +10,20 @@ mod partial;
 pub use looks::PartBudget;
 
 use crate::runtime::assemble::{Arrival, Destination, Keep, absorb_counted};
+use crate::runtime::drafts;
 use crate::runtime::pass::{
     dispatched, first_stored, given_up, hold_folder, keep_server_sizes, settle,
 };
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
 use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
+use crate::runtime::server_drafts::Untried;
 use crate::runtime::turn::turn;
 use crate::runtime::wanted::{UNREADABLE_RETRY, Wanted, by_band, header_slice};
 use crate::runtime::{Logged, RuntimeError, SyncReport};
 use jiff::Timestamp;
 use mail_backends::{
-    Action, Bytes, Depth, Did, Got, Hits, Letter, Named, Next, Pull, Remote, Search, Seen, Start,
-    Submit,
+    Action, Bytes, Depth, Did, Got, Hits, Letter, Named, Next, Pull, Put, Remote, Search, Seen,
+    Start, Submit,
 };
 use mail_domain::archive::Placement;
 use mail_domain::{
@@ -65,6 +67,8 @@ pub(crate) struct Courier {
     /// How the account receives and sends, which say who files the copy of a message sent and
     /// whether the server keeps the copies of drafts a client uploads.
     pub plan: AccountPlan,
+    /// Whether draft syncing that waits for a real account is turned on for this engine.
+    pub untried: Untried,
 }
 
 /// What the changes since the last pass came to.
@@ -946,6 +950,9 @@ impl Courier {
             };
             return Ok(Attempt::ended(sent.await.map(drop)));
         }
+        if let ProtoOp::KeepDraft { draft, .. } = op {
+            return self.keep_draft(server, *draft, cancel).await;
+        }
         let mut attempt = Attempt::ended(Ok(()));
         let action = match self.action(op).await {
             Ok(Some(action)) => action,
@@ -960,6 +967,40 @@ impl Courier {
             if let Err(e) = end {
                 attempt.end = Err(e.into());
                 break;
+            }
+        }
+        Ok(attempt)
+    }
+
+    /// Put a copy of `draft` in the server's Drafts folder, linked before it is asked for
+    /// ([`crate::runtime::drafts`]). Nothing where the account keeps none.
+    async fn keep_draft(
+        &self,
+        server: &dyn Remote,
+        draft: mail_domain::DraftId,
+        cancel: &CancellationToken,
+    ) -> Result<Attempt, RuntimeError> {
+        let mut attempt = Attempt::ended(Ok(()));
+        let (Some(server), Some(path)) = (server.drafts(), self.drafts_folder()) else {
+            return Ok(attempt);
+        };
+        let Some(upload) = drafts::begin_upload(&self.store, &self.account, draft).await? else {
+            return Ok(attempt);
+        };
+        let put = server
+            .put(&path, &upload.message_id, upload.raw, cancel)
+            .await;
+        match put {
+            Ok(Put::Kept(place)) => {
+                drafts::uploaded(&self.store, upload.link, upload.draft, place).await?;
+            }
+            Ok(Put::NotDone) => drafts::refused_upload(&self.store, upload.link).await?,
+            Err(e) => {
+                // A refusal put nothing there. Anything else may have, with the answer lost.
+                if e.retry() == Retry::Fatal {
+                    drafts::refused_upload(&self.store, upload.link).await?;
+                }
+                attempt.end = Err(e.into());
             }
         }
         Ok(attempt)
@@ -1050,12 +1091,13 @@ impl Courier {
                         )),
                     }
                 }
-                Then::DropDraftCopies(draft) => match self.drop_draft_copies(draft, now).await {
-                    Ok(removes) => queued |= removes,
-                    Err(e) => report.needs_attention.push(format!(
-                        "sent, but its draft may still be in Drafts on the server: {e}"
-                    )),
-                },
+                Then::DropDraftCopies(draft) => {
+                    if let Err(e) = self.drop_draft_copies(draft).await {
+                        report.needs_attention.push(format!(
+                            "sent, but its draft may still be in Drafts on the server: {e}"
+                        ));
+                    }
+                }
             }
         }
         report.submitted += usize::from(settled.submitted);
@@ -1184,31 +1226,13 @@ impl Courier {
                 date,
                 raw: self.blob(&raw).await?,
             },
-            ProtoOp::KeepDraft {
-                draft,
-                mailbox,
-                message_id,
-            } => {
-                // Made from the draft as it stands now.
-                let mut read = self.store.read().await?;
-                let copy = crate::runtime::server_drafts::copy(&mut read, draft).await?;
-                let Some(raw) = copy else {
-                    return Ok(None);
-                };
-                Action::Draft {
-                    folder: mailbox.path,
-                    message_id,
-                    raw: Some(raw),
-                }
-            }
             ProtoOp::DropDraft {
                 mailbox,
                 message_id,
                 ..
-            } => Action::Draft {
+            } => Action::DropDraft {
                 folder: mailbox.path,
                 message_id,
-                raw: None,
             },
             other => {
                 return Err(NetError::Unsupported(format!(
@@ -1224,32 +1248,13 @@ impl Courier {
         Ok(crate::read::blob(&mut read, raw).await?)
     }
 
-    /// Queue the removal of a sent draft's copies from the server's Drafts mailbox
-    /// ([`crate::runtime::server_drafts`]), where the server has one. Whether anything was
-    /// queued.
-    async fn drop_draft_copies(
-        &self,
-        draft: mail_domain::DraftId,
-        now: Timestamp,
-    ) -> Result<bool, RuntimeError> {
-        let Some(path) = self.caps.as_ref().and_then(|caps| {
-            crate::runtime::server_drafts::drafts_folder(&self.plan.incoming, caps)
-        }) else {
-            return Ok(false);
-        };
+    /// Have a sent draft's copies removed from the server's Drafts folder: each linked one is
+    /// marked to go at the end of the drain.
+    async fn drop_draft_copies(&self, draft: mail_domain::DraftId) -> Result<(), RuntimeError> {
         let mut write = self.store.write().await?;
-        let Some(draft) = crate::read::draft(&mut write, draft).await? else {
-            // Deleted while it was on its way: nothing here names its copies any more.
-            return Ok(false);
-        };
-        let mailbox = MailboxRef {
-            account: self.account.clone(),
-            path,
-        };
-        let queued =
-            crate::runtime::server_drafts::queue_drop(&mut write, &draft, mailbox, now).await?;
+        mail_store::draft::unwant(&mut write, draft, None).await?;
         write.commit().await?;
-        Ok(queued)
+        Ok(())
     }
 
     /// Keep a message just uploaded by `op`, at the address the server gave it. With none it is

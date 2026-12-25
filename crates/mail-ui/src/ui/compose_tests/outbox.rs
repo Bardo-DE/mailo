@@ -122,6 +122,7 @@ async fn a_page_left_as_it_is_sent_is_still_sent_and_can_be_undone() {
         let mut write = page.write();
         write.to = vec![dana()];
         write.subject = "Friday".to_owned();
+        write.touch();
     });
     window.render();
 

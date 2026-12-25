@@ -76,6 +76,16 @@ enum Job {
     Appending {
         mailbox: String,
     },
+    /// An upload of a draft's copy into `mailbox`, between two searches for its `Message-ID`.
+    Keeping {
+        mailbox: String,
+    },
+    ListingDrafts {
+        mailbox: MailboxRef,
+    },
+    DescribingDrafts {
+        remotes: Vec<RemoteRef>,
+    },
     Watching,
     /// A change to the set of mailboxes, kept so a refusal that says the change has already
     /// happened can be recognised as success.
@@ -436,50 +446,50 @@ impl ImapBackend {
         ])
     }
 
-    /// Put `raw` in the Drafts folder at `mailbox` in place of the copies of the draft whose
-    /// `Message-ID` is `message_id` already there ([`Ask::KeepDraft`]), or with no `raw`
-    /// only remove them ([`Ask::DropDraft`]).
+    /// Why nothing in the folder at `path` is marked for removal or uploaded as a draft: it
+    /// must be the one the server lists as Drafts, as Trash or Spam must be for a deletion
+    /// forever.
+    fn outside_drafts(&self, path: &str) -> Option<Progress<Told>> {
+        (self.caps.folders.role(path) != Some(MailboxRole::Drafts)).then(|| {
+            Progress::Failed(ProtoError::Unsupported(format!(
+                "keeping a draft outside the Drafts folder: the server does not list {path} as \
+                 Drafts, so nothing was sent"
+            )))
+        })
+    }
+
+    /// Put `raw`, the copy of the draft whose `Message-ID` is `message_id`, in the Drafts
+    /// folder at `mailbox` ([`Ask::KeepDraft`]).
     ///
-    /// The folder must be the one the server lists as Drafts, as Trash or Spam must be for a
-    /// deletion forever: this marks messages `\Deleted`, and nowhere else is that this client's
-    /// to do. Then, on one connection: `CAPABILITY`, so the session knows what the server offers
-    /// once signed in; `SELECT`; `UID SEARCH DRAFT HEADER Message-ID`, which finds the copies
-    /// already there, by the draft's own id rather than by UIDs an earlier upload was told, since
-    /// a server need not say where an upload landed (`APPENDUID`) and an upload cut off before its
-    /// answer leaves a copy nobody was told of; the `APPEND`; and `UID STORE +FLAGS.SILENT
-    /// (\Deleted)` and `UID EXPUNGE` of exactly the UIDs the search found, which are decided in
-    /// the walk ([`ImapCommand::UidStoreFound`]). Found before the upload, so the new copy is
-    /// never among them; removed after it, so a walk cut off part way leaves a copy too many,
-    /// which the next one finds, and never none.
-    ///
-    /// Without `UIDPLUS` (or IMAP4rev2) the old copies are marked and not expunged, and the walk
-    /// still succeeds: they are this client's own, and are left for the server or a client that
-    /// expunges the folder. A bare `EXPUNGE` would take other clients' `\Deleted` mail with them.
-    fn draft_copy(
+    /// On one connection: `CAPABILITY`, so the session knows what the server offers once signed
+    /// in; `SELECT`; a `UID SEARCH` for the copies with that id; the `APPEND`; and the same
+    /// search again. A server need not say where an upload landed (`APPENDUID`); where it does
+    /// not, the one message the second search found and the first did not is it. Nothing is
+    /// removed here: a copy is removed once another is confirmed ([`Ask::RemoveDraft`]).
+    fn keep_draft(
         &mut self,
         mailbox: &MailboxRef,
         message_id: &str,
-        raw: Option<Vec<u8>>,
+        raw: Vec<u8>,
     ) -> Progress<Told> {
-        if self.caps.folders.role(&mailbox.path) != Some(MailboxRole::Drafts) {
-            return Progress::Failed(ProtoError::Unsupported(format!(
-                "keeping a draft outside the Drafts folder: the server does not list {} as \
-                 Drafts, so nothing was sent",
-                mailbox.path
-            )));
+        if let Some(refused) = self.outside_drafts(&mailbox.path) {
+            return refused;
         }
-        let Some(criteria) = draft_search(message_id) else {
-            return Progress::Failed(ProtoError::Malformed(format!(
-                "{message_id:?} is not a Message-ID this client gives a draft"
-            )));
+        let Some(search) = draft_search(message_id) else {
+            return unfit(message_id);
         };
-        let mut commands = vec![
-            ImapCommand::Capability,
+        let criteria = format!("UNDELETED {search}");
+        self.job = Job::Keeping {
+            mailbox: mailbox.path.clone(),
+        };
+        let mut commands = vec![ImapCommand::Capability];
+        commands.extend(self.labelled_drafts_need());
+        commands.extend([
             Self::select(mailbox, Access::ReadWrite),
-            ImapCommand::UidSearch { criteria },
-        ];
-        if let Some(raw) = raw {
-            commands.push(ImapCommand::Append {
+            ImapCommand::UidSearch {
+                criteria: criteria.clone(),
+            },
+            ImapCommand::Append {
                 mailbox: mailbox.path.clone(),
                 flags: [SystemFlag::Draft, SystemFlag::Seen]
                     .iter()
@@ -487,14 +497,173 @@ impl ImapBackend {
                     .collect(),
                 date: None,
                 raw,
-            });
-        }
-        commands.push(ImapCommand::UidStoreFound {
-            what: "+FLAGS.SILENT (\\Deleted)".to_owned(),
-        });
-        commands.push(ImapCommand::UidExpungeFound);
-        self.job = Job::Applied;
+            },
+            ImapCommand::UidSearch { criteria },
+        ]);
         self.queue(commands)
+    }
+
+    /// Where mailboxes are labels (Gmail), an old copy is removed by moving it to Trash and
+    /// destroying it there, which takes `UIDPLUS` and `MOVE`: without both, nothing is uploaded
+    /// or listed. A walk stopped by this has changed nothing.
+    fn labelled_drafts_need(&self) -> Vec<ImapCommand> {
+        if !matches!(self.caps.archive, ArchiveMeans::DropInbox) {
+            return Vec::new();
+        }
+        ["UIDPLUS", "MOVE"]
+            .map(|needed| {
+                ImapCommand::RequireCapability(vec![needed.to_owned(), "IMAP4rev2".to_owned()])
+            })
+            .to_vec()
+    }
+
+    /// Every draft in the folder at `mailbox`, by its address alone ([`Ask::ListDrafts`]): it
+    /// is asked on every pass, and most of what it finds is already known.
+    fn list_drafts(&mut self, mailbox: MailboxRef) -> Progress<Told> {
+        if let Some(refused) = self.outside_drafts(&mailbox.path) {
+            return refused;
+        }
+        let needed = self.labelled_drafts_need();
+        let mut commands = Vec::new();
+        if !needed.is_empty() {
+            commands.push(ImapCommand::Capability);
+            commands.extend(needed);
+        }
+        commands.push(Self::select(&mailbox, Access::ReadOnly));
+        commands.push(ImapCommand::UidSearch {
+            criteria: "UNDELETED DRAFT".to_owned(),
+        });
+        self.job = Job::ListingDrafts { mailbox };
+        self.queue(commands)
+    }
+
+    /// The `Message-ID` header of each of `remotes` ([`Ask::DescribeDrafts`]).
+    fn describe_drafts(&mut self, remotes: Vec<RemoteRef>) -> Progress<Told> {
+        let (
+            Some(RemoteRef::Imap {
+                mailbox: path,
+                uidvalidity,
+                ..
+            }),
+            Some(set),
+        ) = (remotes.first(), uid_set(&remotes))
+        else {
+            return Progress::Done(Told::DraftHeaders(Vec::new()));
+        };
+        if let Some(refused) = self.outside_drafts(path) {
+            return refused;
+        }
+        let mailbox = MailboxRef {
+            account: self.account.clone(),
+            path: path.clone(),
+        };
+        let uidvalidity = *uidvalidity;
+        self.job = Job::DescribingDrafts { remotes };
+        self.queue(vec![
+            Self::select(&mailbox, Access::ReadOnly),
+            ImapCommand::RequireUidValidity(uidvalidity),
+            ImapCommand::UidFetch {
+                set,
+                items: "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])".to_owned(),
+            },
+        ])
+    }
+
+    /// Mark the one copy at `remote` `\Deleted` and expunge it alone ([`Ask::RemoveDraft`]).
+    ///
+    /// Without `UIDPLUS` (or IMAP4rev2) it is marked and not expunged, and the walk still
+    /// succeeds: it is this client's to have removed, a listing passes over it, and it is left
+    /// for the server or a client that expunges the folder. A bare `EXPUNGE` would take other
+    /// clients' `\Deleted` mail with it.
+    fn remove_draft(&mut self, remote: &RemoteRef) -> Progress<Told> {
+        let RemoteRef::Imap {
+            mailbox: path,
+            uidvalidity,
+            uid,
+        } = remote
+        else {
+            return Progress::Failed(ProtoError::Unsupported(
+                "only an IMAP reference names a draft's copy over IMAP".to_owned(),
+            ));
+        };
+        if let Some(refused) = self.outside_drafts(path) {
+            return refused;
+        }
+        let mailbox = MailboxRef {
+            account: self.account.clone(),
+            path: path.clone(),
+        };
+        self.job = Job::Applied;
+        self.queue(vec![
+            ImapCommand::Capability,
+            Self::select(&mailbox, Access::ReadWrite),
+            ImapCommand::RequireUidValidity(*uidvalidity),
+            ImapCommand::UidSearch {
+                criteria: format!("UID {uid} DRAFT"),
+            },
+            ImapCommand::UidStoreFound {
+                what: "+FLAGS.SILENT (\\Deleted)".to_owned(),
+            },
+            ImapCommand::UidExpungeFound,
+        ])
+    }
+
+    /// Move the one copy at `remote` into the Trash at `trash` ([`Ask::TrashDraft`]).
+    fn trash_draft(&mut self, remote: &RemoteRef, trash: String) -> Progress<Told> {
+        let RemoteRef::Imap {
+            mailbox: path,
+            uidvalidity,
+            uid,
+        } = remote
+        else {
+            return Progress::Failed(ProtoError::Unsupported(
+                "only an IMAP reference names a draft's copy over IMAP".to_owned(),
+            ));
+        };
+        if let Some(refused) = self.outside_drafts(path) {
+            return refused;
+        }
+        let mailbox = MailboxRef {
+            account: self.account.clone(),
+            path: path.clone(),
+        };
+        let mut commands = vec![ImapCommand::Capability];
+        commands.extend(self.labelled_drafts_need());
+        commands.extend([
+            Self::select(&mailbox, Access::ReadWrite),
+            ImapCommand::RequireUidValidity(*uidvalidity),
+            ImapCommand::UidMove {
+                set: uid.to_string(),
+                mailbox: trash.clone(),
+            },
+        ]);
+        self.job = Job::Moving {
+            remotes: vec![remote.clone()],
+            target: trash,
+        };
+        self.queue(commands)
+    }
+
+    /// Remove every copy of the draft whose `Message-ID` is `message_id` from the Drafts folder
+    /// at `mailbox` ([`Ask::DropDraft`]), found by that id, and never a message not flagged a
+    /// draft. Marked and expunged as [`ImapBackend::remove_draft`] does.
+    fn drop_drafts(&mut self, mailbox: &MailboxRef, message_id: &str) -> Progress<Told> {
+        if let Some(refused) = self.outside_drafts(&mailbox.path) {
+            return refused;
+        }
+        let Some(criteria) = draft_search(message_id) else {
+            return unfit(message_id);
+        };
+        self.job = Job::Applied;
+        self.queue(vec![
+            ImapCommand::Capability,
+            Self::select(mailbox, Access::ReadWrite),
+            ImapCommand::UidSearch { criteria },
+            ImapCommand::UidStoreFound {
+                what: "+FLAGS.SILENT (\\Deleted)".to_owned(),
+            },
+            ImapCommand::UidExpungeFound,
+        ])
     }
 
     /// One `UID FETCH` over a batch, on one authenticated connection.
@@ -1042,11 +1211,15 @@ impl ImapBackend {
                 mailbox,
                 message_id,
                 raw,
-            } => self.draft_copy(&mailbox, &message_id, Some(raw)),
+            } => self.keep_draft(&mailbox, &message_id, raw),
+            Ask::ListDrafts { mailbox } => self.list_drafts(mailbox),
+            Ask::DescribeDrafts { remotes } => self.describe_drafts(remotes),
+            Ask::RemoveDraft { remote } => self.remove_draft(&remote),
+            Ask::TrashDraft { remote, trash } => self.trash_draft(&remote, trash),
             Ask::DropDraft {
                 mailbox,
                 message_id,
-            } => self.draft_copy(&mailbox, &message_id, None),
+            } => self.drop_drafts(&mailbox, &message_id),
         }
     }
 
@@ -1368,6 +1541,26 @@ impl ImapBackend {
                         uid,
                     }),
             }),
+            Job::Keeping { mailbox } => {
+                let said = transcript
+                    .completed
+                    .iter()
+                    .find_map(|done| appenduid(&done.text));
+                let landed = said.or_else(|| {
+                    let (uidvalidity, ..) = mailbox_state(&transcript.untagged);
+                    let uid = newly_found(&transcript.untagged)?;
+                    (uidvalidity != 0).then_some((uidvalidity, uid))
+                });
+                Progress::Done(Told::Appended {
+                    remote: landed.map(|(uidvalidity, uid)| RemoteRef::Imap {
+                        mailbox,
+                        uidvalidity,
+                        uid,
+                    }),
+                })
+            }
+            Job::ListingDrafts { mailbox } => drafts_listed(&transcript.untagged, &mailbox.path),
+            Job::DescribingDrafts { remotes } => drafts_described(&transcript.untagged, remotes),
             Job::Moving { remotes, target } => {
                 // Untagged for `UID MOVE`, which sends it before the expunges (RFC 6851 §4.3);
                 // in the tagged `OK` for `UID COPY` (RFC 4315 §3).
@@ -1406,6 +1599,99 @@ impl ImapBackend {
     pub fn surveyed(&self) -> Vec<(RemoteRef, u64)> {
         self.survey.clone()
     }
+}
+
+/// Whether `message_id` can be searched for in a Drafts folder, as one this client gives a
+/// draft can: see [`Ask::KeepDraft`].
+pub fn fits_draft_search(message_id: &str) -> bool {
+    draft_search(message_id).is_some()
+}
+
+fn unfit(message_id: &str) -> Progress<Told> {
+    Progress::Failed(ProtoError::Malformed(format!(
+        "{message_id:?} is not a Message-ID this client gives a draft"
+    )))
+}
+
+/// Whether `u` is a `* SEARCH` answer.
+fn is_search(u: &crate::Untagged) -> bool {
+    u.text.trim_start().starts_with("* SEARCH")
+}
+
+/// The one UID the second of two searches found and the first did not.
+fn newly_found(untagged: &[crate::Untagged]) -> Option<u32> {
+    let mut searches: Vec<usize> = untagged
+        .iter()
+        .filter(|u| is_search(u))
+        .map(|u| u.during)
+        .collect();
+    searches.dedup();
+    let [before, after] = searches[..] else {
+        return None;
+    };
+    let found = |during: usize| -> Vec<u32> {
+        untagged
+            .iter()
+            .filter(|u| u.during == during && is_search(u))
+            .flat_map(|u| u.text.split_whitespace())
+            // the `*` and the word `SEARCH` are not UIDs
+            .filter_map(|word| word.parse().ok())
+            .collect()
+    };
+    let before = found(before);
+    let new: Vec<u32> = found(after)
+        .into_iter()
+        .filter(|uid| !before.contains(uid))
+        .collect();
+    match new[..] {
+        [uid] => Some(uid),
+        _ => None,
+    }
+}
+
+/// What [`Ask::ListDrafts`] found, or why it cannot be taken for the whole of the folder: a
+/// draft left out would read as one removed elsewhere.
+fn drafts_listed(untagged: &[crate::Untagged], mailbox: &str) -> Progress<Told> {
+    let (uidvalidity, ..) = mailbox_state(untagged);
+    let incomplete = |what: &str| {
+        Progress::Failed(ProtoError::Malformed(format!(
+            "the listing of {mailbox} did not come whole: {what}"
+        )))
+    };
+    if uidvalidity == 0 {
+        return incomplete("no UIDVALIDITY");
+    }
+    if !untagged.iter().any(is_search) {
+        return incomplete("no answer to the search");
+    }
+    Progress::Done(Told::Drafts {
+        uidvalidity,
+        listed: parse_search(untagged, mailbox, uidvalidity),
+    })
+}
+
+/// The headers [`Ask::DescribeDrafts`] asked for, one for each of `remotes`.
+fn drafts_described(untagged: &[crate::Untagged], remotes: Vec<RemoteRef>) -> Progress<Told> {
+    let mut headers: std::collections::HashMap<u32, Vec<u8>> = untagged
+        .iter()
+        .filter(|u| u.text.contains("FETCH"))
+        .filter_map(|u| {
+            // a UID that is no number is not a fetch answer
+            let uid = after_atom(&protocol_text(u), "UID ")?.parse().ok()?;
+            let header = u.literal()?.to_vec();
+            Some((uid, header))
+        })
+        .collect();
+    let mut described = Vec::with_capacity(remotes.len());
+    for remote in remotes {
+        let Some(header) = uid_of(&remote).and_then(|uid| headers.remove(&uid)) else {
+            return Progress::Failed(ProtoError::Malformed(
+                "a draft the listing found was not described".to_owned(),
+            ));
+        };
+        described.push((remote, header));
+    }
+    Progress::Done(Told::DraftHeaders(described))
 }
 
 /// `DRAFT HEADER Message-ID "<id>"`: the search that finds a draft's copies by the id every one

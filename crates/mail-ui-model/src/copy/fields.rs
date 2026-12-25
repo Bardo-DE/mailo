@@ -311,6 +311,8 @@ pub const SERVER_TYPE: &str = "Server type";
 pub const INCOMING_SERVER: &str = "Server";
 pub const INCOMING_SERVER_EXAMPLE: &str = "mail.example.org";
 pub const SECURITY: &str = "Security";
+/// Under the Security row of a draft to be signed or encrypted.
+pub const PROTECTED_STAYS_HERE: &str = "Signed and encrypted drafts stay on this computer: a copy would be sent in the clear elsewhere.";
 pub const PORT: &str = "Port";
 pub const OUTGOING_SERVER: &str = "Outgoing server";
 pub const OUTGOING_SERVER_EXAMPLE: &str = "smtp.example.org";

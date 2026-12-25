@@ -332,6 +332,24 @@ impl Stored<'_> {
             .await
     }
 
+    /// The draft that took the place of `old`, which is gone, when a fetch put one there.
+    pub async fn successor(&self, old: DraftId) -> Result<Option<DraftId>, CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                let mut at = old;
+                // Each replacement is a new draft, so the chain ends.
+                while let Some(next) = mail_store::draft::successor(&mut read, at).await? {
+                    if crate::read::draft(&mut read, next).await?.is_some() {
+                        return Ok(Some(next));
+                    }
+                    at = next;
+                }
+                Ok(None)
+            })
+            .await
+    }
+
     pub async fn drafts(&self, account: AccountId) -> Result<Vec<Draft>, CallError> {
         self.0
             .on_runtime(async move |client| {

@@ -153,6 +153,7 @@ pub fn beside(mut shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Compos
             }
         }
     });
+    use_moves(shell);
     let draft = shell.read().composing?;
     // The answer of the last draft is not this draft's.
     let (_, standing) = (*read.read()).flatten().filter(|(of, _)| *of == draft)?;
@@ -164,6 +165,32 @@ pub fn beside(mut shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Compos
         reply: matches!(standing, Standing::Under(_)),
         page: rsx! { ComposerPage { key: "{draft}", draft, shell, standing } },
     })
+}
+
+/// Take the composer along when its page's draft was gone, and the page went to another or closed
+/// ([`Desk::moves`]). For whatever draws the page.
+pub(crate) fn use_moves(mut shell: Signal<Shell>) {
+    let desk = use_context::<Desk>();
+    use_effect(move || {
+        if desk.moves.read().is_empty() {
+            return;
+        }
+        let mut moves = desk.moves;
+        let moved = std::mem::take(&mut *moves.write());
+        let mut shell = shell.write();
+        for (old, new) in moved {
+            shell.forget_reply(old);
+            if shell.draft_cursor == Some(old) {
+                shell.draft_cursor = new;
+            }
+            if shell.composing == Some(old) {
+                match new {
+                    Some(new) => shell.compose(new),
+                    None => shell.close_composer(),
+                }
+            }
+        }
+    });
 }
 
 /// Whether a page standing so is still in its place while `open` is the open conversation.

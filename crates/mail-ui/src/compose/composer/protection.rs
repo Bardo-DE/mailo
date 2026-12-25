@@ -11,6 +11,7 @@
 use super::props::ChoiceRow;
 use dioxus::prelude::*;
 use mail_domain::{Draft, Mode};
+use ui_components::components::content::label::{Label, LabelStyle};
 use ui_components::prelude::*;
 
 use super::page::{Float, Page};
@@ -172,6 +173,10 @@ pub(crate) fn ProtectionRow(page: Signal<Page>) -> Element {
                 let mut page = page;
                 pick(&mut page.write(), &key);
             },
+        }
+        Label {
+            text: mail_ui_model::copy::fields::PROTECTED_STAYS_HERE.to_owned(),
+            style: LabelStyle::Footnote,
         }
     }
 }

@@ -681,7 +681,7 @@ fn a_send_is_an_import_and_a_submission_with_the_envelope_named() {
                 "emails": { "draft": {
                     "blobId": "Gblob",
                     "mailboxIds": { "mbD": true },
-                    "keywords": { "$draft": true, "$seen": true }
+                    "keywords": { "$draft": true, "$seen": true, "mailo-submitting": true }
                 } }
             }, "import"],
             ["EmailSubmission/set", {
@@ -699,6 +699,7 @@ fn a_send_is_an_import_and_a_submission_with_the_envelope_named() {
                 } },
                 "onSuccessUpdateEmail": { "#send": {
                     "keywords/$draft": null,
+                    "keywords/mailo-submitting": null,
                     "mailboxIds/mbD": null,
                     "mailboxIds/mbS": true
                 } }

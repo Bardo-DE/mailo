@@ -2,8 +2,8 @@
 //!
 //! Flags, filing, moving to a folder, copying, labels and keywords are `Email/set` patches; an
 //! upload is `Email/import`; a send is an import and an `EmailSubmission/set` together; folder
-//! work is `Mailbox/set`; a draft's copy in Drafts is an `Email/query` for the copies already
-//! there, an import and an `Email/set` destroying those found. Destroying an email is done only
+//! work is `Mailbox/set`; the copies of drafts in Drafts are [`super::drafts`]'s. Destroying an
+//! email is done only
 //! for one the user deleted forever from Trash or Junk, and is checked against the server's own
 //! view before it is asked for.
 //!
@@ -11,7 +11,7 @@
 //! others were not changed.
 
 use super::{Client, Jmap, at, email_ids};
-use crate::{Action, Answer, Did, Error, Got, Letter, Remote, Submit};
+use crate::{Action, Answer, Did, Drafts, Error, Got, Letter, Remote, Submit};
 use mail_domain::{DeliveryReport, JmapEmailId, JmapMailboxId, MailboxRole, RemoteRef, SystemFlag};
 use mail_proto::jmap::{
     self, CORE, Dsn, EmailSummary, Filed, Identity, Ids, MAIL, Mailboxes, SUBMISSION, SetResult,
@@ -105,13 +105,9 @@ impl Jmap {
                 did.push(Did::Kept(made));
                 return Ok(());
             }
-            Action::Draft {
-                folder,
-                message_id,
-                raw,
-            } => {
+            Action::DropDraft { folder, message_id } => {
                 return self
-                    .draft_copy(&client, &mailboxes, &folder, &message_id, raw, did)
+                    .drop_drafts(&client, &mailboxes, &folder, &message_id, did)
                     .await;
             }
             Action::Folder(work) => {
@@ -136,7 +132,7 @@ impl Jmap {
 
     /// One `Email/set`: `did` has every email changed or already gone, and it succeeds when that
     /// is all of them.
-    async fn set(
+    pub(super) async fn set(
         &self,
         client: &Client,
         update: Vec<(JmapEmailId, Patch)>,
@@ -242,24 +238,20 @@ impl Jmap {
         Ok(found.into_iter().map(|e| e.id).collect())
     }
 
-    /// Put `raw` in the Drafts mailbox at `folder` in place of the draft's copies already there,
-    /// or with no `raw` only remove them.
+    /// Destroy every copy of the draft whose `Message-ID` is `message_id` in the Drafts mailbox
+    /// at `folder`.
     ///
-    /// The copies are found by the draft's `Message-ID` first, the new one imported with `$draft`
-    /// and `$seen`, and then those found destroyed, so a request cut off part way leaves a copy
-    /// too many and never none. Only an email with `$draft`, in Drafts and nowhere else, is
-    /// destroyed: one another client has since filed anywhere else is not a draft any more, and
-    /// one without the keyword is not a copy at all. The sent message itself carries the same
-    /// `Message-ID`, and on a server with no Sent mailbox it is kept in Drafts: destroying it
-    /// would take the only copy of what was sent. A Drafts mailbox gone since this was queued
-    /// leaves nothing to keep a copy in, and nothing is done.
-    async fn draft_copy(
+    /// Only an email with `$draft`, in Drafts and nowhere else, is destroyed: one another client
+    /// has since filed anywhere else is not a draft any more, and one without the keyword is not
+    /// a copy at all. The sent message itself carries the same `Message-ID`, and on a server with
+    /// no Sent mailbox it is kept in Drafts: destroying it would take the only copy of what was
+    /// sent. A Drafts mailbox gone since this was queued leaves nothing to remove.
+    async fn drop_drafts(
         &self,
         client: &Client,
         mailboxes: &Mailboxes,
         folder: &str,
         message_id: &str,
-        raw: Option<Vec<u8>>,
         did: &mut Vec<Did>,
     ) -> Result<(), Error> {
         let Some(drafts) = mailboxes.id_for_path(folder) else {
@@ -267,7 +259,7 @@ impl Jmap {
         };
         if mailboxes.id_for_role(MailboxRole::Drafts) != Some(drafts) {
             return Err(permanent(format!(
-                "{folder:?} is not the server's Drafts mailbox, so no draft was kept in it"
+                "{folder:?} is not the server's Drafts mailbox, so nothing was removed from it"
             )));
         }
         let account = &client.session.account;
@@ -288,17 +280,9 @@ impl Jmap {
         let found: Vec<JmapEmailId> =
             EmailSummary::parse_list(responses.answer("g", "Email/get")?)?
                 .into_iter()
-                .filter(|e| e.keywords.iter().any(|k| k.eq_ignore_ascii_case("$draft")))
-                .filter(|e| only_in(e, &[drafts]))
+                .filter(|e| is_draft(e, drafts))
                 .map(|e| e.id)
                 .collect();
-        if let Some(raw) = raw {
-            let blob = client.upload(raw).await?;
-            let keywords = [SystemFlag::Draft, SystemFlag::Seen].map(|f| keyword_of(&f));
-            let call = jmap::email_import(account, &blob, drafts, &keywords, None, "i");
-            let made = imported(client, call, "keeping the draft on the server").await?;
-            did.push(Did::Kept(made));
-        }
         self.set(client, Vec::new(), found, did).await
     }
 
@@ -361,6 +345,10 @@ impl Jmap {
 }
 
 impl Remote for Jmap {
+    fn drafts(&self) -> Option<&dyn Drafts> {
+        Some(self)
+    }
+
     /// Each action is one request that changes anything, so there is nowhere to stop it part way:
     /// `cancel` is looked at before it.
     fn carry_out<'a>(
@@ -398,8 +386,17 @@ impl Submit for Jmap {
     }
 }
 
+/// Whether `email` has `$draft` and is in the Drafts mailbox `drafts` alone.
+pub(super) fn is_draft(email: &EmailSummary, drafts: &JmapMailboxId) -> bool {
+    email
+        .keywords
+        .iter()
+        .any(|k| k.eq_ignore_ascii_case("$draft"))
+        && only_in(email, &[drafts])
+}
+
 /// Run one `Email/import`, answering where the message went if the server said.
-async fn imported(
+pub(super) async fn imported(
     client: &Client,
     call: jmap::Call,
     what: &str,
@@ -421,7 +418,7 @@ fn only_in(email: &EmailSummary, mailboxes: &[&JmapMailboxId]) -> bool {
     !email.mailbox_ids.is_empty() && email.mailbox_ids.iter().all(|m| mailboxes.contains(&m))
 }
 
-fn permanent(text: String) -> Error {
+pub(super) fn permanent(text: String) -> Error {
     Error::Proto(ProtoError::Refused {
         kind: Refusal::Permanent,
         text,

@@ -64,6 +64,8 @@ pub struct State {
     pub token: Option<String>,
     /// An email `Email/set` refuses to change or destroy, with `forbidden`.
     pub refuse_update: Option<String>,
+    /// The next `Email/import` is done, and the connection dropped before it is answered.
+    pub lose_import_answer: bool,
     /// The oldest state `Email/changes` can still report from.
     pub oldest: u64,
     /// Most ids `Email/changes` answers in one call; no limit when `None`.
@@ -298,6 +300,12 @@ async fn connection(fake: Fake, sock: tokio::net::TcpStream) {
         ("POST", "/api/") => {
             let request: Value = serde_json::from_slice(&body).unwrap();
             let answer = api(&fake, &request);
+            let imported = answer["methodResponses"]
+                .as_array()
+                .is_some_and(|all| all.iter().any(|one| one[0] == "Email/import"));
+            if imported && std::mem::take(&mut fake.state.lock().unwrap().lose_import_answer) {
+                return;
+            }
             respond(
                 &mut sock,
                 "200 OK",
@@ -780,6 +788,13 @@ fn describe(state: &State, email: &Email, properties: &[String]) -> Value {
                     .collect::<Vec<_>>()
             ),
             "preview" => json!(""),
+            "messageId" => json!(
+                headers(raw)
+                    .into_iter()
+                    .filter(|(n, _)| n.eq_ignore_ascii_case("message-id"))
+                    .map(|(_, v)| v.trim().trim_matches(['<', '>']).to_owned())
+                    .collect::<Vec<_>>()
+            ),
             "hasAttachment" => json!(false),
             _ => Value::Null,
         };

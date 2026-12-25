@@ -1,10 +1,10 @@
 //! A draft's copy in the Drafts folder over IMAP, as bytes on the wire.
 //!
-//! The second place this client sets `\Deleted`, so the traces pin what it may send: a search
-//! for the draft's `Message-ID` before anything else, the upload, and then `UID STORE
-//! +FLAGS.SILENT (\Deleted)` and `UID EXPUNGE` of exactly the UIDs that search found, in a folder
-//! the server lists as Drafts. Without `UIDPLUS` the old copies are marked and left; a bare
-//! `EXPUNGE` never appears.
+//! The second place this client sets `\Deleted`, so the traces pin what it may send: an upload
+//! marks nothing, a removal is `UID STORE +FLAGS.SILENT (\Deleted)` and `UID EXPUNGE` of exactly
+//! the one copy's UID, or of those a search for the draft's `Message-ID` found, in a folder the
+//! server lists as Drafts. Without `UIDPLUS` the copies are marked and left; a bare `EXPUNGE`
+//! never appears.
 //!
 //! SYNTHETIC traces, written from RFC 3501 §6.4.4 (`HEADER`), §6.3.11 (`APPEND`) and RFC 4315
 //! §2.1 (`UID EXPUNGE`).
@@ -13,7 +13,7 @@ use crate::common;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use common::{Driven, password_backend, replay};
+use common::{Driven, Ended, password_backend, replay};
 use mail_domain::testing::account;
 use mail_domain::*;
 use mail_proto::backend::{Ask, Told};
@@ -60,8 +60,8 @@ fn drop_draft() -> Driven {
     )
 }
 
-/// Signed in, asked what the server offers (`capabilities`), Drafts selected, and the search.
-fn prelude(capabilities: &str) -> String {
+/// Signed in, asked what the server offers (`capabilities`), Drafts selected, and `search`.
+fn prelude_to(capabilities: &str, search: &str) -> String {
     format!(
         "S: * OK ready\n\
          C: a001 LOGIN \"ada@example.test\" \"hunter2\"\n\
@@ -73,12 +73,19 @@ fn prelude(capabilities: &str) -> String {
          S: * 3 EXISTS\n\
          S: * OK [UIDVALIDITY 900] ok\n\
          S: a003 OK [READ-WRITE] done\n\
-         C: a004 UID SEARCH DRAFT HEADER Message-ID \"<{ID}>\"\n"
+         C: a004 {search}\n"
     )
 }
 
-/// The upload, as command `tag`: the line, the server's `+`, and the literal.
-fn append(tag: &str) -> String {
+fn prelude(capabilities: &str) -> String {
+    prelude_to(
+        capabilities,
+        &format!("UID SEARCH DRAFT HEADER Message-ID \"<{ID}>\""),
+    )
+}
+
+/// The upload, as command `tag`: the line, the server's `+`, the literal, and `done`.
+fn append(tag: &str, done: &str) -> String {
     let mut literal = RAW.to_vec();
     literal.extend_from_slice(b"\r\n");
     format!(
@@ -86,83 +93,168 @@ fn append(tag: &str) -> String {
          S: + Ready for literal data\n\
          C64: {}\n\
          S: * 4 EXISTS\n\
-         S: {tag} OK APPEND completed\n",
+         S: {tag} OK {done}APPEND completed\n",
         STANDARD.encode(&literal)
     )
 }
 
-#[test]
-fn a_first_copy_is_searched_for_then_uploaded_and_nothing_is_marked() {
-    let trace = format!(
-        "# Nothing carries the draft's Message-ID yet: the upload, and nothing after it.\n\
-         {}\
-         S: * SEARCH\n\
-         S: a004 OK done\n\
-         {}\
-         DONE\n",
-        prelude("IMAP4rev1 UIDPLUS"),
-        append("a005"),
-    );
-    assert_eq!(replay(&mut keep(), &trace).unwrap(), Told::Applied);
+fn at(uid: u32) -> Told {
+    Told::Appended {
+        remote: Some(RemoteRef::Imap {
+            mailbox: "Drafts".to_owned(),
+            uidvalidity: 900,
+            uid,
+        }),
+    }
 }
 
 #[test]
-fn the_copies_found_before_the_upload_are_marked_and_expunged_by_uid_after_it() {
-    let trace = format!(
-        "# Two earlier copies, 4 and 6: one an upload cut off before its answer. Found first,\n\
-         # so the new copy is never among them, and removed only once it is there.\n\
-         {}\
-         S: * SEARCH 4 6\n\
-         S: a004 OK done\n\
-         {}\
-         C: a006 UID STORE 4,6 +FLAGS.SILENT (\\Deleted)\n\
-         S: a006 OK Store completed\n\
-         C: a007 UID EXPUNGE 4,6\n\
-         S: * 3 EXPUNGE\n\
-         S: * 2 EXPUNGE\n\
-         S: a007 OK Expunge completed\n\
-         DONE\n",
-        prelude("IMAP4rev1 UIDPLUS"),
-        append("a005"),
-    );
-    assert_eq!(replay(&mut keep(), &trace).unwrap(), Told::Applied);
-}
-
-#[test]
-fn without_uidplus_the_old_copies_are_marked_and_left_unexpunged() {
-    let trace = format!(
-        "# No UIDPLUS: only a bare EXPUNGE could remove them, and it would take every other\n\
-         # \\Deleted message in Drafts with them. Marked, and the walk ends there.\n\
-         {}\
-         S: * SEARCH 4\n\
-         S: a004 OK done\n\
-         {}\
-         C: a006 UID STORE 4 +FLAGS.SILENT (\\Deleted)\n\
-         S: a006 OK Store completed\n\
-         DONE\n",
-        prelude("IMAP4rev1"),
-        append("a005"),
-    );
-    assert_eq!(replay(&mut keep(), &trace).unwrap(), Told::Applied);
-}
-
-#[test]
-fn an_imap4rev2_server_expunges_the_old_copies_without_advertising_uidplus() {
+fn an_upload_takes_the_address_the_server_gives_and_marks_nothing() {
+    let search = format!("UID SEARCH UNDELETED DRAFT HEADER Message-ID \"<{ID}>\"");
     let trace = format!(
         "{}\
          S: * SEARCH 4\n\
          S: a004 OK done\n\
          {}\
-         C: a006 UID STORE 4 +FLAGS.SILENT (\\Deleted)\n\
+         C: a006 {search}\n\
+         S: * SEARCH 4 9\n\
          S: a006 OK done\n\
-         C: a007 UID EXPUNGE 4\n\
-         S: * 3 EXPUNGE\n\
-         S: a007 OK done\n\
          DONE\n",
-        prelude("IMAP4rev1 IMAP4rev2"),
-        append("a005"),
+        prelude_to("IMAP4rev1 UIDPLUS", &search),
+        append("a005", "[APPENDUID 900 9] "),
     );
-    assert_eq!(replay(&mut keep(), &trace).unwrap(), Told::Applied);
+    assert_eq!(replay(&mut keep(), &trace).unwrap(), at(9));
+}
+
+#[test]
+fn without_appenduid_the_one_new_copy_the_search_finds_is_the_upload() {
+    // (found after the upload, what it says of where it landed)
+    let cases = [
+        ("4 9", at(9)),
+        ("4", Told::Appended { remote: None }),
+        ("4 9 10", Told::Appended { remote: None }),
+    ];
+    let search = format!("UID SEARCH UNDELETED DRAFT HEADER Message-ID \"<{ID}>\"");
+    for (after, want) in cases {
+        let trace = format!(
+            "{}\
+             S: * SEARCH 4\n\
+             S: a004 OK done\n\
+             {}\
+             C: a006 {search}\n\
+             S: * SEARCH {after}\n\
+             S: a006 OK done\n\
+             DONE\n",
+            prelude_to("IMAP4rev1", &search),
+            append("a005", ""),
+        );
+        assert_eq!(replay(&mut keep(), &trace).unwrap(), want, "{after}");
+    }
+}
+
+fn remove() -> Driven {
+    Driven::new(
+        password_backend(caps()),
+        Ask::RemoveDraft {
+            remote: RemoteRef::Imap {
+                mailbox: "Drafts".to_owned(),
+                uidvalidity: 900,
+                uid: 4,
+            },
+        },
+    )
+}
+
+#[test]
+fn removing_a_copy_marks_and_expunges_that_uid_alone() {
+    let trace = format!(
+        "{}\
+         S: * SEARCH 4\n\
+         S: a004 OK done\n\
+         C: a005 UID STORE 4 +FLAGS.SILENT (\\Deleted)\n\
+         S: a005 OK done\n\
+         C: a006 UID EXPUNGE 4\n\
+         S: * 3 EXPUNGE\n\
+         S: a006 OK done\n\
+         DONE\n",
+        prelude_to("IMAP4rev1 UIDPLUS", "UID SEARCH UID 4 DRAFT"),
+    );
+    assert_eq!(replay(&mut remove(), &trace).unwrap(), Told::Applied);
+}
+
+#[test]
+fn without_uidplus_a_removed_copy_is_marked_and_left_unexpunged() {
+    let trace = format!(
+        "# No UIDPLUS: only a bare EXPUNGE could remove it, and it would take every other\n\
+         # \\Deleted message in Drafts with it.\n\
+         {}\
+         S: * SEARCH 4\n\
+         S: a004 OK done\n\
+         C: a005 UID STORE 4 +FLAGS.SILENT (\\Deleted)\n\
+         S: a005 OK done\n\
+         DONE\n",
+        prelude_to("IMAP4rev1", "UID SEARCH UID 4 DRAFT"),
+    );
+    assert_eq!(replay(&mut remove(), &trace).unwrap(), Told::Applied);
+}
+
+const EXAMINED: &str = "S: * OK ready\n\
+     C: a001 LOGIN \"ada@example.test\" \"hunter2\"\n\
+     S: a001 OK logged in\n\
+     C: a002 EXAMINE \"Drafts\"\n\
+     S: * OK [UIDVALIDITY 900] ok\n\
+     S: a002 OK [READ-ONLY] done\n";
+
+fn copy_at(uid: u32) -> RemoteRef {
+    RemoteRef::Imap {
+        mailbox: "Drafts".to_owned(),
+        uidvalidity: 900,
+        uid,
+    }
+}
+
+#[test]
+fn a_listing_of_drafts_is_one_search_and_asks_for_no_header() {
+    let trace = format!(
+        "{EXAMINED}\
+         C: a003 UID SEARCH UNDELETED DRAFT\n\
+         S: * SEARCH 4 9\n\
+         S: a003 OK done\n\
+         DONE\n"
+    );
+    let mut list = Driven::new(
+        password_backend(caps()),
+        Ask::ListDrafts {
+            mailbox: drafts("Drafts"),
+        },
+    );
+    assert_eq!(
+        replay(&mut list, &trace).unwrap(),
+        Told::Drafts {
+            uidvalidity: 900,
+            listed: vec![copy_at(4), copy_at(9)],
+        }
+    );
+}
+
+#[test]
+fn a_draft_asked_about_and_not_described_is_refused() {
+    let trace = format!(
+        "{EXAMINED}\
+         C: a003 UID FETCH 4 (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         S: a003 OK done\n\
+         FAIL Malformed\n"
+    );
+    let mut describe = Driven::new(
+        password_backend(caps()),
+        Ask::DescribeDrafts {
+            remotes: vec![copy_at(4)],
+        },
+    );
+    assert!(matches!(
+        replay(&mut describe, &trace),
+        Ended::Failed(ProtoError::Malformed(_))
+    ));
 }
 
 #[test]

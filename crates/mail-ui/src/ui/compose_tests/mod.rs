@@ -229,6 +229,7 @@ fn PageHarness(draft: Draft) -> Element {
     mail_ui_kit::prefs::use_prefs(dirs.as_ref());
     let desk = use_desk(today, spaces, dirs.clone());
     use_hook(|| shell.write().compose(draft.id));
+    crate::compose::composer::use_moves(shell);
     DESK.with(|slot| slot.set(Some(desk)));
     SHELL.with(|slot| slot.set(Some(shell)));
     let open = shell.read().composing;

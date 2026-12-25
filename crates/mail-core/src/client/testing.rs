@@ -29,6 +29,35 @@ pub mod core {
 /// A read or write transaction on a test's store, for the scene the core's operations above set.
 pub use mail_store::{in_read, in_write};
 
+/// What a fetch of the server's Drafts does with a draft changed on another device: `newer` is
+/// stored and takes the place of `old`, which goes.
+///
+/// # Panics
+///
+/// When the store refuses the write.
+pub async fn draft_replaced(store: &Store, old: mail_domain::DraftId, newer: &mail_domain::Draft) {
+    use mail_domain::{Change, ChangeId, Patch};
+    mail_store::in_write!(store, |write| {
+        crate::write::apply(
+            &mut write,
+            &newer.account,
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![
+                    Change::DraftUpsert(Box::new(newer.clone())),
+                    Change::DraftDelete(old),
+                ],
+            },
+            newer.updated,
+        )
+        .await
+        .expect("the newer draft is written");
+        mail_store::draft::replaced(&mut write, old, newer.id)
+            .await
+            .expect("the old draft is recorded as replaced");
+    });
+}
+
 /// What the runtime below the core keeps, read back by a test that checks it was written.
 pub mod runtime {
     pub use crate::runtime::{pass, pgp};

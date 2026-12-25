@@ -396,7 +396,7 @@ impl Remote for Pop3 {
                 | Action::Copy { .. }
                 | Action::Expunge { .. }
                 | Action::Destroy { .. }
-                | Action::Draft { .. } => Ok(()),
+                | Action::DropDraft { .. } => Ok(()),
             };
             done.map_or_else(Got::none, |()| Got::nothing())
         })

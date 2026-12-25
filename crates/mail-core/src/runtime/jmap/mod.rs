@@ -5,6 +5,7 @@
 use crate::runtime::courier::Courier;
 use crate::runtime::pass::due_alarm;
 use crate::runtime::sending::Login;
+use crate::runtime::server_drafts::Untried;
 use crate::runtime::{RuntimeError, Searched, SyncReport, Woke};
 use jiff::Timestamp;
 use mail_auth::TokenSource;
@@ -66,6 +67,7 @@ impl JmapEngine {
                 since: None,
                 synced: Vec::new(),
                 plan,
+                untried: Untried::Off,
             },
             pushes: false,
             outbox_every: Duration::from_secs(15),
@@ -223,6 +225,16 @@ impl JmapEngine {
             .await
     }
 
+    /// Bring this account's drafts and the copies of them on its server into step
+    /// ([`crate::runtime::drafts`]).
+    pub async fn sync_drafts(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        self.courier.sync_drafts(&self.server, cancel, now).await
+    }
+
     /// Send what the outbox holds, and nothing once `cancel` has fired. What stops it part way is
     /// in the report beside what had gone, not an error.
     pub async fn drain_outbox(
@@ -245,7 +257,15 @@ impl JmapEngine {
                 &mut report,
             )
             .await;
-        if let Err(e) = drained {
+        let removed = match drained {
+            Ok(()) => {
+                self.courier
+                    .remove_dropped_drafts(&self.server, cancel, now, &mut report)
+                    .await
+            }
+            failed => failed,
+        };
+        if let Err(e) = removed {
             report.saw(&e.retry());
             report.needs_attention.push(e.to_string());
         }

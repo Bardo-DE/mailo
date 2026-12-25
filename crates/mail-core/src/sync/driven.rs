@@ -90,6 +90,16 @@ pub trait Driven {
         Ok(SyncReport::default())
     }
 
+    /// Bring the drafts here and their copies on the server into step, for an engine whose
+    /// server keeps drafts written on other devices.
+    async fn drafts(
+        &mut self,
+        _cancel: &CancellationToken,
+        _now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        Ok(())
+    }
+
     async fn drain(
         &mut self,
         cancel: &CancellationToken,
@@ -179,6 +189,14 @@ impl Driven for ImapEngine {
         self.fetch_remote_parts(mailbox, cancel, budget).await
     }
 
+    async fn drafts(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        unless_stopped(self.sync_drafts(cancel, now).await)
+    }
+
     async fn drain(
         &mut self,
         cancel: &CancellationToken,
@@ -259,6 +277,14 @@ impl Driven for GraphEngine {
             self.fetch_bodies(mailbox, cancel, now, budget, report)
                 .await,
         )
+    }
+
+    async fn drafts(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        unless_stopped(self.sync_drafts(cancel, now).await)
     }
 
     async fn drain(
@@ -404,6 +430,14 @@ impl Driven for JmapEngine {
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
         unless_stopped(self.fetch_bodies(cancel, now, budget, report).await)
+    }
+
+    async fn drafts(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        unless_stopped(self.sync_drafts(cancel, now).await)
     }
 
     async fn drain(

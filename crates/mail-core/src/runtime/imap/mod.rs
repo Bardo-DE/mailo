@@ -6,6 +6,7 @@ mod wait;
 use crate::runtime::courier::{Courier, PartBudget};
 use crate::runtime::pass::OUTBOX_LOOK;
 use crate::runtime::sending::{self, Login};
+use crate::runtime::server_drafts::Untried;
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{RuntimeError, Searched, SyncReport};
 use jiff::Timestamp;
@@ -124,6 +125,7 @@ impl ImapEngine {
                 since: None,
                 synced: Vec::new(),
                 plan,
+                untried: Untried::Off,
             },
             believed,
             secrets,
@@ -238,7 +240,25 @@ impl ImapEngine {
         self.server.let_go().await;
     }
 
-    /// Drain the outbox ([`Courier::drain`]).
+    /// Sync Gmail's drafts as other accounts' are. It is built against a fake and waits for a
+    /// look at a real account ([`Untried`]).
+    pub fn with_gmail_drafts_awaiting_a_real_account(mut self) -> Self {
+        self.courier.untried = Untried::AwaitingARealAccount;
+        self
+    }
+
+    /// Bring this account's drafts and the copies of them on its server into step
+    /// ([`crate::runtime::drafts`]), where it keeps them.
+    pub async fn sync_drafts(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        self.courier.sync_drafts(&self.server, cancel, now).await
+    }
+
+    /// Drain the outbox ([`Courier::drain`]), then remove the draft copies it, or a discard,
+    /// left to go.
     pub async fn drain_outbox(
         &mut self,
         cancel: &CancellationToken,
@@ -267,6 +287,9 @@ impl ImapEngine {
                 now,
                 &mut report,
             )
+            .await?;
+        self.courier
+            .remove_dropped_drafts(&self.server, cancel, now, &mut report)
             .await?;
         Ok(report)
     }

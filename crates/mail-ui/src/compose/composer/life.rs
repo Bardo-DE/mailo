@@ -10,7 +10,7 @@ use mail_core::client::Vault;
 use mail_core::client::compose::Leaves;
 use mail_domain::*;
 use mail_logic::picture::PictureSize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -44,6 +44,51 @@ struct Ledger {
     queued: Mutex<BTreeMap<DraftId, PictureSize>>,
     /// When each draft's copy was last queued for the server ([`keep_on_server`]).
     kept: Mutex<Kept>,
+    words: Mutex<Words>,
+}
+
+/// What is known of the drafts under the pages, for the case one is gone while open: a fetch put
+/// a newer one in its place, or it was removed elsewhere.
+#[derive(Debug, Default)]
+struct Words {
+    /// Each draft as it was last read or written.
+    last: BTreeMap<DraftId, Draft>,
+    /// The drafts this client discarded, whose pages are not written back.
+    discarded: BTreeSet<DraftId>,
+    /// The draft a page's unsaved words went to when its own was gone.
+    moved: BTreeMap<DraftId, DraftId>,
+}
+
+impl Words {
+    /// The draft the words of `draft`'s page are in now.
+    fn at(&self, mut draft: DraftId) -> DraftId {
+        // Each move is to a new draft, so the chain ends.
+        while let Some(next) = self.moved.get(&draft) {
+            draft = *next;
+        }
+        draft
+    }
+
+    /// What `draft` last was, for a page of its unsaved words to be written from if it is gone.
+    fn apart(&self, draft: DraftId) -> Option<Draft> {
+        if self.discarded.contains(&draft) {
+            return None;
+        }
+        self.last.get(&draft).cloned()
+    }
+
+    fn read(&mut self, stored: &Draft) {
+        self.discarded.remove(&stored.id);
+        self.last.insert(stored.id, stored.clone());
+    }
+
+    /// `stored` was written for the draft `asked`.
+    fn wrote(&mut self, asked: DraftId, stored: &Draft) {
+        if stored.id != asked {
+            self.moved.insert(asked, stored.id);
+        }
+        self.read(stored);
+    }
 }
 
 impl Ledger {
@@ -55,6 +100,10 @@ impl Ledger {
         self.queued.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn words(&self) -> MutexGuard<'_, Words> {
+        self.words.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn stamp(&self) -> u64 {
         self.stamps.fetch_add(1, Ordering::Relaxed) + 1
     }
@@ -62,6 +111,22 @@ impl Ledger {
 
 fn ledger(client: &Client) -> Arc<Ledger> {
     client.local()
+}
+
+/// The stored draft was read: what a page of it is written from should it be gone.
+pub(super) fn note(client: &Client, stored: &Draft) {
+    ledger(client).words().read(stored);
+}
+
+/// The draft the words of `draft`'s page are in: `draft`, unless it was gone when they were
+/// written.
+pub(super) fn moved(client: &Client, draft: DraftId) -> DraftId {
+    ledger(client).words().at(draft)
+}
+
+/// Whether this client discarded `draft`.
+pub(super) fn discarded(client: &Client, draft: DraftId) -> bool {
+    ledger(client).words().discarded.contains(&draft)
 }
 
 /// Ready a page that was put aside to be written on again, exactly as it was left.
@@ -123,9 +188,19 @@ pub fn flush(client: &Client, page: &Page) {
         written.insert(draft, stamp);
         Some(written)
     };
-    client
-        .compose()
-        .save_behind(draft, turn, move |base| taken.apply_to(base, now));
+    let ledger = self::ledger(client);
+    let (at, apart) = {
+        let words = ledger.words();
+        let at = words.at(draft);
+        (at, words.apart(at))
+    };
+    client.compose().save_behind(
+        at,
+        turn,
+        apart,
+        move |base| taken.apply_to(base, now),
+        move |stored| ledger.words().wrote(at, stored),
+    );
 }
 
 /// The page for `draft`, built from the stored draft, written as [`format_of`] says under
@@ -133,6 +208,7 @@ pub fn flush(client: &Client, page: &Page) {
 pub async fn load(client: &Client, draft: DraftId, compose: &ComposeSettings) -> Option<Page> {
     // A draft the client cannot read has no page to open.
     let stored = client.stored().draft(draft).await.ok()?;
+    note(client, &stored);
     let attached = client.compose().attached_to(&stored).await;
     let inline = client.compose().inline_parts(&stored).await;
     // Nobody is suggested until something is typed: the book is asked then, for that text.
@@ -181,7 +257,7 @@ pub async fn save(client: &Client, page: &mut Page, now: Timestamp) -> Result<Dr
         // A later page of this draft was written first, which holds these words and more.
         None => client
             .stored()
-            .draft(page.draft)
+            .draft(moved(client, page.draft))
             .await
             .map_err(|e| e.to_string())?,
     };
@@ -250,8 +326,12 @@ pub async fn discard(
 ) -> Result<String, mail_core::client::CallError> {
     let ledger = ledger(client);
     let mut written = ledger.written().await;
-    let done = client.compose().discard(draft).await?;
-    written.insert(draft, ledger.stamp());
+    let at = ledger.words().at(draft);
+    let done = client.compose().discard(at).await?;
+    for draft in [draft, at] {
+        written.insert(draft, ledger.stamp());
+        ledger.words().discarded.insert(draft);
+    }
     Ok(done)
 }
 
@@ -320,60 +400,84 @@ pub async fn keep_on_server(
 }
 
 /// Write `page` over its stored draft in one transaction, which refuses one on its way or sent.
+/// Unsaved words whose draft is gone become a draft of their own, which is what is returned;
+/// a draft discarded here, or a page with nothing unsaved, is not written back.
 async fn put(client: &Client, page: &Page, now: Timestamp) -> Result<Draft, String> {
+    let ledger = ledger(client);
+    let (at, apart) = {
+        let words = ledger.words();
+        let at = words.at(page.draft);
+        let apart = (page.saved == Saved::Dirty)
+            .then(|| words.apart(at))
+            .flatten();
+        (at, apart)
+    };
     let taken = page.clone();
-    client
+    let stored = client
         .compose()
-        .rewrite(page.draft, move |base| taken.apply_to(base, now))
+        .rewrite(at, apart, move |base| taken.apply_to(base, now))
         .await
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| mail_ui_model::copy::empty::DRAFT_GONE.to_owned())
+        .ok_or_else(|| mail_ui_model::copy::empty::DRAFT_GONE.to_owned())?;
+    ledger.words().wrote(at, &stored);
+    Ok(stored)
 }
 
 /// What became of a page put aside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Aside {
-    /// Its draft is kept, to be listed where drafts put aside are.
-    Kept,
+    /// Its words are kept in this draft, to be listed where drafts put aside are.
+    Kept(DraftId),
     /// Nothing was put in it ([`Draft::untouched`]): closing a composer opened by mistake leaves
     /// no draft behind.
     Thrown,
-    /// It was queued or sent while its view was going: nothing is put aside.
+    /// It was queued, sent or removed while its view was going: nothing is put aside.
     Left,
 }
 
 /// Save a page its view has left, as it was when `stamp` was taken, and keep a copy of it on the
-/// server, or throw its draft away when nothing was put in it.
+/// server, or throw its draft away when nothing was put in it. A page that changed nothing
+/// writes nothing and uploads nothing.
 pub async fn set_aside(
     client: &Client,
     page: &Page,
     stamp: u64,
     now: Timestamp,
 ) -> Result<Aside, String> {
-    let saved = match save_stamped(client, page, stamp, now).await {
-        Ok(saved) => saved,
-        Err(why) => {
-            return match client.stored().draft(page.draft).await {
-                Ok(stored)
-                    if !matches!(stored.state, SendState::Editing | SendState::Failed { .. }) =>
-                {
-                    Ok(Aside::Left)
-                }
-                _ => Err(why),
-            };
-        }
+    let gone_or_sent = async || match client.stored().draft(moved(client, page.draft)).await {
+        Ok(stored) => !matches!(stored.state, SendState::Editing | SendState::Failed { .. }),
+        Err(why) => *why.fault() == mail_core::client::Fault::NoDraft,
     };
-    if saved.as_ref().is_some_and(Draft::untouched) {
-        discard(client, page.draft)
+    let saved = match page.saved {
+        Saved::Dirty => match save_stamped(client, page, stamp, now).await {
+            Ok(saved) => saved,
+            Err(_) if gone_or_sent().await => return Ok(Aside::Left),
+            Err(why) => return Err(why),
+        },
+        Saved::Opened | Saved::Clean if gone_or_sent().await => return Ok(Aside::Left),
+        Saved::Opened | Saved::Clean => None,
+    };
+    let draft = moved(client, page.draft);
+    let stored = match saved {
+        Some(saved) => saved,
+        None => client
+            .stored()
+            .draft(draft)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?,
+    };
+    // An empty draft another device began is that device's to throw away.
+    if stored.untouched() && !client.compose().fetched(draft).await {
+        discard(client, draft).await.map_err(|e| e.to_string())?;
         return Ok(Aside::Thrown);
     }
     // Leaving the page keeps a copy on the server now, however recently autosave kept one.
-    if let Err(why) = keep_on_server(client, page.draft, now, Keeping::Now).await {
+    if page.saved != Saved::Opened
+        && let Err(why) = keep_on_server(client, draft, now, Keeping::Now).await
+    {
         log::warn!("the draft's copy on the server was not queued: {why}");
     }
-    Ok(Aside::Kept)
+    Ok(Aside::Kept(draft))
 }
 
 /// Whether the warning bar's "Send anyway" was pressed.
@@ -506,6 +610,12 @@ pub async fn send(
         return Ok(Sent::Stopped);
     };
     let saved = save_shown(client, page, now).await?;
+    // The draft the page was on is gone, and the words are in one of their own: what Send was
+    // pressed on is not what is there now.
+    if saved.id != page.peek().draft {
+        page.write().notice = Some(mail_ui_model::copy::empty::DRAFT_KEPT_APART.to_owned());
+        return Ok(Sent::Stopped);
+    }
     let (protection, pictures) = {
         let page = page.peek();
         (page.protection, page.pictures)

@@ -13,6 +13,7 @@ use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_core::client::Client;
 use mail_core::client::Logged;
+use mail_core::client::{Fault, Watch};
 use mail_domain::{DraftId, ThreadId};
 
 use super::life;
@@ -73,6 +74,9 @@ pub struct Desk {
     pub grace: Memo<jiff::SignedDuration>,
     /// The emoji picked last, newest first: `emoji.json` in the state directory.
     pub emoji: Signal<Vec<&'static crate::compose::emoji::Emoji>>,
+    /// Pages that went to another draft, or closed, because their own was gone: each old draft,
+    /// with the one its composer goes to. Taken by the reader's column ([`super::beside`]).
+    pub(super) moves: Signal<Vec<(DraftId, Option<DraftId>)>>,
 }
 
 /// Provide the desk to everything under the app.
@@ -97,6 +101,7 @@ pub fn use_desk(today: Signal<Today>, spaces: Signal<Spaces>, dirs: Option<Windo
         today,
         spaces,
         dirs: Signal::new(dirs),
+        moves: Signal::new(Vec::new()),
     });
     // What a send queued from elsewhere asks through, to be shown on the pill.
     let queued = use_callback(move |draft| {
@@ -180,13 +185,22 @@ impl Desk {
 }
 
 /// Once the page has been still for a moment, write it through the draft save path, with a copy
-/// kept on the server now and then. It ends when the desk lets the page go.
+/// kept on the server now and then; and when drafts change in the store, look whether this one
+/// is still there ([`follow`]). It ends when the desk lets the page go.
 async fn autosave(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
+    let mut drafts = mail_ui_kit::live::client().moved_for(Watch::DRAFTS);
+    // Looked at once from the start: it may have changed as the page was built.
+    let mut look = true;
     let mut last = u64::MAX;
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(700)).await;
         if desk.page(draft) != Some(page) {
             return;
+        }
+        // An error is a client that has stopped, after which nothing changes.
+        if matches!(drafts.has_changed(), Ok(true)) {
+            drafts.mark_unchanged();
+            look = true;
         }
         let (edits, dirty) = {
             let read = page.peek();
@@ -205,10 +219,9 @@ async fn autosave(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
                 let saved = life::save_stamped(&client, &taken, stamp, now).await?;
                 // And a copy for the server's Drafts, at most every `KEEP_EVERY`. The save
                 // stands whatever becomes of it.
-                if saved.is_some()
+                if let Some(written) = &saved
                     && let Err(why) =
-                        life::keep_on_server(&client, taken.draft, now, life::Keeping::WhenDue)
-                            .await
+                        life::keep_on_server(&client, written.id, now, life::Keeping::WhenDue).await
                 {
                     log::warn!("the draft's copy on the server was not queued: {why}");
                 }
@@ -223,7 +236,118 @@ async fn autosave(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
             }
         }
         last = edits;
+        if look {
+            look = !follow(desk, draft, page).await;
+        }
     }
+}
+
+/// Take `page` with its draft as the store has it. While the draft is there the page stands. One
+/// that is gone takes the page with it: unsaved words go into a draft of their own, which the
+/// page goes over to; a page with nothing unsaved goes to the draft a fetch put in its place, or
+/// closes. `false` when this is to be asked again.
+async fn follow(desk: Desk, draft: DraftId, mut page: Signal<Page>) -> bool {
+    let client = mail_ui_kit::live::client();
+    {
+        let read = page.peek();
+        if read.phase != Phase::Writing {
+            return true;
+        }
+        // Nothing is put under an input method's composition.
+        if read.wire.composing.is_some() {
+            return false;
+        }
+    }
+    if life::moved(&client, draft) == draft {
+        match client.stored().draft(draft).await {
+            Ok(stored) => {
+                life::note(&client, &stored);
+                return true;
+            }
+            Err(why) if *why.fault() == Fault::NoDraft => {}
+            Err(why) => {
+                log::warn!("an open draft could not be read: {why}");
+                return false;
+            }
+        }
+    }
+    if desk.page(draft) != Some(page) || life::discarded(&client, draft) {
+        return true;
+    }
+    let (unsaved, edits) = {
+        let read = page.peek();
+        let typed = [&read.typed_to, &read.typed_cc, &read.typed_bcc];
+        (
+            read.saved == Saved::Dirty || typed.iter().any(|typed| !typed.trim().is_empty()),
+            read.edits,
+        )
+    };
+    if unsaved && life::moved(&client, draft) == draft {
+        let mut taken = page.peek().clone();
+        taken.saved = Saved::Dirty;
+        let stamp = life::stamp(&client);
+        if let Err(why) = life::save_stamped(&client, &taken, stamp, Timestamp::now()).await {
+            page.write().notice = Some(why);
+            return false;
+        }
+    }
+    let own = life::moved(&client, draft);
+    if own != draft {
+        let mut next = page.peek().clone();
+        next.draft = own;
+        // Written again where it now is, with whatever was typed since.
+        next.saved = Saved::Dirty;
+        next.notice = Some(mail_ui_model::copy::empty::DRAFT_KEPT_APART.to_owned());
+        move_page(desk, draft, Some(next));
+        return true;
+    }
+    let successor = match client.stored().successor(draft).await {
+        Ok(successor) => successor,
+        Err(why) => {
+            log::warn!("an open draft's successor could not be read: {why}");
+            return false;
+        }
+    };
+    let next = match successor {
+        Some(new) => life::load(&client, new, &mail_ui_kit::prefs::current().compose).await,
+        None => None,
+    };
+    // Typed while that was read: kept, as unsaved words are, the next time round.
+    if page.peek().edits != edits {
+        return false;
+    }
+    move_page(desk, draft, next);
+    true
+}
+
+/// Let go of the page of `old`, whose draft is gone, for `next`'s, when there is one: in the
+/// desk, in Today and, through [`Desk::moves`], on screen.
+fn move_page(mut desk: Desk, old: DraftId, next: Option<Page>) {
+    let new = next.as_ref().map(|page| page.draft);
+    let parked = desk
+        .today
+        .peek()
+        .parked
+        .iter()
+        .find(|parked| parked.item == old)
+        .map(|parked| (parked.space, parked.title.clone()));
+    // A page already in hand for that draft may hold words of its own.
+    if let Some(next) = next
+        && desk.page(next.draft).is_none()
+    {
+        desk.hold(next);
+    }
+    desk.release(old);
+    if let Some((space, title)) = parked {
+        let mut today = desk.today;
+        today.write().unpark(&old);
+        if let Some(new) = new {
+            let now = mail_ui_kit::today::at(Timestamp::now());
+            today.write().park(space, new, &title, now);
+        }
+        save_today(desk);
+    }
+    desk.moves.write().push((old, new));
 }
 
 /// Put the page on screen aside and close it, as Esc and Keep for Later do. Its view going is
@@ -326,10 +450,21 @@ async fn set_aside(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
             today.write().unpark(&draft);
         }
         kept => {
-            match kept {
-                // The page says what is stored now: opened again, it is compared with that.
-                Ok(_) => page.write().saved = Saved::Clean,
-                Err(why) => log::warn!("park: {why}"),
+            let at = match kept {
+                Ok(life::Aside::Kept(at)) => {
+                    // The page says what is stored now: opened again, it is compared with that.
+                    page.write().saved = Saved::Clean;
+                    at
+                }
+                Ok(life::Aside::Thrown | life::Aside::Left) => draft,
+                Err(why) => {
+                    log::warn!("park: {why}");
+                    draft
+                }
+            };
+            if at != draft {
+                desk.release(draft);
+                today.write().unpark(&draft);
             }
             let title = if snapshot.subject.trim().is_empty() {
                 "Draft".to_owned()
@@ -338,7 +473,7 @@ async fn set_aside(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
             };
             today
                 .write()
-                .park(space, draft, &title, mail_ui_kit::today::at(now));
+                .park(space, at, &title, mail_ui_kit::today::at(now));
         }
     }
     save_today(desk);

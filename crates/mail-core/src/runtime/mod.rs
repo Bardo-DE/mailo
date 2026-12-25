@@ -11,6 +11,7 @@ pub mod bimi;
 pub mod books;
 pub(crate) mod courier;
 pub mod crypto;
+pub(crate) mod drafts;
 pub mod epoch;
 pub mod error;
 pub mod graph;

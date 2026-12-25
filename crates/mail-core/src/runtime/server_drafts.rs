@@ -1,46 +1,64 @@
-//! A draft's copy in the server's Drafts mailbox: what is queued to replace it, and to remove it.
+//! A draft's copy in the server's Drafts mailbox: which accounts keep one, what goes in it, and
+//! what is queued to make it.
 //!
 //! Apple Mail and Thunderbird keep the draft being written in Drafts on the server, replace it as
 //! it changes and remove it once it is sent or thrown away, so a reply started on one device can
-//! be finished on another. The copy is the server's alone: it is never brought in here as a
-//! message (Drafts is not followed by a sync), and the draft this client holds stays the
-//! document. Every copy carries the draft's `Message-ID` ([`mail_domain::mime::draft_message_id`]), which
-//! is how each operation finds the ones before it.
+//! be finished on another. The draft held here stays the document; a link ties it to each copy,
+//! and copies written elsewhere are brought in ([`crate::runtime::drafts`]).
 
 use crate::runtime::Logged;
 use crate::runtime::RuntimeError;
 use jiff::Timestamp;
 use mail_domain::{
-    AccountCaps, ArchiveMeans, ChangeId, Draft, DraftId, MailboxRef, Patch, RemoteIntent, SendState,
+    AccountCaps, ArchiveMeans, ChangeId, Draft, DraftId, Incoming, MailboxRef, MoveExt, Patch,
+    RemoteIntent, SendState,
 };
 use mail_store::{Reads, Write};
 
-/// Whether an account with these capabilities has its drafts kept on its server at all.
-///
-/// Not on Gmail (an archive that drops the inbox label): its IMAP `EXPUNGE` in `[Gmail]/Drafts`
-/// may only take the Drafts label off an old copy and leave it in All Mail, so every autosave
-/// could leave one more copy there. Until that is checked on a real account, a Gmail draft is
-/// this client's alone, as it was before copies were kept.
-pub fn keeps_copies(caps: &AccountCaps) -> bool {
-    !matches!(caps.archive, ArchiveMeans::DropInbox)
+/// Draft syncing built against fakes, which waits for a look at a real account before it is
+/// switched on: Gmail's over IMAP, and Microsoft Graph's. [`Untried::Off`] everywhere but in a
+/// test that turns it on for one engine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Untried {
+    #[default]
+    Off,
+    AwaitingARealAccount,
 }
 
-/// The path of the server's Drafts mailbox where an account on `incoming`, with these
-/// capabilities, has its drafts kept: the one the server named, on a protocol whose server keeps
-/// the copies a client uploads ([`mail_domain::Caps::server_drafts`]: IMAP and JMAP, not POP3,
-/// local folders or Graph, whose draft has an id of its own) and not on Gmail ([`keeps_copies`]).
+/// The Drafts folder an account on `incoming`, with these capabilities, keeps copies of its
+/// drafts in: `None` when it keeps none.
 ///
-/// The one rule of whether a draft is kept on the server at all, which keeping it, replacing it
-/// and dropping it once sent all ask. Gmail is asked of only over IMAP: a JMAP server that names
-/// no archive has the same capabilities, and keeps drafts.
-pub fn drafts_folder(incoming: &mail_domain::Incoming, caps: &AccountCaps) -> Option<String> {
-    let gmail = matches!(incoming, mail_domain::Incoming::Imap(_)) && !keeps_copies(caps);
-    if !incoming.caps().server_drafts || gmail {
+/// The one rule of whether a draft is on the server at all, which keeping, removing and bringing
+/// in all ask. It takes a protocol whose server keeps what a client uploads
+/// ([`mail_domain::Caps::server_drafts`]: IMAP and JMAP, not POP3 or local folders) and a Drafts
+/// folder the server named: a guessed path is how a copy is lost.
+///
+/// Two more only as `untried` allows. Graph, which changes a draft in place. And Gmail over IMAP
+/// (an archive that drops the inbox label), where an `EXPUNGE` in `[Gmail]/Drafts` may only take
+/// the Drafts label off an old copy and leave it in All Mail, so a copy is moved to Trash and
+/// destroyed there, which takes `MOVE`. A JMAP server that names no archive has the same
+/// capabilities as Gmail, and keeps drafts.
+pub fn folder(incoming: &Incoming, caps: &AccountCaps, untried: Untried) -> Option<String> {
+    let tried = untried == Untried::AwaitingARealAccount;
+    let kept = match incoming {
+        Incoming::Graph => tried,
+        Incoming::Imap(_) if matches!(caps.archive, ArchiveMeans::DropInbox) => {
+            tried && caps.move_ext == MoveExt::Supported
+        }
+        _ => incoming.caps().server_drafts,
+    };
+    if !kept {
         return None;
     }
     caps.folders
         .path(mail_domain::MailboxRole::Drafts)
         .map(str::to_owned)
+}
+
+/// Whether `draft` is to be signed or encrypted when it is sent, which no copy of it on a server
+/// is: another device would send it in the clear.
+pub fn protected(draft: &Draft) -> bool {
+    draft.openpgp.is_some() || draft.smime.is_some()
 }
 
 /// The `Message-ID` every copy of `draft` carries, without angle brackets; `None` when the
@@ -54,32 +72,39 @@ pub async fn message_id(
         .map(|identity| mail_domain::mime::draft_message_id(draft, &identity)))
 }
 
-/// The bytes of the copy of `draft` for the server's Drafts mailbox, made from the draft as it
-/// stands now: when an upload runs, not when it was queued, so the outbox holds no bytes for it
-/// and an upload that waited sends the latest.
+/// The bytes of the copy of `draft` for the server's Drafts mailbox, carrying `message_id`, made
+/// from the draft as it stands now: when an upload runs, not when it was queued, so the outbox
+/// holds no bytes for it and an upload that waited sends the latest.
 ///
 /// `None` when there is nothing to put there any more: the draft is gone, or on its way out
-/// (its copy goes when it is sent), or now asks to be encrypted, which is never put on a server
-/// in the clear, or its identity is gone. The upload then does nothing; whatever was queued
-/// beside it (a removal) takes the copy away.
-pub async fn copy(reads: &mut impl Reads, draft: DraftId) -> Result<Option<Vec<u8>>, RuntimeError> {
+/// (its copy goes when it is sent), or now asks to be signed or encrypted ([`protected`]), or
+/// its identity is gone.
+pub async fn copy(
+    reads: &mut impl Reads,
+    draft: DraftId,
+    message_id: &str,
+) -> Result<Option<Vec<u8>>, RuntimeError> {
     let Some(draft) = crate::read::draft(reads, draft).await? else {
         return Ok(None);
     };
-    if draft.state != SendState::Editing
-        || draft.openpgp.is_some_and(mail_domain::Mode::encrypts)
-        || draft.smime.is_some_and(mail_domain::Mode::encrypts)
-    {
+    if draft.state != SendState::Editing || protected(&draft) {
         return Ok(None);
     }
     let Some(identity) = mail_store::account::identity(reads, draft.identity).await? else {
         return Ok(None);
     };
-    // The message it answers, for its threading headers; a copy without them is still a copy.
+    // The messages it answers and forwards, for its headers; a copy without them is still a copy.
     let parent = match draft.in_reply_to {
         Some(id) => crate::read::message(reads, id)
             .await
             .or_log("the message a draft answers could not be read")
+            .flatten(),
+        None => None,
+    };
+    let forwarded = match draft.forward_of {
+        Some(id) => crate::read::message(reads, id)
+            .await
+            .or_log("the message a draft forwards could not be read")
             .flatten(),
         None => None,
     };
@@ -91,7 +116,9 @@ pub async fn copy(reads: &mut impl Reads, draft: DraftId) -> Result<Option<Vec<u
     Ok(Some(mail_domain::mime::draft_copy(
         &draft,
         &identity,
+        message_id,
         parent.as_ref(),
+        forwarded.as_ref(),
         &parts,
     )?))
 }
@@ -111,30 +138,6 @@ pub async fn queue_keep(
         write,
         draft,
         RemoteIntent::KeepDraft {
-            draft: draft.id,
-            mailbox,
-            message_id,
-        },
-        now,
-    )
-    .await
-}
-
-/// Queue the removal of every copy of `draft` from the Drafts mailbox at `mailbox`: it was sent,
-/// or discarded. An upload of it still waiting goes too.
-pub async fn queue_drop(
-    write: &mut Write,
-    draft: &Draft,
-    mailbox: MailboxRef,
-    now: Timestamp,
-) -> Result<bool, RuntimeError> {
-    let Some(message_id) = message_id(write, draft).await? else {
-        return Ok(false);
-    };
-    queue(
-        write,
-        draft,
-        RemoteIntent::DropDraft {
             draft: draft.id,
             mailbox,
             message_id,
@@ -170,8 +173,8 @@ async fn queue(
 mod tests {
     use super::*;
     use mail_domain::{
-        Condstore, ConnectionBudget, Endpoint, ExpungeMeans, FolderRoles, Incoming, MailboxRole,
-        MoveExt, ServerLabels, ServerThreads, Supported, Tls, WatchMode,
+        Condstore, ConnectionBudget, Endpoint, ExpungeMeans, FolderRoles, MailboxRole,
+        ServerLabels, ServerThreads, Supported, Tls, WatchMode,
     };
 
     fn caps(archive: ArchiveMeans) -> AccountCaps {
@@ -202,20 +205,30 @@ mod tests {
     /// Whether a draft is kept on the server at all, for every protocol and every archive.
     #[test]
     fn a_draft_is_kept_where_the_server_keeps_copies_and_named_a_drafts_folder() {
-        let folder = Some("Drafts".to_owned());
+        let kept = Some("Drafts".to_owned());
         let plain = caps(ArchiveMeans::MoveToFolder("Archive".to_owned()));
-        assert_eq!(drafts_folder(&imap(), &plain), folder);
-        // Gmail's EXPUNGE may only take a label off an old copy.
-        assert_eq!(drafts_folder(&imap(), &caps(ArchiveMeans::DropInbox)), None);
-        // No protocol but IMAP and JMAP has a server that keeps what is uploaded.
-        for incoming in [Incoming::Local, Incoming::Graph] {
-            assert_eq!(drafts_folder(&incoming, &plain), None, "{incoming:?}");
-        }
+        let gmail = AccountCaps {
+            move_ext: MoveExt::Supported,
+            ..caps(ArchiveMeans::DropInbox)
+        };
+        let off = Untried::Off;
+        let on = Untried::AwaitingARealAccount;
+        assert_eq!(folder(&imap(), &plain, off), kept);
+        // Gmail and Graph wait for a real account.
+        assert_eq!(folder(&imap(), &gmail, off), None);
+        assert_eq!(folder(&imap(), &gmail, on), kept);
+        assert_eq!(folder(&Incoming::Graph, &plain, off), None);
+        assert_eq!(folder(&Incoming::Graph, &plain, on), kept);
+        // Without MOVE, Gmail has nowhere to put an old copy.
+        let no_move = caps(ArchiveMeans::DropInbox);
+        assert_eq!(folder(&imap(), &no_move, on), None);
+        // A local account has no server to keep anything.
+        assert_eq!(folder(&Incoming::Local, &plain, on), None);
         // No folder named, nothing to keep a copy in: a guessed path is how a copy is lost.
         let nameless = AccountCaps {
             folders: FolderRoles::default(),
             ..plain
         };
-        assert_eq!(drafts_folder(&imap(), &nameless), None);
+        assert_eq!(folder(&imap(), &nameless, on), None);
     }
 }

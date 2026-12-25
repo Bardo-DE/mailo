@@ -7,6 +7,7 @@ pub mod push;
 
 use crate::runtime::courier::Courier;
 use crate::runtime::sending::Login;
+use crate::runtime::server_drafts::Untried;
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{Logged, RuntimeError, Searched, SyncReport};
 use jiff::{SignedDuration, Timestamp};
@@ -58,6 +59,7 @@ impl GraphEngine {
                 since: None,
                 synced: Vec::new(),
                 plan: plan.clone(),
+                untried: Untried::Off,
             },
         })
     }
@@ -176,6 +178,23 @@ impl GraphEngine {
             .await
     }
 
+    /// Sync this mailbox's drafts. It is built against a fake and waits for a look at a real
+    /// account ([`Untried`]).
+    pub fn with_graph_drafts_awaiting_a_real_account(mut self) -> Self {
+        self.courier.untried = Untried::AwaitingARealAccount;
+        self
+    }
+
+    /// Bring this account's drafts and the copies of them on its server into step
+    /// ([`crate::runtime::drafts`]), where it keeps them.
+    pub async fn sync_drafts(
+        &mut self,
+        cancel: &CancellationToken,
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
+        self.courier.sync_drafts(&self.server, cancel, now).await
+    }
+
     /// Send what is due in the outbox.
     pub async fn drain_outbox(
         &mut self,
@@ -192,6 +211,9 @@ impl GraphEngine {
                 now,
                 &mut report,
             )
+            .await?;
+        self.courier
+            .remove_dropped_drafts(&self.server, cancel, now, &mut report)
             .await?;
         Ok(report)
     }

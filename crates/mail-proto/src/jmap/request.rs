@@ -161,6 +161,42 @@ pub fn draft_query(
     }
 }
 
+/// The keyword an email this client imports to submit carries until the server has taken it, so
+/// that no listing of drafts takes it for one.
+pub const SUBMITTING: &str = "mailo-submitting";
+
+/// One page of `Email/query` for the drafts in `drafts`: every email there with `$draft`, but
+/// for one being submitted ([`SUBMITTING`]).
+pub fn drafts_query(
+    account: &JmapAccountId,
+    drafts: &JmapMailboxId,
+    position: u64,
+    limit: u64,
+    id: &str,
+) -> Call {
+    let mut args = base(account);
+    args.insert(
+        "filter".to_owned(),
+        json!({
+            "inMailbox": drafts,
+            "hasKeyword": "$draft",
+            "notKeyword": SUBMITTING,
+        }),
+    );
+    args.insert(
+        "sort".to_owned(),
+        json!([{ "property": "receivedAt", "isAscending": false }]),
+    );
+    args.insert("position".to_owned(), json!(position));
+    args.insert("limit".to_owned(), json!(limit));
+    args.insert("calculateTotal".to_owned(), json!(true));
+    Call {
+        name: "Email/query",
+        args: Value::Object(args),
+        id: id.to_owned(),
+    }
+}
+
 /// The count of followed emails alone: [`email_query`] with nothing listed.
 pub fn total_query(account: &JmapAccountId, unfollowed: &[JmapMailboxId], id: &str) -> Call {
     email_query(account, unfollowed, 0, 0, id)

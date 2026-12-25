@@ -443,7 +443,8 @@ async fn a_later_sync_asks_what_changed_and_lists_nothing() {
 fn listings(fake: &Fake) -> usize {
     fake.calls("Email/query")
         .iter()
-        .filter(|a| a["limit"].as_u64() != Some(0))
+        // A listing of drafts asks for a keyword, and is made on every pass.
+        .filter(|a| a["limit"].as_u64() != Some(0) && a["filter"].get("hasKeyword").is_none())
         .count()
 }
 

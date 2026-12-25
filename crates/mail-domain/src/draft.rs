@@ -15,6 +15,8 @@ use jiff::Timestamp;
 use mime::Mime;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "digest")]
+mod fingerprint;
 mod written;
 
 /// A file the user attached, already read into the blob store.

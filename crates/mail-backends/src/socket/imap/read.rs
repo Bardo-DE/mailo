@@ -98,7 +98,7 @@ impl Imap {
 }
 
 /// An answer to another question than the one asked.
-fn unasked(what: &str) -> Error {
+pub(super) fn unasked(what: &str) -> Error {
     ProtoError::Malformed(format!("{what} was answered with something else")).into()
 }
 

@@ -877,3 +877,102 @@ async fn words_flushed_while_a_save_is_under_way_are_written() {
     .await
     .expect("the flushed words were lost");
 }
+
+/// Opening a draft and leaving it as it is writes nothing and queues nothing.
+#[tokio::test]
+async fn opening_and_closing_a_draft_writes_and_queues_nothing() {
+    use crate::compose::composer::life;
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let compose = mail_ui_model::settings::ComposeSettings::default();
+    let now = jiff::Timestamp::now();
+    let mut page = life::load(&client, draft.id, &compose)
+        .await
+        .expect("the draft's page");
+    page.subject = "Half a thought".to_owned();
+    life::save(&client, &mut page, now)
+        .await
+        .unwrap_or_else(|why| panic!("save: {why}"));
+    let before = client
+        .stored()
+        .draft(draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("the draft: {why}"));
+    let ops = queued(&store).await;
+
+    let opened = life::load(&client, draft.id, &compose)
+        .await
+        .expect("the draft's page again");
+    let aside = life::set_aside(&client, &opened, life::stamp(&client), now).await;
+    assert_eq!(aside, Ok(life::Aside::Kept(draft.id)));
+    let after = client
+        .stored()
+        .draft(draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("the draft: {why}"));
+    assert_eq!(after, before);
+    assert_eq!(queued(&store).await, ops);
+}
+
+/// A draft removed elsewhere while it is open: a page with nothing unsaved leaves nothing
+/// behind, and unsaved words become a draft of their own.
+#[tokio::test]
+async fn a_draft_removed_under_an_open_page_keeps_only_unsaved_words() {
+    use crate::compose::composer::life;
+    use crate::compose::composer::page::Saved;
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let mut page = life::load(
+        &client,
+        draft.id,
+        &mail_ui_model::settings::ComposeSettings::default(),
+    )
+    .await
+    .expect("the draft's page");
+    life::discard(&crate::ui::fixtures::another_client(&store), draft.id)
+        .await
+        .unwrap_or_else(|why| panic!("discard: {why}"));
+
+    let now = jiff::Timestamp::now();
+    let aside = life::set_aside(&client, &page, life::stamp(&client), now).await;
+    assert_eq!(aside, Ok(life::Aside::Left));
+    assert!(client.stored().draft(draft.id).await.is_err());
+
+    page.subject = "Typed meanwhile".to_owned();
+    page.saved = Saved::Dirty;
+    let kept = life::save(&client, &mut page, now)
+        .await
+        .unwrap_or_else(|why| panic!("save: {why}"));
+    assert_ne!(kept.id, draft.id);
+    assert_eq!(kept.subject, "Typed meanwhile");
+    assert!(
+        client.stored().draft(draft.id).await.is_err(),
+        "the removed draft came back"
+    );
+}
+
+/// A fetch puts a newer draft in place of one that is open with nothing unsaved: the page goes
+/// over to it.
+#[tokio::test]
+async fn a_clean_open_page_follows_the_draft_that_took_its_draft_s_place() {
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, mut seen) = Window::open(client, draft.clone(), None).await;
+    let newer = Draft {
+        id: DraftId::generate(),
+        subject: "Finished on the train".to_owned(),
+        ..draft.clone()
+    };
+
+    mail_core::client::testing::draft_replaced(&store, draft.id, &newer).await;
+
+    window
+        .drawn_until(&mut seen, |markup| markup.contains("Finished on the train"))
+        .await;
+    let page = window.page();
+    let _runtime = window.enter();
+    assert_eq!(page.peek().draft, newer.id);
+}

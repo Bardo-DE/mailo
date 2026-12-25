@@ -61,6 +61,7 @@ impl Pop3Engine {
                 since: None,
                 synced: Vec::new(),
                 plan,
+                untried: crate::runtime::server_drafts::Untried::Off,
             },
             tokens,
             clock,

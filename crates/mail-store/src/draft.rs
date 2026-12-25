@@ -1,6 +1,7 @@
 //! Drafts and templates: the tables `draft`, `draft_address`, `draft_attachment`, `template`,
 //! `template_address` and `template_attachment`, and the reminders `follow_up_held` keeps for a
-//! message that has not left.
+//! message that has not left, and the links `draft_copy` keeps to the copies on a server, with what a fetch of
+//! them leaves behind: `draft_successor` and `draft_refused`.
 //!
 //! A draft or a template is one row and the rows of its addresses and its attachments, written
 //! together. An attachment's bytes are a blob, stored by [`attach`], and its row names the hash.
@@ -23,11 +24,17 @@ use crate::{Areas, Reads, StoreError, Write, blob};
 mod convert;
 #[cfg(test)]
 mod convert_tests;
+mod copy;
+mod follow;
 mod held;
 mod template;
 #[cfg(test)]
 mod tests;
 
+pub use copy::{DraftCopy, Place, link, links, links_of, place, unlink, unwant, unwant_one};
+pub use follow::{
+    Refused, Waits, forget_refused, refuse, refused, refused_count, replaced, successor,
+};
 pub use held::{Held, held, held_for, hold, release};
 pub use template::{TemplateRecord, put_template, remove_template, template, templates};
 

@@ -205,22 +205,52 @@ pub fn build(
     if draft.to.is_empty() && draft.cc.is_empty() && draft.bcc.is_empty() {
         return Err(MimeError::NoRecipients);
     }
-    write(draft, identity, in_reply_to, parts, disclosure)
+    let id = message_id(draft, identity);
+    write(draft, identity, id, in_reply_to, parts, disclosure)
 }
 
 /// The bytes of `draft` as a copy for the server's Drafts mailbox: every addressee named, `Bcc`
 /// included, since only the sender reads it there ([`Disclosure::Full`]).
 ///
 /// No recipient is needed, unlike [`build`]: a draft is often kept before anyone is addressed,
-/// and that is the copy another device finishes. Its `Message-ID` is [`draft_message_id`], the
-/// same in every copy, which is what finds the earlier ones to replace.
+/// and that is the copy another device finishes. Its `Message-ID` is `id`, without angle
+/// brackets: [`draft_message_id`], or the one the copy it replaces came with.
+///
+/// What a message's headers have no standard place for goes in private ones, which only a draft
+/// copy carries and [`draft_headers`](crate::mime::draft_headers) reads back: the message
+/// forwarded (`forward_of`), a delivery report asked for, and the order of the attachments.
 pub fn draft_copy(
     draft: &Draft,
     identity: &Identity,
+    id: &str,
     in_reply_to: Option<&Message>,
+    forward_of: Option<&Message>,
     parts: &[(BlobHash, Vec<u8>)],
 ) -> Result<Vec<u8>, MimeError> {
-    write(draft, identity, in_reply_to, parts, Disclosure::Full)
+    let mut own = String::new();
+    // A `RfcMessageId` holds no space or control character, so it is safe in a header as it is.
+    if let Some(id) = forward_of.and_then(|message| message.rfc_message_id.as_ref()) {
+        own.push_str(&format!("X-Mailo-Forward-Of: <{}>\r\n", id.as_str()));
+    }
+    if draft.delivery == DeliveryReport::Requested {
+        own.push_str("X-Mailo-Delivery: requested\r\n");
+    }
+    if draft.attachments.len() > 1 {
+        for attachment in &draft.attachments {
+            own.push_str(&format!("X-Mailo-Order: {}\r\n", attachment.blob));
+        }
+    }
+    let message = write(
+        draft,
+        identity,
+        id.to_owned(),
+        in_reply_to,
+        parts,
+        Disclosure::Full,
+    )?;
+    let mut copy = own.into_bytes();
+    copy.extend(message);
+    Ok(copy)
 }
 
 /// The `Message-ID` every message built from `draft` carries, without angle brackets: the same
@@ -233,6 +263,7 @@ pub fn draft_message_id(draft: &Draft, identity: &Identity) -> String {
 fn write(
     draft: &Draft,
     identity: &Identity,
+    id: String,
     in_reply_to: Option<&Message>,
     parts: &[(BlobHash, Vec<u8>)],
     disclosure: Disclosure,
@@ -261,7 +292,7 @@ fn write(
         .from(mail_addr(&identity.from))
         .subject(draft.subject.as_str())
         .date(draft.updated.as_second())
-        .message_id(message_id(draft, identity));
+        .message_id(id);
     // `Draft.text` is always `format=flowed` (RFC 3676): the editor writes it so, and text
     // written any other way is made so before it is kept. Unlabelled, every soft break the
     // editor made at 72 columns would read as a hard one.

@@ -8,11 +8,13 @@
 use crate::account::AccountError;
 use crate::attach::AttachError;
 use crate::error::{CoreError, Logged};
+use crate::runtime::server_drafts::Untried;
 use crate::write::CommitError;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
+use mail_logic::draft_copy::Wanted;
 use mail_logic::editor::{FORWARDED, plain_to_flowed};
 use mail_logic::picture::PictureSize;
 use mail_logic::snooze::TimeError;
@@ -1032,13 +1034,10 @@ pub async fn discard(write: &mut Write, draft: DraftId) -> Result<String, CoreEr
         draft.updated,
     )
     .await?;
-    // And off the server, where its copy was kept ([`keep_on_server`]). Discarded whatever
-    // becomes of that: the draft is gone here, and a copy left there is only a copy.
-    if let Some(mailbox) = drafts_on_server(write, &draft.account).await {
-        crate::runtime::server_drafts::queue_drop(write, &draft, mailbox, Timestamp::now())
-            .await
-            .or_log("the discarded draft's copy on the server was not queued to go");
-    }
+    // And off the server, where its copy was kept ([`keep_on_server`]): each copy linked is
+    // marked to be removed at the next drain. Discarded whatever becomes of that: the draft is
+    // gone here, and a copy left there is only a copy.
+    mail_store::draft::unwant(write, draft.id, None).await?;
     Ok(draft.subject)
 }
 
@@ -1047,16 +1046,13 @@ pub async fn discard(write: &mut Write, draft: DraftId) -> Result<String, CoreEr
 /// device. Queued, like everything sent to a server ([`crate::runtime::server_drafts`]); an upload
 /// of it still waiting is replaced. Whether anything was queued.
 ///
-/// Nothing, and no error, for a draft with nowhere to go: a POP3 or local account, or a server
-/// that named no Drafts folder, where uploading to a guessed path is how a copy lands somewhere
-/// nobody looks. Nothing for a Microsoft Graph account either, which makes a message from MIME
-/// only as a new draft with an id of its own, so there is no copy to replace; such a draft is
-/// this client's alone, as every draft was. Nothing for a draft on its way out, whose copy goes
-/// when it is sent. And nothing for a draft that asks to be encrypted, which is not put on a
-/// server in the clear; a copy kept before it asked goes when it is sent or discarded.
+/// Nothing, and no error, for a draft with nowhere to go
+/// ([`crate::runtime::server_drafts::folder`]), for a draft on its way out, whose copy goes when
+/// it is sent, and for one whose copy already says what it says. And nothing for a draft to be
+/// signed or encrypted, which no server holds; a copy kept before it asked is removed.
 ///
 /// The copy names every addressee, `Bcc` included, as only the sender reads it, and carries the
-/// draft's own `Message-ID`, which is how the next upload finds it.
+/// draft's own `Message-ID`.
 pub async fn keep_on_server(
     write: &mut Write,
     draft: DraftId,
@@ -1066,26 +1062,42 @@ pub async fn keep_on_server(
     if draft.state != SendState::Editing {
         return Ok(false);
     }
+    // Moved to another account since a copy was made: that copy goes.
+    let links = mail_store::draft::links_of(write, draft.id).await?;
+    for (id, link) in &links {
+        if link.account != draft.account {
+            mail_store::draft::unwant_one(write, *id).await?;
+        }
+    }
     let Some(mailbox) = drafts_on_server(write, &draft.account).await else {
         return Ok(false);
     };
-    if draft.openpgp.is_some_and(Mode::encrypts) || draft.smime.is_some_and(Mode::encrypts) {
-        // Asked to be encrypted after a copy was kept: the copy in the clear goes, and the
-        // upload still waiting with it, which would have put the plaintext there.
-        crate::runtime::server_drafts::queue_drop(write, &draft, mailbox, now).await?;
+    if crate::runtime::server_drafts::protected(&draft) {
+        // Asked to be signed or encrypted after a copy was kept: the copy in the clear goes, and
+        // the upload still waiting finds nothing to put there.
+        mail_store::draft::unwant(write, draft.id, None).await?;
+        return Ok(false);
+    }
+    let agreed = draft.fingerprint();
+    if links.iter().any(|(_, link)| {
+        link.account == draft.account
+            && link.wanted == Wanted::Kept
+            && link.place.is_some()
+            && link.agreed == agreed
+    }) {
         return Ok(false);
     }
     Ok(crate::runtime::server_drafts::queue_keep(write, &draft, mailbox, now).await?)
 }
 
-/// The Drafts mailbox `account` keeps copies of drafts in on its server: the one its server
-/// named, on an IMAP or JMAP account that is not Gmail's
-/// ([`crate::runtime::server_drafts::keeps_copies`]). See [`keep_on_server`] for why no other.
+/// The Drafts mailbox `account` keeps copies of drafts in on its server
+/// ([`crate::runtime::server_drafts::folder`]).
 async fn drafts_on_server(reads: &mut impl Reads, account: &AccountId) -> Option<MailboxRef> {
     let stored = mail_store::account::get(reads, account)
         .await
         .or_log("the account a draft is on could not be read")??;
-    let path = crate::runtime::server_drafts::drafts_folder(&stored.plan.incoming, &stored.caps?)?;
+    let path =
+        crate::runtime::server_drafts::folder(&stored.plan.incoming, &stored.caps?, Untried::Off)?;
     Some(MailboxRef {
         account: account.clone(),
         path,
@@ -1709,7 +1721,7 @@ mod server_copy_tests {
         // Nothing is stored for the upload: its bytes are made from the draft when it runs.
         let mut read = store.read().await.unwrap();
         let bytes = String::from_utf8(
-            crate::runtime::server_drafts::copy(&mut read, draft.id)
+            crate::runtime::server_drafts::copy(&mut read, draft.id, message_id)
                 .await
                 .unwrap()
                 .expect("a draft being written has a copy"),
@@ -1726,16 +1738,71 @@ mod server_copy_tests {
         assert_eq!(queued(&store).await.len(), 1, "{:?}", queued(&store).await);
     }
 
+    /// A link to a copy of `draft` the server holds, as an upload leaves one.
+    async fn linked(store: &Store, draft: &Draft) {
+        let mut write = store.write().await.unwrap();
+        mail_store::draft::link(
+            &mut write,
+            &mail_store::draft::DraftCopy {
+                account: draft.account.clone(),
+                draft: draft.id,
+                place: Some(mail_store::draft::Place {
+                    remote: RemoteRef::Imap {
+                        mailbox: "Drafts".to_owned(),
+                        uidvalidity: 7,
+                        uid: 1,
+                    },
+                    version: None,
+                }),
+                message_id: format!("{}@example.test", draft.id),
+                put: None,
+                agreed: draft.fingerprint(),
+                wanted: Wanted::Kept,
+            },
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
+    }
+
+    /// Whether each linked copy of `draft` is still wanted.
+    async fn wanted(store: &Store, draft: DraftId) -> Vec<Wanted> {
+        let mut read = store.read().await.unwrap();
+        mail_store::draft::links_of(&mut read, draft)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(_, link)| link.wanted)
+            .collect()
+    }
+
     #[tokio::test]
-    async fn discarding_the_draft_queues_its_copy_s_removal_in_place_of_the_upload() {
+    async fn discarding_the_draft_marks_its_copy_to_go_and_withdraws_the_waiting_upload() {
         let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
-        kept(&store, draft.id, 3).await;
+        linked(&store, &draft).await;
+        saved(
+            &store,
+            &Draft {
+                subject: "more".to_owned(),
+                ..draft.clone()
+            },
+        )
+        .await;
+        assert!(kept(&store, draft.id, 3).await);
         discarded(&store, draft.id).await;
-        let ops = queued(&store).await;
         assert!(
-            matches!(&ops[..], [ProtoOp::DropDraft { draft: gone, .. }] if *gone == draft.id),
-            "{ops:?}"
+            queued(&store).await.is_empty(),
+            "{:?}",
+            queued(&store).await
         );
+        assert_eq!(wanted(&store, draft.id).await, [Wanted::Removed]);
+    }
+
+    #[tokio::test]
+    async fn a_draft_its_copy_already_says_is_not_queued_again() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        linked(&store, &draft).await;
+        assert!(!kept(&store, draft.id, 3).await);
     }
 
     #[tokio::test]
@@ -1771,12 +1838,14 @@ mod server_copy_tests {
     }
 
     #[tokio::test]
-    async fn a_draft_that_asks_to_be_encrypted_is_not_put_on_the_server_in_the_clear() {
-        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+    async fn a_draft_to_be_signed_or_encrypted_is_not_put_on_the_server_and_its_copy_goes() {
         for (openpgp, smime) in [
             (Some(Mode::Encrypt), None),
             (None, Some(Mode::SignAndEncrypt)),
+            (Some(Mode::Sign), None),
         ] {
+            let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+            linked(&store, &draft).await;
             saved(
                 &store,
                 &Draft {
@@ -1787,37 +1856,19 @@ mod server_copy_tests {
             )
             .await;
             assert!(!kept(&store, draft.id, 3).await);
-            // Only a removal may be queued, for a copy an earlier session may have kept in the
-            // clear; never an upload.
-            let ops = queued(&store).await;
             assert!(
-                ops.iter().all(
-                    |op| matches!(op, ProtoOp::DropDraft { draft: gone, .. } if *gone == draft.id)
-                ),
-                "{ops:?}"
+                queued(&store).await.is_empty(),
+                "{:?}",
+                queued(&store).await
             );
+            assert_eq!(wanted(&store, draft.id).await, [Wanted::Removed]);
+            // An upload still waiting from before finds nothing to put there.
+            let mut read = store.read().await.unwrap();
+            let bytes = crate::runtime::server_drafts::copy(&mut read, draft.id, "a@example.test")
+                .await
+                .unwrap();
+            assert_eq!(bytes, None, "{openpgp:?} {smime:?}");
         }
-    }
-
-    #[tokio::test]
-    async fn a_draft_that_asks_to_be_encrypted_takes_the_copy_kept_before_and_its_waiting_upload_away()
-     {
-        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
-        assert!(kept(&store, draft.id, 3).await);
-        saved(
-            &store,
-            &Draft {
-                openpgp: Some(Mode::Encrypt),
-                ..draft.clone()
-            },
-        )
-        .await;
-        assert!(!kept(&store, draft.id, 4).await);
-        let ops = queued(&store).await;
-        assert!(
-            matches!(&ops[..], [ProtoOp::DropDraft { draft: gone, .. }] if *gone == draft.id),
-            "{ops:?}"
-        );
     }
 
     #[tokio::test]

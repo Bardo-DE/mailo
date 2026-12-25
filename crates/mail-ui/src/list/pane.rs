@@ -26,7 +26,7 @@ use mail_ui_kit::picks::PickBar;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 use mail_ui_kit::style as shared;
-use mail_ui_kit::view::{Nothing, OwnPlace, PlaceId, Shell, Whole};
+use mail_ui_kit::view::{Listing, Nothing, OwnPlace, PlaceId, Shell, Whole};
 use mail_ui_kit::widgets::thread_height::{ThreadLines, thread_card_gap, thread_card_height};
 use mail_ui_model::copy;
 use std::collections::BTreeMap;
@@ -737,6 +737,7 @@ pub fn ThreadList(
             }
             // Unread, Starred and Has Attachments, while the Filter button shows them.
             QuickRow { shell, pages }
+            ServerOnly { shell }
             // Only while the first mail comes: after it, how a sync goes is the sync mark's.
             if face == ListFace::FirstSync {
                 ListProgress { shell }
@@ -862,6 +863,30 @@ fn reason(why: &str) -> String {
         .unwrap_or(last)
         .trim()
         .to_owned()
+}
+
+/// Over Drafts, how many drafts are only on a server, when any are.
+#[component]
+fn ServerOnly(shell: Signal<Shell>) -> Element {
+    let every = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
+    let held = mail_ui_kit::live::use_live(move || {
+        let accounts = match shell.read().listing(PAGE) {
+            Listing::Drafts => every
+                .read()
+                .value()
+                .map(|accounts| accounts.iter().map(|account| account.id.clone()).collect())
+                .unwrap_or_default(), // none read yet: nothing to count
+            _ => Vec::new(),
+        };
+        mail_core::client::query::DraftsOnServerOnly(accounts)
+    });
+    let count = held.read().value().map_or(0, |count| **count);
+    if count == 0 {
+        return rsx! {};
+    }
+    rsx! {
+        Label { text: copy::status::drafts_on_server_only(count), style: LabelStyle::Footnote }
+    }
 }
 
 /// The header's own contents while nothing is picked and no search narrows the list: the place's

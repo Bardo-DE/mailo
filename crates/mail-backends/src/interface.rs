@@ -6,6 +6,7 @@ use mail_domain::{
     AccountCaps, DeliveryReport, Filter, Folder, FolderWork, Hue, LabelId, MailboxRole, Membership,
     PartTree, ReadState, RemoteRef, ReplyMark, Section, Star, SyncCursor, SystemFlag, Vacation,
 };
+use mail_logic::draft_copy::{Listed, Written};
 use mail_proto::{SizeLimit, Storage};
 use std::collections::HashMap;
 use std::future::Future;
@@ -297,12 +298,11 @@ pub enum Action {
         date: Option<Timestamp>,
         raw: Vec<u8>,
     },
-    /// Put `raw` in `folder` in place of the copies of the draft `message_id` names there, or
-    /// with no `raw` only remove them.
-    Draft {
+    /// Remove from `folder` every copy of the draft `message_id` names: a removal queued before
+    /// copies were linked, each of which is now removed by [`Drafts::remove`].
+    DropDraft {
         folder: String,
         message_id: String,
-        raw: Option<Vec<u8>>,
     },
     Folder(FolderWork),
 }
@@ -320,7 +320,7 @@ impl Action {
             | Self::Copy { remotes, .. }
             | Self::Expunge { remotes }
             | Self::Destroy { remotes } => Some(remotes),
-            Self::Append { .. } | Self::Draft { .. } | Self::Folder(_) => None,
+            Self::Append { .. } | Self::DropDraft { .. } | Self::Folder(_) => None,
         }
     }
 }
@@ -352,6 +352,11 @@ pub trait Remote: Send + Sync {
         vec![action]
     }
 
+    /// The server's Drafts folder, where it keeps copies of drafts a client can follow.
+    fn drafts(&self) -> Option<&dyn Drafts> {
+        None
+    }
+
     /// Do `action`. [`Got::got`] is what the server did, whole or not.
     ///
     /// Never dropped part way by the caller: `cancel` is how it is stopped, so that what it had
@@ -361,6 +366,89 @@ pub trait Remote: Send + Sync {
         action: Action,
         cancel: &'a CancellationToken,
     ) -> Answer<'a, Got<Did>>;
+}
+
+/// What a Drafts folder holds, whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftFolder {
+    /// IMAP's `UIDVALIDITY`, which says whether an address kept here still names what it did.
+    /// `None` where an address is never given to another message.
+    pub uidvalidity: Option<u32>,
+    /// Only what the server marks as a draft, and not what it is in the middle of sending.
+    /// [`Listed::message_id`] is `None` where the listing does not say it: see
+    /// [`Drafts::describe`].
+    pub drafts: Vec<Listed>,
+}
+
+/// What came of putting a copy up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Put {
+    /// It is there: at this address, as this writing of it, where the server said.
+    Kept(Option<(RemoteRef, Option<String>)>),
+    /// Nothing was sent: this server cannot keep drafts safely.
+    NotDone,
+}
+
+/// What came of removing a copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removed {
+    /// It is not in the folder any more.
+    Gone,
+    /// It is left where it is: it was written again since, is no longer a draft, or is not one
+    /// this server lets this client remove. The next listing says which.
+    Stays,
+}
+
+/// A copy, and its `Message-ID` where it has one.
+pub type Described = (RemoteRef, Option<String>);
+
+/// A server's Drafts folder, as copies of drafts are kept in it. Which copy goes up, and which is
+/// removed when, is [`mail_logic::draft_copy`]'s and the caller's.
+pub trait Drafts: Send + Sync {
+    /// Everything in `folder`. `None` where this server cannot be asked safely, so nothing is to
+    /// be decided. A listing that does not come whole is an error.
+    fn list<'a>(
+        &'a self,
+        folder: &'a str,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Option<DraftFolder>, Error>>;
+
+    /// The `Message-ID`, without angle brackets, of each of `remotes`, for a listing that does
+    /// not say them.
+    fn describe<'a>(
+        &'a self,
+        _remotes: Vec<RemoteRef>,
+        _cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Vec<Described>, Error>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The copy at `remote`, whole. `None` where it has gone since it was listed.
+    fn read<'a>(
+        &'a self,
+        remote: &'a RemoteRef,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Option<Vec<u8>>, Error>>;
+
+    /// Put `raw`, whose `Message-ID` is `message_id`, in `folder` as a new draft. Nothing is
+    /// removed by it.
+    fn put<'a>(
+        &'a self,
+        folder: &'a str,
+        message_id: &'a str,
+        raw: Vec<u8>,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Put, Error>>;
+
+    /// Remove the copy at `remote`, if it is still the writing `version` names. `written` says
+    /// whether this client put it there.
+    fn remove<'a>(
+        &'a self,
+        remote: &'a RemoteRef,
+        version: Option<&'a str>,
+        written: Written,
+        cancel: &'a CancellationToken,
+    ) -> Answer<'a, Result<Removed, Error>>;
 }
 
 /// One message to send, and its envelope.

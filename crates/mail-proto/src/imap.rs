@@ -20,9 +20,9 @@
 //!   in the Trash or Spam folder (`Ask::Destroy`), where deleting for good is the point:
 //!   `UID STORE +FLAGS.SILENT (\Deleted)` then `UID EXPUNGE` of the same UIDs (RFC 4315), behind
 //!   a [`ImapCommand::RequireCapability`] guard for `UIDPLUS`. The other is this client's own
-//!   copies of a draft in the Drafts folder, replaced or sent (`Ask::KeepDraft`,
-//!   `Ask::DropDraft`): the same two commands, on the UIDs a search for the draft's
-//!   `Message-ID` found, and the expunge left out without `UIDPLUS`. A bare `EXPUNGE` does not
+//!   copies of a draft in the Drafts folder, replaced, discarded or sent (`Ask::RemoveDraft`,
+//!   `Ask::DropDraft`): the same two commands, on the one UID that copy is at or on those a
+//!   search for the draft's `Message-ID` found, and the expunge left out without `UIDPLUS`. A bare `EXPUNGE` does not
 //!   exist here, because it removes every `\Deleted` message in the mailbox, other clients'
 //!   included.
 

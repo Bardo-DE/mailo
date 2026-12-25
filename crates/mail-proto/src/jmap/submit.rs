@@ -6,10 +6,12 @@
 //! `rcptTo` — because the bytes deliberately carry no `Bcc:`, and a server that
 //! derived recipients from the headers would drop every blind copy. On success the server moves
 //! the email from Drafts to Sent and clears `$draft` itself (`onSuccessUpdateEmail`), so the
-//! sent copy is filed where every other client looks for it.
+//! sent copy is filed where every other client looks for it. Until then it also carries
+//! [`SUBMITTING`], so it is not taken for a draft while it passes through Drafts, or if the
+//! submission is refused and it stays there.
 
 use super::field::{malformed, opt_string, string};
-use super::{Call, MethodError, Responses, SetResult};
+use super::{Call, MethodError, Responses, SUBMITTING, SetResult};
 use crate::ProtoError;
 use mail_domain::{
     Address, DeliveryReport, JmapAccountId, JmapBlobId, JmapEmailId, JmapIdentityId, JmapMailboxId,
@@ -110,7 +112,7 @@ pub fn submission(
                 "draft": {
                     "blobId": blob,
                     "mailboxIds": mailbox_ids,
-                    "keywords": { "$draft": true, "$seen": true },
+                    "keywords": { "$draft": true, "$seen": true, SUBMITTING: true },
                 }
             },
         }),
@@ -118,6 +120,7 @@ pub fn submission(
     };
     let mut on_success = Map::new();
     on_success.insert("keywords/$draft".to_owned(), Value::Null);
+    on_success.insert(format!("keywords/{SUBMITTING}"), Value::Null);
     if let (Some(drafts), Some(sent)) = (&filed.drafts, &filed.sent) {
         on_success.insert(format!("mailboxIds/{drafts}"), Value::Null);
         on_success.insert(format!("mailboxIds/{sent}"), json!(true));

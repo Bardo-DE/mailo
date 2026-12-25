@@ -270,6 +270,31 @@ impl Query for DraftsOf {
     }
 }
 
+/// How many drafts of some accounts are only on their servers: copies that could not be read as
+/// drafts here and are left there.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DraftsOnServerOnly(pub Vec<AccountId>);
+
+impl Query for DraftsOnServerOnly {
+    fn bucket(&self) -> u64 {
+        crate::client::live::bucket_of(&self.0)
+    }
+
+    type Output = u64;
+
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::DRAFTS)
+    }
+
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
+        let mut held = 0;
+        for account in &self.0 {
+            held += mail_store::draft::refused_count(read, account).await?;
+        }
+        Ok(held)
+    }
+}
+
 mod conversation;
 mod conversations;
 mod paces;

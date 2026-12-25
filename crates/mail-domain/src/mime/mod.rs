@@ -12,6 +12,7 @@
 //! What a parsed message shows (sanitizing, blocks, the printed page) is `mail_logic::reader`'s.
 
 pub mod build;
+mod draft_headers;
 pub mod error;
 mod flowed;
 pub mod graph;
@@ -26,6 +27,7 @@ pub use build::{
     Disclosure, Posting, Resending, base64_len, build, draft_copy, draft_message_id, posting,
     resent,
 };
+pub use draft_headers::{DraftHeaders, Unheld, draft_headers};
 pub use error::MimeError;
 pub use flowed::{Delsp, Flowed, unflow};
 pub use graph::{GraphBody, GraphDraft, GraphImportance, graph_draft};

@@ -2,7 +2,8 @@
 //!
 //! [`Pull`] reads: the folders, a page of what changed, the messages named. [`Remote`] does: one
 //! [`Action`] at a time. The rest ([`Search`], [`Push`], [`Quota`], [`AutoReply`]) are what only
-//! some servers offer, as are [`Recheck`] and [`Parts`]. [`Books`] is an address book server's.
+//! some servers offer, as are [`Recheck`], [`Parts`] and [`Drafts`]. [`Books`] is an address book
+//! server's.
 //! Nothing here keeps anything: the caller (`mail_core::runtime`) decides what is wanted, saves
 //! what comes, and saves the cursor last. `mail-store` is not among this crate's dependencies,
 //! so it cannot.
@@ -19,8 +20,9 @@ pub mod socket;
 
 pub use error::{Error, proto_retry};
 pub use interface::{
-    Action, Answer, AutoReply, BookChanges, Books, Bytes, CardCopy, CardPut, Depth, Did, FoundBook,
-    Gone, Got, Heard, Hits, How, Letter, Listing, Message, Named, Next, Page, Parts, Pull, Push,
-    Quota, Recheck, Remote, Search, Seen, Start, Submit,
+    Action, Answer, AutoReply, BookChanges, Books, Bytes, CardCopy, CardPut, Depth, Described, Did,
+    DraftFolder, Drafts, FoundBook, Gone, Got, Heard, Hits, How, Letter, Listing, Message, Named,
+    Next, Page, Parts, Pull, Push, Put, Quota, Recheck, Remote, Removed, Search, Seen, Start,
+    Submit,
 };
 pub use login::Login;

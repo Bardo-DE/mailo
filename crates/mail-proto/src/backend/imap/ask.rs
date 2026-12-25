@@ -143,14 +143,26 @@ pub enum Ask {
     Destroy { remotes: Vec<RemoteRef> },
     /// Create, rename, delete or follow a mailbox.
     Folder(FolderWork),
-    /// Put `raw` in the Drafts mailbox at `mailbox`, and remove the copies of the draft
-    /// `message_id` names already there.
+    /// Put `raw`, a copy of a draft, in the Drafts mailbox at `mailbox`, and say where it
+    /// landed. The copies already there stay: see [`Ask::RemoveDraft`].
     KeepDraft {
         mailbox: MailboxRef,
         /// The draft's `Message-ID`, without angle brackets.
         message_id: String,
         raw: Vec<u8>,
     },
+    /// What the Drafts mailbox at `mailbox` holds: the address of every message marked a draft
+    /// and not deleted.
+    ListDrafts { mailbox: MailboxRef },
+    /// The `Message-ID` header of each of `remotes`, drafts a listing found in one mailbox
+    /// under one `UIDVALIDITY`.
+    DescribeDrafts { remotes: Vec<RemoteRef> },
+    /// Remove the one copy of a draft at `remote`, in the Drafts mailbox.
+    RemoveDraft { remote: RemoteRef },
+    /// Where mailboxes are labels (Gmail), move the copy of a draft at `remote` out of Drafts
+    /// into the Trash at `trash` with `UID MOVE`, to be destroyed there. Nothing is sent without
+    /// `UIDPLUS` and `MOVE`. Answered by [`Told::Moved`].
+    TrashDraft { remote: RemoteRef, trash: String },
     /// Remove every copy of a draft from the Drafts mailbox at `mailbox`.
     DropDraft {
         mailbox: MailboxRef,
@@ -206,6 +218,15 @@ pub enum Told {
     Appended {
         remote: Option<RemoteRef>,
     },
+    /// The whole of what a Drafts mailbox holds, for [`Ask::ListDrafts`], under the mailbox's
+    /// `uidvalidity`. A listing that did not come whole is a failure, never a shorter list.
+    Drafts {
+        uidvalidity: u32,
+        listed: Vec<RemoteRef>,
+    },
+    /// Each message [`Ask::DescribeDrafts`] named, with the bytes of its `Message-ID` header.
+    /// One the server did not describe is a failure.
+    DraftHeaders(Vec<(RemoteRef, Vec<u8>)>),
     /// One message's raw bytes, as the server gave them.
     ///
     /// Not folded into [`Told::Ingested`] because an `Ingest` carries fully-built
