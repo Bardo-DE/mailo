@@ -413,3 +413,31 @@ async fn what_is_not_an_address_marks_its_field() {
     assert!(page.peek().misread.is_none(), "an address left the mark");
     assert_eq!(count, Some(2), "a second refusal is not a new one");
 }
+
+/// What the page does not show is the draft's own, and an edit leaves it: who it is from, what it
+/// answers and which draft it is.
+#[test]
+fn an_edit_changes_only_what_the_page_shows() {
+    let base = Draft {
+        to: vec![address("ada@example.test")],
+        bcc: vec![address("blind@example.test")],
+        in_reply_to: Some(mail_domain::MessageId::generate()),
+        ..draft_of("")
+    };
+    let mut page = Page::of(&base, Vec::new(), Vec::new());
+    page.subject = "Lunch, moved".to_owned();
+    let saved = page.apply_to(&base, at(1));
+    assert_eq!(saved.subject, "Lunch, moved");
+    assert_eq!(saved.to, base.to);
+    assert_eq!(saved.bcc, base.bcc, "the blind recipient was dropped");
+    assert_eq!(saved.identity, base.identity);
+    assert_eq!(saved.in_reply_to, base.in_reply_to, "threading was lost");
+    assert_eq!(saved.id, base.id, "a second draft was made");
+}
+
+fn address(email: &str) -> mail_domain::Address {
+    mail_domain::Address {
+        name: None,
+        email: email.parse().expect("an address"),
+    }
+}

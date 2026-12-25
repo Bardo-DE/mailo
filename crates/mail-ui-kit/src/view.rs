@@ -5,7 +5,6 @@
 //! of them needs a window to be wrong in. The rendering layer reads this and draws it.
 
 use email_sanitize::RemoteImages;
-use mail_core::client::compose::addresses::{join_addresses, parse_addresses};
 use mail_core::client::conversation::{mute_for_all, offers};
 use mail_domain::AccountId;
 use mail_domain::*;
@@ -643,12 +642,12 @@ pub struct Shell {
     /// then act on something else. Every opener sets it and every way out clears it, so the
     /// window knows a menu has the keyboard whichever opened it.
     pub further: Option<FurtherMenu>,
-    /// The composer, when one is open.
+    /// The draft the composer is open on, if it is.
     ///
     /// `Option` rather than a `mode` enum on `Shell`: composing does not replace reading, it
-    /// sits beside it. A user who opens a reply and then clicks another thread should still
-    /// have their half-written reply when they come back, which a mode would have thrown away.
-    pub composing: Option<Composing>,
+    /// sits beside it. The words are the composer's, by this id: opening another thread leaves
+    /// them where they are.
+    pub composing: Option<DraftId>,
     /// The replies left under a conversation the reader moved away from, each to open there
     /// again, and marked on its conversation's row.
     pub left_replies: Vec<(ThreadId, DraftId)>,
@@ -802,75 +801,6 @@ impl Finding {
             self.counted = false;
             self.seeded = false;
         }
-    }
-}
-
-/// A message being edited, as the widgets hold it.
-///
-/// Recipients are `String`s, not `Vec<Address>`, because that is what a text box contains. The
-/// user is mid-typing for most of this struct's life, and a half-typed address is not an
-/// `Address` — forcing it to be one means either rejecting every keystroke or inventing a
-/// parse that silently discards what was typed. Parsing happens once, on save, in
-/// [`parse_addresses`].
-///
-/// No `Default`: a composer with no draft behind it is not a state this can be in.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Composing {
-    /// The draft this edits. It already exists in the client before the composer opens.
-    pub draft: DraftId,
-    /// The account this leaves from.
-    ///
-    /// Held here so the From row can show it and change it. A reply takes it from the message
-    /// it answers and it is never in doubt; a new message is the one case where the sender
-    /// chooses, and the choice has to be visible or it is not a choice.
-    pub from: AccountId,
-    pub to: String,
-    pub cc: String,
-    pub subject: String,
-    pub body: String,
-    /// What the draft carries, as `(name, size)` ready to show.
-    ///
-    /// Filled by the composer rather than by [`Composing::of`], because the sizes live in the
-    /// blob table and this module is deliberately free of the client — every decision in it is
-    /// tested without one. A list that is merely stale shows the wrong size for a moment; a
-    /// `view` that could read the database would be a `view` nothing could test cheaply.
-    pub attachments: Vec<(String, String)>,
-    /// What went wrong with the last save or send, shown inline.
-    pub notice: Option<String>,
-}
-
-impl Composing {
-    /// Open the composer on an existing draft.
-    pub fn of(draft: &Draft) -> Self {
-        Self {
-            draft: draft.id,
-            from: draft.account.clone(),
-            to: join_addresses(&draft.to),
-            cc: join_addresses(&draft.cc),
-            subject: draft.subject.clone(),
-            body: draft.text.clone(),
-            attachments: Vec::new(),
-            notice: None,
-        }
-    }
-
-    /// The edited draft, or what is wrong with it.
-    ///
-    /// Takes the stored draft rather than building one, so everything the composer does not
-    /// show — the identity, the message being replied to, the attachments — survives an edit
-    /// instead of being reset to a default the user never chose.
-    pub fn apply_to(&self, base: &Draft, now: jiff::Timestamp) -> Result<Draft, String> {
-        let to = parse_addresses(&self.to).map_err(|e| format!("To: {e}"))?;
-        let cc = parse_addresses(&self.cc).map_err(|e| format!("Cc: {e}"))?;
-        Ok(Draft {
-            to,
-            cc,
-            subject: self.subject.clone(),
-            // Flowed text, as every draft's text is.
-            text: mail_logic::editor::plain_to_flowed(&self.body),
-            updated: now,
-            ..base.clone()
-        })
     }
 }
 
@@ -1450,10 +1380,10 @@ impl Shell {
     }
 
     /// Open the composer on `draft`.
-    pub fn compose(&mut self, draft: &Draft) {
-        self.forget_reply(draft.id);
+    pub fn compose(&mut self, draft: DraftId) {
+        self.forget_reply(draft);
         self.draft_cursor = None;
-        self.composing = Some(Composing::of(draft));
+        self.composing = Some(draft);
     }
 
     /// The reply `draft` was left under `thread`: one conversation holds one.
@@ -1492,7 +1422,7 @@ impl Shell {
             .draft(id)
             .await
             .map_err(|why| why.to_string())?;
-        shell.write().compose(&draft);
+        shell.write().compose(draft.id);
         Ok(())
     }
 
@@ -1624,12 +1554,8 @@ impl Shell {
         self.find.take().is_some()
     }
 
-    /// Drop the composer's widgets without writing them anywhere.
-    ///
-    /// This **loses** whatever has not been saved, so the only caller that may reach it without
-    /// saving first is an explicit Discard. Closing saves and then calls this; an earlier
-    /// version closed straight into it and quietly threw away everything typed since the last
-    /// Save, behind a comment claiming that could not happen.
+    /// Take the composer off the screen. It writes nothing: the composer keeps its page's words
+    /// before it asks for this, and only Discard does not.
     pub fn close_composer(&mut self) {
         self.composing = None;
     }
@@ -1856,81 +1782,6 @@ mod tests {
         shell.close();
         assert!(shell.open.is_none(), "close left the reader open");
         assert!(!shell.show_remote_images, "close kept image consent");
-    }
-}
-
-#[cfg(test)]
-mod composer_tests {
-    use super::*;
-
-    fn addr(name: Option<&str>, email: &str) -> Address {
-        Address {
-            name: name.map(str::to_owned),
-            email: email.parse().unwrap(),
-        }
-    }
-
-    fn draft_of(to: Vec<Address>) -> Draft {
-        Draft {
-            to,
-            bcc: vec![addr(None, "blind@example.test")],
-            subject: "Re: lunch".to_owned(),
-            in_reply_to: Some(MessageId::generate()),
-            text: "body".to_owned(),
-            ..Draft::blank(&mail_domain::testing::identity(), jiff::Timestamp::now())
-        }
-    }
-
-    #[test]
-    fn editing_changes_only_what_the_composer_shows() {
-        // The composer has no Bcc box, no identity picker and no attachment list. If it built a
-        // Draft from scratch it would silently drop all three — and the blind recipient would
-        // stop receiving the message because the user fixed a typo in the subject.
-        let base = draft_of(vec![addr(None, "ada@example.test")]);
-        let mut editing = Composing::of(&base);
-        editing.subject = "Re: lunch, moved".to_owned();
-        let now = jiff::Timestamp::now();
-
-        let edited = editing.apply_to(&base, now).unwrap();
-        assert_eq!(edited.subject, "Re: lunch, moved");
-        assert_eq!(edited.bcc, base.bcc, "the blind recipient was dropped");
-        assert_eq!(edited.identity, base.identity);
-        assert_eq!(edited.in_reply_to, base.in_reply_to, "threading was lost");
-        assert_eq!(edited.id, base.id, "editing must not mint a second draft");
-        assert_eq!(edited.updated, now);
-    }
-
-    #[test]
-    fn a_bad_recipient_names_which_box_it_is_in() {
-        let base = draft_of(Vec::new());
-        let mut editing = Composing::of(&base);
-        editing.to = "fine@example.test".to_owned();
-        editing.cc = "not-an-address".to_owned();
-
-        let err = editing
-            .apply_to(&base, jiff::Timestamp::now())
-            .expect_err("the Cc box is wrong");
-        assert!(err.starts_with("Cc:"), "{err}");
-    }
-
-    #[test]
-    fn a_half_written_reply_survives_reading_another_thread() {
-        // Composing sits beside reading rather than replacing it. A mode enum here would throw
-        // the draft's widgets away the moment the user clicked another conversation.
-        let base = draft_of(vec![addr(None, "ada@example.test")]);
-        let mut shell = Shell::default();
-        shell.compose(&base);
-        shell.composing.as_mut().unwrap().body = "half a sentence".to_owned();
-
-        shell.open(ThreadId::generate());
-        assert_eq!(
-            shell.composing.as_ref().map(|c| c.body.as_str()),
-            Some("half a sentence"),
-            "opening a thread discarded the composer"
-        );
-
-        shell.close_composer();
-        assert!(shell.composing.is_none());
     }
 }
 

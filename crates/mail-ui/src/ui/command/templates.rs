@@ -34,7 +34,7 @@ pub(super) fn run(shell: Signal<Shell>, key: &str) {
         match start(&client, &key).await {
             Ok(draft) => {
                 let mut shell = shell;
-                shell.write().compose(&draft);
+                shell.write().compose(draft.id);
                 super::close(shell);
             }
             Err(why) => tell(why, Follow::Nothing),

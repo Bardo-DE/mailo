@@ -126,16 +126,7 @@ fn open(dom: &VirtualDom) -> Option<BarOpen> {
 /// The draft the composer is open on, once the window has made it: the draft is written off the
 /// frame, so the page waits for it.
 async fn composing(dom: &mut VirtualDom) -> Option<mail_domain::DraftId> {
-    let drafted = |dom: &VirtualDom| {
-        dom.in_runtime(|| {
-            held()
-                .shell
-                .peek()
-                .composing
-                .as_ref()
-                .map(|open| open.draft)
-        })
-    };
+    let drafted = |dom: &VirtualDom| dom.in_runtime(|| held().shell.peek().composing);
     settle_until(
         dom,
         &mut Seen::default(),

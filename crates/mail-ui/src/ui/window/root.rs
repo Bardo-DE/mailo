@@ -213,7 +213,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     };
 
     // While a message is written, the pill and the toast stand above its action row.
-    let writing = if composer::composing(&shell.read()).is_some() {
+    let writing = if shell.read().composing.is_some() {
         crate::compose::css::writing
     } else {
         ""

@@ -32,7 +32,7 @@ use crate::compose::composer::body::Body;
 use crate::compose::composer::desk::{Desk, use_desk};
 use crate::compose::composer::page::Page;
 use crate::compose::composer::wire::{Heard, hear};
-use crate::compose::composer::{ComposerPage, SendPill, composing};
+use crate::compose::composer::{ComposerPage, SendPill};
 use mail_logic::editor::{InputEvent, Node, Person, Pos, Range};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::view::Shell;
@@ -228,10 +228,10 @@ fn PageHarness(draft: Draft) -> Element {
     // The settings, as the window provides them: from the config directory, when one was handed.
     mail_ui_kit::prefs::use_prefs(dirs.as_ref());
     let desk = use_desk(today, spaces, dirs.clone());
-    use_hook(|| shell.write().compose(&draft));
+    use_hook(|| shell.write().compose(draft.id));
     DESK.with(|slot| slot.set(Some(desk)));
     SHELL.with(|slot| slot.set(Some(shell)));
-    let open = composing(&shell.read());
+    let open = shell.read().composing;
     // Inside a the UI kit root, as the window has it: the page's menus float in its overlay.
     rsx! {
         Ds {

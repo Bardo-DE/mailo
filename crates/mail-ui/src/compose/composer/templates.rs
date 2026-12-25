@@ -193,7 +193,7 @@ fn start_here(mut page: Signal<Page>, mut shell: Signal<Shell>, key: &str) {
                     desk.release(old);
                     desk::unpark(desk, old);
                 }
-                shell.write().compose(&draft);
+                shell.write().compose(draft.id);
             }
             Err(why) => page.write().notice = Some(why),
         }

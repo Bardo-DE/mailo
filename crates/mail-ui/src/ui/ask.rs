@@ -118,7 +118,7 @@ async fn compose(link: &mail_ui_model::ask::Mailto, window: Window) {
         Ok(id) => match client.stored().draft(id).await {
             Ok(draft) => {
                 let mut shell = window.shell;
-                shell.write().compose(&draft);
+                shell.write().compose(draft.id);
             }
             Err(why) => {
                 log::warn!("compose: {why}");

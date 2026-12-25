@@ -6,11 +6,6 @@ use mail_core::client::conversation::{mute_op, op_for, reply_target};
 use mail_domain::AccountId;
 use mail_domain::*;
 
-/// The composer pane.
-///
-/// Every field writes straight back into `Shell.composing`, and every button goes through
-/// `mail_core::client::compose`, which is the same module the CLI calls. Two code paths for "send this
-/// draft" is how a window and a command start disagreeing about what a draft is.
 /// What opening a composer on this action means.
 ///
 /// Three of the row's buttons open a composer rather than performing an operation. A forward is
@@ -124,7 +119,7 @@ pub async fn open_composer(
             match start_composing_on(client, thread, only, composes, selected).await {
                 Ok(draft) => {
                     let draft = copied(client, draft).await;
-                    shell.write().compose(&draft);
+                    shell.write().compose(draft.id);
                     Ok(())
                 }
                 Err(why) => Err(why),
@@ -158,7 +153,7 @@ pub async fn write_to(
     let opened = match started {
         Ok(draft) => {
             let draft = copied(client, draft).await;
-            shell.write().compose(&draft);
+            shell.write().compose(draft.id);
             Ok(())
         }
         Err(why) => Err(why),

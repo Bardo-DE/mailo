@@ -996,14 +996,14 @@ fn Opened(boot: Booted) -> Element {
     if !side.in_column() {
         frame_class = format!("{frame_class} {}", crate::compose::css::no_side);
     }
-    if composer::composing(&shell.read()).is_some() {
+    if shell.read().composing.is_some() {
         frame_class = format!("{frame_class} {}", crate::compose::css::writing);
     }
     // The open thread or the composer: a column of the card, or, floating, the UI kit's `Peek` over it.
     let reading = rsx! {
         {reading_column(shell.read().open, shell, ReaderIn::Pane, composer::beside(shell))}
     };
-    let floating = shell.read().open.is_some() || composer::composing(&shell.read()).is_some();
+    let floating = shell.read().open.is_some() || shell.read().composing.is_some();
     let pinned = side.in_column();
     // Too narrow for both, the card shows the list or the reader, one at a time.
     let single = side.arrangement() == PaneArrangement::Single;
@@ -1155,7 +1155,7 @@ const READER_LEAST: Px = Px(360.0);
 /// is parked, the conversation closed with its row still the keyboard's, and the list given the
 /// keyboard once it is drawn.
 fn back_to_list(desk: Desk, mut shell: Signal<Shell>) {
-    let draft = composer::composing(&shell.peek());
+    let draft = shell.peek().composing;
     if draft.is_some() {
         composer::park_current(desk, shell);
     }

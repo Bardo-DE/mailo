@@ -296,8 +296,7 @@ pub(super) fn leave(
     }
     life::flush(client, &page.peek());
     let drawn_again = shell.try_peek().is_ok_and(|shell| {
-        shell.composing.as_ref().map(|open| open.draft) == Some(draft)
-            && under.is_none_or(|thread| shell.open == Some(thread))
+        shell.composing == Some(draft) && under.is_none_or(|thread| shell.open == Some(thread))
     });
     if !drawn_again {
         // What the page was saying has been seen: it is not said again when it is opened.
@@ -421,7 +420,7 @@ pub async fn take_back(
     // Still folding on screen: it unfolds where it is.
     let held = desk.hold(page);
     if *desk.current.peek() != Some(held) {
-        shell.write().compose(&draft);
+        shell.write().compose(draft.id);
     }
     Ok(())
 }

@@ -141,7 +141,7 @@ async fn saved_listed_started_from_and_deleted() {
 
     let opened = window
         .dom
-        .in_runtime(|| shell.peek().composing.as_ref().map(|open| open.draft))
+        .in_runtime(|| shell.peek().composing)
         .unwrap_or_else(|| panic!("no page is open"));
     assert_ne!(opened, blank.id, "the empty page is still the one open");
     let started = client

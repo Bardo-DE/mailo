@@ -16,7 +16,6 @@ use mail_core::fixtures::in_read;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use mail_ui_kit::view;
 use std::sync::Arc;
 
 /// `$call` in a write of its own: committed when it comes back `Ok`, dropped, and so rolled
@@ -772,132 +771,8 @@ fn drafts_reports_what_is_waiting() {
     });
 }
 
-/// The composer's round trip, without a window.
-///
-/// The shell's `Composer` component is thin by construction — every decision it makes lives in
-/// `view.rs` and every write goes through `compose.rs`. These drive that pair the way the
-/// component does, so the part of the shell that can be wrong is covered even though the
-/// widgets are not.
-mod composer {
-    use super::*;
-    use view::Composing;
-
-    #[test]
-    fn opening_a_reply_then_editing_and_saving_keeps_everything_unshown() {
-        crate::lane(async move {
-            let (store, _dir) = seeded().await;
-            let draft = writing!(store, |write| compose::draft_reply(
-                &mut write,
-                ORIGINAL,
-                ReplyScope::All,
-                "",
-                at(10)
-            )
-            .await)
-            .unwrap();
-
-            // What the composer shows, edited the way a user would.
-            let mut editing = Composing::of(&draft);
-            assert!(editing.to.contains("ada@example.test"), "{}", editing.to);
-            editing.body = format!("one o'clock suits\r\n{}", editing.body);
-            editing.subject = "Re: lunch on friday (moved)".to_owned();
-
-            let base = draft_of(&store, editing.draft).await;
-            let edited = editing.apply_to(&base, at(11)).unwrap();
-            writing!(store, |write| compose::save(&mut write, &edited).await).unwrap();
-
-            let reloaded = draft_of(&store, draft.id).await;
-            assert_eq!(reloaded.subject, "Re: lunch on friday (moved)");
-            assert!(reloaded.text.starts_with("one o'clock suits"));
-            // Not shown by the composer, and therefore the things an edit most easily destroys.
-            assert_eq!(reloaded.identity, draft.identity);
-            assert_eq!(reloaded.in_reply_to, Some(ORIGINAL));
-            assert_eq!(drafts_of(&store).await.len(), 1, "a second draft was made");
-        });
-    }
-
-    #[test]
-    fn a_composed_reply_can_be_sent_and_arrives_in_the_outbox() {
-        crate::lane(async move {
-            let (store, _dir) = seeded().await;
-            let draft = writing!(store, |write| compose::draft_reply(
-                &mut write,
-                ORIGINAL,
-                ReplyScope::Sender,
-                "",
-                at(10)
-            )
-            .await)
-            .unwrap();
-            let mut editing = Composing::of(&draft);
-            editing.body = "yes".to_owned();
-            // A recipient added by hand, the way the To box is actually used.
-            editing.cc = "Bea <bea@example.test>".to_owned();
-
-            let base = draft_of(&store, editing.draft).await;
-            let edited = editing.apply_to(&base, at(11)).unwrap();
-            writing!(store, |write| compose::save(&mut write, &edited).await).unwrap();
-            compose::send(
-                &store,
-                &mail_core::Vault::unavailable(),
-                &mail_logic::protection::no_passphrase,
-                edited.id,
-                at(12),
-            )
-            .await
-            .unwrap();
-
-            let due = outbox(&store).await;
-            assert_eq!(due.len(), 1);
-            let ProtoOp::Submit { rcpt_to, .. } = &due[0] else {
-                panic!("expected a submission");
-            };
-            let mut rcpt = rcpt_to.clone();
-            rcpt.sort();
-            assert_eq!(
-                rcpt,
-                vec!["ada@example.test".to_owned(), "bea@example.test".to_owned()],
-                "the hand-typed Cc did not reach the envelope"
-            );
-        });
-    }
-
-    #[test]
-    fn a_mistyped_recipient_stops_the_save_instead_of_dropping_them() {
-        crate::lane(async move {
-            let (store, _dir) = seeded().await;
-            let draft = writing!(store, |write| compose::draft_reply(
-                &mut write,
-                ORIGINAL,
-                ReplyScope::Sender,
-                "",
-                at(10)
-            )
-            .await)
-            .unwrap();
-            let mut editing = Composing::of(&draft);
-            editing.to = "ada@example.test, bea".to_owned();
-
-            let base = draft_of(&store, editing.draft).await;
-            let err = editing
-                .apply_to(&base, at(11))
-                .expect_err("\"bea\" is not an address");
-            assert!(err.starts_with("To:"), "{err}");
-
-            // And the stored draft is untouched, so nothing was half-written.
-            assert_eq!(draft_of(&store, draft.id).await.to, draft.to);
-        });
-    }
-}
-
-/// Discarding a draft, which nothing in the application could do.
-///
-/// The composer's "Discard" closed the pane without saving. For a draft that had never been
-/// saved that is the same thing; for every other draft it is not, and `Composing`'s own doc
-/// comment says which case is real: "the draft this edits — it already exists in the store
-/// before the composer opens". A reply is written to the store the moment it is created and a
-/// draft opened from the drafts list came off disk, so the discarded draft was still in Drafts
-/// afterwards, for ever. Drafts could be made and never unmade.
+/// Discarding a draft takes it out of the store: a reply is written there the moment it is
+/// started, and a draft opened from the drafts list came from there.
 mod discarding {
     use super::*;
 

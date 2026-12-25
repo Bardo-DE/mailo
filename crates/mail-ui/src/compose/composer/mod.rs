@@ -77,12 +77,6 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 
-/// The draft being composed and where its page goes, or `None` when nothing is. A new message
-/// is written in the reader column, as a reply is under its thread.
-pub fn composing(shell: &Shell) -> Option<DraftId> {
-    shell.composing.as_ref().map(|open| open.draft)
-}
-
 /// Where a page stands in the reader's column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Standing {
@@ -106,7 +100,7 @@ pub enum Standing {
 /// nothing until that read is in.
 pub fn beside(mut shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Composing> {
     let desk = use_context::<Desk>();
-    let draft = use_memo(move || composing(&shell.read()));
+    let draft = use_memo(move || shell.read().composing);
     let read = use_resource(move || {
         let draft = draft();
         let open = shell.peek().open;
@@ -122,7 +116,7 @@ pub fn beside(mut shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Compos
     use_effect(move || {
         let (open, on_screen) = {
             let shell = shell.read();
-            (shell.open, composing(&shell))
+            (shell.open, shell.composing)
         };
         let stands = (*read.read()).flatten();
         match on_screen {
@@ -159,7 +153,7 @@ pub fn beside(mut shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Compos
             }
         }
     });
-    let draft = composing(&shell.read())?;
+    let draft = shell.read().composing?;
     // The answer of the last draft is not this draft's.
     let (_, standing) = (*read.read()).flatten().filter(|(of, _)| *of == draft)?;
     // Never drawn under, or in place of, a conversation it does not belong to.
@@ -723,7 +717,7 @@ fn close(mut page: Signal<Page>, mut shell: Signal<Shell>) {
     }
     page.write().phase = Phase::Closed;
     let draft = page.peek().draft;
-    if shell.peek().composing.as_ref().map(|open| open.draft) == Some(draft) {
+    if shell.peek().composing == Some(draft) {
         shell.write().close_composer();
     }
 }
@@ -780,7 +774,7 @@ fn forget(mut shell: Signal<Shell>, desk: Desk, draft: DraftId, undo: mail_logic
     desk.release(draft);
     desk::unpark(desk, draft);
     shell.write().forget_reply(draft);
-    if shell.peek().composing.as_ref().map(|open| open.draft) == Some(draft) {
+    if shell.peek().composing == Some(draft) {
         shell.write().close_composer();
     }
     mail_ui_kit::motion::record(

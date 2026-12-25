@@ -7,6 +7,7 @@ use crate::compose::composer::desk::reopen;
 use crate::compose::composer::page::{Guard, Phase};
 use crate::ui::fixtures::{acct_account, click, press, seeded};
 use mail_logic::editor::{to_flowed, to_html};
+use mail_ui_kit::lines::List;
 use ui_harness::harness::SETTLE_BOUND;
 
 /// An autosave already under way when the draft is discarded (from Drafts, a template, an
@@ -209,6 +210,33 @@ async fn send_with_nobody_to_send_to_queues_nothing_and_marks_the_to_field_inval
         "{markup}"
     );
     assert_eq!(queued(&store).await, before);
+}
+
+/// One good address does not carry a mistyped one along unsaid: nothing is sent, and what was
+/// typed stays to be put right.
+#[tokio::test]
+async fn send_with_a_mistyped_recipient_beside_a_good_one_queues_nothing() {
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let before = queued(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, seen) = Window::open(client, draft, None).await;
+    let mut page = window.page();
+    window.dom.in_runtime(|| {
+        let mut page = page.write();
+        type_text(&mut page, "hello");
+        page.to.push(dana());
+        page.typed_cc = "bea".to_owned();
+    });
+    window.settled().await;
+    let send = seen.one("aria-label", mail_ui_model::copy::controls::SEND);
+    click(&mut window.dom, send);
+    let markup = window.settled().await;
+    assert_eq!(queued(&store).await, before, "it was sent without bea");
+    window.dom.in_runtime(|| {
+        assert_eq!(page.peek().typed_cc, "bea", "the entry was dropped");
+        assert!(page.peek().misread(List::Cc).is_some(), "{markup}");
+    });
 }
 
 #[tokio::test]

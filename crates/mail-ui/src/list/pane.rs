@@ -417,7 +417,7 @@ pub fn ThreadList(
     // Each row's lines, by its key: what its pitch is computed from. A heading has none.
     let snippets = shell.read().snippets.is_on();
     let mut lines: std::collections::HashMap<Slot, ThreadLines> = std::collections::HashMap::new();
-    let composing = shell.read().composing.as_ref().map(|open| open.draft);
+    let composing = shell.read().composing;
     let now = jiff::Timestamp::now();
     let hours = mail_ui_kit::clock::hours();
     // Every row, a conversation or a draft, is the one `ListRow`, drawn from its `RowModel`.
