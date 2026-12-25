@@ -459,6 +459,11 @@ fn envelopes(drop: &[(u32, String)], upper: &str, tag: &str, flags: &Flags) -> S
             .lines()
             .find_map(|l| l.strip_prefix("Subject: "))
             .unwrap_or("");
+        let thread = if upper.contains("X-GM-THRID") {
+            format!(" X-GM-THRID {uid}")
+        } else {
+            String::new()
+        };
         let from_email = if *uid == 101 { "ada" } else { "bob" };
         let held = flags
             .lock()
@@ -471,7 +476,7 @@ fn envelopes(drop: &[(u32, String)], upper: &str, tag: &str, flags: &Flags) -> S
             "* {} FETCH (UID {uid} FLAGS ({held}) INTERNALDATE \"14-Nov-2023 22:13:20 +0000\" \
              ENVELOPE (\"Tue, 14 Nov 2023 22:13:20 +0000\" \"{subject}\" \
              ((NIL NIL \"{from_email}\" \"example.test\")) NIL NIL \
-             ((NIL NIL \"me\" \"example.test\")) NIL NIL NIL NIL))\r\n",
+             ((NIL NIL \"me\" \"example.test\")) NIL NIL NIL NIL){thread})\r\n",
             seq + 1
         ));
     }
@@ -1366,6 +1371,25 @@ async fn a_pass_asks_only_for_what_arrived_since_the_last_one() {
     );
 }
 
+/// Gmail's listing gives each message's thread id, which is kept at its address before the message
+/// is fetched. Knowing that much of an address is not holding its message.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_listing_that_brings_thread_ids_is_followed_by_the_messages() {
+    let seen: Shared = Arc::new(Mutex::new(Seen::default()));
+    let (port, _v) = serve(seen, Fault::None).await;
+    let gmail = AccountCaps {
+        threads: ServerThreads::ProviderId,
+        ..caps()
+    };
+    let mut it = engine_with(port, tempfile::tempdir().unwrap(), gmail).await;
+    let cancel = CancellationToken::new();
+
+    let report = it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
+
+    assert_eq!(report.headers_fetched, maildrop().len());
+    assert_eq!(count(&it.store).await, maildrop().len() as u64);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_delivered_between_passes_arrives_on_the_incremental_one() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
@@ -1760,7 +1784,14 @@ mod discovery {
             seen.lock().unwrap().commands
         );
         // And written down, so a restart does not go back to guessing.
-        assert_eq!(stored_caps(&it.store).await.move_ext, MoveExt::Supported);
+        let stored = stored_caps(&it.store).await;
+        assert_eq!(stored.move_ext, MoveExt::Supported);
+        // With when it was asked, or every pass would ask again.
+        assert!(
+            !it.engine.caps_are_stale(jiff::Timestamp::now()),
+            "still stale after asking: {}",
+            stored.observed_at
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

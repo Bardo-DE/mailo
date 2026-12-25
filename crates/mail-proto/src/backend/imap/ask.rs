@@ -24,8 +24,8 @@ pub enum FetchSince {
 /// addresses name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    /// Refresh [`mail_domain::AccountCaps`] from `CAPABILITY`.
-    FetchCaps,
+    /// Refresh [`mail_domain::AccountCaps`] from `CAPABILITY`, as observed `at`.
+    FetchCaps { at: jiff::Timestamp },
     /// `LIST` the server's folders, to rebuild [`mail_domain::FolderRoles`].
     ListFolders,
     /// What a mailbox holds: every message with its flags and size, or those since a cursor.

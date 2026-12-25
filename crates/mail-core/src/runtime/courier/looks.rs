@@ -252,8 +252,10 @@ impl Courier {
 
         if due(swept.expunges, expunges, now) {
             let since = self.cursor().await?;
-            let held: Vec<RemoteRef> = self.held().await?.into_iter().collect();
-            match server.gone(path, &held, since.as_ref(), cancel).await {
+            let mut read = self.store.read().await?;
+            let known = remote::known_in(&mut read, &self.mailbox).await?;
+            drop(read);
+            match server.gone(path, &known, since.as_ref(), cancel).await {
                 Ok(Gone { gone, seen, cursor }) => {
                     self.write(seen, gone, cursor, now).await?;
                     self.mark_swept(now, Sweep::Expunges).await?;

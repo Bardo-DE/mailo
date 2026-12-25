@@ -24,9 +24,13 @@ impl Imap {
         }
     }
 
-    /// Ask the server what it supports, before signing in and after.
-    pub async fn supports(&self, cancel: &CancellationToken) -> Result<AccountCaps, Error> {
-        match self.run(Ask::FetchCaps, cancel).await? {
+    /// Ask the server what it supports, before signing in and after: the answer is as observed `at`.
+    pub async fn supports(
+        &self,
+        at: Timestamp,
+        cancel: &CancellationToken,
+    ) -> Result<AccountCaps, Error> {
+        match self.run(Ask::FetchCaps { at }, cancel).await? {
             Told::Caps(caps) => Ok(*caps),
             _ => Err(unasked("a question of capabilities")),
         }

@@ -299,7 +299,9 @@ fn permanent_flags_decide_whether_labels_are_keywords() {
         );
         let mut driven = Driven::new(
             password_backend(caps(ServerLabels::LocalOnly)),
-            Ask::FetchCaps,
+            Ask::FetchCaps {
+                at: jiff::Timestamp::UNIX_EPOCH,
+            },
         );
         let Told::Caps(found) = replay(&mut driven, &trace).unwrap() else {
             panic!("expected caps: {permanent}");

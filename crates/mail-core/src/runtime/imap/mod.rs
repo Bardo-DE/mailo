@@ -310,7 +310,7 @@ impl ImapEngine {
         &mut self,
         cancel: &CancellationToken,
     ) -> Result<AccountCaps, RuntimeError> {
-        let caps = self.server.supports(cancel).await?;
+        let caps = self.server.supports(self.clock.now(), cancel).await?;
         let mut write = self.courier.store.write().await?;
         account::put_caps(&mut write, &self.courier.account, &caps).await?;
         write.commit().await?;

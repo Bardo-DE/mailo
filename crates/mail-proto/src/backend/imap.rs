@@ -37,7 +37,9 @@ pub use super::Authenticate;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
     Idle,
-    Caps,
+    Caps {
+        at: jiff::Timestamp,
+    },
     Folders,
     Envelopes {
         mailbox: MailboxRef,
@@ -726,8 +728,8 @@ impl ImapBackend {
         let left = self.left.take().or_else(|| self.going_on.take());
         self.going_on = left.filter(|_| resuming);
         match op {
-            Ask::FetchCaps => {
-                self.job = Job::Caps;
+            Ask::FetchCaps { at } => {
+                self.job = Job::Caps { at };
                 // Ask, authenticate, ask again. Gmail's pre-auth list omits CONDSTORE, MOVE and
                 // SPECIAL-USE, so believing the first answer reports a far less capable server
                 // than it is.
@@ -1261,7 +1263,7 @@ impl ImapBackend {
             Job::Idle => Progress::Failed(ProtoError::Malformed(
                 "a transcript arrived with no operation in flight".to_owned(),
             )),
-            Job::Caps => {
+            Job::Caps { at } => {
                 let mut caps = self.caps.clone();
                 // Whole atoms, not substrings: `contains("MOVE")` is also true of `REMOVE`
                 // and `contains("UID")` of `UIDPLUS`. See `imap::has_capability`.
@@ -1294,6 +1296,7 @@ impl ImapBackend {
                 };
                 // Never inferred from a capability: see ExpungeMeans.
                 caps.expunge = ExpungeMeans::Forbidden;
+                caps.observed_at = at;
                 self.caps = caps.clone();
                 Progress::Done(Told::Caps(Box::new(caps)))
             }

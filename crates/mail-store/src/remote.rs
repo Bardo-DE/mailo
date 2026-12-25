@@ -148,6 +148,10 @@ const HELD_IN: &str = concat!(
     include_str!("../sql/remote/in_mailbox.sql"),
     include_str!("../sql/remote/held_in.sql")
 );
+const KNOWN_IN: &str = concat!(
+    include_str!("../sql/remote/in_mailbox.sql"),
+    include_str!("../sql/remote/known_in.sql")
+);
 const MESSAGES_IN: &str = concat!(
     include_str!("../sql/remote/in_mailbox.sql"),
     include_str!("../sql/remote/messages_in.sql")
@@ -432,11 +436,31 @@ pub async fn is_addressed(reads: &mut impl Reads, message: MessageId) -> Result<
 }
 
 /// Every address held in `mailbox`, tombstones included: what a sync must not mistake for new mail.
+///
+/// An address known before its message ([`hold_thread_id`]) is not held: its message is still to
+/// be fetched. [`known_in`] has those too.
 pub async fn held_in(
     reads: &mut impl Reads,
     mailbox: &MailboxRef,
 ) -> Result<Vec<RemoteRef>, StoreError> {
-    let rows = sqlx::query(HELD_IN)
+    addresses(reads, HELD_IN, mailbox).await
+}
+
+/// Every address with a row in `mailbox`, held or not: what the server is asked about to learn
+/// which of them it has dropped.
+pub async fn known_in(
+    reads: &mut impl Reads,
+    mailbox: &MailboxRef,
+) -> Result<Vec<RemoteRef>, StoreError> {
+    addresses(reads, KNOWN_IN, mailbox).await
+}
+
+async fn addresses(
+    reads: &mut impl Reads,
+    statement: &'static str,
+    mailbox: &MailboxRef,
+) -> Result<Vec<RemoteRef>, StoreError> {
+    let rows = sqlx::query(statement)
         .bind(mailbox.account.as_str())
         .bind(&mailbox.path)
         .fetch_all(reads.connection())

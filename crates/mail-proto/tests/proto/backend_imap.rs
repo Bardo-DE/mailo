@@ -71,7 +71,9 @@ fn imap_ref(mailbox: &str, uid: u32) -> RemoteRef {
 #[test]
 fn an_operation_interrupted_before_its_answer_is_not_done() {
     let ops = [
-        Ask::FetchCaps,
+        Ask::FetchCaps {
+            at: jiff::Timestamp::UNIX_EPOCH,
+        },
         Ask::ListFolders,
         Ask::FetchEnvelopes {
             mailbox: inbox(),
@@ -1219,7 +1221,9 @@ fn qresync_is_believed_only_alongside_condstore() {
         );
         let mut driven = Driven::new(
             backend(caps(ServerLabels::LocalOnly, ArchiveMeans::LocalOnly)),
-            Ask::FetchCaps,
+            Ask::FetchCaps {
+                at: jiff::Timestamp::UNIX_EPOCH,
+            },
         );
         let Told::Caps(found) = replay(&mut driven, &trace).unwrap() else {
             panic!("expected caps");
