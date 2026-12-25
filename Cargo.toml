@@ -321,6 +321,9 @@ anyrender_svg = { git = "https://github.com/Bardo-DE/anyrender", rev = "6194c54f
 anyrender_vello_cpu = { git = "https://github.com/Bardo-DE/anyrender", rev = "6194c54f623c51e75a4bb0442661daf43da822ca" }
 anyrender_vello_gpu = { git = "https://github.com/Bardo-DE/anyrender", rev = "6194c54f623c51e75a4bb0442661daf43da822ca" }
 const-array-vec = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
+# The renderer's own crate, which anyrender takes from the registry: one copy of it, so a vendored
+# build (the Flatpak's) has one folder for it.
+debug_timer = { git = "https://github.com/Bardo-DE/blitz", rev = "495838a76c4858ce8c6ef2a15fcd1d17691f3de9" }
 dioxus = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
 dioxus-asset-resolver = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
 dioxus-cli-config = { git = "https://github.com/Bardo-DE/dioxus", rev = "58d4ea13dff682013b73cbf33df81305e4cac176" }
