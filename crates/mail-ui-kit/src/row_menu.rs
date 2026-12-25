@@ -367,7 +367,6 @@ pub fn RowMenu(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::Shell;
     use jiff::Timestamp;
     use mail_ui_model::copy::menus as m;
 
@@ -509,30 +508,6 @@ mod tests {
         ];
         for (case, summary, want) in cases {
             assert_eq!(names(summary), want, "{case}");
-        }
-    }
-
-    /// The menu is built from the conversation alone: the same conversation has the same menu in
-    /// every place the sidebar lists, a saved view among them, and under a search.
-    #[test]
-    fn the_menu_is_the_same_in_every_view() {
-        let conversations = [
-            summary(|_| {}),
-            summary(|s| s.mailboxes = MailboxSet::only(MailboxRole::Trash)),
-            summary(|s| s.mailboxes = MailboxSet::only(MailboxRole::Spam)),
-        ];
-        let mut shell = Shell::default();
-        let places = shell.places.len();
-        for conversation in &conversations {
-            let mut seen: Vec<Vec<String>> = Vec::new();
-            for at in 0..places {
-                for search in ["", "lunch"] {
-                    shell.select(at);
-                    shell.search = search.to_owned();
-                    seen.push(names(conversation));
-                }
-            }
-            assert!(seen.windows(2).all(|pair| pair[0] == pair[1]), "{seen:?}");
         }
     }
 

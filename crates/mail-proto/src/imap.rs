@@ -1862,25 +1862,30 @@ mod framing_tests {
     use super::response_end;
 
     #[test]
-    fn a_line_without_a_literal_ends_the_response() {
-        assert_eq!(response_end(b"* 1 EXISTS\r\n* 2"), Some(12));
-        assert_eq!(response_end(b"* 1 EXISTS"), None);
-    }
-
-    #[test]
-    fn a_literal_carries_the_response_past_its_line() {
-        let r = b"* 1 FETCH (BODY[] {5}\r\nab\r\nc)\r\n";
-        assert_eq!(response_end(r), Some(r.len()));
-        assert_eq!(response_end(&r[..r.len() - 3]), None);
-        assert_eq!(response_end(b"* 1 FETCH (BODY[] {5}\r\nab"), None);
-        // LITERAL+ and literal8 announce the same way.
-        assert_eq!(response_end(b"x {2+}\r\nab\r\n"), Some(12));
-        assert_eq!(response_end(b"x ~{2}\r\nab\r\n"), Some(12));
-    }
-
-    #[test]
-    fn braces_that_announce_no_length_are_text() {
-        assert_eq!(response_end(b"* OK {here}\r\n"), Some(13));
-        assert_eq!(response_end(b"* OK {}\r\n"), Some(9));
+    fn a_response_ends_after_its_line_and_the_literals_it_announces() {
+        let literal: &[u8] = b"* 1 FETCH (BODY[] {5}\r\nab\r\nc)\r\n";
+        let cases: [(&str, &[u8], Option<usize>); 9] = [
+            ("a line", b"* 1 EXISTS\r\n* 2", Some(12)),
+            ("half a line", b"* 1 EXISTS", None),
+            ("a literal", literal, Some(literal.len())),
+            (
+                "the line after it unfinished",
+                b"* 1 FETCH (BODY[] {5}\r\nab\r\nc",
+                None,
+            ),
+            (
+                "the literal unfinished",
+                b"* 1 FETCH (BODY[] {5}\r\nab",
+                None,
+            ),
+            // LITERAL+ and literal8 announce the same way.
+            ("LITERAL+", b"x {2+}\r\nab\r\n", Some(12)),
+            ("literal8", b"x ~{2}\r\nab\r\n", Some(12)),
+            ("braces around words", b"* OK {here}\r\n", Some(13)),
+            ("empty braces", b"* OK {}\r\n", Some(9)),
+        ];
+        for (case, bytes, end) in cases {
+            assert_eq!(response_end(bytes), end, "{case}");
+        }
     }
 }

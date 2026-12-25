@@ -263,14 +263,26 @@ mod snoozing {
     }
 
     #[test]
-    fn the_words_people_actually_use() {
-        assert_eq!(until("later"), "Tue 2026-09-22 17:00");
-        assert_eq!(until("tonight"), "Tue 2026-09-22 19:00");
-        assert_eq!(until("tomorrow"), "Wed 2026-09-23 09:00");
-        assert_eq!(until("weekend"), "Sat 2026-09-26 09:00");
-        assert_eq!(until("friday"), "Fri 2026-09-25 09:00");
-        // Case and surrounding space are not part of what was meant.
-        assert_eq!(until("  ToMorrow "), "Wed 2026-09-23 09:00");
+    fn what_people_type_resolves_to_a_time() {
+        const CASES: &[(&str, &str)] = &[
+            ("later", "Tue 2026-09-22 17:00"),
+            ("tonight", "Tue 2026-09-22 19:00"),
+            ("tomorrow", "Wed 2026-09-23 09:00"),
+            ("weekend", "Sat 2026-09-26 09:00"),
+            ("friday", "Fri 2026-09-25 09:00"),
+            // Case and surrounding space are not part of what was meant.
+            ("  ToMorrow ", "Wed 2026-09-23 09:00"),
+            // Said on a Tuesday afternoon, "tuesday" cannot mean this morning.
+            ("tuesday", "Tue 2026-09-29 09:00"),
+            ("+90m", "Tue 2026-09-22 15:30"),
+            ("+2h", "Tue 2026-09-22 16:00"),
+            ("+3d", "Fri 2026-09-25 14:00"),
+            ("2026-12-25", "Fri 2026-12-25 09:00"),
+            ("2026-12-25 14:30", "Fri 2026-12-25 14:30"),
+        ];
+        for (phrase, want) in CASES {
+            assert_eq!(until(phrase), *want, "{phrase:?}");
+        }
     }
 
     #[test]
@@ -285,12 +297,6 @@ mod snoozing {
             until("+0h"),
             "error: That time is not later than now. Pick a later one."
         );
-    }
-
-    #[test]
-    fn a_day_named_today_means_the_next_one_not_an_hour_that_has_passed() {
-        // Said on a Tuesday afternoon, "tuesday" cannot mean this morning.
-        assert_eq!(until("tuesday"), "Tue 2026-09-29 09:00");
     }
 
     #[test]
@@ -310,15 +316,6 @@ mod snoozing {
             "Wed 2026-09-23 19:00"
         );
         assert!(got > late, "a snooze must be in the future");
-    }
-
-    #[test]
-    fn offsets_and_dates() {
-        assert_eq!(until("+90m"), "Tue 2026-09-22 15:30");
-        assert_eq!(until("+2h"), "Tue 2026-09-22 16:00");
-        assert_eq!(until("+3d"), "Fri 2026-09-25 14:00");
-        assert_eq!(until("2026-12-25"), "Fri 2026-12-25 09:00");
-        assert_eq!(until("2026-12-25 14:30"), "Fri 2026-12-25 14:30");
     }
 
     #[test]

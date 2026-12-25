@@ -43,39 +43,41 @@ mod tests {
     }
 
     #[test]
-    fn a_comma_inside_a_display_name_does_not_split_the_recipient() {
-        // Every other client writes "Last, First" this way, so this arrives by paste constantly.
-        // Splitting here turns one recipient into two, one of which is not an address at all.
+    fn the_box_splits_between_recipients_and_nowhere_else() {
+        const CASES: &[(&str, &str, &[&str])] = &[
+            // Every other client writes "Last, First" this way, so this arrives by paste
+            // constantly. Splitting here turns one recipient into two, one of which is no address.
+            (
+                "a comma inside a display name",
+                "\"Lovelace, Ada\" <ada@x.test>, bob@x.test",
+                &["ada@x.test", "bob@x.test"],
+            ),
+            (
+                "a separator inside the address",
+                "<a;b@x.test>",
+                &["a;b@x.test"],
+            ),
+            ("commas", "a@x.test, b@x.test", &["a@x.test", "b@x.test"]),
+            // Outlook produces semicolons. A user pasting from it should not have to know.
+            (
+                "semicolons",
+                "a@x.test; b@x.test",
+                &["a@x.test", "b@x.test"],
+            ),
+            // The box is parsed on every keystroke to show errors. If "a@x.test," were an error,
+            // the composer would shout at the user while they type the second recipient.
+            ("a trailing comma", "a@x.test,", &["a@x.test"]),
+            ("stray commas", "  ,, a@x.test , ,", &["a@x.test"]),
+            ("nothing", "", &[]),
+            ("only spaces", "   ", &[]),
+        ];
+        for (case, typed, want) in CASES {
+            let parsed = parse_addresses(typed).unwrap();
+            let emails: Vec<String> = parsed.iter().map(|a| a.email.to_string()).collect();
+            assert_eq!(emails, *want, "{case}");
+        }
         let parsed = parse_addresses("\"Lovelace, Ada\" <ada@x.test>, bob@x.test").unwrap();
-        assert_eq!(parsed.len(), 2, "{parsed:?}");
         assert_eq!(parsed[0].name.as_deref(), Some("Lovelace, Ada"));
-        assert_eq!(parsed[0].email, "ada@x.test");
-        assert_eq!(parsed[1].email, "bob@x.test");
-    }
-
-    #[test]
-    fn a_separator_inside_the_address_itself_does_not_split_either() {
-        let parsed = parse_addresses("<a;b@x.test>").unwrap();
-        assert_eq!(parsed.len(), 1, "{parsed:?}");
-    }
-
-    #[test]
-    fn commas_and_semicolons_both_separate() {
-        // Outlook produces semicolons. A user pasting from it should not have to know.
-        let by_comma = parse_addresses("a@x.test, b@x.test").unwrap();
-        let by_semi = parse_addresses("a@x.test; b@x.test").unwrap();
-        assert_eq!(by_comma, by_semi);
-        assert_eq!(by_comma.len(), 2);
-    }
-
-    #[test]
-    fn a_trailing_comma_is_what_typing_looks_like() {
-        // The box is parsed on every keystroke to show errors. If "a@x.test," were an error,
-        // the composer would shout at the user in the middle of typing the second recipient.
-        assert_eq!(parse_addresses("a@x.test,").unwrap().len(), 1);
-        assert_eq!(parse_addresses("  ,, a@x.test , ,").unwrap().len(), 1);
-        assert!(parse_addresses("").unwrap().is_empty());
-        assert!(parse_addresses("   ").unwrap().is_empty());
     }
 
     #[test]

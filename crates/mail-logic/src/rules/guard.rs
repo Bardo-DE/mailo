@@ -348,6 +348,30 @@ mod tests {
                 Sends::Forward,
                 Ok(()),
             ),
+            (
+                "spam by its flag",
+                mail(&format!("{PATH}X-Spam-Flag: YES\r\n")),
+                "ada@example.test",
+                Sends::Forward,
+                Err(Refusal::Spam),
+            ),
+            (
+                "spam by its status",
+                mail(&format!("{PATH}X-Spam-Status: Yes, score=9\r\n")),
+                "ada@example.test",
+                Sends::Forward,
+                Err(Refusal::Spam),
+            ),
+            (
+                "a header in the quoted body is not the message's",
+                format!(
+                    "{PATH}Subject: Re\r\n\r\nList-Id: <x>\r\nAuto-Submitted: auto-replied\r\n"
+                )
+                .into_bytes(),
+                "ada@example.test",
+                Sends::Reply,
+                Ok(()),
+            ),
         ];
         for (name, raw, from, sends, want) in cases {
             assert_eq!(
@@ -366,22 +390,6 @@ mod tests {
             Err(Refusal::NotHere),
             "headers only"
         );
-    }
-
-    #[test]
-    fn spam_the_server_marked_is_not_answered_or_forwarded() {
-        for flag in ["X-Spam-Flag: YES\r\n", "X-Spam-Status: Yes, score=9\r\n"] {
-            assert_eq!(
-                headers_allow(
-                    Some(&mail(&format!("{PATH}{flag}"))),
-                    &"ada@example.test".parse().unwrap(),
-                    &own(),
-                    Sends::Forward
-                ),
-                Err(Refusal::Spam),
-                "{flag}"
-            );
-        }
     }
 
     #[test]
@@ -414,21 +422,5 @@ mod tests {
         );
         // Asked for by the person: old and read mail is theirs to send for.
         assert_eq!(timely(ReadState::Read, 86_400, Occasion::Asked), Ok(()));
-    }
-
-    #[test]
-    fn a_header_in_the_quoted_body_is_not_the_messages() {
-        let raw =
-            format!("{PATH}Subject: Re\r\n\r\nList-Id: <x>\r\nAuto-Submitted: auto-replied\r\n")
-                .into_bytes();
-        assert_eq!(
-            headers_allow(
-                Some(&raw),
-                &"ada@example.test".parse().unwrap(),
-                &own(),
-                Sends::Reply
-            ),
-            Ok(())
-        );
     }
 }

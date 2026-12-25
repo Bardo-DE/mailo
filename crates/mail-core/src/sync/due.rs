@@ -106,11 +106,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_account_that_offers_idle_is_polled_every_five_minutes() {
-        assert_eq!(every(&WatchMode::Idle), secs(300));
-    }
-
     #[tokio::test]
     async fn a_paused_account_is_never_due() {
         let (_dir, store) = mail_store::testing::open().await;

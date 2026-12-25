@@ -15,17 +15,17 @@ fn draft_expect(updated: Timestamp, state: SendState) -> Expect {
 }
 
 #[test]
-fn a_draft_as_it_was_read_is_what_was_expected() {
+fn a_draft_is_what_was_expected_only_as_it_was_read() {
     let expect = draft_expect(at(5), SendState::Editing);
-    assert!(expected(&expect, Some((at(5), &SendState::Editing))));
-}
-
-#[test]
-fn a_draft_saved_since_or_sent_on_or_gone_is_not() {
-    let expect = draft_expect(at(5), SendState::Editing);
-    assert!(!expected(&expect, Some((at(6), &SendState::Editing))));
-    assert!(!expected(&expect, Some((at(5), &SendState::Queued))));
-    assert!(!expected(&expect, None));
+    let cases = [
+        ("as it was read", Some((at(5), &SendState::Editing)), true),
+        ("saved since", Some((at(6), &SendState::Editing)), false),
+        ("sent on", Some((at(5), &SendState::Queued)), false),
+        ("gone", None, false),
+    ];
+    for (case, held, want) in cases {
+        assert_eq!(expected(&expect, held), want, "{case}");
+    }
 }
 
 fn part(content: PartContent) -> Attachment {
@@ -56,13 +56,4 @@ fn an_undo_restores_the_blobs_of_a_message_it_puts_back_once_each() {
         ],
     };
     assert_eq!(restored_blobs(&undo), vec![raw, held]);
-}
-
-#[test]
-fn an_undo_of_flags_restores_no_blob() {
-    let undo = Patch {
-        id: ChangeId::generate(),
-        changes: vec![Change::MessageDelete(MessageId::generate())],
-    };
-    assert!(restored_blobs(&undo).is_empty());
 }

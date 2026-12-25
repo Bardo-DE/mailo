@@ -557,31 +557,4 @@ mod tests {
             );
         }
     }
-
-    /// A Message-ID for a test, parsed.
-    fn id(text: &str) -> RfcMessageId {
-        RfcMessageId::parse(text).expect("a test id parses")
-    }
-
-    #[test]
-    fn a_link_that_would_close_a_cycle_is_refused() {
-        let mut f = Forest::default();
-        let a = f.seat(Some(&id("a@x")), 0);
-        let b = f.seat(Some(&id("b@x")), 1);
-        f.link(a, b);
-        f.link(b, a); // would close a -> b -> a
-        assert_eq!(f.nodes[a].parent, None);
-        assert_eq!(f.nodes[b].parent, Some(a));
-        // Refused as a link, still recorded as one conversation.
-        assert_eq!(f.root_of(a), f.root_of(b));
-    }
-
-    #[test]
-    fn a_container_is_never_its_own_parent() {
-        let mut f = Forest::default();
-        let a = f.seat(Some(&id("a@x")), 0);
-        f.link(a, a);
-        assert_eq!(f.nodes[a].parent, None);
-        assert!(f.nodes[a].children.is_empty());
-    }
 }

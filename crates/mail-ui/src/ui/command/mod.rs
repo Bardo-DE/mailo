@@ -21,9 +21,9 @@ mod spotlight;
 mod suggest;
 pub(in crate::ui) mod templates;
 
-pub(in crate::ui) use crate::list::bar::{Affordance, affordance, clear};
 #[cfg(test)]
-pub(in crate::ui) use crate::list::bar::{BOX_LABEL, CLEAR_LABEL};
+pub(in crate::ui) use crate::list::bar::BOX_LABEL;
+pub(in crate::ui) use crate::list::bar::{Affordance, affordance, clear};
 pub(in crate::ui) use commands::{Acts, Command, Settings, Sidebar, TidyUp};
 #[cfg(test)]
 pub(in crate::ui) use mail_ui_kit::summon::FIELD;

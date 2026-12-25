@@ -61,13 +61,6 @@ fn what_the_system_refused_comes_back_in_its_words() {
     );
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
-#[test]
-fn linux_and_the_bsds_have_no_login_item_for_the_switch_to_keep() {
-    // The unit `dist/install.sh` enables for every user checks mail whatever a switch says.
-    assert!(platform().is_none());
-}
-
 #[test]
 fn the_run_key_starts_the_quoted_program_waiting_to_watch_with_no_console_window() {
     assert_eq!(

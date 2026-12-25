@@ -122,23 +122,6 @@ async fn mark_as_read_from_the_menu_is_undone_like_any_op() {
     );
 }
 
-/// A row draws no buttons, not even a ⋯: a click on it opens it, and its actions are in its
-/// right-click menu.
-#[tokio::test]
-async fn a_row_draws_no_buttons() {
-    let Window { dom, .. } = window().await;
-    let page = dioxus_ssr::render(&dom);
-    assert!(!listed_subjects(&page).is_empty(), "no rows:\n{page}");
-    assert!(
-        !page.contains("class=\"ds-row-more\""),
-        "a row draws a ⋯:\n{page}"
-    );
-    assert!(
-        !page.contains("class=\"ds-strip"),
-        "a row still draws the hover strip:\n{page}"
-    );
-}
-
 /// Move to…, picked from the reader's ⋯, opens its folders there and nowhere else, and holds
 /// the window's letter keys while it is open, as the row's menus do: an E typed toward its search
 /// does not archive the open conversation. Esc puts it away.

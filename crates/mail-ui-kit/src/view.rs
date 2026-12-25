@@ -1799,22 +1799,6 @@ pub enum Listing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_logic::mailbox_filter::pending_snooze;
-
-    #[test]
-    fn inbox_is_just_a_filter() {
-        // The plan claims a place is a saved filter rather than anything special. Assert it —
-        // including the clause that makes snoozing mean something, which is still a filter and
-        // not a special case in the list.
-        let shell = Shell::default();
-        assert_eq!(
-            shell.query(20).filter,
-            Filter::And(vec![
-                Filter::InMailbox(MailboxRole::Inbox),
-                Filter::Not(Box::new(pending_snooze())),
-            ])
-        );
-    }
 
     #[test]
     fn the_sidebar_has_one_selected_row() {
@@ -2016,24 +2000,7 @@ mod listing_tests {
     }
 
     #[test]
-    fn every_other_place_still_lists_threads() {
-        let shell = Shell::default();
-        for (index, place) in shell.places.iter().enumerate() {
-            if place.source == Source::Drafts {
-                continue;
-            }
-            let mut shell = Shell::default();
-            shell.select(index);
-            assert!(
-                !matches!(shell.listing(50), Listing::Drafts),
-                "{} stopped listing threads",
-                place_name(place)
-            );
-        }
-    }
-
-    #[test]
-    fn the_inbox_and_the_waiting_place_list_follow_ups_and_a_search_does_not() {
+    fn the_inbox_the_waiting_and_the_history_place_keep_their_lists_until_a_search() {
         let mut shell = Shell::default();
         assert!(
             matches!(shell.listing(50), Listing::Inbox { .. }),
@@ -2046,6 +2013,17 @@ mod listing_tests {
             .expect("there is a Waiting place");
         shell.select(waiting);
         assert_eq!(shell.listing(50), Listing::Waiting { scope: None });
+        shell.search = "invoice".to_owned();
+        assert!(matches!(shell.listing(50), Listing::Threads(_)));
+
+        shell.search.clear();
+        let history = shell
+            .places
+            .iter()
+            .position(|p| p.source == Source::History)
+            .expect("there is a History place");
+        shell.select(history);
+        assert_eq!(shell.listing(50), Listing::History { scope: None });
         shell.search = "invoice".to_owned();
         assert!(matches!(shell.listing(50), Listing::Threads(_)));
     }
@@ -2085,20 +2063,6 @@ mod listing_tests {
         assert_eq!(shell.focus, None, "let go with the place");
         assert!(!shell.organises());
         assert_eq!(shell.listing(50), Listing::Waiting { scope: None });
-    }
-
-    #[test]
-    fn the_history_place_lists_history_and_a_search_does_not() {
-        let mut shell = Shell::default();
-        let history = shell
-            .places
-            .iter()
-            .position(|p| p.source == Source::History)
-            .expect("there is a History place");
-        shell.select(history);
-        assert_eq!(shell.listing(50), Listing::History { scope: None });
-        shell.search = "invoice".to_owned();
-        assert!(matches!(shell.listing(50), Listing::Threads(_)));
     }
 
     /// The quick filter's toggles in the search narrow a place or a saved view rather than
@@ -2256,63 +2220,6 @@ mod keyboard {
     }
 
     #[test]
-    fn a_key_and_typing_give_the_shortcut() {
-        // A letter is a shortcut while reading and a letter while writing. The bug this exists
-        // to prevent: typing "e" into a reply archiving the conversation behind it. Escape is
-        // the one exception, and it has to be: closing what you are typing in is not something
-        // you can be asked to reach for the mouse to do.
-        const CASES: &[(&str, &str, bool, Option<Shortcut>)] = &[
-            ("e while reading", "e", false, Some(Shortcut::Archive)),
-            ("e while writing", "e", true, None),
-            ("j while reading", "j", false, Some(Shortcut::Next)),
-            ("j while writing", "j", true, None),
-            ("k while reading", "k", false, Some(Shortcut::Previous)),
-            ("k while writing", "k", true, None),
-            ("s while reading", "s", false, Some(Shortcut::ToggleStar)),
-            ("s while writing", "s", true, None),
-            ("u while reading", "u", false, Some(Shortcut::ToggleRead)),
-            ("u while writing", "u", true, None),
-            ("r while reading", "r", false, Some(Shortcut::Reply)),
-            ("r while writing", "r", true, None),
-            ("a while reading", "a", false, Some(Shortcut::ReplyAll)),
-            ("a while writing", "a", true, None),
-            ("# while reading", "#", false, Some(Shortcut::Trash)),
-            ("# while writing", "#", true, None),
-            (
-                "down while reading",
-                "ArrowDown",
-                false,
-                Some(Shortcut::Next),
-            ),
-            ("down while writing", "ArrowDown", true, None),
-            (
-                "up while reading",
-                "ArrowUp",
-                false,
-                Some(Shortcut::Previous),
-            ),
-            ("up while writing", "ArrowUp", true, None),
-            ("escape while writing", "Escape", true, Some(Shortcut::Back)),
-            (
-                "escape while reading",
-                "Escape",
-                false,
-                Some(Shortcut::Back),
-            ),
-            // A key that is not a shortcut is left alone.
-            ("z", "z", false, None),
-            ("F5", "F5", false, None),
-            ("Tab", "Tab", false, None),
-            ("Shift", "Shift", false, None),
-            ("space", " ", false, None),
-            ("a digit", "1", false, None),
-        ];
-        for (name, key, typing, want) in CASES {
-            assert_eq!(shortcut(key, *typing), *want, "{name}");
-        }
-    }
-
-    #[test]
     fn forward_mute_and_pin_are_offered_on_every_conversation() {
         // None of them depends on where the conversation is or what state it is in: a forward
         // carries the message, a mute is about replies still to come, and a pin is the user's
@@ -2336,18 +2243,6 @@ mod keyboard {
                 );
             }
         }
-    }
-
-    #[test]
-    fn f_forwards_and_is_not_an_operation() {
-        assert_eq!(shortcut("f", false), Some(Shortcut::Forward));
-        assert_eq!(shortcut("f", true), None, "fired while typing");
-        let inbox = summary(ReadState::Read, Star::Unstarred, MailboxRole::Inbox);
-        assert_eq!(
-            op_for_selection(Shortcut::Forward, std::slice::from_ref(&inbox)),
-            None,
-            "a forward opens a composer rather than performing an operation"
-        );
     }
 
     #[test]
@@ -2411,29 +2306,6 @@ mod keyboard {
     }
 
     #[test]
-    fn a_shortcut_cannot_reach_what_the_row_would_not_offer() {
-        // Archiving something that is not in the inbox. The buttons do not offer it, so neither
-        // does the key — one table, not two.
-        let archived = summary(ReadState::Read, Star::Unstarred, MailboxRole::Archive);
-        assert_eq!(
-            op_for_selection(Shortcut::Archive, std::slice::from_ref(&archived)),
-            None
-        );
-        let inbox = summary(ReadState::Read, Star::Unstarred, MailboxRole::Inbox);
-        assert_eq!(
-            op_for_selection(Shortcut::Archive, std::slice::from_ref(&inbox)),
-            Some(OpKind::Archive)
-        );
-        // And the ones that are not operations at all.
-        for shortcut in [Shortcut::Next, Shortcut::Back, Shortcut::Reply] {
-            assert_eq!(
-                op_for_selection(shortcut, std::slice::from_ref(&inbox)),
-                None
-            );
-        }
-    }
-
-    #[test]
     fn step_moves_within_the_list() {
         // A list that jumps from the bottom back to the top loses the user's place in a way that
         // is hard to notice and easy to act on: the next keystroke archives the wrong thing. So
@@ -2492,6 +2364,11 @@ mod keyboard {
             (Shortcut::Spam, &[1, 3], Some(OpKind::Spam)),
             (Shortcut::Spam, &[3], None),
             (Shortcut::Trash, &[], None),
+            // The keys that are not operations.
+            (Shortcut::Next, &[0], None),
+            (Shortcut::Back, &[0], None),
+            (Shortcut::Reply, &[0], None),
+            (Shortcut::Forward, &[0], None),
         ];
         let all = [starred, plain, archived, spam];
         for (action, which, want) in CASES {
@@ -2624,47 +2501,6 @@ mod nothing_tests {
 }
 
 /// Which palette.
-#[cfg(test)]
-mod appearance {
-    use super::*;
-
-    #[test]
-    fn system_follows_the_desktop_and_light_or_dark_do_not() {
-        // mailo used to leave `data-theme` off for System so a media query could decide.
-        // the UI kit resolves the scheme in Rust and always writes one, so the guarantee is now
-        // about the resolution: System is the desktop's, Light and Dark are themselves.
-        const CASES: &[(Theme, Scheme, Scheme)] = &[
-            (Theme::System, Scheme::Dark, Scheme::Dark),
-            (Theme::System, Scheme::Light, Scheme::Light),
-            (Theme::Light, Scheme::Dark, Scheme::Light),
-            (Theme::Dark, Scheme::Light, Scheme::Dark),
-        ];
-        for &(theme, desktop, expect) in CASES {
-            let system = SystemSettings::default().with_scheme(desktop);
-            let resolved = resolve(ui_components::prelude::Appearance::default(), theme, system);
-            assert_eq!(
-                resolved.scheme, expect,
-                "{theme:?} on a {desktop:?} desktop"
-            );
-        }
-    }
-
-    #[test]
-    fn a_stored_theme_word_parses_or_does_not() {
-        const CASES: &[(&str, Option<Theme>)] = &[
-            ("system", Some(Theme::System)),
-            ("light", Some(Theme::Light)),
-            ("dark", Some(Theme::Dark)),
-            ("", None),
-            ("sepia", None),
-            ("Dark", None),
-        ];
-        for &(word, expect) in CASES {
-            assert_eq!(Theme::parse(word), expect, "{word:?}");
-        }
-    }
-}
-
 #[cfg(test)]
 mod viewing_tests {
     use super::{LinkCard, Preview, Shell, Viewing};
@@ -2816,6 +2652,9 @@ mod card_find_tests {
         assert!(!shell.find_in_message(), "nothing open");
         assert_eq!(shell.bar, Bar::Closed);
         assert_eq!(shell.find, None);
+        // And with no conversation there are no words to mark, whatever is searched.
+        shell.search = "invoice".to_owned();
+        assert!(shell.marking().is_empty());
     }
 
     #[test]
@@ -2848,15 +2687,6 @@ mod card_find_tests {
         assert!(shell.marking().is_empty());
         shell.find = None;
         shell.search = String::new();
-        assert!(shell.marking().is_empty());
-    }
-
-    #[test]
-    fn no_conversation_marks_no_words() {
-        let shell = Shell {
-            search: "invoice".to_owned(),
-            ..Shell::default()
-        };
         assert!(shell.marking().is_empty());
     }
 

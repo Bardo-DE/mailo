@@ -271,16 +271,10 @@ mod tests {
         // The reset goes first, before anything addressed by a uid.
         assert_eq!(chunks[0].validity, UidValidity::Reset);
         assert!(chunks[1..].iter().all(|c| c.validity == UidValidity::Same));
-    }
-
-    #[test]
-    fn a_small_or_empty_batch_is_one_run() {
-        assert_eq!(chunks(removals(0, UidValidity::Same), CHUNK).len(), 1);
-        assert_eq!(chunks(removals(CHUNK, UidValidity::Same), CHUNK).len(), 1);
-        assert_eq!(
-            chunks(removals(CHUNK + 1, UidValidity::Same), CHUNK).len(),
-            2
-        );
+        for (size, runs) in [(0, 1), (CHUNK, 1), (CHUNK + 1, 2)] {
+            let split = super::chunks(removals(size, UidValidity::Same), CHUNK);
+            assert_eq!(split.len(), runs, "{size} removals");
+        }
     }
 
     fn label(n: u128) -> LabelId {

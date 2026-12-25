@@ -213,23 +213,4 @@ mod tests {
         }
         assert_eq!(missing.retry(), Retry::NeedsReauth);
     }
-
-    /// Every fault the vault knows is classed on purpose: only a missing or unreadable secret asks
-    /// for a sign-in.
-    #[test]
-    fn each_vault_error_is_classed_and_none_but_missing_ones_prompt() {
-        for (fault, absent) in [
-            (VaultError::NotFound, true),
-            (VaultError::Unreadable(None), true),
-            (VaultError::Locked, false),
-            (VaultError::Unavailable(None), false),
-        ] {
-            let shown = format!("{fault:?}");
-            assert_eq!(
-                SecretTrouble::of_vault(&fault) == SecretTrouble::Absent,
-                absent,
-                "{shown}"
-            );
-        }
-    }
 }

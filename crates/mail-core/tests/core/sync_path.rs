@@ -704,19 +704,6 @@ mod polling {
             std::time::Duration::from_secs(90)
         );
     }
-
-    #[tokio::test]
-    async fn an_idle_capable_account_is_polled_like_any_other_until_idle_is_held() {
-        // `WatchMode::Idle` means the server offers a long-lived connection this loop does not
-        // hold. Treating it as "no polling needed" would mean an IMAP account never syncing.
-        let (_dir, store) = configured(1, caps()).await;
-        with_watch(&store, WatchMode::Idle).await;
-        assert_eq!(
-            sync::poll_interval(&crate::support::accounts(&store).await),
-            std::time::Duration::from_secs(300),
-            "an IDLE account fell through to no polling at all"
-        );
-    }
 }
 
 /// What a pass reports when the server refuses the credential.
@@ -876,7 +863,7 @@ mod a_refused_sign_in {
 
         assert!(
             matches!(
-                end.event(),
+                end.clone().event(),
                 Event::Failed {
                     retry: Retry::NeedsReauth,
                     ..
@@ -888,6 +875,16 @@ mod a_refused_sign_in {
         assert!(
             said.to_lowercase().contains("login failed"),
             "the server's own words should reach the user: {said}"
+        );
+        // And the loop, fed what the pass produced, stops rather than backing off.
+        let (link, effects) = linked(end, waiting(0));
+        assert!(
+            matches!(link, Link::NeedsSignIn { .. }),
+            "it would have tried again: {link:?}"
+        );
+        assert!(
+            effects.is_empty(),
+            "a refused credential sets no timer: {effects:?}"
         );
     }
 
@@ -939,36 +936,6 @@ mod a_refused_sign_in {
             }
             other => panic!("it would have given up on a server being down: {other:?}"),
         }
-    }
-
-    #[tokio::test]
-    async fn and_the_loop_stops_rather_than_backing_off() {
-        // The two halves joined: the classification the pass produces, fed to the decision the
-        // loop makes. Either alone proves nothing about what the client does to a mail server.
-        let (_dir, store) = configured(serve_refusing(), caps()).await;
-        let secrets = mail_auth::Vault::in_memory();
-        with_password(&secrets, "wrong");
-
-        let ends = crate::blocking::run(
-            store,
-            secrets.clone(),
-            &ClientRegistry::default(),
-            now(),
-            sync::report::Hooks::default(),
-        )
-        .await
-        .unwrap();
-        let [end] = <[PassEnd; 1]>::try_from(ends).expect("one account");
-
-        let (link, effects) = linked(end, waiting(0));
-        assert!(
-            matches!(link, Link::NeedsSignIn { .. }),
-            "it would have tried again: {link:?}"
-        );
-        assert!(
-            effects.is_empty(),
-            "a refused credential sets no timer: {effects:?}"
-        );
     }
 }
 

@@ -47,15 +47,19 @@ fn an_envelope_address_no_header_names_becomes_the_bcc_field() {
 }
 
 #[test]
-fn nothing_blind_means_the_same_bytes() {
-    let rcpts = rcpt(&["bea@example.test", "cara@example.test", ""]);
-    assert_eq!(with_blind(SENT.as_bytes(), &rcpts), SENT.as_bytes());
-}
-
-#[test]
-fn a_message_that_already_names_its_bcc_is_not_given_a_second() {
+fn nothing_to_add_means_the_same_bytes() {
+    let visible = rcpt(&["bea@example.test", "cara@example.test", ""]);
+    assert_eq!(
+        with_blind(SENT.as_bytes(), &visible),
+        SENT.as_bytes(),
+        "nothing blind"
+    );
     let once = with_blind(SENT.as_bytes(), &rcpt(&["dee@example.test"]));
-    assert_eq!(with_blind(&once, &rcpt(&["dee@example.test"])), once);
+    assert_eq!(
+        with_blind(&once, &rcpt(&["dee@example.test"])),
+        once,
+        "a message that already names its Bcc is not given a second"
+    );
 }
 
 #[test]

@@ -475,16 +475,18 @@ fn new_messages_join_the_thread_their_parent_already_has() {
 
 #[test]
 fn a_known_message_keeps_its_thread_when_it_is_rethreaded() {
-    let old = tid(7);
-    let out = run(CHAIN_REFS, &known(&[("b@x", old)]));
-    assert_eq!(out, vec![old; 3]);
-}
-
-#[test]
-fn an_existing_id_is_honoured_through_the_subject_fallback() {
-    let old = tid(3);
-    let out = run(SUBJECT_REPAIR, &known(&[("a@x", old)]));
-    assert_eq!(out, vec![old; 4]);
+    for (case, batch, held, id) in [
+        ("through references", CHAIN_REFS, "b@x", tid(7)),
+        (
+            "through the subject fallback",
+            SUBJECT_REPAIR,
+            "a@x",
+            tid(3),
+        ),
+    ] {
+        let out = run(batch, &known(&[(held, id)]));
+        assert_eq!(out, vec![id; batch.len()], "{case}");
+    }
 }
 
 #[test]

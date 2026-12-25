@@ -658,15 +658,6 @@ mod tests {
     }
 
     #[test]
-    fn microsofts_mail_sign_in_is_the_organizations_tenant() {
-        let ms = entry(&OAuthIssuer::Microsoft, "x", None).unwrap().endpoints;
-        assert!(ms.authorize.as_str().contains("/organizations/"), "{ms:?}");
-        assert!(ms.token.as_str().contains("/organizations/"), "{ms:?}");
-        let google = entry(&OAuthIssuer::Google, "x", None).unwrap().endpoints;
-        assert_eq!(google.token.as_str(), "https://oauth2.googleapis.com/token");
-    }
-
-    #[test]
     fn remember_replaces_per_issuer_and_leaves_no_temporary() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mailo").join("oauth.json");

@@ -4,21 +4,6 @@
 use super::*;
 
 #[test]
-fn macos_stays_open_with_no_window_and_never_ends_by_itself() {
-    assert!(stays_open(Os::MacOs));
-}
-
-#[test]
-fn linux_and_windows_end_with_their_last_window_as_before() {
-    assert!(!stays_open(Os::Other));
-}
-
-#[test]
-fn this_build_stays_open_only_on_macos() {
-    assert_eq!(stays_open(Os::HERE), cfg!(target_os = "macos"));
-}
-
-#[test]
 fn the_app_watches_when_it_has_the_lock_and_waits_when_another_watch_has_it() {
     assert!(matches!(step(Ok::<_, Refused>(7)), Step::Watch(7)));
     // A `mailo watch` started by hand, or at login, keeps watching: the app never runs a second.

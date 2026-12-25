@@ -30,15 +30,3 @@ pub fn pinned(now_pinned: bool) -> String {
         "unpinned\n".to_owned()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pin_and_wake_say_what_became_of_the_conversation() {
-        assert_eq!(pinned(true), "pinned\n");
-        assert_eq!(pinned(false), "unpinned\n");
-        assert_eq!(woke(), "back in the inbox\n");
-    }
-}

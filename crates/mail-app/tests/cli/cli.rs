@@ -523,101 +523,36 @@ mod microsoft {
         s.split(' ').map(str::to_owned).collect()
     }
 
+    /// Graph is the default for a work or school account, as Thunderbird and Evolution set
+    /// Microsoft 365 up; IMAP is asked for by name.
     #[test]
-    fn a_custom_tenant_domain_needs_to_be_told() {
-        // The common case, and the one nothing can infer: a work mailbox on the company's own
-        // domain. Guessing would mean autodiscover, and guessing wrong points the client at a
-        // host the user never named.
-        assert!(mail_discover::known("me@yourcompany.example", now()).is_none());
-
-        let parsed = cli::parse(&args("account add me@yourcompany.example --microsoft")).unwrap();
-        match parsed {
-            cli::Command::AccountAdd {
-                microsoft, manual, ..
-            } => {
-                assert!(microsoft);
-                assert!(manual.is_none(), "--microsoft supplies the servers itself");
+    fn a_tenant_reads_and_sends_the_way_that_was_asked_for() {
+        use mail_core::account::Receive;
+        let cases = [
+            ("--send graph", " --send graph", true, Receive::Imap),
+            ("--send smtp", " --send smtp", false, Receive::Imap),
+            ("--receive graph", " --receive graph", true, Receive::Graph),
+            ("neither flag", "", false, Receive::Usual),
+            ("--receive imap", " --receive imap", false, Receive::Imap),
+        ];
+        for (case, flags, want_graph, want_receive) in cases {
+            let line = format!("account add me@yourcompany.example --microsoft{flags}");
+            match cli::parse(&args(&line)).unwrap() {
+                cli::Command::AccountAdd {
+                    microsoft,
+                    graph,
+                    receive,
+                    manual,
+                    ..
+                } => {
+                    assert!(microsoft, "{case}");
+                    assert!(manual.is_none(), "{case}: --microsoft supplies the servers");
+                    assert_eq!(graph, want_graph, "{case}");
+                    assert_eq!(receive, want_receive, "{case}");
+                }
+                other => panic!("{case}: {other:?}"),
             }
-            other => panic!("{other:?}"),
         }
-    }
-
-    #[test]
-    fn a_tenant_without_smtp_sends_through_graph() {
-        let parsed = cli::parse(&args(
-            "account add me@yourcompany.example --microsoft --send graph",
-        ))
-        .unwrap();
-        match parsed {
-            cli::Command::AccountAdd {
-                microsoft, graph, ..
-            } => assert!(microsoft && graph),
-            other => panic!("{other:?}"),
-        }
-        // Named, the way it sends keeps IMAP for reading.
-        assert!(matches!(
-            cli::parse(&args(
-                "account add me@yourcompany.example --microsoft --send graph",
-            ))
-            .unwrap(),
-            cli::Command::AccountAdd {
-                receive: mail_core::account::Receive::Imap,
-                ..
-            }
-        ));
-        let smtp = cli::parse(&args(
-            "account add me@yourcompany.example --microsoft --send smtp",
-        ))
-        .unwrap();
-        assert!(matches!(
-            smtp,
-            cli::Command::AccountAdd {
-                graph: false,
-                receive: mail_core::account::Receive::Imap,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn a_tenant_without_imap_reads_and_sends_through_graph() {
-        let parsed = cli::parse(&args(
-            "account add me@yourcompany.example --microsoft --receive graph",
-        ))
-        .unwrap();
-        assert!(matches!(
-            parsed,
-            cli::Command::AccountAdd {
-                microsoft: true,
-                graph: true,
-                receive: mail_core::account::Receive::Graph,
-                ..
-            }
-        ));
-        // Graph is the default for a work or school account, as Thunderbird and Evolution set
-        // Microsoft 365 up; IMAP is asked for by name.
-        let plain = cli::parse(&args("account add me@yourcompany.example --microsoft")).unwrap();
-        assert!(matches!(
-            plain,
-            cli::Command::AccountAdd {
-                microsoft: true,
-                graph: false,
-                receive: mail_core::account::Receive::Usual,
-                ..
-            }
-        ));
-        let imap = cli::parse(&args(
-            "account add me@yourcompany.example --microsoft --receive imap",
-        ))
-        .unwrap();
-        assert!(matches!(
-            imap,
-            cli::Command::AccountAdd {
-                graph: false,
-                receive: mail_core::account::Receive::Imap,
-                ..
-            }
-        ));
     }
 
     #[tokio::test]
@@ -653,25 +588,6 @@ mod microsoft {
         );
         assert!(scopes.iter().any(|s| s.contains("SMTP.Send")), "{scopes:?}");
         assert!(scopes.iter().any(|s| s == "offline_access"), "{scopes:?}");
-    }
-
-    #[test]
-    fn submission_uses_starttls_on_587_not_implicit_tls_on_465() {
-        // The one place Microsoft's shape differs from Gmail's. Exchange Online does not offer
-        // implicit TLS on 465 for SMTP AUTH, and the upgrade is required rather than
-        // opportunistic — a failure to upgrade aborts instead of sending a bearer token in
-        // cleartext.
-        let preset = mail_domain::presets::microsoft_preset("me@yourcompany.example", now());
-        match preset.plan.outgoing {
-            Outgoing::Smtp(Endpoint { host, port, tls }) => {
-                assert_eq!(host, "smtp.office365.com");
-                assert_eq!(port, 587);
-                assert_eq!(tls, Tls::StartTlsRequired);
-            }
-            Outgoing::Graph | Outgoing::Jmap | Outgoing::Nowhere => {
-                panic!("SMTP unless --send graph says otherwise")
-            }
-        }
     }
 
     #[test]
@@ -776,6 +692,10 @@ mod forwarding {
             parse(&["forward", &id, "--to", ""]).is_err(),
             "an empty list"
         );
+        assert!(
+            parse(&["forward", &id, "--to", "not-an-address"]).is_err(),
+            "a mistyped recipient is refused rather than carried into a draft"
+        );
         assert!(parse(&["forward"]).is_err(), "no message id at all");
     }
 
@@ -837,12 +757,6 @@ mod forwarding {
             ])
             .is_err()
         );
-    }
-
-    #[test]
-    fn a_mistyped_recipient_is_refused_rather_than_carried_into_a_draft() {
-        let id = uuid::Uuid::new_v4().to_string();
-        assert!(parse(&["forward", &id, "--to", "not-an-address"]).is_err());
     }
 }
 

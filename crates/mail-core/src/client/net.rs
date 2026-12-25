@@ -626,13 +626,12 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn a_client_never_told_how_to_reach_servers_says_so_once_and_still_answers() {
+    async fn a_client_never_told_how_to_reach_servers_says_so() {
         let (_folder, store) = mail_store::testing::open().await;
         let client = Client::open(
             Arc::new(store),
             crate::client::ClientConfig::new(tokio::runtime::Handle::current()),
         );
-        let _ = client.net().vault();
         let _ = client.net().vault();
         assert!(UNREACHED_SAID.is_completed());
     }

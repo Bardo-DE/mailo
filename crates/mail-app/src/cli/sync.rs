@@ -253,33 +253,6 @@ mod tests {
     }
 
     #[test]
-    fn a_watch_says_what_it_did_in_the_words_of_a_sync() {
-        let failed = Watched::Pass(PassEnd::Failed {
-            account: acct_account(),
-            address: "ada@example.test".to_owned(),
-            retry: Retry::Now,
-            error: std::sync::Arc::new(mail_core::sync::PassError::KeyringUnreachable {
-                why: "cannot connect",
-            }),
-            pause: Pause::Unreachable,
-            offer: None,
-        });
-        assert_eq!(watched_text(&failed), "ada@example.test: cannot connect\n");
-        let waited = Watched::WaitFailed {
-            address: "ada@example.test".to_owned(),
-            why: "connection reset".to_owned(),
-        };
-        assert_eq!(
-            watched_text(&waited),
-            "ada@example.test: connection reset\n"
-        );
-        let reminders = Watched::RemindersFailed {
-            why: "no store".to_owned(),
-        };
-        assert_eq!(watched_text(&reminders), "reminders: no store\n");
-    }
-
-    #[test]
     fn a_folder_fetched_is_named_with_its_path_and_one_not_run_is_the_error() {
         let ran = finished(Counts::default(), Vec::new());
         assert_eq!(

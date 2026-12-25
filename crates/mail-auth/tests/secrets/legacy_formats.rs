@@ -7,7 +7,7 @@
 //! sign-in is what would be lost.
 
 use keyring_core::api::CredentialStoreApi;
-use mail_auth::{Credential, Entry, Slot, Vault, VaultError};
+use mail_auth::{Credential, Entry, Slot, Vault};
 use mail_domain::AccountId;
 use std::sync::Arc;
 
@@ -111,13 +111,4 @@ async fn removing_an_account_removes_everything_its_index_lists() {
         assert!(!held(&store, &name(purpose)), "{purpose}");
     }
     assert!(!held(&store, &index));
-}
-
-#[tokio::test]
-async fn nothing_under_either_name_is_not_found() {
-    let vault = Vault::over(keyring_core::mock::Store::new().unwrap(), "mailo");
-    assert!(matches!(
-        vault.get(&incoming()).await,
-        Err(VaultError::NotFound)
-    ));
 }

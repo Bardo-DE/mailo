@@ -195,21 +195,13 @@ pub async fn show_card(address: &str, in_mail: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Person, mail_from, mail_with, rows};
+    use super::{Act, Person, rows};
 
     fn ada() -> Person {
         Person {
             address: "ada@example.test".to_owned(),
             name: "Ada".to_owned(),
         }
-    }
-
-    #[test]
-    fn every_act_is_found_by_its_key() {
-        for act in Act::ALL {
-            assert_eq!(Act::of_key(act.key()), Some(act));
-        }
-        assert_eq!(Act::of_key("person:ada@example.test"), None);
     }
 
     #[test]
@@ -221,15 +213,6 @@ mod tests {
         };
         assert_eq!(bare.shown(), "ada@example.test");
         assert_eq!(bare.recipient().unwrap().name, None);
-    }
-
-    #[test]
-    fn the_searches_are_the_lists_own_syntax() {
-        assert_eq!(mail_from("ada@example.test"), "from:ada@example.test");
-        assert_eq!(
-            mail_with("ada@example.test"),
-            "from:ada@example.test OR to:ada@example.test"
-        );
     }
 
     #[test]

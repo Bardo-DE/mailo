@@ -168,53 +168,53 @@ mod stamps {
 
     #[test]
     fn an_instant_is_written_in_the_readers_zone_not_in_utc() {
-        // The whole finding in one line: this read "09-22 01:02" for mail that arrived while
-        // the user was having breakfast.
-        assert_eq!(
-            stamp(morning(), &taipei(), Stamp::Row, HourCycle::H23),
-            "09-22 09:02"
-        );
-        assert_eq!(
-            stamp(morning(), &taipei(), Stamp::Full, HourCycle::H23),
-            "2026-09-22 09:02"
-        );
-    }
-
-    #[test]
-    fn an_evening_message_is_not_filed_under_tomorrow() {
+        let utc = |day, h, m| {
+            jiff::civil::date(2026, 9, day)
+                .at(h, m, 0, 0)
+                .to_zoned(TimeZone::UTC)
+                .unwrap()
+                .timestamp()
+        };
+        // Five behind, so an instant just after midnight is the day before: a client that only
+        // ever shifted forward would be wrong here.
+        let newyork = TimeZone::fixed(Offset::from_seconds(-5 * 3600).unwrap());
         // 23:30 UTC is 07:30 the next morning in Taipei. Shown as UTC, every message that
-        // arrived after 16:00 local carried the previous day's date — which is precisely the
-        // state the application was in when this was found: the clock read the 22nd and every
-        // row said the 21st.
-        let evening = jiff::civil::date(2026, 9, 21)
-            .at(23, 30, 0, 0)
-            .to_zoned(TimeZone::UTC)
-            .unwrap()
-            .timestamp();
-        assert_eq!(
-            stamp(evening, &taipei(), Stamp::Row, HourCycle::H23),
-            "09-22 07:30"
-        );
-        assert_eq!(
-            stamp(evening, &TimeZone::UTC, Stamp::Row, HourCycle::H23),
-            "09-21 23:30"
-        );
-    }
-
-    #[test]
-    fn a_zone_behind_utc_rolls_the_other_way() {
-        // Not "add eight hours somewhere". New York is five behind, so the same instant is the
-        // day before, and a client that only ever shifted forward would be wrong here.
-        let newyork = TimeZone::fixed(jiff::tz::Offset::from_seconds(-5 * 3600).unwrap());
-        let just_after_midnight = jiff::civil::date(2026, 9, 22)
-            .at(3, 15, 0, 0)
-            .to_zoned(TimeZone::UTC)
-            .unwrap()
-            .timestamp();
-        assert_eq!(
-            stamp(just_after_midnight, &newyork, Stamp::Row, HourCycle::H23),
-            "09-21 22:15"
-        );
+        // arrived after 16:00 local carried the previous day's date.
+        let evening = utc(21, 23, 30);
+        let cases = [
+            ("a row", morning(), taipei(), Stamp::Row, "09-22 09:02"),
+            (
+                "in full",
+                morning(),
+                taipei(),
+                Stamp::Full,
+                "2026-09-22 09:02",
+            ),
+            (
+                "an evening, ahead",
+                evening,
+                taipei(),
+                Stamp::Row,
+                "09-22 07:30",
+            ),
+            (
+                "an evening, in UTC",
+                evening,
+                TimeZone::UTC,
+                Stamp::Row,
+                "09-21 23:30",
+            ),
+            (
+                "behind UTC",
+                utc(22, 3, 15),
+                newyork,
+                Stamp::Row,
+                "09-21 22:15",
+            ),
+        ];
+        for (case, instant, zone, shape, want) in cases {
+            assert_eq!(stamp(instant, &zone, shape, HourCycle::H23), want, "{case}");
+        }
     }
 
     /// The clock reads 2026-09-22 14:00 in Taipei.
@@ -228,62 +228,50 @@ mod stamps {
 
     #[test]
     fn todays_mail_shows_a_time_and_older_mail_does_not() {
-        // The shell wrote "Sep 22" on a message that arrived an hour ago — the least useful
-        // answer available, and the same one it gave for a message from three weeks back.
-        let zone = taipei();
-        assert_eq!(listed(morning(), now(), &zone, HourCycle::H23), "09:02");
-        // Yesterday evening in Taipei, which is a different calendar day and so not a time.
-        let yesterday = jiff::civil::date(2026, 9, 21)
-            .at(12, 0, 0, 0)
-            .to_zoned(TimeZone::UTC)
-            .unwrap()
-            .timestamp();
-        assert_eq!(listed(yesterday, now(), &zone, HourCycle::H23), "Mon");
-        // Three weeks: past the weekday window, inside the year.
-        let weeks_ago = jiff::civil::date(2026, 9, 1)
-            .at(2, 0, 0, 0)
-            .to_zoned(TimeZone::UTC)
-            .unwrap()
-            .timestamp();
-        assert_eq!(listed(weeks_ago, now(), &zone, HourCycle::H23), "Sep 01");
-        // Last year, where the year is the only part still worth printing.
-        let old = jiff::civil::date(2024, 11, 14)
-            .at(22, 13, 0, 0)
-            .to_zoned(TimeZone::UTC)
-            .unwrap()
-            .timestamp();
-        assert_eq!(listed(old, now(), &zone, HourCycle::H23), "2024-11-15");
-    }
-
-    #[test]
-    fn today_is_a_calendar_day_not_the_last_twenty_four_hours() {
-        // 00:10 this morning is today although it is fourteen hours ago; 23:50 last night is
-        // not, although it is fourteen hours ago too. Elapsed-hours arithmetic gets both wrong.
-        let zone = taipei();
-        let just_after_midnight = jiff::civil::date(2026, 9, 21)
-            .at(16, 10, 0, 0)
-            .to_zoned(TimeZone::UTC)
-            .unwrap()
-            .timestamp();
-        assert_eq!(
-            listed(just_after_midnight, now(), &zone, HourCycle::H23),
-            "00:10"
-        );
-        let late_last_night = jiff::civil::date(2026, 9, 21)
-            .at(15, 50, 0, 0)
-            .to_zoned(TimeZone::UTC)
-            .unwrap()
-            .timestamp();
-        assert_eq!(listed(late_last_night, now(), &zone, HourCycle::H23), "Mon");
-    }
-
-    #[test]
-    fn the_list_stamp_is_in_the_readers_zone_too() {
-        // The same instant is today in Taipei and yesterday in New York, so the two disagree
-        // about which shape to use at all — not just about the digits.
-        let newyork = TimeZone::fixed(jiff::tz::Offset::from_seconds(-5 * 3600).unwrap());
-        assert_eq!(listed(morning(), now(), &taipei(), HourCycle::H23), "09:02");
-        assert_eq!(listed(morning(), now(), &newyork, HourCycle::H23), "Mon");
+        let utc = |year, month, day, h, m| {
+            jiff::civil::date(year, month, day)
+                .at(h, m, 0, 0)
+                .to_zoned(TimeZone::UTC)
+                .unwrap()
+                .timestamp()
+        };
+        let newyork = TimeZone::fixed(Offset::from_seconds(-5 * 3600).unwrap());
+        let cases = [
+            ("this morning", morning(), taipei(), "09:02"),
+            // A different calendar day, so not a time.
+            (
+                "yesterday evening",
+                utc(2026, 9, 21, 12, 0),
+                taipei(),
+                "Mon",
+            ),
+            // Today is a calendar day and not the last twenty-four hours: 00:10 this morning and
+            // 23:50 last night are both fourteen hours ago.
+            (
+                "just after midnight",
+                utc(2026, 9, 21, 16, 10),
+                taipei(),
+                "00:10",
+            ),
+            ("late last night", utc(2026, 9, 21, 15, 50), taipei(), "Mon"),
+            // Past the weekday window, inside the year.
+            ("three weeks ago", utc(2026, 9, 1, 2, 0), taipei(), "Sep 01"),
+            (
+                "another year",
+                utc(2024, 11, 14, 22, 13),
+                taipei(),
+                "2024-11-15",
+            ),
+            // The instant that is today in Taipei is yesterday in New York.
+            ("this morning, behind UTC", morning(), newyork, "Mon"),
+        ];
+        for (case, instant, zone, want) in cases {
+            assert_eq!(
+                listed(instant, now(), &zone, HourCycle::H23),
+                want,
+                "{case}"
+            );
+        }
     }
 
     #[test]

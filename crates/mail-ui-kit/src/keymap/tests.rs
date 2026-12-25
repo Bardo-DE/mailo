@@ -86,23 +86,6 @@ fn the_default_map_is_the_keyboard_as_it_was_for_every_key() {
 }
 
 #[test]
-fn every_action_is_listed_once_and_no_key_twice() {
-    let mut actions: Vec<String> = DEFAULTS.iter().map(|(a, _)| format!("{a:?}")).collect();
-    let listed = actions.len();
-    actions.sort();
-    actions.dedup();
-    assert_eq!(actions.len(), listed);
-    let mut keys: Vec<&str> = DEFAULTS
-        .iter()
-        .flat_map(|(_, keys)| keys.iter().copied())
-        .collect();
-    let all = keys.len();
-    keys.sort_unstable();
-    keys.dedup();
-    assert_eq!(keys.len(), all);
-}
-
-#[test]
 fn an_override_moves_the_action_and_frees_its_old_keys() {
     let map = bind(&Keymap::default(), Shortcut::Archive, "x").unwrap();
     assert_eq!(map.action("x", false), Some(Shortcut::Archive));

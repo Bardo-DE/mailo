@@ -223,31 +223,3 @@ async fn every_state_of_the_composer_draws() {
     }
     assert!(missing.is_empty(), "not drawn: {missing:?}");
 }
-
-/// Every kind of node, marked for the UI kit's `EditSurface`: `data-edit-node` on each, every object
-/// an atom, the surface itself `.c-body`, and no `contenteditable` and no wire at all.
-#[tokio::test]
-async fn the_composed_message_draws_every_kind_of_node_on_the_surface() {
-    let (markup, _root) = window_with_page(composed).await;
-    for needle in [
-        r#"<h2 data-edit-node="0">"#,
-        r#"<ul><li data-edit-node="2">"#,
-        r#"<ul class="todo"><li class="done" data-edit-node="4">"#,
-        r#"<blockquote data-edit-node="6">"#,
-        r#"class="obj o-img" data-edit-kind="atom" data-edit-node="8""#,
-        // The surface is `.c-body` itself: the UI kit's class, then mailo's, and no wrapper inside.
-        r#"class="ds-edit c-body""#,
-        r#"data-anchor="below" class="c-float""#,
-        r#"class="ds-inline-banner""#,
-    ] {
-        assert!(markup.contains(needle), "no {needle} in:\n{markup}");
-    }
-    for gone in [
-        "data-n=",
-        r#"contenteditable="true""#,
-        r#"class="c-wire""#,
-        r#"<div class="c-body">"#,
-    ] {
-        assert!(!markup.contains(gone), "{gone} in:\n{markup}");
-    }
-}

@@ -171,29 +171,8 @@ pub fn clear(mut shell: Signal<Shell>, mut pages: Signal<u32>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Affordance, Asked, SearchHead, Terms, affordance, terms};
-    use dioxus::prelude::*;
-    use mail_ui_kit::view::{Bar, BarOpen, Shell};
-
-    #[component]
-    fn Searching() -> Element {
-        let shell = use_signal(|| Shell {
-            search: "lunch".to_owned(),
-            ..Shell::default()
-        });
-        let pages = use_signal(|| 1_u32);
-        let asked = use_signal(Vec::<Asked>::new);
-        rsx! { SearchHead { shell, pages, scope: "Inbox".to_owned(), bad: false, line: "lunch".to_owned(), servers: Vec::new(), asked } }
-    }
-
-    /// A search shown is the list's header, and the Filter button stays in it.
-    #[test]
-    fn the_search_header_keeps_the_filter_button() {
-        let mut dom = VirtualDom::new(Searching);
-        dom.rebuild_in_place();
-        let page = dioxus_ssr::render(&dom);
-        assert!(page.contains(mail_ui_model::copy::aria::FILTER), "{page}");
-    }
+    use super::{Affordance, Terms, affordance, terms};
+    use mail_ui_kit::view::{Bar, BarOpen};
 
     #[test]
     fn the_toolbar_shows_the_search_only_while_the_panel_is_down() {

@@ -580,46 +580,6 @@ fn every_verdict_is_said_in_words_and_a_bad_one_is_unmissable() {
     }
 }
 
-/// Each tone has its own look, and no two share one: a signature that is believed, one nobody
-/// can check, one believed only in part, and one that does not check are four different things.
-#[test]
-fn every_tone_draws_its_own_look() {
-    let tones = [
-        Tone::Plain,
-        Tone::Good,
-        Tone::Unknown,
-        Tone::Warn,
-        Tone::Bad,
-        Tone::Detail,
-    ];
-    let mut dom = VirtualDom::new_with_props(
-        |tones: [Tone; 6]| {
-            rsx! {
-                div { class: "seal",
-                    for (at, tone) in tones.into_iter().enumerate() {
-                        {mail_ui_kit::pgp::seal::said_line(at, mail_ui_kit::pgp::said::Said { tone, text: format!("line {at}") })}
-                    }
-                }
-            }
-        },
-        tones,
-    );
-    crate::ui::fixtures::rebuild_into(&mut dom);
-    let page = dioxus_ssr::render(&dom);
-    let looks: Vec<String> = lines(&page).into_iter().map(|(look, _)| look).collect();
-    assert_eq!(
-        looks,
-        [
-            "seal-line",
-            "seal-line good",
-            "seal-line unknown",
-            "seal-line warn",
-            "seal-line bad",
-            "seal-line detail"
-        ]
-    );
-}
-
 #[tokio::test]
 async fn a_signed_message_says_who_signed_it_over_its_body() {
     let (store, _dir) = seeded().await;

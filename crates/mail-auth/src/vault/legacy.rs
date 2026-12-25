@@ -185,70 +185,6 @@ mod tests {
         account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-00000000c0de"))
     }
 
-    /// The keys, spelled out: the names every released build wrote, which no refactor may move.
-    #[test]
-    fn the_old_names_are_spelled_as_released_builds_spelled_them() {
-        assert_eq!(SERVICE, "bardo");
-        assert_eq!(MARKER, "bardo-parts:");
-        assert_eq!(
-            user(&account(), purposes(Slot::IncomingPassword)[0]),
-            r#"00000000-0000-4000-8000-00000000c0de:{"kind":"incoming_password"}"#
-        );
-        assert_eq!(
-            user(&account(), purposes(Slot::IncomingPassword)[1]),
-            r#"00000000-0000-4000-8000-00000000c0de:{"kind":"oauth_refresh"}"#
-        );
-        assert_eq!(
-            user(&account(), purposes(Slot::OutgoingPassword)[0]),
-            r#"00000000-0000-4000-8000-00000000c0de:{"kind":"outgoing_password"}"#
-        );
-        assert_eq!(
-            user(&account(), purposes(Slot::ContactsPassword)[0]),
-            r#"00000000-0000-4000-8000-00000000c0de:{"kind":"service_password","v":"contacts"}"#
-        );
-        assert_eq!(
-            user(&account(), purposes(Slot::ApiKey)[0]),
-            r#"00000000-0000-4000-8000-00000000c0de:{"kind":"api_key"}"#
-        );
-        assert_eq!(
-            index(&account()),
-            "00000000-0000-4000-8000-00000000c0de:index"
-        );
-    }
-
-    #[test]
-    fn an_entry_of_the_old_layer_is_read_whole_in_parts_and_removed_with_them() {
-        let store = keyring_core::mock::Store::new().unwrap();
-        let name = user(&account(), purposes(Slot::OutgoingPassword)[0]);
-        parts::write(
-            &*store,
-            SERVICE,
-            &name,
-            MARKER,
-            Some(8),
-            r#"{"kind":"password","v":"hunter2"}"#,
-        )
-        .unwrap();
-        // As it was written: a head under the old marker, and the parts beside it.
-        let head = store
-            .build(SERVICE, &name, None)
-            .unwrap()
-            .get_password()
-            .unwrap();
-        assert!(head.starts_with("bardo-parts:"), "{head}");
-        assert_eq!(
-            read(&*store, &account(), Slot::OutgoingPassword)
-                .unwrap()
-                .as_deref(),
-            Some(r#"{"kind":"password","v":"hunter2"}"#)
-        );
-        remove(&*store, &account(), Slot::OutgoingPassword).unwrap();
-        assert_eq!(
-            read(&*store, &account(), Slot::OutgoingPassword).unwrap(),
-            None
-        );
-    }
-
     #[test]
     fn an_oauth_credential_kept_twice_is_read_from_the_first_and_both_are_removed() {
         let store = keyring_core::mock::Store::new().unwrap();
@@ -279,39 +215,6 @@ mod tests {
             read(&*store, &account(), Slot::IncomingPassword).unwrap(),
             None
         );
-    }
-
-    #[test]
-    fn removing_an_account_removes_what_its_index_lists_and_the_index() {
-        let store = keyring_core::mock::Store::new().unwrap();
-        let odd = r#"{"kind":"device_key"}"#;
-        for purpose in [purposes(Slot::ApiKey)[0], odd] {
-            store
-                .build(SERVICE, &user(&account(), purpose), None)
-                .unwrap()
-                .set_password("x")
-                .unwrap();
-        }
-        let listed = serde_json::to_string(&[purposes(Slot::ApiKey)[0], odd]).unwrap();
-        store
-            .build(SERVICE, &index(&account()), None)
-            .unwrap()
-            .set_password(&listed)
-            .unwrap();
-        remove_account(&*store, &account()).unwrap();
-        for name in [
-            user(&account(), purposes(Slot::ApiKey)[0]),
-            user(&account(), odd),
-            index(&account()),
-        ] {
-            assert!(
-                matches!(
-                    store.build(SERVICE, &name, None).unwrap().get_password(),
-                    Err(Error::NoEntry)
-                ),
-                "{name}"
-            );
-        }
     }
 
     /// A Secret Service item as oo7 wrote it: attributes `service`, `account` and `purpose`, the

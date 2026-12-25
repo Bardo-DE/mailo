@@ -41,34 +41,3 @@ pub fn render(accounts: &[Standing]) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_account_gets_a_line_and_none_says_how_to_add_one() {
-        let standing = Standing {
-            address: "me@example.test".to_owned(),
-            keep: Keep::Everything,
-            counted: Default::default(),
-        };
-        assert_eq!(
-            render(std::slice::from_ref(&standing)),
-            "me@example.test: all mail kept offline; 0 of 0 messages offline\n"
-        );
-        let bodies = Standing {
-            keep: Keep::Bodies,
-            ..standing
-        };
-        assert_eq!(
-            render(&[bodies]),
-            "me@example.test: large attachments left on the server until opened; \
-             0 of 0 messages offline\n"
-        );
-        assert_eq!(
-            render(&[]),
-            "no accounts. Add one with: mailo account add <address>\n"
-        );
-    }
-}

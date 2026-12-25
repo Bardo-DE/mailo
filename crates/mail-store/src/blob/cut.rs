@@ -196,27 +196,22 @@ mod tests {
     }
 
     #[test]
-    fn a_short_part_stays_in_its_message() {
-        assert_eq!(split(&message(&noise(1_000), 76, "\r\n")), None);
-    }
-
-    #[test]
-    fn a_part_whose_lines_are_uneven_stays_in_its_message() {
-        let bytes = message(&noise(20_000), 76, "\r\n");
-        let text = String::from_utf8(bytes).expect("ascii");
+    fn what_cannot_be_cut_and_put_back_stays_whole() {
+        let long = String::from_utf8(message(&noise(20_000), 76, "\r\n")).expect("ascii");
         // One line a character short: encoding again cannot give it back.
-        let uneven = text.replacen(
+        let uneven = long.replacen(
             "Transfer-Encoding: base64\r\n\r\n",
             "Transfer-Encoding: base64\r\n\r\nQUFB\r\n",
             1,
         );
-        assert_eq!(split(uneven.as_bytes()), None);
-    }
-
-    #[test]
-    fn what_is_not_a_message_is_not_cut() {
-        assert_eq!(split(&noise(50_000)), None);
-        assert_eq!(split(b""), None);
+        for (case, bytes) in [
+            ("a short part", message(&noise(1_000), 76, "\r\n")),
+            ("uneven lines", uneven.into_bytes()),
+            ("not a message", noise(50_000)),
+            ("nothing", Vec::new()),
+        ] {
+            assert_eq!(split(&bytes), None, "{case}");
+        }
     }
 
     #[test]

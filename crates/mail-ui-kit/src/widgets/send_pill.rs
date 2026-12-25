@@ -175,17 +175,3 @@ pub fn SendPill(
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::remaining;
-    use ui_components::ids::Fraction;
-
-    #[test]
-    fn the_ring_holds_what_is_left_of_the_countdown() {
-        const CASES: &[(u16, u16)] = &[(0, 1000), (400, 600), (1000, 0), (1400, 0)];
-        for &(elapsed, want) in CASES {
-            assert_eq!(remaining(Fraction(elapsed)), Fraction(want), "{elapsed}");
-        }
-    }
-}

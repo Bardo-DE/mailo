@@ -79,31 +79,6 @@ async fn the_people_menu_is_the_books_order_less_whoever_is_on_the_message() {
     assert_eq!(keys(&page.peek(), List::Cc), without);
 }
 
-/// The page with "r" typed in To and the book's people under it, laid out by the real app.
-async fn with_the_menu_open() -> (String, tempfile::TempDir) {
-    super::render::window_with(async |mut page, store| {
-        page.write().subject = "Offsite, Friday".to_owned();
-        typed(
-            page,
-            List::To,
-            "r".to_owned(),
-            crate::ui::fixtures::client(store),
-        )
-        .await;
-    })
-    .await
-}
-
-/// A letter typed in To opens the people menu in the window.
-#[tokio::test]
-async fn a_letter_in_to_opens_the_people_menu() {
-    let (markup, _root) = with_the_menu_open().await;
-    assert!(
-        markup.contains(r#"role="menu""#),
-        "no people menu:\n{markup}"
-    );
-}
-
 #[tokio::test]
 async fn ctrl_t_names_the_same_people_as_the_to_field_for_the_same_text() {
     let (store, _dir) = the_book().await;

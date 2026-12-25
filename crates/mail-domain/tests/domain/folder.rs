@@ -409,14 +409,11 @@ fn a_name_that_exists_or_cannot_be_one_is_refused() {
         world.plan(rename("Nowhere", "Somewhere")).unwrap_err(),
         FolderError::Unknown("Nowhere".to_owned())
     );
-}
-
-#[test]
-fn a_folder_cannot_be_moved_inside_itself() {
-    assert!(matches!(
-        World::imap().plan(rename("Work", "Work/Inner")),
-        Err(FolderError::BadName { .. })
-    ));
+    let inside_itself = world.plan(rename("Work", "Work/Inner"));
+    assert!(
+        matches!(inside_itself, Err(FolderError::BadName { .. })),
+        "moved inside itself: {inside_itself:?}"
+    );
 }
 
 #[test]

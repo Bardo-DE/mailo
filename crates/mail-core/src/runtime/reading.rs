@@ -67,18 +67,14 @@ mod tests {
     use super::decode_part;
 
     #[test]
-    fn a_part_loses_its_transfer_encoding() {
-        assert_eq!(
-            decode_part(b"Content-Transfer-Encoding: base64\r\n\r\n", b"aGk="),
-            b"hi"
-        );
-    }
-
-    #[test]
-    fn a_part_with_no_encoding_is_as_it_was() {
-        assert_eq!(
-            decode_part(b"Content-Type: text/plain\r\n\r\n", b"plain"),
-            b"plain"
-        );
+    fn a_part_is_read_by_its_transfer_encoding() {
+        for (header, content, want) in [
+            ("Content-Transfer-Encoding: base64", "aGk=", "hi"),
+            ("Content-Type: text/plain", "plain", "plain"),
+        ] {
+            let mime = format!("{header}\r\n\r\n");
+            let read = decode_part(mime.as_bytes(), content.as_bytes());
+            assert_eq!(read, want.as_bytes(), "{header}");
+        }
     }
 }

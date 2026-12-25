@@ -54,14 +54,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn brackets_and_whitespace_go() {
-        assert_eq!(ContentId::parse(" <a@b> ").unwrap().as_str(), "a@b");
-        assert_eq!(ContentId::parse("a@b"), ContentId::parse("<a@b>"));
-    }
-
-    #[test]
-    fn nothing_left_is_no_id() {
-        assert_eq!(ContentId::parse("<>"), None);
-        assert_eq!(ContentId::parse("  "), None);
+    fn an_id_is_what_is_left_inside_the_brackets() {
+        for (text, want) in [
+            (" <a@b> ", Some("a@b")),
+            ("<a@b>", Some("a@b")),
+            ("a@b", Some("a@b")),
+            ("<>", None),
+            ("  ", None),
+        ] {
+            let got = ContentId::parse(text);
+            assert_eq!(got.as_ref().map(ContentId::as_str), want, "{text:?}");
+        }
     }
 }

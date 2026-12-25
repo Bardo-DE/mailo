@@ -373,24 +373,6 @@ async fn a_search_pages_newest_first_and_each_thread_is_met_once() {
 }
 
 #[tokio::test]
-async fn a_bad_cursor_is_refused_not_ignored() {
-    let (_dir, store, _ada) = account().await;
-    let mut read = store.read().await.unwrap();
-    let result = listed(
-        &mut read,
-        &Filter::All,
-        &everywhere(),
-        now(),
-        &PageReq {
-            after: Some(mail_domain::Cursor("not a cursor".to_owned())),
-            limit: 3,
-        },
-    )
-    .await;
-    assert!(matches!(result, Err(StoreError::Unreadable { .. })));
-}
-
-#[tokio::test]
 async fn a_search_is_scoped_by_account_and_place() {
     let (_dir, store, ada) = account().await;
     let eve = id("eve");

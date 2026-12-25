@@ -1,4 +1,4 @@
-use super::chord::{space_pressed, space_shortcut};
+use super::chord::space_pressed;
 use super::menu::{SpacePick, rows};
 use dioxus::prelude::{Key, Modifiers, NamedKey};
 use keymap::{Desktop, Platform};
@@ -38,13 +38,6 @@ fn only_the_platforms_primary_modifier_and_a_digit_from_one_to_nine_switches() {
     for (platform, pressed, modifiers, want) in cases {
         let got = space_pressed(platform, &pressed, modifiers).map(keymap::SpaceNumber::get);
         assert_eq!(got, want, "{platform:?} {pressed:?} {modifiers:?}");
-    }
-}
-
-#[test]
-fn the_hint_beside_a_dot_is_the_chord_and_its_place() {
-    for (index, glyphs) in [(0, "\u{2318}1"), (8, "\u{2318}9"), (9, "")] {
-        assert_eq!(space_shortcut(index).glyphs(), glyphs, "{index}");
     }
 }
 

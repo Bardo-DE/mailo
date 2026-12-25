@@ -111,20 +111,6 @@ async fn importing_twice_keeps_each_message_once_and_labels_only_grow() {
 }
 
 #[tokio::test]
-async fn an_imported_label_is_the_persons_own() {
-    let (_dir, store, local) = local().await;
-    let a = kept(&store, &local, "a@x", 1, &["Receipts"]).await;
-
-    imported(&store, &local, vec![a]).await;
-
-    let mut read = store.read().await.unwrap();
-    let labels = label::list(&mut read, &local).await.unwrap();
-    assert_eq!(labels.len(), 1);
-    assert_eq!(labels[0].name, "Receipts");
-    assert_eq!(labels[0].origin, LabelOrigin::User);
-}
-
-#[tokio::test]
 async fn an_imported_message_says_what_it_added() {
     let (_dir, store, local) = local().await;
     let a = kept(&store, &local, "a@x", 1, &["Receipts"]).await;
@@ -136,6 +122,8 @@ async fn an_imported_message_says_what_it_added() {
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(receipts.origin, LabelOrigin::User, "the person's own label");
+    assert_eq!(label::list(&mut read, &local).await.unwrap().len(), 1);
     assert_eq!(
         patch.changes,
         [

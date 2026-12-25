@@ -100,13 +100,24 @@ fn the_rfc_session_names_the_mail_account_and_every_url() {
 }
 
 #[test]
-fn a_mail_account_listing_the_quota_capability_has_quotas_to_read() {
-    let with_quota = RFC_SESSION.replace(
-        r#""urn:ietf:params:jmap:contacts": {}"#,
-        r#""urn:ietf:params:jmap:contacts": {}, "urn:ietf:params:jmap:quota": {}"#,
+fn a_capability_the_mail_account_lists_is_offered() {
+    let listing = |capability: &str| {
+        let session = RFC_SESSION.replace(
+            r#""urn:ietf:params:jmap:contacts": {}"#,
+            &format!(r#""urn:ietf:params:jmap:contacts": {{}}, "{capability}": {{}}"#),
+        );
+        Session::parse(session.as_bytes()).unwrap()
+    };
+    assert_eq!(
+        listing("urn:ietf:params:jmap:quota").quotas,
+        Quotas::Offered,
+        "quotas to read"
     );
-    let session = Session::parse(with_quota.as_bytes()).unwrap();
-    assert_eq!(session.quotas, Quotas::Offered);
+    assert_eq!(
+        listing("urn:ietf:params:jmap:vacationresponse").vacation,
+        Vacations::Offered,
+        "a vacation reply to set"
+    );
 }
 
 #[test]
@@ -130,16 +141,6 @@ fn the_mail_accounts_attachment_limit_is_read_and_one_that_does_not_read_is_unst
         let parsed = Session::parse(session.as_bytes()).unwrap();
         assert_eq!(parsed.limits.max_size_attachments, expected, "{case}");
     }
-}
-
-#[test]
-fn a_mail_account_listing_vacation_responses_has_a_reply_to_set() {
-    let with_vacation = RFC_SESSION.replace(
-        r#""urn:ietf:params:jmap:contacts": {}"#,
-        r#""urn:ietf:params:jmap:contacts": {}, "urn:ietf:params:jmap:vacationresponse": {}"#,
-    );
-    let session = Session::parse(with_vacation.as_bytes()).unwrap();
-    assert_eq!(session.vacation, Vacations::Offered);
 }
 
 #[test]

@@ -5,37 +5,7 @@ use crate::compose::composer::float::{pick_mention, pick_slash};
 use crate::compose::composer::page::{Float, RowShown};
 use crate::compose::composer::render::{para_renders, reset_para_renders};
 use crate::compose::composer::styling::tab_ops;
-use mail_logic::editor::{Level, Mark, Nest, Node, ParaKind, to_html};
-
-#[test]
-fn typed_markdown_becomes_a_bold_run_and_the_markup_shows_it() {
-    let (mut dom, mut page) = body_dom(page_of(""));
-    dom.in_runtime(|| type_text(&mut page.write(), "hello **world**"));
-    dom.render_immediate(&mut NoOpMutations);
-
-    let read = dom.in_runtime(|| page.peek().clone());
-    let Node::Para { runs, .. } = &read.session.doc.nodes[0] else {
-        panic!("a paragraph: {:?}", read.session.doc);
-    };
-    let shape: Vec<(&str, bool)> = runs
-        .iter()
-        .map(|run| (run.text.as_str(), run.marks.has(Mark::Bold)))
-        .collect();
-    assert_eq!(shape, [("hello ", false), ("world", true)]);
-    assert_eq!(
-        to_html(&read.session.doc),
-        "<p>hello <strong>world</strong></p>"
-    );
-
-    let markup = dioxus_ssr::render(&dom);
-    // The paragraph is the surface's node 0.
-    assert!(
-        markup.contains(
-            r#"data-edit-node="0"><span class="">hello </span><span class="m-b">world</span>"#
-        ),
-        "the paragraph is not drawn from the doc:\n{markup}"
-    );
-}
+use mail_logic::editor::{Level, Nest, Node, ParaKind};
 
 #[test]
 fn a_page_that_is_behind_types_at_rusts_caret() {

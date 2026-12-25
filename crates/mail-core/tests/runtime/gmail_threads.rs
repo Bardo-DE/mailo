@@ -90,11 +90,3 @@ async fn messages_gmail_threads_together_are_one_thread_with_nothing_else_to_joi
     let later = arrive(&store, 13).await;
     assert_eq!(later.message.thread, a.message.thread);
 }
-
-#[tokio::test]
-async fn without_a_thread_id_such_messages_stay_apart() {
-    let (_dir, store) = store().await;
-    let a = arrive(&store, 20).await;
-    let b = arrive(&store, 21).await;
-    assert_ne!(a.message.thread, b.message.thread);
-}

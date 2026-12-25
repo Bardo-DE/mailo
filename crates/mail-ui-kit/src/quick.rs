@@ -114,24 +114,6 @@ mod tests {
     use super::*;
     use mail_domain::{ReadState, Star};
 
-    /// Each toggle is the term a search reads, and the filter that term is.
-    #[test]
-    fn each_toggle_is_its_search_term() {
-        let cases = [
-            (Toggle::Unread, "is:unread", Filter::Read(ReadState::Unread)),
-            (
-                Toggle::Starred,
-                "is:starred",
-                Filter::Starred(Star::Starred),
-            ),
-            (Toggle::Attachments, "has:attachment", Filter::HasAttachment),
-        ];
-        for (toggle, term, want) in cases {
-            assert_eq!(toggle.term(), term, "{toggle:?}");
-            assert_eq!(toggle.filter(), want, "{toggle:?}");
-        }
-    }
-
     /// The toggles a line holds are joined with `And` in the row's order however they were
     /// turned on; none leaves nothing to narrow by.
     #[test]

@@ -241,18 +241,16 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_file_is_every_account_off() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(FILE_NAME), b"{not json").unwrap();
-        assert_eq!(load(dir.path()).of(acct_ada()), Keep::Bodies);
-    }
-
-    #[test]
     fn a_damaged_file_is_said_and_never_written_over() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(damage(dir.path()), None, "no file is not damage");
         std::fs::write(dir.path().join(FILE_NAME), b"{not json").unwrap();
         assert!(damage(dir.path()).is_some());
+        assert_eq!(
+            load(dir.path()).of(acct_ada()),
+            Keep::Bodies,
+            "every account reads as off"
+        );
         assert!(matches!(
             save(dir.path(), acct_ada(), Keep::Everything),
             Err(CoreError::Config(ConfigError::Damaged { .. }))

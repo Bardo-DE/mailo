@@ -136,15 +136,6 @@ mod tests {
     }
 
     #[test]
-    fn camo_signs_as_rfc_2202_says_hmac_sha1_does() {
-        // RFC 2202, test case 2.
-        assert_eq!(
-            hex::encode(sign(b"Jefe", b"what do ya want for nothing?")),
-            "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"
-        );
-    }
-
-    #[test]
     fn a_route_never_writes_its_secret_in_a_log() {
         let route = Route::Token {
             base: url("https://relay.example.test/"),

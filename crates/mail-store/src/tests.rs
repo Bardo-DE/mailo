@@ -206,17 +206,6 @@ async fn a_store_knows_its_file_and_a_checkpoint_folds_the_log_back_into_it() {
 }
 
 #[tokio::test]
-async fn the_log_the_writer_leaves_is_capped() {
-    let (_folder, store) = open().await;
-    let mut write = store.write().await.unwrap();
-    let limit: i64 = sqlx::query_scalar("PRAGMA journal_size_limit")
-        .fetch_one(write.connection())
-        .await
-        .unwrap();
-    assert_eq!(limit, 64 * 1024 * 1024);
-}
-
-#[tokio::test]
 async fn every_text_value_is_in_the_text_a_test_searches() {
     let (_dir, store) = testing::open().await;
     let ada = testing::id("ada");

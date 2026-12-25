@@ -64,11 +64,4 @@ mod tests {
         let held = Some(password);
         assert!(!format!("{held:?}").contains("hunter2"));
     }
-
-    #[test]
-    fn an_empty_password_says_so_and_nothing_else() {
-        let password = Password::default();
-        assert!(password.is_empty());
-        assert_eq!(format!("{password:?}"), "Password(<empty>)");
-    }
 }

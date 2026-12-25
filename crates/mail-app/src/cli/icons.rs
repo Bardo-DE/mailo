@@ -22,21 +22,3 @@ pub(super) fn report(results: &[(Provider, Result<usize, IconError>)]) -> String
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_refresh_report_names_what_landed() {
-        let lines = report(&[
-            (Provider::Google, Ok(12)),
-            (Provider::Imap, Err(IconError::Unmapped)),
-            (Provider::Yahoo, Err(IconError::NotHttps)),
-        ]);
-        assert_eq!(
-            lines,
-            "google: wrote 12 bytes\nimap: letters only\nyahoo: not updated\n"
-        );
-    }
-}

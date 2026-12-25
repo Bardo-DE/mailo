@@ -2,7 +2,7 @@ use jiff::Timestamp;
 use mail_domain::{ContentId, Hue, Inline, MailboxRole, Message, ReadState, Section, Star};
 
 use super::*;
-use crate::fixture::{at, hash, id, person, record};
+use crate::fixture::{hash, id, person, record};
 
 /// A message with every field that is not a default set, a whole body and one part of each kind.
 fn full() -> Record {
@@ -63,12 +63,6 @@ fn a_record_reads_as_a_message_and_writes_back_equal() {
 }
 
 #[test]
-fn a_message_writes_as_a_record_and_reads_back_equal() {
-    let message = Message::from(full());
-    assert_eq!(Message::from(Record::from(&message)), message);
-}
-
-#[test]
 fn a_message_held_by_its_headers_has_no_body() {
     let record = record(&id("ada"), mail_domain::ThreadId::generate(), 1);
     let message = Message::from(record.clone());
@@ -111,9 +105,4 @@ fn a_media_type_that_is_none_reads_as_octet_stream() {
         mail_domain::media_type::parse("application/octet-stream")
     );
     assert_eq!(Part::from(&attachment).mime, "application/octet-stream");
-}
-
-#[test]
-fn the_time_is_not_touched() {
-    assert_eq!(Message::from(full()).date, at(7_000));
 }

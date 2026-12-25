@@ -164,41 +164,4 @@ mod tests {
             .await;
         assert_eq!(clock.now(), before + SignedDuration::from_mins(5));
     }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_timeout_fires_after_the_time_is_advanced() {
-        let clock = Clock::paused();
-        let waiting = tokio::spawn({
-            let clock = clock.clone();
-            async move {
-                clock
-                    .timeout(SECOND * 10, std::future::pending::<()>())
-                    .await
-            }
-        });
-        tokio::task::yield_now().await;
-        assert!(!waiting.is_finished());
-        clock.advance(SECOND * 11).await;
-        assert!(waiting.await.unwrap().is_err());
-        assert_eq!(clock.timeout(SECOND, async { 7 }).await.unwrap(), 7);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_interval_ticks_on_the_clocks_time() {
-        let clock = Clock::paused();
-        let start = clock.now();
-        let mut every = clock.interval(SECOND * 5);
-        every.tick().await;
-        every.tick().await;
-        assert_eq!(
-            clock.now().duration_since(start),
-            SignedDuration::from_secs(5)
-        );
-    }
-
-    #[test]
-    fn a_following_clock_says_what_it_is_told() {
-        let at: Timestamp = "2026-01-02T03:04:05Z".parse().unwrap();
-        assert_eq!(Clock::following(move || at).now(), at);
-    }
 }

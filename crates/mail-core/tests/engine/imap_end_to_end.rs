@@ -1154,35 +1154,6 @@ async fn a_mailbox_recreated_on_the_server_invalidates_the_uids_we_stored() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_unchanged_uidvalidity_does_not_throw_the_mailbox_away() {
-    // The other half. Resetting on every sync would refetch the whole mailbox for ever, which
-    // is the expensive way to be wrong and just as silent.
-    let seen: Shared = Arc::new(Mutex::new(Seen::default()));
-    let (port, _validity) = serve(seen, Fault::None).await;
-    let dir = tempfile::tempdir().unwrap();
-    let cancel = CancellationToken::new();
-
-    let dir = {
-        let mut it = engine(port, dir).await;
-        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-        it.engine
-            .fetch_bodies(&inbox(), &cancel, now(), 100)
-            .await
-            .unwrap();
-        it._dir
-    };
-
-    let mut it = engine(port, dir).await;
-    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-    assert_eq!(
-        count(&it.store).await,
-        2,
-        "a second sync duplicated the mailbox"
-    );
-    assert_eq!(remote_rows(&it.store).await, 2);
-}
-
 /// How many `remote_map` rows exist, which is what a reset clears.
 async fn remote_rows(store: &Store) -> u64 {
     seed::count(store, seed::Table::RemoteImap).await
@@ -1839,22 +1810,18 @@ mod discovery {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn fresh_capabilities_are_not_re_asked_every_pass() {
-        // Re-reading them on every sync would be a wasted round trip every few minutes.
+    async fn capabilities_are_fresh_when_read_and_stale_two_days_on() {
+        // A pass asks again only for stale ones: asking every time would be a wasted round trip.
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen, Fault::None).await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps()).await;
-        let cancel = CancellationToken::new();
+        let it = engine_with(port, tempfile::tempdir().unwrap(), caps()).await;
 
         // `caps()` is observed at `now()`, so nothing is stale.
         assert!(!it.engine.caps_are_stale(now()));
-        // A day later it is.
         assert!(
             it.engine
                 .caps_are_stale(now() + jiff::SignedDuration::from_hours(24 * 2))
         );
-
-        it.engine.refresh_caps(&cancel).await.unwrap();
     }
 }
 

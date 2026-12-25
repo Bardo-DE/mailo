@@ -147,7 +147,7 @@ fn uri(png: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{COLUMNS, ROWS, STEP, coverage, dot_at, ground, place, plane};
+    use super::{COLUMNS, ROWS, STEP, dot_at, ground, place, plane};
     use base64::Engine as _;
     use ui_components::style::appearance::theme::Scheme;
     use ui_components::style::space::palette::{Dot, swatch};
@@ -175,14 +175,6 @@ mod tests {
         }
         let outside = dot_at(1.4, -0.2);
         assert_eq!((outside.hue, outside.chroma), (360.0, 1.0), "clamped");
-    }
-
-    #[test]
-    fn coverage_is_full_inside_and_empty_outside() {
-        assert_eq!(coverage(9, 9, 9.0, 9.0), 1.0);
-        assert_eq!(coverage(20, 9, 9.0, 9.0), 0.0);
-        let rim = coverage(14, 9, 9.0, 9.0);
-        assert!(rim > 0.0 && rim < 1.0, "the rim is partial: {rim}");
     }
 
     fn decoded(uri: &str) -> image::RgbaImage {

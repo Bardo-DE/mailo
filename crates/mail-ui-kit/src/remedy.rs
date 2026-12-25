@@ -131,24 +131,23 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_with_a_step_is_its_words_then_the_step() {
-        let failure = CallError::new(Fault::Other, "only that message's headers are here yet")
-            .mended_by(Remedy::Sync);
-        assert_eq!(
-            told(failure),
-            "only that message's headers are here yet. Sync, then try again."
-        );
-    }
-
-    #[test]
-    fn a_failure_with_no_step_is_only_its_own_words() {
-        assert_eq!(
-            told(CallError::new(
-                Fault::Other,
-                "the message has no Message-ID"
-            )),
-            "the message has no Message-ID"
-        );
+    fn a_failure_is_its_own_words_then_its_step_if_it_has_one() {
+        let cases = [
+            (
+                "with a step",
+                CallError::new(Fault::Other, "only that message's headers are here yet")
+                    .mended_by(Remedy::Sync),
+                "only that message's headers are here yet. Sync, then try again.",
+            ),
+            (
+                "with none",
+                CallError::new(Fault::Other, "the message has no Message-ID"),
+                "the message has no Message-ID",
+            ),
+        ];
+        for (name, failure, want) in cases {
+            assert_eq!(told(failure), want, "{name}");
+        }
     }
 
     #[test]

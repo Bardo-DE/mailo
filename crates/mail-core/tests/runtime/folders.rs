@@ -64,35 +64,14 @@ async fn subjects(store: &Store, role: MailboxRole) -> Vec<String> {
     .collect()
 }
 
-#[tokio::test]
-async fn a_message_from_sent_is_in_sent_and_not_in_the_inbox() {
-    // The whole point. Absorbed as Inbox whatever folder it came from, mail the user sent would
-    // be listed among the mail they received, and archiving it would be the only way to make it
-    // go away — an operation that means something else entirely.
-    let (_dir, store) = store().await;
-    deliver(&store, "INBOX", MailboxRole::Inbox, "u1", "arrived").await;
-    deliver(
-        &store,
-        "[Gmail]/Sent Mail",
-        MailboxRole::Sent,
-        "u2",
-        "I sent this",
-    )
-    .await;
-
-    assert_eq!(subjects(&store, MailboxRole::Inbox).await, vec!["arrived"]);
-    assert_eq!(
-        subjects(&store, MailboxRole::Sent).await,
-        vec!["I sent this"]
-    );
-}
-
 /// Archived mail lands in Archive. A user folder the server did not flag is not synced today,
 /// but if it ever is, its mail must land somewhere the user looks rather than vanishing into a
 /// role that has no place: the inbox.
 #[tokio::test]
 async fn mail_lands_under_its_folders_role_or_else_in_the_inbox() {
     for (path, role, subject) in [
+        // Mail the person sent is not listed among the mail they received.
+        ("[Gmail]/Sent Mail", MailboxRole::Sent, "I sent this"),
         ("[Gmail]/All Mail", MailboxRole::Archive, "old thread"),
         ("Work/Projects", MailboxRole::Inbox, "a project"),
     ] {

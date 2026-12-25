@@ -1906,14 +1906,51 @@ fn a_draft_writes_every_protection_under_the_name_of_its_scheme() {
     }
 }
 
+/// Each fixture is a draft as a build wrote it before a field existed, and it still loads,
+/// saying it asks for nothing new.
 #[test]
-fn a_draft_from_before_smime_loads_as_plain() {
-    let old: Draft = serde_json::from_str(
-        &std::fs::read_to_string(fixture_dir().join("draft_openpgp.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(old.smime, None);
-    assert_eq!(old.openpgp, Some(Mode::SignAndEncrypt));
+fn a_draft_from_before_a_field_existed_loads_as_plain() {
+    let text = |name: &str| std::fs::read_to_string(fixture_dir().join(name)).expect("fixture");
+    let draft = |name: &str| -> Draft {
+        serde_json::from_str(&text(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+    };
+
+    let before_smime = draft("draft_openpgp.json");
+    assert_eq!(before_smime.smime, None);
+    assert_eq!(before_smime.openpgp, Some(Mode::SignAndEncrypt));
+
+    assert_eq!(draft("draft_receipt.json").openpgp, None, "before OpenPGP");
+
+    let before_priorities = draft("draft_smime.json");
+    assert_eq!(before_priorities.priority, Priority::Normal);
+    assert_eq!(before_priorities.delivery, DeliveryReport::Unrequested);
+    let ops: Vec<ProtoOp> = serde_json::from_str(&text("proto_ops.json")).unwrap();
+    let delivery: Vec<DeliveryReport> = ops
+        .iter()
+        .filter_map(|op| match op {
+            ProtoOp::Submit { delivery, .. } => Some(*delivery),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        delivery,
+        [DeliveryReport::Unrequested],
+        "a queued submission"
+    );
+
+    // Before inline images a draft carried files only, and a file on it is still written
+    // without a `cid`, so rows on disk keep the shape they had. Before receipts it did not
+    // ask for one.
+    let oldest = text("draft.json");
+    assert!(
+        !oldest.contains("cid") && !oldest.contains("receipt"),
+        "the fixture must predate both fields"
+    );
+    let oldest = draft("draft.json");
+    assert!(oldest.attachments.iter().all(|a| a.cid.is_none()));
+    let written = serde_json::to_string(&oldest.attachments).expect("serializes");
+    assert!(!written.contains("cid"), "{written}");
+    assert_eq!(oldest.receipt, ReceiptRequest::Unrequested);
 }
 
 fn fingerprint() -> Fingerprint {
@@ -1975,37 +2012,6 @@ fn openpgp_values_round_trip_and_a_fingerprint_persists_as_its_hex() {
     );
 }
 
-#[test]
-fn a_draft_from_before_openpgp_loads_as_plain() {
-    let old: Draft = serde_json::from_str(
-        &std::fs::read_to_string(fixture_dir().join("draft_receipt.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(old.openpgp, None);
-}
-
-#[test]
-fn a_draft_and_a_submission_from_before_priorities_ask_nothing() {
-    let old: Draft = serde_json::from_str(
-        &std::fs::read_to_string(fixture_dir().join("draft_smime.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(old.priority, Priority::Normal);
-    assert_eq!(old.delivery, DeliveryReport::Unrequested);
-    let ops: Vec<ProtoOp> = serde_json::from_str(
-        &std::fs::read_to_string(fixture_dir().join("proto_ops.json")).unwrap(),
-    )
-    .unwrap();
-    let delivery: Vec<DeliveryReport> = ops
-        .iter()
-        .filter_map(|op| match op {
-            ProtoOp::Submit { delivery, .. } => Some(*delivery),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(delivery, [DeliveryReport::Unrequested]);
-}
-
 /// Grouping is a different axis from columns, and the type has to say so.
 ///
 /// `group_by: Option<Property>` could not express "group by read state" or "group by label" —
@@ -2028,30 +2034,6 @@ fn group_key_round_trips_every_variant() {
         let back: GroupKey = serde_json::from_value(json).expect("deserialize");
         assert_eq!(back, value);
     }
-}
-
-/// A draft written before inline images existed carries files only, and a file on it is still
-/// written without a `cid`, so rows on disk keep the shape they had.
-#[test]
-fn a_draft_from_before_inline_images_carries_files() {
-    let text = std::fs::read_to_string(fixture_dir().join("draft.json")).expect("fixture");
-    assert!(!text.contains("cid"), "the fixture must predate the field");
-    let draft: Draft = serde_json::from_str(&text).expect("still deserializes");
-    assert!(draft.attachments.iter().all(|a| a.cid.is_none()));
-    let written = serde_json::to_string(&draft.attachments).expect("serializes");
-    assert!(!written.contains("cid"), "{written}");
-}
-
-/// A draft written before receipts existed did not ask for one, and still loads saying so.
-#[test]
-fn a_draft_from_before_receipts_asks_for_none() {
-    let text = std::fs::read_to_string(fixture_dir().join("draft.json")).expect("fixture");
-    assert!(
-        !text.contains("receipt"),
-        "the fixture must predate the field"
-    );
-    let draft: Draft = serde_json::from_str(&text).expect("still deserializes");
-    assert_eq!(draft.receipt, ReceiptRequest::Unrequested);
 }
 
 /// `MailboxRole::as_str` is the persisted name: the SQL layer matches it against what serde

@@ -63,67 +63,44 @@ mod tests {
     }
 
     #[test]
-    fn asking_fetches_what_is_missing_or_failed() {
-        for from in [Body::Missing, failed()] {
-            assert_eq!(
-                from.step(BodyEvent::Ask),
-                (Body::Fetching, Some(BodyEffect::Fetch))
-            );
-        }
-    }
-
-    #[test]
-    fn asking_twice_is_one_fetch() {
-        assert_eq!(Body::Fetching.step(BodyEvent::Ask), (Body::Fetching, None));
-    }
-
-    #[test]
-    fn a_body_that_is_here_stays() {
-        let events = [
-            BodyEvent::Ask,
-            BodyEvent::Arrived,
-            BodyEvent::Failed {
-                retry: Retry::Now,
-                why: "x".into(),
-            },
-        ];
-        for event in events {
-            assert_eq!(
-                Body::Here.step(event.clone()),
-                (Body::Here, None),
-                "{event:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn arriving_wins_from_any_other_state() {
-        for from in [Body::Missing, Body::Fetching, failed()] {
-            assert_eq!(from.step(BodyEvent::Arrived), (Body::Here, None));
-        }
-    }
-
-    #[test]
-    fn a_failed_fetch_keeps_what_to_do_about_it() {
-        let event = BodyEvent::Failed {
-            retry: Retry::NeedsReauth,
-            why: "no".into(),
+    fn every_event_moves_the_body_as_the_table_says() {
+        use Body::{Fetching, Here, Missing};
+        use BodyEvent::{Arrived, Ask};
+        let fails = |retry, why: &str| BodyEvent::Failed {
+            retry,
+            why: why.into(),
         };
-        let (to, fx) = Body::Fetching.step(event);
-        assert_eq!(
-            (to, fx),
+        let fetch = Some(BodyEffect::Fetch);
+        let cases = [
+            ("ask for a missing body", Missing, Ask, Fetching, fetch),
+            ("ask after a failure", failed(), Ask, Fetching, fetch),
+            ("asking twice is one fetch", Fetching, Ask, Fetching, None),
+            ("here, asked", Here, Ask, Here, None),
+            ("here, arrived", Here, Arrived, Here, None),
+            ("here, failed", Here, fails(Retry::Now, "x"), Here, None),
+            ("arrives unasked", Missing, Arrived, Here, None),
+            ("arrives while fetching", Fetching, Arrived, Here, None),
+            ("arrives after a failure", failed(), Arrived, Here, None),
             (
+                "a failed fetch keeps what to do about it",
+                Fetching,
+                fails(Retry::NeedsReauth, "no"),
                 Body::Failed {
                     retry: Retry::NeedsReauth,
-                    why: "no".into()
+                    why: "no".into(),
                 },
-                None
-            )
-        );
-        let event = BodyEvent::Failed {
-            retry: Retry::Now,
-            why: "late".into(),
-        };
-        assert_eq!(Body::Missing.step(event), (Body::Missing, None));
+                None,
+            ),
+            (
+                "a late failure",
+                Missing,
+                fails(Retry::Now, "late"),
+                Missing,
+                None,
+            ),
+        ];
+        for (case, from, event, to, effect) in cases {
+            assert_eq!(from.step(event), (to, effect), "{case}");
+        }
     }
 }

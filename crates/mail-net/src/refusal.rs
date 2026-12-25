@@ -87,29 +87,28 @@ mod tests {
     }
 
     #[test]
-    fn delay_seconds_are_read() {
+    fn retry_after_is_a_delay_or_a_date_and_anything_else_is_absent() {
         let now = at("2026-12-09T10:00:00Z");
-        assert_eq!(
-            retry_after_at(&header(" 120 "), now),
-            Some(Duration::from_secs(120))
-        );
-    }
-
-    #[test]
-    fn an_http_date_is_a_wait_from_now_and_a_past_one_is_none() {
-        let now = at("2026-12-09T10:00:00Z");
+        let secs = |n| Some(Duration::from_secs(n));
         // 2026-12-09 is a Wednesday.
-        let later = header("Wed, 09 Dec 2026 10:02:30 GMT");
-        assert_eq!(retry_after_at(&later, now), Some(Duration::from_secs(150)));
-        let past = header("Wed, 09 Dec 2026 09:00:00 GMT");
-        assert_eq!(retry_after_at(&past, now), Some(Duration::ZERO));
-    }
-
-    #[test]
-    fn what_is_neither_is_absent() {
-        let now = at("2026-12-09T10:00:00Z");
-        assert_eq!(retry_after_at(&header("soon"), now), None);
-        assert_eq!(retry_after_at(&HeaderMap::new(), now), None);
+        let cases = [
+            ("delay seconds", header(" 120 "), secs(120)),
+            (
+                "a date ahead",
+                header("Wed, 09 Dec 2026 10:02:30 GMT"),
+                secs(150),
+            ),
+            (
+                "a date past",
+                header("Wed, 09 Dec 2026 09:00:00 GMT"),
+                Some(Duration::ZERO),
+            ),
+            ("neither", header("soon"), None),
+            ("no header", HeaderMap::new(), None),
+        ];
+        for (name, headers, want) in cases {
+            assert_eq!(retry_after_at(&headers, now), want, "{name}");
+        }
     }
 
     #[test]

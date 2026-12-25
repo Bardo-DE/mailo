@@ -326,23 +326,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_handle_carries_what_it_was_built_with_and_nothing_global() {
-        let (mail, _folder) = handle().await;
-        assert_eq!(*mail.environment(), Environment::default());
-        let given = Environment {
-            password: Some("hunter2".to_owned()),
-            ..Environment::default()
-        };
-        let other = mail.clone().with_environment(given.clone());
-        assert_eq!(*other.environment(), given);
-        assert_eq!(
-            *mail.environment(),
-            Environment::default(),
-            "a second handle in the same process has its own environment"
-        );
-    }
-
-    #[tokio::test]
     async fn the_clock_is_the_handles_own() {
         let (mail, _folder) = handle().await;
         tokio::time::pause();

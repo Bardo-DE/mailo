@@ -246,11 +246,8 @@ async fn new_mail_is_judged_as_the_policy_says() {
             ..base()
         },
         Case {
-            name: "off judges nothing",
-            policy: Policy {
-                filtering: Filtering::Off,
-                ..on()
-            },
+            name: "a policy nobody set up judges nothing",
+            policy: Policy::default(),
             want_junk: false,
             want_mailbox: MailboxRole::Inbox,
             ..base()
@@ -305,30 +302,6 @@ async fn new_mail_is_judged_as_the_policy_says() {
             case.name
         );
     }
-}
-
-#[tokio::test]
-async fn a_handle_nobody_set_up_does_not_judge() {
-    assert_eq!(Policy::default().filtering, Filtering::Off);
-    let (_dir, store) = trained().await;
-    let arriving = stored(
-        &store,
-        message(500, "promo@prizes.example", "Hello", SPAMMY),
-        b"",
-    )
-    .await;
-    let sifted = sift(
-        &store,
-        account(),
-        &caps(),
-        &[arriving.id],
-        &Policy::default(),
-        at(1000),
-    )
-    .await
-    .unwrap();
-    assert!(sifted.junk.is_empty());
-    assert_eq!(held(&store, arriving.id).await.role, MailboxRole::Inbox);
 }
 
 #[tokio::test]

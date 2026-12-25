@@ -328,13 +328,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_event_is_named_by_its_uid_as_a_urn() {
-        assert_eq!(urn("a@b.test"), "urn:uid:a@b.test");
-    }
-
-    #[test]
-    fn a_uid_a_url_cannot_hold_is_escaped() {
+    fn an_event_is_named_by_its_uid_as_a_urn_escaping_what_a_url_cannot_hold() {
         let cases = [
+            ("plain", "a@b.test", "urn:uid:a@b.test"),
             ("space", "a b@x", "urn:uid:a%20b@x"),
             ("braces", "{1D2}", "urn:uid:%7B1D2%7D"),
             ("percent", "50%", "urn:uid:50%25"),

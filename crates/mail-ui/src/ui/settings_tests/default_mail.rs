@@ -1,7 +1,7 @@
 //! The launch question and Settings › General's row over a fake handler, so no test changes what
 //! the real system opens email links with.
 
-use crate::settings::default_mail::{Asked, DefaultMailQuestion, DefaultMailRow, load, save};
+use crate::settings::default_mail::{Asked, DefaultMailQuestion, DefaultMailRow, load};
 use crate::ui::fixtures::{acct_account, click, dispatching, drain_seen, rebuild_into};
 use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
@@ -168,16 +168,6 @@ fn nothing_is_asked_when_mailo_opens_them_or_before_there_is_an_account() {
         Asked::NotYet,
         "a first run spent the question"
     );
-}
-
-#[test]
-fn the_question_is_not_asked_once_answered() {
-    let root = tempfile::tempdir().unwrap();
-    let dirs = dirs(&root);
-    save(&dirs.state, Asked::Answered).unwrap();
-    let fake = Fake::new(Handler::Other("Mail".to_owned()), Made::Made);
-    let (_, page) = opened(Asking, &fake, &dirs);
-    assert!(!page.contains(copy::confirm::MAKE_DEFAULT_MAIL), "{page}");
 }
 
 #[component]

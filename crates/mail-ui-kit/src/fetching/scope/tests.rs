@@ -50,13 +50,3 @@ fn what_a_press_of_sync_covers() {
         assert_eq!(in_scope(&with_links, scope), *expected, "{name}");
     }
 }
-
-#[test]
-fn the_window_asks_its_shell() {
-    let with_links: BTreeSet<AccountId> = [acct_a(), acct_b()].into();
-    let shell = Shell {
-        scope: of(&[acct_b()]),
-        ..Shell::default()
-    };
-    assert_eq!(in_view(&with_links, &shell), [acct_b()]);
-}

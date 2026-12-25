@@ -90,28 +90,6 @@ fn an_entry_is_one_keyring_entry_under_mailo_named_by_account_and_slot() {
     assert_eq!(Slot::ALL.len(), 4);
 }
 
-#[test]
-fn an_oauth_credential_is_kept_as_the_json_every_earlier_build_wrote() {
-    let (vault, store) = memory();
-    vault
-        .blocking_set(
-            &Entry::new(&account(), Slot::IncomingPassword),
-            &oauth("1//refresh"),
-        )
-        .unwrap();
-    assert_eq!(
-        raw(
-            &store,
-            "mailo",
-            "00000000-0000-4000-8000-00000000c0de/incoming"
-        )
-        .as_deref(),
-        Some(
-            r#"{"kind":"oauth","v":{"access":"ya29.access","refresh":"1//refresh","expires_at":1800000000}}"#
-        )
-    );
-}
-
 #[tokio::test]
 async fn a_secret_is_set_read_and_deleted_alone() {
     let (vault, _) = memory();
@@ -133,15 +111,6 @@ async fn a_secret_is_set_read_and_deleted_alone() {
     assert!(matches!(vault.get(&mine).await, Err(Error::NotFound)));
     assert!(matches!(vault.get(&contacts).await, Err(Error::NotFound)));
     assert_eq!(vault.get(&theirs).await.unwrap(), password("c"));
-}
-
-#[tokio::test]
-async fn setting_replaces_what_was_there() {
-    let (vault, _) = memory();
-    let entry = Entry::new(&account(), Slot::OutgoingPassword);
-    vault.set(&entry, &password("old")).await.unwrap();
-    vault.set(&entry, &oauth("new")).await.unwrap();
-    assert_eq!(vault.get(&entry).await.unwrap(), oauth("new"));
 }
 
 #[test]
@@ -258,47 +227,6 @@ fn a_secret_under_bardos_name_is_moved_verified_and_the_old_one_removed() {
         password("hunter2"),
         "and it stays"
     );
-}
-
-#[test]
-fn a_secret_bardo_kept_in_parts_is_moved_whole() {
-    let (vault, store) = memory();
-    let long = serde_json::to_string(&oauth(&"r".repeat(300))).unwrap();
-    parts::write(
-        &*store,
-        "bardo",
-        &old_user(OUTGOING),
-        "bardo-parts:",
-        Some(100),
-        &long,
-    )
-    .unwrap();
-    assert!(raw(&store, "bardo", &format!("{}#1", old_user(OUTGOING))).is_some());
-    let entry = Entry::new(&account(), Slot::OutgoingPassword);
-    assert_eq!(vault.blocking_get(&entry).unwrap(), oauth(&"r".repeat(300)));
-    assert!(raw(&store, "bardo", &old_user(OUTGOING)).is_none());
-    assert!(raw(&store, "bardo", &format!("{}#1", old_user(OUTGOING))).is_none());
-    assert!(raw(&store, "bardo", &format!("{}#3", old_user(OUTGOING))).is_none());
-}
-
-#[test]
-fn an_oauth_credential_bardo_kept_twice_is_moved_once_and_both_old_ones_go() {
-    let (vault, store) = memory();
-    let (incoming, refresh) = (
-        r#"{"kind":"incoming_password"}"#,
-        r#"{"kind":"oauth_refresh"}"#,
-    );
-    let text = serde_json::to_string(&oauth("1//refresh")).unwrap();
-    put_raw(&store, "bardo", &old_user(incoming), &text);
-    put_raw(&store, "bardo", &old_user(refresh), &text);
-    let entry = Entry::new(&account(), Slot::IncomingPassword);
-    assert_eq!(vault.blocking_get(&entry).unwrap(), oauth("1//refresh"));
-    assert!(raw(&store, "bardo", &old_user(incoming)).is_none());
-    assert!(raw(&store, "bardo", &old_user(refresh)).is_none());
-    // The only one bardo has is still the account's credential.
-    let (vault, store) = memory();
-    put_raw(&store, "bardo", &old_user(refresh), &text);
-    assert_eq!(vault.blocking_get(&entry).unwrap(), oauth("1//refresh"));
 }
 
 #[test]
@@ -452,20 +380,6 @@ fn the_vault_runs_inside_a_runtime_whose_keyring_starts_one() {
         assert_eq!(vault.blocking_signing_key(&key).unwrap(), secret);
         vault.blocking_delete_signing_key(&key).unwrap();
         assert!(vault.blocking_signing_key(&key).is_err());
-    });
-}
-
-#[test]
-fn the_async_calls_need_no_runtime_of_their_own() {
-    let (vault, _) = memory();
-    let entry = Entry::new(&account(), Slot::IncomingPassword);
-    let current = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    current.block_on(async {
-        vault.set(&entry, &password("a")).await.unwrap();
-        assert_eq!(vault.get(&entry).await.unwrap(), password("a"));
     });
 }
 

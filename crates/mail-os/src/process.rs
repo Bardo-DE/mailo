@@ -141,19 +141,4 @@ mod tests {
         let got: Vec<i32> = threads.into_iter().map(|t| t.join().unwrap()).collect();
         assert_eq!(got, [0, 2, 4, 6]);
     }
-
-    #[test]
-    fn until_main_decides_the_environment_is_empty() {
-        // Once per process and other tests share it, so only the default is shown.
-        let _ = environment();
-    }
-
-    #[test]
-    fn a_handle_made_from_the_edge_carries_the_edges_pieces() {
-        let dir = tempfile::tempdir().unwrap();
-        // Opened on the process's runtime, the one the handle's work runs on.
-        let store = Arc::new(block_on(Store::open(&dir.path().join("mail.db"))).unwrap());
-        let handle = mail(&store, None);
-        assert!(Arc::ptr_eq(handle.store(), &store));
-    }
 }

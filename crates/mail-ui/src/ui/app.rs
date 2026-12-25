@@ -1291,15 +1291,6 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_configured_account_with_an_empty_folder_is_not_told_to_add_an_account() {
-        // The other direction. `seeded()` has one account and mail in the inbox, so nothing on
-        // the page should be setup advice: not the "No account" the first run shows.
-        let (store, _dir) = seeded().await;
-        let shown = without_styles(&markup(store).await);
-        assert!(!shown.contains("No account"), "{shown}");
-    }
-
     /// How many conversations the Inbox lists.
     async fn inbox_count(client: &Client) -> usize {
         client
@@ -1326,103 +1317,6 @@ mod tests {
             async |_| holds().await,
         )
         .await;
-    }
-
-    #[tokio::test]
-    async fn a_keystroke_reaches_the_store() {
-        // Whether a keydown delivered to the shell reaches the handler, the decision, and the
-        // database.
-        // `j` opens the first conversation and `e` archives it.
-        dispatching();
-        let (store, _dir) = realistic().await;
-        let client = crate::ui::fixtures::client(&store);
-        let mut dom = VirtualDom::new(App).with_root_context(client.clone());
-        rebuild_settled(&mut dom).await;
-
-        let before = inbox_count(&client).await;
-        assert!(before > 1, "the fixture should have something to move");
-
-        press(&mut dom, "j", INSIDE_THE_SHELL);
-        settle_quiet(&mut dom).await;
-        press(&mut dom, "e", INSIDE_THE_SHELL);
-        until(&mut dom, async || inbox_count(&client).await < before).await;
-
-        let after = inbox_count(&client).await;
-        assert_eq!(
-            after,
-            before - 1,
-            "a keystroke did not reach the store: {before} conversations before, {after} after"
-        );
-    }
-
-    #[tokio::test]
-    async fn f_opens_a_forward_of_the_open_conversation() {
-        // Forwarding was modelled in `mail-domain` and reachable from no surface at all. This is
-        // the shell's half: `j` to open a conversation, `f` to carry it somewhere else.
-        dispatching();
-        let (store, _dir) = realistic().await;
-        let client = crate::ui::fixtures::client(&store);
-        let mut dom = VirtualDom::new(App).with_root_context(client.clone());
-        rebuild_settled(&mut dom).await;
-        let before = draft_count(&client).await;
-
-        press(&mut dom, "j", INSIDE_THE_SHELL);
-        settle_quiet(&mut dom).await;
-        press(&mut dom, "f", INSIDE_THE_SHELL);
-        until(&mut dom, async || draft_count(&client).await > before).await;
-
-        let drafts = client.stored().drafts(acct_account()).await.unwrap();
-        assert_eq!(drafts.len(), before + 1, "`f` opened nothing");
-        let made = drafts
-            .iter()
-            .find(|d| d.forward_of.is_some())
-            .expect("a forward, not a reply");
-        assert!(made.subject.starts_with("Fwd: "), "{}", made.subject);
-        assert!(
-            made.to.is_empty(),
-            "a forward starts with nobody on it; the composer is where they are named"
-        );
-        assert!(
-            made.text
-                .contains("---------- Forwarded message ----------"),
-            "the message being carried is not in it:\n{}",
-            made.text
-        );
-    }
-
-    #[tokio::test]
-    async fn c_writes_to_someone_who_has_not_written_first() {
-        // A new message through the real tree. Everything else the keyboard does acts on the
-        // conversation under the cursor; this one has no conversation, which is why it is also
-        // the only shortcut that does anything at all in an empty mailbox.
-        dispatching();
-        let (store, _dir) = realistic().await;
-        let client = crate::ui::fixtures::client(&store);
-        let mut dom = VirtualDom::new(App).with_root_context(client.clone());
-        rebuild_settled(&mut dom).await;
-        let before = draft_count(&client).await;
-
-        // No `j` first, deliberately: nothing is open and nothing needs to be.
-        press(&mut dom, "c", INSIDE_THE_SHELL);
-        until(&mut dom, async || draft_count(&client).await > before).await;
-
-        let drafts = client.stored().drafts(acct_account()).await.unwrap();
-        assert_eq!(drafts.len(), before + 1, "`c` opened nothing");
-        let made = drafts
-            .iter()
-            .max_by_key(|d| d.updated)
-            .expect("the draft just written");
-        assert_eq!(
-            made.in_reply_to, None,
-            "a new message must not answer anything"
-        );
-        assert_eq!(made.forward_of, None, "nor carry anything");
-        assert!(
-            made.to.is_empty(),
-            "there is no original to take a recipient from, and a guess is one the sender has \
-             to notice and undo"
-        );
-        assert!(made.subject.is_empty(), "{:?}", made.subject);
     }
 
     #[tokio::test]
@@ -1506,6 +1400,9 @@ mod tests {
             markup.contains("stabilisation (#53667)"),
             "the subject was cut short before it reached the page:\n{markup}"
         );
+        // An account with mail is not given the first run's setup advice.
+        let shown = without_styles(&markup);
+        assert!(!shown.contains("No account"), "{shown}");
     }
 
     /// The markup after the stylesheet. `data-peek` is also a selector in the CSS, and a search

@@ -97,32 +97,28 @@ async fn connect(port: u16) -> Transport {
 
 #[tokio::test]
 async fn a_session_runs_to_completion_over_a_real_socket() {
-    let (port, server) = serve(vec![b"+OK ready\r\n", b"+OK done\r\n"]).await;
-    let mut transport = connect(port).await;
-    let cancel = CancellationToken::new();
+    // A reply split across TCP segments is the case a mock would never catch.
+    let cases: [(&str, Vec<&'static [u8]>); 2] = [
+        ("whole replies", vec![b"+OK ready\r\n", b"+OK done\r\n"]),
+        (
+            "replies split across segments",
+            vec![b"+OK rea", b"dy\r\n", b"+OK do", b"ne\r\n"],
+        ),
+    ];
+    for (case, script) in cases {
+        let (port, server) = serve(script).await;
+        let mut transport = connect(port).await;
+        let cancel = CancellationToken::new();
 
-    let out = drive(&mut Echo::default(), &mut transport, &cancel)
-        .await
-        .expect("should complete");
-    assert_eq!(out, "+OK done");
-    assert!(
-        String::from_utf8_lossy(&server.await.unwrap()).contains("HELLO"),
-        "the command should have reached the server"
-    );
-}
-
-/// The case a mock would never catch: a reply split across TCP segments.
-#[tokio::test]
-async fn a_reply_split_across_segments_is_reassembled() {
-    let (port, _server) = serve(vec![b"+OK rea", b"dy\r\n", b"+OK do", b"ne\r\n"]).await;
-    let mut transport = connect(port).await;
-    let cancel = CancellationToken::new();
-    assert_eq!(
-        drive(&mut Echo::default(), &mut transport, &cancel)
+        let out = drive(&mut Echo::default(), &mut transport, &cancel)
             .await
-            .expect("should complete"),
-        "+OK done"
-    );
+            .expect(case);
+        assert_eq!(out, "+OK done", "{case}");
+        assert!(
+            String::from_utf8_lossy(&server.await.unwrap()).contains("HELLO"),
+            "{case}: the command should have reached the server"
+        );
+    }
 }
 
 /// A peer that hangs up mid-session is an error, not a hang.

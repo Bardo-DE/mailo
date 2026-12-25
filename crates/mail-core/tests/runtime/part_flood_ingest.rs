@@ -67,62 +67,51 @@ async fn blob_rows(store: &Store) -> u64 {
 }
 
 #[tokio::test]
-async fn the_most_parts_cost_one_blob_and_no_more() {
+async fn the_most_parts_cost_one_blob_and_each_is_reachable() {
     // Linear, which is the property that matters: the work is bounded by the size of the
     // message, so the worst a sender can do is send a big message. Anything superlinear here
-    // would be a message that costs more to receive than to write.
-    let (_dir, store) = store().await;
-    let raw = flood(MOST, true);
-    let started = Instant::now();
-    ingest(&store, raw).await;
-    let elapsed = started.elapsed();
+    // would be a message that costs more to receive than to write. Parts that differ and parts
+    // that are all the same are each a way in.
+    for unique in [true, false] {
+        let (_dir, store) = store().await;
+        let raw = flood(MOST, unique);
+        let started = Instant::now();
+        ingest(&store, raw).await;
+        let elapsed = started.elapsed();
 
-    let message = seed::count(&store, Table::Message).await;
-    assert_eq!(message, 1, "one message, however many parts it has");
-    // The parts are places in the raw message, which is the one blob.
-    assert_eq!(blob_rows(&store).await, 1);
-    // Measured at about 0.4s; this catches a change of complexity, not a slow machine.
-    assert!(
-        elapsed.as_secs() < 5,
-        "{MOST} parts took {elapsed:?}, which is not linear"
-    );
-}
+        let messages = seed::count(&store, Table::Message).await;
+        assert_eq!(messages, 1, "one message, unique: {unique}");
+        // The parts are places in the raw message, which is the one blob.
+        assert_eq!(blob_rows(&store).await, 1, "unique: {unique}");
+        // Measured at about 0.4s; this catches a change of complexity, not a slow machine.
+        assert!(
+            elapsed.as_secs() < 5,
+            "{MOST} parts took {elapsed:?}, which is not linear, unique: {unique}"
+        );
 
-#[tokio::test]
-async fn the_most_identical_parts_cost_one_blob_and_each_is_reachable() {
-    // The blob store is content-addressed, so the obvious flood — one byte repeated — collapses
-    // to a single stored part. Worth pinning: it is the difference between a hostile message
-    // costing what it weighs and costing what it claims.
-    let (_dir, store) = store().await;
-    ingest(&store, flood(MOST, false)).await;
-    assert_eq!(
-        blob_rows(&store).await,
-        1,
-        "one blob: the raw message, and no copy of any part"
-    );
-
-    // Cheapness must not have cost correctness: each of them is a separate
-    // attachment with its own name, even where the bytes are shared.
-    let id = seed::message_ids(&store, &acct_account()).await.remove(0);
-    let message =
-        mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
-            .await
-            .unwrap()
-            .unwrap());
-    assert_eq!(message.attachments.len(), MOST, "reachable: every part");
-    assert_eq!(message.attachments[0].name, "f0", "reachable: the first");
-    assert_eq!(
-        message.attachments[MOST - 1].name,
-        format!("f{}", MOST - 1),
-        "reachable: the last"
-    );
-    assert_eq!(
-        message.attachments[MOST - 1].content,
-        mail_domain::PartContent::Inside {
-            index: u32::try_from(MOST - 1).unwrap()
-        },
-        "reachable: each part is its place in the message"
-    );
+        // Cheapness must not have cost correctness: each of them is a separate
+        // attachment with its own name, even where the bytes are shared.
+        let id = seed::message_ids(&store, &acct_account()).await.remove(0);
+        let message =
+            mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+                .await
+                .unwrap()
+                .unwrap());
+        assert_eq!(message.attachments.len(), MOST, "reachable: every part");
+        assert_eq!(message.attachments[0].name, "f0", "reachable: the first");
+        assert_eq!(
+            message.attachments[MOST - 1].name,
+            format!("f{}", MOST - 1),
+            "reachable: the last"
+        );
+        assert_eq!(
+            message.attachments[MOST - 1].content,
+            mail_domain::PartContent::Inside {
+                index: u32::try_from(MOST - 1).unwrap()
+            },
+            "reachable: each part is its place in the message"
+        );
+    }
 }
 
 #[test]

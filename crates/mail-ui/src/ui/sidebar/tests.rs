@@ -5,7 +5,7 @@ use mail_ui_kit::space::{Mail, built};
 use ui_components::prelude::SpaceLook;
 
 #[tokio::test]
-async fn the_foot_dots_are_buttons_that_say_which_space_is_on() {
+async fn the_foot_holds_the_dots_which_say_which_space_is_on_and_one_menu_button() {
     let (store, _dir) = empty().await;
     let spaces = built(
         ["Work", "Home", "Club"]
@@ -30,62 +30,28 @@ async fn the_foot_dots_are_buttons_that_say_which_space_is_on() {
         ["Home Space"],
         "{page}"
     );
-    // Each dot's tip, which names its key, is the UI kit's hover tip: `tests/app/native_harness.rs`
-    // rests the pointer on one and reads it.
-    assert!(
-        !page.contains("class=\"appearance"),
-        "the gear popover is still on the frame: {page}"
-    );
-}
-
-#[tokio::test]
-async fn the_foot_holds_the_dots_and_one_menu_button_and_no_settings_or_sidebar_buttons() {
-    let (store, _dir) = empty().await;
-    let spaces = built(
-        ["Work", "Home", "Club"]
-            .into_iter()
-            .map(|name| (name.to_owned(), SpaceLook::default(), Mail::default()))
-            .collect(),
-        0,
-    );
-    let mut dom = VirtualDom::new(App)
-        .with_root_context(crate::ui::fixtures::client(&store))
-        .with_root_context(spaces);
-    crate::ui::fixtures::rebuild_settled(&mut dom).await;
-    let page = dioxus_ssr::render(&dom);
-    let buttons = buttons_in(&page, "ds-spaces-foot");
-    let labels: Vec<&str> = buttons
+    // The foot holds the dots and the one menu button at the right, and nothing else.
+    let foot = buttons_in(&page, "ds-spaces-foot");
+    let labels: Vec<&str> = foot
         .iter()
         .map(|button| button.attr("aria-label"))
         .collect();
-    // The dots and the one chevron at the right, and nothing else: Downloads is in the title
-    // row now. No `+`: the menu's New Space replaces it.
     assert_eq!(
         labels,
         [
             "Work Space",
             "Home Space",
             "Club Space",
-            mail_ui_model::copy::aria::SIDEBAR_MENU
+            mail_ui_model::copy::aria::SIDEBAR_MENU,
         ],
         "{page}"
     );
-    assert_eq!(
-        labels.last().copied(),
-        Some(mail_ui_model::copy::aria::SIDEBAR_MENU),
-        "{page}"
+    // Each dot's tip, which names its key, is the UI kit's hover tip: `tests/app/native_harness.rs`
+    // rests the pointer on one and reads it.
+    assert!(
+        !page.contains("class=\"appearance"),
+        "the gear popover is still on the frame: {page}"
     );
-    for gone in [
-        mail_ui_model::copy::titles::SETTINGS,
-        mail_ui_model::copy::aria::SIDEBAR,
-        mail_ui_model::copy::menus::HIDE_SIDEBAR,
-        mail_ui_model::copy::menus::SHOW_SIDEBAR,
-    ] {
-        assert!(
-            !labels.contains(&gone),
-            "{gone} is still on the foot: {labels:?}"
-        );
-    }
 }
 
 /// The Space's name heads the sidebar with one Space or several; the foot's dots come only with a

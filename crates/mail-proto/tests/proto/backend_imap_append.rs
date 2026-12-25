@@ -66,8 +66,9 @@ fn a_synchronizing_literal_waits_for_the_continuation_and_appenduid_is_kept() {
     );
 }
 
-/// With `LITERAL+` the line and the literal go in one write, and no `+` is awaited. A server
-/// that gives no `APPENDUID` leaves the address unknown rather than guessed.
+/// With `LITERAL+` the line and the literal go in one write, and no `+` is awaited;
+/// `LITERAL-` promises the same up to 4096 bytes, which a small message is under. A server that
+/// gives no `APPENDUID` leaves the address unknown rather than guessed.
 #[test]
 fn a_non_synchronizing_literal_follows_the_line_at_once() {
     let mut write =
@@ -75,38 +76,23 @@ fn a_non_synchronizing_literal_follows_the_line_at_once() {
             .to_vec();
     write.extend_from_slice(RAW);
     write.extend_from_slice(b"\r\n");
-    let trace = format!(
-        "{PRELUDE}\
-         S: * CAPABILITY IMAP4rev1 LITERAL+\n\
-         S: a002 OK done\n\
-         C64: {}\n\
-         S: a003 OK APPEND completed\n\
-         DONE\n",
-        STANDARD.encode(&write)
-    );
-    let outcome = replay(&mut append(), &trace).unwrap();
-    assert_eq!(outcome, Told::Appended { remote: None });
-}
-
-/// `LITERAL-` promises the same only up to 4096 bytes; a small message qualifies.
-#[test]
-fn literal_minus_covers_a_small_message() {
-    let mut write =
-        b"a003 APPEND \"Archive\" (\\Seen \\Flagged) \"01-Jan-2022 10:20:30 +0000\" {21+}\r\n"
-            .to_vec();
-    write.extend_from_slice(RAW);
-    write.extend_from_slice(b"\r\n");
-    let trace = format!(
-        "{PRELUDE}\
-         S: * CAPABILITY IMAP4rev1 LITERAL-\n\
-         S: a002 OK done\n\
-         C64: {}\n\
-         S: a003 OK [APPENDUID 7 1] done\n\
-         DONE\n",
-        STANDARD.encode(&write)
-    );
-    assert!(matches!(
-        replay(&mut append(), &trace).unwrap(),
-        Told::Appended { remote: Some(_) }
-    ));
+    for (capability, completion, named) in [
+        ("LITERAL+", "OK APPEND completed", false),
+        ("LITERAL-", "OK [APPENDUID 7 1] done", true),
+    ] {
+        let trace = format!(
+            "{PRELUDE}\
+             S: * CAPABILITY IMAP4rev1 {capability}\n\
+             S: a002 OK done\n\
+             C64: {}\n\
+             S: a003 {completion}\n\
+             DONE\n",
+            STANDARD.encode(&write)
+        );
+        let outcome = replay(&mut append(), &trace).unwrap();
+        assert!(
+            matches!(&outcome, Told::Appended { remote } if remote.is_some() == named),
+            "{capability}: {outcome:?}"
+        );
+    }
 }

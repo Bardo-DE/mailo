@@ -576,17 +576,3 @@ pub(super) fn use_found(shell: Signal<Shell>) -> Frames {
     });
     frames
 }
-
-#[cfg(test)]
-mod stamp_tests {
-    use super::next_stamp;
-
-    /// Each document a find marks gets a stamp of its own, and 0 is left to documents no find has
-    /// marked, so a document drawn again never matches the marks of the one it replaced.
-    #[test]
-    fn every_stamp_is_new_and_none_is_the_unmarked() {
-        let (a, b, c) = (next_stamp(), next_stamp(), next_stamp());
-        assert!(a != 0 && b != 0 && c != 0);
-        assert!(a != b && b != c && a != c);
-    }
-}

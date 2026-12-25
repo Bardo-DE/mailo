@@ -138,11 +138,17 @@ mod tests {
 
     #[test]
     fn the_length_line_says_where_the_message_ends() {
-        let bytes = file(MESSAGE, PLIST);
-        let split = split(&bytes).expect("an emlx");
-        assert_eq!(split.raw, MESSAGE);
-        assert_eq!(split.flags, Some(8_590_195_729));
-        assert_eq!(split.received, Timestamp::from_second(1_700_000_000).ok());
+        let received = Timestamp::from_second(1_700_000_000).ok();
+        for (case, plist, flags, received) in [
+            ("with properties", PLIST, Some(8_590_195_729), received),
+            ("without properties", "", None, None),
+        ] {
+            let bytes = file(MESSAGE, plist);
+            let split = split(&bytes).expect("an emlx");
+            assert_eq!(split.raw, MESSAGE, "{case}");
+            assert_eq!(split.flags, flags, "{case}");
+            assert_eq!(split.received, received, "{case}");
+        }
     }
 
     #[test]
@@ -150,15 +156,6 @@ mod tests {
         for bytes in [&b"From: a@b\n\nhi"[..], b"99\nshort", b"", b"12", b"-1\nx"] {
             assert_eq!(split(bytes), None, "{:?}", String::from_utf8_lossy(bytes));
         }
-    }
-
-    #[test]
-    fn a_file_without_properties_still_holds_its_message() {
-        let bytes = file(MESSAGE, "");
-        let split = split(&bytes).expect("an emlx");
-        assert_eq!(split.raw, MESSAGE);
-        assert_eq!(split.flags, None);
-        assert_eq!(split.received, None);
     }
 
     #[test]

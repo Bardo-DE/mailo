@@ -124,10 +124,9 @@ async fn new_mail_lands_in_slices_newest_first() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_few_new_messages_are_still_one_fetch_and_one_commit() {
+async fn a_few_new_messages_are_one_fetch() {
     let mut it = fixture(5, None).await;
     let cancel = CancellationToken::new();
-    // The survey's own commit is not what is counted.
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     let asked = it.asked.lock().unwrap();
     assert_eq!(asked.len(), 1);

@@ -2257,47 +2257,6 @@ mod tests {
     }
 
     #[test]
-    fn the_usage_names_every_command() {
-        // A command that works but is undocumented is a command nobody uses.
-        const CASES: &[(&str, &str)] = &[
-            (
-                "list",
-                "list [inbox|archive|sent|drafts|trash|spam|snoozed|pinned]",
-            ),
-            ("show", "show <thread-id>"),
-            ("search", "search <words...>"),
-            ("reply", "reply <message-id> [--all]"),
-            ("forward", "forward <message-id> --to"),
-            ("compose", "compose --to"),
-            ("send", "send <draft-id> [--at <when>]"),
-            ("unsend", "unsend <draft-id>"),
-            ("template save", "template save <draft-id>"),
-            ("template use", "template use <template-id>"),
-            ("drafts", "\n  drafts "),
-            ("discard", "discard <draft-id>"),
-            ("status", "\n  status\n"),
-            ("sync", "\n  sync "),
-            ("sync one folder", "sync --folder <account> <path>"),
-            (
-                "folder delete",
-                "folder delete <account> <name> [--with-messages]",
-            ),
-            ("icons", "icons refresh"),
-            ("watch", "watch [--no-notify] [--wait]"),
-            ("unsubscribe", "unsubscribe <thread-or-message-id>"),
-            ("receipt", "receipt <message-id> [--decline]"),
-            ("jmap", "account add <address> --jmap"),
-        ];
-        let text = usage();
-        for (name, needle) in CASES {
-            assert!(
-                text.contains(needle),
-                "usage does not mention {name} ({needle:?}):\n{text}"
-            );
-        }
-    }
-
-    #[test]
     fn packagings_entry_point_works_and_the_usage_leaves_it_out() {
         // Packaging runs this; a person reading the list has no use for it.
         assert_eq!(

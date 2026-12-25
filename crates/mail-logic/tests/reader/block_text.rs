@@ -306,6 +306,11 @@ fn addresses_in_plain_text_are_links() {
         ("not a domain", "user@localhost and 3@4", &[]),
         ("a bare prefix", "https:// and www.", &[]),
         ("inside a word", "xhttps://a.test", &[]),
+        (
+            "quoted",
+            "On Monday, Ada wrote:\n> see\n> https://a.test/q\n",
+            &[("https://a.test/q", "https://a.test/q")],
+        ),
     ];
     for (name, raw, expected) in cases {
         let got = links(&text(raw, fixed).blocks);
@@ -315,18 +320,6 @@ fn addresses_in_plain_text_are_links() {
             .collect();
         assert_eq!(got, expected, "{name}");
     }
-}
-
-#[test]
-fn a_quoted_link_and_its_line_breaks_stay() {
-    let doc = text(
-        "On Monday, Ada wrote:\n> see\n> https://a.test/q\n",
-        Flowed::Fixed,
-    );
-    assert_eq!(
-        links(&doc.blocks),
-        vec![("https://a.test/q".to_owned(), "https://a.test/q".to_owned())]
-    );
 }
 
 #[test]

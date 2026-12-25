@@ -94,19 +94,6 @@ mod tests {
     }
 
     #[test]
-    fn start_while_running_or_saved_does_nothing() {
-        for from in [
-            Download::Running {
-                done: 5,
-                of: Some(9),
-            },
-            Download::Saved("a".into()),
-        ] {
-            assert_eq!(from.step(DownloadEvent::Start), (from.clone(), None));
-        }
-    }
-
-    #[test]
     fn progress_updates_and_never_exceeds_the_total() {
         let (to, _) = running().step(DownloadEvent::Progress(10, Some(100)));
         assert_eq!(
@@ -149,7 +136,13 @@ mod tests {
 
     #[test]
     fn stray_events_do_nothing() {
+        let part_way = Download::Running {
+            done: 5,
+            of: Some(9),
+        };
         let cases = [
+            (part_way, DownloadEvent::Start),
+            (Download::Saved("a".into()), DownloadEvent::Start),
             (Download::Idle, DownloadEvent::Progress(1, None)),
             (Download::Idle, DownloadEvent::Saved("a".into())),
             (Download::Idle, DownloadEvent::Dismiss),

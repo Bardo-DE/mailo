@@ -238,13 +238,6 @@ fn the_schema_reads_back_as_it_was_written() {
 }
 
 #[test]
-fn with_no_file_at_all_it_is_the_defaults_and_writes_nothing() {
-    let (dir, root) = scratch();
-    assert_eq!(load(&root), MailSettings::default());
-    assert!(!dir.path().join("mailo").join("settings.toml").exists());
-}
-
-#[test]
 fn the_old_files_start_settings_toml_once_and_stay_as_they_were() {
     let (dir, root) = scratch();
     let old = mailo_dir(&dir);

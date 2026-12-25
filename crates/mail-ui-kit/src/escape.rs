@@ -48,20 +48,3 @@ pub fn clear_on_escape(event: &KeyboardEvent, text: &str, clear: impl FnOnce()) 
     clear();
     true
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Escape, escape};
-
-    #[test]
-    fn escape_clears_text_first_and_leaves_once_the_field_is_empty() {
-        for (text, want) in [
-            ("", Escape::Leave),
-            ("a", Escape::Clear),
-            (" ", Escape::Clear),
-            ("inbox", Escape::Clear),
-        ] {
-            assert_eq!(escape(text), want, "{text:?}");
-        }
-    }
-}

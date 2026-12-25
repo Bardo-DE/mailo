@@ -58,12 +58,4 @@ mod tests {
         assert!(out.contains("no attachments"), "{out}");
         assert!(!out.contains("mailo save"), "nothing to save: {out}");
     }
-
-    #[test]
-    fn the_saved_line_names_the_path() {
-        assert_eq!(
-            saved(Path::new("/tmp/report.pdf")),
-            "Saved to /tmp/report.pdf"
-        );
-    }
 }

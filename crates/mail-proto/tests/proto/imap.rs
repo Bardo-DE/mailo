@@ -221,52 +221,46 @@ fn a_credential_with_a_newline_is_refused_at_construction() {
     assert!(ImapSession::new(auth, vec![ImapCommand::Login]).is_err());
 }
 
-/// A UID set is built from stored values; an unchecked one is a way to append command text.
+/// What a command is built from is checked: a stored value or a free-text field must not be
+/// able to end the command and start another.
 #[test]
-fn a_uid_set_that_is_not_a_uid_set_is_refused() {
-    for bad in ["", "1:* (UID)\r\na002 DELETE INBOX", "abc", "1 2"] {
-        let err = replay(
-            &mut session(vec![ImapCommand::UidFetch {
-                set: bad.to_owned(),
-                items: "(UID)".to_owned(),
-            }]),
+fn a_value_that_could_add_to_a_command_is_refused() {
+    let fetch = |set: &str| ImapCommand::UidFetch {
+        set: set.to_owned(),
+        items: "(UID)".to_owned(),
+    };
+    let append = |flag: &str| ImapCommand::Append {
+        mailbox: "Drafts".to_owned(),
+        flags: vec![flag.to_owned()],
+        date: None,
+        raw: b"Subject: x\r\n\r\nbody\r\n".to_vec(),
+    };
+    let cases = [
+        ("an empty UID set", fetch("")),
+        (
+            "a UID set with a command",
+            fetch("1:* (UID)\r\na002 DELETE INBOX"),
+        ),
+        ("a UID set of letters", fetch("abc")),
+        ("a UID set with a space", fetch("1 2")),
+        (
+            "a line break in free text",
+            ImapCommand::Enable("CONDSTORE\r\na002 DELETE INBOX".to_owned()),
+        ),
+        ("a flag that closes its list", append("a) (b")),
+        ("an empty flag", append("")),
+        ("a lone backslash", append("\\")),
+        ("a flag of two words", append("two words")),
+        ("a quoted flag", append("\"q\"")),
+    ];
+    for (case, command) in cases {
+        let ended = replay(
+            &mut session(vec![command]),
             concat!("S: * OK Gimap ready\n", "FAIL Malformed\n"),
         );
         assert!(
-            matches!(err, common::Ended::Failed(_)),
-            "{bad:?} should have been refused"
-        );
-    }
-}
-
-/// A free-text field with a line break in it would end the command and start another.
-#[test]
-fn a_command_with_a_line_break_in_it_is_refused() {
-    let err = replay(
-        &mut session(vec![ImapCommand::Enable(
-            "CONDSTORE\r\na002 DELETE INBOX".to_owned(),
-        )]),
-        concat!("S: * OK Gimap ready\n", "FAIL Malformed\n"),
-    );
-    assert!(matches!(err, common::Ended::Failed(_)));
-}
-
-/// A flag is an atom: one that closes the list it is in could add to the command.
-#[test]
-fn an_append_flag_that_is_not_an_atom_is_refused() {
-    for bad in ["a) (b", "", "\\", "two words", "\"q\""] {
-        let err = replay(
-            &mut session(vec![ImapCommand::Append {
-                mailbox: "Drafts".to_owned(),
-                flags: vec![bad.to_owned()],
-                date: None,
-                raw: b"Subject: x\r\n\r\nbody\r\n".to_vec(),
-            }]),
-            concat!("S: * OK Gimap ready\n", "FAIL Malformed\n"),
-        );
-        assert!(
-            matches!(err, common::Ended::Failed(_)),
-            "{bad:?} should have been refused"
+            matches!(ended, common::Ended::Failed(_)),
+            "{case} should have been refused"
         );
     }
 }

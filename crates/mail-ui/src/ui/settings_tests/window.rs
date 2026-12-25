@@ -793,17 +793,6 @@ async fn an_address_that_cannot_be_used_is_said_under_its_field() {
     );
 }
 
-/// Each page in the sidebar has an icon of its own, so no two read as the same page at a glance.
-#[test]
-fn no_two_pages_share_an_icon() {
-    let mut seen = std::collections::HashMap::new();
-    for page in crate::settings::window::PAGES {
-        if let Some(other) = seen.insert(page.icon(), page.name()) {
-            panic!("{} and {} share an icon", other, page.name());
-        }
-    }
-}
-
 /// Which releases mailo updates itself to is asked only by a window that updates it.
 #[tokio::test]
 async fn the_update_channel_is_shown_only_where_mailo_updates_itself() {

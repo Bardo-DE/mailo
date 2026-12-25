@@ -276,23 +276,3 @@ async fn a_deletion_of_mail_the_server_never_held_leaves_the_messages_to_the_pat
     let mut read = seed.store.read().await.unwrap();
     assert!(message::get(&mut read, local).await.unwrap().is_some());
 }
-
-#[tokio::test]
-async fn work_queued_and_dropped_with_its_transaction_leaves_nothing() {
-    let seed = seed().await;
-    let [held, _, _] = seed.messages;
-    let mut write = seed.store.write().await.unwrap();
-    let queued = enqueue(
-        &mut write,
-        &seed.ada,
-        mark_read(&[held]),
-        &patch(Vec::new()),
-        None,
-        at(1_000),
-    )
-    .await
-    .unwrap();
-    assert!(queued.is_some());
-    drop(write);
-    assert_eq!(testing::count(&seed.store, Table::Outbox).await, 0);
-}

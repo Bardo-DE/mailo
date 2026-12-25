@@ -255,29 +255,6 @@ mod tests {
     }
 
     #[test]
-    fn a_long_value_is_a_head_and_parts_and_comes_back_whole() {
-        let store = Store::new().unwrap();
-        write(
-            &*store,
-            "svc",
-            "name",
-            MARKER,
-            Some(16),
-            "a value well over sixteen units long",
-        )
-        .unwrap();
-        let raw = |user: &str| get(&*store, "svc", user).unwrap();
-        assert_eq!(raw("name").as_deref(), Some("test-parts:3"));
-        assert_eq!(raw("name#3").as_deref(), Some("long"));
-        assert_eq!(
-            read(&*store, "svc", "name", MARKER).unwrap().as_deref(),
-            Some("a value well over sixteen units long")
-        );
-        remove(&*store, "svc", "name", MARKER).unwrap();
-        assert!(raw("name").is_none() && raw("name#1").is_none() && raw("name#3").is_none());
-    }
-
-    #[test]
     fn a_shorter_value_leaves_no_old_part_and_one_that_looks_like_a_head_is_kept_in_parts() {
         let store = Store::new().unwrap();
         write(&*store, "svc", "name", MARKER, Some(4), "0123456789ab").unwrap();

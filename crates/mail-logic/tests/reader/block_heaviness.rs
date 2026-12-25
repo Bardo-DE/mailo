@@ -16,6 +16,15 @@ fn a_letter_is_lighter_than_a_newsletter_and_neither_is_the_other() {
         news.heaviness()
     );
     assert_eq!(letter.shape, Shape::Letter, "{}", sketch(&letter));
+    assert!(letter.primary.is_none(), "{}", sketch(&letter));
+    assert!(
+        !letter
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Facts(_))),
+        "a letter is not machine mail: {}",
+        sketch(&letter)
+    );
     assert_eq!(news.shape, Shape::Layout, "{}", sketch(&news));
     assert!(
         news.primary.is_none(),
@@ -28,21 +37,6 @@ fn a_letter_is_lighter_than_a_newsletter_and_neither_is_the_other() {
             .any(|block| matches!(block, Block::CallToAction { .. })),
         "the issue link should stay in the body: {}",
         sketch(&news)
-    );
-}
-
-#[test]
-fn a_letter_is_not_machine_mail() {
-    let letter = html(include_str!("../fixtures/reader/block/letter.html"));
-    assert_eq!(letter.shape, Shape::Letter);
-    assert!(letter.primary.is_none());
-    assert!(
-        !letter
-            .blocks
-            .iter()
-            .any(|block| matches!(block, Block::Facts(_))),
-        "{}",
-        sketch(&letter)
     );
 }
 

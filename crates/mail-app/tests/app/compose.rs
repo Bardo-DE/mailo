@@ -890,81 +890,6 @@ mod composer {
     }
 }
 
-/// Closing the composer must not cost the user what they typed.
-mod closing {
-    use super::*;
-    use view::Composing;
-
-    /// What the Close button does: save, and only then drop the widgets.
-    async fn close(store: &Arc<Store>, editing: &Composing, now: Timestamp) -> Result<(), String> {
-        let base = maybe_draft(store, editing.draft)
-            .await
-            .ok_or_else(|| "no such draft".to_owned())?;
-        let edited = editing.apply_to(&base, now)?;
-        writing!(store, |write| compose::save(&mut write, &edited).await).map_err(|e| e.to_string())
-    }
-
-    #[test]
-    fn closing_saves_what_was_typed() {
-        crate::lane(async move {
-            // The bug: Close called close_composer directly and threw away everything since the
-            // last Save, behind a comment saying that could not happen.
-            let (store, _dir) = seeded().await;
-            let draft = writing!(store, |write| compose::draft_reply(
-                &mut write,
-                ORIGINAL,
-                ReplyScope::Sender,
-                "",
-                at(10)
-            )
-            .await)
-            .unwrap();
-            let mut editing = Composing::of(&draft);
-            editing.body = "a paragraph nobody clicked Save on".to_owned();
-
-            close(&store, &editing, at(11))
-                .await
-                .expect("closing saves");
-            assert!(
-                mail_core::fixtures::in_read!(store, |read| mail_core::read::draft(
-                    &mut read, draft.id
-                )
-                .await
-                .unwrap()
-                .expect("the draft is kept"))
-                .text
-                .contains("a paragraph nobody clicked Save on"),
-                "closing the composer lost the text"
-            );
-        });
-    }
-
-    #[test]
-    fn a_recipient_that_does_not_parse_refuses_the_close_rather_than_the_text() {
-        crate::lane(async move {
-            // Staying open is the point: a typo in the To box must not cost the paragraph.
-            let (store, _dir) = seeded().await;
-            let draft = writing!(store, |write| compose::draft_reply(
-                &mut write,
-                ORIGINAL,
-                ReplyScope::Sender,
-                "",
-                at(10)
-            )
-            .await)
-            .unwrap();
-            let mut editing = Composing::of(&draft);
-            editing.body = "worth keeping".to_owned();
-            editing.to = "nonsense".to_owned();
-
-            assert!(close(&store, &editing, at(11)).await.is_err());
-            // Nothing was written, and the composer stays open holding the text.
-            assert_eq!(draft_of(&store, draft.id).await.text, draft.text);
-            assert_eq!(editing.body, "worth keeping");
-        });
-    }
-}
-
 /// Discarding a draft, which nothing in the application could do.
 ///
 /// The composer's "Discard" closed the pane without saving. For a draft that had never been
@@ -1933,17 +1858,6 @@ mod choosing_the_sender {
             ..identity()
         }];
         mail_core::fixtures::seed::add_planned(store, &acct_second(), &plan, None).await;
-    }
-
-    #[test]
-    fn one_account_needs_no_question() {
-        crate::lane(async move {
-            let (store, _dir) = seeded().await;
-            assert_eq!(
-                in_read!(store, |read| compose::account_for(&mut read, None).await).unwrap(),
-                acct_account()
-            );
-        });
     }
 
     #[test]

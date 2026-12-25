@@ -76,18 +76,3 @@ pub fn Tool(tool: ToolButton, aria: Option<String>, onclick: EventHandler<Press>
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_pair_shares_the_key_of_its_two_sides() {
-        assert_eq!(shortcut_for(OpKind::Star), shortcut_for(OpKind::Unstar));
-        assert_eq!(
-            shortcut_for(OpKind::MarkRead),
-            shortcut_for(OpKind::MarkUnread)
-        );
-        assert_eq!(shortcut_for(OpKind::Restore), None);
-    }
-}

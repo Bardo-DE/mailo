@@ -91,15 +91,6 @@ fn start_from_resting_states_begins_a_pass() {
 }
 
 #[test]
-fn a_second_start_while_running_is_the_same_request() {
-    let running = syncing(First::No, Link::Fresh);
-    assert_eq!(
-        go(&running, Event::Start(Trigger::Manual), t(1, 0)),
-        (running, vec![])
-    );
-}
-
-#[test]
 fn stepping_updates_step_and_count() {
     let running = syncing(First::Yes, Link::Fresh);
     let count = Some(Count { done: 3, of: 10 });
@@ -316,45 +307,54 @@ fn rejection_and_fatal_stop_without_a_wake() {
 
 #[test]
 fn cancel_returns_to_where_it_began() {
-    for from in [
-        Link::Fresh,
-        current(t(0, 0), Live::Pushed),
-        waiting(t(9, 0), 3),
+    for (first, from) in [
+        (First::Yes, Link::Fresh),
+        (First::No, Link::Fresh),
+        (First::No, current(t(0, 0), Live::Pushed)),
+        (First::No, waiting(t(9, 0), 3)),
     ] {
-        let (to, fx) = go(&syncing(First::No, from.clone()), Event::Cancel, t(1, 0));
-        assert_eq!((to, fx), (from, vec![Effect::CancelPass]));
+        let (to, fx) = go(&syncing(first, from.clone()), Event::Cancel, t(1, 0));
+        assert_eq!((to, fx), (from, vec![Effect::CancelPass]), "{first:?}");
     }
-}
-
-#[test]
-fn tick_polls_a_current_link_once_the_interval_has_passed() {
-    let link = current(t(0, 0), Live::Polling);
-    assert_eq!(go(&link, Event::Tick, t(4, 59)), (link.clone(), vec![]));
-    let (to, fx) = go(&link, Event::Tick, t(5, 0));
-    assert_eq!((to, fx), (syncing(First::No, link), vec![Effect::RunPass]));
 }
 
 /// Push spares the poll, not the look: a pushed account whose watch has said nothing for
 /// [`PUSH_SILENCE`] is passed anyway. Forty hours of a silent IDLE went unnoticed without this.
 #[test]
-fn tick_polls_a_pushed_link_only_once_push_has_gone_silent() {
+fn tick_runs_a_pass_once_it_is_due_and_not_before() {
     assert!(
         PUSH_SILENCE > super::IDLE_REARM,
         "a watch's own look comes first"
     );
     assert!(PUSH_SILENCE > EVERY);
-    let link = current(t(0, 0), Live::Pushed);
-    assert_eq!(go(&link, Event::Tick, t(29, 59)), (link.clone(), vec![]));
-    let (to, fx) = go(&link, Event::Tick, t(30, 0));
-    assert_eq!((to, fx), (syncing(First::No, link), vec![Effect::RunPass]));
-}
-
-#[test]
-fn tick_retries_a_waiting_link_when_due() {
-    let link = waiting(t(10, 0), 2);
-    assert_eq!(go(&link, Event::Tick, t(9, 59)), (link.clone(), vec![]));
-    let (to, fx) = go(&link, Event::Tick, t(10, 0));
-    assert_eq!((to, fx), (syncing(First::No, link), vec![Effect::RunPass]));
+    let cases = [
+        (
+            "a polled link, after the interval",
+            current(t(0, 0), Live::Polling),
+            t(4, 59),
+            t(5, 0),
+        ),
+        (
+            "a pushed link, once push has gone silent",
+            current(t(0, 0), Live::Pushed),
+            t(29, 59),
+            t(30, 0),
+        ),
+        ("a waiting link", waiting(t(10, 0), 2), t(9, 59), t(10, 0)),
+    ];
+    for (case, link, early, due) in cases {
+        assert_eq!(
+            go(&link, Event::Tick, early),
+            (link.clone(), vec![]),
+            "{case}"
+        );
+        let (to, fx) = go(&link, Event::Tick, due);
+        assert_eq!(
+            (to, fx),
+            (syncing(First::No, link), vec![Effect::RunPass]),
+            "{case}"
+        );
+    }
 }
 
 #[test]
@@ -450,12 +450,6 @@ fn an_account_that_has_been_fetched_never_goes_back_to_first() {
 }
 
 #[test]
-fn cancelling_a_first_pass_returns_to_fresh() {
-    let (to, _) = go(&syncing(First::Yes, Link::Fresh), Event::Cancel, t(0, 0));
-    assert_eq!((to.first(), to), (First::Yes, Link::Fresh));
-}
-
-#[test]
 fn a_broken_link_starts_only_when_a_person_asks() {
     let link = broken();
     for trigger in [Trigger::Poll, Trigger::Push, Trigger::FolderOpen] {
@@ -466,25 +460,6 @@ fn a_broken_link_starts_only_when_a_person_asks() {
     }
     let (to, fx) = go(&link, Event::Start(Trigger::Manual), t(0, 0));
     assert_eq!((to, fx), (syncing(First::No, link), vec![Effect::RunPass]));
-}
-
-#[test]
-fn needing_sign_in_ignores_everything_but_signing_in() {
-    let link = signin();
-    let events = [
-        Event::Start(Trigger::Manual),
-        Event::Tick,
-        Event::Cancel,
-        Event::Finished { trouble: vec![] },
-        Event::Stepped(Step::Flags, None),
-    ];
-    for event in events {
-        assert_eq!(
-            go(&link, event.clone(), t(0, 0)),
-            (link.clone(), vec![]),
-            "{event:?}"
-        );
-    }
 }
 
 #[test]
@@ -520,7 +495,16 @@ fn live_while_running_is_kept_for_the_finish() {
 
 #[test]
 fn events_that_do_not_apply_do_nothing() {
+    let running = syncing(First::No, Link::Fresh);
     let rest = [
+        // A second start is the same request.
+        (running, Event::Start(Trigger::Manual)),
+        // Only signing in moves a link that needs it.
+        (signin(), Event::Start(Trigger::Manual)),
+        (signin(), Event::Tick),
+        (signin(), Event::Cancel),
+        (signin(), Event::Finished { trouble: vec![] }),
+        (signin(), Event::Stepped(Step::Flags, None)),
         (Link::Fresh, Event::Tick),
         (Link::Fresh, Event::Cancel),
         (Link::Fresh, Event::Finished { trouble: vec![] }),

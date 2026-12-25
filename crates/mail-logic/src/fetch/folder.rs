@@ -99,28 +99,36 @@ mod tests {
     }
 
     #[test]
-    fn a_fetch_ends_fetched_or_refused() {
-        let (to, fx) = FolderFetch::Fetching.step(FolderEvent::Done, t(7));
-        assert_eq!((to, fx), (FolderFetch::Fetched { at: t(7) }, None));
-        let (to, fx) = FolderFetch::Fetching.step(FolderEvent::Refused("no".into()), t(7));
-        assert_eq!((to, fx), (FolderFetch::Refused("no".into()), None));
-    }
-
-    #[test]
-    fn forgetting_makes_the_next_opening_fetch() {
-        let (forgotten, _) = FolderFetch::Fetched { at: t(0) }.step(FolderEvent::Forget, t(1));
-        let (_, fx) = forgotten.step(FolderEvent::Open, t(2));
-        assert_eq!(fx, Some(FolderEffect::Fetch));
-    }
-
-    #[test]
-    fn stray_events_do_nothing() {
-        for from in [FolderFetch::Unfetched, FolderFetch::Fetched { at: t(0) }] {
-            assert_eq!(from.step(FolderEvent::Done, t(1)), (from.clone(), None));
-            assert_eq!(
-                from.step(FolderEvent::Refused("x".into()), t(1)),
-                (from, None)
-            );
+    fn every_other_event_moves_the_folder_as_the_table_says() {
+        use FolderEvent::{Done, Forget, Refused};
+        use FolderFetch::{Fetched, Fetching, Unfetched};
+        let no = || Refused("no".into());
+        let cases = [
+            ("a fetch finishes", Fetching, Done, Fetched { at: t(7) }),
+            (
+                "a fetch is refused",
+                Fetching,
+                no(),
+                FolderFetch::Refused("no".into()),
+            ),
+            ("sync was pressed", Fetched { at: t(0) }, Forget, Unfetched),
+            ("done, never fetched", Unfetched, Done, Unfetched),
+            ("refused, never fetched", Unfetched, no(), Unfetched),
+            (
+                "done, already fetched",
+                Fetched { at: t(0) },
+                Done,
+                Fetched { at: t(0) },
+            ),
+            (
+                "refused, already fetched",
+                Fetched { at: t(0) },
+                no(),
+                Fetched { at: t(0) },
+            ),
+        ];
+        for (case, from, event, to) in cases {
+            assert_eq!(from.step(event, t(7)), (to, None), "{case}");
         }
     }
 }

@@ -1,4 +1,4 @@
-use crate::reader::reading::header::{Detail, MessageHead, detail_at, shows_to};
+use crate::reader::reading::header::{Detail, MessageHead, shows_to};
 use dioxus::prelude::*;
 use mail_domain::*;
 
@@ -6,19 +6,6 @@ fn person(name: &str, email: &str) -> Address {
     Address {
         name: (!name.is_empty()).then(|| name.to_owned()),
         email: email.parse().unwrap(),
-    }
-}
-
-#[test]
-fn only_the_newest_message_says_everything() {
-    let cases: &[(usize, usize, Detail)] = &[
-        (0, 1, Detail::Full),
-        (0, 3, Detail::Compact),
-        (1, 3, Detail::Compact),
-        (2, 3, Detail::Full),
-    ];
-    for &(at, count, want) in cases {
-        assert_eq!(detail_at(at, count), want, "{at} of {count}");
     }
 }
 

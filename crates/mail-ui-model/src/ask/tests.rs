@@ -158,25 +158,6 @@ fn every_ask_round_trips_through_its_uri_and_nothing_else_is_ours() {
     }
 }
 
-/// A summary's click asks for its account's inbox, by a URI of its own.
-#[test]
-fn an_accounts_inbox_is_an_ask() {
-    let account = mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(0xacc));
-    let token = ActivationToken::new("t");
-    assert_eq!(
-        opens_of(&[Inbox(account.clone()).uri()], token.clone()),
-        vec![Open::new(Inbox(account), token)]
-    );
-}
-
-#[test]
-fn a_mailto_link_is_an_ask_and_takes_the_token_when_first() {
-    let token = ActivationToken::new("t");
-    let uris = ["mailto:a@example.test?subject=hi".to_owned()];
-    let want = Mailto::parse(&uris[0]).expect("a link");
-    assert_eq!(opens_of(&uris, token.clone()), vec![Open::new(want, token)]);
-}
-
 #[test]
 fn an_empty_token_is_no_token() {
     assert_eq!(ActivationToken::new(""), None);

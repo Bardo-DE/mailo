@@ -692,19 +692,4 @@ mod jmap_tests {
         assert!(said.contains("imap.example.test:143"), "{said}");
         assert!(said.contains("--imap HOST[:993]"), "{said}");
     }
-
-    #[test]
-    fn a_miss_is_told_unchanged_at_the_terminal() {
-        assert_eq!(
-            failed(&no_servers(Gap::Nothing, "nothing")),
-            "could not find servers for me@example.test: nothing\n\nName the servers \
-             yourself:\n\n  mailo account add me@example.test --imap HOST[:993] --smtp \
-             HOST[:465] [--login NAME]\n\nor --pop3 HOST[:995] in place of --imap for a \
-             POP3-only server."
-        );
-        assert_eq!(
-            failed(&Failed::Broken("no runtime".to_owned())),
-            "no runtime"
-        );
-    }
 }

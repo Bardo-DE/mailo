@@ -149,44 +149,6 @@ fn without_accounts_an_account_term_is_text() {
     }
 }
 
-/// A size written back reads as the same size.
-#[test]
-fn a_size_reads_back_as_written() {
-    for bytes in [0, 1, 1023, 1024, 1536, 5 * 1024 * 1024, 7_000_001] {
-        let words = mail_domain::filter::Words {
-            label: &|_| String::new(),
-            folder: &|path| path.to_owned(),
-            account: "",
-            snooze_due: "",
-            any_date: "",
-        };
-        for filter in [Filter::Larger(bytes), Filter::Smaller(bytes)] {
-            let spelled = filter.spelled(&words);
-            assert_eq!(parse(&spelled), filter, "{spelled}");
-        }
-    }
-}
-
-/// `cc:` and `is:vip` written back read as the same clause.
-#[test]
-fn a_copy_and_a_vip_read_back_as_written() {
-    let words = mail_domain::filter::Words {
-        label: &|_| String::new(),
-        folder: &|path| path.to_owned(),
-        account: "",
-        snooze_due: "",
-        any_date: "",
-    };
-    for filter in [
-        Filter::Cc(TextMatch::Contains("bob".to_owned())),
-        Filter::Cc(TextMatch::Contains("bob smith".to_owned())),
-        Filter::Vip,
-    ] {
-        let spelled = filter.spelled(&words);
-        assert_eq!(parse(&spelled), filter, "{spelled}");
-    }
-}
-
 /// `is:vip`: a clause that follows the VIP list.
 mod vip {
     use super::*;
@@ -216,10 +178,8 @@ mod vip {
     }
 }
 
-/// An either-or of single terms, and relative dates, written back read as the same filter: what
-/// a rule kept as `a OR b` opens on again.
 #[test]
-fn an_either_or_reads_back_as_written() {
+fn a_filter_written_back_reads_as_the_same_filter() {
     let words = mail_domain::filter::Words {
         label: &|_| String::new(),
         folder: &|path| path.to_owned(),
@@ -227,7 +187,13 @@ fn an_either_or_reads_back_as_written() {
         snooze_due: "",
         any_date: "",
     };
-    let cases = [
+    let sizes = [0, 1, 1023, 1024, 1536, 5 * 1024 * 1024, 7_000_001]
+        .into_iter()
+        .flat_map(|bytes| [Filter::Larger(bytes), Filter::Smaller(bytes)]);
+    let others = [
+        Filter::Cc(TextMatch::Contains("bob".to_owned())),
+        Filter::Cc(TextMatch::Contains("bob smith".to_owned())),
+        Filter::Vip,
         Filter::Or(vec![from("ada"), from("bob")]),
         Filter::Or(vec![
             Filter::Larger(5 * 1024 * 1024),
@@ -236,7 +202,7 @@ fn an_either_or_reads_back_as_written() {
         ]),
         Filter::NewerThan(7),
     ];
-    for filter in cases {
+    for filter in sizes.chain(others) {
         let spelled = filter.spelled(&words);
         assert_eq!(parse(&spelled), filter, "{spelled}");
     }

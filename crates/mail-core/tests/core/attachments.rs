@@ -244,9 +244,11 @@ mod saving {
         let first = with_attachment(&store, "invoice.pdf", b"january").await;
         let second = with_attachment(&store, "invoice.pdf", b"february").await;
         let out = tempfile::tempdir().unwrap();
+        // A directory not made yet, which saving makes.
+        let into = out.path().join("saved");
 
-        let a = attach::save(&store, first, 0, out.path()).await.unwrap();
-        let b = attach::save(&store, second, 0, out.path()).await.unwrap();
+        let a = attach::save(&store, first, 0, &into).await.unwrap();
+        let b = attach::save(&store, second, 0, &into).await.unwrap();
 
         assert_ne!(a, b, "the second overwrote the first");
         assert_eq!(std::fs::read(&a).unwrap(), b"january");
@@ -449,22 +451,6 @@ mod where_it_goes {
                 "{row}"
             );
         }
-    }
-
-    #[tokio::test]
-    async fn saving_twice_keeps_both_rather_than_overwriting() {
-        // Saving is one request and can be made again. `free_path` already refuses to
-        // overwrite; this is the property that a second request depends on. Into a directory
-        // not made yet, which saving makes.
-        let (_db, store) = store().await;
-        let dir = tempfile::tempdir().unwrap();
-        let message = with_attachment(&store, "report.pdf", b"first").await;
-        let into = dir.path().join("saved");
-
-        let one = attach::save(&store, message, 0, &into).await.unwrap();
-        let two = attach::save(&store, message, 0, &into).await.unwrap();
-        assert_ne!(one, two, "the second save replaced the first");
-        assert!(one.exists() && two.exists());
     }
 
     #[cfg(unix)]

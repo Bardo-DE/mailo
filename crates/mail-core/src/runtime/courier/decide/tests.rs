@@ -155,22 +155,18 @@ fn everything_listed_is_held_through_where_the_cursor_stands_without_its_modseq(
 }
 
 #[test]
-fn a_task_that_has_never_run_is_due() {
-    // So a fresh account sweeps once immediately rather than waiting out a full interval.
-    assert!(due(None, Duration::from_secs(120), at(0)));
-}
-
-#[test]
-fn a_task_is_due_exactly_on_its_interval_not_after() {
-    let last = Some(at(0));
-    assert!(!due(last, Duration::from_secs(120), at(119)));
-    assert!(due(last, Duration::from_secs(120), at(120)));
-    assert!(due(last, Duration::from_secs(120), at(121)));
-}
-
-#[test]
-fn a_clock_that_went_backwards_does_not_make_everything_due() {
-    // NTP corrections and suspend/resume both do this. Sweeping constantly because the clock
-    // moved is worse than sweeping late.
-    assert!(!due(Some(at(1000)), Duration::from_secs(120), at(0)));
+fn a_task_is_due_when_it_never_ran_or_its_interval_has_passed() {
+    // A fresh account sweeps at once. NTP corrections and suspend/resume move the clock back, and
+    // sweeping constantly because it moved is worse than sweeping late.
+    let cases = [
+        ("never run", None, 0, true),
+        ("a second short", Some(0), 119, false),
+        ("exactly on the interval", Some(0), 120, true),
+        ("past the interval", Some(0), 121, true),
+        ("the clock went backwards", Some(1000), 0, false),
+    ];
+    for (name, last, now, want) in cases {
+        let got = due(last.map(at), Duration::from_secs(120), at(now));
+        assert_eq!(got, want, "{name}");
+    }
 }

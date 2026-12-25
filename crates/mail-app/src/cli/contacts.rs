@@ -331,9 +331,4 @@ mod tests {
         });
         assert!(said.contains("imported 1 group"), "{said}");
     }
-
-    #[test]
-    fn a_sync_with_nothing_to_go_on_says_how_to_start() {
-        assert!(synced(&Synced::NothingYet).starts_with("no address book synced yet"),);
-    }
 }

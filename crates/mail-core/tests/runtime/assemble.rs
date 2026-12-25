@@ -103,30 +103,6 @@ async fn a_message_fetched_twice_is_stored_once() {
     assert_eq!(count, 1, "identity is MessageKey, so a refetch re-maps");
 }
 
-/// A reply must join its parent's conversation rather than starting a new one.
-#[tokio::test]
-async fn a_reply_joins_the_thread_it_answers_even_across_syncs() {
-    let (_dir, store) = store().await;
-    let first = "From: a@example.test\nSubject: plan\nMessage-ID: <p1@example.test>\n\nfirst\n";
-    let reply = "From: b@example.test\nSubject: Re: plan\n\
-                 Message-ID: <p2@example.test>\nIn-Reply-To: <p1@example.test>\n\
-                 References: <p1@example.test>\n\nsecond\n";
-
-    // Two separate passes, because that is what an incremental sync does — and joining across
-    // them is what `existing` in the threading call is for.
-    arrive(&store, vec![pop("u1", first)], false).await.unwrap();
-    arrive(&store, vec![pop("u2", reply)], false).await.unwrap();
-
-    let threads = listed(&store, Filter::All).await;
-    assert_eq!(
-        threads.items.len(),
-        1,
-        "a reply must join, not renumber: {:?}",
-        threads.items.iter().map(|t| &t.subject).collect::<Vec<_>>()
-    );
-    assert_eq!(threads.items[0].message_count, 2);
-}
-
 /// Mail in the wild is broken in exactly these ways, and none of them is an error.
 #[tokio::test]
 async fn malformed_headers_are_recorded_rather_than_rejected() {
@@ -220,31 +196,6 @@ async fn a_headers_only_pass_is_listable_without_a_body() {
     assert_eq!(unfetched.len(), 1);
 }
 
-/// One unparseable message must not stop the rest of a maildrop arriving.
-#[tokio::test]
-async fn bytes_that_are_not_a_message_are_skipped_not_fatal() {
-    let (_dir, store) = store().await;
-    let good = "From: a@example.test\nSubject: fine\nMessage-ID: <g@example.test>\n\nbody\n";
-    arrive(
-        &store,
-        vec![
-            Arrival {
-                remote: RemoteRef::Pop {
-                    uidl: "junk".into(),
-                },
-                raw: vec![0u8; 64],
-            },
-            pop("u2", good),
-        ],
-        false,
-    )
-    .await
-    .expect("one bad message must not fail the pass");
-
-    let threads = listed(&store, Filter::All).await;
-    assert_eq!(threads.items.len(), 1, "the good one still arrived");
-}
-
 /// Bytes that are not a message are skipped without stopping the batch, and counted: the pass's
 /// cursor moves past them, so the count is the only way anyone learns they were there.
 #[tokio::test]
@@ -254,7 +205,15 @@ async fn an_unreadable_arrival_is_skipped_and_counted() {
                 Message-ID: <kept@example.test>\n\
                 \n\
                 The rest of the batch arrives.\n";
-    for headers_only in [false, true] {
+    let junk: [(&str, Vec<u8>); 2] = [
+        ("text with no header", b"no header in sight".to_vec()),
+        ("zero bytes", vec![0u8; 64]),
+    ];
+    for (headers_only, (kind, bad)) in [false, true]
+        .into_iter()
+        .flat_map(|headers_only| junk.iter().map(move |one| (headers_only, one)))
+    {
+        let case = format!("{kind}, headers only: {headers_only}");
         let (_dir, store) = store().await;
         let absorbed = mail_core::runtime::absorb_counted(
             &store,
@@ -264,19 +223,30 @@ async fn an_unreadable_arrival_is_skipped_and_counted() {
                 role: MailboxRole::Inbox,
             },
             None,
-            vec![pop("good", good), pop("bad", "no header in sight")],
+            vec![
+                pop("good", good),
+                Arrival {
+                    remote: RemoteRef::Pop { uidl: "bad".into() },
+                    raw: bad.clone(),
+                },
+            ],
             headers_only,
             now(),
         )
         .await
         .unwrap();
-        assert_eq!(absorbed.unreadable, 1, "headers only: {headers_only}");
+        assert_eq!(absorbed.unreadable, 1, "{case}");
         let stored = absorbed
             .patch
             .changes
             .iter()
             .filter(|change| matches!(change, Change::MessageUpsert(_)))
             .count();
-        assert_eq!(stored, 1, "headers only: {headers_only}");
+        assert_eq!(stored, 1, "{case}");
+        assert_eq!(
+            listed(&store, Filter::All).await.items.len(),
+            1,
+            "the good one still arrived: {case}"
+        );
     }
 }

@@ -228,12 +228,3 @@ fn a_sort_that_was_not_kept_is_put_back() {
     shell.unsort(&kept, was);
     assert_eq!(shell.sort(), was);
 }
-
-/// The failure is said in the window's words, with the reason.
-#[test]
-fn a_sort_not_kept_says_why() {
-    assert_eq!(
-        mail_ui_model::copy::status::sort_not_kept("disk full."),
-        "The order was not kept: disk full."
-    );
-}

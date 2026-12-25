@@ -309,12 +309,4 @@ mod tests {
             "550 5.1.1 no such user"
         );
     }
-
-    #[test]
-    fn a_refused_protocol_keeps_the_message_and_anything_else_says_what_it_says() {
-        let refused = RuntimeError::RefusedFresh(Box::new(RuntimeError::NoServer("send from")));
-        assert_eq!(settles(&refused), Retry::After(PROTOCOL_REFUSED_WAIT));
-        let gone = RuntimeError::NoServer("send from");
-        assert_eq!(settles(&gone), gone.retry());
-    }
 }

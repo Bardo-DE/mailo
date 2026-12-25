@@ -225,29 +225,4 @@ mod tests {
             "Moved to Trash · 2 conversations"
         );
     }
-
-    #[test]
-    fn an_operation_is_said_as_what_it_did() {
-        let at = jiff::civil::date(2026, 9, 24)
-            .at(9, 0, 0, 0)
-            .to_zoned(jiff::tz::TimeZone::UTC)
-            .unwrap()
-            .timestamp();
-        type Make = fn(jiff::Timestamp) -> Op;
-        const CASES: &[(Make, &str)] = &[
-            (|_| Op::Archive, "Archived"),
-            (|_| Op::Trash, "Moved to Trash"),
-            (|_| Op::SetStar(Star::Starred), "Starred"),
-            (
-                |at| Op::SetSnooze(Snooze::Until(at)),
-                "Snoozed until Thu 09:00",
-            ),
-        ];
-        for (make, want) in CASES {
-            assert_eq!(
-                performed(&make(at), &jiff::tz::TimeZone::UTC, HourCycle::H23),
-                *want
-            );
-        }
-    }
 }

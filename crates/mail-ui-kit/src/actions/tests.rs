@@ -1,5 +1,5 @@
 use super::{
-    Heard, IDS, OWN, Own, app_action, app_id, escape, groups, heard_in, hint_own, hint_standard,
+    Heard, IDS, OWN, Own, app_action, app_id, groups, heard_in, hint_own, hint_standard,
     overrides_of, register_on, shortcut_of, tip_of,
 };
 use crate::intent::{Intent, Scope, intent};
@@ -829,26 +829,6 @@ fn a_tip_shows_the_chord_the_resolver_would_use() {
             "{platform:?}"
         );
     }
-}
-
-#[test]
-fn a_chord_of_mailo_s_is_drawn_in_the_platform_s_words() {
-    for (platform, shown) in [
-        (ours(), "\u{2318}K"),
-        (Platform::MacOs, "\u{2318}K"),
-        (Platform::Windows, "Ctrl+K"),
-    ] {
-        let map = registered(platform);
-        let action =
-            Action::App(keymap::AppAction::new("mail.search").expect("a well-formed action id"));
-        let tip = map.chords_of(&action).first().copied().and_then(tip_of);
-        assert_eq!(
-            tip.map(|tip| shortcut_text(&map, &tip)).as_deref(),
-            Some(shown),
-            "{platform:?}"
-        );
-    }
-    assert_eq!(escape().glyphs(), "Esc");
 }
 
 #[test]

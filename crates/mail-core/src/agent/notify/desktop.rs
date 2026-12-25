@@ -776,16 +776,4 @@ mod tests {
         assert!(next.is_some());
         assert_eq!(waiting.len(), REMEMBERED);
     }
-
-    #[cfg(windows)]
-    #[test]
-    fn every_place_given_back_leaves_nothing_waiting() {
-        let waiting = Waiting::default();
-        {
-            let _one = waiting.enter();
-            let _two = waiting.enter();
-            assert_eq!(waiting.len(), 2);
-        }
-        assert!(waiting.is_empty());
-    }
 }

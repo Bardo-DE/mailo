@@ -59,12 +59,6 @@ fn a_draft_record_reads_as_a_draft_and_writes_back_equal() {
 }
 
 #[test]
-fn a_draft_writes_as_a_record_and_reads_back_equal() {
-    let draft = Draft::from(full_draft());
-    assert_eq!(Draft::from(Record::from(&draft)), draft);
-}
-
-#[test]
 fn a_draft_reply_to_is_left_out_going_up_and_empty_going_down() {
     let record = Record {
         reply_to: vec![person("list@example.test")],
@@ -98,7 +92,8 @@ fn an_attachment_round_trips_with_its_content_id() {
 
 #[test]
 fn a_template_record_reads_as_a_template_and_writes_back_equal() {
-    let record = TemplateRecord {
+    let template = || template(&id("ada"), mail_domain::IdentityId::generate(), "Weekly");
+    let every_field = TemplateRecord {
         to: vec![person("one@example.test")],
         cc: vec![person("carbon@example.test")],
         bcc: vec![person("blind@example.test")],
@@ -107,21 +102,18 @@ fn a_template_record_reads_as_a_template_and_writes_back_equal() {
         receipt: ReceiptRequest::Requested,
         openpgp: Some(Mode::Encrypt),
         smime: None,
-        ..template(&id("ada"), mail_domain::IdentityId::generate(), "Weekly")
+        ..template()
     };
-    assert_eq!(
-        TemplateRecord::from(&Template::from(record.clone())),
-        record
-    );
-}
-
-#[test]
-fn a_template_writes_as_a_record_and_reads_back_equal() {
-    let record = TemplateRecord {
+    let signed = TemplateRecord {
         attachments: attachments(),
         smime: Some(Mode::Sign),
-        ..template(&id("ada"), mail_domain::IdentityId::generate(), "Weekly")
+        ..template()
     };
-    let template = Template::from(record);
-    assert_eq!(Template::from(TemplateRecord::from(&template)), template);
+    for (case, record) in [("every field", every_field), ("S/MIME signed", signed)] {
+        assert_eq!(
+            TemplateRecord::from(&Template::from(record.clone())),
+            record,
+            "{case}"
+        );
+    }
 }

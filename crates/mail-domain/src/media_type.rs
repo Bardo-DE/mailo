@@ -33,13 +33,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_that_is_no_type_is_octet_stream() {
-        assert_eq!(parse("nonsense"), mime::APPLICATION_OCTET_STREAM);
-        assert_eq!(parse(""), mime::APPLICATION_OCTET_STREAM);
-    }
-
-    #[test]
-    fn a_type_is_lowercased_and_trimmed() {
-        assert_eq!(parse(" Image/PNG ").essence_str(), "image/png");
+    fn a_type_is_read_trimmed_and_lowercased_or_as_octet_stream() {
+        for (text, want) in [
+            ("nonsense", "application/octet-stream"),
+            ("", "application/octet-stream"),
+            (" Image/PNG ", "image/png"),
+        ] {
+            assert_eq!(parse(text).essence_str(), want, "{text:?}");
+        }
     }
 }
