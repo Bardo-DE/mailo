@@ -274,3 +274,19 @@ pub const WORKING: &str = "Working";
 pub const MENU: &str = "Menu";
 pub const STAR_THIS: &str = "Star this thread";
 pub const UNSTAR_THIS: &str = "Unstar this thread";
+
+pub fn sync_contacts_of(address: &str) -> String {
+    format!("Sync Contacts of {address}")
+}
+
+pub fn sync_contacts_now(name: &str) -> String {
+    format!("Sync Contacts of {name} Now")
+}
+
+pub fn sign_in_for_contacts(address: &str) -> String {
+    format!("Sign In to Sync Contacts of {address}")
+}
+
+pub fn remove_address_book(name: &str) -> String {
+    format!("Remove Address Book {name}")
+}

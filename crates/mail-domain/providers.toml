@@ -27,6 +27,9 @@ also_signs_as = ["google.com"]
 # `https://mail.google.com/` is the only scope that grants IMAP and SMTP access; `email` lets the
 # callback confirm which account consented.
 scopes = ["https://mail.google.com/", "email"]
+# Contacts over CardDAV. The scope is asked for only when a person turns contact sync on, never by
+# the mail sign-in.
+contacts = { scope = "https://www.googleapis.com/auth/carddav", carddav = "https://www.googleapis.com/" }
 # Account passwords are refused; an App Password (which needs two-factor authentication) works.
 passwords = "app_only"
 files_sent = true
@@ -79,6 +82,8 @@ scopes = [
   "openid",
 ]
 smtp_scope = "https://outlook.office.com/SMTP.Send"
+# Contacts through Graph (no `carddav`), asked for only when a person turns contact sync on.
+contacts = { scope = "https://graph.microsoft.com/Contacts.Read" }
 # Password authentication for IMAP, POP and SMTP is switched off; the mailbox needs OAuth.
 passwords = "refused"
 files_sent = true

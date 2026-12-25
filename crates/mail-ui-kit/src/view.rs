@@ -312,6 +312,8 @@ pub enum ContactsPage {
     /// A new card, before there is one: it is added by its page's Add Contact.
     NewPerson,
     Group(mail_core::client::contacts::GroupId),
+    /// Which servers the book is kept in step with.
+    Sync,
 }
 
 /// A page of Settings' Accounts pane: the list of accounts, one account's own page pushed over

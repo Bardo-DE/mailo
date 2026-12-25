@@ -653,6 +653,7 @@ fn book_at(url: &str, account: Option<&AccountId>) -> AddressBook {
         token: Some("sync-1".to_owned()),
         account: account.cloned(),
         login: Some("me".to_owned()),
+        ..AddressBook::default()
     }
 }
 

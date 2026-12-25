@@ -152,8 +152,10 @@ pub mod config {
     }
 }
 pub mod contacts {
+    pub use crate::contacts::consent::{Ask, ConsentError};
+    pub use crate::contacts::sources::{OnRemove, Target};
     pub use mail_logic::contacts::Imported;
-    pub use mail_store::contact::{Card, CardId, Contact, Group, GroupId, Home, Origin};
+    pub use mail_store::contact::{Card, CardId, Contact, Failure, Group, GroupId, Home, Origin};
     pub mod groups {
         pub use crate::client::book::{Expanded, GroupError, Labelled, Offer};
 

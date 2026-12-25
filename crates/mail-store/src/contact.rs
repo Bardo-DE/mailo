@@ -23,6 +23,7 @@ use crate::{Areas, Reads, StoreError, Write};
 mod book;
 mod card;
 mod group;
+mod source;
 #[cfg(test)]
 mod tests;
 mod vip;
@@ -31,6 +32,10 @@ pub use book::{AddressBook, book, books, put_book, remove_book, set_book_token};
 pub use card::{Card, CardId, card, card_of, cards, cards_in_book, put_card, remove_card};
 pub use group::{Group, GroupId, group, groups, put_group, remove_group};
 pub use mail_logic::contact::{Contact, Kind, Origin, Tally};
+pub use source::{
+    Failure, Source, SourceKind, claim_source, forgive_sources, put_source, remove_source, source,
+    source_ran, sources,
+};
 pub use vip::{Vip, put_vip, remove_vip, vips};
 
 const GET: &str = include_str!("../sql/contact/get.sql");

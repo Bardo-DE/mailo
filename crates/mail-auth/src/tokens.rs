@@ -305,6 +305,22 @@ pub(crate) async fn refresh(
         .ok_or(CredentialError::NoTokenIssued)
 }
 
+/// An access token for `scopes`, minted from a browser sign-in's refresh token and kept nowhere:
+/// what a service beside the mail asks with. The kept sign-in is not written, so a refusal leaves
+/// mail as it was. Where one sign-in's token covers one resource (Microsoft's), this is how
+/// another resource is reached, and how it is learned whether the person has agreed to it.
+pub async fn mint(
+    client: &OAuthClient,
+    credential: &Credential,
+    scopes: &[String],
+    now: Timestamp,
+) -> Result<Credential, CredentialError> {
+    let Credential::OAuth { refresh: kept, .. } = credential else {
+        return Err(CredentialError::NotABrowserSignIn);
+    };
+    refresh(client, kept, scopes, now).await
+}
+
 /// Bring a credential up to date before it is used, storing whatever comes back.
 ///
 /// Returns the credential to authenticate with. A password is returned untouched: this is the

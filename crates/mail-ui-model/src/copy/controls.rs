@@ -235,3 +235,11 @@ pub const ADVANCED: &str = "Advanced";
 pub const IMPORT_KEY: &str = "Import Key…";
 /// The same for an S/MIME message.
 pub const IMPORT_CERTIFICATE: &str = "Import Certificate…";
+
+// Settings › Contacts › Contact Sync.
+pub const SYNC_NOW: &str = "Sync Now";
+pub const SIGN_IN_FOR_CONTACTS: &str = "Sign In…";
+pub const REMOVE_BOOK: &str = "Remove…";
+pub const ADD_ADDRESS_BOOK: &str = "Add Address Book";
+pub const KEEP_CONTACTS: &str = "Keep Contacts";
+pub const REMOVE_CONTACTS: &str = "Remove Contacts";

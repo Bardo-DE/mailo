@@ -140,7 +140,14 @@ pub async fn sign_in_with(
         None if issuer == OAuthIssuer::Microsoft => presets::microsoft_either_scopes(),
         None => scopes_of(&fresh("")?.plan.auth),
     };
-    let scopes = with_identity(scopes, &issuer);
+    let mut scopes = with_identity(scopes, &issuer);
+    // Contacts the person turned on for this account are asked for with it.
+    if let Mode::Again { address } = &mode {
+        let contacts = crate::contacts::consent::kept_scope(store, providers, &issuer, address)
+            .await
+            .map_err(|why| SignInError::Store(why.to_string()))?;
+        scopes.extend(contacts);
+    }
 
     // The page is opened as soon as the listener has its port; a browser that would not open
     // ends the wait, since nobody will come back to it.

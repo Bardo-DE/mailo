@@ -38,8 +38,8 @@ use live::{Keeping, Lives, keep};
 use mail_domain::AccountId;
 use mail_net::time::Clock;
 use mail_store::Store;
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tasks::{Generations, Task, Tasks};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -142,6 +142,12 @@ pub trait Host: Send + Sync {
     /// `call.stop` or the connection is lost.
     fn listen(&self, call: ListenCall) -> Local<'_, Result<(), Lost>>;
 
+    /// Sync whatever contacts are due now that a pass of `account` has ended
+    /// ([`crate::contacts::sources`]). Nothing, for a host that keeps no address book.
+    fn contacts(&self, _account: AccountId) -> Local<'_, ()> {
+        Box::pin(std::future::ready(()))
+    }
+
     /// A change to report.
     fn changed(&self, change: Change);
 }
@@ -157,6 +163,8 @@ struct Held {
     passes: Generations,
     wakes: Generations,
     lives: Lives,
+    /// The accounts whose contacts are being synced after a pass of theirs.
+    contacts: Arc<Mutex<BTreeSet<AccountId>>>,
 }
 
 /// The effect runner: the one loop that moves every account's [`Link`].
@@ -168,6 +176,11 @@ pub struct Scheduler {
     tx: UnboundedSender<Note>,
     held: Held,
     fresh: Vec<Task>,
+}
+
+/// The accounts in `running`: a set of ids, whole after any panic elsewhere.
+fn lock(running: &Mutex<BTreeSet<AccountId>>) -> MutexGuard<'_, BTreeSet<AccountId>> {
+    running.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// How long to sleep for a wake at `at`, from `now`.
@@ -211,6 +224,7 @@ impl Scheduler {
                 passes: Generations::default(),
                 wakes: Generations::default(),
                 lives: Lives::default(),
+                contacts: Arc::default(),
             },
             fresh: Vec::new(),
         }
@@ -319,6 +333,7 @@ impl Scheduler {
     fn after(&mut self, account: AccountId, was: &Link, next: &Link, event: &Event) {
         if was.is_busy() && !next.is_busy() {
             self.held.lives.passed(&account);
+            self.follow_with_contacts(account.clone());
         }
         if std::mem::discriminant(was.resting()) != std::mem::discriminant(next.resting()) {
             self.reconcile_watch(&account, next);
@@ -342,6 +357,20 @@ impl Scheduler {
                 self.handle(account, Event::Live(said));
             }
         }
+    }
+
+    /// Contacts have no timer of their own: they are looked at as a pass ends, so whatever
+    /// keeps mail from being fetched here keeps them from it too.
+    fn follow_with_contacts(&mut self, account: AccountId) {
+        let running = self.held.contacts.clone();
+        if !lock(&running).insert(account.clone()) {
+            return;
+        }
+        let host = self.host.clone();
+        self.fresh.push(Box::pin(async move {
+            host.contacts(account.clone()).await;
+            lock(&running).remove(&account);
+        }));
     }
 
     /// Start or stop `account`'s live watch to match `link`.

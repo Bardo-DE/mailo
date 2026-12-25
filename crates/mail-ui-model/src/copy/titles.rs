@@ -107,3 +107,6 @@ pub fn signing_in_to(provider: &str) -> String {
 pub fn not_added(provider: &str) -> String {
     format!("Couldn’t add {provider}")
 }
+
+/// The page of Settings › Contacts that says which servers the book is kept in step with.
+pub const CONTACT_SYNC: &str = "Contact Sync";

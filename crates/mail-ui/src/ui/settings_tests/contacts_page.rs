@@ -200,3 +200,38 @@ async fn the_contacts_search_waits_for_a_pause_and_escape_empties_it() {
         "Escape left the filter:\n{cleared}"
     );
 }
+
+#[tokio::test]
+async fn contact_sync_is_turned_on_from_its_switch() {
+    let built = work().await;
+    let client = crate::ui::fixtures::client(&built.store);
+    let vault = mail_core::client::Vault::in_memory();
+    let address = "sync@gmail.com";
+    let (account, clients) = mail_core::client::testing::google_signed_in(
+        &built.store,
+        &vault,
+        address,
+        &[
+            "https://mail.google.com/",
+            "https://www.googleapis.com/auth/carddav",
+        ],
+    )
+    .await;
+    let runtime = tokio::runtime::Handle::current();
+    client.reach(mail_core::client::Reach::new(move |store| {
+        mail_core::client::testing::core::mail::Mail::new(store, runtime.clone())
+            .with_vault(vault.clone())
+            .with_clients(clients.clone())
+    }));
+    let (mut dom, seen) = opened_on(&built, PageId::CONTACTS).await;
+    let row = seen.one("id", crate::settings::contacts::page::SYNC_ROW);
+    let seen = click(&mut dom, row).merge(settled(&mut dom).await);
+    let switch = seen.one("id", &crate::settings::contacts::sync::switch_id(&account));
+    let clicked = click(&mut dom, switch);
+    let mut seen = seen.merge(clicked);
+    until(&mut dom, &mut seen, async || {
+        let state = client.contact_sync().state().await.unwrap();
+        state.accounts.iter().any(|one| one.id == account && one.on)
+    })
+    .await;
+}

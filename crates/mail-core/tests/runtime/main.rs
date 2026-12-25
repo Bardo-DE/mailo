@@ -17,6 +17,7 @@ mod cjk_search;
 mod folders;
 mod gmail_labels;
 mod gmail_threads;
+mod graph_contacts;
 mod jmap;
 mod part_flood_ingest;
 mod pgp_learn;

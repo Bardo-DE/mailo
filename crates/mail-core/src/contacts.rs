@@ -1,59 +1,28 @@
 //! The address book beyond what the window asks of the store with [`mail_store::contact::suggest`]:
-//! importing and exporting `.vcf` files, and syncing a CardDAV address book.
+//! importing and exporting `.vcf` files, and keeping it in step with the servers that have
+//! contacts ([`sources`]), which a person turns on for an account ([`consent`]).
 
-use crate::account::AccountError;
 use mail_logic::contacts::Imported;
 
-use crate::environment::Environment;
 use crate::error::CoreError;
-use crate::runtime::RuntimeError;
 use crate::runtime::books;
-use jiff::Timestamp;
-use mail_auth::ClientRegistry;
-use mail_auth::{Credential, Held, SecretText};
-use mail_backends::carddav::Dav;
-use mail_backends::{Books, Login};
-use mail_domain::HttpAuth;
 use mail_domain::pim::vcard::{self, Email};
 use mail_store::contact;
-use mail_store::{Reads, Store, StoreError, Write};
+use mail_store::{Reads, StoreError, Write};
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
+pub mod consent;
 pub mod groups;
 pub mod people;
+pub mod sources;
 
 pub use mail_backends::How;
 /// The address book's own types, which a front end names to read and edit it.
 pub use mail_store::contact::{
-    AddressBook, Card, CardId, Contact, Edit, Group, GroupId, Home, Kind, Origin,
+    AddressBook, Card, CardId, Contact, Edit, Failure, Group, GroupId, Home, Kind, Origin, Source,
+    SourceKind,
 };
-
-impl crate::mail::ContactOps<'_> {
-    /// Sync a CardDAV address book (see [`sync`]).
-    pub async fn sync(
-        &self,
-        url: Option<&str>,
-        account: Option<&str>,
-        user: Option<&str>,
-    ) -> Result<Synced, CoreError> {
-        let mail = self.0;
-        sync(
-            mail.store(),
-            &mail.roster().await?,
-            url,
-            account,
-            user,
-            &SignIn {
-                secrets: &mail.vault(),
-                env: mail.environment(),
-                saved: &mail.saved_clients(),
-                now: mail.now(),
-            },
-        )
-        .await
-    }
-}
+pub use sources::{BookSync, Synced};
 
 /// The contacts that best match what was typed, best first, or the top of the book.
 pub async fn find(
@@ -209,134 +178,17 @@ pub async fn export(reads: &mut impl Reads) -> Result<String, CoreError> {
     Ok(vcard::write_all(&cards))
 }
 
-/// One address book after a sync.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BookSync {
-    /// The collection's own name, when the server gave one.
-    pub name: Option<String>,
-    pub url: String,
-    pub done: books::Synced,
+/// Whether what lives at `home` belongs to an address book nothing here may change.
+async fn read_only(reads: &mut impl Reads, home: &Home) -> Result<bool, StoreError> {
+    let Some(url) = home.book() else {
+        return Ok(false);
+    };
+    Ok(contact::book(reads, url)
+        .await?
+        .is_some_and(|book| book.read_only))
 }
 
-/// What a sync of address books came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Synced {
-    /// No URL was given and none was synced before, so there is nothing to go on.
-    NothingYet,
-    /// Each address book synced, in order.
-    Books(Vec<BookSync>),
-}
-
-/// What signing in to an address book server draws on: where the secrets are kept, what the
-/// program was started with, the OAuth clients earlier sign-ins recorded, and the time.
-struct SignIn<'a> {
-    secrets: &'a mail_auth::Vault,
-    env: &'a Environment,
-    saved: &'a ClientRegistry,
-    now: Timestamp,
-}
-
-/// Sync the address book at `url`, or every one synced before when there is none, over the
-/// secrets it is given: the handle's, or a test's.
-async fn sync(
-    store: &Store,
-    accounts: &mail_logic::accounts::Accounts,
-    url: Option<&str>,
-    account: Option<&str>,
-    user: Option<&str>,
-    sign_in: &SignIn<'_>,
-) -> Result<Synced, CoreError> {
-    let accounts = crate::sync::connected(accounts);
-    let http = mail_backends::carddav::client().map_err(RuntimeError::from)?;
-    let mut synced = Vec::new();
-
-    if url.is_none() {
-        let books = contact::books(&mut store.read().await?).await?;
-        if !books.is_empty() {
-            for book in books {
-                let owner = accounts
-                    .iter()
-                    .find(|a| Some(a.id.clone()) == book.account)
-                    .ok_or_else(|| CoreError::from(AccountError::Gone))?;
-                let base = parse_url(&book.url)?;
-                let (dav, _) =
-                    open_dav(owner, book.login.as_deref(), Some(&base), &http, sign_in).await?;
-                synced.push(sync_one(&dav, store, book, None).await?);
-            }
-            return Ok(Synced::Books(synced));
-        }
-        // Nothing synced yet and no address given: there is no server to go to.
-        return Ok(Synced::NothingYet);
-    }
-
-    let owner = owner_of(&accounts, account)?;
-    let start = url.map(parse_url).transpose()?;
-    let (dav, start) = open_dav(owner, user, start.as_ref(), &http, sign_in).await?;
-    let found = dav.find(start.as_str()).await.map_err(RuntimeError::from)?;
-    for collection in found {
-        let key = collection.url;
-        let mut book = contact::book(&mut store.read().await?, &key)
-            .await?
-            .unwrap_or(AddressBook {
-                url: key,
-                ..AddressBook::default()
-            });
-        book.account = Some(owner.id.clone());
-        book.login = user.map(str::to_owned);
-        synced.push(sync_one(&dav, store, book, collection.name).await?);
-    }
-    Ok(Synced::Books(synced))
-}
-
-/// The account an address book is kept under: the one named, or the only one.
-fn owner_of<'a>(
-    accounts: &'a [mail_logic::accounts::Configured],
-    account: Option<&str>,
-) -> Result<&'a mail_logic::accounts::Configured, CoreError> {
-    match account {
-        Some(address) => accounts
-            .iter()
-            .find(|a| a.address.eq_ignore_ascii_case(address))
-            .ok_or_else(|| {
-                CoreError::from(AccountError::Unknown {
-                    address: address.to_owned(),
-                    known: Vec::new(),
-                })
-            }),
-        None => match accounts {
-            [only] => Ok(only),
-            [] => Err(CoreError::from(AccountError::NoAccounts)),
-            _ => Err(CoreError::from(AccountError::NotNamed)),
-        },
-    }
-}
-
-/// The session with the address book server of `owner`, and the URL to start from: a client of
-/// ours with the credential [`login_for`] finds.
-async fn open_dav(
-    owner: &mail_logic::accounts::Configured,
-    login: Option<&str>,
-    start: Option<&url::Url>,
-    http: &reqwest::Client,
-    sign_in: &SignIn<'_>,
-) -> Result<(Dav, url::Url), CoreError> {
-    let start = start.ok_or(CoreError::from(ContactError::BookNeedsServer))?;
-    let login = login_for(owner, login, sign_in).await?;
-    let dav = Dav::new(http.clone(), start, login).map_err(RuntimeError::from)?;
-    Ok((dav, start.clone()))
-}
-
-async fn sync_one(
-    dav: &Dav,
-    store: &Store,
-    book: AddressBook,
-    name: Option<String>,
-) -> Result<BookSync, CoreError> {
-    let url = book.url.clone();
-    let done = books::sync(dav, store, book).await?;
-    Ok(BookSync { name, url, done })
-}
-
+/// The URL `text` names, taken as `https` when it says no scheme.
 fn parse_url(text: &str) -> Result<url::Url, CoreError> {
     let with_scheme = if text.contains("://") {
         text.to_owned()
@@ -351,96 +203,23 @@ fn parse_url(text: &str) -> Result<url::Url, CoreError> {
     })
 }
 
-/// How to sign in to an address book kept under `account`.
-///
-/// With a login of its own, a password: `MAILO_PASSWORD` when set, which is then kept in the
-/// keyring, else the one kept there before. Without one, the account's own credential — its
-/// OAuth token renewed if need be, or its password under its login.
-async fn login_for(
-    account: &mail_logic::accounts::Configured,
-    login: Option<&str>,
-    sign_in: &SignIn<'_>,
-) -> Result<Login, CoreError> {
-    let SignIn {
-        secrets,
-        env,
-        saved,
-        now,
-    } = *sign_in;
-    if let Some(login) = login {
-        let key = mail_auth::Entry::new(&account.id, mail_auth::Slot::ContactsPassword);
-        let password = match env.password.as_deref() {
-            Some(password) if !password.is_empty() => {
-                secrets
-                    .set(
-                        &key,
-                        &Credential::Password(SecretText::new(password.to_owned())),
-                    )
-                    .await?;
-                password.to_owned()
-            }
-            _ => match secrets.get(&key).await {
-                Ok(Credential::Password(password)) => password.expose().to_owned(),
-                // A keyring that did not answer may hold the password: it is waited for, not
-                // asked for again.
-                Err(error) => match mail_auth::SecretTrouble::of_vault(&error) {
-                    mail_auth::SecretTrouble::Unreachable(why) => {
-                        return Err(CoreError::from(AccountError::KeyringUnreachable {
-                            address: login.to_owned(),
-                            why,
-                        }));
-                    }
-                    mail_auth::SecretTrouble::Absent => {
-                        return Err(CoreError::from(AccountError::NoServicePassword {
-                            login: login.to_owned(),
-                        }));
-                    }
-                },
-                Ok(_) => {
-                    return Err(CoreError::from(AccountError::NoServicePassword {
-                        login: login.to_owned(),
-                    }));
-                }
-            },
-        };
-        let password = Credential::Password(SecretText::new(password));
-        return Ok(presenting(password, login.to_owned()));
-    }
-    let stored = secrets
-        .get(&mail_auth::Entry::new(
-            &account.id,
-            mail_auth::Slot::IncomingPassword,
-        ))
-        .await
-        .map_err(|e| {
-            CoreError::unread_credential(
-                &account.address,
-                &account.plan.auth,
-                mail_auth::SecretTrouble::of_vault(&e),
-            )
-        })?;
-    match crate::sync::renewed(account, stored, secrets, saved, now).await? {
-        // An API key or a key pair is no sign-in.
-        Credential::ApiKey(_) => Err(CoreError::from(AccountError::NotASignIn {
-            address: account.address.clone(),
-        })),
-        credential => Ok(presenting(credential, account.plan.username())),
-    }
-}
-
-/// Presents `credential`: a password under `username`, and any token as a bearer.
-fn presenting(credential: Credential, username: String) -> Login {
-    Login::new(Arc::new(Held::new(credential)), HttpAuth::Basic, username)
-}
-
 /// Why an address book or a contact could not be used as asked.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ContactError {
     #[error("no contact {0:?}")]
     NoContact(String),
-    #[error("an address book needs the address of its server")]
-    BookNeedsServer,
+    #[error("no address book was found there")]
+    NoBook,
+    #[error("that address book is being synced already")]
+    Busy,
+    #[error("that address book is not kept any more")]
+    NoSource,
+    /// The sign-in does not allow contacts to be read: turning contact sync on asks for it.
+    #[error("this sign-in does not allow contacts to be read")]
+    NotPermitted,
+    #[error("this account's provider offers no contacts to sync")]
+    NotOffered,
     #[error("{text:?} is not a URL: {source}")]
     NotAUrl {
         text: String,
@@ -452,6 +231,14 @@ pub enum ContactError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bare_host_is_taken_as_https() {
+        assert_eq!(
+            parse_url("dav.example.test/book").unwrap().as_str(),
+            "https://dav.example.test/book"
+        );
+    }
 
     /// A store that will not write is not a malformed address: the import fails, rather than
     /// report success with nothing saved.
@@ -512,14 +299,6 @@ mod tests {
         );
         assert!(exported.contains("VERSION:4.0"));
         assert!(find(&mut write, "zzz", 5).await.unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_bare_host_is_taken_as_https() {
-        assert_eq!(
-            parse_url("dav.example.test/book").unwrap().as_str(),
-            "https://dav.example.test/book"
-        );
     }
 
     #[tokio::test]

@@ -237,6 +237,11 @@ pub fn in_address_book(name: &str) -> String {
     format!("“{name}” belongs to a synced address book. Delete it there.")
 }
 
+/// A change to something from a book that is only read.
+pub fn in_read_only_book(name: &str) -> String {
+    format!("“{name}” comes from a read-only address book. Change it there.")
+}
+
 /// A read receipt that could not be sent or declined: the mark stays, to try again.
 pub const RECEIPT_NOT_KEPT: &str = "The answer to the read receipt couldn’t be kept. Try again.";
 
@@ -298,4 +303,32 @@ pub fn not_the_shown(shown: &str) -> String {
 /// Under the link field: what was typed is not a link a message can carry.
 pub fn not_a_link(typed: &str) -> String {
     format!("“{typed}” isn’t a web or mail link")
+}
+
+// Contact sync: why a source did not sync.
+pub const CONTACTS_SIGN_IN: &str = "The sign-in no longer works. Sign in again.";
+pub const CONTACTS_PERMISSION: &str = "Permission to read contacts is missing.";
+pub const CONTACTS_UNREACHABLE: &str = "The server couldn’t be reached. It will be tried again.";
+pub const CONTACTS_REFUSED: &str = "The server refused the request. It will be tried again.";
+pub const CONTACTS_KEYRING: &str = "The keyring couldn’t be read. Unlock it and try again.";
+pub const CONTACTS_FAILED: &str = "Contacts couldn’t be synced. It will be tried again.";
+
+// Why contact sync was not turned on.
+pub const CONTACTS_NOT_OFFERED: &str = "This account’s provider has no contacts to sync.";
+pub const CONTACTS_CANCELLED: &str = "Sign-in cancelled. Mail works as before.";
+pub const CONTACTS_TIMED_OUT: &str = "The sign-in took too long. Mail works as before.";
+pub const CONTACTS_NOT_GIVEN: &str =
+    "Permission to read contacts wasn’t given. Mail works as before.";
+pub const CONTACTS_LEFT_OUT_MAIL: &str = "That sign-in left out access to mail, so it wasn’t kept.";
+
+pub fn contacts_other_account(asked: &str, signed: &str) -> String {
+    format!("You signed in as {signed}, not {asked}. Mail works as before.")
+}
+
+pub fn contacts_not_turned_on(why: &str) -> String {
+    format!("Contact sync wasn’t turned on: {why}")
+}
+
+pub fn book_not_added(why: &str) -> String {
+    format!("The address book wasn’t added: {why}")
 }

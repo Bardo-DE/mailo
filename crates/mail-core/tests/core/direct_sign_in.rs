@@ -9,6 +9,7 @@ use mail_auth::clients::Whose;
 use mail_auth::{ClientRegistry, OAuthClient};
 use mail_core::account::{Direct, sign_in_with};
 use mail_core::client::account::SignInError;
+use mail_core::client::contacts::{Ask, ConsentError};
 use mail_core::fixtures::{in_read, seed};
 use mail_core::{Environment, Store};
 use mail_domain::AccountId;
@@ -34,6 +35,11 @@ type Asked = Arc<Mutex<Vec<(String, String)>>>;
 /// userinfo and Graph's `/me`, each naming `address`: for `/me`, the mail address and the login
 /// name with a space between when they differ.
 async fn issuer(address: &'static str) -> (u16, Asked) {
+    issuer_granting(address, GRANT).await
+}
+
+/// [`issuer`], its token endpoint answering `grant`.
+async fn issuer_granting(address: &'static str, grant: &'static str) -> (u16, Asked) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let asked: Asked = Arc::default();
@@ -69,7 +75,7 @@ async fn issuer(address: &'static str) -> (u16, Asked) {
                     .unwrap()
                     .push((request.clone(), String::from_utf8_lossy(&body).into_owned()));
                 let answer = if request.starts_with("POST /token") {
-                    GRANT.to_owned()
+                    grant.to_owned()
                 } else if request.starts_with("GET /userinfo") {
                     format!(r#"{{"email":"{address}"}}"#)
                 } else if let Some((mail, login)) = address.split_once(' ') {
@@ -831,4 +837,79 @@ async fn a_refused_sign_in_changes_no_account() {
         .await
         .expect_err("someone else signed in");
     assert_eq!(accounts_of(&store).await, before);
+}
+
+/// Turning contacts on asks for one more permission. Saying no to it, on the page or by leaving
+/// contacts unticked, leaves the sign-in mail uses exactly as it was and contacts off.
+#[tokio::test]
+async fn declining_the_contacts_permission_leaves_mail_as_it_was() {
+    let (port, _) = issuer("you@example.test").await;
+    let (_dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    let secrets = mail_auth::Vault::in_memory();
+    let saved = mail_auth::clients::registry_of(vec![client(OAuthIssuer::Google, port)]);
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let browse = browser(opened.clone(), Some("/?code=the-code&state={state}"));
+    sign_in_with(
+        OAuthIssuer::Google,
+        Mode::Add,
+        Direct {
+            store: &store,
+            secrets: &secrets,
+            saved: &saved,
+            environment: &Environment::default(),
+            browse: &browse,
+            providers: &Providers::default(),
+            wait: WAIT,
+            now: jiff::Timestamp::now(),
+        },
+        never(),
+    )
+    .await
+    .expect("the account is added");
+    let account = accounts_of(&store).await.remove(0).id;
+    let key = mail_auth::Entry::new(&account, mail_auth::Slot::IncomingPassword);
+    let kept = |credential: Credential| match credential {
+        Credential::OAuth { refresh, .. } => refresh.expose().to_owned(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(kept(secrets.get(&key).await.unwrap()), "r1");
+    let mail = mail_core::Mail::new(store.clone(), tokio::runtime::Handle::current())
+        .with_vault(secrets.clone())
+        .with_clients(saved);
+
+    let denied = browser(opened.clone(), Some("/?error=access_denied&state={state}"));
+    let said = mail
+        .contacts()
+        .turn_on(&account, Ask::IfMissing, &denied, WAIT)
+        .await;
+    assert_eq!(said, Err(ConsentError::Declined));
+    let asked = opened.lock().unwrap().last().unwrap().clone();
+    assert!(
+        param(&asked, "scope").contains("https://www.googleapis.com/auth/carddav"),
+        "{asked}"
+    );
+
+    let (port, _) = issuer_granting(
+        "you@example.test",
+        r#"{"access_token":"a2","refresh_token":"r2","token_type":"Bearer","expires_in":1800,
+            "scope":"https://mail.google.com/"}"#,
+    )
+    .await;
+    let mail = mail.with_clients(mail_auth::clients::registry_of(vec![client(
+        OAuthIssuer::Google,
+        port,
+    )]));
+    let ticked_off = browser(opened.clone(), Some("/?code=the-code&state={state}"));
+    let said = mail
+        .contacts()
+        .turn_on(&account, Ask::IfMissing, &ticked_off, WAIT)
+        .await;
+    assert_eq!(said, Err(ConsentError::NoContacts));
+
+    assert_eq!(kept(secrets.get(&key).await.unwrap()), "r1");
+    let sources = in_read!(store, |read| mail_store::contact::sources(&mut read)
+        .await
+        .unwrap());
+    assert!(sources.is_empty(), "{sources:?}");
 }

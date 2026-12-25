@@ -199,6 +199,7 @@ impl Row {
             smtp: Some(self.smtp),
             folders: Vec::new(),
             archive_folder: None,
+            contacts: None,
             graph: None,
             oauth,
         }

@@ -39,6 +39,7 @@
 //! ([`relay`]), new mail is heard as it arrives as well.
 
 mod client;
+mod contacts;
 mod entry;
 mod error;
 mod pull;
@@ -51,6 +52,7 @@ mod send;
 mod testing;
 
 pub use client::Client;
+pub use contacts::GraphContacts;
 pub use error::{Asked, GraphError};
 pub use send::{CHUNK, Limits, MAX_MESSAGE, send_mime, send_mime_within};
 

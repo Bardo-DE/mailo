@@ -441,6 +441,30 @@ impl Host for ClientHost {
         self.shared.wanted.clone()
     }
 
+    fn contacts(&self, account: AccountId) -> Local<'_, ()> {
+        let mail = self.shared.mail();
+        let stop = self.shared.stop.clone();
+        Box::pin(async move {
+            // A task of its own, as a pass is: a panic ends it alone, and a stop ends it.
+            let done = self
+                .shared
+                .tracker
+                .spawn_on(
+                    async move {
+                        tokio::select! {
+                            () = stop.cancelled() => {}
+                            () = crate::contacts::sources::refresh_due(&mail, &account) => {}
+                        }
+                    },
+                    &self.shared.runtime,
+                )
+                .await;
+            if let Err(why) = done {
+                log::error!("syncing contacts stopped: {why}");
+            }
+        })
+    }
+
     fn pass(&self, call: PassCall) -> Local<'_, Event> {
         let store = self.shared.store_arc();
         let pass = self.fetcher().seams.pass.clone();

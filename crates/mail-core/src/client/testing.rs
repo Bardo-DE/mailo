@@ -34,6 +34,53 @@ pub mod runtime {
     pub use crate::runtime::{pass, pgp};
 }
 
+/// A Google account at `address`, added to `store`, its browser sign-in in `vault` already
+/// granting what `granted` names; and the OAuth clients to reach it with.
+pub async fn google_signed_in(
+    store: &Store,
+    vault: &mail_auth::Vault,
+    address: &str,
+    granted: &[&str],
+) -> (mail_domain::AccountId, mail_auth::ClientRegistry) {
+    let providers = mail_domain::providers::Providers::default();
+    let issuer = mail_domain::OAuthIssuer::Google;
+    let preset = providers
+        .by_issuer(&issuer)
+        .and_then(|provider| {
+            mail_domain::presets::in_the_browser(provider, address, jiff::Timestamp::UNIX_EPOCH)
+        })
+        .expect("Google is built in");
+    let id = mail_domain::id::new_account_id();
+    let mut write = store.write().await.expect("a test store is written to");
+    mail_store::account::put(
+        &mut write,
+        &mail_store::account::NewAccount {
+            id: &id,
+            plan: &preset.plan,
+            caps: Some(&crate::account::unobserved(&preset.expected_caps)),
+            at: jiff::Timestamp::UNIX_EPOCH,
+        },
+    )
+    .await
+    .expect("the account is stored");
+    write.commit().await.expect("the account is committed");
+    let signed = mail_auth::Credential::OAuth {
+        access: mail_auth::SecretText::new("access".to_owned()),
+        refresh: mail_auth::SecretText::new("refresh".to_owned()),
+        expires_at: jiff::Timestamp::MAX,
+        granted: Some(granted.iter().map(|&scope| scope.to_owned()).collect()),
+    };
+    vault
+        .set(
+            &mail_auth::Entry::new(&id, mail_auth::Slot::IncomingPassword),
+            &signed,
+        )
+        .await
+        .expect("a test vault takes a secret");
+    let client = mail_auth::clients::entry(&issuer, "client-id", None).expect("Google's endpoints");
+    (id, mail_auth::clients::registry_of(vec![client]))
+}
+
 /// A source of mail at `path` in the format `archive`, as a window is handed one after looking.
 pub fn source(
     archive: &'static dyn core::formats::Archive,

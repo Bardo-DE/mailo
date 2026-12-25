@@ -46,6 +46,10 @@ pub enum PersonError {
     InBook {
         name: String,
     },
+    /// The card's address book is only read.
+    ReadOnly {
+        name: String,
+    },
     Core(CoreError),
 }
 
@@ -177,6 +181,9 @@ pub async fn create(write: &mut Write, details: &Details) -> Result<Card, Person
 pub async fn save(write: &mut Write, id: &CardId, details: &Details) -> Result<Card, PersonError> {
     check(details)?;
     let held = contact::card(write, id).await?.ok_or(PersonError::Gone)?;
+    if super::read_only(write, &held.home).await? {
+        return Err(PersonError::ReadOnly { name: held.name });
+    }
     let card = apply(parsed(&held), details);
     let person = Card {
         // What the server last said of the card stays: the edit is sent over it.

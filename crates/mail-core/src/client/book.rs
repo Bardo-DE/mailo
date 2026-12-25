@@ -70,6 +70,8 @@ pub enum GroupError {
     Gone,
     /// A synced group is its address book's to delete.
     InBook { name: String },
+    /// The address book is only read.
+    ReadOnly { name: String },
     /// Anything else.
     Other(CallError),
 }
@@ -81,6 +83,7 @@ impl From<crate::contacts::groups::GroupError> for GroupError {
             Core::NoName => GroupError::NoName,
             Core::Gone => GroupError::Gone,
             Core::InBook { name } => GroupError::InBook { name },
+            Core::ReadOnly { name } => GroupError::ReadOnly { name },
             Core::Core(other) => GroupError::Other(other.into()),
         }
     }
@@ -97,6 +100,8 @@ pub enum PersonError {
     Gone,
     /// A synced card is its address book's to delete.
     InBook { name: String },
+    /// The address book is only read.
+    ReadOnly { name: String },
     /// Anything else.
     Other(CallError),
 }
@@ -109,6 +114,7 @@ impl From<crate::contacts::people::PersonError> for PersonError {
             Core::BadAddress(typed) => PersonError::BadAddress(typed),
             Core::Gone => PersonError::Gone,
             Core::InBook { name } => PersonError::InBook { name },
+            Core::ReadOnly { name } => PersonError::ReadOnly { name },
             Core::Core(other) => PersonError::Other(other.into()),
         }
     }

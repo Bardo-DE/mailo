@@ -330,3 +330,7 @@ pub const SECURE_AFTER_CONNECTING: &str = "Secure after connecting (STARTTLS)";
 
 /// The field a link is typed into.
 pub const PASTE_A_LINK: &str = "Paste a link, then Enter";
+
+// An address book added on its own.
+pub const BOOK_ADDRESS: &str = "Server address";
+pub const BOOK_ADDRESS_EXAMPLE: &str = "dav.example.org";

@@ -455,6 +455,8 @@ pub async fn add_receiving(
         },
     )
     .await?;
+    // Signed in again: contacts that waited on it are tried at the next pass.
+    mail_store::contact::forgive_sources(&mut write, &account).await?;
     write.commit().await?;
 
     let updated = existing.is_some();

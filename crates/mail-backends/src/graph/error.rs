@@ -26,6 +26,8 @@ pub enum Asked {
     Mail,
     /// The mailbox's automatic replies, which need `MailboxSettings.ReadWrite`.
     AutomaticReplies,
+    /// A read of contacts, which needs `Contacts.Read`.
+    Contacts,
     /// A subscription to change notifications; `doing` says what was being done to it.
     Subscription { doing: &'static str },
 }
@@ -37,6 +39,7 @@ impl Asked {
             Asked::SendMail => Some("Mail.Send"),
             Asked::Draft | Asked::Mail => Some("Mail.ReadWrite"),
             Asked::AutomaticReplies => Some("MailboxSettings.ReadWrite"),
+            Asked::Contacts => Some("Contacts.Read"),
             Asked::Upload | Asked::Subscription { .. } => None,
         }
     }
@@ -134,6 +137,10 @@ impl fmt::Display for Refused {
                 "Microsoft Graph refused the message ({status}): {detail}"
             )?,
             Asked::Mail => write!(f, "Microsoft Graph refused ({status}): {detail}")?,
+            Asked::Contacts => write!(
+                f,
+                "Microsoft Graph refused the contacts ({status}): {detail}"
+            )?,
             Asked::AutomaticReplies => write!(
                 f,
                 "Microsoft Graph did not change the automatic replies ({status}): {detail}"
@@ -185,9 +192,14 @@ impl Retryable for GraphError {
                 // next attempt opens another.
                 (Asked::Upload, 401 | 403) => Retry::After(WAIT),
                 // Signed in, and not allowed: most often a permission was never consented to.
-                (Asked::SendMail | Asked::Draft | Asked::Mail | Asked::AutomaticReplies, 403) => {
-                    Retry::Fatal
-                }
+                (
+                    Asked::SendMail
+                    | Asked::Draft
+                    | Asked::Mail
+                    | Asked::AutomaticReplies
+                    | Asked::Contacts,
+                    403,
+                ) => Retry::Fatal,
                 // Most often the tenant does not allow subscriptions, or the notification address
                 // was not reachable when Graph checked it: neither changes by asking again soon.
                 (Asked::Subscription { .. }, 400 | 403) => Retry::After(SUBSCRIPTION_WAIT),

@@ -114,3 +114,10 @@ pub const DISCARD_CHANGES: &str = "Discard Changes?";
 
 /// What leaving that page without saving does.
 pub const CHANGES_NOT_SAVED: &str = "The changes made on this page haven’t been saved.";
+
+pub fn remove_book(name: &str) -> String {
+    format!("Remove “{name}”?")
+}
+
+pub const REMOVE_BOOK_CONTACTS: &str =
+    "Keep the contacts it brought, or remove them too? Nothing is deleted on the server.";

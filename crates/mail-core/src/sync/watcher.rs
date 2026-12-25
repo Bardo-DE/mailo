@@ -313,6 +313,11 @@ impl Host for Watching {
         self.wanted.clone()
     }
 
+    fn contacts(&self, account: AccountId) -> Local<'_, ()> {
+        let mail = self.mail_now();
+        Box::pin(async move { crate::contacts::sources::refresh_due(&mail, &account).await })
+    }
+
     fn pass(&self, call: PassCall) -> Local<'_, crate::fetch::Event> {
         Box::pin(async move {
             let PassCall {

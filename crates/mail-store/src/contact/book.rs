@@ -28,6 +28,13 @@ pub struct AddressBook {
     pub account: Option<AccountId>,
     /// The login for a password-protected book. `None` presents the account's own sign-in.
     pub login: Option<String>,
+    /// The server's name for the book, where it gave one.
+    pub name: Option<String>,
+    /// The id of the [`super::Source`] that keeps the book in step. `None` for one nothing does.
+    pub source: Option<String>,
+    /// Whether the book is only read: a change made to its cards here would never reach the
+    /// server, so none is made.
+    pub read_only: bool,
 }
 
 /// The address book at this URL, if it has been added.
@@ -53,6 +60,9 @@ pub async fn put_book(write: &mut Write, book: &AddressBook) -> Result<(), Store
         .bind(&book.token)
         .bind(book.account.as_ref().map(AccountId::as_str))
         .bind(&book.login)
+        .bind(&book.name)
+        .bind(&book.source)
+        .bind(book.read_only)
         .execute(write.connection())
         .await?;
     write.touch(Areas::CONTACTS);
@@ -99,5 +109,8 @@ fn book_of(row: &SqliteRow) -> Result<AddressBook, StoreError> {
             .transpose()
             .map_err(unreadable("address book"))?,
         login: row.try_get("login")?,
+        name: row.try_get("name")?,
+        source: row.try_get("source")?,
+        read_only: row.try_get("read_only")?,
     })
 }

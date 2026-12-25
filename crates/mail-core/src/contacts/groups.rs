@@ -65,6 +65,10 @@ pub enum GroupError {
     InBook {
         name: String,
     },
+    /// The group's address book is only read.
+    ReadOnly {
+        name: String,
+    },
     Core(CoreError),
 }
 
@@ -337,6 +341,9 @@ fn with_card(group: Group) -> Group {
 /// Store `group` as the user changed it. A synced one is marked edited, so the next sync of its
 /// book writes it back as a `KIND:group` card.
 async fn keep(write: &mut Write, mut group: Group) -> Result<Group, GroupError> {
+    if super::read_only(write, &group.home).await? {
+        return Err(GroupError::ReadOnly { name: group.name });
+    }
     group.home = group.home.marked(Edit::Edited);
     let group = with_card(group);
     contact::put_group(write, &group).await?;

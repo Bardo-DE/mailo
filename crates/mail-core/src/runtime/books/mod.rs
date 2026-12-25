@@ -107,7 +107,11 @@ pub async fn sync(
         contact::set_book_token(&mut write, &book.url, listing.token.as_deref()).await?;
         write.commit().await?;
     }
-    let (written, unwritten) = write_back::write_back(server, store, &book.url).await?;
+    // A book only read is never written to.
+    let (written, unwritten) = match book.read_only {
+        true => (0, Vec::new()),
+        false => write_back::write_back(server, store, &book.url).await?,
+    };
     Ok(Synced {
         changed: fetched,
         removed: gone,
@@ -138,7 +142,7 @@ async fn held_etags(
 
 /// Forget the cards at `hrefs`, whatever they were, and let go of the addresses they listed. How
 /// many were there.
-async fn drop_cards(
+pub(crate) async fn drop_cards(
     write: &mut Write,
     url: &str,
     source: &str,

@@ -94,3 +94,8 @@ pub const UPDATES: &str = "Updates";
 pub const INCOMING: &str = "Incoming";
 pub const OUTGOING: &str = "Outgoing";
 pub const SIGN_IN: &str = "Sign in";
+
+// Settings › Contacts › Contact Sync.
+pub const CONTACT_ACCOUNTS: &str = "Accounts";
+pub const ADDRESS_BOOKS: &str = "Address books";
+pub const ADD_ADDRESS_BOOK: &str = "Add address book";

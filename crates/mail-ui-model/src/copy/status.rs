@@ -561,3 +561,30 @@ pub const SENDING: &str = "Sending";
 pub const NOT_SENT: &str = "Not sent";
 /// On a draft's row, ahead of its words.
 pub const SENT: &str = "Sent";
+
+// Contact sync.
+pub const CONTACTS_OFF: &str = "Off.";
+pub const CONTACTS_WORKING: &str = "Working…";
+pub const CONTACTS_NOT_SYNCED: &str = "Not synced yet.";
+pub const CONTACTS_NOT_KEPT: &str = "No longer synced.";
+pub const CONTACTS_OTHER_ACCOUNTS: &str =
+    "For an account that isn’t listed, add its address book below.";
+
+/// Where the contacts of an account's provider are changed: they are only read here.
+pub fn contacts_read_only(provider: &str) -> String {
+    format!("Read-only. Change these contacts at {provider}.")
+}
+
+/// When contacts last synced, `seconds` ago.
+pub fn contacts_synced(seconds: u64) -> String {
+    let ago = |n: u64, unit: &str| match n {
+        1 => format!("Synced 1 {unit} ago."),
+        n => format!("Synced {n} {unit}s ago."),
+    };
+    match seconds {
+        0..60 => "Synced just now.".to_owned(),
+        60..3600 => ago(seconds / 60, "minute"),
+        3600..86_400 => ago(seconds / 3600, "hour"),
+        _ => ago(seconds / 86_400, "day"),
+    }
+}

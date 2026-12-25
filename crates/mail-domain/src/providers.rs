@@ -105,6 +105,9 @@ pub struct Provider {
     /// The folder archiving moves to over IMAP, when it has one by name.
     #[serde(default)]
     pub archive_folder: Option<String>,
+    /// Where its contacts are read, when they can be.
+    #[serde(default)]
+    pub contacts: Option<Contacts>,
     /// Its Graph API.
     #[serde(default)]
     pub graph: Option<Graph>,
@@ -223,6 +226,18 @@ pub enum Passwords {
     AppOnly,
     /// Password authentication is switched off; the mailbox needs OAuth.
     Refused,
+}
+
+/// A provider's contacts, read with the account's sign-in.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Contacts {
+    /// The OAuth scope reading them needs beyond a mail sign-in's.
+    pub scope: String,
+    /// The CardDAV address to start from. `None` where they are read through the provider's own
+    /// API (Microsoft Graph).
+    #[serde(default)]
+    pub carddav: Option<String>,
 }
 
 /// A folder path and the role it plays.

@@ -154,7 +154,7 @@ pub(crate) struct Shared {
     busy: AtomicUsize,
     /// Cancelled by a stop: ends every task but the act task, which ends once what it was given
     /// is applied.
-    stop: CancellationToken,
+    pub(crate) stop: CancellationToken,
     /// One more each time values were marked stale.
     moved: tokio::sync::watch::Sender<u64>,
     /// The same, for each set of parts a caller asked to hear alone: one more only when what was
