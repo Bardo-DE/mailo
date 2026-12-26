@@ -96,7 +96,6 @@ async fn what_a_search_brought_before_it_failed_is_marked_as_found() {
         since: None,
         synced: Vec::new(),
         plan: seed::plan("ada@example.test"),
-        untried: crate::runtime::server_drafts::Untried::Off,
     };
     let failed = courier
         .search(

@@ -809,7 +809,7 @@ async fn remove(
 impl Courier {
     /// The Drafts folder this account keeps copies of drafts in on its server.
     pub fn drafts_folder(&self) -> Option<String> {
-        server_drafts::folder(&self.plan.incoming, self.caps.as_ref()?, self.untried)
+        server_drafts::folder(&self.plan.incoming, self.caps.as_ref()?)
     }
 
     /// Bring this account's drafts and the copies of them on its server into step

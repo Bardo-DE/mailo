@@ -5,7 +5,7 @@
 //! A changed draft goes up from here as a new one, made from MIME, and the old one is moved to
 //! Deleted Items, and only while its `changeKey` is still the one known. Whether Graph keeps an
 //! uploaded draft's `Message-ID` is not documented: nothing here depends on it, as a copy is
-//! known by the id the server answers. Not yet seen on a real account.
+//! known by the id the server answers.
 
 use super::client::{bytes, json as read_json, said, segment, unless_gone};
 use super::pull::{values, with_query};

@@ -16,7 +16,6 @@ use crate::runtime::pass::{
 };
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
 use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
-use crate::runtime::server_drafts::Untried;
 use crate::runtime::turn::turn;
 use crate::runtime::wanted::{UNREADABLE_RETRY, Wanted, by_band, header_slice};
 use crate::runtime::{Logged, RuntimeError, SyncReport};
@@ -67,8 +66,6 @@ pub(crate) struct Courier {
     /// How the account receives and sends, which say who files the copy of a message sent and
     /// whether the server keeps the copies of drafts a client uploads.
     pub plan: AccountPlan,
-    /// Whether draft syncing that waits for a real account is turned on for this engine.
-    pub untried: Untried,
 }
 
 /// What the changes since the last pass came to.

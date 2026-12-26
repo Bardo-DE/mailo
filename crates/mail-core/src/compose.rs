@@ -8,7 +8,6 @@
 use crate::account::AccountError;
 use crate::attach::AttachError;
 use crate::error::{CoreError, Logged};
-use crate::runtime::server_drafts::Untried;
 use crate::write::CommitError;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
@@ -1110,8 +1109,7 @@ async fn drafts_on_server(reads: &mut impl Reads, account: &AccountId) -> Option
     let stored = mail_store::account::get(reads, account)
         .await
         .or_log("the account a draft is on could not be read")??;
-    let path =
-        crate::runtime::server_drafts::folder(&stored.plan.incoming, &stored.caps?, Untried::Off)?;
+    let path = crate::runtime::server_drafts::folder(&stored.plan.incoming, &stored.caps?)?;
     Some(MailboxRef {
         account: account.clone(),
         path,
@@ -1819,6 +1817,13 @@ mod server_copy_tests {
     }
 
     #[tokio::test]
+    async fn a_draft_on_a_microsoft_account_is_kept_on_its_server() {
+        let (_dir, store, draft) = writing(Incoming::Graph, &[SpecialUse::Drafts]).await;
+        assert!(kept(&store, draft.id, 3).await);
+        assert_eq!(queued(&store).await.len(), 1);
+    }
+
+    #[tokio::test]
     async fn nothing_is_queued_where_there_is_no_drafts_folder_to_keep_a_copy_in() {
         let pop3 = Incoming::Pop3 {
             endpoint: Endpoint {
@@ -1832,11 +1837,6 @@ mod server_copy_tests {
         let cases = [
             (imap(), Vec::new(), "the server named no Drafts folder"),
             (pop3, vec![SpecialUse::Drafts], "a maildrop has no folders"),
-            (
-                Incoming::Graph,
-                vec![SpecialUse::Drafts],
-                "Graph keeps no copy to replace",
-            ),
         ];
         for (incoming, roles, why) in cases {
             let (_dir, store, draft) = writing(incoming, &roles).await;
@@ -1882,25 +1882,5 @@ mod server_copy_tests {
                 .unwrap();
             assert_eq!(bytes, None, "{openpgp:?} {smime:?}");
         }
-    }
-
-    #[tokio::test]
-    async fn gmail_keeps_no_copy_of_a_draft_on_its_server() {
-        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
-        let gmail = AccountCaps {
-            archive: mail_domain::ArchiveMeans::DropInbox,
-            ..mail_store::testing::caps()
-        };
-        let mut write = store.write().await.unwrap();
-        mail_store::account::put_caps(&mut write, &id("acct-a"), &gmail)
-            .await
-            .unwrap();
-        write.commit().await.unwrap();
-        assert!(!kept(&store, draft.id, 3).await);
-        assert!(
-            queued(&store).await.is_empty(),
-            "{:?}",
-            queued(&store).await
-        );
     }
 }

@@ -15,38 +15,22 @@ use mail_domain::{
 };
 use mail_store::{Reads, Write};
 
-/// Draft syncing built against fakes, which waits for a look at a real account before it is
-/// switched on: Gmail's over IMAP, and Microsoft Graph's. [`Untried::Off`] everywhere but in a
-/// test that turns it on for one engine.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Untried {
-    #[default]
-    Off,
-    AwaitingARealAccount,
-}
-
 /// The Drafts folder an account on `incoming`, with these capabilities, keeps copies of its
 /// drafts in: `None` when it keeps none.
 ///
 /// The one rule of whether a draft is on the server at all, which keeping, removing and bringing
 /// in all ask. It takes a protocol whose server keeps what a client uploads
-/// ([`mail_domain::Caps::server_drafts`]: IMAP and JMAP, not POP3 or local folders) and a Drafts
-/// folder the server named: a guessed path is how a copy is lost.
+/// ([`mail_domain::Caps::server_drafts`]: IMAP, JMAP and Graph, not POP3 or local folders)
+/// and a Drafts folder the server named: a guessed path is how a copy is lost.
 ///
-/// Two more only as `untried` allows. Graph, which changes a draft in place. And Gmail over IMAP
-/// (an archive that drops the inbox label), where an `EXPUNGE` in `[Gmail]/Drafts` may only take
-/// the Drafts label off an old copy and leave it in All Mail, so a copy is moved to Trash and
-/// destroyed there, which takes `MOVE`. A JMAP server that names no archive has the same
-/// capabilities as Gmail, and keeps drafts.
-pub fn folder(incoming: &Incoming, caps: &AccountCaps, untried: Untried) -> Option<String> {
-    let tried = untried == Untried::AwaitingARealAccount;
-    let kept = match incoming {
-        Incoming::Graph => tried,
-        Incoming::Imap(_) if matches!(caps.archive, ArchiveMeans::DropInbox) => {
-            tried && caps.move_ext == MoveExt::Supported
-        }
-        _ => incoming.caps().server_drafts,
-    };
+/// Gmail over IMAP (an archive that drops the inbox label) takes `MOVE` too: an `EXPUNGE` in
+/// `[Gmail]/Drafts` may only take the Drafts label off an old copy and leave it in All Mail, so a
+/// copy is moved to Trash and destroyed there. A JMAP server that names no archive has the same
+/// capabilities as Gmail, and needs no `MOVE`.
+pub fn folder(incoming: &Incoming, caps: &AccountCaps) -> Option<String> {
+    let gmail =
+        matches!(incoming, Incoming::Imap(_)) && matches!(caps.archive, ArchiveMeans::DropInbox);
+    let kept = incoming.caps().server_drafts && (!gmail || caps.move_ext == MoveExt::Supported);
     if !kept {
         return None;
     }
@@ -211,24 +195,19 @@ mod tests {
             move_ext: MoveExt::Supported,
             ..caps(ArchiveMeans::DropInbox)
         };
-        let off = Untried::Off;
-        let on = Untried::AwaitingARealAccount;
-        assert_eq!(folder(&imap(), &plain, off), kept);
-        // Gmail and Graph wait for a real account.
-        assert_eq!(folder(&imap(), &gmail, off), None);
-        assert_eq!(folder(&imap(), &gmail, on), kept);
-        assert_eq!(folder(&Incoming::Graph, &plain, off), None);
-        assert_eq!(folder(&Incoming::Graph, &plain, on), kept);
+        assert_eq!(folder(&imap(), &plain), kept);
+        assert_eq!(folder(&imap(), &gmail), kept);
+        assert_eq!(folder(&Incoming::Graph, &plain), kept);
         // Without MOVE, Gmail has nowhere to put an old copy.
         let no_move = caps(ArchiveMeans::DropInbox);
-        assert_eq!(folder(&imap(), &no_move, on), None);
+        assert_eq!(folder(&imap(), &no_move), None);
         // A local account has no server to keep anything.
-        assert_eq!(folder(&Incoming::Local, &plain, on), None);
+        assert_eq!(folder(&Incoming::Local, &plain), None);
         // No folder named, nothing to keep a copy in: a guessed path is how a copy is lost.
         let nameless = AccountCaps {
             folders: FolderRoles::default(),
             ..plain
         };
-        assert_eq!(folder(&imap(), &nameless, on), None);
+        assert_eq!(folder(&imap(), &nameless), None);
     }
 }

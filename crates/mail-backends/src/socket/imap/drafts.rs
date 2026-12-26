@@ -2,9 +2,9 @@
 //! version: its address says which writing it is.
 //!
 //! On Gmail, where an `EXPUNGE` in Drafts may only take the Drafts label off a message and leave
-//! it in All Mail, a copy is moved to Trash and destroyed there, and only one this client put up.
-//! Without both `UIDPLUS` and `MOVE` nothing is done there at all. Neither has been seen on a
-//! real account.
+//! it in All Mail, a copy is moved to Trash. One this client put up is destroyed there; one written
+//! elsewhere is left in Trash, where the person can still find it. Without both `UIDPLUS` and
+//! `MOVE` nothing is done there at all.
 
 use super::Imap;
 use super::read::unasked;
@@ -69,11 +69,13 @@ impl Imap {
         }))
     }
 
-    /// Gmail's removal: to Trash, then destroyed there, where the server said it landed.
+    /// Gmail's removal: to Trash, and one this client put up is destroyed there, where the server
+    /// said it landed.
     async fn trash_draft(
         &self,
         caps: &AccountCaps,
         remote: &RemoteRef,
+        written: Written,
         cancel: &CancellationToken,
     ) -> Result<Removed, Error> {
         let RemoteRef::Imap { mailbox, .. } = remote else {
@@ -100,7 +102,7 @@ impl Imap {
             return Err(unasked("a move of a draft"));
         };
         let trashed: Vec<RemoteRef> = moved.into_iter().filter_map(|moved| moved.to).collect();
-        if !trashed.is_empty() {
+        if written == Written::Here && !trashed.is_empty() {
             self.run(Ask::Destroy { remotes: trashed }, cancel).await?;
         }
         Ok(Removed::Gone)
@@ -185,10 +187,7 @@ impl Drafts for Imap {
         Box::pin(async move {
             let caps = self.believed().await;
             if labelled(&caps) {
-                return match written {
-                    Written::Here => self.trash_draft(&caps, remote, cancel).await,
-                    Written::Elsewhere => Ok(Removed::Stays),
-                };
+                return self.trash_draft(&caps, remote, written, cancel).await;
             }
             let op = Ask::RemoveDraft {
                 remote: remote.clone(),

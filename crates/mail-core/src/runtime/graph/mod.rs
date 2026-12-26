@@ -7,7 +7,6 @@ pub mod push;
 
 use crate::runtime::courier::Courier;
 use crate::runtime::sending::Login;
-use crate::runtime::server_drafts::Untried;
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{Logged, RuntimeError, Searched, SyncReport};
 use jiff::{SignedDuration, Timestamp};
@@ -59,7 +58,6 @@ impl GraphEngine {
                 since: None,
                 synced: Vec::new(),
                 plan: plan.clone(),
-                untried: Untried::Off,
             },
         })
     }
@@ -176,13 +174,6 @@ impl GraphEngine {
         self.courier
             .body_of(&self.server, message, mine, cancel, now)
             .await
-    }
-
-    /// Sync this mailbox's drafts. It is built against a fake and waits for a look at a real
-    /// account ([`Untried`]).
-    pub fn with_graph_drafts_awaiting_a_real_account(mut self) -> Self {
-        self.courier.untried = Untried::AwaitingARealAccount;
-        self
     }
 
     /// Bring this account's drafts and the copies of them on its server into step

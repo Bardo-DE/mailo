@@ -89,7 +89,7 @@ impl Incoming {
                 fetches_one: true,
                 folder_tree: true,
                 writes_mailboxes: false,
-                server_drafts: false,
+                server_drafts: true,
             },
             Self::Jmap { .. } => Caps {
                 name: "JMAP",

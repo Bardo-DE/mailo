@@ -1,6 +1,6 @@
 //! Two devices on one account, passing a draft back and forth: the same cases for every server
 //! that keeps drafts. IMAP's is `server_drafts`'s, JMAP's is `jmap_fake`, and Graph's is here.
-//! Graph's is written from Microsoft's description of it, not from a tenant.
+//! Graph's is written from Microsoft's description of it.
 
 use crate::fixture::{IDENTITY, acct_account, now};
 use crate::jmap_fake;
@@ -330,8 +330,7 @@ impl Server {
                     held(token),
                 )
                 .unwrap()
-                .at(format!("http://127.0.0.1:{port}/v1.0/me"))
-                .with_graph_drafts_awaiting_a_real_account();
+                .at(format!("http://127.0.0.1:{port}/v1.0/me"));
                 Device {
                     store,
                     engine: Engine::Graph(Box::new(engine)),

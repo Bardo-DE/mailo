@@ -38,6 +38,9 @@ First public release.
   Cloudflare account of your own (`relay/`): set its address as the account's Push relay in
   Settings, and new mail arrives at once. Without one, or with it unreachable, the account polls
   as before.
+- Drafts are kept in the account's Drafts folder on IMAP, Gmail, JMAP and Microsoft accounts: start
+  one on one device and finish it on another. Drafts to be signed or encrypted stay on this
+  computer.
 
 ### Reading
 

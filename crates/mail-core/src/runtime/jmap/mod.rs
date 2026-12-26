@@ -5,7 +5,6 @@
 use crate::runtime::courier::Courier;
 use crate::runtime::pass::due_alarm;
 use crate::runtime::sending::Login;
-use crate::runtime::server_drafts::Untried;
 use crate::runtime::{RuntimeError, Searched, SyncReport, Woke};
 use jiff::Timestamp;
 use mail_auth::TokenSource;
@@ -67,7 +66,6 @@ impl JmapEngine {
                 since: None,
                 synced: Vec::new(),
                 plan,
-                untried: Untried::Off,
             },
             pushes: false,
             outbox_every: Duration::from_secs(15),

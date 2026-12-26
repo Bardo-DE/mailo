@@ -919,15 +919,12 @@ fn gmail(caps: AccountCaps) -> AccountCaps {
     }
 }
 
-/// A device on a Gmail server, with Gmail's drafts turned on or left off.
-async fn on_gmail(folder: &Shared, uidplus: bool, on: bool) -> Writing {
+/// A device on a Gmail server.
+async fn on_gmail(folder: &Shared, uidplus: bool) -> Writing {
     folder.lock().unwrap().moves = true;
     let imap = serve_imap(folder.clone(), uidplus).await;
     let smtp = serve_smtp(Arc::default()).await;
-    let mut it = device_of(imap, smtp, gmail).await;
-    if on {
-        it.engine = it.engine.with_gmail_drafts_awaiting_a_real_account();
-    }
+    let it = device_of(imap, smtp, gmail).await;
     save(&it.store, &it.draft).await;
     it
 }
@@ -941,7 +938,7 @@ async fn discard(store: &Store, id: DraftId) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn gmail_moves_an_old_copy_of_its_own_to_trash_and_destroys_it_there() {
     let folder: Shared = Arc::default();
-    let mut it = on_gmail(&folder, true, true).await;
+    let mut it = on_gmail(&folder, true).await;
     keep(&it.store, &it.draft).await;
     pass(&mut it, 0).await;
     write_on(&it.store, it.draft.id, "finished").await;
@@ -962,9 +959,9 @@ async fn gmail_moves_an_old_copy_of_its_own_to_trash_and_destroys_it_there() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn gmail_leaves_a_copy_another_client_wrote() {
+async fn gmail_moves_a_copy_another_client_wrote_to_trash_and_leaves_it_there() {
     let folder: Shared = Arc::default();
-    let mut it = on_gmail(&folder, true, true).await;
+    let mut it = on_gmail(&folder, true).await;
     discard(&it.store, it.draft.id).await;
     folder.lock().unwrap().held.push(Held {
         uid: 40,
@@ -983,18 +980,42 @@ async fn gmail_leaves_a_copy_another_client_wrote() {
     pass(&mut it, 2).await;
     assert!(texts(&it.store).await.is_empty());
     let folder = folder.lock().unwrap();
-    assert_eq!(folder.held.len(), 1, "{:?}", folder.commands);
-    assert!(!folder.commands.iter().any(|c| c.starts_with("UID MOVE")));
+    assert!(folder.held.is_empty(), "{:?}", folder.commands);
+    assert_eq!(folder.trash.len(), 1, "{:?}", folder.commands);
+    assert!(folder.trash[0].body.contains("from the phone"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn gmail_is_sent_nothing_without_uidplus_or_while_it_is_off() {
-    for (uidplus, on) in [(false, true), (true, false)] {
-        let folder: Shared = Arc::default();
-        let mut it = on_gmail(&folder, uidplus, on).await;
-        keep(&it.store, &it.draft).await;
-        pass(&mut it, 0).await;
-        assert_eq!(uploads(&folder), 0, "{uidplus} {on}");
-        assert_eq!(words(&texts(&it.store).await), ["to be continued"]);
-    }
+async fn a_draft_begun_in_gmail_and_changed_here_leaves_one_copy() {
+    let folder: Shared = Arc::default();
+    let mut it = on_gmail(&folder, true).await;
+    discard(&it.store, it.draft.id).await;
+    folder.lock().unwrap().held.push(Held {
+        uid: 40,
+        flags: vec!["\\Draft".to_owned()],
+        body: "From: Me <me@example.test>\r\nTo: bea@example.test\r\nSubject: elsewhere\r\n\
+               Message-ID: <else@example.test>\r\n\r\nfrom the phone\r\n"
+            .to_owned(),
+    });
+    folder.lock().unwrap().next_uid = 41;
+    pass(&mut it, 0).await;
+    let there = texts(&it.store).await;
+    write_on(&it.store, there[0].0, "finished").await;
+    pass(&mut it, 1).await;
+    pass(&mut it, 2).await;
+    assert_eq!(words(&texts(&it.store).await), ["finished"]);
+    let folder = folder.lock().unwrap();
+    assert_eq!(folder.held.len(), 1, "{:?}", folder.commands);
+    assert!(folder.held[0].body.contains("finished"));
+    assert_eq!(folder.trash.len(), 1, "{:?}", folder.commands);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gmail_is_sent_nothing_without_uidplus() {
+    let folder: Shared = Arc::default();
+    let mut it = on_gmail(&folder, false).await;
+    keep(&it.store, &it.draft).await;
+    pass(&mut it, 0).await;
+    assert_eq!(uploads(&folder), 0);
+    assert_eq!(words(&texts(&it.store).await), ["to be continued"]);
 }

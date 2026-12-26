@@ -7,7 +7,6 @@ use crate::runtime::courier::{Courier, PartBudget};
 use crate::runtime::pass::Look;
 use crate::runtime::pass::OUTBOX_LOOK;
 use crate::runtime::sending::{self, Login};
-use crate::runtime::server_drafts::Untried;
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{RuntimeError, Searched, SyncReport};
 use jiff::Timestamp;
@@ -127,7 +126,6 @@ impl ImapEngine {
                 since: None,
                 synced: Vec::new(),
                 plan,
-                untried: Untried::Off,
             },
             believed,
             secrets,
@@ -251,13 +249,6 @@ impl ImapEngine {
     /// connection is not held open with nothing to do until the next pass finds it stale.
     pub async fn let_go(&mut self) {
         self.server.let_go().await;
-    }
-
-    /// Sync Gmail's drafts as other accounts' are. It is built against a fake and waits for a
-    /// look at a real account ([`Untried`]).
-    pub fn with_gmail_drafts_awaiting_a_real_account(mut self) -> Self {
-        self.courier.untried = Untried::AwaitingARealAccount;
-        self
     }
 
     /// Bring this account's drafts and the copies of them on its server into step
