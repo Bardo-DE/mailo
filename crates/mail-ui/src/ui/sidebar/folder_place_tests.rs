@@ -416,7 +416,11 @@ async fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
         "a trashed row stayed"
     );
     // Undone, as a refused move is, it is back.
-    assert!(mail_core::client::testing::core::act::take_back(&store, &trashed).await);
+    assert!(
+        mail_core::client::testing::core::act::take_back(&store, &trashed)
+            .await
+            .is_ok()
+    );
     assert!(
         belongs(
             &crate::ui::fixtures::client(&store),

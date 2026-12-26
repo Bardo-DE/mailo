@@ -527,7 +527,7 @@ fn delete_forever_asks_in_a_window_of_its_own() {
         assert!(
             mail_core::act::perform(&store, lunch, mail_domain::Op::Trash)
                 .await
-                .is_some()
+                .is_ok()
         );
         let mut window = message_window(&store, lunch);
         let more = centre(&mut window, ".reader-head [aria-label=\"More\"]");

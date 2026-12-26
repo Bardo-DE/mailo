@@ -20,6 +20,7 @@ use crate::rules::RuleError;
 use crate::sync::SyncError;
 use crate::transfer::TransferError;
 use mail_domain::{Retry, Retryable};
+use mail_logic::act::Refused;
 use mail_logic::remedy::Remedy;
 use std::path::{Path, PathBuf};
 
@@ -74,6 +75,9 @@ pub enum CoreError {
     Stream(#[from] std::io::Error),
 
     // ---- what core's modules refuse
+    /// A change asked of mail that was not made ([`crate::act`]).
+    #[error(transparent)]
+    Act(#[from] Refused),
     #[error(transparent)]
     Message(#[from] MessageError),
     #[error(transparent)]

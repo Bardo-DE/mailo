@@ -385,7 +385,9 @@ async fn delete_draft_can_be_taken_back() {
         .unwrap_or_else(|| panic!("nothing to take back"));
     for part in &entry {
         assert!(
-            mail_core::client::testing::core::act::take_back(&store, part).await,
+            mail_core::client::testing::core::act::take_back(&store, part)
+                .await
+                .is_ok(),
             "{part:?}"
         );
     }

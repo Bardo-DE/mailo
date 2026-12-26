@@ -12,7 +12,7 @@ use mail_domain::{
 use super::{Entry, get, touch};
 use crate::codec::{self, from_json};
 use crate::transaction::sealed::Sealed;
-use crate::{Areas, Reads, StoreError, Write, draft, folder, label, message, thread};
+use crate::{Areas, Reads, StoreError, Write, draft, folder, label, message, not_done, thread};
 
 const DELETE: &str = include_str!("../../sql/outbox/delete.sql");
 const RETRY: &str = include_str!("../../sql/outbox/retry.sql");
@@ -30,7 +30,10 @@ pub enum Settle {
     Failed { reason: String, retry: Retry },
     /// Refused for good after the server had done it for some of its messages: those of `done`
     /// keep what was done to them, and the rest of the undo is put back.
-    InPart { done: Vec<MessageId> },
+    InPart {
+        reason: String,
+        done: Vec<MessageId>,
+    },
 }
 
 /// What settling did.
@@ -63,7 +66,7 @@ pub struct Undone {
 /// Records how an attempt of an entry ended. A failure that can be retried waits the backoff
 /// (`mail_logic::outbox::retry_wait`), one that waits on the person is parked for a day, and one
 /// that is refused for good drops the entry and puts back its undo, except where the server did
-/// it already. [`StoreError::Unreadable`] when the undo of an entry given up cannot be read: the
+/// it already, and keeps that it did not happen ([`crate::not_done`]). [`StoreError::Unreadable`] when the undo of an entry given up cannot be read: the
 /// entry stays.
 pub async fn settle(
     write: &mut Write,
@@ -86,9 +89,15 @@ pub async fn settle(
         Settle::Failed { reason, retry } => match retry {
             Retry::Now | Retry::After(_) => retrying(write, &entry, &retry, &reason, now).await,
             Retry::NeedsReauth | Retry::NeedsGrant => parked(write, &entry, &reason, now).await,
-            Retry::Fatal => Ok(Settled::Undone(give_up(write, id, &[], now).await?)),
+            Retry::Fatal => {
+                not_done::keep(write, &entry, &reason, now).await?;
+                Ok(Settled::Undone(give_up(write, id, &[], now).await?))
+            }
         },
-        Settle::InPart { done } => Ok(Settled::Undone(give_up(write, id, &done, now).await?)),
+        Settle::InPart { reason, done } => {
+            not_done::keep(write, &entry, &reason, now).await?;
+            Ok(Settled::Undone(give_up(write, id, &done, now).await?))
+        }
     }
 }
 

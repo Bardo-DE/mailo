@@ -8,7 +8,7 @@ use crate::ui::style::css;
 use mail_core::client::Client;
 
 use dioxus::prelude::*;
-use mail_domain::{Change, ChangeId, Hue, Label, LabelId, Patch};
+use mail_domain::{Hue, Label, LabelId};
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::controls::radio_group::Arrangement;
@@ -48,20 +48,9 @@ pub(super) fn choices() -> Vec<Choice<Option<Hue>>> {
 /// writer may be held by a sync.
 fn keep(label: &Label, hue: Option<Hue>) {
     let client = mail_ui_kit::live::client();
-    let changed = Label {
-        color: hue,
-        ..label.clone()
-    };
-    let patch = Patch {
-        id: ChangeId::generate(),
-        changes: vec![Change::LabelUpsert(changed)],
-    };
-    let account = label.account.clone();
+    let id = label.id;
     spawn(async move {
-        let done = client
-            .stored()
-            .apply(account, &patch, jiff::Timestamp::now())
-            .await;
+        let done = client.stored().set_label_colour(id, hue).await;
         if let Err(why) = done {
             tell(why.to_string(), Follow::Nothing);
         }

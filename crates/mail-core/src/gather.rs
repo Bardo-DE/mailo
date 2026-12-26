@@ -68,24 +68,11 @@ fn account_of(stored: StoredAccount, settings: &Settings) -> Account {
     }
 }
 
-/// Every account as what an act is decided over: whether it has a server, and what that server was
-/// last seen to support. What an act never reads (how often an account is synced, whether the
-/// person paused it) is left as the defaults. With none known, which makes an act here alone, when
-/// the accounts cannot be read: the reason is logged.
-pub async fn acting_accounts(reads: &mut impl Reads) -> Accounts {
-    accounts_in(reads, &Settings::default())
-        .await
-        .or_log_default("the accounts could not be read to act on mail")
-}
-
-/// [`acting_accounts`], read in a snapshot of its own.
-pub async fn acting_accounts_of(store: &Store) -> Accounts {
-    let read = async {
-        let mut read = store.read().await?;
-        Ok::<_, StoreError>(acting_accounts(&mut read).await)
-    };
-    read.await
-        .or_log_default("the accounts could not be read to act on mail")
+/// Every account as what an act is decided over: whether it has a server, whether it is paused, and
+/// what its server was last seen to support. What an act never reads (how often an account is
+/// synced) is left as the defaults.
+pub async fn acting_accounts(reads: &mut impl Reads) -> Result<Accounts, StoreError> {
+    accounts_in(reads, &Settings::default()).await
 }
 
 /// The conversation `thread` and every message of it, for an act to be decided over. `None` when
@@ -103,18 +90,6 @@ pub async fn thread_view(
             },
             messages,
         }))
-}
-
-/// The label that marks junk on `account`, if it has one.
-pub async fn junk_label(
-    reads: &mut impl Reads,
-    account: &mail_domain::AccountId,
-) -> Result<Option<mail_domain::LabelId>, StoreError> {
-    Ok(mail_store::label::list(reads, account)
-        .await?
-        .into_iter()
-        .find(|l| l.name.eq_ignore_ascii_case(mail_logic::junk::JUNK_LABEL))
-        .map(|l| l.id))
 }
 
 /// What an arrival is decided over, read: the account's rules and labels, the VIPs, the user's
@@ -311,11 +286,7 @@ pub async fn sending(
     let draft = crate::read::draft(reads, draft)
         .await?
         .ok_or(StoreError::NotFound { what: "draft" })?;
-    let has_server = !acting_accounts(reads)
-        .await
-        .local()
-        .contains(&draft.account);
-    crate::compose::freeze::admits(&draft, has_server)?;
+    crate::compose::freeze::admits(&draft, &acting_accounts(reads).await?)?;
     let identity =
         crate::compose::identity_of(reads, draft.account.clone(), Some(draft.identity)).await?;
     let parent = match draft.in_reply_to {

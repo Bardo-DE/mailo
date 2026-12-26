@@ -68,9 +68,9 @@ async fn copies_queued(store: &Store) -> usize {
 }
 
 /// Delete forever what `thread` holds in Trash or Spam, in a write of its own.
-async fn destroyed(store: &Store, thread: ThreadId) -> Option<Vec<MessageId>> {
+async fn destroyed(store: &Store, thread: ThreadId) -> Result<Vec<MessageId>, CoreError> {
     let mut write = store.write().await.unwrap();
-    let gone = destroy(&mut write, On::Conversation(thread)).await.unwrap();
+    let gone = destroy(&mut write, On::Conversation(thread)).await;
     write.commit().await.unwrap();
     gone
 }
@@ -94,7 +94,7 @@ async fn a_copy_is_taken_back_only_while_it_is_still_waiting_for_the_server() {
     assert_eq!(copies_queued(&store).await, 1);
     assert!(in_projects(&store).await);
     assert!(
-        take_back(&store, &waiting).await,
+        take_back(&store, &waiting).await.is_ok(),
         "refused while it was waiting"
     );
     assert!(!in_projects(&store).await);
@@ -110,7 +110,7 @@ async fn a_copy_is_taken_back_only_while_it_is_still_waiting_for_the_server() {
     // The server took it: nothing waits.
     clear_outbox(&store).await;
     assert!(
-        !take_back(&store, &sent).await,
+        take_back(&store, &sent).await.is_err(),
         "taken back after the server made it"
     );
     assert!(
@@ -163,7 +163,7 @@ async fn an_act_on_an_account_with_a_server_queues_its_half_and_one_without_queu
         0,
         "a local account's outbox is never drained"
     );
-    assert!(take_back(&local, &undo).await);
+    assert!(take_back(&local, &undo).await.is_ok());
     assert_eq!(queued(&local).await, 0);
 }
 
@@ -205,23 +205,11 @@ async fn a_change_the_system_makes_is_local_and_leaves_the_server_out() {
     let (_dir, store, thread, _) = store_with_a_copy_target().await;
     let system = async |op: Op| {
         let mut write = store.write().await.unwrap();
-        crate::snooze::apply(&mut write, thread, op, at(5))
+        crate::snooze::set(&mut write, thread, op, at(5))
             .await
             .unwrap();
         write.commit().await.unwrap();
     };
-    system(Op::Archive).await;
-    assert_eq!(
-        queued(&store).await,
-        0,
-        "archiving is not told to the server from here"
-    );
-    assert!(
-        messages_of(&store, thread)
-            .await
-            .iter()
-            .all(|m| m.mailbox == MailboxRole::Archive)
-    );
     system(Op::SetSnooze(Snooze::Until(at(900)))).await;
     let mut read = store.read().await.unwrap();
     assert_eq!(
@@ -251,7 +239,7 @@ async fn taking_back_a_move_withdraws_its_own_entry_and_no_other() {
         .await
         .expect("filed");
     assert_eq!(queued(&store).await, 2);
-    assert!(take_back(&store, &first).await);
+    assert!(take_back(&store, &first).await.is_ok());
     let left = outbox_ops(&store, &account()).await;
     assert_eq!(left.len(), 1, "{left:?}");
     assert!(matches!(&left[0], ProtoOp::File { .. }));
@@ -276,7 +264,7 @@ async fn a_move_stays_queued_when_a_later_operation_acts_on_the_same_message() {
         .await
         .expect("marked");
     assert_eq!(queued(&store).await, 2);
-    assert!(take_back(&store, &filed).await);
+    assert!(take_back(&store, &filed).await.is_ok());
     let ops = outbox_ops(&store, &account()).await;
     assert!(
         ops.iter().any(|op| matches!(op, ProtoOp::File { .. })),
@@ -308,7 +296,7 @@ async fn a_move_the_server_has_been_tried_with_is_not_withdrawn() {
     .await
     .unwrap();
     write.commit().await.unwrap();
-    assert!(take_back(&store, &filed).await);
+    assert!(take_back(&store, &filed).await.is_ok());
     let ops = outbox_ops(&store, &account()).await;
     assert!(
         ops.iter().any(|op| matches!(op, ProtoOp::File { .. })),
@@ -331,13 +319,16 @@ async fn an_act_or_an_undo_the_server_cannot_be_told_is_not_done_here_either() {
     let there = role(&store).await;
     assert_ne!(there, MailboxRole::Inbox);
     refuse_outbox_writes(&store).await;
-    assert!(!take_back(&store, &archived).await, "said to be taken back");
+    assert!(
+        take_back(&store, &archived).await.is_err(),
+        "said to be taken back"
+    );
     assert_eq!(role(&store).await, there, "taken back here alone");
 
     let (_dir, store, thread, _) = store_with_a_copy_target().await;
     refuse_outbox_writes(&store).await;
     assert!(
-        perform(&store, thread, Op::Archive).await.is_none(),
+        perform(&store, thread, Op::Archive).await.is_err(),
         "said to be done"
     );
     assert_eq!(

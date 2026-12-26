@@ -318,9 +318,7 @@ impl<'a> Fold<'a> {
         else {
             return;
         };
-        let thread = self.views[index].thread.summary.id;
         let act = Act {
-            thread,
             target: Target::Messages(vec![id]),
             op,
         };

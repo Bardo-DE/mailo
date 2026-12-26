@@ -162,7 +162,10 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
             };
             if !done.is_empty() {
                 return Settled {
-                    then: vec![Then::SettleRow(Settle::InPart { done })],
+                    then: vec![Then::SettleRow(Settle::InPart {
+                        reason: said.clone(),
+                        done,
+                    })],
                     heard,
                     notes: vec![said],
                     submitted: false,
@@ -407,7 +410,10 @@ mod tests {
         let settled = settle(&op, Login::Apart, part(&error), now());
         assert_eq!(
             settled.then,
-            [Then::SettleRow(Settle::InPart { done: kept.clone() })]
+            [Then::SettleRow(Settle::InPart {
+                reason: "done in part".to_owned(),
+                done: kept.clone()
+            })]
         );
         assert_eq!(settled.notes, ["done in part"]);
         assert!(settled.halt);

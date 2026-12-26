@@ -9,6 +9,7 @@ use mail_core::error::CoreError;
 use mail_core::profile::ProfileError;
 use mail_core::rules::RuleError;
 use mail_domain::OAuthIssuer;
+use mail_logic::act::Refused;
 use mail_logic::remedy::{Remedy, SignInWith};
 
 /// The step, as a clause that reads after the failure's own words.
@@ -17,6 +18,7 @@ pub fn words(remedy: &Remedy) -> String {
         Remedy::Sync => "run `mailo sync` and try again".to_owned(),
         Remedy::AddAccount => "`mailo account add <address>` adds one".to_owned(),
         Remedy::ReAddAccount => "`mailo account add <address>` adds it again".to_owned(),
+        Remedy::Resume { address } => format!("`mailo account resume {address}` syncs it again"),
         Remedy::ListAccounts => "`mailo account list` says which there are".to_owned(),
         Remedy::Folders { address, folder } => format!(
             "`mailo folder list {address}` shows them, and `mailo folder new {address} \
@@ -136,8 +138,8 @@ fn profile_step(why: &ProfileError) -> Option<String> {
     })
 }
 
-/// The command-line flag that mends a failure whose words name none: core does not know the
-/// flags are called that, so the terminal says them.
+/// The flag or command that mends a failure whose words name none: core does not know they
+/// are called that, so the terminal says them.
 fn flag_for(failure: &CoreError) -> Option<&'static str> {
     Some(match failure {
         CoreError::Account(AccountError::NotNamed) => "name it with --account you@example.com",
@@ -146,6 +148,7 @@ fn flag_for(failure: &CoreError) -> Option<&'static str> {
             "leave out --to-mailbox to keep the mail on this computer"
         }
         CoreError::Draft(DraftError::SendTimePassed { .. }) => "to send it now, leave out --at",
+        CoreError::Act(Refused::NothingToDelete) => "`mailo trash` moves it there",
         CoreError::Rule(RuleError::EndBeforeStart) => "--until has to be after --from",
         _ => return None,
     })

@@ -357,7 +357,7 @@ async fn undoing_spam_and_not_spam_leaves_the_counts_as_they_were() {
         .await
         .unwrap();
     assert_eq!(counts(&store).await, (before.0 + 1, before.1));
-    assert!(crate::act::take_back(&store, &spam).await);
+    assert!(crate::act::take_back(&store, &spam).await.is_ok());
     assert_eq!(counts(&store).await, before, "Spam, undone");
 
     // Not Spam: from the Spam folder back out.
@@ -369,7 +369,7 @@ async fn undoing_spam_and_not_spam_leaves_the_counts_as_they_were() {
         .unwrap();
     // Spam taught spam, then Not Spam turned it to ham.
     assert_eq!(counts(&store).await, (before.0, before.1 + 1));
-    assert!(crate::act::take_back(&store, &restored).await);
+    assert!(crate::act::take_back(&store, &restored).await.is_ok());
     assert_eq!(
         counts(&store).await,
         (before.0, before.1),
@@ -416,6 +416,6 @@ async fn taking_the_junk_label_off_teaches_not_spam() {
         .await
         .unwrap();
     assert_eq!(ham().await, before + 1);
-    assert!(crate::act::take_back(&store, &off).await);
+    assert!(crate::act::take_back(&store, &off).await.is_ok());
     assert_eq!(ham().await, before);
 }

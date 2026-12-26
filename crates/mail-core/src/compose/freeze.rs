@@ -28,6 +28,7 @@ use mail_domain::{
     BlobHash, Change, ChangeId, Commit, Draft, Expect, Identity, Message, Patch, Queue,
     RemoteIntent, Resolve, Row, SendState, ThreadId, Unplaced,
 };
+use mail_logic::accounts::Accounts;
 use mail_logic::protection::Ask;
 use mail_store::Reads;
 
@@ -62,10 +63,10 @@ impl Ids {
     }
 }
 
-/// Whether a draft in this state may be sent at all, and from an account that has (or has not) a
-/// server. The first thing the send decides, before anything else is read, so a draft that cannot
+/// Whether a draft in this state may be sent at all, and from its account among `accounts`: one that
+/// has a server and is not paused. The first thing the send decides, before anything else is read, so a draft that cannot
 /// be sent says so before its identity or attachments are looked for.
-pub fn admits(draft: &Draft, has_server: bool) -> Result<(), CoreError> {
+pub fn admits(draft: &Draft, accounts: &Accounts) -> Result<(), CoreError> {
     match draft.state {
         SendState::Sent { at, .. } => return Err(CoreError::from(DraftError::SentAt { at })),
         SendState::Sending => return Err(CoreError::from(DraftError::AlreadySending)),
@@ -76,8 +77,16 @@ pub fn admits(draft: &Draft, has_server: bool) -> Result<(), CoreError> {
     }
     // Refused before anything is built or queued: an entry in the outbox of an account with no
     // server would sit there for ever, and the draft would say "queued" the whole time.
-    if !has_server {
+    if !accounts.has_server(&draft.account) {
         return Err(crate::runtime::RuntimeError::NoServer("send from").into());
+    }
+    // So would one of a paused account, until it is no longer paused.
+    if let Some(account) = accounts.get(&draft.account)
+        && account.paused
+    {
+        return Err(CoreError::from(DraftError::AccountPaused {
+            address: account.address.clone(),
+        }));
     }
     Ok(())
 }
@@ -336,7 +345,11 @@ impl Frozen {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_domain::{Address, DraftId, IdentityId, IsDefault, ReceiptRequest};
+    use mail_domain::{
+        AccountPlan, Address, AuthPlan, DraftId, Endpoint, IdentityId, Incoming, IsDefault,
+        Outgoing, ReceiptRequest, SaslMech, Tls, Username,
+    };
+    use mail_logic::accounts::Account;
 
     fn at(n: i64) -> Timestamp {
         Timestamp::from_second(1_700_000_000 + n).unwrap()
@@ -598,6 +611,32 @@ mod tests {
         );
     }
 
+    fn plan(incoming: Incoming) -> AccountPlan {
+        AccountPlan {
+            address: "me@example.test".to_owned(),
+            incoming,
+            outgoing: Outgoing::Nowhere,
+            auth: AuthPlan::Password {
+                username: Username::SameAsAddress,
+                sasl: vec![SaslMech::Plain],
+            },
+            identities: Vec::new(),
+        }
+    }
+
+    /// The draft's account, which has a server.
+    fn here(paused: bool) -> Accounts {
+        let server = Incoming::Imap(Endpoint {
+            host: "imap.example.test".to_owned(),
+            port: 993,
+            tls: Tls::Implicit,
+        });
+        Accounts::fixture([Account {
+            paused,
+            ..Account::new(account(), "me@example.test", plan(server), None)
+        }])
+    }
+
     #[test]
     fn a_draft_that_cannot_be_sent_says_so_before_anything_is_read_for_it() {
         let sent = SendState::Sent {
@@ -605,19 +644,29 @@ mod tests {
             message: None,
         };
         assert!(matches!(
-            admits(&draft(sent), true),
+            admits(&draft(sent), &here(false)),
             Err(CoreError::Draft(DraftError::SentAt { .. }))
         ));
         assert!(matches!(
-            admits(&draft(SendState::Sending), true),
+            admits(&draft(SendState::Sending), &here(false)),
             Err(CoreError::Draft(DraftError::AlreadySending))
         ));
+        assert!(matches!(
+            admits(&draft(SendState::Editing), &here(true)),
+            Err(CoreError::Draft(DraftError::AccountPaused { .. }))
+        ));
+        let local = Accounts::fixture([Account::new(
+            account(),
+            "me@example.test",
+            plan(Incoming::Local),
+            None,
+        )]);
         assert!(
-            admits(&draft(SendState::Editing), false).is_err(),
+            admits(&draft(SendState::Editing), &local).is_err(),
             "no server"
         );
         for state in [SendState::Editing, SendState::Queued] {
-            assert!(admits(&draft(state), true).is_ok());
+            assert!(admits(&draft(state), &here(false)).is_ok());
         }
     }
 }

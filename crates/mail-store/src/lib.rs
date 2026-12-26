@@ -28,6 +28,7 @@ mod keyset;
 pub mod label;
 pub mod message;
 mod migrate;
+pub mod not_done;
 pub mod others;
 pub mod outbox;
 pub mod remote;

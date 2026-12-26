@@ -513,6 +513,7 @@ async fn a_refusal_after_part_was_done_puts_back_only_the_rest() {
         &store,
         id,
         Settle::InPart {
+            reason: "over quota".to_owned(),
             done: vec![messages[0]],
         },
         2_000,
@@ -525,6 +526,32 @@ async fn a_refusal_after_part_was_done_puts_back_only_the_rest() {
     );
     assert_eq!(read_state(&store, messages[1]).await, ReadState::Unread);
     assert_eq!(unread(&store, thread).await, 1);
+}
+
+#[tokio::test]
+async fn what_a_server_refused_is_kept_until_it_is_put_away() {
+    let (_dir, store, ada, _identity) = setup().await;
+    let (_, messages) = thread_of(&store, &ada, 1, 1).await;
+    let kept = async || {
+        let mut read = store.read().await.unwrap();
+        crate::not_done::list(&mut read).await.unwrap()
+    };
+    let id = queue_read(&store, &ada, &messages, unread_undo(&messages), None, 1_000).await;
+    let refused = |retry| Settle::Failed {
+        reason: "read-only".to_owned(),
+        retry,
+    };
+    settle_as(&store, id, refused(Retry::Now), 2_000).await;
+    assert_eq!(kept().await, [], "still to be tried");
+    settle_as(&store, id, refused(Retry::Fatal), 3_000).await;
+    let [one] = &kept().await[..] else {
+        panic!("one kept");
+    };
+    assert_eq!((one.why.as_str(), one.at), ("read-only", at(3_000)));
+    assert_eq!(one.account, ada);
+    assert!(one.subject.is_some());
+    committed!(store, w => crate::not_done::remove(&mut w, one.id).await.unwrap());
+    assert_eq!(kept().await, []);
 }
 
 #[tokio::test]

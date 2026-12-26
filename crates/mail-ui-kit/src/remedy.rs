@@ -16,6 +16,7 @@ pub fn words(remedy: &Remedy) -> String {
         Remedy::AddAccount => "Add an account in Settings".to_owned(),
         Remedy::ReAddAccount => "Add the account again in Settings".to_owned(),
         Remedy::ListAccounts => "Check the address against your accounts".to_owned(),
+        Remedy::Resume { address } => mail_ui_model::copy::errors::turn_on_syncing(address),
         Remedy::Folders { folder, .. } => {
             format!("Choose a folder that exists, or make \u{201c}{folder}\u{201d} first")
         }

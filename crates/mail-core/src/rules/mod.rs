@@ -266,7 +266,7 @@ pub async fn run(
         } => {
             let mut read = store.read().await?;
             let (account, rule) = named_rule(&mut read, accounts, name, account.as_deref()).await?;
-            let caps = crate::act::caps_here(&mut read, &account.id, now).await;
+            let caps = crate::act::caps_here(&mut read, &account.id, now).await?;
             // Each batch of the run is a transaction of its own: none is held meanwhile.
             drop(read);
             let within = folder.as_ref().map_or(Filter::All, |path| {

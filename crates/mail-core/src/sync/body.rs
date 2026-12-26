@@ -37,16 +37,9 @@ impl crate::mail::SyncOps<'_> {
         .map_err(|e| fatal(e.to_string()))?
         .record
         .account;
-        let Some(account) = connected_one(&accounts, &owner) else {
-            return Err(fatal(
-                match crate::gather::unreadable(store, &owner).await {
-                    Some(why) => why.to_string(),
-                    None => {
-                        "the account this message belongs to is no longer configured".to_owned()
-                    }
-                },
-            ));
-        };
+        let account = reached(store, &accounts, &owner)
+            .await
+            .map_err(|why| fatal(why.to_string()))?;
         let run = Run {
             store,
             secrets,

@@ -224,7 +224,7 @@ async fn a_muted_conversations_reply_arrives_read_and_archived_on_a_jmap_account
     assert!(
         mail_core::act::perform(&s.store, thread, Op::SetMute(Mute::Muted))
             .await
-            .is_some()
+            .is_ok()
     );
 
     let reply = s.fake.state.lock().unwrap().deliver(

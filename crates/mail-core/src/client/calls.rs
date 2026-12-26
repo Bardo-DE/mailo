@@ -6,7 +6,6 @@
 //! store. Each file is one target module's calls, so the module's conversion edits its file alone.
 //! They are `async`: the module functions they call read or write through a transaction.
 
-mod act;
 mod attach;
 mod compose;
 mod compose_modes;
@@ -46,7 +45,6 @@ mod sync_caps;
 mod template;
 mod transfer;
 
-pub use act::Act;
 pub use attach::Attach;
 pub use compose::Compose;
 pub use contacts::Contacts;

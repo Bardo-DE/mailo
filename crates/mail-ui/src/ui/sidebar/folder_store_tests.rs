@@ -137,11 +137,15 @@ async fn made_renamed_and_deleted_through_the_window_and_each_undone() {
     assert_eq!(queued(&store).await, 3, "each was queued for the server");
 
     // Undone newest first, as ⌘Z does, and each tells the server the reverse.
-    assert!(take_back(&store, gone.undo.as_ref().unwrap()).await);
+    assert!(take_back(&store, gone.undo.as_ref().unwrap()).await.is_ok());
     assert_eq!(drawn(&store).await, "Projects (2026, Bills), 收據");
-    assert!(take_back(&store, moved.undo.as_ref().unwrap()).await);
+    assert!(
+        take_back(&store, moved.undo.as_ref().unwrap())
+            .await
+            .is_ok()
+    );
     assert_eq!(drawn(&store).await, "Projects (2026, Receipts), 收據");
-    assert!(take_back(&store, made.undo.as_ref().unwrap()).await);
+    assert!(take_back(&store, made.undo.as_ref().unwrap()).await.is_ok());
     assert_eq!(drawn(&store).await, before);
     let sent: Vec<ProtoOp> = seed::outbox_ops(&store, &acct_imap()).await;
     assert_eq!(
@@ -179,7 +183,7 @@ async fn following_is_undone_too_and_a_refusal_changes_nothing() {
     .unwrap();
     assert_eq!(done.said, "Stopped following “收據”");
     assert_eq!(drawn(&store).await, "Projects (2026)");
-    assert!(take_back(&store, done.undo.as_ref().unwrap()).await);
+    assert!(take_back(&store, done.undo.as_ref().unwrap()).await.is_ok());
     assert_eq!(drawn(&store).await, "Projects (2026), 收據");
 
     let before = seed::outbox_ops(&store, &acct_imap()).await.len();

@@ -35,6 +35,19 @@ pub fn drafts_on_server_only(count: u64) -> String {
     }
 }
 
+/// Over the list, what was asked of a mail server and did not happen there, the newest about the
+/// message called `subject`, if it is still held.
+pub fn not_done_on_server(count: usize, subject: Option<&str>) -> String {
+    match (count, subject) {
+        (1, Some(subject)) => format!(
+            "The mail server did not change “{}”",
+            mail_domain::subject_or_none(subject)
+        ),
+        (1, None) => "A change did not happen on the mail server".to_owned(),
+        (count, _) => format!("{count} changes did not happen on the mail server"),
+    }
+}
+
 /// What Apply Rules did.
 pub fn rules_applied(acted: usize) -> String {
     match acted {

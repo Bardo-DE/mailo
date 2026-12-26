@@ -7,14 +7,15 @@
 //! and what leaves the outbox with it.
 
 use crate::accounts::Accounts;
+use crate::conversation::{Whereabouts, offers};
 use crate::undo::{Undo, reverse_intent};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, ArchiveMeans, Change, Commit, Condstore, ExpungeMeans, FolderRoles, Judged,
-    LabelId, MailboxRole, Membership, Message, MessageId, MoveExt, Op, OutboxId, Patch, ProtoOp,
-    Queue, RemoteIntent, Resolve, Row, ServerLabels, ServerThreads, Supported, Target, Thread,
-    ThreadId, Unplaced, WatchMode,
+    AccountCaps, ArchiveMeans, Change, Commit, Condstore, ExpungeMeans, FolderRoles, Judged, Label,
+    LabelId, MailboxRole, MailboxSet, Membership, Message, MessageId, MoveExt, Op, OpKind,
+    OutboxId, Patch, ProtoOp, Queue, RemoteIntent, Resolve, Row, ServerLabels, ServerThreads,
+    Supported, Target, Thread, ThreadSummary, Unplaced, WatchMode,
 };
 
 /// What the server was last seen to support, or, before the first sync, nothing: a change is then
@@ -126,34 +127,20 @@ impl ThreadView {
     }
 }
 
-/// What acts are decided over.
+/// What an act is decided over: the conversation as it stands, the accounts, and the labels of the
+/// account the conversation is on.
 #[derive(Debug, Clone, Copy)]
 pub struct ActSnapshot<'a> {
-    pub threads: &'a [ThreadView],
+    pub view: &'a ThreadView,
     pub accounts: &'a Accounts,
-    /// The label that marks junk on each account that has one, for taking it off to say Not Spam.
-    pub junk_labels: &'a [(AccountId, LabelId)],
-}
-
-impl ActSnapshot<'_> {
-    fn thread(&self, id: ThreadId) -> Option<&ThreadView> {
-        self.threads
-            .iter()
-            .find(|view| view.thread.summary.id == id)
-    }
-
-    fn junk_label(&self, account: &AccountId) -> Option<LabelId> {
-        self.junk_labels
-            .iter()
-            .find(|(of, _)| of == account)
-            .map(|(_, label)| *label)
-    }
+    /// Every label of the conversation's account: an act names no other, and the one that marks
+    /// junk is what is taken off to say Not Spam.
+    pub labels: &'a [Label],
 }
 
 /// One operation on a conversation, or some of its messages.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Act {
-    pub thread: ThreadId,
     pub target: Target,
     pub op: Op,
 }
@@ -165,35 +152,83 @@ pub struct Acted {
     pub undo: Undo,
 }
 
-/// Decide each act, in order. An act on a conversation the snapshot does not hold, or that holds
-/// no message, is left out.
+/// Why something asked of mail was not done. Nothing changed, here or on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refused {
+    #[error("it is no longer here")]
+    Gone,
+    /// Doing it would change nothing.
+    #[error("it is so already")]
+    Already,
+    /// It is not where this can be done to it ([`crate::conversation::offers`]).
+    #[error("{}", not_offered(*.0))]
+    NotOffered(OpKind),
+    #[error("that label belongs to another account")]
+    LabelElsewhere,
+    /// Only what is in Trash or Spam is deleted for good.
+    #[error("nothing in it is in Trash or Spam")]
+    NothingToDelete,
+    /// The server has it by now, or cannot be told the reverse.
+    #[error("it can no longer be taken back")]
+    TooLate,
+    /// The account it is on is not among those that could be read, so what its server would have
+    /// to be told is not known.
+    #[error("the account it is on could not be read")]
+    UnknownAccount,
+}
+
+impl Refused {
+    /// Whether what was asked holds anyway, or was never for this one: among several chosen
+    /// together it is passed over without a word.
+    pub fn passed_over(self) -> bool {
+        matches!(self, Refused::Already | Refused::NotOffered(_))
+    }
+}
+
+fn not_offered(kind: OpKind) -> &'static str {
+    match kind {
+        OpKind::Archive => "only mail in the inbox can be archived",
+        OpKind::Restore => "only mail in Archive, Trash or Spam can go back to the inbox",
+        OpKind::Spam => "your own mail is not made spam",
+        _ => "that cannot be done where it is",
+    }
+}
+
+/// Decide `act`, or say why it is refused.
 ///
 /// The commit is the operation's patch, its server half when the account has a server, and what
 /// the junk filter learns: Spam and Not Spam teach it, as Mail's Junk and Not Junk do, from the
 /// messages as they were, since what is learned is what they said and not where they went.
-pub fn act(snapshot: &ActSnapshot<'_>, acts: &[Act], now: Timestamp) -> Vec<Acted> {
-    acts.iter()
-        .filter_map(|act| decide(snapshot, act, now))
-        .collect()
-}
-
-fn decide(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Option<Acted> {
-    let view = snapshot.thread(act.thread)?;
-    let account = view.messages.first().map(|m| m.account.clone())?;
+pub fn act(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Result<Acted, Refused> {
+    let ActSnapshot {
+        view,
+        accounts,
+        labels,
+    } = *snapshot;
+    let account = view
+        .messages
+        .first()
+        .map(|m| m.account.clone())
+        .ok_or(Refused::Gone)?;
+    if accounts.get(&account).is_none() {
+        return Err(Refused::UnknownAccount);
+    }
+    admits(view, act, labels)?;
     // What the server actually supports, which is the only thing that decides whether an
     // operation gets a `RemoteIntent` at all: `Op::remote_intent` is the sole consumer of `caps`,
     // and under `ArchiveMeans::LocalOnly` it returns `None` for Archive and Trash. Defaults in
     // place of the stored capabilities would change nothing on the server, and the conversation
     // would come back on the next full sync.
-    let caps = caps_here(snapshot.accounts, &account, now);
-    let mut acted = applied(
-        view,
-        act,
-        &caps,
-        snapshot.accounts.has_server(&account),
-        now,
-    )?;
-    let taught = taught_by(&act.op, &view.messages, snapshot.junk_label(&account));
+    let caps = caps_here(accounts, &account, now);
+    let mut acted =
+        applied(view, act, &caps, accounts.has_server(&account), now).ok_or(Refused::Gone)?;
+    if acted.commit.forward.changes.is_empty() {
+        return Err(match act.op {
+            Op::Destroy => Refused::NothingToDelete,
+            _ => Refused::Already,
+        });
+    }
+    let taught = taught_by(&act.op, &view.messages, junk_label(labels));
     acted
         .commit
         .rows
@@ -205,7 +240,58 @@ fn decide(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Option<Acted
                 judged,
             })
         }));
-    Some(acted)
+    Ok(acted)
+}
+
+/// The label among an account's `labels` that marks junk, if it has one.
+pub fn junk_label(labels: &[Label]) -> Option<LabelId> {
+    labels
+        .iter()
+        .find(|label| label.name.eq_ignore_ascii_case(crate::junk::JUNK_LABEL))
+        .map(|label| label.id)
+}
+
+/// Whether `act` may be done to what it is on, as it stands: the messages are there, a move is
+/// one their place offers, and a label is one of their own account's.
+fn admits(view: &ThreadView, act: &Act, labels: &[Label]) -> Result<(), Refused> {
+    let mailboxes: MailboxSet = match &act.target {
+        Target::Threads(_) => view.thread.summary.mailboxes,
+        Target::Messages(ids) => view
+            .messages
+            .iter()
+            .filter(|message| ids.contains(&message.id))
+            .map(|message| message.mailbox)
+            .collect(),
+    };
+    if mailboxes.is_empty() {
+        return Err(Refused::Gone);
+    }
+    let here = Whereabouts::of(mailboxes);
+    let moves = |kind, there| {
+        let summary = ThreadSummary {
+            mailboxes,
+            ..view.thread.summary.clone()
+        };
+        if here == there {
+            Err(Refused::Already)
+        } else if offers(&summary, kind) {
+            Ok(())
+        } else {
+            Err(Refused::NotOffered(kind))
+        }
+    };
+    match &act.op {
+        Op::Archive => moves(OpKind::Archive, Whereabouts::Archive),
+        Op::Trash => moves(OpKind::Trash, Whereabouts::Trash),
+        Op::Spam => moves(OpKind::Spam, Whereabouts::Spam),
+        Op::Restore => moves(OpKind::Restore, Whereabouts::Inbox),
+        Op::Label(label, _) | Op::File(label) | Op::Copy(label) => labels
+            .iter()
+            .any(|known| known.id == *label)
+            .then_some(())
+            .ok_or(Refused::LabelElsewhere),
+        _ => Ok(()),
+    }
 }
 
 /// What `act` does to the conversation in `view`, under `caps`: the operation's patch and, when
@@ -225,7 +311,7 @@ pub(crate) fn applied(
         .op
         .apply(&act.target, &view.thread, &view.messages, caps, now);
     let undo = Undo {
-        thread: Some(act.thread),
+        thread: Some(view.thread.summary.id),
         account: account.clone(),
         forward: applied.forward.clone(),
         inverse: applied.inverse.clone(),
@@ -304,17 +390,22 @@ pub fn reads_queue(entry: &Undo) -> bool {
     )
 }
 
-/// What puts `entry` back, or `None` when it cannot be taken back and then nothing is to change:
+/// What puts `entry` back, or [`Refused::TooLate`] when it cannot be taken back and then nothing
+/// is to change:
 /// a reverse the server cannot be told is not taken back here either, or the two would disagree
 /// until the next sync put the operation back without a word.
 ///
 /// The commit is the inverse written like any other patch, the reverse queued for the server when
 /// the operation had told it anything, a move or copy not yet sent taken out of the outbox, and
 /// what the act taught the junk filter taken back.
-pub fn take_back(snapshot: &TakeBackSnapshot<'_>, entry: &Undo, now: Timestamp) -> Option<Commit> {
+pub fn take_back(
+    snapshot: &TakeBackSnapshot<'_>,
+    entry: &Undo,
+    now: Timestamp,
+) -> Result<Commit, Refused> {
     // A send to queue again is the window's to undo (`Undo::resend`).
     if entry.resend.is_some() {
-        return None;
+        return Err(Refused::TooLate);
     }
     let has_server = snapshot.accounts.has_server(&entry.account);
     // A copy the server has made stays made (`reverse_intent`): taking the copy out of its folder
@@ -324,7 +415,7 @@ pub fn take_back(snapshot: &TakeBackSnapshot<'_>, entry: &Undo, now: Timestamp) 
         && has_server
         && queued_filing(snapshot.waiting, entry).is_none()
     {
-        return None;
+        return Err(Refused::TooLate);
     }
     let reverse = entry
         .remote
@@ -347,7 +438,7 @@ pub fn take_back(snapshot: &TakeBackSnapshot<'_>, entry: &Undo, now: Timestamp) 
                 judged,
             }),
     );
-    Some(Commit {
+    Ok(Commit {
         account: entry.account.clone(),
         at: now,
         forward: entry.inverse.clone(),
@@ -557,31 +648,141 @@ mod tests {
         }
     }
 
-    fn acts(views: &[ThreadView], op: Op) -> Vec<Act> {
-        views
-            .iter()
-            .map(|v| Act {
-                thread: v.thread.summary.id,
-                target: Target::Threads(vec![v.thread.summary.id]),
-                op: op.clone(),
-            })
-            .collect()
+    fn label(id: LabelId, name: &str) -> Label {
+        Label {
+            id,
+            account: account(),
+            name: name.to_owned(),
+            color: None,
+            origin: mail_domain::LabelOrigin::User,
+        }
     }
 
-    fn decide_all(accounts: &Accounts, views: &[ThreadView], op: Op) -> Vec<Acted> {
+    /// `op` on the conversation in `view`, whose account has `labels`.
+    fn decide(
+        accounts: &Accounts,
+        view: &ThreadView,
+        labels: &[Label],
+        op: Op,
+    ) -> Result<Acted, Refused> {
         let snapshot = ActSnapshot {
-            threads: views,
+            view,
             accounts,
-            junk_labels: &[],
+            labels,
         };
-        act(&snapshot, &acts(views, op), now())
+        let act = Act {
+            target: Target::Threads(vec![view.thread.summary.id]),
+            op,
+        };
+        super::act(&snapshot, &act, now())
+    }
+
+    /// `view` with its one message in `role`.
+    fn within(mut view: ThreadView, role: MailboxRole) -> ThreadView {
+        let id = view.messages[0].id;
+        view.apply(&Patch {
+            id: mail_domain::ChangeId::generate(),
+            changes: vec![Change::MessageMailbox(id, role)],
+        });
+        view
+    }
+
+    #[test]
+    fn what_a_place_does_not_offer_is_refused_with_why() {
+        use MailboxRole::{Archive, Inbox, Sent, Spam, Trash};
+        let accounts = accounts_with_server();
+        let cases = [
+            (Inbox, Op::Archive, None),
+            (Archive, Op::Archive, Some(Refused::Already)),
+            (
+                Trash,
+                Op::Archive,
+                Some(Refused::NotOffered(OpKind::Archive)),
+            ),
+            (
+                Sent,
+                Op::Archive,
+                Some(Refused::NotOffered(OpKind::Archive)),
+            ),
+            (Sent, Op::Spam, Some(Refused::NotOffered(OpKind::Spam))),
+            (Spam, Op::Spam, Some(Refused::Already)),
+            (Spam, Op::Restore, None),
+            (Inbox, Op::Restore, Some(Refused::Already)),
+            (
+                Sent,
+                Op::Restore,
+                Some(Refused::NotOffered(OpKind::Restore)),
+            ),
+            (Trash, Op::Trash, Some(Refused::Already)),
+            (Inbox, Op::Destroy, Some(Refused::NothingToDelete)),
+            (Trash, Op::Destroy, None),
+            (
+                Inbox,
+                Op::SetRead(ReadState::Unread),
+                Some(Refused::Already),
+            ),
+        ];
+        for (role, op, why) in cases {
+            let view = within(view(1), role);
+            assert_eq!(
+                decide(&accounts, &view, &[], op.clone()).err(),
+                why,
+                "{op:?} in {role:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_label_of_another_account_is_refused() {
+        let accounts = accounts_with_server();
+        let (ours, theirs) = (LabelId::generate(), LabelId::generate());
+        let labels = [label(ours, "Travel")];
+        for op in [
+            |id| Op::Label(id, Membership::In),
+            |id| Op::Label(id, Membership::Out),
+            Op::File,
+            Op::Copy,
+        ] {
+            assert_eq!(
+                decide(&accounts, &view(1), &labels, op(theirs)).err(),
+                Some(Refused::LabelElsewhere)
+            );
+        }
+        assert!(decide(&accounts, &view(1), &labels, Op::File(ours)).is_ok());
+    }
+
+    #[test]
+    fn mail_of_an_account_that_was_not_read_is_not_acted_on() {
+        assert_eq!(
+            decide(&Accounts::default(), &view(1), &[], Op::Archive).err(),
+            Some(Refused::UnknownAccount)
+        );
+    }
+
+    #[test]
+    fn a_message_that_is_not_in_the_conversation_is_gone() {
+        let accounts = accounts_with_server();
+        let view = view(1);
+        let snapshot = ActSnapshot {
+            view: &view,
+            accounts: &accounts,
+            labels: &[],
+        };
+        let act = Act {
+            target: Target::Messages(vec![MessageId::generate()]),
+            op: Op::Archive,
+        };
+        assert_eq!(
+            super::act(&snapshot, &act, now()).err(),
+            Some(Refused::Gone)
+        );
     }
 
     /// An account that has a server and has been seen to file into folders queues the move; one
     /// that keeps its mail here, or has not connected yet, makes the change here alone.
     #[test]
     fn the_server_is_told_only_by_an_account_that_has_one_and_has_been_seen() {
-        let views = [view(1)];
+        let view = view(1);
         let table = [
             ("a server seen filing", Some(imap()), Some(folders()), true),
             ("a server not yet seen", Some(imap()), None, false),
@@ -594,34 +795,30 @@ mod tests {
                 plan(incoming.unwrap()),
                 caps,
             )]);
-            let done = decide_all(&accounts, &views, Op::Archive);
-            assert_eq!(done.len(), 1, "{what}");
-            assert_eq!(done[0].commit.queue.len(), usize::from(queued), "{what}");
-            assert!(!done[0].commit.forward.changes.is_empty(), "{what}");
-            assert_eq!(done[0].undo.forward, done[0].commit.forward, "{what}");
+            let done = decide(&accounts, &view, &[], Op::Archive).unwrap();
+            assert_eq!(done.commit.queue.len(), usize::from(queued), "{what}");
+            assert!(!done.commit.forward.changes.is_empty(), "{what}");
+            assert_eq!(done.undo.forward, done.commit.forward, "{what}");
         }
     }
 
     #[test]
     fn a_deletion_is_addressed_before_it_is_written_and_everything_else_after() {
-        let mut view = view(1);
-        view.messages[0].mailbox = MailboxRole::Trash;
+        let view = within(view(1), MailboxRole::Trash);
         let accounts = Accounts::fixture([Account::new(
             account(),
             "me@example.test",
             plan(imap()),
             Some(folders()),
         )]);
-        let views = [view];
-        let destroyed = decide_all(&accounts, &views, Op::Destroy);
-        assert_eq!(destroyed[0].commit.queue[0].resolve, Resolve::BeforeForward);
-        let read = decide_all(&accounts, &views, Op::SetRead(ReadState::Read));
-        assert_eq!(read[0].commit.queue[0].resolve, Resolve::AfterForward);
+        let destroyed = decide(&accounts, &view, &[], Op::Destroy).unwrap();
+        assert_eq!(destroyed.commit.queue[0].resolve, Resolve::BeforeForward);
+        let read = decide(&accounts, &view, &[], Op::SetRead(ReadState::Read)).unwrap();
+        assert_eq!(read.commit.queue[0].resolve, Resolve::AfterForward);
         // Work that names nothing the server holds is made here alone, for a person's act and a
         // rule's alike.
         assert!(
-            read[0]
-                .commit
+            read.commit
                 .queue
                 .iter()
                 .all(|queue| queue.unplaced == Unplaced::Skip)
@@ -629,34 +826,18 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_the_snapshot_lacks_is_left_out() {
-        let views = [view(1)];
-        let missing = [view(2)];
-        let accounts = Accounts::default();
-        let snapshot = ActSnapshot {
-            threads: &views,
-            accounts: &accounts,
-            junk_labels: &[],
-        };
-        assert!(act(&snapshot, &acts(&missing, Op::Archive), now()).is_empty());
-    }
-
-    #[test]
     fn spam_teaches_the_filter_from_the_messages_as_they_were() {
-        let mut spammy = view(1);
-        spammy.messages[0].mailbox = MailboxRole::Spam;
-        let accounts = Accounts::default();
+        let spammy = within(view(1), MailboxRole::Spam);
+        let archived = within(view(4), MailboxRole::Archive);
+        let accounts = accounts_with_server();
         let junk = LabelId::generate();
         let mut marked = view(2);
         marked.messages[0].labels = vec![junk];
-        let views = [view(3), spammy, marked];
-        let snapshot = ActSnapshot {
-            threads: &views,
-            accounts: &accounts,
-            junk_labels: &[(account(), junk)],
-        };
+        let views = [view(3), spammy, marked, archived];
+        let labels = [label(junk, crate::junk::JUNK_LABEL)];
         let taught = |op: Op, of: usize| {
-            act(&snapshot, &acts(&views[of..=of], op), now())[0]
+            decide(&accounts, &views[of], &labels, op)
+                .unwrap()
                 .commit
                 .rows
                 .iter()
@@ -669,17 +850,16 @@ mod tests {
         let words = crate::junk::words(&views[0].messages[0]);
         assert_eq!(taught(Op::Spam, 0), [(Judged::Spam, words)]);
         // Not Spam teaches only about what was in Spam.
-        assert_eq!(taught(Op::Restore, 0), []);
+        assert_eq!(taught(Op::Restore, 3), []);
         assert_eq!(taught(Op::Restore, 1).len(), 1);
         assert_eq!(taught(Op::Restore, 1)[0].0, Judged::Ham);
-        // Taking the junk label off teaches Not Spam about what carried it; the label on
-        // nothing, or another label, teaches nothing.
+        // Taking the junk label off teaches Not Spam about what carried it; putting it on
+        // teaches nothing.
         assert_eq!(
             taught(Op::Label(junk, Membership::Out), 2)[0].0,
             Judged::Ham
         );
-        assert_eq!(taught(Op::Label(junk, Membership::Out), 0), []);
-        assert_eq!(taught(Op::Label(junk, Membership::In), 2), []);
+        assert_eq!(taught(Op::Label(junk, Membership::In), 0), []);
         assert_eq!(taught(Op::Archive, 0), []);
     }
 
@@ -716,7 +896,7 @@ mod tests {
         )])
     }
 
-    fn taken(accounts: &Accounts, waiting: &[Waiting], entry: &Undo) -> Option<Commit> {
+    fn taken(accounts: &Accounts, waiting: &[Waiting], entry: &Undo) -> Result<Commit, Refused> {
         take_back(
             &TakeBackSnapshot {
                 accounts,
@@ -731,9 +911,15 @@ mod tests {
     #[test]
     fn a_move_not_yet_sent_is_withdrawn_with_its_undo_and_a_sent_one_is_not() {
         let accounts = accounts_with_server();
-        let label = LabelId::generate();
-        let views = [view(1)];
-        let moved = decide_all(&accounts, &views, Op::File(label)).remove(0);
+        let filed = LabelId::generate();
+        let view = view(1);
+        let moved = decide(
+            &accounts,
+            &view,
+            &[label(filed, "Projects")],
+            Op::File(filed),
+        )
+        .unwrap();
         let entry = &moved.undo;
         // Waiting, named or queued before acts were: withdrawn.
         for named in [true, false] {
@@ -757,7 +943,13 @@ mod tests {
             assert!(commit.queue.is_empty());
         }
         // Another act's entry is not this one's.
-        let other = decide_all(&accounts, &views, Op::File(label)).remove(0);
+        let other = decide(
+            &accounts,
+            &view,
+            &[label(filed, "Projects")],
+            Op::File(filed),
+        )
+        .unwrap();
         let waiting = [waiting_for(&other, 1, 0, true)];
         assert!(taken(&accounts, &waiting, entry).unwrap().rows.is_empty());
     }
@@ -765,10 +957,16 @@ mod tests {
     #[test]
     fn a_move_stays_queued_under_a_later_entry_that_acts_on_the_same_message() {
         let accounts = accounts_with_server();
-        let label = LabelId::generate();
-        let views = [view(1)];
-        let moved = decide_all(&accounts, &views, Op::File(label)).remove(0);
-        let read = decide_all(&accounts, &views, Op::SetRead(ReadState::Read)).remove(0);
+        let filed = LabelId::generate();
+        let view = view(1);
+        let moved = decide(
+            &accounts,
+            &view,
+            &[label(filed, "Projects")],
+            Op::File(filed),
+        )
+        .unwrap();
+        let read = decide(&accounts, &view, &[], Op::SetRead(ReadState::Read)).unwrap();
         let mut later = waiting_for(&read, 2, 0, true);
         later.op = ProtoOp::SetFlags {
             remotes: Vec::new(),
@@ -798,9 +996,16 @@ mod tests {
     #[test]
     fn a_copy_the_server_has_made_cannot_be_taken_back() {
         let accounts = accounts_with_server();
-        let views = [view(1)];
-        let copied = decide_all(&accounts, &views, Op::Copy(LabelId::generate())).remove(0);
-        assert!(taken(&accounts, &[], &copied.undo).is_none());
+        let view = view(1);
+        let filed = LabelId::generate();
+        let copied = decide(
+            &accounts,
+            &view,
+            &[label(filed, "Projects")],
+            Op::Copy(filed),
+        )
+        .unwrap();
+        assert!(taken(&accounts, &[], &copied.undo).is_err());
         let waiting = [waiting_for(&copied, 1, 0, true)];
         assert_eq!(
             taken(&accounts, &waiting, &copied.undo).unwrap().rows.len(),
@@ -811,8 +1016,8 @@ mod tests {
     #[test]
     fn what_the_server_was_told_is_told_back_and_a_send_is_not_ours_to_take_back() {
         let accounts = accounts_with_server();
-        let views = [view(1)];
-        let read = decide_all(&accounts, &views, Op::SetRead(ReadState::Read)).remove(0);
+        let view = view(1);
+        let read = decide(&accounts, &view, &[], Op::SetRead(ReadState::Read)).unwrap();
         let commit = taken(&accounts, &[], &read.undo).unwrap();
         assert_eq!(commit.queue.len(), 1);
         assert_eq!(commit.queue[0].undo, read.undo.forward);
@@ -830,14 +1035,14 @@ mod tests {
             at: now(),
             pictures: crate::picture::PictureSize::ALL[0],
         });
-        assert!(taken(&accounts, &[], &resent).is_none());
+        assert!(taken(&accounts, &[], &resent).is_err());
     }
 
     #[test]
     fn taking_back_spam_or_not_spam_takes_back_what_it_taught() {
-        let accounts = Accounts::default();
-        let views = [view(1)];
-        let spam = decide_all(&accounts, &views, Op::Spam).remove(0);
+        let accounts = accounts_with_server();
+        let view = view(1);
+        let spam = decide(&accounts, &view, &[], Op::Spam).unwrap();
         let commit = taken(&accounts, &[], &spam.undo).unwrap();
         assert!(matches!(
             &commit.rows[..],

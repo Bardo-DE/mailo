@@ -4,30 +4,30 @@
 //! Mark as Spam does, marks what was received as reported here, and puts `$Phishing` on it for
 //! the server and other clients. Nothing is sent to anybody else.
 
-use crate::act::{perform_with, refused};
+use crate::act::{perform_in, refused};
 use crate::error::CoreError;
 use crate::notify::own_addresses;
 use jiff::Timestamp;
 use mail_domain::{MessageId, On, Op, ThreadId, report_phishing};
+use mail_logic::act::Refused;
 use mail_logic::contact::Origin;
 use mail_logic::trust::warnings::{Correspondent, Known};
 use mail_logic::undo::Undo;
 use mail_store::{Reads, Store, StoreError};
 
 /// Report `thread` as phishing. Returns what takes it back, in the order it was done: the mark,
-/// then the move to Junk. Empty when the conversation is gone.
+/// then the move to Junk. Refused where Mark as Spam is, as for the person's own mail.
 pub async fn report(store: &Store, thread: ThreadId) -> Result<Vec<Undo>, CoreError> {
-    let accounts = crate::gather::acting_accounts_of(store).await;
     let mut write = store.write().await?;
-    let Some(view) = crate::gather::thread_view(&mut write, thread).await? else {
-        return Ok(Vec::new());
-    };
-    let Some(account) = view.messages.first().map(|m| m.account.clone()) else {
-        return Ok(Vec::new());
-    };
+    let accounts = crate::gather::acting_accounts(&mut write).await?;
+    let view = crate::gather::thread_view(&mut write, thread)
+        .await?
+        .ok_or(Refused::Gone)?;
+    let account = view.thread.summary.account.clone();
     let ids: Vec<MessageId> = view.messages.iter().map(|m| m.id).collect();
     let already = mail_store::message::reported(&mut write, &ids).await?;
     let applied = report_phishing(&view.messages, &already);
+    let now = Timestamp::now();
     let mut done = Vec::new();
     if applied.remote.is_some() {
         done.push(Undo {
@@ -39,16 +39,17 @@ pub async fn report(store: &Store, thread: ThreadId) -> Result<Vec<Undo>, CoreEr
             resend: None,
         });
         // Before the move, so the keyword travels with the message.
-        let commit = applied.into_commit(
-            account.clone(),
-            Timestamp::now(),
-            accounts.has_server(&account),
-        );
+        let commit = applied.into_commit(account.clone(), now, accounts.has_server(&account));
         crate::write::commit(&mut write, &commit)
             .await
             .map_err(refused)?;
     }
-    done.extend(perform_with(&mut write, &accounts, On::Conversation(thread), Op::Spam).await?);
+    match perform_in(&mut write, On::Conversation(thread), Op::Spam, now).await {
+        Ok(moved) => done.push(moved),
+        // In Spam already: the report is all there is to do.
+        Err(CoreError::Act(Refused::Already)) if !done.is_empty() => {}
+        Err(why) => return Err(why),
+    }
     write.commit().await?;
     Ok(done)
 }

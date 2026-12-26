@@ -19,13 +19,15 @@ mod toast;
 pub use drag::Ghost;
 pub use toast::Toast;
 
-use crate::ops::{resolve, summary_of};
+use crate::ops::resolve;
 use crate::view::Shell;
 use dioxus::prelude::*;
 use mail_core::client::Client;
-use mail_core::client::act::{Keep, TookBack};
+use mail_core::client::act::{Destroyed, Keep, Performed, TookBack};
 use mail_core::client::{Acted, Destroy, Perform, TakeBack, Ticket};
+use mail_core::client::{CallError, Fault};
 use mail_domain::*;
+use mail_logic::act::Refused;
 use mail_logic::undo::{Undo, UndoHandle};
 use mail_ui_model::copy;
 use ui_components::stack::toast_hub::{ToastAction, ToastHub, UndoToken};
@@ -320,7 +322,6 @@ pub(crate) fn act_saying(
     if ops.is_empty() {
         return 0;
     }
-    let asked: Vec<On> = ops.iter().map(|(on, _)| *on).collect();
     let hours = crate::clock::hours();
     let hiding = crate::list_query::hide(&ops);
     let then_erase = deletes_now();
@@ -343,11 +344,7 @@ pub(crate) fn act_saying(
             return 0;
         };
         // What was refused stays where it was, so it is drawn again.
-        let refused: Vec<On> = asked
-            .iter()
-            .filter(|on| !done.iter().any(|(applied, ..)| applied == *on))
-            .copied()
-            .collect();
+        let refused: Vec<On> = done.refused.iter().map(|(on, _)| *on).collect();
         hiding.settle(Some(generation), &refused);
         // One refused is still there to be read.
         let onward = onward.filter(|onward| !refused.iter().any(|on| on.holds(onward.from())));
@@ -384,27 +381,57 @@ pub fn end(motion: Option<Motion>, shell: Signal<Shell>, gesture: u64, kept: Opt
     }
 }
 
-/// Keep what `done` takes back as one entry and say it: what an op applied comes to in the
-/// window. Returns how many were applied, and the handle of the entry kept.
+/// Keep what `performed` takes back as one entry and say it, with why anything was refused: what an
+/// op applied comes to in the window. Returns how many were applied, and the handle of the entry
+/// kept.
 fn performed(
     motion: Option<Motion>,
     shell: Signal<Shell>,
-    done: Vec<(On, Op, Undo)>,
+    Performed { done, refused }: Performed,
     hours: mail_logic::when::HourCycle,
     instead: Option<String>,
 ) -> (usize, Option<UndoHandle>) {
     let count = done.len();
-    let said = match done.as_slice() {
-        [] => return (0, None),
-        [(_, op, _), ..] => {
-            copy::toasts::performed_on(op, count, &jiff::tz::TimeZone::system(), hours)
+    let Some((_, op, _)) = done.first() else {
+        if let Some(why) = why_nothing(&refused) {
+            tell_through(motion, copy::toasts::not_done(&why));
         }
+        return (0, None);
     };
-    let said = instead.unwrap_or(said);
+    let said = instead.unwrap_or_else(|| {
+        copy::toasts::performed_on(op, count, &jiff::tz::TimeZone::system(), hours)
+    });
+    let said = with_refused(said, &refused);
     let undos = done.into_iter().map(|(.., undo)| undo).collect();
     match record_through(motion, shell, undos, said) {
         Some(handle) => (count, Some(handle)),
         None => (0, None),
+    }
+}
+
+/// Why a gesture that did nothing did nothing: the first refusal that is about more than a thing
+/// being so already, which nobody needs telling.
+fn why_nothing<T>(refused: &[(T, CallError)]) -> Option<String> {
+    refused
+        .iter()
+        .map(|(_, why)| why)
+        .find(|why| *why.fault() != Fault::Refused(Refused::Already))
+        .map(|why| crate::remedy::told(why.clone()))
+}
+
+/// `said` of what a gesture did, with what it could not do: one that was passed over
+/// ([`Refused::passed_over`]) among several goes without a word.
+fn with_refused<T>(said: String, refused: &[(T, CallError)]) -> String {
+    let failed: Vec<&CallError> = refused
+        .iter()
+        .map(|(_, why)| why)
+        .filter(|why| !matches!(why.fault(), Fault::Refused(why) if why.passed_over()))
+        .collect();
+    match failed.first() {
+        Some(why) => {
+            copy::toasts::done_but(&said, failed.len(), &crate::remedy::told((*why).clone()))
+        }
+        None => said,
     }
 }
 
@@ -581,9 +608,9 @@ pub fn record_through(
 
 /// Apply what a button means to each of `targets`, as one gesture ([`act_all`]).
 ///
-/// Resolved per conversation, and only where that conversation allows it (`mail_core::client::conversation::offers`):
-/// archiving a selection that holds something already archived archives the rest and leaves
-/// that one be, and its undo does not "restore" what the gesture never moved.
+/// One it is not for is refused by the client and passed over: archiving a selection that holds
+/// something already archived archives the rest and leaves that one be, and its undo does not
+/// "restore" what the gesture never moved.
 pub async fn act_kind_all(
     client: &Client,
     shell: Signal<Shell>,
@@ -592,12 +619,6 @@ pub async fn act_kind_all(
 ) -> usize {
     let mut ops = Vec::with_capacity(targets.len());
     for on in targets {
-        let Some(summary) = summary_of(client, *on).await else {
-            continue;
-        };
-        if !mail_core::client::conversation::offers(&summary, kind) {
-            continue;
-        }
         if let Some(op) = resolve(client, on.thread(), kind).await {
             ops.push((*on, op));
         }
@@ -623,15 +644,19 @@ pub fn destroy_all(_store: &Client, mut shell: Signal<Shell>, targets: &[On]) ->
     let onward = onward::Onward::after(motion, shell, &targets);
     when_done(ticket, move |acted| {
         let Some(Acted {
-            done: gone,
+            done: Destroyed { gone, refused },
             generation,
         }) = acted
         else {
             hiding.settle(None, &[]);
             return 0;
         };
-        hiding.settle(Some(generation), &[]);
+        let kept: Vec<On> = refused.iter().map(|(on, _)| *on).collect();
+        hiding.settle(Some(generation), &kept);
         if gone.is_empty() {
+            if let Some(why) = why_nothing(&refused) {
+                tell_through(motion, copy::toasts::not_done(&why));
+            }
             return 0;
         }
         shell.write().undo.forget_messages(&gone);
@@ -646,7 +671,10 @@ pub fn destroy_all(_store: &Client, mut shell: Signal<Shell>, targets: &[On]) ->
             }
         }
         if let Some(motion) = motion {
-            motion.say(crate::bin::said(gone.len()), Follow::Nothing);
+            motion.say(
+                with_refused(crate::bin::said(gone.len()), &refused),
+                Follow::Nothing,
+            );
         }
         gone.len()
     })
@@ -692,11 +720,21 @@ pub async fn spam_and_offer_unblock(
     text: String,
 ) {
     let onward = onward::Onward::after(motion(), shell, &[On::Conversation(thread)]);
-    let undo = match resolve(client, thread, OpKind::Spam).await {
-        Some(op) => client.acting().perform(thread, op).await,
-        None => None,
-    };
-    let moved = undo.and_then(|undo| shell.write().undo.push_all(vec![undo]));
+    let acted = client
+        .act(Perform {
+            ops: vec![(On::Conversation(thread), Op::Spam)],
+            then_erase: false,
+        })
+        .await;
+    // A client that has stopped moved nothing.
+    let (undos, text) = acted.map_or((Vec::new(), text.clone()), |acted| {
+        let Performed { done, refused } = acted.done;
+        (
+            done.into_iter().map(|(.., undo)| undo).collect(),
+            with_refused(text, &refused),
+        )
+    });
+    let moved = shell.write().undo.push_all(undos);
     if let Some(onward) = onward.filter(|_| moved.is_some()) {
         onward.go(shell);
     }
@@ -719,7 +757,7 @@ pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Optio
                 return;
             }
         };
-        // A conversation gone by now has nothing to say or block.
+        // A report that did nothing is refused above.
         let Some(account) = undos.first().map(|undo| undo.account.clone()) else {
             return;
         };
@@ -835,7 +873,8 @@ pub(crate) async fn undo_by(
 }
 
 /// Put `entry` back, every part of it, and take down the toast that offered it. A part that
-/// is refused goes back on the stack, as an entry of its own gesture's parts.
+/// is refused is said, and goes back on the stack, as an entry of its own gesture's parts, unless it
+/// can never be taken back.
 async fn restore(
     client: &Client,
     mut shell: Signal<Shell>,
@@ -862,30 +901,8 @@ async fn restore(
             unsent.push(part);
         }
     }
-    let asked = !sent.is_empty() || !parts.is_empty();
-    let mut took = move |refused: Vec<Undo>| {
-        let _ = shell
-            .write()
-            .undo
-            .push_all(refused.into_iter().rev().collect());
-    };
-    if parts.is_empty() {
-        took(unsent);
-    } else {
-        let ticket = crate::live::client().act(TakeBack(parts.clone()));
-        when_done(ticket, move |acted| {
-            let refused = match acted {
-                Some(Acted {
-                    done: TookBack { refused, .. },
-                    ..
-                }) => refused,
-                // Not done: all of it is still there to take back.
-                None => parts,
-            };
-            took(unsent.into_iter().chain(refused).collect());
-        });
-    }
-    if !asked {
+    if sent.is_empty() && parts.is_empty() {
+        let _ = shell.write().undo.push_all(unsent);
         return false;
     }
     // A row listed again while it leaves stays where it was (the UI kit's `List`), and one whose
@@ -896,6 +913,42 @@ async fn restore(
             toasts.hub.hide();
         }
     }
+    let mut keep = move |parts: Vec<Undo>| {
+        let _ = shell
+            .write()
+            .undo
+            .push_all(parts.into_iter().rev().collect());
+    };
+    if parts.is_empty() {
+        keep(unsent);
+        return true;
+    }
+    let ticket = crate::live::client().act(TakeBack(parts.clone()));
+    when_done(ticket, move |acted| {
+        let refused = match acted {
+            Some(Acted {
+                done: TookBack { refused, .. },
+                ..
+            }) => refused,
+            // Not done: all of it is still there to take back.
+            None => {
+                keep(unsent.into_iter().chain(parts).collect());
+                return;
+            }
+        };
+        if let Some((_, why)) = refused.first() {
+            tell_through(
+                motion,
+                copy::toasts::not_undone(&crate::remedy::told(why.clone())),
+            );
+        }
+        // What can never be taken back is not offered again, over what can.
+        let again = refused
+            .into_iter()
+            .filter(|(_, why)| *why.fault() != Fault::Refused(Refused::TooLate))
+            .map(|(part, _)| part);
+        keep(unsent.into_iter().chain(again).collect());
+    });
     true
 }
 

@@ -521,8 +521,7 @@ async fn find(
 
 /// The account a source is under, as configured now.
 async fn configured(mail: &Mail, account: &AccountId) -> Result<Configured, CoreError> {
-    crate::sync::connected_one(&mail.roster().await?, account)
-        .ok_or_else(|| AccountError::Gone.into())
+    crate::sync::reached(mail.store(), &mail.roster().await?, account).await
 }
 
 async fn sync_source(mail: &Mail, source: &Source) -> Result<Vec<BookSync>, CoreError> {

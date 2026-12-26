@@ -118,7 +118,7 @@ pub async fn apply_to(
             }
             by_account
         });
-    let accounts = crate::gather::acting_accounts(&mut read).await;
+    let accounts = crate::gather::acting_accounts(&mut read).await?;
     drop(read);
     let speaking = match sending {
         Sending::Yes => mail_logic::arrival::Speaking::Yes,
@@ -129,7 +129,7 @@ pub async fn apply_to(
         // The rules are applied and committed before what they ask of the client is carried out,
         // which writes drafts of its own.
         let mut write = store.write().await?;
-        let caps = crate::act::caps_here(&mut write, &account, now).await;
+        let caps = crate::act::caps_here(&mut write, &account, now).await?;
         let ran = crate::arrival::apply_to(
             &mut write,
             &account,
@@ -393,8 +393,8 @@ pub async fn run(
     let (caps, accounts) = {
         let mut read = store.read().await?;
         (
-            crate::act::caps_here(&mut read, &rule.account, now).await,
-            crate::gather::acting_accounts(&mut read).await,
+            crate::act::caps_here(&mut read, &rule.account, now).await?,
+            crate::gather::acting_accounts(&mut read).await?,
         )
     };
     let has_server = accounts.has_server(&rule.account);

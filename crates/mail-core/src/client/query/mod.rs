@@ -297,6 +297,29 @@ impl Query for DraftsOnServerOnly {
     }
 }
 
+/// What was asked of the servers of the accounts in a scope and did not happen there, newest first:
+/// kept until each is put away ([`crate::client::act::PutAway`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotDone(pub Scope);
+
+impl Query for NotDone {
+    fn bucket(&self) -> u64 {
+        crate::client::live::bucket_of(&self.0)
+    }
+
+    type Output = Vec<mail_store::not_done::NotDone>;
+
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::OUTBOX | Watch::ACCOUNTS)
+    }
+
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
+        let mut kept = mail_store::not_done::list(read).await?;
+        kept.retain(|one| self.0.shows(one.account.clone()));
+        Ok(kept)
+    }
+}
+
 /// The accounts there are, of those in `scope`.
 async fn accounts_in(read: &mut Read, scope: &Scope) -> Result<Vec<AccountId>, StoreError> {
     let accounts = mail_store::account::list(read).await?;

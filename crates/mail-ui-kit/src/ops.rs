@@ -370,5 +370,11 @@ pub async fn resolve(client: &Client, thread: ThreadId, kind: OpKind) -> Option<
 
 #[cfg(any(test, feature = "testing"))]
 async fn apply(client: &Client, thread: ThreadId, op: Op) -> bool {
-    client.acting().perform(thread, op).await.is_some()
+    client
+        .act(mail_core::client::Perform {
+            ops: vec![(On::Conversation(thread), op)],
+            then_erase: false,
+        })
+        .await
+        .is_some_and(|acted| !acted.done.done.is_empty())
 }

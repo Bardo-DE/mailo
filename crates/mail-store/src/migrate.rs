@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008_attachment_text.sql"),
     include_str!("../migrations/0009_draft_copy.sql"),
     include_str!("../migrations/0010_draft_follow.sql"),
+    include_str!("../migrations/0011_not_done.sql"),
 ];
 
 /// The schema version this build writes.

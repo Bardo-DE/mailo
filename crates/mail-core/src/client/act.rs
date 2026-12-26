@@ -8,15 +8,16 @@
 //! What a caller shows meanwhile is its own: [`after`] says what an op will make of a
 //! conversation, as near as its summary tells, so a caller can stop listing it at once.
 
+use crate::client::CallError;
+use crate::error::CoreError;
 use crate::runtime::Logged;
-use futures_util::StreamExt as _;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
     Filter, LabelId, MatchCtx, MessageId, On, Op, OpPreview, ThreadSummary, View, ViewId,
 };
-use mail_logic::accounts::Accounts;
 use mail_logic::undo::Undo;
+use mail_store::not_done::NotDoneId;
 use mail_store::{Generation, Store, StoreError};
 use std::future::Future;
 
@@ -43,18 +44,13 @@ pub struct Perform {
     pub then_erase: bool,
 }
 
-/// The ops that were applied, each with what takes it back. One that was refused is not here.
-pub type Performed = Vec<(On, Op, Undo)>;
-
-/// The accounts an op may act on, read in a snapshot of their own. With none known, which
-/// refuses every op, when the store cannot be read: the reason is logged.
-async fn acting_accounts(store: &Store) -> Accounts {
-    let read = async {
-        let mut read = store.read().await?;
-        Ok::<_, StoreError>(crate::gather::acting_accounts(&mut read).await)
-    };
-    read.await
-        .or_log_default("the accounts an op acts on could not be read")
+/// What was applied, each with what takes it back, and what was refused, each with why, in the
+/// order they were asked for. What was refused changed nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
+pub struct Performed {
+    pub done: Vec<(On, Op, Undo)>,
+    pub refused: Vec<(On, CallError)>,
 }
 
 impl Act for Perform {
@@ -62,23 +58,19 @@ impl Act for Perform {
 
     async fn run(self, store: &Store, now: Timestamp) -> Performed {
         let Perform { ops, then_erase } = self;
-        let accounts = acting_accounts(store).await;
-        let accounts = &accounts;
-        let done: Performed = futures_util::stream::iter(ops)
-            .filter_map(|(on, op)| async move {
-                let undo = async {
-                    let mut write = store.write().await?;
-                    let undo =
-                        crate::act::perform_with(&mut write, accounts, on, op.clone()).await?;
-                    write.commit().await?;
-                    Ok::<_, StoreError>(undo)
-                }
-                .await
-                .or_log("an op could not be applied")??;
-                Some((on, op, undo))
-            })
-            .collect()
-            .await;
+        let (mut done, mut refused) = (Vec::new(), Vec::new());
+        for (on, op) in ops {
+            let undo = async {
+                let mut write = store.write().await?;
+                let undo = crate::act::perform_in(&mut write, on, op.clone(), now).await?;
+                write.commit().await?;
+                Ok::<_, CoreError>(undo)
+            };
+            match undo.await {
+                Ok(undo) => done.push((on, op, undo)),
+                Err(why) => refused.push((on, CallError::from(why))),
+            }
+        }
         if then_erase && done.iter().any(|(_, op, _)| *op == Op::Trash) {
             let undos: Vec<Undo> = done.iter().map(|(_, _, undo)| undo.clone()).collect();
             async {
@@ -89,7 +81,7 @@ impl Act for Perform {
             .await
             .or_log("what was trashed could not be marked");
         }
-        done
+        Performed { done, refused }
     }
 }
 
@@ -97,11 +89,12 @@ impl Act for Perform {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TakeBack(pub Vec<Undo>);
 
-/// What was taken back, and what was refused, in the order they were asked for.
+/// What was taken back, and what was refused, each with why, in the order they were asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
 pub struct TookBack {
     pub back: Vec<Undo>,
-    pub refused: Vec<Undo>,
+    pub refused: Vec<(Undo, CallError)>,
 }
 
 impl Act for TakeBack {
@@ -110,30 +103,33 @@ impl Act for TakeBack {
     /// In one commit, so what one action did is undone at once: nothing reads the store with half
     /// of it taken back.
     async fn run(self, store: &Store, _now: Timestamp) -> TookBack {
-        let accounts = acting_accounts(store).await;
         let taken = async {
             let mut write = store.write().await?;
             let (mut back, mut refused) = (Vec::new(), Vec::new());
             for undo in &self.0 {
-                if crate::act::take_back_with(&mut write, &accounts, undo).await? {
-                    back.push(undo.clone());
-                } else {
-                    refused.push(undo.clone());
+                match crate::act::take_back_in(&mut write, undo).await {
+                    Ok(()) => back.push(undo.clone()),
+                    Err(why @ CoreError::Act(_)) => {
+                        refused.push((undo.clone(), CallError::from(why)));
+                    }
+                    Err(why) => return Err(why),
                 }
             }
             write.commit().await?;
-            Ok::<_, StoreError>(TookBack { back, refused })
-        }
-        .await
-        .or_log("an undo could not be applied");
-        // A write that failed took nothing back (said above): all of it is still there to take.
-        match taken {
-            Some(taken) => taken,
-            None => TookBack {
+            Ok::<_, CoreError>(TookBack { back, refused })
+        };
+        // A write that failed took nothing back: all of it is still there to take.
+        taken.await.unwrap_or_else(|why| {
+            let why = CallError::from(why);
+            TookBack {
                 back: Vec::new(),
-                refused: self.0,
-            },
-        }
+                refused: self
+                    .0
+                    .iter()
+                    .map(|undo| (undo.clone(), why.clone()))
+                    .collect(),
+            }
+        })
     }
 }
 
@@ -141,27 +137,52 @@ impl Act for TakeBack {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Destroy(pub Vec<On>);
 
-impl Act for Destroy {
-    /// The messages deleted.
-    type Done = Vec<MessageId>;
+/// The messages deleted, and what was refused, each with why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
+pub struct Destroyed {
+    pub gone: Vec<MessageId>,
+    pub refused: Vec<(On, CallError)>,
+}
 
-    async fn run(self, store: &Store, _now: Timestamp) -> Vec<MessageId> {
-        futures_util::stream::iter(self.0)
-            .filter_map(|on| async move {
-                async {
-                    let mut write = store.write().await?;
-                    let gone = crate::act::destroy(&mut write, on).await?;
-                    write.commit().await?;
-                    Ok::<_, StoreError>(gone)
-                }
-                .await
-                .or_log("a conversation could not be deleted")?
-            })
-            .collect::<Vec<Vec<MessageId>>>()
-            .await
-            .into_iter()
-            .flatten()
-            .collect()
+impl Act for Destroy {
+    type Done = Destroyed;
+
+    async fn run(self, store: &Store, _now: Timestamp) -> Destroyed {
+        let (mut gone, mut refused) = (Vec::new(), Vec::new());
+        for on in self.0 {
+            let destroyed = async {
+                let mut write = store.write().await?;
+                let gone = crate::act::destroy(&mut write, on).await?;
+                write.commit().await?;
+                Ok::<_, CoreError>(gone)
+            };
+            match destroyed.await {
+                Ok(messages) => gone.extend(messages),
+                Err(why) => refused.push((on, CallError::from(why))),
+            }
+        }
+        Destroyed { gone, refused }
+    }
+}
+
+/// Put away what was read of what did not happen on a server ([`crate::client::query::NotDone`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PutAway(pub Vec<NotDoneId>);
+
+impl Act for PutAway {
+    type Done = Result<(), CallError>;
+
+    async fn run(self, store: &Store, _now: Timestamp) -> Result<(), CallError> {
+        let put = async {
+            let mut write = store.write().await?;
+            for id in self.0 {
+                mail_store::not_done::remove(&mut write, id).await?;
+            }
+            write.commit().await?;
+            Ok::<_, CoreError>(())
+        };
+        put.await.map_err(CallError::from)
     }
 }
 

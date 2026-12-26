@@ -15,6 +15,7 @@
 
 use mail_logic::erase::{Delete, Policy};
 
+use crate::error::CoreError;
 use crate::error::Logged;
 use futures_util::StreamExt as _;
 use jiff::Timestamp;
@@ -150,12 +151,9 @@ pub async fn sweep(
                 let mut write = store.write().await?;
                 let destroyed = crate::act::destroy_messages(&mut write, thread, messages).await?;
                 write.commit().await?;
-                Ok::<_, StoreError>(destroyed)
+                Ok::<_, CoreError>(destroyed)
             };
-            destroyed
-                .await
-                .or_log("a deletion could not be applied")
-                .flatten()
+            destroyed.await.or_log("a deletion could not be applied")
         })
         .collect::<Vec<Option<Vec<MessageId>>>>()
         .await

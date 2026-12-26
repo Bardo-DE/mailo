@@ -8,9 +8,10 @@ use jiff::tz::TimeZone;
 use mail_core::Store;
 use mail_core::error::CoreError;
 use mail_domain::{
-    AccountId, FollowUp, Hue, LabelId, MailboxRole, Membership, Mute, Op, ReadState, Star,
-    ThreadId, ThreadSummary,
+    AccountId, FollowUp, Hue, LabelId, Membership, Mute, Op, ReadState, Star, ThreadId,
+    ThreadSummary,
 };
+use mail_logic::act::Refused;
 use mail_logic::when::{HourCycle, Stamp, stamp};
 
 /// The conversations a command is given, one or more.
@@ -106,23 +107,6 @@ impl Plain {
         }
     }
 
-    /// Whether the conversation is so already, and doing it again would change nothing.
-    fn already(self, summary: &ThreadSummary) -> bool {
-        let within = |role| summary.mailboxes.contains(role);
-        match self {
-            Plain::Archive => within(MailboxRole::Archive) && !within(MailboxRole::Inbox),
-            Plain::Trash => within(MailboxRole::Trash) && !within(MailboxRole::Inbox),
-            Plain::Restore => within(MailboxRole::Inbox),
-            Plain::Spam => within(MailboxRole::Spam) && !within(MailboxRole::Inbox),
-            Plain::Read => summary.read == ReadState::Read,
-            Plain::Unread => summary.read == ReadState::Unread,
-            Plain::Star => summary.star == Star::Starred,
-            Plain::Unstar => summary.star == Star::Unstarred,
-            Plain::Mute => summary.mute == Mute::Muted,
-            Plain::Unmute => summary.mute == Mute::Unmuted,
-        }
-    }
-
     fn done(self) -> &'static str {
         match self {
             Plain::Archive => "archived",
@@ -139,23 +123,10 @@ impl Plain {
     }
 }
 
-/// Do `act` to each of `on`, in order, where a conversation's menu in the window offers it: one
-/// that is so already is left alone, and one it is not for is refused.
+/// Do `act` to each of `on`, in order: one that is so already is left alone, and one it is not for
+/// is refused.
 pub(super) async fn plain(store: &Store, act: Plain, on: &Threads) -> Result<String, String> {
-    each(store, on, act.done(), async |summary| {
-        let op = act.op();
-        if mail_logic::conversation::offers(summary, op.kind()) && !act.already(summary) {
-            return Ok(Some(op));
-        }
-        if act.already(summary) {
-            return Ok(None);
-        }
-        Err(match act {
-            Plain::Spam => "it is your own mail, or in Trash; it is not made spam".to_owned(),
-            _ => format!("it is not in a place that can be {}", act.done()),
-        })
-    })
-    .await
+    each(store, on, act.done(), async |_| Ok(act.op())).await
 }
 
 /// `mailo flag`.
@@ -168,14 +139,14 @@ pub(super) async fn flag(
         FlagColour::None => "flag taken off",
         _ => "flagged",
     };
-    each(store, on, done, async |_| Ok(Some(colour.op()))).await
+    each(store, on, done, async |_| Ok(colour.op())).await
 }
 
 /// `mailo move`: out of the inbox and into the folder, or label, called `name`.
 pub(super) async fn move_to(store: &Store, name: &str, on: &Threads) -> Result<String, String> {
     each(store, on, &format!("moved to {name}"), async |summary| {
         let label = place_named(store, &summary.account, name).await?;
-        Ok(Some(Op::File(label)))
+        Ok(Op::File(label))
     })
     .await
 }
@@ -184,7 +155,7 @@ pub(super) async fn move_to(store: &Store, name: &str, on: &Threads) -> Result<S
 pub(super) async fn copy_to(store: &Store, name: &str, on: &Threads) -> Result<String, String> {
     each(store, on, &format!("copied to {name}"), async |summary| {
         let label = place_named(store, &summary.account, name).await?;
-        Ok(Some(Op::Copy(label)))
+        Ok(Op::Copy(label))
     })
     .await
 }
@@ -224,7 +195,7 @@ pub(super) async fn labels(store: &Store, command: &LabelCommand) -> Result<Stri
         LabelCommand::Add { name, on } => {
             each(store, on, &format!("labelled {name}"), async |summary| {
                 let label = label_named(store, &summary.account, name).await?;
-                Ok(Some(Op::Label(label, Membership::In)))
+                Ok(Op::Label(label, Membership::In))
             })
             .await
         }
@@ -235,7 +206,7 @@ pub(super) async fn labels(store: &Store, command: &LabelCommand) -> Result<Stri
                 &format!("label {name} taken off"),
                 async |summary| {
                     let label = label_named(store, &summary.account, name).await?;
-                    Ok(Some(Op::Label(label, Membership::Out)))
+                    Ok(Op::Label(label, Membership::Out))
                 },
             )
             .await
@@ -277,7 +248,7 @@ pub(super) async fn remind(
     let on = Threads {
         threads: vec![thread],
     };
-    each(store, &on, &done, async |_| Ok(Some(op.clone()))).await
+    each(store, &on, &done, async |_| Ok(op.clone())).await
 }
 
 /// `mailo erase`: delete for good what the conversations hold in Trash or Spam.
@@ -300,8 +271,7 @@ pub(super) async fn erase(
             let mut write = store.write().await.map_err(remedy::error)?;
             let gone = mail_core::act::destroy(&mut write, mail_domain::On::Conversation(*thread))
                 .await
-                .map_err(remedy::error)?
-                .ok_or("nothing in it is in Trash or Spam; `mailo trash` moves it there")?;
+                .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok::<_, String>((summary, gone.len()))
         }
@@ -316,26 +286,24 @@ pub(super) async fn erase(
     Ok(out)
 }
 
-/// Do to each conversation the op `op` gives for it, and say `done` of each that changed; `None`
-/// is one that is so already. It stops at the first that cannot be done; the ones before it are
+/// Do to each conversation the op `op` gives for it, and say `done` of each that changed, or that
+/// it was so already. It stops at the first that cannot be done; the ones before it are
 /// done, and said.
 async fn each(
     store: &Store,
     on: &Threads,
     done: &str,
-    op: impl AsyncFn(&ThreadSummary) -> Result<Option<Op>, String>,
+    op: impl AsyncFn(&ThreadSummary) -> Result<Op, String>,
 ) -> Result<String, String> {
     let mut out = String::new();
     for thread in &on.threads {
         let changed = async {
             let summary = summary_of(store, *thread).await?;
-            let Some(op) = op(&summary).await? else {
-                return Ok((summary, false));
-            };
-            mail_core::act::perform(store, *thread, op)
-                .await
-                .ok_or("that cannot be done to it")?;
-            Ok::<_, String>((summary, true))
+            match mail_core::act::perform(store, *thread, op(&summary).await?).await {
+                Ok(_) => Ok::<_, String>((summary, true)),
+                Err(CoreError::Act(Refused::Already)) => Ok((summary, false)),
+                Err(why) => Err(remedy::error(why)),
+            }
         }
         .await;
         let (summary, changed) = changed.map_err(|why| after(&out, *thread, &why))?;

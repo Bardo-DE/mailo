@@ -52,6 +52,8 @@ pub enum Remedy {
     ReAddAccount,
     /// The account named is not one there is: see which there are.
     ListAccounts,
+    /// The account is paused: sync it again.
+    Resume { address: String },
     /// The folder named is not one there is: see which there are, or make it.
     Folders { address: String, folder: String },
     /// An invitation that asks for no answer can be saved to a file.

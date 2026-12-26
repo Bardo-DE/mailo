@@ -12,6 +12,7 @@ use crate::compose::DraftError;
 use crate::sync::SyncError;
 use mail_backends::graph::relay::RelayRefused;
 use mail_domain::{DraftId, ParseAddressError};
+use mail_logic::act::Refused;
 use mail_logic::remedy::Remedy;
 use mail_store::StoreError;
 
@@ -43,6 +44,8 @@ pub enum Fault {
     NotAnAddress(String),
     /// The account already sends as this address.
     AlreadySendsAs(String),
+    /// A change asked of mail that was not made.
+    Refused(Refused),
     /// Anything else.
     Other,
 }
@@ -117,6 +120,7 @@ impl From<CoreError> for CallError {
             CoreError::Draft(DraftError::OnItsWay) => Fault::DraftOnItsWay,
             CoreError::Sync(SyncError::SignInRefused { .. }) => Fault::SignInRefused,
             CoreError::Sync(SyncError::ServerUnreachable { .. }) => Fault::ServerUnreachable,
+            CoreError::Act(refused) => Fault::Refused(*refused),
             CoreError::Relay(refused) => Fault::Relay(refused.clone()),
             CoreError::Attachment(AttachError::OnServer { .. }) => Fault::AttachmentOnServer,
             CoreError::Attachment(AttachError::NoAttachment { .. }) => Fault::NoAttachment,

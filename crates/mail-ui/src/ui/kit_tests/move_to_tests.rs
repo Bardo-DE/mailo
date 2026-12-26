@@ -401,7 +401,11 @@ async fn a_move_taken_back_with_nothing_after_it_never_reaches_the_server() {
     file(&store, threads[1], "收據").await;
     assert_eq!(queued_folders(&store).await, [TO, "收據"]);
 
-    assert!(mail_core::client::testing::core::act::take_back(&store, &moved).await);
+    assert!(
+        mail_core::client::testing::core::act::take_back(&store, &moved)
+            .await
+            .is_ok()
+    );
     assert_eq!(
         queued_folders(&store).await,
         ["收據"],
@@ -417,7 +421,11 @@ async fn a_move_with_a_later_one_on_the_same_conversation_stays_queued_when_take
     file(&store, threads[0], "收據").await;
     assert_eq!(queued_folders(&store).await, [TO, "收據"]);
 
-    assert!(mail_core::client::testing::core::act::take_back(&store, &first).await);
+    assert!(
+        mail_core::client::testing::core::act::take_back(&store, &first)
+            .await
+            .is_ok()
+    );
     // Withdrawing the first would write the state from before it under the second, which was
     // made on top of it. Both go, in the order they were made, and the second is where it ends.
     assert_eq!(

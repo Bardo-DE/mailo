@@ -32,7 +32,10 @@ async fn a_report_marks_and_tells_the_server_and_its_undo_takes_it_back() {
 
     // Newest first, as the window takes a gesture back.
     for part in done.iter().rev() {
-        assert!(mail_core::act::take_back(&store, part).await, "{part:?}");
+        assert!(
+            mail_core::act::take_back(&store, part).await.is_ok(),
+            "{part:?}"
+        );
     }
     assert!(
         mail_core::phishing::reported(&store, &[ASKING])

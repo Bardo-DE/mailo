@@ -900,11 +900,12 @@ impl Courier {
             drop(read);
             if !done.is_empty() {
                 report.saw(&Retry::Fatal);
-                report.needs_attention.push(format!(
+                let reason = format!(
                     "{reason} Of its messages, {} already in {folder} are left there.",
                     done.len()
-                ));
-                let row = Settle::InPart { done };
+                );
+                report.needs_attention.push(reason.clone());
+                let row = Settle::InPart { reason, done };
                 settle(&self.store, &self.account, entry.id, row, now).await?;
                 return Ok(());
             }

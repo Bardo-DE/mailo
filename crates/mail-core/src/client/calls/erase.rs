@@ -7,6 +7,7 @@
 use crate::client::CallError;
 use crate::client::Client;
 use crate::erase::*;
+use crate::runtime::Logged as _;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
@@ -35,7 +36,16 @@ impl EraseCalls<'_> {
                 if policy.idle() {
                     return Vec::new();
                 }
-                let accounts = crate::gather::acting_accounts_of(client.store()).await;
+                let read = async {
+                    let mut read = client.store().read().await?;
+                    crate::gather::acting_accounts(&mut read).await
+                };
+                let Some(accounts) = read
+                    .await
+                    .or_log("the accounts could not be read to erase from")
+                else {
+                    return Vec::new();
+                };
                 crate::erase::sweep(client.store(), &accounts, &policy, now).await
             })
             .await

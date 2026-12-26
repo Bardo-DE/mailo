@@ -351,7 +351,10 @@ pub fn ThreadList(
         accounts
             .iter()
             .filter(|row| listed.shows(row.id.clone()))
-            .filter(|row| row.plan.incoming.caps().searchable)
+            .filter(|row| {
+                row.syncing != mail_core::client::Syncing::Paused
+                    && row.plan.incoming.caps().searchable
+            })
             .map(|row| (row.id.clone(), row.shown()))
             .collect()
     };
@@ -740,6 +743,7 @@ pub fn ThreadList(
             // Unread, Starred and Has Attachments, while the Filter button shows them.
             QuickRow { shell, pages }
             ServerOnly { shell }
+            NotDone { shell }
             // Only while the first mail comes: after it, how a sync goes is the sync mark's.
             if face == ListFace::FirstSync {
                 ListProgress { shell }
@@ -888,6 +892,45 @@ fn ServerOnly(shell: Signal<Shell>) -> Element {
                 style: LabelStyle::Footnote,
                 role: LabelRole::Secondary,
             }
+        }
+    }
+}
+
+/// What was asked of the servers of the accounts shown and did not happen there: undone here, and
+/// said until the person puts it away.
+#[component]
+fn NotDone(shell: Signal<Shell>) -> Element {
+    let kept = mail_ui_kit::live::use_live(move || {
+        mail_core::client::query::NotDone(shell.read().listing(PAGE).scope)
+    });
+    let kept = kept
+        .read()
+        .value()
+        .map_or_else(Vec::new, |kept| kept.to_vec());
+    let Some(newest) = kept.first() else {
+        return rsx! {};
+    };
+    let ids: Vec<_> = kept.iter().map(|one| one.id).collect();
+    rsx! {
+        InlineBanner {
+            severity: Severity::Warn,
+            text: copy::status::not_done_on_server(kept.len(), newest.subject.as_deref()),
+            detail: Some(TextLine::from(newest.why.clone())),
+            actions: rsx! {
+                Button {
+                    label: copy::controls::DISMISS,
+                    onclick: on_primary(move || {
+                        let ticket = mail_ui_kit::live::client()
+                            .act(mail_core::client::act::PutAway(ids.clone()));
+                        mail_ui_kit::motion::when_done(ticket, |put| {
+                            if let Some(Err(why)) = put.map(|put| put.done) {
+                                let why = mail_ui_kit::remedy::told(why);
+                                mail_ui_kit::motion::tell(why, mail_ui_kit::motion::Follow::Nothing);
+                            }
+                        });
+                    }),
+                }
+            },
         }
     }
 }

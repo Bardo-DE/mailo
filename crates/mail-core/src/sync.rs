@@ -74,12 +74,27 @@ pub(crate) fn connected_one(accounts: &Accounts, id: &AccountId) -> Option<Confi
     accounts.get(id).and_then(Configured::of)
 }
 
-/// Why a call for `id` found no account to run for: its plan or capabilities would not read
-/// ([`crate::gather::unreadable`]), or else `otherwise`, that there is none.
-pub(crate) async fn gone(store: &Store, id: &AccountId, otherwise: CoreError) -> CoreError {
-    crate::gather::unreadable(store, id)
-        .await
-        .unwrap_or(otherwise)
+/// The account `id`, to connect to its server for now. Refused for a paused one, which nothing
+/// connects for until it is resumed, and for one that is not there or whose row will not read
+/// ([`crate::gather::unreadable`]).
+pub(crate) async fn reached(
+    store: &Store,
+    accounts: &Accounts,
+    id: &AccountId,
+) -> Result<Configured, CoreError> {
+    if let Some(account) = accounts.get(id)
+        && account.paused
+    {
+        return Err(CoreError::from(AccountError::Paused {
+            address: account.address.clone(),
+        }));
+    }
+    match connected_one(accounts, id) {
+        Some(account) => Ok(account),
+        None => Err(crate::gather::unreadable(store, id)
+            .await
+            .unwrap_or_else(|| AccountError::Gone.into())),
+    }
 }
 
 /// A pass's classified failure as the error of a call that has no use for the classification.
@@ -177,9 +192,7 @@ impl crate::mail::SyncOps<'_> {
             .record
             .account;
         drop(read);
-        let Some(account) = connected_one(&accounts, &owner) else {
-            return Err(gone(store, &owner, CoreError::from(AccountError::Gone)).await);
-        };
+        let account = reached(store, &accounts, &owner).await?;
         if !account.plan.incoming.caps().writes_mailboxes {
             return Err(CoreError::from(AccountError::OnlyImapLeavesAttachments));
         }
@@ -211,9 +224,7 @@ impl crate::mail::SyncOps<'_> {
         let registry = mail.clients()?;
         let accounts = mail.roster().await?;
         let (store, secrets, now) = (mail.store(), mail.vault(), mail.now());
-        let Some(account) = connected_one(&accounts, &account) else {
-            return Err(gone(store, &account, CoreError::from(AccountError::Gone)).await);
-        };
+        let account = reached(store, &accounts, &account).await?;
         if !account.plan.incoming.caps().writes_mailboxes {
             return Err(CoreError::from(AccountError::NotImap {
                 address: account.address.clone(),
@@ -256,9 +267,7 @@ impl crate::mail::SyncOps<'_> {
         let registry = mail.clients()?;
         let accounts = mail.roster().await?;
         let (store, secrets, now) = (mail.store(), mail.vault(), mail.now());
-        let Some(account) = connected_one(&accounts, &id) else {
-            return Err(gone(store, &id, CoreError::from(AccountError::Gone)).await);
-        };
+        let account = reached(store, &accounts, &id).await?;
         let access = access(&account.plan.incoming);
         let run = Run {
             store,

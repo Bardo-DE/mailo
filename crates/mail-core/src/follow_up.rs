@@ -121,7 +121,7 @@ pub async fn sweep_in(write: &mut Write, now: Timestamp) -> Result<Swept, CoreEr
     for held in held(write).await {
         match landed(write, &held).await? {
             Some(thread) => {
-                crate::snooze::apply(write, thread, remind(held.at, held.set), now).await?;
+                crate::snooze::set(write, thread, remind(held.at, held.set), now).await?;
                 release(write, held.draft).await?;
                 swept.attached.push(thread);
             }
@@ -146,7 +146,7 @@ pub async fn sweep_in(write: &mut Write, now: Timestamp) -> Result<Swept, CoreEr
         if next == summary.follow_up {
             continue;
         }
-        crate::snooze::apply(write, summary.id, Op::SetFollowUp(next), now).await?;
+        crate::snooze::set(write, summary.id, Op::SetFollowUp(next), now).await?;
         match next {
             FollowUp::Inactive => swept.cleared.push(summary.id),
             FollowUp::Returned { .. } => swept.returned.push(ThreadSummary {

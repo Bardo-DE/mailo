@@ -149,11 +149,8 @@ pub(super) async fn block(
 
 /// `mailo phishing`.
 pub(super) async fn phishing(store: &Store, thread: ThreadId) -> Result<String, String> {
-    let done = mail_core::phishing::report(store, thread)
+    mail_core::phishing::report(store, thread)
         .await
         .map_err(remedy::error)?;
-    if done.is_empty() {
-        return Err(format!("there is no conversation {thread}"));
-    }
     Ok("reported as phishing and moved to Spam; the server is told on the next sync\n".to_owned())
 }

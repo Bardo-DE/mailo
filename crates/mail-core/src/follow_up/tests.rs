@@ -110,7 +110,7 @@ async fn held_now(store: &Store) -> Vec<Held> {
 /// A reminder set on `t` the way a composer's does once its message has left.
 async fn remind_on(store: &Store, t: ThreadId, op: Op, now: Timestamp) {
     let mut write = store.write().await.unwrap();
-    crate::snooze::apply(&mut write, t, op, now).await.unwrap();
+    crate::snooze::set(&mut write, t, op, now).await.unwrap();
     write.commit().await.unwrap();
 }
 
@@ -237,6 +237,8 @@ async fn a_reminder_that_came_due_while_mailo_was_closed_comes_back_at_the_first
 async fn a_returned_conversation_leaves_the_top_when_archived_or_snoozed() {
     let (_dir, store) = store().await;
     let t = thread(1);
+    let them = "them@example.test";
+    put(&store, message(2, t, them, day(0), MailboxRole::Inbox)).await;
     put(&store, message(1, t, ME, day(0), MailboxRole::Sent)).await;
     remind_on(&store, t, remind(day(1), day(0)), day(0)).await;
     sweep(&store, day(1)).await.unwrap();

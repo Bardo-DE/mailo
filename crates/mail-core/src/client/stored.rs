@@ -11,8 +11,8 @@ use email_crypto::{openpgp, smime};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    Draft, DraftId, Filter, Folder, Label, Message, MessageId, Page, Patch, PgpKey, Placed, Query,
-    Rule, SmimeCert, Thread, ThreadId, ThreadSummary, Vacation,
+    Draft, DraftId, Filter, Folder, Hue, Label, LabelId, Message, MessageId, Page, PgpKey, Placed,
+    Query, Rule, SmimeCert, Thread, ThreadId, ThreadSummary, Vacation,
 };
 use mail_store::account::{StoredAccount, Syncing};
 use mail_store::contact::{Card, CardId, Contact, Group, GroupId, Origin};
@@ -192,7 +192,7 @@ impl Stored<'_> {
         self.0
             .on_runtime(async move |client| {
                 let mut read = client.store().read().await?;
-                Ok(crate::act::caps_here(&mut read, &account, now).await)
+                Ok(crate::act::caps_here(&mut read, &account, now).await?)
             })
             .await
     }
@@ -210,18 +210,16 @@ impl Stored<'_> {
             .await
     }
 
-    /// Write the caller's own changes, atomically, at `now`.
-    pub async fn apply(
+    /// Give a label a colour, or let the window choose again with `None`.
+    pub async fn set_label_colour(
         &self,
-        account: AccountId,
-        patch: &Patch,
-        now: Timestamp,
+        label: LabelId,
+        hue: Option<Hue>,
     ) -> Result<(), CallError> {
-        let patch = patch.clone();
         self.0
             .on_runtime(async move |client| {
                 let mut write = client.store().write().await?;
-                crate::write::apply(&mut write, &account, &patch, now).await?;
+                mail_store::label::set_hue(&mut write, label, hue).await?;
                 write.commit().await?;
                 Ok(())
             })

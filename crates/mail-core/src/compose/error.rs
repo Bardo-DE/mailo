@@ -76,6 +76,9 @@ pub enum DraftError {
          headers name, so a redirect would go back to whoever it first went to"
     )]
     RedirectThroughGraph { address: String },
+    /// Nothing leaves an account that is not synced.
+    #[error("{address} is paused, so nothing is sent from it")]
+    AccountPaused { address: String },
 }
 
 impl DraftError {
@@ -83,6 +86,9 @@ impl DraftError {
     pub fn remedy(&self) -> Option<mail_logic::remedy::Remedy> {
         match self {
             DraftError::NoIdentityToSendAs => Some(mail_logic::remedy::Remedy::ReAddAccount),
+            DraftError::AccountPaused { address } => Some(mail_logic::remedy::Remedy::Resume {
+                address: address.clone(),
+            }),
             _ => None,
         }
     }

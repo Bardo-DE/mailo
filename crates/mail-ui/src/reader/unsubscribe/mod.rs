@@ -179,7 +179,7 @@ pub async fn archive_list(client: &Client, shell: Signal<Shell>, sender: &str, l
     let list = list.to_owned();
     mail_ui_kit::motion::when_done(ticket, move |acted| {
         let undone: Vec<Undo> = match acted {
-            Some(Acted { done, .. }) => done.into_iter().map(|(.., undo)| undo).collect(),
+            Some(Acted { done, .. }) => done.done.into_iter().map(|(.., undo)| undo).collect(),
             None => Vec::new(),
         };
         let count = undone.len();

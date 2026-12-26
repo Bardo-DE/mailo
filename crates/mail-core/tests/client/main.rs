@@ -501,8 +501,15 @@ fn a_command_is_done_off_the_callers_thread_and_says_its_generation() {
     }))
     .expect("done");
 
-    // A conversation that is not there is not acted on, and that is all.
-    assert!(acted.done.is_empty());
+    // A conversation that is not there is not acted on, and says so.
+    assert!(acted.done.done.is_empty());
+    let [(_, why)] = &acted.done.refused[..] else {
+        panic!("one refused");
+    };
+    assert_eq!(
+        *why.fault(),
+        mail_core::client::Fault::Refused(mail_logic::act::Refused::Gone)
+    );
     assert!(acted.generation >= before);
 }
 
@@ -530,7 +537,12 @@ fn what_one_action_did_is_taken_back_in_one_commit() {
         }),
     )
     .expect("done");
-    let undos: Vec<_> = archived.done.into_iter().map(|(_, _, undo)| undo).collect();
+    let undos: Vec<_> = archived
+        .done
+        .done
+        .into_iter()
+        .map(|(_, _, undo)| undo)
+        .collect();
     assert_eq!(undos.len(), 2);
     let before = *store.generation().borrow();
 
@@ -549,7 +561,7 @@ fn what_was_given_before_a_stop_is_still_done() {
     ]));
     client.clone().shutdown(Duration::from_secs(2));
 
-    assert_eq!(done(ticket).map(|acted| acted.done), Some(Vec::new()));
+    assert_eq!(done(ticket).map(|acted| acted.done.refused.len()), Some(1));
 }
 
 /// An IMAP account `n` in `store`, as Add Account leaves one.

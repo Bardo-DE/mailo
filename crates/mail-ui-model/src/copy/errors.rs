@@ -51,6 +51,11 @@ pub fn folder_holds(path: &str, messages: &str) -> String {
 /// Why something did not happen when the work doing it broke off; what broke it is in the log.
 pub const BROKE_OFF: &str = "it stopped unexpectedly";
 
+/// The step for something asked of an account whose syncing is paused.
+pub fn turn_on_syncing(address: &str) -> String {
+    format!("Turn on syncing for {address} in Settings")
+}
+
 /// A key or file job that stopped before it was done, and why.
 pub fn stopped_early(why: &str) -> String {
     format!("Stopped early: {why}")

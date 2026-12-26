@@ -20,6 +20,9 @@ pub enum AccountError {
     /// Several accounts could do it and none was said.
     #[error("which account? one of: {}", .known.join(", "))]
     Ambiguous { known: Vec<String> },
+    /// The account is paused, so nothing connects for it.
+    #[error("{address} is paused")]
+    Paused { address: String },
     /// An account was needed and none was named.
     #[error("name the account")]
     NotNamed,
@@ -84,6 +87,9 @@ impl AccountError {
         Some(match self {
             AccountError::NoAccounts => Remedy::AddAccount,
             AccountError::Unknown { .. } => Remedy::ListAccounts,
+            AccountError::Paused { address } => Remedy::Resume {
+                address: address.clone(),
+            },
             AccountError::NoJmapSession { address } => Remedy::NameJmapSession {
                 address: address.clone(),
             },

@@ -184,6 +184,21 @@ pub fn performed_on(op: &Op, count: usize, zone: &jiff::tz::TimeZone, clock: Hou
     }
 }
 
+/// What a gesture says when nothing of it was done.
+pub fn not_done(why: &str) -> String {
+    format!("Not done: {why}")
+}
+
+/// What a gesture says when `count` of what it was asked for were not done: `said` of the rest.
+pub fn done_but(said: &str, count: usize, why: &str) -> String {
+    format!("{said}. Not done for {count}: {why}")
+}
+
+/// What Undo says for what could not be put back.
+pub fn not_undone(why: &str) -> String {
+    format!("Not undone: {why}")
+}
+
 // A calendar invitation and the calendar.
 pub fn added_to_calendar(calendar: &str) -> String {
     format!("Added to {calendar}")
