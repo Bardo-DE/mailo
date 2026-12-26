@@ -75,11 +75,34 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 .value()
                 .map(|accounts| crate::ui::sidebar::known_labels(accounts))
                 .unwrap_or_default(),
+            label_accounts: every
+                .peek()
+                .value()
+                .map(|accounts| crate::ui::sidebar::label_accounts(accounts))
+                .unwrap_or_default(),
             ..Shell::default()
         };
         // Opened as a click opens it: nothing consented to, nothing found.
         shell.open(thread);
         shell
+    });
+    // The labels, whose each is, and the VIPs, as the client reads them again.
+    let vips = mail_ui_kit::live::use_live(|| mail_core::client::query::VipList);
+    use_effect(move || {
+        if let Some(accounts) = every.read().value() {
+            let labels = crate::ui::sidebar::known_labels(accounts);
+            let label_accounts = crate::ui::sidebar::label_accounts(accounts);
+            if shell.peek().labels != labels || shell.peek().label_accounts != label_accounts {
+                let mut write = shell.write();
+                write.labels = labels;
+                write.label_accounts = label_accounts;
+            }
+        }
+        if let Some(vips) = vips.read().value()
+            && shell.peek().vips != **vips
+        {
+            shell.write().vips = vips.as_ref().clone();
+        }
     });
     // The accounts the From row can send from, read again when one comes or goes.
     let sending = use_resource(move || {

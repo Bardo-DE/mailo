@@ -370,13 +370,7 @@ fn Opened(boot: Booted) -> Element {
         if shell.peek().places != next {
             // The same place stays chosen when one is added before it: a new label moves every
             // folder down by one, and the list must not jump to the folder above.
-            let selected = {
-                let current = shell.peek();
-                mail_ui_kit::view::selected_after(&current.places, current.selected, &next, &vips)
-            };
-            let mut write = shell.write();
-            write.places = next;
-            write.selected = selected;
+            shell.write().replace_places(next);
         }
     });
 

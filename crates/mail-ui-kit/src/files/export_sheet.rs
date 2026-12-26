@@ -29,13 +29,13 @@ fn typed(shell: &Shell) -> String {
     }
 }
 
-/// What the sheet exports: the folder it was opened over, else what its field holds.
+/// What the sheet exports: the place it was opened over, else what its field holds.
 fn exported(shell: &Shell) -> What {
     match &shell.files {
         Some(FileSheet::Export {
-            place: Some(folder),
+            place: Some(listed),
             ..
-        }) => What::Listed(folder.clone()),
+        }) => What::Listed(listed.clone()),
         _ => What::Words(typed(shell)),
     }
 }

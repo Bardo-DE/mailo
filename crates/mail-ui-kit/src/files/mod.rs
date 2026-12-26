@@ -52,7 +52,7 @@ pub fn open_import(mut shell: Signal<Shell>) {
 pub fn open_export(mut shell: Signal<Shell>) {
     let (query, place) = {
         let shell = shell.peek();
-        (work::prefill(&shell), work::folder_shown(&shell))
+        (work::prefill(&shell), work::listed_shown(&shell))
     };
     shell.write().files = Some(FileSheet::Export { query, place });
 }

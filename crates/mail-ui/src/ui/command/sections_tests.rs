@@ -132,6 +132,7 @@ fn place(name: &str, at_rest: bool) -> Destination {
         name: name.to_owned(),
         icon: Icon::Folder,
         at_rest,
+        shown: mail_ui_kit::view::PlaceShown::Yes,
     }
 }
 

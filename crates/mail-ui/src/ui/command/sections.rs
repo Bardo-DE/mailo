@@ -8,6 +8,7 @@
 //! there, and with none of them named Return leaves the panel for the list.
 
 use mail_core::client::search::{Results, match_list};
+use mail_ui_kit::view::PlaceShown;
 use ui_components::prelude::Icon;
 
 use super::items::{self, Pick, interpret};
@@ -46,6 +47,8 @@ pub(in crate::ui) struct Destination {
     pub name: String,
     pub icon: Icon,
     pub at_rest: bool,
+    /// Whether the Space shows the account it is of.
+    pub shown: PlaceShown,
 }
 
 /// The panel's rows for `query`: `rows` (Recent's, and [`super::items::rows_of`]'s people and
@@ -105,7 +108,7 @@ pub(in crate::ui) fn places_for(
         return places
             .iter()
             .enumerate()
-            .filter(|(_, place)| place.at_rest)
+            .filter(|(_, place)| place.at_rest && place.shown == PlaceShown::Yes)
             .map(|(index, place)| {
                 row(
                     format!("place:{index}"),
@@ -127,6 +130,7 @@ pub(in crate::ui) fn places_for(
         .filter_map(|hit| {
             let name = names.get(hit.index)?.to_string();
             match places.get(hit.index) {
+                Some(place) if place.shown == PlaceShown::No => None,
                 Some(place) => Some(row(
                     format!("place:{}", hit.index),
                     place.icon,

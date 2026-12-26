@@ -273,9 +273,8 @@ pub(crate) async fn import_then_send(
 /// What the export field opens with: the search being shown, or else the place's name in the
 /// words `export::select` reads.
 pub fn prefill(shell: &Shell) -> String {
-    let search = shell.search.trim();
-    if !search.is_empty() {
-        return search.to_owned();
+    if shell.replaces_place() {
+        return shell.search.trim().to_owned();
     }
     let Some(place) = shell.places.get(shell.selected) else {
         return "inbox".to_owned();
@@ -303,11 +302,15 @@ pub fn prefill(shell: &Shell) -> String {
     if let Some(words) = place_words(&place.source) {
         return words.to_owned();
     }
-    crate::view::place_name(place).to_lowercase()
+    match place.source {
+        Listed::Mail(_) | Listed::Saved(_) => crate::view::place_name(place).to_lowercase(),
+        // Lists no words and no filter mean: the field opens empty.
+        Listed::Drafts | Listed::Waiting | Listed::History | Listed::Scheduled => String::new(),
+    }
 }
 
 /// A built-in place in the words `export::select` reads, found by what the place lists, not
-/// by what it is called. `None` for a folder, whose name is its word.
+/// by what it is called. `None` for a folder.
 fn place_words(source: &Listed) -> Option<&'static str> {
     if *source == Listed::Drafts {
         return Some("drafts");
@@ -336,13 +339,17 @@ fn place_words(source: &Listed) -> Option<&'static str> {
     .map(|(_, words)| words)
 }
 
-/// The folder the window lists, which no words name; `None` over any other place or a search.
-pub fn folder_shown(shell: &Shell) -> Option<Filter> {
+/// What the window lists, for an export of a place no words name exactly: a folder, one account's
+/// label, the VIPs, or a place the quick filter narrows. `None` over a search, and over a place
+/// whose words mean it.
+pub fn listed_shown(shell: &Shell) -> Option<Filter> {
     if shell.replaces_place() {
         return None;
     }
-    match &shell.places.get(shell.selected)?.source {
-        Listed::Mail(folder @ Filter::InFolder(_)) => Some(folder.clone()),
+    let source = &shell.places.get(shell.selected)?.source;
+    let named = place_words(source).is_some() && shell.narrowing().is_none();
+    match source {
+        Listed::Mail(_) | Listed::Saved(_) if !named => Some(shell.query(0).filter),
         _ => None,
     }
 }

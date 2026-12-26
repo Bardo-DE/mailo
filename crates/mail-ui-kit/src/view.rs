@@ -250,8 +250,8 @@ pub enum FileSheet {
     /// "Import mail…": the path typed so far.
     Import { path: String },
     /// "Export mail…": which messages, as a search or a place's name.
-    /// `place` is the folder the sheet was opened over, which no words name, until the field is
-    /// typed in.
+    /// `place` is what the sheet was opened over, where no words mean it exactly, until the
+    /// field is typed in.
     Export {
         query: String,
         place: Option<Filter>,
@@ -1177,11 +1177,17 @@ impl Shell {
     ///
     /// The search line stays, as it does for any search, and so do the quick filter's toggles in
     /// it: they narrow the new place as they narrowed the old.
+    ///
+    /// One of an account the Space shows and another's pressed tile hides lets that tile go.
     pub fn select(&mut self, index: usize) {
-        if index < self.places.len() {
-            self.selected = index;
-            self.leave_list();
+        let Some(place) = self.places.get(index) else {
+            return;
+        };
+        if self.place_shown(place, &self.listed_scope()) == PlaceShown::No {
+            self.shown.pressed = None;
         }
+        self.selected = index;
+        self.leave_list();
     }
 
     /// List `account` alone, or every account the Space shows (`None`): another list, as another
@@ -1214,14 +1220,32 @@ impl Shell {
 
     /// A folder or label of an account no longer shown gives way to the first place, the Inbox.
     fn leave_hidden_place(&mut self) {
-        let of = match self.places.get(self.selected).map(|place| &place.id) {
-            Some(PlaceId::Folder(folder)) => Some(&folder.account),
-            Some(PlaceId::Label(label)) => self.label_accounts.get(label),
-            _ => None,
-        };
-        if of.is_some_and(|account| !self.listed_scope().shows(account.clone())) {
+        let hidden = |place| self.place_shown(place, &self.listed_scope()) == PlaceShown::No;
+        if self.places.get(self.selected).is_some_and(hidden) {
             self.select(0);
         }
+    }
+
+    /// Whether `place` has mail to list among the accounts of `scope`: a folder or label is one
+    /// account's, and any other place is every account's.
+    pub fn place_shown(&self, place: &Place, scope: &crate::space::Scope) -> PlaceShown {
+        let of = match &place.id {
+            PlaceId::Folder(folder) => Some(&folder.account),
+            PlaceId::Label(label) => self.label_accounts.get(label),
+            _ => None,
+        };
+        match of {
+            Some(account) if !scope.shows(account.clone()) => PlaceShown::No,
+            _ => PlaceShown::Yes,
+        }
+    }
+
+    /// Show `next` as the places, with the one selected still selected. A place gone, or one of an
+    /// account not shown, gives way to the Inbox.
+    pub fn replace_places(&mut self, next: Vec<Place>) {
+        self.selected = selected_after(&self.places, self.selected, &next, &self.vips);
+        self.places = next;
+        self.leave_hidden_place();
     }
 
     /// Drop what belonged to the list left.
@@ -1815,6 +1839,13 @@ pub fn op_for_selection(shortcut: Shortcut, summaries: &[ThreadSummary]) -> Opti
         .find(|kind| summaries.iter().any(|summary| offers(summary, *kind)))
 }
 
+/// Whether a place lists mail of the accounts asked about ([`Shell::place_shown`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceShown {
+    Yes,
+    No,
+}
+
 /// The accounts the window shows: a Space's, or one of them alone while its tile is pressed.
 ///
 /// Set only through the shell ([`Shell::show_space`], [`Shell::choose_account`]), which leaves
@@ -2174,6 +2205,28 @@ mod listing_tests {
 
         shell.reveal(&account(2));
         assert_eq!(shell.shown.pressed(), None);
+        shell.choose_account(Some(account(1)));
+        shell.select(work);
+        assert_eq!((shell.selected, shell.shown.pressed()), (work, None));
+
+        // The place selected is deleted, and another account's takes its number.
+        let theirs = LabelId::generate();
+        shell.label_accounts.insert(theirs, account(3));
+        let mut places = shell.places.clone();
+        let old = std::mem::replace(
+            &mut places[work],
+            Place {
+                id: PlaceId::Label(theirs),
+                name: "Theirs".to_owned(),
+                source: Source::Mail(Filter::HasLabel(theirs)),
+                unread: None,
+            },
+        );
+        shell.replace_places(places.clone());
+        assert_eq!(shell.selected, 0, "not the one that took its number");
+        places[work] = old;
+        shell.replace_places(places);
+
         shell.select(work);
         shell.show_space(Scope::Accounts(vec![account(1)]), true);
         assert_eq!(shell.selected, 0, "a Space without it");

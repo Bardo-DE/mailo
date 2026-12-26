@@ -131,16 +131,13 @@ pub fn http() -> Result<reqwest::Client, String> {
     mail_core::client::unsubscribe::client().map_err(|e| e.to_string())
 }
 
-/// Every conversation in the inbox from `sender`.
+/// Every conversation in the inbox from `sender`, of every account: the list is what was left,
+/// whichever account it writes to.
 ///
 /// By sender rather than by `List-Id`: no filter can ask for a list, because the id is not a
 /// column — it is read from the raw message, which is exactly the per-row blob read this avoids.
 /// A list sends from one address, so `from:` it is the same set of conversations in practice.
-async fn inbox_from(
-    client: &Client,
-    scope: &mail_logic::scope::Scope,
-    sender: &str,
-) -> Vec<ThreadId> {
+async fn inbox_from(client: &Client, sender: &str) -> Vec<ThreadId> {
     let query = Query {
         filter: Filter::And(vec![
             Filter::From(TextMatch::Exact(sender.to_owned())),
@@ -157,7 +154,7 @@ async fn inbox_from(
     };
     let Ok(page) = client
         .stored()
-        .threads(scope, &query, Timestamp::now())
+        .threads(&mail_logic::scope::Scope::All, &query, Timestamp::now())
         .await
     else {
         return Vec::new();
@@ -168,7 +165,7 @@ async fn inbox_from(
 /// The toast's "Archive all from this list": every conversation in the inbox from `sender`
 /// archived as one gesture, kept as one undo for ⌘Z and the toast, and said.
 pub async fn archive_list(client: &Client, shell: Signal<Shell>, sender: &str, list: &str) {
-    let ops = inbox_from(client, &shell.peek().listed_scope(), sender)
+    let ops = inbox_from(client, sender)
         .await
         .into_iter()
         .map(|thread| (thread, Op::Archive))

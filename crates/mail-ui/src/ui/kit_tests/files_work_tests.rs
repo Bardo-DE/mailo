@@ -408,6 +408,28 @@ async fn the_export_opens_on_the_search_or_the_place_being_shown() {
         shell.select(index);
         assert_eq!(prefill(&shell), wanted, "{name}");
     }
+    // A folder is exported as itself, held to the quick filter while one narrows it.
+    assert_eq!(work::listed_shown(&shell), None, "its words mean it");
+    let folder = mail_domain::MailboxRef {
+        account: new_account_id(),
+        path: "Projects".to_owned(),
+    };
+    let filter = mail_ui_kit::view::folder_filter(&folder);
+    shell.places.push(mail_ui_kit::view::Place {
+        id: mail_ui_kit::view::PlaceId::Folder(folder),
+        name: "Projects".to_owned(),
+        source: mail_ui_kit::view::Source::Mail(filter),
+        unread: None,
+    });
+    shell.select(shell.places.len() - 1);
+    assert_eq!(prefill(&shell), "projects");
+    let whole = work::listed_shown(&shell).expect("the folder");
+    assert_eq!(whole, shell.whole_query(0).filter);
+    shell.search = "is:unread".to_owned();
+    assert_eq!(prefill(&shell), "projects", "the toggles are not a search");
+    let unread = work::listed_shown(&shell).expect("the folder's unread");
+    assert_eq!(unread, shell.query(0).filter);
+    assert_ne!(unread, whole);
     shell.search = "from:dana has:attachment".to_owned();
     assert_eq!(prefill(&shell), "from:dana has:attachment");
     // What the field opens with means what the place lists.

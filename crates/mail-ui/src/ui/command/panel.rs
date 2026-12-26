@@ -243,6 +243,7 @@ pub(super) fn panel_rows(
                 .places
                 .iter()
                 .map(|place| Destination {
+                    shown: shell.place_shown(place, shell.shown.space()),
                     name: mail_ui_kit::view::place_name(place).to_owned(),
                     icon: crate::ui::sidebar::place_icon(place),
                     // The VIPs, like the sidebar, only while someone is one.
