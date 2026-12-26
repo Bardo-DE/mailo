@@ -1588,23 +1588,29 @@ impl Shell {
     }
 
     /// What an action from the keyboard is on, in list order: the picked conversations, or, with
-    /// nothing picked, what is open, which the reader shows whether or not it is still
-    /// listed. One gone back from is only its row, and nothing once that is gone from the listed
-    /// `ids`, or, for one message's own row, from the `messages` listed.
+    /// nothing picked, the row the keyboard is on ([`Shell::row_acted_on`]).
     pub fn acted_on(&self, ids: &[ThreadId], messages: &[MessageId]) -> Vec<On> {
         if self.picked.any(ids) {
             return self.chosen(ids);
         }
-        let open = self.opened().is_some();
-        self.on_row()
-            .filter(|on| {
-                open || on.message().map_or_else(
-                    || ids.contains(&on.thread()),
-                    |message| messages.contains(&message),
-                )
-            })
-            .into_iter()
-            .collect()
+        self.row_acted_on(ids, messages).into_iter().collect()
+    }
+
+    /// What a key means by the row it is on: what is open, which the reader shows whether or not
+    /// it is still listed. One gone back from is only its row, and nothing once that is gone from
+    /// the listed `ids`, or, for one message's own row, from the `messages` listed. A list of
+    /// conversations gives no `messages`, and there the row is the message's conversation.
+    pub fn row_acted_on(&self, ids: &[ThreadId], messages: &[MessageId]) -> Option<On> {
+        let on = self.on_row()?;
+        if self.opened().is_some() {
+            return Some(on);
+        }
+        match on.message() {
+            Some(message) if !messages.is_empty() => messages.contains(&message).then_some(on),
+            _ => ids
+                .contains(&on.thread())
+                .then_some(On::Conversation(on.thread())),
+        }
     }
 
     /// The picked conversations among `ids`, each whole.
@@ -2612,8 +2618,12 @@ mod keyboard {
         assert_eq!(shell.acted_on(&[thread], &[message]), [on]);
         // Its conversation is still listed, by another of its messages.
         assert_eq!(shell.acted_on(&[thread], &[MessageId::generate()]), []);
-        shell.regrouped();
+        // A search lists conversations: the row there is the conversation.
         assert_eq!(shell.acted_on(&[thread], &[]), whole(&[thread]));
+        assert_eq!(shell.acted_on(&[], &[]), []);
+        // Open, it is the message the reader shows, listed or not.
+        shell.open_message(thread, message, 0);
+        assert_eq!(shell.row_acted_on(&[], &[]), Some(on));
     }
 
     #[test]

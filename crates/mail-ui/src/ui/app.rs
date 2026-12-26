@@ -909,7 +909,9 @@ fn Opened(boot: Booted) -> Element {
                 }
             }
             Shortcut::TogglePin | Shortcut::Reply | Shortcut::ReplyAll | Shortcut::Forward => {
-                // The row the keys moved to is the one acted on, open or not.
+                // The row the keys moved to is the one acted on, open or not, while it is listed.
+                let shown = mail_ui_kit::motion::drawn_messages();
+                let on = shell.peek().row_acted_on(&listed(), &shown);
                 if let Some(on) = on {
                     on_thread(&client, shell, on, action);
                 }
