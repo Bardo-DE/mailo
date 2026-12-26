@@ -31,6 +31,8 @@ pub const REMOVE_FROM_SERVER_WHEN_DELETED: &str =
 
 /// The last line of an alert before something that has no way back.
 pub const CANT_BE_UNDONE: &str = "This can’t be undone.";
+/// Delete Forever on one message's own row.
+pub const DELETE_THIS_MESSAGE: &str = "Delete this message forever?";
 
 /// Asked in a folder's row before the folder goes with the mail in it.
 pub fn delete_folder(name: &str, messages: &str) -> String {

@@ -102,7 +102,9 @@ pub fn words(destroying: &Destroying) -> Words {
     let bin = destroying.bin.name();
     let title = match (destroying.reach, destroying.targets.as_slice()) {
         (Reach::Everything, _) => format!("Empty {bin}?"),
-        (Reach::Chosen, [On::Message(..)]) => "Delete this message forever?".to_owned(),
+        (Reach::Chosen, [On::Message(..)]) => {
+            mail_ui_model::copy::confirm::DELETE_THIS_MESSAGE.to_owned()
+        }
         (Reach::Chosen, [_]) => "Delete this conversation forever?".to_owned(),
         (Reach::Chosen, several) => format!("Delete {} conversations forever?", several.len()),
     };
