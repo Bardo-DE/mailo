@@ -75,7 +75,6 @@ pub fn open_window(store: &Arc<Store>, how: Open) -> Harness {
             Arc::clone(store),
             mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
-        mail_ui_kit::view::Appearance::default(),
         how.spaces,
         how.dirs,
         how.start,

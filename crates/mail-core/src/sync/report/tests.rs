@@ -35,7 +35,10 @@ async fn store_at(port: u16) -> (tempfile::TempDir, Arc<Store>) {
         &mail_store::account::NewAccount {
             id: &account(),
             plan: &plan,
-            caps: Some(&caps()),
+            caps: Some(&AccountCaps {
+                archive: ArchiveMeans::MoveToFolder("Archive".to_owned()),
+                ..caps()
+            }),
             at: now(),
         },
     )

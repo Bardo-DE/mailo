@@ -91,6 +91,11 @@ pub fn space_keys(mac: bool) -> &'static str {
 /// The shortcuts sheet, searched to nothing.
 pub const NO_SHORTCUT_MATCHES: &str = "No shortcut matches.";
 
+/// Over the password field of an identity file being imported.
+pub fn identity_file(file: &str) -> String {
+    format!("{file} is an identity file. Type its password to import it.")
+}
+
 /// What the report sheet says above the text.
 pub const REPORT_EXPLAINED: &str = "This is everything that would be shared. mailo sends nothing itself: copy it, then paste it into a new issue if you want to. Names, addresses, servers, folders and subjects are removed from the log lines; read them before you share them.";
 
@@ -106,3 +111,6 @@ pub fn report_accounts(imap: usize, jmap: usize, microsoft: usize, pop3: usize) 
 }
 pub const REPORT_LOG: &str = "Recent log:";
 pub const REPORT_NO_LOG: &str = "Nothing has been logged since mailo opened.";
+/// Under Send New Messages From, in Settings › Composing.
+pub const SEND_FROM: &str =
+    "Automatic is the account whose mail you are looking at, or the first of the Space.";

@@ -40,6 +40,7 @@ pub(crate) type Answer<'a, T, E = PassFailure> =
 /// fetch, the signal that stops it, and where it says how far it has got.
 pub(crate) struct Pass<'a> {
     pub mode: Mode,
+    pub look: crate::runtime::pass::Look,
     pub mailboxes: Vec<MailboxRef>,
     pub cancel: &'a CancellationToken,
     pub emit: Emit<'a>,

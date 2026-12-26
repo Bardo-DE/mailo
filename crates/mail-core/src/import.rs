@@ -282,7 +282,7 @@ impl Archive for Maildir {
     }
 }
 
-/// A single message file.
+/// A single message file, or a folder of them, as an export writes.
 #[derive(Debug)]
 pub struct Eml;
 
@@ -292,23 +292,43 @@ impl Archive for Eml {
     }
 
     fn claims(&self, path: &Path) -> Result<bool, CoreError> {
-        Ok(!path.is_dir() && !has_extension(path, "emlx") && sniff(path)? == Sniffed::Eml)
+        if path.is_dir() {
+            return Ok(!emls_in(path)?.is_empty());
+        }
+        Ok(!has_extension(path, "emlx") && sniff(path)? == Sniffed::Eml)
     }
 
     fn items(&self, path: &Path) -> Result<Items, CoreError> {
-        let raw = std::fs::read(path).map_err(CoreError::at(&path))?;
-        Ok(Box::new(std::iter::once(Ok(Item {
-            raw: archive::crlf(&raw),
-            // One message on its own says nothing about where it was: the inbox, read.
-            placement: archive::folder_placement(None, vec![mail_domain::SystemFlag::Seen]),
-            received: None,
-            completeness: Completeness::Whole,
-        }))))
+        let files = if path.is_dir() {
+            emls_in(path)?
+        } else {
+            vec![path.to_owned()]
+        };
+        Ok(Box::new(files.into_iter().map(|file| {
+            let raw = std::fs::read(&file).map_err(CoreError::at(&file))?;
+            Ok(Item {
+                raw: archive::crlf(&raw),
+                // One message on its own says nothing about where it was: the inbox, read.
+                placement: archive::folder_placement(None, vec![mail_domain::SystemFlag::Seen]),
+                received: None,
+                completeness: Completeness::Whole,
+            })
+        })))
     }
 
     fn writer(&self) -> Option<&'static dyn Writer> {
         Some(&export::EmlWriter)
     }
+}
+
+/// The `.eml` files right in `dir`, by name.
+fn emls_in(dir: &Path) -> Result<Vec<PathBuf>, CoreError> {
+    let listed = folder_entries(dir, None)?;
+    Ok(listed
+        .into_iter()
+        .filter(|(_, path, is_dir)| !is_dir && has_extension(path, "eml"))
+        .map(|(_, path, _)| path)
+        .collect())
 }
 
 /// A Thunderbird profile, its `Mail` or `ImapMail` directory, or one account's in them: a
@@ -862,6 +882,24 @@ mod tests {
     fn put(path: &Path, bytes: impl AsRef<[u8]>) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, bytes).unwrap();
+    }
+
+    /// An export writes one `.eml` for each message into a folder, which can be read back whole.
+    #[test]
+    fn a_folder_of_eml_files_is_read_and_one_without_any_is_not_claimed() {
+        let dir = tempfile::tempdir().unwrap();
+        put(&dir.path().join("mail/1.eml"), message("one"));
+        put(&dir.path().join("mail/2.EML"), message("two"));
+        put(&dir.path().join("mail/notes.txt"), "not mail");
+        put(&dir.path().join("other/notes.txt"), "not mail");
+        let source = detect(&dir.path().join("mail")).unwrap();
+        assert_eq!(source.archive.slug(), "eml");
+        let subjects: Vec<_> = read(&source)
+            .into_iter()
+            .map(|(subject, ..)| subject)
+            .collect();
+        assert_eq!(subjects, ["one", "two"]);
+        assert!(detect(&dir.path().join("other")).is_err());
     }
 
     /// Each message's subject, with its role, labels, read state and star.

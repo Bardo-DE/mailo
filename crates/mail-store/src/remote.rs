@@ -629,7 +629,10 @@ pub async fn placing(reads: &mut impl Reads, message: MessageId) -> Result<Placi
         queued.into_iter().partition(|(kind, _)| kind == "file");
     Ok(Placing {
         addresses,
-        moving: moves.into_iter().map(|(_, path)| path).collect(),
+        moving: moves
+            .into_iter()
+            .map(|(_, path)| in_account(path))
+            .collect(),
         copying: copies
             .into_iter()
             .map(|(_, path)| path)

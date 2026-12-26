@@ -9,8 +9,8 @@
 
 use super::enclosed::sent_bytes_of;
 use super::{
-    answering, carried, committed, identity_addressed, identity_of, message_of, quoted, quoting,
-    save, signed,
+    answering, carried, committed, identity_addressed, identity_of, message_of, quotable, quoted,
+    quoting, save, signed,
 };
 use crate::compose::DraftError;
 use crate::error::{CoreError, Logged};
@@ -76,7 +76,7 @@ pub async fn draft_answer_in(
     placement: Placement,
 ) -> Result<Draft, CoreError> {
     let Saying { to, quote, body } = saying;
-    let original = message_of(write, message).await?;
+    let original = quotable(write, message).await?;
     let answered = answering(write, &original).await;
     let identity = identity_of(write, original.account.clone(), answered).await?;
     let signature = signature::default_for(write, identity.id, SignatureUse::Replies).await?;
@@ -156,7 +156,7 @@ pub async fn draft_again(
     message: MessageId,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let original = message_of(write, message).await?;
+    let original = quotable(write, message).await?;
     let account = original.account.clone();
     let reached: Vec<Address> = original.to.iter().chain(&original.cc).cloned().collect();
     let wanted = match identity_addressed(write, account.clone(), original.from.as_slice()).await {

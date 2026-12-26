@@ -9,6 +9,7 @@ use mail_core::client::account::direct::WAIT;
 use mail_core::client::calls::{KeptBook, Run, SyncState, SyncedAccount};
 use mail_core::client::contacts::{Ask, ConsentError, Failure, OnRemove, Target};
 use mail_domain::AccountId;
+use mail_ui_kit::common::refusal;
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
@@ -322,13 +323,21 @@ fn AddBook(work: Work) -> Element {
     let mut user = use_signal(String::new);
     let mut password = use_signal(String::new);
     let busy = work.is_busy("add");
+    // Add was pressed with a field empty, which each empty field then says.
+    let mut tried = use_signal(|| false);
+    let unfilled =
+        move |value: String, why: &str| refusal((tried() && value.is_empty()).then_some(why));
     let add = move || {
         let (at, name, secret) = (
             url.peek().trim().to_owned(),
             user.peek().trim().to_owned(),
             password.peek().clone(),
         );
-        if busy || at.is_empty() || name.is_empty() || secret.is_empty() {
+        if busy {
+            return;
+        }
+        tried.set(at.is_empty() || name.is_empty() || secret.is_empty());
+        if tried() {
             return;
         }
         let client = mail_ui_kit::live::client();
@@ -351,6 +360,7 @@ fn AddBook(work: Work) -> Element {
                     label: copy::fields::BOOK_ADDRESS,
                     value: url(),
                     placeholder: copy::fields::BOOK_ADDRESS_EXAMPLE,
+                    validity: unfilled(url().trim().to_owned(), copy::errors::TYPE_A_BOOK_ADDRESS),
                     onkey: leave_field,
                     oninput: move |typed: String| url.set(typed),
                     common: Common { id: Some("contacts-sync-address".to_owned()), ..Common::default() },
@@ -360,6 +370,7 @@ fn AddBook(work: Work) -> Element {
                 TextField {
                     label: copy::fields::USER_NAME,
                     value: user(),
+                    validity: unfilled(user().trim().to_owned(), copy::errors::TYPE_A_USER_NAME),
                     onkey: leave_field,
                     oninput: move |typed: String| user.set(typed),
                     common: Common { id: Some("contacts-sync-user".to_owned()), ..Common::default() },
@@ -370,6 +381,7 @@ fn AddBook(work: Work) -> Element {
                     label: copy::fields::PASSWORD,
                     kind: FieldKind::Secure,
                     value: password(),
+                    validity: unfilled(password(), copy::errors::TYPE_A_PASSWORD),
                     onkey: leave_field,
                     oninput: move |typed: String| password.set(typed),
                     common: Common { id: Some("contacts-sync-password".to_owned()), ..Common::default() },

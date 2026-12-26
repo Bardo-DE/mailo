@@ -164,6 +164,10 @@ pub enum Float {
     PickRemind(String),
     /// The Receipt row's menu: "Requested" or "Off".
     Receipt,
+    /// The Priority row's menu.
+    Priority,
+    /// The Delivery row's menu.
+    Delivery,
     /// The Signature row's menu: "None", then the identity's signatures.
     Signature,
     /// Send ▾: Send Later and Remind Me If No Reply.

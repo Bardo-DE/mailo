@@ -169,16 +169,21 @@ fn a_label_that_is_a_mailbox_is_drawn_once_as_a_folder() {
         Kind::Listed { label: Some(id), .. } if id == work.id
     ));
 
-    // Without labels-as-mailboxes a label and a folder that share a name are two things.
+    // Without labels-as-mailboxes the folder lists by where its mail is, and the label a move
+    // into it files under is still not a second row; one the person made is their own.
     let mut plain = gmail(
         vec![folder("INBOX", Some('/')), folder("Work", Some('/'))],
-        vec![work],
+        vec![work.clone(), label("Work", LabelOrigin::User)],
     );
     if let Mailboxes::Many { server_labels, .. } = &mut plain[0].mailboxes {
         *server_labels = ServerLabels::LocalOnly;
     }
     let section = arrange(&plain, Show::Followed).unwrap();
-    assert!(section.labels.is_empty());
+    assert_eq!(section.labels, [work.id]);
+    assert!(matches!(
+        section.trees[0].nodes[0].kind,
+        Kind::Listed { label: None, .. }
+    ));
 }
 
 #[test]

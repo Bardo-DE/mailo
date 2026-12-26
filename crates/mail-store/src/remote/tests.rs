@@ -1177,7 +1177,8 @@ async fn where_a_message_is_listed_is_decided_by_its_addresses_and_the_work_queu
     }
     let mut read = store.read().await.unwrap();
     let placed = placing(&mut read, one).await.unwrap();
-    assert_eq!(placed.moving, ["Archive", "Trash"], "in the order queued");
+    let moving: Vec<&str> = placed.moving.iter().map(|to| to.path.as_str()).collect();
+    assert_eq!(moving, ["Archive", "Trash"], "in the order queued");
     assert_eq!(
         placed.copying,
         [mailbox(&ada, "Archive"), mailbox(&ada, "Trash")],

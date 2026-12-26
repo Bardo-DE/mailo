@@ -132,6 +132,9 @@
 }
 /* What is wrong with a sender, under the head, as the seal's banners are. */
 .trust-warn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
   margin-bottom: var(--s-10);
 }
 /* the message body is an opaque sandboxed frame: we animate the container,

@@ -89,6 +89,7 @@ pub async fn add_alias(
         signature: None,
         default: IsDefault::Alternate,
     };
+    refuse_taken(&mut write, &alias.account, &alias.from, None).await?;
     account::insert_identity(&mut write, &alias).await?;
     write.commit().await?;
     Ok(alias)
@@ -104,6 +105,7 @@ pub async fn edit(store: &Store, id: IdentityId, typed: &Typed) -> Result<Identi
         return Err(CoreError::from(DraftError::OwnAddressStays));
     }
     let reply_to = reply_to_of(typed)?;
+    refuse_taken(&mut write, &had.account, &from, Some(id)).await?;
     account::update_identity(&mut write, id, &from, reply_to.as_ref()).await?;
     write.commit().await?;
     Ok(Identity {
@@ -123,6 +125,26 @@ pub async fn remove_alias(store: &Store, id: IdentityId) -> Result<(), CoreError
     }
     account::remove_identity(&mut write, id).await?;
     write.commit().await?;
+    Ok(())
+}
+
+/// [`DraftError::AlreadySendsAs`] when an identity of `account` other than `except` has the
+/// address of `from`.
+async fn refuse_taken(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    from: &Address,
+    except: Option<IdentityId>,
+) -> Result<(), CoreError> {
+    let all = account::identities(reads, account).await?;
+    if all
+        .iter()
+        .any(|one| Some(one.id) != except && one.from.email == from.email)
+    {
+        return Err(CoreError::from(DraftError::AlreadySendsAs {
+            address: from.email.to_string(),
+        }));
+    }
     Ok(())
 }
 

@@ -19,7 +19,7 @@ use mail_ui_kit::space::{self, Mail};
 use mail_ui_model::copy;
 use ui_harness::Harness;
 
-use super::drive::Drive;
+use super::drive::{Drive, Key, PRIMARY};
 use super::hands::menu_item;
 use super::window::{Window, account, hours_ago, ms};
 use crate::lanes::seed::ME;
@@ -164,6 +164,7 @@ async fn two_accounts(store: &Store) {
     };
     let preset = mail_domain::presets::manual(YOU, &manual, jiff::Timestamp::now());
     seed::add_planned(store, &other(), &preset.plan, Some(&preset.expected_caps)).await;
+    seed::add_identity(store, &other(), YOU, IsDefault::Default).await;
     seed::folders(store, &other(), &["INBOX", PROJECTS]).await;
     deliver_to(store, other(), "INBOX", 1, "The quarterly plan").await;
     deliver_to(store, other(), PROJECTS, 1, "The project brief").await;
@@ -495,5 +496,62 @@ fn deleting_unread_mail_takes_its_labels_badges() {
         window.until("no label badged once its mail is deleted", |h| {
             seen(h).labels == [(TRAVEL, Drawn::Plain), (WORK, Drawn::Plain)]
         });
+    });
+}
+
+/// Start a new message, see that it is from `address`, and put it away.
+fn writes_from(window: &mut Window, what: &str, address: &str) {
+    window.press(&[PRIMARY], Key::Char('n'), 1);
+    window.until(&format!("{what}: a new message"), |h| {
+        h.count(".cpage .c-body") == 1
+    });
+    window.until(&format!("{what}: from {address}"), |h| {
+        h.text_of(".cpage")
+            .is_some_and(|page| page.contains(address))
+    });
+    window.press(&[], Key::Escape, 1);
+    window.until("Esc closes it", |h| h.count(".cpage") == 0);
+}
+
+#[test]
+fn a_new_message_is_from_the_account_looked_at_or_the_one_chosen() {
+    crate::lane(async move {
+        let mut window = opened().await;
+        writes_from(&mut window, "the Inbox of both", ME);
+        for (list, place) in [(copy::aria::PLACES, WORK), (copy::aria::FOLDERS, PROJECTS)] {
+            let row = format!("[aria-label=\"{list}\"] .ds-row[data-place=\"{place}\"]");
+            window.click(&row);
+            writes_from(&mut window, place, YOU);
+        }
+        window.click(&format!(
+            "[aria-label=\"{}\"] .ds-row[data-place=\"{TRAVEL}\"]",
+            copy::aria::PLACES
+        ));
+        writes_from(&mut window, TRAVEL, ME);
+
+        let popup = format!(
+            ".ds-popup button[aria-label=\"{}\"]",
+            copy::fields::SEND_FROM
+        );
+        let config = mail_ui_model::settings::SettingsFile::in_dir(&window.dirs().config);
+        let pick = |window: &mut Window, name: &'static str| {
+            window.in_settings(copy::titles::COMPOSING, |settings| {
+                super::hands::click(settings, &popup);
+                menu_item(settings, name);
+                super::hands::until(settings, "the choice is shown", |h| {
+                    h.text_of(&popup).is_some_and(|text| text.contains(name))
+                });
+            });
+        };
+        pick(&mut window, YOU);
+        assert_eq!(
+            mail_ui_model::settings::load(&config).compose.send_from,
+            YOU
+        );
+        writes_from(&mut window, "chosen", YOU);
+
+        pick(&mut window, copy::fields::AUTOMATIC);
+        assert_eq!(mail_ui_model::settings::load(&config).compose.send_from, "");
+        writes_from(&mut window, "Automatic again", ME);
     });
 }

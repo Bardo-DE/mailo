@@ -16,7 +16,8 @@ use mail_ui_kit::book::suggest;
 use mail_ui_kit::lines::List;
 use mail_ui_kit::menu::MenuItem;
 
-/// Someone typed into `list`'s field. A comma commits what came before it.
+/// Someone typed into `list`'s field. A comma commits what came before it, and stays where that is
+/// no address, so what is typed next is not run together with it.
 ///
 /// The text is on the page when this returns, so a Return pressed next is about all of it; the
 /// book's answer comes with the future, for the caller to run.
@@ -37,12 +38,20 @@ pub fn typed(
         let mut write = page.write();
         unmark(&mut write, list);
         write.awaiting = None;
+        // Text taken off the end makes no entry of what is left, or a separator put back after a
+        // refused one could never be deleted.
+        let taken_back = write.typed(list).starts_with(&value);
         if is_list(&value) {
             commit_list(&mut write, list, &value);
             true
-        } else if let Some(done) = value.strip_suffix(Address::SEPARATORS) {
-            *write.typed_mut(list) = done.to_owned();
-            commit_typed(&mut write, list);
+        } else if let Some(done) = value
+            .strip_suffix(Address::SEPARATORS)
+            .filter(|_| !taken_back)
+        {
+            commit_list(&mut write, list, done);
+            if !write.typed(list).is_empty() {
+                write.typed_mut(list).push_str(", ");
+            }
             true
         } else {
             *write.typed_mut(list) = value.clone();
@@ -275,8 +284,12 @@ pub fn pick_person(page: &mut Page, list: List, address: &str) {
 /// Turn what is typed in `list` into chips. An entry that is not an address stays typed and
 /// the field is marked with why, rather than the entry vanishing or being guessed at.
 pub fn commit_typed(page: &mut Page, list: List) -> bool {
-    let typed = page.typed_mut(list).clone();
-    if typed.trim().is_empty() {
+    let typed = page
+        .typed(list)
+        .trim()
+        .trim_end_matches(Address::SEPARATORS)
+        .to_owned();
+    if typed.is_empty() {
         unmark(page, list);
         return true;
     }

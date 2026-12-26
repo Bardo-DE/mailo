@@ -498,7 +498,7 @@ fn save_file(message: MessageId, title: String, mut phase: Signal<Phase>) {
             Ok(path) => {
                 let origin = mail_ui_kit::downloads::origin(&client, message).await;
                 saving.end(Some(&path), origin);
-                tell(format!("Saved to {}", path.display()), Follow::Nothing);
+                tell(toasts::saved_to(&path), Follow::Nothing);
             }
             Err(why) => phase.set(Phase::Failed(format!("Couldn’t save the file: {why}"))),
         }

@@ -684,6 +684,30 @@ fn OnePhase(phase: Phase) -> Element {
 /// name, its place in the order and its switch.
 #[tokio::test]
 async fn undo_puts_a_deleted_rule_back_as_it_was() {
+    deleted_then(|dom, motion| {
+        // The toast's Undo, as its button calls it.
+        let toasts = motion.toasts.peek().expect("the window's toast host");
+        dom.in_scope(ScopeId::APP, || toasts.on_restore.call(()));
+    })
+    .await;
+}
+
+/// ⌘Z puts a deleted rule back too: it is what was done last.
+#[tokio::test]
+async fn the_undo_key_puts_a_deleted_rule_back() {
+    use mail_ui_kit::motion::Follow;
+    deleted_then(|dom, _| {
+        dom.in_scope(ScopeId::APP, || {
+            // Plain words said since take its toast down, and not what ⌘Z takes back.
+            mail_ui_kit::motion::tell("Saved to Downloads".to_owned(), Follow::Nothing);
+            let shell = Signal::new(Shell::default());
+            assert!(mail_ui_kit::motion::key("z", true, false, shell));
+        });
+    })
+    .await;
+}
+
+async fn deleted_then(undo: impl FnOnce(&mut VirtualDom, mail_ui_kit::motion::Motion)) {
     use mail_ui_kit::motion::{Follow, Motion, Restore};
     dispatching();
     let (store, _dir) = crate::ui::fixtures::empty().await;
@@ -733,9 +757,7 @@ async fn undo_puts_a_deleted_rule_back_as_it_was() {
         "{offered:?}"
     );
 
-    // The toast's Undo, as its button calls it.
-    let toasts = motion.toasts.peek().expect("the window's toast host");
-    dom.in_scope(ScopeId::APP, || toasts.on_restore.call(()));
+    undo(&mut dom, motion);
     landed(&mut dom, Seen::default()).await;
     assert_eq!(
         crate::ui::fixtures::client(&store)

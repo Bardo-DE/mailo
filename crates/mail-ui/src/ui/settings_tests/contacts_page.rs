@@ -235,3 +235,26 @@ async fn contact_sync_is_turned_on_from_its_switch() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn add_address_book_says_which_field_is_empty() {
+    let built = work().await;
+    let (mut dom, seen) = opened_on(&built, PageId::CONTACTS).await;
+    let row = seen.one("id", crate::settings::contacts::page::SYNC_ROW);
+    let seen = click(&mut dom, row).merge(settled(&mut dom).await);
+    let address = type_into(
+        &mut dom,
+        seen.one("id", "contacts-sync-address"),
+        "https://dav.example.test",
+    );
+    let seen = seen.merge(address);
+    click(&mut dom, seen.one("id", "contacts-sync-add"));
+    settled(&mut dom).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(page.contains(copy::errors::TYPE_A_USER_NAME), "{page}");
+    assert!(page.contains(copy::errors::TYPE_A_PASSWORD), "{page}");
+    assert!(
+        !page.contains(copy::errors::TYPE_A_BOOK_ADDRESS),
+        "a filled field was called empty: {page}"
+    );
+}

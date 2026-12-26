@@ -236,10 +236,7 @@ fn first_run_follows_the_accounts() {
 #[test]
 fn boot_writes_a_first_run_and_inherits_a_missing_theme() {
     let ids = [account(1), account(2)];
-    let legacy = Legacy {
-        theme: Theme::Dark,
-        ..Legacy::default()
-    };
+    let legacy = Legacy { theme: Theme::Dark };
 
     let (_dir, first) = dirs();
     let made = boot(Some(&first), &ids, &legacy);

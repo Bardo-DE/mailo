@@ -324,12 +324,20 @@ impl Mailto {
 
     /// Save the draft the link asks for.
     ///
-    /// From the first sending account, as the window's Compose does (`ui::ops::start_new`): the
-    /// composer shows who it is from and lets that be changed before anything is sent.
-    pub async fn draft(&self, client: &Client, now: jiff::Timestamp) -> Result<DraftId, String> {
-        let account = match client.compose().sending_accounts().await.first() {
-            Some((_, id)) => id.clone(),
-            None => client.compose().account_for(None).await?,
+    /// From `account`, as the window's Compose does (`ui::ops::start_new`), else the first that
+    /// sends: the composer shows who it is from and lets that be changed before anything is sent.
+    pub async fn draft(
+        &self,
+        client: &Client,
+        account: Option<AccountId>,
+        now: jiff::Timestamp,
+    ) -> Result<DraftId, String> {
+        let account = match account {
+            Some(account) => account,
+            None => match client.compose().sending_accounts().await.into_iter().next() {
+                Some((_, id)) => id,
+                None => client.compose().account_for(None).await?,
+            },
         };
         client
             .compose()

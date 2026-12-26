@@ -31,7 +31,11 @@ impl Places {
     /// and a rule filing into it stays local rather than filing into a guess.
     pub fn from_caps(caps: &AccountCaps) -> Places {
         let archive = match &caps.archive {
-            ArchiveMeans::MoveToFolder(path) => Some(path.clone()),
+            // One the first message archived has yet to make is no folder to file into.
+            ArchiveMeans::MoveToFolder(path) => {
+                let listed = caps.folders.0.iter().any(|(held, _)| held == path);
+                listed.then(|| path.clone())
+            }
             ArchiveMeans::DropInbox | ArchiveMeans::LocalOnly => {
                 caps.folders.path(MailboxRole::Archive).map(str::to_owned)
             }

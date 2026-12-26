@@ -10,8 +10,8 @@
 
 use mail_domain::testing::{account, now};
 use mail_domain::{
-    AccountCaps, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, MoveExt,
-    SaslMech, ServerLabels, ServerThreads, Supported, WatchMode,
+    AccountCaps, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, MailboxRole,
+    MoveExt, SaslMech, ServerLabels, ServerThreads, Supported, WatchMode,
 };
 use mail_proto::Credential;
 use mail_proto::backend::{Ask, Authenticate, ImapBackend, Told};
@@ -27,7 +27,7 @@ pub fn caps() -> AccountCaps {
         threads: ServerThreads::Jwz,
         watch: WatchMode::Idle,
         archive: ArchiveMeans::MoveToFolder("Archive".to_owned()),
-        folders: FolderRoles::default(),
+        folders: FolderRoles(vec![("Archive".to_owned(), MailboxRole::Archive)]),
         condstore: Condstore::Absent,
         move_ext: MoveExt::Absent,
         expunge: ExpungeMeans::Forbidden,

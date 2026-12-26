@@ -473,6 +473,10 @@ pub mod sync {
         pub use mail_logic::remedy::Offer;
     }
 }
+pub mod template {
+    pub use crate::template::Deleted;
+}
+
 pub mod transfer {
     pub use crate::client::files::{Seen, expand_here, look, suggested};
     pub use mail_logic::transfer::{IoCause, Refusal};

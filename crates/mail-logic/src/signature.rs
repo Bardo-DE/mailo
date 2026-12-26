@@ -90,8 +90,8 @@ pub fn region(doc: &Doc) -> Option<Range<usize>> {
     Some(start..end)
 }
 
-/// Which of `known` the signature in `doc` is, and the nodes that are it: the separator and the
-/// fewest nodes after it that say what the signature says. `None` when there is no signature, or
+/// Which of `known` the signature in `doc` is, the longest that fits, and the nodes that
+/// are it: the separator and the fewest nodes after it that say what the signature says. `None` when there is no signature, or
 /// it has been changed from every one of them.
 pub fn recognise(doc: &Doc, known: &[Signature]) -> Option<(SignatureId, Range<usize>)> {
     let found = region(doc)?;
@@ -99,18 +99,21 @@ pub fn recognise(doc: &Doc, known: &[Signature]) -> Option<(SignatureId, Range<u
     known
         .iter()
         .filter(|signature| !signature.is_blank())
-        .find_map(|signature| {
+        .filter_map(|signature| {
             let wanted = words(&signature.text);
             (after..=found.end)
                 .find(|&end| words(&plain_of(&doc.nodes[after..end])) == wanted)
                 .map(|end| (signature.id, found.start..end))
         })
+        // One signature may be another's first line.
+        .max_by_key(|(_, at)| at.end)
 }
 
 /// The edit that makes `doc`'s signature `next`, or takes it off with `None`, and the node the
 /// signature then starts at. `None` when there is nothing to do.
 ///
-/// The signature there is replaced: only its own nodes when it is one of `known`, else all of it.
+/// The signature there is replaced: only its own nodes when it is one of `known`, else all of it
+/// but the words typed on after one of them, which stay below on a line of their own.
 /// With none, `next` goes under the quoted original, or above it for [`Placement::AboveQuote`],
 /// and at the end of a message that quotes nothing.
 pub fn swap(
@@ -140,6 +143,9 @@ pub fn swap(
     if doc.nodes[at.clone()] == nodes[..] {
         return None;
     }
+    if let Some(typed) = typed_on(doc, &at, known) {
+        nodes.extend(nodes_from_plain(&typed));
+    }
     // A document ends in a paragraph and is never empty: a line to type on after an object.
     let before_ok = at.start > 0 && matches!(doc.nodes[at.start - 1], Node::Para { .. });
     let ends = at.end == doc.nodes.len();
@@ -158,6 +164,40 @@ pub fn swap(
         },
         at.start,
     ))
+}
+
+/// The words in `at` after those of the one of `known` it begins with, when it is that signature
+/// with more typed on.
+fn typed_on(doc: &Doc, at: &Range<usize>, known: &[Signature]) -> Option<String> {
+    let text = plain_of(doc.nodes.get(at.start + 1..at.end)?);
+    known
+        .iter()
+        .filter(|signature| !signature.is_blank())
+        .filter_map(|signature| text.strip_prefix(signature.text.trim()))
+        // "Ada" is not what "Adam" begins with.
+        .filter(|more| !more.starts_with(char::is_alphanumeric))
+        // The longest signature it begins with is the one it was, with nothing typed on too.
+        .min_by_key(|more| more.len())
+        .map(|more| more.trim().to_owned())
+        .filter(|more| !more.is_empty())
+}
+
+/// Whether `doc` says nothing outside its signature but unformatted paragraphs: a draft nobody has
+/// written richly.
+pub fn unformatted(doc: &Doc) -> bool {
+    let signature = region(doc).unwrap_or(0..0);
+    doc.nodes
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !signature.contains(index))
+        .all(|(_, node)| match node {
+            Node::Para {
+                kind: ParaKind::Paragraph,
+                runs,
+                ..
+            } => *node == Node::plain(ParaKind::Paragraph, runs_text(runs)),
+            _ => false,
+        })
 }
 
 /// Where a signature goes at the end of `doc`: after the last node with something in it, so the

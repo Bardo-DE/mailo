@@ -8,6 +8,7 @@
 
 use super::{AccountCommand, Command, Compose, Export, PrintTo};
 use mail_core::Store;
+use mail_core::sync::report::{Hooks, Look};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -202,7 +203,10 @@ pub async fn execute(
         let mail = crate::reach::mail(&store, config);
         let ends = mail
             .sync()
-            .run(Default::default())
+            .run(Hooks {
+                look: Look::Everything,
+                ..Hooks::default()
+            })
             .await
             .map_err(super::remedy::error)?;
         let accounts = mail.roster().await.map_err(super::remedy::error)?;
@@ -255,7 +259,9 @@ pub async fn execute(
     }) = &command
         && openpgp.is_some_and(mail_domain::Mode::encrypts)
     {
-        let addresses: Vec<String> = to.iter().chain(cc).map(|a| a.email.to_string()).collect();
+        let mut named = super::groups::everyone(&store, to).await?;
+        named.extend(super::groups::everyone(&store, cc).await?);
+        let addresses: Vec<String> = named.iter().map(|a| a.email.to_string()).collect();
         let found = crate::reach::mail(&store, config)
             .crypto()
             .discover(&addresses)

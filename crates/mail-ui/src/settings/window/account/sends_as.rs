@@ -6,9 +6,9 @@
 //! kept by Save, which is where a typed address is read: one that is not an address, or that the
 //! account already sends as, is said under the fields and nothing is kept. The fields open with the
 //! keyboard in Name and scrolled into view, and leaving them with something typed asks first
-//! ([`crate::settings::unsaved`]). Remove Alias takes it
-//! off the account at once; a draft written as it goes back to the account's own address
-//! (`mail_core::client::testing::core::identity::remove_alias`), so nothing is lost and nothing asks first.
+//! ([`crate::settings::unsaved`]). Remove Alias asks
+//! first: a draft written as it goes back to the account's own address
+//! (`mail_core::client::testing::core::identity::remove_alias`), and its signatures are deleted with it.
 //!
 //! The add sheet has no name field: its fields are what signs in, and a
 //! browser sign-in has no form at all. So the name is given here, for a new account and an old
@@ -27,8 +27,8 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
 use ui_components::components::content::label::Label;
 use ui_components::components::fields::field_row::FieldRow;
-use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
@@ -292,7 +292,18 @@ pub fn SendsAs(account: AccountId) -> Element {
                     onsubmit: move |_| keep_name(&for_submit, &name.peek(), failed),
                 }
             }
-            List::<String> { label: copy::aria::ALIASES, items, style: ListStyle::Grouped }
+            mail_ui_kit::key_list::KeyList {
+                label: copy::aria::ALIASES,
+                items,
+                onpick: move |key: String| {
+                    // Add Alias…'s key names no alias, and opens empty fields.
+                    let alias = aliases.iter().find(|alias| alias.id.to_string() == key);
+                    let typed = alias.map(Typed::of).unwrap_or_default(); // a new alias
+                    let id = alias.map(|alias| alias.id);
+                    let opened = typed.clone();
+                    open_fields(editing, Editing { id, typed, opened, refused: None });
+                },
+            }
         }
         if let Some(why) = unread.filter(|_| !unread_seen()) {
             Problem { title: copy::titles::NOT_READ, why, onclose: move |()| unread_seen.set(true) }
@@ -322,6 +333,8 @@ const ACTIONS: &str = "account-alias-actions";
 #[component]
 fn AliasFields(account: AccountId, open: Editing, editing: Signal<Option<Editing>>) -> Element {
     let mut editing = editing;
+    let mut removing = use_signal(|| false);
+    let address = open.opened.email.clone();
     use_effect(|| Host::scroll_into_view("#account-alias-actions"));
     rsx! {
         FormSection { title: Some(copy::headers::ALIAS.to_owned()),
@@ -343,18 +356,36 @@ fn AliasFields(account: AccountId, open: Editing, editing: Signal<Option<Editing
                     move || save(&account, editing)
                 }),
             }
-            if let Some(id) = open.id {
+            if open.id.is_some() {
                 Button {
                     label: copy::controls::REMOVE_ALIAS,
                     destructive: true,
                     common: Common { aria_label: Some(copy::controls::REMOVE_ALIAS.to_owned()), ..Common::default() },
-                    onclick: on_primary(move || remove(id, editing)),
+                    onclick: on_primary(move || removing.set(true)),
                 }
             }
             Button {
                 label: copy::controls::CANCEL,
                 common: Common { aria_label: Some(copy::controls::CANCEL.to_owned()), ..Common::default() },
                 onclick: on_primary(move || editing.set(None)),
+            }
+        }
+        if let Some(id) = open.id.filter(|_| removing()) {
+            Alert {
+                title: copy::confirm::remove_alias(&address),
+                message: Some(TextLine::from(copy::confirm::REMOVE_ALIAS_LOSES)),
+                style: AlertStyle::Critical,
+                buttons: vec![
+                    AlertButton::new(copy::controls::REMOVE, AlertRole::Destructive, EventHandler::new(move |()| {
+                        removing.set(false);
+                        remove(id, editing);
+                    })),
+                    AlertButton::new(
+                        copy::controls::CANCEL,
+                        AlertRole::Cancel,
+                        EventHandler::new(move |()| removing.set(false)),
+                    ),
+                ],
             }
         }
     }

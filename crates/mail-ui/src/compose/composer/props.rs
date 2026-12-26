@@ -3,7 +3,7 @@
 //!
 //! A new message draws To and nothing else. Cc and Bcc are drawn once added (their keys, or their
 //! words at the end of the To row) or while someone is on them; From only when more than one
-//! address can send; Sends, Remind, Security and Receipt only while they are not the default, each
+//! address can send; Sends, Remind, Security, Receipt, Delivery and Priority only while they are not the default, each
 //! with a menu that sets it back ("Now", "Off", "None"). The choices themselves live under Send ▾
 //! and the foot's ⋯ (`foot.rs`). Every choice is a the UI kit `Menu` and every input a the UI kit
 //! `TextField`.
@@ -27,6 +27,7 @@ use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
 
+use super::foot::{DeliveryRow, PriorityRow};
 use super::later::{PICK_KEY, PICK_LABEL};
 use super::page::{Float, Guard, Page, PageKind, When, day_of};
 use super::protection::ProtectionRow;
@@ -44,11 +45,10 @@ use mail_ui_kit::menu::{
     Floating, MenuItem, MenuKey, Right, Tile, anchor_at, menu_items, menu_key,
 };
 use mail_ui_kit::provider_chip::ProvChip;
-use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 
 #[component]
-pub fn Props(page: Signal<Page>, shell: Signal<Shell>) -> Element {
+pub fn Props(page: Signal<Page>) -> Element {
     let read = page.read();
     let cc = read.row_shown(List::Cc);
     let bcc = read.row_shown(List::Bcc);
@@ -71,7 +71,7 @@ pub fn Props(page: Signal<Page>, shell: Signal<Shell>) -> Element {
     rsx! {
         div { class: css::c_props,
             if senders > 1 {
-                FromRow { page, shell, all }
+                FromRow { page, all }
             }
             Line {
                 label: list_label(List::To),
@@ -106,6 +106,8 @@ pub fn Props(page: Signal<Page>, shell: Signal<Shell>) -> Element {
             RemindRow { page }
             ProtectionRow { page }
             ReceiptRow { page }
+            DeliveryRow { page }
+            PriorityRow { page }
         }
     }
 }
@@ -202,7 +204,7 @@ fn Reveal(page: Signal<Page>, list: List) -> Element {
 }
 
 /// A row that says one choice which is not the default, and the menu to change it, whose first
-/// item sets it back: Sends, Remind, Security and Receipt. The menu is open while the page's
+/// item sets it back: Sends, Remind, Security, Receipt, Delivery and Priority. The menu is open while the page's
 /// float is `float`.
 #[component]
 pub(super) fn ChoiceRow(
@@ -267,7 +269,6 @@ fn offered(all: Vec<mail_domain::Identity>, page: &Page) -> Vec<mail_domain::Ide
 #[component]
 fn FromRow(
     page: Signal<Page>,
-    shell: Signal<Shell>,
     /// Every address that sends.
     all: Vec<mail_domain::Identity>,
 ) -> Element {
@@ -275,7 +276,6 @@ fn FromRow(
     let open = page.read().float == Float::From;
     let identities = offered(all, &page.read());
     let rows = mail_ui_kit::data::use_account_rows()();
-    let marks = shell.read().appearance.marks;
     let account_of =
         |identity: &mail_domain::Identity| rows.iter().find(|row| row.id == identity.account);
     let current = identities.iter().find(|identity| identity.id == chosen);
@@ -331,7 +331,7 @@ fn FromRow(
                 // The provider's mark leads the value, inside it: the UI kit's `ProviderMark` at its
                 // inline size, drawn from the cached icon or the letter.
                 leading: via.map(|via| Leading::Mark(rsx! {
-                    ProvChip { provider: via, marks }
+                    ProvChip { provider: via }
                 })),
                 trailing: Some(Icon::ChevronDown),
                 shown: Some(open),

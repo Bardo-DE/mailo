@@ -52,6 +52,19 @@ impl Session {
                 self.caret = edit.caret;
                 Ok(())
             }
+            Record::Next(mark) => {
+                let mut marks = self
+                    .pending
+                    .take()
+                    .unwrap_or_else(|| self.marks_before_caret());
+                let on = match marks.presence(mark) {
+                    Presence::On => Presence::Off,
+                    Presence::Off => Presence::On,
+                };
+                marks.set(mark, on);
+                self.pending = Some(marks);
+                Ok(())
+            }
             Record::Undo => {
                 self.pending = None;
                 self.log.undo(&mut self.doc)?;
@@ -82,6 +95,14 @@ impl Session {
                 self.caret = edit.caret;
                 Ok(())
             }
+        }
+    }
+
+    /// The marks of the text before the caret, which typing goes on with.
+    fn marks_before_caret(&self) -> Marks {
+        match self.doc.nodes.get(self.caret.pos.node) {
+            Some(Node::Para { runs, .. }) => marks_at(runs, self.caret.pos.offset),
+            _ => Marks::new(),
         }
     }
 

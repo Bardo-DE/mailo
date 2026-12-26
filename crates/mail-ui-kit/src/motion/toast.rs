@@ -7,7 +7,7 @@
 //! them and must outlive the toast, which is why this component, mounted as long as the list,
 //! makes them.
 
-use super::{Follow, Toasts, motion, undo_by};
+use super::{Follow, Toasts, motion, put_back, undo_by};
 use crate::view::Shell;
 use dioxus::prelude::*;
 use mail_logic::undo::UndoHandle;
@@ -38,16 +38,9 @@ pub fn Toast(shell: Signal<Shell>) -> Element {
             }
         });
         let on_restore = EventHandler::new(move |()| {
-            let mut said = state.toast;
-            let offered = said.peek().clone();
-            said.set(None);
-            if let Some(Follow::Restore(restore)) = offered.map(|said| said.follow) {
+            if let Some(restore) = state.take_restore() {
                 let client = crate::live::client();
-                spawn(async move {
-                    if let Err(why) = restore.put_back(&client).await {
-                        super::tell(why, Follow::Nothing);
-                    }
-                });
+                spawn(async move { put_back(&client, restore).await });
             }
         });
         let on_unblock = EventHandler::new(move |()| {

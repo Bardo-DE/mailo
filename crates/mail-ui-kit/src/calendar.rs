@@ -15,6 +15,8 @@ pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// [`CalendarStore`], object-safe. Every store is one: implement that trait, and this
 /// comes with it.
 pub trait Desk: Send + Sync {
+    /// Whether an event put there can be found again ([`CalendarStore::answers`]).
+    fn answers(&self) -> bool;
     /// Every calendar the store holds.
     fn calendars(&self) -> Boxed<'_, Result<Vec<CalendarRef>, CalendarError>>;
     /// The event with `uid` in `calendar`.
@@ -38,6 +40,10 @@ pub trait Desk: Send + Sync {
 }
 
 impl<S: CalendarStore> Desk for S {
+    fn answers(&self) -> bool {
+        CalendarStore::answers(self)
+    }
+
     fn calendars(&self) -> Boxed<'_, Result<Vec<CalendarRef>, CalendarError>> {
         Box::pin(CalendarStore::calendars(self))
     }
@@ -79,6 +85,10 @@ impl std::fmt::Debug for Calendars {
 }
 
 impl CalendarStore for Calendars {
+    fn answers(&self) -> bool {
+        self.0.answers()
+    }
+
     async fn calendars(&self) -> Result<Vec<CalendarRef>, CalendarError> {
         self.0.calendars().await
     }

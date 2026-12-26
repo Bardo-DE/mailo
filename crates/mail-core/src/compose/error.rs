@@ -15,6 +15,8 @@ pub enum DraftError {
     NoIdentityToSendAs,
     #[error("the account's own address stays: remove the account to stop sending as it")]
     OwnAddressStays,
+    #[error("this account already sends as {address}")]
+    AlreadySendsAs { address: String },
     #[error("that draft is on its way; what goes out was frozen when you sent it")]
     OnItsWay,
     /// The attachments together are more than most servers take. Sizes are said in words.

@@ -20,9 +20,10 @@ const PAGES: [&str; 6] = [
     copy::titles::JUNK_MAIL,
 ];
 
-/// The keys with words to choose between that no page draws here: provider marks are set in the
-/// file alone, and the update channel is drawn only where mailo updates itself.
-const NOT_DRAWN: [&str; 2] = ["window.provider_marks", settings::UPDATE_CHANNEL];
+/// The keys with words to choose between that no page draws here: the update channel is drawn only
+/// where mailo updates itself, and keeping the calendar in step only where the calendar can say what
+/// it holds.
+const NOT_DRAWN: [&str; 2] = [settings::UPDATE_CHANNEL, "calendar.keep_in_step"];
 
 /// The keys drawn only once another is set, with what sets it.
 const AFTER: [(&str, &str, &str); 2] = [

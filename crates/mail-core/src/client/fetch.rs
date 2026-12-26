@@ -474,6 +474,7 @@ impl Host for ClientHost {
                 account,
                 started,
                 wanted,
+                look,
                 cancel,
                 progress,
             } = call;
@@ -490,6 +491,7 @@ impl Host for ClientHost {
                 cancel: BTreeMap::from([(this_account.clone(), cancel)]),
                 wanted,
                 now: Some(started),
+                look,
             };
             // A task of its own, so that a pass that panics ends alone, and a stop waits for it.
             let done = self
@@ -706,7 +708,7 @@ async fn due_sends(shared: &Shared, fetcher: &Fetcher, began: Timestamp) {
             if busy {
                 wake = wake.min(now + OUTBOX_AGAIN);
             } else {
-                fetcher.tell(account.clone(), Event::Start(Trigger::Manual));
+                fetcher.tell(account.clone(), Event::Start(Trigger::Due));
                 asked.insert(account, due);
                 wake = now;
             }

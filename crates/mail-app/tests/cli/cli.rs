@@ -695,7 +695,7 @@ mod forwarding {
             "an empty list"
         );
         assert!(
-            parse(&["forward", &id, "--to", "not-an-address"]).is_err(),
+            parse(&["forward", &id, "--to", "bea@"]).is_err(),
             "a mistyped recipient is refused rather than carried into a draft"
         );
         assert!(parse(&["forward"]).is_err(), "no message id at all");
@@ -724,7 +724,7 @@ mod forwarding {
                     mail_core::compose::Carry::Inline,
                     "inline unless asked"
                 );
-                let [cli::Recipients(to)] = to.as_slice() else {
+                let [cli::Recipients::Addresses(to)] = to.as_slice() else {
                     panic!("one --to: {to:?}");
                 };
                 assert_eq!(
@@ -821,6 +821,9 @@ mod composing {
                 ..
             }) => {
                 assert_eq!(from.as_deref(), Some("me@example.test"));
+                let [cli::Recipients::Addresses(to)] = to.as_slice() else {
+                    panic!("one --to: {to:?}");
+                };
                 assert_eq!(to.len(), 1);
                 assert_eq!(to[0].email, "kim@elsewhere.test");
                 assert_eq!(subject, "dinner");

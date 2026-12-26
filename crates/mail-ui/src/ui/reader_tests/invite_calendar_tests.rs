@@ -30,7 +30,7 @@ fn cancelled() -> String {
     )
 }
 
-fn desk() -> (Arc<Fake>, Calendars) {
+pub(in crate::ui) fn desk() -> (Arc<Fake>, Calendars) {
     let fake = Arc::new(Fake::new());
     (fake.clone(), Calendars(fake))
 }

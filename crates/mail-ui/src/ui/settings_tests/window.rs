@@ -123,10 +123,8 @@ async fn command_comma_and_the_foot_menu_ask_for_the_settings_window() {
     );
 }
 
-/// Every key of the schema is a row of one page, but the two left on purpose: the provider marks
-/// are Settings' to set, and the trusted senders and the muted accounts are lists drawn by rows of
-/// their own. No key is on
-/// two pages.
+/// Every key of the schema is a row of one page, but those left on purpose: among them the trusted
+/// senders and the muted accounts, lists drawn by rows of their own. No key is on two pages.
 #[test]
 fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
     let named: Vec<&str> = crate::settings::window::PAGES
@@ -142,15 +140,16 @@ fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
             | crate::settings::window::pages::Line::Vips
             | crate::settings::window::pages::Line::RelayKey
             | crate::settings::window::pages::Line::MutedAccounts
+            | crate::settings::window::pages::Line::SendFrom
             | crate::settings::window::pages::Line::Calendar => None,
         })
         .collect();
     let left = [
-        "window.provider_marks",
         "reading.trusted_image_senders",
         "reading.senders_not_warned",
         "notifications.muted_accounts",
         "calendar.default",
+        "compose.send_from",
     ];
     for key in mail_ui_model::settings::schema().key {
         let path = key.path.0.as_str();
@@ -812,4 +811,82 @@ async fn the_update_channel_is_shown_only_where_mailo_updates_itself() {
     rebuild_into(&mut with);
     settled(&mut with).await;
     assert!(dioxus_ssr::render(&with).contains(mail_ui_model::copy::headers::UPDATES));
+}
+
+/// A proxy's address is kept on Return, and one typed as Settings closes is not lost.
+#[tokio::test]
+async fn an_address_is_kept_on_return_and_as_settings_closes() {
+    use crate::ui::fixtures::type_into;
+    use mail_ui_model::settings::Protect;
+    let built = work().await;
+    let mut settings = MailSettings::default();
+    settings.privacy.protect = Protect::Proxy;
+    mail_ui_model::settings::SettingsFile::in_dir(&built.dirs.config)
+        .save(&settings)
+        .unwrap_or_else(|why| panic!("{why:?}"));
+    let (mut dom, seen) = opened_on(&built, PageId::PRIVACY).await;
+    let field = *seen
+        .all("aria-label", "Proxy")
+        .last()
+        .expect("the field, inside its named row");
+    type_into(&mut dom, field, "socks5h://127.0.0.1:9");
+    chord(&mut dom, "Enter", Modifiers::empty(), field);
+    settled(&mut dom).await;
+    assert_eq!(stored(&built).privacy.proxy, "socks5h://127.0.0.1:9");
+    type_into(&mut dom, field, "socks5h://127.0.0.1:10");
+    drop(dom);
+    assert_eq!(stored(&built).privacy.proxy, "socks5h://127.0.0.1:10");
+}
+
+/// "Update my calendar" is offered only with a calendar that can say what it holds: one that is
+/// handed a file for another program has nothing to update.
+#[tokio::test]
+async fn keeping_the_calendar_in_step_is_shown_only_where_it_can_be_done() {
+    use crate::reader::calendar::{Calendars, handoff};
+    use crate::ui::reader_tests::invite_calendar_tests::desk;
+    let built = work().await;
+    let title = |calendars: Calendars| {
+        let built = &built;
+        async move {
+            let mut dom = VirtualDom::new(settings_root)
+                .with_root_context(crate::ui::fixtures::client(&built.store))
+                .with_root_context(built.dirs.clone())
+                .with_root_context(calendars);
+            rebuild_into(&mut dom);
+            settled(&mut dom).await;
+            dioxus_ssr::render(&dom)
+        }
+    };
+    let row = mail_ui_model::settings::schema()
+        .key
+        .into_iter()
+        .find(|key| key.path.0 == "calendar.keep_in_step")
+        .expect("the key is in the schema")
+        .label
+        .0;
+    let handed = Calendars(Arc::new(handoff::Handoff::new(
+        handoff::default_application(),
+    )));
+    assert!(!title(handed).await.contains(&row));
+    assert!(title(desk().1).await.contains(&row));
+}
+
+/// Down puts the keys on a list's row, and Return opens it as a click does.
+#[tokio::test]
+async fn a_settings_list_opens_its_row_from_the_keyboard() {
+    use mail_ui_model::copy;
+    let built = work().await;
+    let (mut dom, seen) = opened_on(&built, PageId::PRIVACY).await;
+    let list = seen
+        .all("aria-label", copy::titles::TRUSTED_SENDERS)
+        .into_iter()
+        .find(|id| seen.fixed("role", "listbox").contains(id))
+        .expect("the trusted senders' list");
+    assert!(!dioxus_ssr::render(&dom).contains(copy::empty::NO_TRUSTED_SENDERS));
+    chord(&mut dom, "ArrowDown", Modifiers::empty(), list);
+    settled(&mut dom).await;
+    chord(&mut dom, "Enter", Modifiers::empty(), list);
+    settled(&mut dom).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(page.contains(copy::empty::NO_TRUSTED_SENDERS), "{page}");
 }

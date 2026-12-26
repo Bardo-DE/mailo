@@ -14,7 +14,7 @@ use super::kind::Span;
 use super::url::SafeUrl;
 
 /// `text` as spans: text, and links where it has them.
-pub(super) fn linked(text: &str) -> Vec<Span> {
+pub(in crate::reader) fn linked(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
     let mut plain = 0;
     let mut at = 0;

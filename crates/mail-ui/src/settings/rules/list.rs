@@ -9,7 +9,6 @@
 use dioxus::prelude::*;
 use mail_domain::{Rule, RuleState};
 use ui_components::base::press::{PointerButton, Press};
-use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -21,6 +20,7 @@ use mail_ui_kit::common::Problem;
 use mail_ui_kit::common::add_mark;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::files::Phase;
+use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::menu::{Floating, MenuItem};
 use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::view::{RulesAt, Shell};
@@ -69,6 +69,16 @@ pub fn RulesList(
         None => (Vec::new(), None),
     };
     let ordered = rules.clone();
+    let listed_ids: Vec<_> = rules.iter().map(|listed| listed.rule.id).collect();
+    let account = row.id.clone();
+    let open_keyed = {
+        let account = account.clone();
+        move |key: String| {
+            if let Some(id) = listed_ids.iter().find(|id| id.to_string() == key) {
+                open(shell, RulesAt::Rule(account.clone(), Some(*id)));
+            }
+        }
+    };
     let mut items: Vec<ListItem<String>> = Vec::new();
     if let Some(failed) = failed {
         items.push(ListItem::row(
@@ -124,11 +134,15 @@ pub fn RulesList(
             // With no rules yet, New Rule stands alone and says where they would run.
             if !empty {
                 FormSection { footer: here_only.clone(),
-                    List::<String> { label: copy::titles::RULES, items, style: ListStyle::Grouped }
+                    KeyList { label: copy::titles::RULES, items, onpick: open_keyed }
                 }
             }
             FormSection { footer: if empty { here_only } else { None },
-                List::<String> { label: copy::aria::ADD_A_RULE, items: add, style: ListStyle::Grouped }
+                KeyList {
+                    label: copy::aria::ADD_A_RULE,
+                    items: add,
+                    onpick: move |_| open(shell, RulesAt::Rule(account.clone(), None)),
+                }
             }
             RunProgress { phase, name: running() }
         }

@@ -27,7 +27,7 @@ crates/mail-ui-kit/src/files/import_sheet.rs 16
 crates/mail-ui-kit/src/files/work.rs 14
 crates/mail-ui-kit/src/menus/mod.rs 5
 crates/mail-ui-kit/src/pgp/certs.rs 22
-crates/mail-ui-kit/src/pgp/key_row.rs 24
+crates/mail-ui-kit/src/pgp/key_row.rs 21
 crates/mail-ui-kit/src/pgp/keys.rs 11
 crates/mail-ui-kit/src/pgp/keys_page.rs 6
 crates/mail-ui-kit/src/pgp/look.rs 3
@@ -36,13 +36,13 @@ crates/mail-ui-kit/src/pgp/seal.rs 4
 crates/mail-ui-kit/src/pgp/unlock.rs 2
 crates/mail-ui/src/reader/brand.rs 1
 crates/mail-ui/src/reader/invite/card.rs 20
-crates/mail-ui/src/reader/invite/draw.rs 22
+crates/mail-ui/src/reader/invite/draw.rs 21
 crates/mail-ui/src/reader/print/mod.rs 10
 crates/mail-ui/src/reader/print/paper.rs 1
 crates/mail-ui/src/reader/print/tool.rs 3
 crates/mail-ui/src/reader/reading/attachments.rs 2
 crates/mail-ui/src/reader/reading/blocks.rs 1
-crates/mail-ui/src/reader/reading/fetch.rs 15
+crates/mail-ui/src/reader/reading/fetch.rs 13
 crates/mail-ui/src/reader/reading/mod.rs 1
 crates/mail-ui/src/reader/reading/tools.rs 6
 crates/mail-ui/src/reader/unsubscribe/head.rs 5
@@ -53,7 +53,6 @@ crates/mail-ui/src/compose/composer/desk.rs 2
 crates/mail-ui/src/compose/composer/emoji.rs 2
 crates/mail-ui/src/compose/composer/items.rs 6
 crates/mail-ui/src/compose/composer/later.rs 6
-crates/mail-ui/src/compose/composer/mod.rs 3
 crates/mail-ui/src/compose/composer/page.rs 3
 crates/mail-ui/src/compose/composer/pill.rs 10
 crates/mail-ui/src/compose/composer/props.rs 6

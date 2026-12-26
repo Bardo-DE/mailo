@@ -93,6 +93,10 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 impl CalendarStore for Handoff {
+    fn answers(&self) -> bool {
+        false
+    }
+
     async fn calendars(&self) -> Result<Vec<CalendarRef>, CalendarError> {
         Ok(vec![CalendarRef {
             id: APPLICATION.to_owned(),

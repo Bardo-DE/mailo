@@ -59,10 +59,6 @@ use mail_ui_kit::host::Host;
 /// Frames a read of the surface's place waits for the document to be laid out and free.
 const TRIES: usize = 24;
 
-/// About the format bar's width on one row: in a box narrower than this it takes the whole width,
-/// and wraps.
-const BAR: f32 = 480.0;
-
 /// Gap between the caret and a float below it, and between a selection and the bubble above it.
 const GAP: f32 = 6.0;
 
@@ -75,9 +71,6 @@ pub(super) struct Marks {
     pub caret: Option<Rect>,
     /// The selection's boxes from the marks' corner, one per line and one per object.
     pub selection: Vec<Rect>,
-    /// From the marks' corner to the surface's right edge: what a bubble over a selection on
-    /// the right half is placed from.
-    pub width: f32,
 }
 
 impl Marks {
@@ -91,26 +84,15 @@ impl Marks {
         ))
     }
 
-    /// The bubble's place, above the selection's first line, as its inline style: from its
-    /// start, or, for a selection that starts on the right half (right-aligned text), from its
-    /// end, so the bar stays in the box. Its `bottom` is a share of the box's height less the
+    /// The bubble's place, above the selection's first line, as `.bubble-line`'s inline style: how
+    /// far in the selection starts, and a `bottom` that is a share of the box's height less the
     /// selection's place in it, so the layout keeps it there however tall the box is.
     pub(super) fn above_selection(&self) -> Option<String> {
         let first = self.selection.first()?;
-        let from_top = first.origin.y.0 - GAP;
-        let bottom = format!("calc(100% - {from_top:.1}px)");
-        if self.width > 0.0 && self.width < BAR {
-            return Some(format!("left:0;top:auto;bottom:{bottom}"));
-        }
-        if self.width > 0.0 && first.origin.x.0 > self.width / 2.0 {
-            let right = (self.width - first.origin.x.0 - first.size.width.0).max(0.0);
-            return Some(format!(
-                "left:auto;right:{right:.1}px;top:auto;bottom:{bottom}"
-            ));
-        }
         Some(format!(
-            "left:{:.1}px;top:auto;bottom:{bottom}",
-            first.origin.x.0
+            "--selected-at:{:.1}px;bottom:calc(100% - {:.1}px)",
+            first.origin.x.0,
+            first.origin.y.0 - GAP
         ))
     }
 }
@@ -124,8 +106,6 @@ struct Place {
     surface: Point,
     /// The surface's corner from the marks' corner.
     offset: Point,
-    /// From the marks' corner to the surface's right edge, which is the box's.
-    width: f32,
 }
 
 impl Place {
@@ -429,7 +409,6 @@ fn place_of(handle: EditHandle, layer: &MountedData) -> Option<Place> {
             x: Px(bounds.origin.x.0 - origin.x.0),
             y: Px(bounds.origin.y.0 - origin.y.0),
         },
-        width: bounds.origin.x.0 + bounds.size.width.0 - origin.x.0,
     })
 }
 
@@ -442,7 +421,6 @@ fn marks_of(place: Option<Place>, caret: Option<Rect>, selection: &[Rect]) -> Ma
         at: caret.map(|rect| place.in_window(rect)),
         caret: caret.map(|rect| place.inside(rect)),
         selection: selection.iter().map(|rect| place.inside(*rect)).collect(),
-        width: place.width,
     }
 }
 

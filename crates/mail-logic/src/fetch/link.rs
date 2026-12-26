@@ -223,8 +223,8 @@ pub enum Trigger {
     Push,
     /// A person pressed sync.
     Manual,
-    /// A folder was opened.
-    FolderOpen,
+    /// Something here waits for a pass: a message whose time to be sent came, contacts turned on.
+    Due,
 }
 
 /// Something that happened to the link.
@@ -300,7 +300,7 @@ pub fn step(link: &Link, event: Event, now: Timestamp, every: Duration) -> (Link
     match (link, event) {
         (Link::Syncing { .. }, event) => running(link, event, now, every),
         (Link::Fresh | Link::Current { .. } | Link::Waiting { .. }, Event::Start(_)) => begin(link),
-        (Link::Broken { .. }, Event::Start(Trigger::Manual)) => begin(link),
+        (Link::Broken { .. }, Event::Start(Trigger::Manual | Trigger::Due)) => begin(link),
         (Link::Current { at, live, .. }, Event::Tick)
             if now >= later(*at, between(*live, every)) =>
         {

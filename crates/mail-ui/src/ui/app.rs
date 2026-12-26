@@ -22,8 +22,9 @@ use mail_ui_kit::side::use_side;
 use mail_ui_kit::space::Handle;
 use mail_ui_kit::spaces::{Showing, Switched, space_pressed, use_spaces};
 use mail_ui_kit::style as shared;
+use mail_ui_kit::view::Bar;
 use mail_ui_kit::view::{
-    Appearance, Listing, PageMenu, Peek, Shell, Shortcut, Whole, nothing_to_show, places_with,
+    Listing, PageMenu, Peek, Shell, Shortcut, Whole, nothing_to_show, places_with,
     scoped_unread_filter,
 };
 use mail_ui_model::ask::{Ask, Open};
@@ -95,13 +96,10 @@ fn Opened(boot: Booted) -> Element {
     }
     // The places, labels and badges are values the client keeps read (`use_live`), never a read
     // on the thread that draws.
-    // The launched look, when `main` provided one. A test that builds `App` with only the
-    // client keeps the first-run appearance.
     // Opened on a conversation when the window was started to show one (`mailo open`), or on
     // the composer when it was started from a `mailto:` link.
     let mut shell = use_signal(|| {
         let mut shell = Shell {
-            appearance: try_consume_context::<Appearance>().unwrap_or_default(),
             // The user's keys, read once. A window handed no directories reads no file.
             keymap: try_consume_context::<mail_ui_kit::appearance::WindowDirs>()
                 .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))
@@ -215,6 +213,23 @@ fn Opened(boot: Booted) -> Element {
     // Another window (Settings) may have written a key binding or the Spaces: the desk's hook
     // reads them again. `settings.toml` needs nothing here: the window's root watches it.
     let desk = use_window_desk(core, shell, spaces, Some(handle), today_list, dirs.clone());
+    // Where only one of the two is shown, what a search found is what was asked for: the reader
+    // makes way for it, whichever part of the window searched. Not while the ⌘K panel is open,
+    // which searches as it is typed in, and not for a conversation opened from it.
+    let mut searched = use_hook(|| CopyValue::new(Searched::of(&shell.peek())));
+    use_effect(move || {
+        let now = {
+            let read = shell.read();
+            if read.bar != Bar::Closed {
+                return;
+            }
+            Searched::of(&read)
+        };
+        let before = searched.replace(now.clone());
+        if side.arrangement() == PaneArrangement::Single && now.found_behind(&before) {
+            back_to_list(desk, shell);
+        }
+    });
     let mut seen_open = use_signal(|| None::<mail_domain::ThreadId>);
     // Every account with its folders and labels, and the saved views, kept read by the client:
     // the places are made of them.
@@ -416,15 +431,6 @@ fn Opened(boot: Booted) -> Element {
         let single = prefs.read().window.single_messages.clone();
         if shell.peek().single != single {
             shell.write().single = single;
-        }
-    });
-
-    // Provider marks are a setting (`window.provider_marks`), which Settings may change while the
-    // window is open.
-    use_effect(move || {
-        let marks = prefs.read().window.provider_marks;
-        if shell.peek().appearance.marks != marks {
-            shell.write().appearance.marks = marks;
         }
     });
 
@@ -1193,6 +1199,32 @@ const SIDEBAR_LEAST: Px = Px(212.0);
 const LIST_LEAST: Px = Px(280.0);
 const READER_LEAST: Px = Px(360.0);
 
+/// The search the list shows, and what is open in front of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Searched {
+    search: String,
+    open: Option<mail_domain::ThreadId>,
+    composing: Option<mail_domain::DraftId>,
+}
+
+impl Searched {
+    fn of(shell: &Shell) -> Self {
+        Self {
+            search: shell.search.clone(),
+            open: shell.open,
+            composing: shell.composing,
+        }
+    }
+
+    /// Whether a search was made since `before` behind something that was open already.
+    fn found_behind(&self, before: &Self) -> bool {
+        !self.search.is_empty()
+            && self.search != before.search
+            && (self.open.is_some() || self.composing.is_some())
+            && (self.open, self.composing) == (before.open, before.composing)
+    }
+}
+
 /// Back from the reader to the list, where only one of the two is shown: a draft being written
 /// is parked, the conversation closed with its row still the keyboard's, and the list given the
 /// keyboard once it is drawn.
@@ -1275,12 +1307,14 @@ fn neighbour<T: Copy + PartialEq>(
 
 #[cfg(test)]
 mod tests {
-    use super::App;
+    use super::{App, Searched};
     use crate::ui::fixtures::{
-        INSIDE_THE_SHELL, acct_account, dispatching, drain, empty, inbox_query, markup, press,
-        realistic, rebuild_settled, seeded, settle_quiet, settle_until_read,
+        INSIDE_THE_SHELL, acct_account, chord, dispatching, drain, empty, inbox_query, markup,
+        press, realistic, rebuild_settled, seeded, settle_quiet, settle_quiet_seen,
+        settle_until_read, type_into,
     };
     use dioxus::core::VirtualDom;
+    use dioxus::prelude::Modifiers;
     use mail_core::client::Client;
 
     #[tokio::test]
@@ -1336,6 +1370,82 @@ mod tests {
             page.contains("Add an account to write a message."),
             "{page}"
         );
+    }
+
+    /// Escape in the filter of the shortcuts sheet empties it first, and closes the sheet once
+    /// it is empty, as in every other search field.
+    #[tokio::test]
+    async fn escape_empties_the_shortcut_filter_before_it_closes_the_sheet() {
+        dispatching();
+        let (store, _dir) = seeded().await;
+        let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
+        rebuild_settled(&mut dom).await;
+        press(&mut dom, "?", INSIDE_THE_SHELL);
+        let sheet = settle_quiet_seen(&mut dom).await;
+        let field = sheet.one("aria-label", mail_ui_model::copy::aria::FILTER_SHORTCUTS);
+        type_into(&mut dom, field, "zebra");
+        settle_quiet(&mut dom).await;
+        let nothing = mail_ui_model::copy::help::NO_SHORTCUT_MATCHES;
+        assert!(dioxus_ssr::render(&dom).contains(nothing));
+
+        chord(&mut dom, "Escape", Modifiers::empty(), field);
+        settle_quiet(&mut dom).await;
+        let page = dioxus_ssr::render(&dom);
+        assert!(!page.contains(nothing), "the filter still holds its text");
+        assert!(
+            page.contains(mail_ui_model::copy::aria::FILTER_SHORTCUTS),
+            "the sheet closed with text in its filter"
+        );
+    }
+
+    /// The reader makes way for a search made behind it, and for nothing else.
+    #[test]
+    fn a_search_behind_an_open_conversation_is_told_from_one_opened_from_it() {
+        let (one, two) = (
+            mail_domain::ThreadId::generate(),
+            mail_domain::ThreadId::generate(),
+        );
+        let at = |search: &str, open| Searched {
+            search: search.to_owned(),
+            open,
+            composing: None,
+        };
+        let cases = [
+            (
+                "a search behind it",
+                at("", Some(one)),
+                at("lunch", Some(one)),
+                true,
+            ),
+            (
+                "another search",
+                at("a", Some(one)),
+                at("b", Some(one)),
+                true,
+            ),
+            ("nothing open", at("", None), at("lunch", None), false),
+            (
+                "a result opened",
+                at("lunch", None),
+                at("lunch", Some(one)),
+                false,
+            ),
+            (
+                "another opened with it",
+                at("a", Some(one)),
+                at("b", Some(two)),
+                false,
+            ),
+            (
+                "the search let go",
+                at("lunch", Some(one)),
+                at("", Some(one)),
+                false,
+            ),
+        ];
+        for (name, before, now, makes_way) in cases {
+            assert_eq!(now.found_behind(&before), makes_way, "{name}");
+        }
     }
 
     /// How many conversations the Inbox lists.

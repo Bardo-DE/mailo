@@ -207,7 +207,6 @@ async fn contexts(dir: &std::path::Path) -> RootContexts {
             seeded(dir).await,
             mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
-        mail_ui_kit::view::Appearance::default(),
         None,
         None,
         mail_ui_model::ask::Open::raise(),

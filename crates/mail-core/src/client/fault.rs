@@ -11,7 +11,7 @@ use crate::attach::AttachError;
 use crate::compose::DraftError;
 use crate::sync::SyncError;
 use mail_backends::graph::relay::RelayRefused;
-use mail_domain::DraftId;
+use mail_domain::{DraftId, ParseAddressError};
 use mail_logic::remedy::Remedy;
 use mail_store::StoreError;
 
@@ -39,6 +39,10 @@ pub enum Fault {
     NoDraft,
     /// There is no such message (any more).
     NoMessage,
+    /// What was typed for an address is not one; what was typed.
+    NotAnAddress(String),
+    /// The account already sends as this address.
+    AlreadySendsAs(String),
     /// Anything else.
     Other,
 }
@@ -100,6 +104,14 @@ impl From<CallError> for String {
 impl From<CoreError> for CallError {
     fn from(error: CoreError) -> Self {
         let fault = match &error {
+            CoreError::Address(
+                ParseAddressError::Empty(typed)
+                | ParseAddressError::NotAnAddress(typed)
+                | ParseAddressError::Whitespace(typed),
+            ) => Fault::NotAnAddress(typed.clone()),
+            CoreError::Draft(DraftError::AlreadySendsAs { address }) => {
+                Fault::AlreadySendsAs(address.clone())
+            }
             CoreError::Draft(DraftError::NotAnInlineImage { .. }) => Fault::NotAnInlineImage,
             CoreError::Draft(DraftError::InlineImagesTooBig { .. }) => Fault::InlineImagesTooBig,
             CoreError::Draft(DraftError::OnItsWay) => Fault::DraftOnItsWay,

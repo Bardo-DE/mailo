@@ -6,8 +6,10 @@ use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use mail_ui_kit::host::Host;
 
-/// Escape leaves the field for the window, whose Escape goes back from the page.
+/// Escape leaves the field for the window, whose Escape goes back from the page. Undo stays in
+/// the field.
 pub fn leave_field(event: KeyboardEvent) {
+    mail_ui_kit::motion::keep_undo(&event);
     if escaped(&event) {
         Host::focus_app();
     }
@@ -16,6 +18,7 @@ pub fn leave_field(event: KeyboardEvent) {
 /// [`leave_field`] on a page whose back button the window's Escape does not press: the
 /// keyboard goes to `back`, that button.
 pub(crate) fn leave_field_for(event: KeyboardEvent, back: &'static str) {
+    mail_ui_kit::motion::keep_undo(&event);
     if escaped(&event) {
         Host::focus_next_frame(back);
     }

@@ -15,7 +15,6 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
 use mail_ui_model::settings::MailSettings;
 use std::sync::Arc;
-use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::controls::button_model::Bezel;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -140,14 +139,16 @@ fn Press(label: String, onpress: EventHandler<()>) -> Element {
     }
 }
 
-/// A finding under the worst one.
+/// A finding under the worst one, a banner as that is.
 #[component]
 fn Also(finding: Finding) -> Element {
     let (text, detail) = copy::warnings::said(&finding);
     rsx! {
-        p {
-            Label { text, style: LabelStyle::Footnote }
-            Label { text: detail, role: LabelRole::Secondary, style: LabelStyle::Footnote }
+        InlineBanner {
+            severity: Severity::Warn,
+            icon: Some(Icon::TriangleAlert),
+            text,
+            detail: Some(TextLine::from(detail)),
         }
     }
 }

@@ -4,6 +4,7 @@
 mod wait;
 
 use crate::runtime::courier::{Courier, PartBudget};
+use crate::runtime::pass::Look;
 use crate::runtime::pass::OUTBOX_LOOK;
 use crate::runtime::sending::{self, Login};
 use crate::runtime::server_drafts::Untried;
@@ -14,8 +15,8 @@ use mail_auth::tokens::{Stored, TokenSource};
 use mail_backends::Quota as _;
 use mail_backends::socket::{Dial, Imap, Within};
 use mail_domain::{
-    AccountCaps, AccountId, AccountPlan, BlobHash, Filter, Folder, LabelId, MailboxRef, MessageId,
-    RemoteRef, SyncCursor, WatchMode,
+    AccountCaps, AccountId, AccountPlan, ArchiveMeans, BlobHash, Filter, Folder, LabelId,
+    MailboxRef, MessageId, RemoteRef, SyncCursor, WatchMode,
 };
 use mail_net::time::Clock;
 use mail_proto::Storage;
@@ -72,6 +73,7 @@ pub struct ImapEngine {
     believed: AccountCaps,
     secrets: mail_auth::Vault,
     cadence: Cadence,
+    look: Look,
     /// The `/me` [`Outgoing::Graph`] sends through. Graph's own, except under test.
     graph_me: String,
     /// Keeps an OAuth account's tokens fresh between and within passes. `None` for a password
@@ -130,6 +132,7 @@ impl ImapEngine {
             believed,
             secrets,
             cadence: Cadence::default(),
+            look: Look::Due,
             graph_me: mail_domain::providers::graph().me.as_str().to_owned(),
             tokens: None,
             also: Vec::new(),
@@ -216,6 +219,16 @@ impl ImapEngine {
     pub fn with_clock(mut self, clock: Clock) -> Self {
         self.server.set_clock(clock.clone());
         self.clock = clock;
+        self
+    }
+
+    /// How much a pass looks at: with [`Look::Everything`], nothing waits for its interval.
+    pub(crate) fn looking(mut self, look: Look) -> Self {
+        if look == Look::Everything {
+            self.cadence.flags = Duration::ZERO;
+            self.cadence.expunges = Duration::ZERO;
+        }
+        self.look = look;
         self
     }
 
@@ -330,9 +343,14 @@ impl ImapEngine {
         Ok(())
     }
 
-    /// How many folders the store holds for this account.
-    async fn folders_held(&self) -> Result<usize, StoreError> {
-        Ok(self.folders_listed().await?.len())
+    /// Whether the archive folder is known from the mail put in it and not yet from a listing.
+    async fn archive_made(&self) -> Result<bool, StoreError> {
+        let ArchiveMeans::MoveToFolder(path) = &self.caps().archive else {
+            return Ok(false);
+        };
+        let mut read = self.courier.store.read().await?;
+        let held = folder::get(&mut read, &self.courier.account, path).await?;
+        Ok(held.is_some_and(|held| !held.listed))
     }
 
     /// Ask the server for its folders, and write down the answer.
@@ -352,19 +370,24 @@ impl ImapEngine {
             .collect())
     }
 
-    /// Whether this account has folders and none have been listed yet.
+    /// Whether the folders are to be listed again: none have been yet, a person asked for
+    /// everything, or the archive folder was made since: archiving on a server without one makes it.
     ///
     /// Capabilities are re-read daily, and the folder list with them. An account added this
     /// morning would otherwise show no folders until tomorrow, and refuse to rename or delete
     /// any, so a sync pass asks as soon as it finds the list empty.
     pub async fn folders_unlisted(&self) -> bool {
-        self.courier.plan.incoming.caps().folder_tree
-            && self
-                .folders_held()
-                .await
-                .map(|held| held == 0)
-                // folders that cannot be counted are not taken for none: a pass reads them again
-                .unwrap_or(false)
+        if !self.courier.plan.incoming.caps().folder_tree {
+            return false;
+        }
+        if self.look == Look::Everything {
+            return true;
+        }
+        // Folders that cannot be read are not taken for none: a pass reads them again.
+        match self.folders_listed().await {
+            Ok(listed) => listed.is_empty() || self.archive_made().await.unwrap_or(false),
+            Err(_) => false,
+        }
     }
 
     /// Wait until the server has something new, or the caller interrupts.
@@ -435,8 +458,12 @@ impl ImapEngine {
     /// A server gains and loses extensions across upgrades, and an account moved between
     /// providers keeps its row. Daily is often enough to notice, and rare enough to cost
     /// nothing; re-reading on every pass would be a wasted round trip every few minutes.
+    ///
+    /// And at once where it is not known how the server archives, which every listing says:
+    /// until then nothing filed here is sent.
     pub fn caps_are_stale(&self, now: Timestamp) -> bool {
-        now.duration_since(self.caps().observed_at) > jiff::SignedDuration::from_hours(24)
+        self.caps().archive == ArchiveMeans::LocalOnly
+            || now.duration_since(self.caps().observed_at) > jiff::SignedDuration::from_hours(24)
     }
 
     /// What is new in `mailbox`, as headers, at most `budget` ([`Courier::survey`]).

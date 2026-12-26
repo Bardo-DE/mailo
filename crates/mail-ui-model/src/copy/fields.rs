@@ -274,6 +274,8 @@ pub fn route_problem(problem: crate::settings::RouteProblem) -> &'static str {
 /// Settings › General: which calendar Add to Calendar uses.
 pub const CALENDAR_FOR_INVITATIONS: &str = "Calendar for invitations";
 /// The first of the calendar choices: whichever calendar takes events first.
+pub const SEND_FROM: &str = "Send new messages from";
+pub const AUTOMATIC: &str = "Automatic";
 pub const FIRST_CALENDAR: &str = "First available";
 /// The one calendar a handed-over event goes to where nothing lists calendars.
 pub const DEFAULT_CALENDAR_APPLICATION: &str = "Default calendar application";

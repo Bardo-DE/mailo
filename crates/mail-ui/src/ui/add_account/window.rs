@@ -112,11 +112,6 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
     mail_ui_kit::host::use_window_host();
     let dirs = try_consume_context::<mail_ui_kit::appearance::WindowDirs>();
     let _ = mail_ui_kit::prefs::use_prefs(dirs.as_ref());
-    // Icons or letters, as the provider-marks setting says.
-    let marks = mail_ui_kit::prefs::use_settings()
-        .read()
-        .window
-        .provider_marks;
     // The Spaces as the first window keeps them: this window wears the Space and may add to it.
     let mut spaces = use_signal({
         let dirs = dirs.clone();
@@ -218,7 +213,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
                         class: css::add_account_step,
                         key: "{slug}",
                         onmounted: move |event| fit.on_mounted(event),
-                        {steps::draw(&on_screen.step, &on_screen.choices, marks, send)}
+                        {steps::draw(&on_screen.step, &on_screen.choices, send)}
                     }
                 }
             }

@@ -479,8 +479,8 @@ async fn a_row_dropped_on_a_folder_is_filed_there() {
         to_before + 1,
         "it was not filed"
     );
-    // The target lists it once the server has moved it; nothing claims that before.
-    assert_eq!(in_folder(&store, "收據").await, from_before);
+    // It is listed there at once, before the server has moved it.
+    assert_eq!(in_folder(&store, "收據").await, from_before + 1);
     let page = dioxus_ssr::render(&dom);
     assert!(!folder_accepts(&page), "the drag outlived the drop: {page}");
 }

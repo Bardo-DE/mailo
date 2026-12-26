@@ -41,7 +41,7 @@ pub use response::Responses;
 pub use session::{AttachmentNames, Dsn, Limits, Quotas, Session, Submission, Vacations};
 pub use set::{
     SetError, SetResult, file_patch, filing_patch, flag_patch, flags_patch, folder_work,
-    keyword_patch, labels_patch,
+    keyword_patch, labels_patch, lineage, make_archive,
 };
 pub use submit::{Filed, Identity, Sent, choose_identity, submission, submitted};
 pub use template::expand;

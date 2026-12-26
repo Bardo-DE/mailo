@@ -98,6 +98,10 @@ pub const PRIORITY_LOW: &str = "Low";
 /// Asks the servers that carry the message to say when it is delivered, or why not.
 pub const REQUEST_READ_RECEIPT: &str = "Request Read Receipt";
 pub const REQUEST_DELIVERY_RECEIPT: &str = "Request Delivery Receipt";
+/// The composer's row while delivery reports are asked for, what it says, and its way back.
+pub const DELIVERY: &str = "Delivery";
+pub const DELIVERY_REQUESTED: &str = "Receipt Requested";
+pub const DELIVERY_OFF: &str = "Off";
 pub const SAVE_AS_TEMPLATE: &str = "Save as Template\u{2026}";
 pub const KEEP_FOR_LATER: &str = "Keep for Later";
 pub const DELETE_DRAFT: &str = "Delete Draft";

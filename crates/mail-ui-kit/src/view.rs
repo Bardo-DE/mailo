@@ -12,9 +12,7 @@ use mail_logic::mailbox_filter::{for_role, without_bins};
 use mail_logic::reader::SanitizePolicy;
 use mail_ui_model::copy;
 use mail_ui_model::selection::{Click, Picked, Toward};
-use mail_ui_model::settings::{GroupByDate, LabelChips, ProviderMarks, Snippets};
-use serde::de::Deserializer;
-use serde::{Deserialize, Serialize};
+use mail_ui_model::settings::{GroupByDate, LabelChips, Snippets};
 use ui_components::prelude::*;
 use ui_components::style::appearance::peek::PeekMode;
 
@@ -86,32 +84,6 @@ pub fn mute_label(summaries: &[ThreadSummary]) -> &'static str {
 
 /// Which palette a Space resolves to: the UI kit's, with its three states.
 pub use ui_components::prelude::Theme;
-
-/// The window's own preferences: what is mailo's rather than the design system's.
-///
-/// Theme, accent and motion are the settings' (`appearance.*`), drawn by
-/// [`crate::look`]; a Space's theme is the Space's. What is left here is
-/// mail policy with no place in any the UI kit type: whether a provider chip shows its icon.
-///
-/// A missing field is the first-run value, and an unknown word is that field's default, not a
-/// failure of the whole value. An unknown field is ignored.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Copy, Hash, Default)]
-#[serde(default)]
-pub struct Appearance {
-    /// Provider marks: their icons, or the letter.
-    #[serde(deserialize_with = "de_marks")]
-    pub marks: ProviderMarks,
-}
-
-/// A stored provider-mark choice. Anything that is not `icons` or `letters` is
-/// [`ProviderMarks::default`].
-fn de_marks<'de, D>(deserializer: D) -> Result<ProviderMarks, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let word = String::deserialize(deserializer)?;
-    Ok(serde_json::from_value(serde_json::Value::String(word)).unwrap_or_default())
-}
 
 /// Where the open reader sits. Per session, and not persisted.
 ///
@@ -740,12 +712,6 @@ pub struct Shell {
     /// The VIPs, read from the client as `labels` is: whom `is:vip` and the VIPs place mean, and
     /// whose name a row and the reader mark.
     pub vips: mail_core::client::vip::Vips,
-    /// How the window looks.
-    ///
-    /// A choice, held like every other one: the window reads it rather than deciding.
-    /// Remembered in the config directory, not in the mail database; a shell built with no
-    /// stored choice is [`Appearance::default`].
-    pub appearance: Appearance,
     /// Accounts the current Space shows.
     pub scope: crate::space::Scope,
     /// The account tile that is pressed: the list shows that account's mail alone. `None` is
@@ -907,7 +873,6 @@ impl Default for Shell {
             accounts: Vec::new(),
             labels: Vec::new(),
             vips: mail_core::client::vip::Vips::default(),
-            appearance: Appearance::default(),
             scope: crate::space::Scope::All,
             account: None,
             group: GroupByDate::Off,
@@ -1037,6 +1002,17 @@ impl Shell {
         match saved_of(place) {
             Some(view) => view.sort,
             None => self.sorts.get(&place.id).copied().unwrap_or(NEWEST_FIRST),
+        }
+    }
+
+    /// Which end of the list its newest mail is at, for grouping it by date: the end the sort by
+    /// date says, and the top where the list is in some other order.
+    pub fn date_order(&self) -> SortDir {
+        let sort = self.sort();
+        if self.sortable() && sort.property == Property::Date {
+            sort.dir
+        } else {
+            SortDir::Desc
         }
     }
 
@@ -1436,14 +1412,59 @@ impl Shell {
         }
     }
 
+    /// The label whose mail is listed, when the place shown is one.
+    pub fn label_shown(&self) -> Option<LabelId> {
+        match self.places.get(self.selected).map(|place| &place.id) {
+            Some(PlaceId::Label(label)) => Some(*label),
+            _ => None,
+        }
+    }
+
+    /// The account a new message leaves from: the one at the address `chosen`, a setting that is
+    /// empty for Automatic; else the account being looked at: the tile pressed, the one the folder
+    /// shown is in, or the label shown (`label`: whose [`Self::label_shown`] is), then the
+    /// Space's first. `accounts` are those that send; `None` when there are none.
+    pub fn writes_from(
+        &self,
+        accounts: &[(String, AccountId)],
+        chosen: &str,
+        label: Option<AccountId>,
+    ) -> Option<AccountId> {
+        let sends = |id: &AccountId| accounts.iter().any(|(_, known)| known == id);
+        let named = accounts
+            .iter()
+            .find(|(address, _)| address.eq_ignore_ascii_case(chosen.trim()))
+            .map(|(_, id)| id.clone());
+        let folder = match self.places.get(self.selected).map(|place| &place.id) {
+            Some(PlaceId::Folder(folder)) => Some(folder.account.clone()),
+            _ => None,
+        };
+        let space = match &self.scope {
+            crate::space::Scope::All => Vec::new(),
+            crate::space::Scope::Accounts(accounts) => accounts.clone(),
+        };
+        named
+            .or_else(|| {
+                self.account
+                    .clone()
+                    .into_iter()
+                    .chain(folder)
+                    .chain(label)
+                    .chain(space)
+                    .find(sends)
+            })
+            .or_else(|| accounts.first().map(|(_, id)| id.clone()))
+    }
+
     /// The conversations an action from the keyboard means, in list order: the picked ones,
-    /// or, with nothing picked, the open one if it is still listed.
+    /// or, with nothing picked, the open one, which the reader shows whether or not it is still
+    /// listed. One gone back from is only its row, and nothing once that is gone.
     pub fn acted_on(&self, ids: &[ThreadId]) -> Vec<ThreadId> {
         let chosen = self.picked.chosen(ids);
         if chosen.is_empty() {
-            self.on_row()
-                .map(|(thread, _)| thread)
-                .filter(|id| ids.contains(id))
+            let rested = self.rested.map(|(thread, _)| thread);
+            self.open
+                .or(rested.filter(|id| ids.contains(id)))
                 .into_iter()
                 .collect()
         } else {
@@ -2328,6 +2349,11 @@ mod keyboard {
         let mut shell = Shell::default();
         shell.click(ids[1], Click::Plain, &ids);
         assert_eq!(shell.acted_on(&ids), vec![ids[1]], "the open one alone");
+        assert_eq!(
+            shell.acted_on(&ids[2..]),
+            vec![ids[1]],
+            "off the list, still on screen"
+        );
         shell.click(ids[3], Click::Range, &ids);
         assert_eq!(shell.acted_on(&ids), ids[1..].to_vec());
         assert!(shell.is_selected(ids[2], &ids));

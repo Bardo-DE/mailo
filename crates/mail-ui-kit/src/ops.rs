@@ -45,17 +45,16 @@ pub fn composes(kind: OpKind) -> Option<Composes> {
 /// Open a composer on the newest message of `thread`, replying or forwarding.
 /// Begin a message that answers nothing, going to `to`.
 ///
-/// `known` is the shell's own list, so the common case — one account — asks the client nothing
-/// and the multi-account case picks a default the user can see and change in the From row.
-/// Empty only before the first `use_effect` has run or before an account exists, and the client
-/// is asked then, because a window that has just been opened should still be able to write.
+/// From `account`, which the user can see and change in the From row. `None` is a window that knows
+/// of no account that sends yet, or has none, and the client is asked then, because a window that
+/// has just been opened should still be able to write.
 pub async fn start_new(
     client: &Client,
-    known: &[(String, AccountId)],
+    account: Option<AccountId>,
     to: &[Address],
 ) -> Result<Draft, String> {
-    let account = match known.first() {
-        Some((_, id)) => id.clone(),
+    let account = match account {
+        Some(id) => id,
         None => client.compose().account_for(None).await?,
     };
     // No subject, and no recipients but the ones asked for: there is no original to take either
@@ -66,6 +65,32 @@ pub async fn start_new(
         .draft_new(account, to, "", "", jiff::Timestamp::now())
         .await
         .map_err(String::from)
+}
+
+/// The account a new message leaves from in this window ([`Shell::writes_from`]).
+pub async fn writes_from(client: &Client, shell: Signal<Shell>) -> Option<AccountId> {
+    let chosen = crate::prefs::current().compose.send_from;
+    let (label, known) = {
+        let shell = shell.peek();
+        (shell.label_shown(), shell.accounts.clone())
+    };
+    // A window just opened, on an email link say, has not read its accounts yet.
+    let accounts = if known.is_empty() {
+        client.compose().sending_accounts().await
+    } else {
+        known
+    };
+    let mut labelled = None;
+    if let Some(label) = label {
+        for (_, account) in &accounts {
+            let labels = client.rules_manage().labels(account.clone()).await;
+            if labels.iter().any(|(_, id)| *id == label) {
+                labelled = Some(account.clone());
+                break;
+            }
+        }
+    }
+    shell.peek().writes_from(&accounts, &chosen, labelled)
 }
 
 /// What to open the composer on.
@@ -141,10 +166,11 @@ pub async fn write_to(
     mut shell: Signal<Shell>,
     to: &[Address],
 ) -> Result<(), String> {
-    let known = shell.peek().accounts.clone();
-    let started = start_new(client, &known, to).await;
+    let from = writes_from(client, shell).await;
+    let unknown = from.is_none();
+    let started = start_new(client, from, to).await;
     if let Err(why) = &started
-        && known.is_empty()
+        && unknown
         && client.compose().sending_accounts().await.is_empty()
     {
         shell.write().no_account = true;

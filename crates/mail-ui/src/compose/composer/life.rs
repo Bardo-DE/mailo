@@ -214,7 +214,7 @@ pub async fn load(client: &Client, draft: DraftId, compose: &ComposeSettings) ->
     // Nobody is suggested until something is typed: the book is asked then, for that text.
     let mut page = Page::opened(&stored, Vec::new(), attached, &inline);
     super::signoff::adopt(client, &mut page).await;
-    page.format = format_of(client, &stored, compose).await;
+    page.format = format_of(client, &stored, &page.session.doc, compose).await;
     // A draft whose send failed says why where it is written again.
     if let SendState::Failed { retry, reason } = &stored.state
         && let Some((why, _)) = super::pill::not_sent(retry, reason)
@@ -224,16 +224,17 @@ pub async fn load(client: &Client, draft: DraftId, compose: &ComposeSettings) ->
     Some(page)
 }
 
-/// What `draft` is written as. A draft that kept HTML was written rich and stays so. One with
-/// none has not been written by a rich composer: a new one, or one saved as plain text. It is
-/// written as `compose.format` says, or, for a reply while `compose.reply_same_format` is on, as
+/// What `draft`, whose document is `doc`, is written as. A draft that kept formatting was written
+/// rich and stays so. One with none but its signature's is a new one, or as good as plain text. It
+/// is written as `compose.format` says, or, for a reply while `compose.reply_same_format` is on, as
 /// the message it answers was, when that message's body is here to say.
 pub(crate) async fn format_of(
     client: &Client,
     draft: &Draft,
+    doc: &mail_logic::editor::Doc,
     compose: &ComposeSettings,
 ) -> MessageFormat {
-    if draft.html.is_some() {
+    if draft.html.is_some() && !mail_logic::signature::unformatted(doc) {
         return MessageFormat::Rich;
     }
     let written = match draft.in_reply_to {

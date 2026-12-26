@@ -27,6 +27,7 @@ const UNLIST_ALL: &str = include_str!("../sql/folder/unlist_all.sql");
 const CLEAR_OBSERVED_ROLES: &str = include_str!("../sql/folder/clear_observed_roles.sql");
 const ASSIGN_OBSERVED_ROLE: &str = include_str!("../sql/folder/assign_observed_role.sql");
 const DROP_GONE: &str = include_str!("../sql/folder/drop_gone.sql");
+const DROP_GONE_LABELS: &str = include_str!("../sql/label/drop_gone.sql");
 const PLACEHOLDER: &str = include_str!("../sql/folder/placeholder.sql");
 const RELEASE_ROLE: &str = include_str!("../sql/folder/release_role.sql");
 const PICK_ROLE: &str = include_str!("../sql/folder/pick_role.sql");
@@ -158,7 +159,8 @@ pub async fn hold(write: &mut Write, account: &AccountId, path: &str) -> Result<
 }
 
 /// Replaces the account's folders with the server's listing. A folder the listing no longer has
-/// goes, with whatever hangs on it, unless the person picked its role: it is kept, unlisted.
+/// goes, with whatever hangs on it, unless the person picked its role: it is kept, unlisted. So
+/// does the label the server mirrored it as, once no message has it.
 ///
 /// A folder takes the role the caller found for it unless the person picked it for another, and
 /// only the first of two folders given one role has it. The caller lays queued folder work over
@@ -193,7 +195,14 @@ pub async fn replace_listing(
         .bind(account.as_str())
         .execute(write.connection())
         .await?;
+    let labels = sqlx::query(DROP_GONE_LABELS)
+        .bind(account.as_str())
+        .execute(write.connection())
+        .await?;
     write.touch(Areas::FOLDERS);
+    if labels.rows_affected() > 0 {
+        write.touch(Areas::LABELS);
+    }
     Ok(())
 }
 

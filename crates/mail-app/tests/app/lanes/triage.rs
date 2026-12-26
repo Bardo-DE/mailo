@@ -685,6 +685,11 @@ fn a_row_is_flagged_orange_from_its_menu_and_cleared_again() {
             h.attr(".reader-head .flag-mark", "aria-label").as_deref()
                 == Some(copy::aria::flagged(Hue::Blue).as_str())
         });
+        window.until("its row wears blue", |h| {
+            h.attr(&format!("{} .row", row_for_in(h, subject)), "data-hue")
+                .as_deref()
+                == Some("blue")
+        });
         window.harness.advance(ms(300));
         let blue = flag_inks(&window.harness, subject);
         assert_ne!(orange.0, blue.0, "the row's star is one colour for both");

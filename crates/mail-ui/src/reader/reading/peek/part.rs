@@ -193,7 +193,7 @@ fn save(viewing: Viewing, toasts: Toasts) {
             Ok(path) => {
                 let origin = mail_ui_kit::downloads::origin(&client, viewing.message).await;
                 mail_ui_kit::downloads::Saving::quick().end(Some(&path), origin);
-                super::super::fetch::saved_toast(&path)
+                mail_ui_model::copy::toasts::saved_to(&path)
             }
             Err(why) => attachment_failure(why, copy::errors::ATTACHMENT_NOT_SAVED),
         };

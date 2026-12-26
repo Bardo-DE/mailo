@@ -62,6 +62,20 @@ pub(crate) async fn message_of(
         .ok_or(StoreError::NotFound { what: "message" })
 }
 
+/// [`message_of`] for quoting: one that came with HTML alone has the words of that as its text.
+async fn quotable(reads: &mut impl Reads, id: MessageId) -> Result<Message, StoreError> {
+    let mut message = message_of(reads, id).await?;
+    if let Body::Present { text, raw } = &mut message.body
+        && text.is_none()
+    {
+        *text = crate::read::blob(reads, raw)
+            .await
+            .or_log("the message being quoted has no bytes here")
+            .and_then(|bytes| mail_domain::mime::parse::readable_text(&bytes));
+    }
+    Ok(message)
+}
+
 /// The draft `id`, or the [`StoreError::NotFound`] that says there is none.
 pub(crate) async fn draft_of(reads: &mut impl Reads, id: DraftId) -> Result<Draft, StoreError> {
     crate::read::draft(reads, id)
@@ -190,7 +204,7 @@ pub async fn draft_forward_in(
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Result<Draft, CoreError> {
-    let original = message_of(write, message).await?;
+    let original = quotable(write, message).await?;
     let answered = answering(write, &original).await;
     let identity = identity_of(write, original.account.clone(), answered).await?;
     // A forward is signed as a reply is, and above the forwarded block whatever a reply does:
@@ -1198,8 +1212,7 @@ pub async fn set_signature(
 /// Plain `>` quoting and nothing cleverer: this is the one format every mail client in the
 /// world renders correctly, including the ones that predate HTML mail.
 fn quoted(body: &str, original: &Message, zone: &jiff::tz::TimeZone) -> String {
-    // The text part, when there is one. A message whose body was never fetched quotes nothing
-    // rather than quoting the word "None".
+    // A message whose body was never fetched quotes nothing rather than quoting the word "None".
     let text = match &original.body {
         Body::Present {
             text: Some(text), ..

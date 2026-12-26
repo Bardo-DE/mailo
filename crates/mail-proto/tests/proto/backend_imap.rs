@@ -480,6 +480,7 @@ fn trash_and_spam_go_to_their_own_folders_not_the_archive() {
     roles.folders = FolderRoles(vec![
         ("Deleted Items".to_owned(), MailboxRole::Trash),
         ("Junk".to_owned(), MailboxRole::Spam),
+        ("Archive".to_owned(), MailboxRole::Archive),
     ]);
     for (role, folder) in [
         (MailboxRole::Trash, "Deleted Items"),
@@ -1197,6 +1198,37 @@ fn without_qresync_the_sweep_still_lists_every_uid() {
     ));
 }
 
+/// New mail is waited for where the server says it can push, and asked for where it does not.
+#[test]
+fn a_server_that_offers_idle_is_waited_on() {
+    for (advertised, waits) in [("IMAP4rev1 IDLE", true), ("IMAP4rev1", false)] {
+        let trace = format!(
+            "S: * OK [CAPABILITY {advertised}] ready\n\
+             C: a001 LOGIN \"ada@example.test\" \"hunter2\"\n\
+             S: a001 OK logged in\n\
+             C: a002 CAPABILITY\n\
+             S: * CAPABILITY {advertised}\n\
+             S: a002 OK done\n\
+             C: a003 CAPABILITY\n\
+             S: * CAPABILITY {advertised}\n\
+             S: a003 OK done\n\
+             C: a004 SELECT \"INBOX\"\n\
+             S: a004 OK [READ-WRITE] done\n\
+             DONE\n"
+        );
+        let mut driven = Driven::new(
+            password_backend(caps(ServerLabels::LocalOnly, ArchiveMeans::LocalOnly)),
+            Ask::FetchCaps {
+                at: jiff::Timestamp::UNIX_EPOCH,
+            },
+        );
+        let Told::Caps(found) = replay(&mut driven, &trace).unwrap() else {
+            panic!("expected caps");
+        };
+        assert_eq!(found.watch == WatchMode::Idle, waits, "{advertised}");
+    }
+}
+
 /// Believed only together: QRESYNC without CONDSTORE is a misconfigured server.
 #[test]
 fn qresync_is_believed_only_alongside_condstore() {
@@ -1442,6 +1474,7 @@ fn junk_marks_travel_with_a_move_into_and_out_of_junk() {
     );
     roles.folders = FolderRoles(vec![
         ("Junk".to_owned(), MailboxRole::Spam),
+        ("Archive".to_owned(), MailboxRole::Archive),
         ("Trash".to_owned(), MailboxRole::Trash),
     ]);
     let cases: &[(&str, &str, MailboxRole, &str, &str)] = &[

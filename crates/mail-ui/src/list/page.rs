@@ -31,10 +31,12 @@ pub struct Band<T = ThreadSummary> {
     pub threads: Vec<T>,
 }
 
-/// Group `threads` the way the page menu says. The input order is the list order.
+/// Group `threads` the way the page menu says. The input order is the list order, by date
+/// `dates`.
 pub fn group_page<T: Borrow<ThreadSummary>>(
     threads: Vec<T>,
     by: GroupByDate,
+    dates: SortDir,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Vec<Band<T>> {
@@ -43,7 +45,7 @@ pub fn group_page<T: Borrow<ThreadSummary>>(
             title: None,
             threads,
         }],
-        GroupByDate::On => date_bands(threads, now, zone),
+        GroupByDate::On => date_bands(threads, dates, now, zone),
     }
 }
 
@@ -69,8 +71,10 @@ pub fn by_key<T: Borrow<ThreadSummary>>(
         .collect()
 }
 
+/// `threads` by day, the newest days first, or the oldest where the list is that way round.
 pub fn date_bands<T: Borrow<ThreadSummary>>(
     threads: Vec<T>,
+    dates: SortDir,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Vec<Band<T>> {
@@ -92,12 +96,16 @@ pub fn date_bands<T: Borrow<ThreadSummary>>(
             older.push(thread);
         }
     }
-    titled([
+    let mut bands = [
         (copy::headers::TODAY, today),
         (copy::headers::YESTERDAY, yesterday),
         (copy::headers::THIS_WEEK, week),
         (copy::headers::OLDER, older),
-    ])
+    ];
+    if dates == SortDir::Asc {
+        bands.reverse();
+    }
+    titled(bands)
 }
 
 pub fn titled<T, const N: usize>(bands: [(&str, Vec<T>); N]) -> Vec<Band<T>> {
@@ -647,10 +655,23 @@ mod tests {
             ),
         ];
         for (name, threads, group, want) in cases {
-            let bands = group_page(threads, group, now, &jiff::tz::TimeZone::UTC);
+            let bands = group_page(
+                threads.clone(),
+                group,
+                SortDir::Desc,
+                now,
+                &jiff::tz::TimeZone::UTC,
+            );
             let titles: Vec<Option<&str>> =
                 bands.iter().map(|band| band.title.as_deref()).collect();
             assert_eq!(titles, want, "{name}");
+            let oldest = group_page(threads, group, SortDir::Asc, now, &jiff::tz::TimeZone::UTC);
+            let titles: Vec<Option<&str>> = oldest
+                .iter()
+                .rev()
+                .map(|band| band.title.as_deref())
+                .collect();
+            assert_eq!(titles, want, "{name}, oldest first");
         }
     }
 }

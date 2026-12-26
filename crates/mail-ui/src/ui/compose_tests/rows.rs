@@ -14,8 +14,9 @@ use mail_ui_kit::lines::List;
 use ui_components::components::menus::item::item::MenuItem as Line;
 
 /// Every row a choice or a list can draw, by its `data-row`.
-const OPTIONAL: [&str; 8] = [
-    "from", "cc", "bcc", "sends", "remind", "security", "receipt", "attached",
+const OPTIONAL: [&str; 10] = [
+    "from", "cc", "bcc", "sends", "remind", "security", "receipt", "delivery", "priority",
+    "attached",
 ];
 
 fn row(name: &str) -> String {
@@ -118,6 +119,24 @@ async fn setting_a_choice_draws_its_row_and_setting_it_back_removes_it() {
                 assert_eq!(pick_more(page, receipt::KEY), More::Done);
             },
             reset: |page| receipt::pick_row(page, receipt::OFF_KEY),
+        },
+        Choice {
+            row: "delivery",
+            set: |page| {
+                assert_eq!(pick_more(page, "delivery"), More::Done);
+            },
+            reset: |page| {
+                assert_eq!(pick_more(page, "delivery"), More::Done);
+            },
+        },
+        Choice {
+            row: "priority",
+            set: |page| {
+                assert_eq!(pick_more(page, "priority:high"), More::Done);
+            },
+            reset: |page| {
+                assert_eq!(pick_more(page, "priority:normal"), More::Done);
+            },
         },
     ];
     for choice in choices {
@@ -412,6 +431,28 @@ async fn what_is_not_an_address_marks_its_field() {
     assert!(commit_typed(&mut page.write(), List::To));
     assert!(page.peek().misread.is_none(), "an address left the mark");
     assert_eq!(count, Some(2), "a second refusal is not a new one");
+}
+
+/// A comma after what is no address keeps it apart from what is typed next: the address after it
+/// is taken alone, and what is left stays marked.
+#[tokio::test]
+async fn a_refused_entry_is_never_run_together_with_the_next() {
+    use crate::compose::composer::recipients::typed;
+    let (store, _dir) = seeded().await;
+    let held = held(page_of(""));
+    let page = held.page;
+    let client = crate::ui::fixtures::client(&store);
+    typed(page, List::To, "Smith,".to_owned(), client.clone()).await;
+    let left = page.peek().typed_to.clone();
+    assert_eq!(left, "Smith, ");
+    assert!(page.peek().misread(List::To).is_some(), "To is not marked");
+    // Deleting the comma deletes it.
+    typed(page, List::To, "Smith,".to_owned(), client.clone()).await;
+    assert_eq!(page.peek().typed_to, "Smith,");
+    typed(page, List::To, format!("{left}jane@corp.test,"), client).await;
+    let to: Vec<String> = page.peek().to.iter().map(|to| to.address.clone()).collect();
+    assert_eq!(to, ["jane@corp.test"]);
+    assert_eq!(page.peek().typed_to, "Smith, ");
 }
 
 /// What the page does not show is the draft's own, and an edit leaves it: who it is from, what it

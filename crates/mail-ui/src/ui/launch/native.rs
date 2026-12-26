@@ -1,6 +1,6 @@
 //! The window: the UI kit's `ui-blitz`, Blitz drawn with wgpu. The only frontend.
 //!
-//! The seven values the window reads reach it as root contexts through
+//! The six values the window reads reach it as root contexts through
 //! `AppConfig::with_context`, the same call a test makes through `HarnessConfig`
 //! ([`contexts`]). Nothing is passed through a global.
 //!
@@ -14,7 +14,6 @@ use mail_ui_kit::fetching::delegate::{Delegate, WatchLock};
 use mail_ui_kit::fetching::live::Listener;
 use mail_ui_kit::original::Original;
 use mail_ui_kit::space::Spaces;
-use mail_ui_kit::view::Appearance;
 use ui_blitz::{AppConfig, AppId, RootContexts};
 
 /// The main window's title, which the system's window lists show.
@@ -39,7 +38,6 @@ const WRITTEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     let Opening {
         program,
-        look,
         spaces,
         dirs,
         start,
@@ -114,13 +112,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         // window hears them, and forget it at the next launch. Its Alt+D, Alt+H and Alt+T
         // overlays go with them, which leaves those keys to the window too.
         .with_shell_keys(ui_blitz::ShellKeys::App)
-        .with_contexts(window_contexts(
-            client.clone(),
-            look,
-            Some(spaces),
-            dirs,
-            start,
-        ))
+        .with_contexts(window_contexts(client.clone(), Some(spaces), dirs, start))
         .with_context(original.consent())
         .with_context(original.pill())
         .with_context(original.menus())
@@ -307,7 +299,7 @@ mod quit_tests {
 }
 
 /// The root contexts the window reads, for `AppConfig` or `HarnessConfig::with_contexts`: the
-/// client, the look, the Spaces, where the window opens, and the directories it writes, when there
+/// client, the Spaces, where the window opens, and the directories it writes, when there
 /// are any. Without directories the window keeps its choices in memory and writes no file; `None`
 /// for the Spaces is a first run over the store's accounts, as a window with nothing stored has.
 ///
@@ -321,14 +313,12 @@ mod quit_tests {
 /// real.
 pub fn contexts(
     client: mail_core::client::Client,
-    look: Appearance,
     spaces: Option<Spaces>,
     dirs: Option<WindowDirs>,
     start: mail_ui_model::ask::Open,
 ) -> RootContexts {
     contexts_passing(
         client,
-        look,
         spaces,
         dirs,
         start,
@@ -341,19 +331,17 @@ pub fn contexts(
 /// stays there, where the idle one ends at once and the window moves on between two looks.
 pub fn contexts_passing(
     client: mail_core::client::Client,
-    look: Appearance,
     spaces: Option<Spaces>,
     dirs: Option<WindowDirs>,
     start: mail_ui_model::ask::Open,
     pass: mail_core::client::fetch::Pass,
 ) -> RootContexts {
-    window_contexts(client, look, spaces, dirs, start).with(mail_ui_kit::fetching::Passer(pass))
+    window_contexts(client, spaces, dirs, start).with(mail_ui_kit::fetching::Passer(pass))
 }
 
 /// [`contexts`] as the launched window has them: its passes go to the servers.
 fn window_contexts(
     client: mail_core::client::Client,
-    look: Appearance,
     spaces: Option<Spaces>,
     dirs: Option<WindowDirs>,
     start: mail_ui_model::ask::Open,
@@ -373,7 +361,6 @@ fn window_contexts(
     let mut contexts = RootContexts::new()
         .with(client)
         .with(primed)
-        .with(look)
         .with(start)
         // The one cache of rendered bodies every reader and the warming share, and the one set
         // of per-message lookups they and the opened bodies come from.

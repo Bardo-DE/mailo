@@ -7,8 +7,11 @@
 //! What a reply quotes of the message it answers is folded behind a small toggle in the
 //! document itself (`fold.rs`, over `email-quote`), so the reader keeps no state for it.
 
+use crate::reader::block::linkify::linked;
 use crate::reader::tone::{self, Drawing};
-use crate::reader::{Dir, SanitizePolicy, anchors, escape_html, fold, markup, missing};
+use crate::reader::{
+    Dir, LINK_REL, LINK_TARGET, SanitizePolicy, Span, anchors, escape_html, fold, markup, missing,
+};
 use mail_domain::{Body, Message};
 
 /// What the reader displays for one message body in its sandboxed frame.
@@ -357,7 +360,7 @@ fn plain_sheet() -> String {
         ":root {{ color-scheme: light; }} html, body {{ background: transparent; }} \
          body {{ margin: 0; font-family: {FRAME_FONT}; font-size: {FRAME_TEXT_SIZE}; \
          line-height: {FRAME_TEXT_LINE}; color: {FRAME_INK}; white-space: pre-wrap; \
-         overflow-wrap: anywhere; }} {}",
+         overflow-wrap: anywhere; }} a {{ color: {FRAME_LINK}; }} {}",
         fold::stylesheet(FRAME_INK_SOFT),
     )
 }
@@ -380,13 +383,13 @@ fn frame_document(stylesheet: &str, body_style: Option<&str>, body: &str) -> Str
     )
 }
 
-/// Plain `text` as markup. Where it has right-to-left writing, each paragraph (lines with no
+/// Plain `text` as markup, its web and mail addresses links. Where it has right-to-left writing, each paragraph (lines with no
 /// blank one between) is a block of its own, set in the direction of its first strong character,
 /// as `dir=auto` would set it: Blitz has one base direction for a block, and no `dir=auto`.
 fn plain_markup(text: &str) -> String {
     let rtl = |part: &str| crate::reader::block::first_strong(part) == Dir::Rtl;
     if !text.lines().any(rtl) {
-        return escape_html(text);
+        return linked_markup(text);
     }
     let mut out = String::new();
     let mut paragraph = Vec::new();
@@ -396,7 +399,10 @@ fn plain_markup(text: &str) -> String {
         }
         let words = paragraph.join("\n");
         let dir = if rtl(&words) { "rtl" } else { "ltr" };
-        out.push_str(&format!("<div dir=\"{dir}\">{}</div>", escape_html(&words)));
+        out.push_str(&format!(
+            "<div dir=\"{dir}\">{}</div>",
+            linked_markup(&words)
+        ));
         paragraph.clear();
     };
     for line in text.lines() {
@@ -410,6 +416,30 @@ fn plain_markup(text: &str) -> String {
     }
     close(&mut paragraph, &mut out);
     out
+}
+
+/// `text` escaped, each address in it that a person reads as a link made one.
+fn linked_markup(text: &str) -> String {
+    let words = |spans: &[Span]| -> String {
+        spans
+            .iter()
+            .map(|span| match span {
+                Span::Text(text) => escape_html(text),
+                _ => String::new(),
+            })
+            .collect()
+    };
+    linked(text)
+        .iter()
+        .map(|span| match span {
+            Span::Link { url, spans } => format!(
+                "<a href=\"{}\" target=\"{LINK_TARGET}\" rel=\"{LINK_REL}\">{}</a>",
+                escape_html(url.as_str()),
+                words(spans)
+            ),
+            span => words(std::slice::from_ref(span)),
+        })
+        .collect()
 }
 
 fn plain_frame(text: &str, words: &FrameWords<'_>) -> FrameBody {
@@ -683,6 +713,29 @@ mod tests {
             panic!("a plain frame is present");
         };
         assert!(html.contains("a &lt;b&gt; &amp; &quot;c&quot;"), "{html}");
+    }
+
+    #[test]
+    fn an_address_in_plain_text_is_a_link_in_either_direction() {
+        for (text, wanted) in [
+            (
+                "See https://a.test/x?y=1&z=2.",
+                "See <a href=\"https://a.test/x?y=1&amp;z=2\" target=\"_blank\"",
+            ),
+            (
+                "Write to ada@example.test",
+                "<a href=\"mailto:ada@example.test\"",
+            ),
+            (
+                "\u{5e9}\u{5dc}\u{5d5}\u{5dd} www.a.test",
+                "<a href=\"https://www.a.test/\"",
+            ),
+        ] {
+            let FrameBody::Present { html, .. } = plain_frame(text, &WORDS) else {
+                panic!("a plain frame is present");
+            };
+            assert!(html.contains(wanted), "{text}: {html}");
+        }
     }
 
     /// A picture drawn only by a tag that hides it is not one the reader sees, so it is not

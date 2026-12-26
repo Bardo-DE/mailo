@@ -3,8 +3,8 @@
 //! Each page is a list of groups of [`Line`]s ([`super::page::Page::sections`]): a key of the
 //! schema, drawn by its kind ([`super::keys`]) as Settings draws it, the row that opens the trusted senders, or the row
 //! that sets the default mail application. A key is on a page once it is named there, and the
-//! tests hold every key of the schema to being named or left to Settings on purpose (the provider
-//! marks, and the calendar's id, which the pop-up sets). The help the schema gives each key is Settings'; the pages draw no captions.
+//! tests hold every key of the schema to being named or left to Settings on purpose (the
+//! calendar's id, which the pop-up sets). The help the schema gives each key is Settings'; the pages draw no captions.
 //!
 //! The trusted senders are a page of Privacy's own, as System Settings pushes a list it keeps: a
 //! row per sender with its Remove. The pages are the UI kit's `PaneStack`, its path each page's own.
@@ -14,6 +14,7 @@ use super::rows::link_row;
 use crate::settings::field::leave_field;
 use dioxus::prelude::*;
 use mail_ui_kit::common::Problem;
+use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::style as shared;
 use mail_ui_model::copy;
@@ -21,7 +22,8 @@ use mail_ui_model::settings::value_of;
 use settings_types::schema::{Help, KeySpec};
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::fields::text_field_model::Invalid;
-use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::components::menus::pop_up_button::PopUpButton;
 use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -49,6 +51,8 @@ pub enum Line {
     /// The schema's text key at this path, holding a folder: drawn as the folder, with Choose…
     /// to pick another in the system's dialog, and Use Downloads to go back to the default.
     Folder(&'static str),
+    /// Which account a new message leaves from (`compose.send_from`): Automatic, or one that sends.
+    SendFrom,
     /// Which calendar Add to Calendar uses (`calendar.default`), listed on request.
     Calendar,
 }
@@ -190,9 +194,13 @@ fn Groups(
     let keeps = try_consume_context::<mail_os::login_item::LoginItems>().is_some();
     // And the update channel only where the window updates mailo.
     let updates = try_consume_context::<mail_os::update::Running>().is_some();
+    let follows = try_consume_context::<mail_ui_kit::calendar::Calendars>()
+        .is_some_and(|desk| desk.0.answers());
     let drawn = |line: Line| match line {
         Line::Key(mail_ui_model::settings::WHILE_QUIT) => keeps,
         Line::Key(mail_ui_model::settings::UPDATE_CHANNEL) => updates,
+        // Changing an event already in the calendar needs one that can be asked for it.
+        Line::Key("calendar.keep_in_step") => follows,
         _ => shown(line, &settings),
     };
     let onedit = move |(path, value): (String, toml::Value)| {
@@ -216,6 +224,7 @@ fn Groups(
                             },
                             Line::DefaultMail => rsx! { crate::settings::default_mail::DefaultMailRow {} },
                             Line::MutedAccounts => rsx! { MutedAccounts { failed } },
+                            Line::SendFrom => rsx! { SendFrom { failed } },
                             Line::Calendar => rsx! { super::calendar::CalendarRow {} },
                             Line::RelayKey => rsx! { RelayKey { failed } },
                             Line::Address(path) => match key_at(path) {
@@ -231,9 +240,9 @@ fn Groups(
                                 None => rsx! {},
                             },
                             Line::Vips => rsx! {
-                                List::<String> {
+                                KeyList {
                                     label: copy::titles::VIPS,
-                                    style: ListStyle::Grouped,
+                                    onpick: move |_| on_vips.call(()),
                                     items: vec![link_row(
                                         "vips",
                                         copy::titles::VIPS,
@@ -244,9 +253,9 @@ fn Groups(
                                 }
                             },
                             Line::TrustedSenders => rsx! {
-                                List::<String> {
+                                KeyList {
                                     label: copy::titles::TRUSTED_SENDERS,
-                                    style: ListStyle::Grouped,
+                                    onpick: move |_| on_trusted.call(()),
                                     items: vec![link_row(
                                         "trusted",
                                         copy::titles::TRUSTED_SENDERS,
@@ -340,6 +349,25 @@ fn AddressRow(
         "privacy.proxy" => Some(mail_ui_model::settings::RouteProblem::Proxy),
         _ => None,
     };
+    // What the file holds as far as this field knows: what it was drawn with, then what it wrote.
+    let mut written = use_hook(|| CopyValue::new(typed.peek().trim().to_owned()));
+    let keep = use_callback(move |()| {
+        let text = typed.peek().trim().to_owned();
+        written.set(text.clone());
+        onedit.call((path.clone(), toml::Value::String(text)));
+    });
+    // Closing Settings takes the field away with the keyboard still in it, which is no blur.
+    let held = spec.path.0.clone();
+    use_drop(move || {
+        let now = typed.peek().trim().to_owned();
+        if now != *written.peek() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the page that would say why is gone"
+            )]
+            let _ = mail_ui_kit::prefs::change_key(&held, toml::Value::String(now));
+        }
+    });
     // An address is wrong whatever the relay's key is, so it is judged from the settings alone: the
     // window's, which this row follows as they change, with or without the keyring having answered.
     let problem = mail_ui_kit::prefs::current().privacy.route(None).err();
@@ -361,10 +389,8 @@ fn AddressRow(
                 validity,
                 onkey: leave_field,
                 oninput: move |text: String| typed.set(text),
-                onblur: move |()| {
-                    let text = typed.peek().trim().to_owned();
-                    onedit.call((path.clone(), toml::Value::String(text)));
-                },
+                onsubmit: move |_| keep.call(()),
+                onblur: move |()| keep.call(()),
             }
         }
     }
@@ -461,6 +487,53 @@ fn MutedAccounts(mut failed: Signal<Option<String>>) -> Element {
     }
 }
 
+/// Which account a new message leaves from: Automatic, or one of the accounts that send. Not drawn
+/// while there is one, which every message leaves from. An address kept that no account has any
+/// more is Automatic, as composing takes it.
+#[component]
+fn SendFrom(mut failed: Signal<Option<String>>) -> Element {
+    let accounts = mail_ui_kit::data::use_account_rows()();
+    let sending: Vec<String> = accounts
+        .iter()
+        .filter(|row| row.plan.incoming.caps().has_server)
+        .map(|row| row.address.clone())
+        .collect();
+    if sending.len() < 2 {
+        return rsx! {};
+    }
+    let kept = mail_ui_kit::prefs::current().compose.send_from;
+    let chosen = sending
+        .iter()
+        .find(|address| address.eq_ignore_ascii_case(&kept))
+        .cloned()
+        .unwrap_or_default();
+    let items: Vec<MenuItem<String>> =
+        std::iter::once(MenuItem::new(String::new(), copy::fields::AUTOMATIC))
+            .chain(
+                sending
+                    .iter()
+                    .map(|address| MenuItem::new(address.clone(), address.clone())),
+            )
+            .collect();
+    rsx! {
+        FieldRow {
+            label: copy::fields::SEND_FROM,
+            help: TextLine::from(copy::help::SEND_FROM.to_owned()),
+            PopUpButton::<String> {
+                items,
+                value: Some(chosen),
+                common: Common { aria_label: Some(copy::fields::SEND_FROM.to_owned()), ..Common::default() },
+                onpick: move |address: String| {
+                    let changed = mail_ui_kit::prefs::change(move |settings| {
+                        settings.compose.send_from = address.to_lowercase();
+                    });
+                    failed.set(changed.err());
+                },
+            }
+        }
+    }
+}
+
 /// The privacy relay's key. It is typed here and goes to the keyring, which holds it from then
 /// on; the settings file is told only that it changed, so the windows that fetch images read it
 /// again. The field never shows a kept key, only that one is kept.
@@ -502,6 +575,12 @@ fn RelayKey(mut failed: Signal<Option<String>>) -> Element {
             }
         });
     };
+    let keep_typed = move || {
+        let key = typed.peek().trim().to_owned();
+        if !key.is_empty() {
+            keep(key);
+        }
+    };
     rsx! {
         FieldRow {
             label: copy::fields::RELAY_KEY,
@@ -517,12 +596,8 @@ fn RelayKey(mut failed: Signal<Option<String>>) -> Element {
                 placeholder: if is_kept { copy::fields::RELAY_KEY_PLACEHOLDER_KEPT } else { copy::fields::RELAY_KEY_PLACEHOLDER },
                 onkey: leave_field,
                 oninput: move |text: String| typed.set(text),
-                onblur: move |()| {
-                    let key = typed.peek().trim().to_owned();
-                    if !key.is_empty() {
-                        keep(key);
-                    }
-                },
+                onsubmit: move |_| keep_typed(),
+                onblur: move |()| keep_typed(),
             }
             if is_kept {
                 Button {

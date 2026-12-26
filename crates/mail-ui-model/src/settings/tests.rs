@@ -2,9 +2,9 @@
 
 use super::{
     AttachmentSettings, BrandLogos, KeepCalendar, ListOrder, LoadRemoteImages, MailSettings,
-    MarkRead, MarkReadDelay, NewMail, NotifyFor, PreferPlainText, Protect, ProviderMarks,
-    ReadReceipts, ReadingSettings, RelayKind, RemoveUnedited, RouteProblem, ServerSearch,
-    SettingsFile, Spelling, TextZoom, ZoomStep, change, load, schema,
+    MarkRead, MarkReadDelay, NewMail, NotifyFor, PreferPlainText, Protect, ReadReceipts,
+    ReadingSettings, RelayKind, RemoveUnedited, RouteProblem, ServerSearch, SettingsFile, Spelling,
+    TextZoom, ZoomStep, change, load, schema,
 };
 use mail_logic::place_id::{OwnPlace, PlaceId};
 use settings_types::schema::{KeyKind, Page, Schema};
@@ -37,7 +37,6 @@ fn the_schema_names_every_key_on_mailo_s_page_in_mailo_s_file() {
     };
     // (path, its kind: the words it is stored as, or a list of text)
     let want: Vec<(String, KeyKind)> = [
-        ("window.provider_marks", pair("icons", "letters")),
         ("window.snippets", pair("on", "off")),
         ("window.label_chips", pair("on", "off")),
         ("window.group_by_date", pair("on", "off")),
@@ -57,6 +56,7 @@ fn the_schema_names_every_key_on_mailo_s_page_in_mailo_s_file() {
             "notifications.muted_accounts",
             KeyKind::List(Box::new(KeyKind::Text)),
         ),
+        ("compose.send_from", KeyKind::Text),
         ("compose.spelling", pair("on", "off")),
         (
             "compose.copy_myself",
@@ -119,6 +119,14 @@ fn the_schema_names_every_key_on_mailo_s_page_in_mailo_s_file() {
             "reading.mark_read_delay",
             KeyKind::Segmented {
                 variants: ["two", "five", "ten"].map(str::to_owned).to_vec(),
+            },
+        ),
+        (
+            "reading.after_filing",
+            KeyKind::Segmented {
+                variants: ["keep_open", "open_next", "show_list"]
+                    .map(str::to_owned)
+                    .to_vec(),
             },
         ),
         (
@@ -253,7 +261,6 @@ fn the_schema_reads_back_as_it_was_written() {
 fn the_old_files_start_settings_toml_once_and_stay_as_they_were() {
     let (dir, root) = scratch();
     let old = mailo_dir(&dir);
-    write(&old, "mailo.toml", "marks = \"letters\"\n");
     write(&old, "notify.json", r#"{"notifications":"off"}"#);
     write(&old, "spelling.json", r#"{"spelling":"off"}"#);
     write(&old, "bimi.json", r#"{"bimi":"on"}"#);
@@ -261,7 +268,6 @@ fn the_old_files_start_settings_toml_once_and_stay_as_they_were() {
 
     let loaded = load(&root);
 
-    assert_eq!(loaded.window.provider_marks, ProviderMarks::Letters);
     assert_eq!(loaded.notifications.new_mail, NewMail::Off);
     assert_eq!(loaded.compose.spelling, Spelling::Off);
     assert_eq!(loaded.reading.brand_logos, BrandLogos::On);
@@ -277,17 +283,6 @@ fn the_old_files_start_settings_toml_once_and_stay_as_they_were() {
     // Once settings.toml exists it is the truth: an old file changed later is not read.
     write(&old, "notify.json", r#"{"notifications":"on"}"#);
     assert_eq!(load(&root).notifications.new_mail, NewMail::Off);
-}
-
-#[test]
-fn appearance_json_s_marks_count_when_there_is_no_mailo_toml() {
-    let (dir, root) = scratch();
-    write(
-        &mailo_dir(&dir),
-        "appearance.json",
-        r#"{"theme":"dark","marks":"letters"}"#,
-    );
-    assert_eq!(load(&root).window.provider_marks, ProviderMarks::Letters);
 }
 
 /// A file written before read receipts had a key loads as Never, and the key is read once
@@ -640,6 +635,33 @@ fn the_reader_s_keys_start_as_before_and_are_written_and_read_back() {
         labels("reading.mark_read_delay", "five").as_deref(),
         Some("5 Seconds")
     );
+}
+
+/// Every setting whose words were written out for a person shows them: `words.rs` says which
+/// keys a type is for in the first line of its doc, and has a label on its words.
+#[test]
+fn a_setting_with_written_labels_shows_them() {
+    let schema = schema();
+    let mut seen = 0;
+    for part in include_str!("words.rs").split("\n\n/// `").skip(1) {
+        let Some((doc, body)) = part.split_once("pub enum") else {
+            continue;
+        };
+        let body = body.split_once("\n}\n").map_or(body, |(body, _)| body);
+        if !body.contains("#[word(label") {
+            continue;
+        }
+        let first = doc.lines().next().unwrap_or_default();
+        let named = format!("`{first}");
+        for path in named.split('`').skip(1).step_by(2) {
+            let Some(key) = schema.key.iter().find(|key| key.path.0 == path) else {
+                continue;
+            };
+            seen += 1;
+            assert!(!key.labels.0.is_empty(), "{path} shows its stored words");
+        }
+    }
+    assert!(seen >= 15, "only {seen} settings with labels were found");
 }
 
 /// A step of the text's size climbs the ladder and holds at its ends; Actual Size is 100; a

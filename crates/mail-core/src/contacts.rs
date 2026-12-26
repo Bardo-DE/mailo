@@ -106,7 +106,7 @@ async fn import_group(
     let uid = card
         .uid
         .clone()
-        .unwrap_or_else(|| format!("urn:uuid:{}", uuid::Uuid::new_v4()));
+        .unwrap_or_else(|| people::uid_of(&vcard::write(card)));
     let members = card
         .members
         .iter()

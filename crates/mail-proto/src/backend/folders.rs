@@ -8,7 +8,8 @@ use crate::machine::ProtoError;
 use crate::mutf7;
 use mail_domain::AccountId;
 use mail_domain::{
-    Folder, FolderRoles, FolderWork, Holds, MailboxRole, NonEmpty, SpecialUse, Subscription,
+    ArchiveMeans, Folder, FolderRoles, FolderWork, Holds, MailboxRole, NonEmpty, SpecialUse,
+    Subscription,
 };
 
 /// The commands one piece of folder work is, in order, on one connection.
@@ -19,9 +20,11 @@ pub(crate) fn folder_commands(work: &FolderWork) -> Vec<ImapCommand> {
         FolderWork::Create { path } => vec![
             ImapCommand::Create {
                 mailbox: path.clone(),
+                tolerate: false,
             },
             ImapCommand::Subscribe {
                 mailbox: path.clone(),
+                tolerate: false,
             },
         ],
         FolderWork::Rename { from, to } => vec![ImapCommand::Rename {
@@ -48,6 +51,7 @@ pub(crate) fn folder_commands(work: &FolderWork) -> Vec<ImapCommand> {
         FolderWork::Subscribe { path, subscription } => vec![match subscription {
             Subscription::Subscribed => ImapCommand::Subscribe {
                 mailbox: path.clone(),
+                tolerate: false,
             },
             Subscription::Unsubscribed => ImapCommand::Unsubscribe {
                 mailbox: path.clone(),
@@ -160,21 +164,25 @@ fn unescape(quoted: &str) -> String {
 /// capabilities.
 ///
 /// From the parsed listing and nothing else, so a role's path is the folder's path, however
-/// the server wrote the name. `\All` is the archive, as it is on Gmail; `\Flagged` and
-/// `\Important` are views, not mailboxes; and a container that holds no mail plays no role.
+/// the server wrote the name. `\Archive` is the archive, and where there is none `\All` is, as
+/// on Gmail; `\Flagged` and `\Important` are views, not mailboxes; and a container that holds no
+/// mail plays no role.
 ///
 /// A role no folder's SPECIAL-USE attribute names (RFC 6154 is optional, and many servers send
 /// none) goes to the folder named for it by the names clients agree on
 /// ([`MailboxRole::from_folder_name`]), as Apple Mail and Thunderbird find them: `Sent`, `Junk`,
 /// `Deleted Items`. Only at the top, or just under `INBOX` where Courier and Dovecot's older
-/// layouts keep them, so a user's `Projects/Sent` is never taken for the account's; and only for
-/// Sent, Drafts, Trash and Junk, since the archive is found another way ([`role_of`]).
+/// layouts keep them, so a user's `Projects/Sent` is never taken for the account's.
 ///
 /// [`Told::Folders`]: super::Told::Folders
 pub(crate) fn roles(listed: &[Folder]) -> FolderRoles {
+    let archived = listed
+        .iter()
+        .any(|f| f.holds == Holds::Mail && f.special == Some(SpecialUse::Archive));
     let mut named: Vec<(String, MailboxRole)> = listed
         .iter()
         .filter(|f| f.holds == Holds::Mail)
+        .filter(|f| !(archived && f.special == Some(SpecialUse::All)))
         .filter_map(|f| Some((f.path.clone(), role_of(f.special?)?)))
         .collect();
     for role in [
@@ -182,6 +190,7 @@ pub(crate) fn roles(listed: &[Folder]) -> FolderRoles {
         MailboxRole::Drafts,
         MailboxRole::Trash,
         MailboxRole::Spam,
+        MailboxRole::Archive,
     ] {
         if named.iter().any(|(_, has)| *has == role) {
             continue;
@@ -198,6 +207,43 @@ pub(crate) fn roles(listed: &[Folder]) -> FolderRoles {
     }
     FolderRoles(named)
 }
+
+/// What archiving does on a server that listed `listed`, given what it was taken to do: into the
+/// folder that plays the archive, and where no folder does into `Archive` beside the other
+/// standard folders, which the first message archived makes
+/// ([`role_folder`](super::imap::role_folder)).
+///
+/// Never into `\All`: outside Gmail, which archives by leaving the inbox and is left as it is,
+/// that is a view of every folder and takes no mail. And nothing listed is nothing learnt.
+pub(crate) fn archive(listed: &[Folder], roles: &FolderRoles, was: &ArchiveMeans) -> ArchiveMeans {
+    if listed.is_empty() || matches!(was, ArchiveMeans::DropInbox) {
+        return was.clone();
+    }
+    let plays = roles.0.iter().find(|(path, role)| {
+        *role == MailboxRole::Archive
+            && !listed
+                .iter()
+                .any(|f| f.path == *path && f.special == Some(SpecialUse::All))
+    });
+    if let Some((path, _)) = plays {
+        return ArchiveMeans::MoveToFolder(path.clone());
+    }
+    // Under `INBOX` where the server keeps the others there: many refuse a folder beside it.
+    let nested = listed.iter().find(|f| {
+        roles
+            .role(&f.path)
+            .is_some_and(|role| role != MailboxRole::Inbox)
+            && standard_depth(f) == Some(1)
+    });
+    let path = match nested.and_then(|f| Some((f.path.split_once(f.delimiter?)?.0, f.delimiter?))) {
+        Some((parent, delimiter)) => format!("{parent}{delimiter}{ARCHIVE}"),
+        None => ARCHIVE.to_owned(),
+    };
+    ArchiveMeans::MoveToFolder(path)
+}
+
+/// What the archive is called where the server has none, as Apple Mail calls it.
+const ARCHIVE: &str = "Archive";
 
 /// The role a folder's own name gives it: its leaf, cut at the delimiter the server listed, read
 /// by [`MailboxRole::from_folder_name`]. A leaf with a `.` or a `/` in it is a name of the
@@ -234,9 +280,6 @@ fn standard_depth(folder: &Folder) -> Option<u8> {
 fn role_of(special: SpecialUse) -> Option<MailboxRole> {
     match special {
         SpecialUse::All => Some(MailboxRole::Archive),
-        // Not filed by role: an `\Archive` folder is reached through `ArchiveMeans`, and only
-        // `\All` has ever named the archive role here.
-        SpecialUse::Archive => None,
         other => other.role(),
     }
 }

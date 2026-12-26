@@ -6,7 +6,8 @@
 
 use crate::list::page::{Band, by_key, date_bands, group_page, titled};
 use mail_domain::{
-    Attachments, GroupKey, LabelId, MailboxRole, Pin, Property, ReadState, Star, ThreadSummary,
+    Attachments, GroupKey, LabelId, MailboxRole, Pin, Property, ReadState, SortDir, Star,
+    ThreadSummary,
 };
 use mail_ui_kit::view::Grouping;
 use std::borrow::Borrow;
@@ -16,19 +17,21 @@ use std::collections::BTreeMap;
 pub fn group_list<T: Borrow<ThreadSummary>>(
     threads: Vec<T>,
     by: &Grouping,
+    dates: SortDir,
     names: &BTreeMap<LabelId, String>,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Vec<Band<T>> {
     match by {
-        Grouping::Page(page) => group_page(threads, *page, now, zone),
-        Grouping::Saved(key) => saved_bands(threads, key, names, now, zone),
+        Grouping::Page(page) => group_page(threads, *page, dates, now, zone),
+        Grouping::Saved(key) => saved_bands(threads, key, dates, names, now, zone),
     }
 }
 
 fn saved_bands<T: Borrow<ThreadSummary>>(
     threads: Vec<T>,
     key: &GroupKey,
+    dates: SortDir,
     names: &BTreeMap<LabelId, String>,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
@@ -48,7 +51,7 @@ fn saved_bands<T: Borrow<ThreadSummary>>(
         }
         GroupKey::Mailbox => by_key(threads, |t| where_it_is(t).to_owned()),
         GroupKey::Property(property) => match property {
-            Property::Date => date_bands(threads, now, zone),
+            Property::Date => date_bands(threads, dates, now, zone),
             Property::From | Property::Sender => by_key(threads, mail_ui_kit::text::sender),
             Property::Subject => by_key(threads, |t| t.subject.clone()),
             Property::Attachments => two(threads, "With attachments", "Without", |t| {
@@ -58,8 +61,8 @@ fn saved_bands<T: Borrow<ThreadSummary>>(
                 matches!(t.pin, Pin::Rank(_))
             }),
             // The sorts by read state and by star band as those groupings do.
-            Property::Unread => saved_bands(threads, &GroupKey::Read, names, now, zone),
-            Property::Starred => saved_bands(threads, &GroupKey::Star, names, now, zone),
+            Property::Unread => saved_bands(threads, &GroupKey::Read, dates, names, now, zone),
+            Property::Starred => saved_bands(threads, &GroupKey::Star, dates, names, now, zone),
             // A summary carries no size, so there is nothing to band by: one list.
             Property::Size => vec![Band {
                 title: None,
@@ -206,6 +209,7 @@ mod tests {
             let bands = group_list(
                 threads,
                 &grouping,
+                SortDir::Desc,
                 &labels,
                 jiff::Timestamp::now(),
                 &jiff::tz::TimeZone::UTC,

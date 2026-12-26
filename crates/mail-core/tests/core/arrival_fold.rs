@@ -348,6 +348,8 @@ enum Way {
 /// The scenario set up in a fresh store, and arrived: by `way`.
 async fn run(scenario: &Scenario, way: Way) -> Seen {
     let (_dir, store, raw) = fixture().await;
+    // The folders the rules file into and ask about, as the server lists them.
+    seed::folders(&store, &account(), &["INBOX", "Projects", "Later"]).await;
     for (n, spec) in scenario.rules.iter().enumerate() {
         let mut r = rule(
             n as u32 + 1,

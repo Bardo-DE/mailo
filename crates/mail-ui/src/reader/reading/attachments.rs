@@ -84,15 +84,19 @@ struct Held {
 
 /// The attachment rows of `message` whose parts its frame does not draw: a picture shown in the
 /// text (one of `drawn`, `FrameBody::embedded`) is not listed under it too. One the frame does
-/// not show (too large, not referred to, the plain text preferred) still is.
+/// not show (too large, not referred to, the plain text preferred) still is. Nor is the control
+/// part of an OpenPGP message (RFC 3156 §4), which holds only `Version: 1`.
 pub(super) fn not_in_the_text(
     message: &Message,
     drawn: &[mail_domain::mime::EmbeddedImage],
 ) -> Vec<AttachmentRow> {
     let shown = |row: &AttachmentRow| {
         message.attachments.get(row.index).is_some_and(|part| {
-            matches!(&part.inline, Inline::Embedded { cid }
-                if drawn.iter().any(|image| image.cid == *cid))
+            part.mime
+                .essence_str()
+                .eq_ignore_ascii_case("application/pgp-encrypted")
+                || matches!(&part.inline, Inline::Embedded { cid }
+                    if drawn.iter().any(|image| image.cid == *cid))
         })
     };
     attachment_rows(message)
@@ -538,7 +542,7 @@ fn start(saver: &Saver, part: Part, dir: PathBuf) {
         if let Some(path) = finish(downloads, index, saving, saved, origin)
             && let Some(toasts) = toasts
         {
-            toasts.push(fetch::saved_toast(&path), None);
+            toasts.push(mail_ui_model::copy::toasts::saved_to(&path), None);
         }
     });
 }

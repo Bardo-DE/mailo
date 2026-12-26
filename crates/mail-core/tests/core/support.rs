@@ -74,7 +74,7 @@ pub fn caps() -> AccountCaps {
         watch: WatchMode::Poll {
             every: Duration::from_secs(300),
         },
-        archive: ArchiveMeans::LocalOnly,
+        archive: ArchiveMeans::MoveToFolder("Archive".to_owned()),
         folders: FolderRoles(Vec::new()),
         condstore: Condstore::Absent,
         move_ext: MoveExt::Absent,

@@ -20,13 +20,14 @@ use ui_components::style::tokens::control_size::ControlSize;
 
 use super::later::{PICK_KEY as LATER_PICK, PICK_LABEL, PickTime};
 use super::page::{Float, Fold, Page, When};
+use super::props::ChoiceRow;
 use super::protection;
 use super::receipt;
 use super::remind::{PickRemind, pick_remind, remind_choices};
 use super::templates::{self, SAVE_KEY};
 use mail_domain::{DeliveryReport, Priority, ReceiptRequest};
 use mail_ui_kit::actions::{self, Own};
-use mail_ui_kit::menu::{anchor_at, menu_items};
+use mail_ui_kit::menu::{MenuItem, Right, anchor_at, menu_items};
 use mail_ui_kit::menus::when_words;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::widgets::pull_down_button::{PullDownButton, PullDownFace};
@@ -41,6 +42,8 @@ const SECURITY: &str = "security:";
 /// A Priority choice is `priority:` and [`priority_key`].
 const PRIORITY: &str = "priority:";
 const DELIVERY: &str = "delivery";
+/// The Delivery row's way back to the default.
+const NO_DELIVERY: &str = "delivery:off";
 const PLAIN: &str = "plain";
 const KEEP: &str = "keep";
 const DELETE: &str = "delete";
@@ -132,6 +135,75 @@ fn priority_name(priority: Priority) -> &'static str {
         Priority::High => copy::menus::PRIORITY_HIGH,
         Priority::Normal => copy::menus::PRIORITY_NORMAL,
         Priority::Low => copy::menus::PRIORITY_LOW,
+    }
+}
+
+/// The Priority row, only while it is not the default.
+#[component]
+pub(crate) fn PriorityRow(page: Signal<Page>) -> Element {
+    let on = page.read().priority;
+    if on == Priority::Normal {
+        return rsx! {};
+    }
+    rsx! {
+        ChoiceRow {
+            page,
+            label: copy::menus::PRIORITY,
+            row: "priority",
+            value: priority_name(on).to_owned(),
+            float: Float::Priority,
+            items: Priority::ALL
+                .into_iter()
+                .map(|priority| MenuItem {
+                    right: Right::Check(priority == on),
+                    ..MenuItem::plain(priority_key(priority), priority_name(priority))
+                })
+                .collect::<Vec<_>>(),
+            on_pick: move |key: String| {
+                let mut page = page;
+                let mut page = page.write();
+                if let Some(priority) = Priority::ALL.into_iter().find(|p| priority_key(*p) == key) {
+                    page.set_priority(priority);
+                }
+                page.float = Float::Closed;
+            },
+        }
+    }
+}
+
+/// The Delivery row, only while the draft asks for delivery reports.
+#[component]
+pub(crate) fn DeliveryRow(page: Signal<Page>) -> Element {
+    let on = page.read().delivery;
+    if on == DeliveryReport::Unrequested {
+        return rsx! {};
+    }
+    rsx! {
+        ChoiceRow {
+            page,
+            label: copy::menus::DELIVERY,
+            row: "delivery",
+            value: copy::menus::DELIVERY_REQUESTED.to_owned(),
+            float: Float::Delivery,
+            items: vec![
+                MenuItem {
+                    right: Right::Check(true),
+                    ..MenuItem::plain(DELIVERY, copy::menus::DELIVERY_REQUESTED)
+                },
+                MenuItem {
+                    right: Right::Check(false),
+                    ..MenuItem::plain(NO_DELIVERY, copy::menus::DELIVERY_OFF)
+                },
+            ],
+            on_pick: move |key: String| {
+                let mut page = page;
+                let mut page = page.write();
+                if key == NO_DELIVERY {
+                    page.toggle_delivery();
+                }
+                page.float = Float::Closed;
+            },
+        }
     }
 }
 

@@ -78,6 +78,13 @@ pub(super) fn LabelEditor(
 ) -> Element {
     let picked = label.color;
     let name = label.name.clone();
+    // The menu it is opened from has gone, and the row it hangs from never had the keyboard: the
+    // colour picked now takes it, so the arrows move and Escape closes.
+    use_hook(|| {
+        mail_ui_kit::host::Host::focus_next_frame(
+            "[data-label-editor] [role=\"radio\"][tabindex=\"0\"]",
+        );
+    });
     rsx! {
         Popover {
             anchor: anchor_at(anchor),
@@ -85,7 +92,7 @@ pub(super) fn LabelEditor(
             gap: Px(4.0),
             arrow: false,
             onclose: move |()| on_close.call(()),
-            div { class: css::label_editor,
+            div { class: css::label_editor, "data-label-editor": "",
                 Label { text: name, role: LabelRole::Secondary, style: LabelStyle::Footnote }
                 RadioGroup::<Option<Hue>> {
                     label: copy::fields::COLOUR.to_owned(),

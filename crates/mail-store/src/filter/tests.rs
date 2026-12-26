@@ -250,13 +250,14 @@ async fn build(seed: u64) -> World {
         for (kind, to) in queued {
             let Some(to) = to else { continue };
             let path = MOVES[to];
+            let going = MailboxRef {
+                account: r.account.clone(),
+                path: path.to_owned(),
+            };
             if kind == "copy" {
-                place.copying.push(MailboxRef {
-                    account: r.account.clone(),
-                    path: path.to_owned(),
-                });
+                place.copying.push(going);
             } else {
-                place.moving.push(path.to_owned());
+                place.moving.push(going);
             }
             committed!(store, w => {
                 let folder_id = folder::id_of(&mut w, &r.account, path).await.unwrap().unwrap();
@@ -770,7 +771,8 @@ async fn a_message_is_in_a_folder_only_while_it_is_filed_there_and_not_moving_aw
     address("Projects/2026", 1).await;
     assert_eq!(listed(held("Projects/2026")).await, 1);
 
-    // A move into Elsewhere takes it out of both until the server has answered.
+    // A move into Elsewhere takes it out of both, and lists it there, until the server has
+    // answered. A user folder's mail is archived mail, which the move has filed it as.
     let queue = |kind: &'static str, path: &'static str| {
         let (store, ada, message) = (&store, ada.clone(), r.id);
         async move {
@@ -798,6 +800,29 @@ async fn a_message_is_in_a_folder_only_while_it_is_filed_there_and_not_moving_aw
     queue("file", "Elsewhere").await;
     assert_eq!(listed(held("INBOX")).await, 0);
     assert_eq!(listed(held("Projects/2026")).await, 0);
+    assert_eq!(
+        listed(held("Elsewhere")).await,
+        0,
+        "still filed in the inbox"
+    );
+    let file = |role: &'static str| {
+        let (store, message) = (&store, r.id);
+        async move {
+            committed!(store, w => {
+                sqlx::query("UPDATE message SET role = ? WHERE id = ?")
+                    .bind(role)
+                    .bind(crate::codec::id_blob(message.as_uuid()))
+                    .execute(w.connection())
+                    .await
+                    .unwrap();
+            });
+        }
+    };
+    file("archive").await;
+    assert_eq!(listed(held("Elsewhere")).await, 1);
+    file("trash").await;
+    assert_eq!(listed(held("Elsewhere")).await, 0, "trashed since");
+    file("inbox").await;
     assert_eq!(listed(held("Elsewhere")).await, 0, "no address there yet");
 
     // A queued copy stands for an address in its folder, and a move into that same folder is not

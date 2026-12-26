@@ -51,8 +51,8 @@ fn caps(client: &Client, mailboxes: &Mailboxes, now: Timestamp) -> AccountCaps {
                 every: Duration::from_secs(300),
             },
         },
-        // Where there is no Archive mailbox, archiving is leaving the inbox: the other
-        // mailboxes an email is in are labels, as on a server whose folders are labels.
+        // Where there is no Archive mailbox, archiving is leaving the inbox, until the first
+        // mail archived makes one.
         archive: match roles.path(MailboxRole::Archive) {
             Some(path) => ArchiveMeans::MoveToFolder(path.to_owned()),
             None => ArchiveMeans::DropInbox,

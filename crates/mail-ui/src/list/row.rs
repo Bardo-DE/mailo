@@ -31,7 +31,6 @@ use mail_ui_kit::view::{Opened, Shell};
 use mail_ui_kit::widgets::thread_row::ThreadRow;
 use mail_ui_model::copy;
 use mail_ui_model::selection::Click;
-use mail_ui_model::settings::ProviderMarks;
 use std::ops::Range;
 use ui_components::base::command::holds_primary;
 use ui_components::base::press::{PointerButton, Press};
@@ -146,7 +145,7 @@ pub fn ListRow(
             .unwrap_or_default(),
         ..Common::default()
     };
-    let via = via.map(|via| rsx! { ViaChip { via, marks: shell.read().appearance.marks } });
+    let via = via.map(|via| rsx! { ViaChip { via } });
     // A reply left under this conversation is marked on its row.
     let replying = thread
         .as_ref()
@@ -413,11 +412,11 @@ pub struct AccountMark {
 }
 
 #[component]
-fn ViaChip(via: AccountMark, marks: ProviderMarks) -> Element {
+fn ViaChip(via: AccountMark) -> Element {
     rsx! {
         Tooltip { text: via.name.clone(),
             span { class: css::via, aria_label: via.name.clone(),
-                ProvChip { provider: via.provider, marks }
+                ProvChip { provider: via.provider }
             }
         }
     }

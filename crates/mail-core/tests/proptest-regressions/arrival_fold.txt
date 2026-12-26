@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 92e66d65c5bd7de34990276b1953ce9bbc5c3b4287dc6c366deec04ada727977 # shrinks to scenario = Scenario { rules: [RuleSpec { filter: 2, actions: [8], stop: false }, RuleSpec { filter: 7, actions: [0], stop: false }], messages: [MessageSpec { sender: 2, thread: 0, sent: false }], muted: [false, false], gmail: false }

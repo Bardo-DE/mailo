@@ -5,16 +5,6 @@
 use base_words::Word;
 use serde::{Deserialize, Serialize};
 
-/// `window.provider_marks`: a provider chip shows the provider's icon, or its letter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
-#[serde(rename_all = "snake_case")]
-#[word(case = snake)]
-pub enum ProviderMarks {
-    #[default]
-    Icons,
-    Letters,
-}
-
 /// `window.snippets`: whether a conversation's row shows a line of its latest message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
 #[serde(rename_all = "snake_case")]
@@ -355,6 +345,22 @@ impl MarkReadDelay {
             MarkReadDelay::Ten => 10,
         })
     }
+}
+
+/// `reading.after_filing`: what the reader does once the conversation it shows is archived, deleted,
+/// moved or marked as spam. `KeepOpen`, the default, leaves it there to be read on or taken back;
+/// `OpenNext` opens the one listed after it, and `ShowList` closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
+#[serde(rename_all = "snake_case")]
+#[word(case = snake)]
+pub enum AfterFiling {
+    #[default]
+    #[word(label = "Keep It Open")]
+    KeepOpen,
+    #[word(label = "Open the Next One")]
+    OpenNext,
+    #[word(label = "Go Back to the List")]
+    ShowList,
 }
 
 /// `reading.text_zoom`: how large a message's text is drawn, in percent of its own size. Set

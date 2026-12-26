@@ -373,13 +373,14 @@ impl<'a> Fold<'a> {
             if places.addresses.is_empty() && !places.unplaced {
                 continue;
             }
+            let to = MailboxRef {
+                account: self.snapshot.account.clone(),
+                path: name.clone(),
+            };
             if copy {
-                places.copying.push(MailboxRef {
-                    account: self.snapshot.account.clone(),
-                    path: name.clone(),
-                });
+                places.copying.push(to);
             } else {
-                places.moving.push(name.clone());
+                places.moving.push(to);
             }
         }
     }

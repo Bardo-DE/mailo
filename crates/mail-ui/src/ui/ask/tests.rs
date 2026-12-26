@@ -162,7 +162,7 @@ async fn a_mailto_link_saves_the_draft_it_asks_for() {
         panic!("not read as a mailto link");
     };
     let now = jiff::Timestamp::from_second(1_790_000_000).unwrap_or_default();
-    let id = match link.draft(&client, now).await {
+    let id = match link.draft(&client, None, now).await {
         Ok(id) => id,
         Err(why) => panic!("no draft: {why}"),
     };

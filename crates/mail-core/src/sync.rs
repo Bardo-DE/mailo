@@ -619,6 +619,7 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, PassFailu
             run,
             Pass {
                 mode,
+                look: hooks.look,
                 mailboxes,
                 cancel: &cancel,
                 emit,

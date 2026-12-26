@@ -122,10 +122,13 @@ fn a_failed_download_names_the_file_and_keeps_the_raw_error_secondary() {
 #[test]
 fn a_saved_toast_names_the_folder() {
     assert_eq!(
-        saved_toast(Path::new("/home/ada/Downloads/report.pdf")),
+        mail_ui_model::copy::toasts::saved_to(Path::new("/home/ada/Downloads/report.pdf")),
         "Saved to Downloads"
     );
-    assert_eq!(saved_toast(Path::new("report.pdf")), "Saved");
+    assert_eq!(
+        mail_ui_model::copy::toasts::saved_to(Path::new("report.pdf")),
+        "Saved"
+    );
 }
 
 // --- The reader -------------------------------------------------------------------------------

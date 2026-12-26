@@ -5,8 +5,9 @@
 //! person in the window has no command line to type into. A failure is told as its own words,
 //! then the step as a sentence of its own.
 
-use mail_core::client::CallError;
+use mail_core::client::{CallError, Fault};
 use mail_logic::remedy::{Remedy, SignInWith};
+use mail_ui_model::copy::errors;
 
 /// The step, as a sentence without its full stop, so it reads after the failure's own words.
 pub fn words(remedy: &Remedy) -> String {
@@ -40,6 +41,12 @@ pub fn words(remedy: &Remedy) -> String {
 /// Anything that converts into a [`CallError`] will do, as for the terminal's `remedy::error`.
 pub fn told(failure: impl Into<CallError>) -> String {
     let failure = failure.into();
+    // Failures the window has its own words for.
+    match failure.fault() {
+        Fault::NotAnAddress(typed) => return errors::not_an_address(typed),
+        Fault::AlreadySendsAs(address) => return errors::already_sends_as(address),
+        _ => {}
+    }
     match failure.remedy() {
         Some(remedy) => format!(
             "{}. {}.",
@@ -61,11 +68,23 @@ pub fn plainly(said: &str, why: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_core::client::Fault;
     use mail_domain::OAuthIssuer;
 
     fn address() -> String {
         "ada@example.test".to_owned()
+    }
+
+    #[test]
+    fn a_refused_address_is_said_in_the_window_s_words() {
+        let said = |fault| told(CallError::new(fault, "the store refused the write"));
+        assert_eq!(
+            said(Fault::AlreadySendsAs(address())),
+            errors::already_sends_as(&address())
+        );
+        assert_eq!(
+            said(Fault::NotAnAddress("x".to_owned())),
+            errors::not_an_address("x")
+        );
     }
 
     /// One of each. `words` matches without a wildcard, so a new variant is a compile error there

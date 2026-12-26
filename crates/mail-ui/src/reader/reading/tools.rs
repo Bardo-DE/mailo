@@ -473,7 +473,7 @@ fn downloaded_toast(saved: &[PathBuf], absent: usize, failed: Option<&str>) -> S
     };
     let folder = fetch::folder_of(first).unwrap_or("Downloads");
     match (saved.len(), absent) {
-        (1, 0) => fetch::saved_toast(first),
+        (1, 0) => mail_ui_model::copy::toasts::saved_to(first),
         (n, 0) => format!("Saved {n} messages to {folder}"),
         (n, absent) => format!(
             "Saved {n} of {} messages to {folder}. The rest aren't downloaded yet.",

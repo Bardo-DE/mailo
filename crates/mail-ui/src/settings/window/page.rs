@@ -231,6 +231,7 @@ impl Page for Composing {
         &[Section {
             title: None,
             lines: &[
+                Line::SendFrom,
                 Line::Key("compose.format"),
                 Line::Key("compose.reply_same_format"),
                 Line::Key("compose.undo_send"),
@@ -267,6 +268,7 @@ impl Page for Viewing {
                     Line::Key("reading.dark_messages"),
                     Line::Key("reading.mark_read"),
                     Line::Key("reading.mark_read_delay"),
+                    Line::Key("reading.after_filing"),
                     Line::Key("reading.text_zoom"),
                     Line::Folder("attachments.downloads_folder"),
                     Line::Key("attachments.remove_unedited"),

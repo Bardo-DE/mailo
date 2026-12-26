@@ -15,10 +15,10 @@ use dioxus::prelude::*;
 use mail_domain::AccountId;
 use mail_ui_kit::add_account::Join;
 use mail_ui_kit::data::AccountRow;
+use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
 use ui_components::components::fields::field_row::FieldRow;
-use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
@@ -83,17 +83,19 @@ pub fn AccountList(
             )
         })
         .collect();
+    let ids: Vec<AccountId> = rows.iter().map(|row| row.id.clone()).collect();
+    let open_keyed = move |key: String| {
+        if let Some(id) = ids.iter().find(|id| id.to_string() == key) {
+            onopen.call(id.clone());
+        }
+    };
     rsx! {
         Form {
             FormSection {
                 if rows.is_empty() {
                     NoAccounts {}
                 } else {
-                    List::<String> {
-                        label,
-                        items,
-                        style: ListStyle::Grouped,
-                    }
+                    KeyList { label, items, onpick: open_keyed }
                 }
             }
             if let Some(under) = under {

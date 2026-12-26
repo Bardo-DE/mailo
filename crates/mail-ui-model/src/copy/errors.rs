@@ -78,6 +78,10 @@ pub fn nothing_changed(why: &str) -> String {
 
 // A new folder's name refused before the server is asked.
 pub const TYPE_A_NAME: &str = "Type a name first.";
+// What Add Address Book says under a field left empty.
+pub const TYPE_A_BOOK_ADDRESS: &str = "Type the address book’s address.";
+pub const TYPE_A_USER_NAME: &str = "Type the user name.";
+pub const TYPE_A_PASSWORD: &str = "Type the password.";
 pub const NAME_STARTS_WITH_FLAG: &str = "A folder name can’t start with “\\”.";
 pub const NO_SUBFOLDERS: &str = "This server has no subfolders.";
 
@@ -168,6 +172,9 @@ pub fn until_passed(when: &str) -> String {
 pub const UNTIL_BEFORE_FROM: &str = "“Until” has to be after “From”.";
 pub fn not_an_address(word: &str) -> String {
     format!("“{word}” isn’t an address.")
+}
+pub fn already_sends_as(address: &str) -> String {
+    format!("This account already sends as {address}.")
 }
 pub const ADD_AN_ADDRESS: &str = "Add an address to reply for.";
 

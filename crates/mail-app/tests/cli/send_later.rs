@@ -201,7 +201,7 @@ mod parsing {
                 format!("template use {template} --to you@example.test"),
                 Use {
                     template,
-                    to: vec![cli::Recipients(someone())],
+                    to: vec![cli::Recipients::Addresses(someone())],
                 },
             ),
             (format!("template delete {template}"), Delete { template }),

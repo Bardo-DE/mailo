@@ -441,3 +441,25 @@ async fn without_a_server_to_ask_the_page_says_nothing_of_storage() {
         "{page}"
     );
 }
+
+#[tokio::test]
+async fn keep_labels_on_the_server_moves_when_it_is_clicked() {
+    use mail_ui_model::copy::fields::account::KEEP_LABELS_ON_THE_SERVER;
+    let built = work().await;
+    // A server whose labels are keywords is one the switch is offered for.
+    let caps = mail_domain::AccountCaps {
+        labels: mail_domain::ServerLabels::Keywords,
+        ..crate::ui::fixtures::gmail_caps()
+    };
+    mail_core::client::testing::seed::set_caps(&built.store, &poh(&built).await, &caps).await;
+    let (mut dom, seen) = pushed(&built).await;
+    let on = |page: &str| {
+        let named = format!("aria-label=\"{KEEP_LABELS_ON_THE_SERVER}\"");
+        page.split('<')
+            .any(|tag| tag.contains(&named) && tag.contains("aria-checked=\"true\""))
+    };
+    assert!(!on(&dioxus_ssr::render(&dom)), "on before a click");
+    click(&mut dom, seen.one("aria-label", KEEP_LABELS_ON_THE_SERVER));
+    let (moved, page) = until(&mut dom, on).await;
+    assert!(moved, "{page}");
+}

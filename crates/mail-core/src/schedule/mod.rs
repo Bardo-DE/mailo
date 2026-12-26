@@ -25,13 +25,14 @@ mod tasks;
 
 pub use delegate::{Verdict, verdict};
 pub use live::{
-    Action, Dirty, Heard, Hold, ListenCall, Push, Reconnect, Rerun, decide, event_for, reconnect,
+    Action, Dirty, Heard, Hold, ListenCall, Push, Reconnect, decide, event_for, reconnect,
 };
 use mail_logic::schedule::{Daemon, Lost, Schedule, Timing};
 pub use start::{Changes, initial, last_synced, link_for, probe, reconcile};
 pub use tasks::Local;
 
 use crate::runtime::fetch::{self, Effect, Event, Link, Live, Trigger};
+use crate::runtime::pass::Look;
 use crate::runtime::wanted::Wanted;
 use jiff::{SignedDuration, Timestamp};
 use live::{Keeping, Lives, keep};
@@ -99,6 +100,7 @@ pub struct PassCall {
     pub started: Timestamp,
     /// What the host's window is about to read and fetching itself ([`Host::wanted`]).
     pub wanted: Wanted,
+    pub look: Look,
     /// Ends the pass when cancelled.
     pub cancel: CancellationToken,
     /// Where the pass says where it has got to. Dropped by the host when it has said everything.
@@ -307,8 +309,12 @@ impl Scheduler {
             self.host
                 .changed(Change::Link(account.clone(), next.clone()));
         }
+        let look = match event {
+            Event::Start(Trigger::Manual) => Look::Everything,
+            _ => Look::Due,
+        };
         for effect in effects {
-            self.effect(account.clone(), effect, now);
+            self.effect(account.clone(), effect, look, now);
         }
         self.after(account, &link, &next, &event);
     }
@@ -339,14 +345,13 @@ impl Scheduler {
             self.reconcile_watch(&account, next);
         }
         // A start that found the pass running is made now that it has finished.
-        if self
+        let owed = self
             .held
             .lives
             .dirty
-            .settled(account.clone(), was, next, event)
-            == Rerun::Yes
-        {
-            self.handle(account, Event::Start(Trigger::Push));
+            .settled(account.clone(), was, next, event);
+        if let Some(trigger) = owed {
+            self.handle(account, Event::Start(trigger));
             return;
         }
         // A link that has just become current takes the watch's word for how it is kept up to
@@ -396,9 +401,10 @@ impl Scheduler {
         }
     }
 
-    fn effect(&mut self, account: AccountId, effect: Effect, now: Timestamp) {
+    fn effect(&mut self, account: AccountId, effect: Effect, look: Look, now: Timestamp) {
         match effect {
             Effect::RunPass => {
+                self.held.lives.dirty.began(account.clone(), look);
                 let cancel = self.held.root.child_token();
                 self.held.cancels.insert(account.clone(), cancel.clone());
                 self.fresh.push(Box::pin(run_pass(Running {
@@ -407,6 +413,7 @@ impl Scheduler {
                     generations: self.held.passes.clone(),
                     tx: self.tx.clone(),
                     cancel,
+                    look,
                     account,
                 })));
             }
@@ -476,6 +483,7 @@ struct Running {
     generations: Generations,
     tx: UnboundedSender<Note>,
     cancel: CancellationToken,
+    look: Look,
 }
 
 /// Run the pass, sending its progress and then its end to the scheduler.
@@ -490,6 +498,7 @@ async fn run_pass(running: Running) {
         generations,
         tx,
         cancel,
+        look,
     } = running;
     while host.folder_in_flight(&account) {
         host.clock().sleep(POLITE).await;
@@ -499,6 +508,7 @@ async fn run_pass(running: Running) {
         account: account.clone(),
         started: host.clock().now(),
         wanted: host.wanted(),
+        look,
         cancel,
         progress,
     };

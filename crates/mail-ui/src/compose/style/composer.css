@@ -401,12 +401,24 @@
   top: 0;
   z-index: var(--z-menu);
 }
-/* the format bar over a selection: the UI kit's pop-up, segmented control and buttons in a row */
-.bubble {
+/* where the format bar goes: the line above the selection, across the body. The bar starts where
+   the selection does, and further left when it would not fit from there. */
+.bubble-line {
   position: absolute;
   left: 0;
-  top: 0;
+  right: 0;
   z-index: var(--z-menu);
+  display: flex;
+  pointer-events: none;
+}
+.bubble-line::before {
+  content: "";
+  flex: 0 1 var(--selected-at);
+}
+/* the format bar over a selection: the UI kit's pop-up, segmented control and buttons in a row */
+.bubble {
+  flex: none;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: var(--s-4);

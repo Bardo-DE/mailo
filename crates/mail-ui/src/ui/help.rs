@@ -81,6 +81,15 @@ fn Shortcuts(shell: Signal<Shell>, typed: String) -> Element {
                 let mut shell = shell;
                 shell.write().help = Some(HelpSheet::Shortcuts(typed));
             },
+            onkey: {
+                let typed = typed.clone();
+                move |event: KeyboardEvent| {
+                    mail_ui_kit::escape::clear_on_escape(&event, &typed, || {
+                        let mut shell = shell;
+                        shell.write().help = Some(HelpSheet::Shortcuts(String::new()));
+                    });
+                }
+            },
         }
         }
         div { class: css::help_scroll,

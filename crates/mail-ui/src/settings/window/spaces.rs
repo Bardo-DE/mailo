@@ -22,6 +22,7 @@ use crate::settings::unsaved::{Edits, leave, use_unsaved};
 use dioxus::prelude::*;
 use mail_domain::AccountId;
 use mail_ui_kit::data::account_names as accounts;
+use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::space::toggled;
 use mail_ui_kit::space::{Handle, Mail, Space, SpaceId};
 use mail_ui_kit::spaces::colour::PresetSwatches;
@@ -31,7 +32,6 @@ use ui_components::components::controls::choice::Choice;
 use ui_components::components::controls::segmented::{SegmentedControl, Tracking};
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::fields::text_field_model::{Invalid, Validity};
-use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
 use ui_components::focus::request::use_focus_request;
@@ -156,10 +156,7 @@ fn SpaceList(shell: Signal<Shell>, handle: Handle) -> Element {
                 leading: mail_ui_kit::common::add_mark(),
                 title: copy::controls::NEW_SPACE_ROW,
                 size: RowSize::Settings,
-                onclick: move |_| {
-                    let mut shell = shell;
-                    shell.write().spaces_pane = PanePath::new(SpacesPage::List).pushed(SpacesPage::New);
-                },
+                onclick: move |_| new_space(shell),
                 common: Common {
                     id: Some(NEW_ROW.to_owned()),
                     aria_label: Some(copy::controls::NEW_SPACE_ROW.to_owned()),
@@ -169,21 +166,32 @@ fn SpaceList(shell: Signal<Shell>, handle: Handle) -> Element {
         },
     )];
     let ids: Vec<SpaceId> = spaces.list().iter().map(|space| space.id).collect();
+    let listed = ids.clone();
+    let open_keyed = move |key: String| {
+        if let Some(id) = listed.iter().find(|id| row_id(**id) == key) {
+            push(shell, *id);
+        }
+    };
     rsx! {
         Form {
             FormSection {
-                List::<String> {
+                KeyList {
                     label: copy::titles::SPACES,
                     items,
-                    style: ListStyle::Grouped,
+                    onpick: open_keyed,
                     onreorder: several.then(|| EventHandler::new(move |keys: Vec<String>| reorder(handle, &ids, &keys))),
                 }
             }
             FormSection {
-                List::<String> { label: copy::aria::ADD_A_SPACE, items: new, style: ListStyle::Grouped }
+                KeyList { label: copy::aria::ADD_A_SPACE, items: new, onpick: move |_| new_space(shell) }
             }
         }
     }
+}
+
+/// Push the New Space page over the list.
+fn new_space(mut shell: Signal<Shell>) {
+    shell.write().spaces_pane = PanePath::new(SpacesPage::List).pushed(SpacesPage::New);
 }
 
 /// A Space's page: its name, colour and theme, the accounts it shows, and Delete Space….

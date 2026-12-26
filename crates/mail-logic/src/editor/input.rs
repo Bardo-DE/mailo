@@ -59,6 +59,9 @@ pub enum Record {
     Typing(Burst),
     /// One group of its own: Enter, paste, a format, a cut, a deletion.
     Structural,
+    /// A mark asked for with nothing selected: the text typed next takes it, or drops it.
+    /// Nothing in the document changes.
+    Next(Mark),
     /// Undo the latest group.
     Undo,
     /// Redo the group last undone.
@@ -118,6 +121,7 @@ pub fn interpret(doc: &Doc, caret: Caret, event: &InputEvent) -> Result<Edit, Op
         "formatItalic" => format_mark(doc, selection, Mark::Italic),
         "formatUnderline" => format_mark(doc, selection, Mark::Underline),
         "formatStrikeThrough" => format_mark(doc, selection, Mark::Strike),
+        "formatCode" => format_mark(doc, selection, Mark::Code),
         "historyUndo" => Ok(history(caret, Record::Undo)),
         "historyRedo" => Ok(history(caret, Record::Redo)),
         _ => Ok(skip(caret)),
@@ -330,7 +334,7 @@ fn delete_ranges(ranges: &[Range]) -> Vec<Op> {
 /// Bold and the rest: on over the selection, unless it is all on already.
 fn format_mark(doc: &Doc, selection: Range, mark: Mark) -> Result<Edit, OpError> {
     if selection.is_collapsed() {
-        return Ok(skip(at(selection.start)));
+        return Ok(history(at(selection.start), Record::Next(mark)));
     }
     let on = if selection_has_mark(doc, selection, mark) {
         Presence::Off

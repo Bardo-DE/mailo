@@ -94,7 +94,6 @@ pub fn config(store: &Arc<Store>, dir: &std::path::Path) -> HarnessConfig {
             Arc::clone(store),
             mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
-        mail_ui_kit::view::Appearance::default(),
         None,
         Some(dirs),
         mail_ui_model::ask::Open::raise(),

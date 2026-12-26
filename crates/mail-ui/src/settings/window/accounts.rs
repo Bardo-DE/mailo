@@ -17,9 +17,10 @@ use super::rows::link_row;
 use dioxus::prelude::*;
 use mail_domain::AccountId;
 use mail_ui_kit::common::{add_mark, tile};
+use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::view::{AccountStep, AccountsPage, Shell};
 use mail_ui_model::copy;
-use ui_components::components::lists::list::model::{ListItem, ListStyle};
+use ui_components::components::lists::list::model::ListItem;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -102,7 +103,7 @@ fn Root(shell: Signal<Shell>) -> Element {
             }
         },
     )];
-    let other_keys = vec![link_row(
+    let keys_row = vec![link_row(
         OTHER_KEYS_ROW,
         copy::titles::OTHER_KEYS,
         tile(Icon::Key, PlateFamily::Amber),
@@ -116,11 +117,11 @@ fn Root(shell: Signal<Shell>) -> Element {
     let under = rsx! {
         if any {
             FormSection {
-                List::<String> { label: copy::aria::ADD_ACCOUNT, items: add, style: ListStyle::Grouped }
+                KeyList { label: copy::aria::ADD_ACCOUNT, items: add, onpick: move |_| adding.start() }
             }
         }
         FormSection {
-            List::<String> { label: copy::titles::OTHER_KEYS, items: other_keys, style: ListStyle::Grouped }
+            KeyList { label: copy::titles::OTHER_KEYS, items: keys_row, onpick: move |_| other_keys(shell) }
         }
     };
     rsx! {

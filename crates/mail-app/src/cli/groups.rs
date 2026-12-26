@@ -1,9 +1,11 @@
 //! `mailo group …`: the groups a message can be written to by name.
 
-use super::remedy;
+use super::{Recipients, remedy};
 use mail_core::Store;
+use mail_core::compose::addresses::parse_addresses;
 use mail_core::contacts::Group;
 use mail_core::contacts::groups::{self, GroupError, Labelled};
+use mail_domain::Address;
 
 /// `mailo group …`. A group is named by what it is called.
 #[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
@@ -139,6 +141,44 @@ async fn free(store: &Store, name: &str, had: Option<&Group>) -> Result<(), Stri
         return Err(format!("there is a group {name:?} already"));
     }
     Ok(())
+}
+
+/// Everyone `options` name, in the order given, each group's people in its own order.
+pub(super) async fn everyone(
+    store: &Store,
+    options: &[Recipients],
+) -> Result<Vec<Address>, String> {
+    let mut all = Vec::new();
+    for option in options {
+        match option {
+            Recipients::Addresses(addresses) => all.extend(addresses.iter().cloned()),
+            Recipients::Group(name) => {
+                let group = named(store, name).await?;
+                let mut read = store.read().await.map_err(remedy::error)?;
+                let groups::Expanded { people, unresolved } =
+                    groups::expand(&mut read, &group).await;
+                if people.is_empty() {
+                    return Err(format!("nobody in {} has an address", group.name));
+                }
+                if !unresolved.is_empty() {
+                    return Err(format!(
+                        "{} of {} cannot be written to: gone from your contacts, or without an \
+                         address. `mailo group show` lists who is in it",
+                        unresolved.len(),
+                        group.name
+                    ));
+                }
+                for person in people {
+                    let mut found = parse_addresses(&person.address).map_err(remedy::error)?;
+                    for address in &mut found {
+                        address.name = Some(person.name.clone());
+                    }
+                    all.extend(found);
+                }
+            }
+        }
+    }
+    Ok(all)
 }
 
 /// The one group called `name`, whatever its case.

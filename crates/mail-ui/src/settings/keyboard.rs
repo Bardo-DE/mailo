@@ -6,7 +6,7 @@
 //! dialog that says why (which action holds it already). Each action can be put back as it ships, and so can all of them
 //! (Restore Defaults, drawn only while something differs). Every
 //! change is kept at once in `keyboard.json`, or not made at all when it cannot be written (a
-//! dialog says so), like notifications and provider marks: what a key
+//! dialog says so), like notifications: what a key
 //! means is the window's, not a Space's. What a key may be given is [`mail_ui_kit::keymap`]'s; this
 //! only draws the map and hands it the presses.
 //!

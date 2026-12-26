@@ -4,8 +4,8 @@
 //! server offers it, polls where it does not, and drains the outbox. A window that also polled
 //! and listened would be a second writer on the same SQLite file, and two of them sometimes end
 //! a pass with `database is locked`. So where a watch runs the window leaves scheduled fetching
-//! to it and keeps the requests a person makes: Sync, a folder opened on demand, a send that
-//! came due, signing in again.
+//! to it and keeps the requests a person makes: Sync, a send that came due, contacts
+//! turned on, signing in again.
 //!
 //! What the window drops is what a timer or the server would have started: a poll, a push and a
 //! wake. A poll or wake is not forgotten: it is asked again one interval later, so that a watch

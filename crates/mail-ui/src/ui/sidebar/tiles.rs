@@ -143,7 +143,6 @@ pub(super) fn AccountTiles(
     // A tile's right-click menu while it is open: which tile (`None` for All), and where.
     let mut menu = use_signal(|| None::<(Option<AccountId>, Point)>);
     let several = rows.len() > 1;
-    let marks = shell.read().appearance.marks;
     let fetching = try_use_context::<Fetching>();
     let now = mail_ui_kit::clock::now();
     let statuses: Vec<PinStatus> = rows
@@ -166,7 +165,7 @@ pub(super) fn AccountTiles(
     for (row, status) in rows.iter().zip(statuses) {
         // Local folders are on no provider: the UI kit's neutral folder mark.
         let (provider, mark) = match row.via {
-            Some(via) => (mark_of(via), mark_style(via, marks, MarkAt::Tile)),
+            Some(via) => (mark_of(via), mark_style(via, MarkAt::Tile)),
             None => (MarkProvider::Local, MarkStyle::Letter),
         };
         let face = PinFace::Account {

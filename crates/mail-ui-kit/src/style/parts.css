@@ -310,6 +310,8 @@
   display: grid;
   gap: var(--s-3);
   margin: var(--s-2) 0 var(--s-10);
+  /* A certificate's serial number is one word, longer than a narrow reader. */
+  overflow-wrap: anywhere;
 }
 /* The passphrase field: in the reader under a locked message, and in the composer's warning bar. */
 .unlock {
@@ -332,9 +334,18 @@
   flex: 1;
   min-width: 0;
 }
-/* The keys and certificates Settings lists, an account's on its page and the rest on Other Keys:
-   one group of the UI kit's rows; the identity file's password is asked in a sheet. */
-.keys-ask {
-  display: grid;
-  gap: var(--s-12);
+/* A row under the keys and certificates that adds one: where there is no room for its words beside
+   its button, the button stands under them, and the words take the lines they need. */
+.ds-row[data-wraps="yes"] {
+  flex-wrap: wrap;
+  row-gap: var(--s-4);
+  padding-top: var(--s-4);
+  padding-bottom: var(--s-4);
+}
+.ds-row[data-wraps="yes"] .ds-row-words {
+  flex: 1 1 12em;
+}
+.ds-row[data-wraps="yes"] .ds-row-title,
+.ds-row[data-wraps="yes"] .ds-row-detail {
+  white-space: normal;
 }

@@ -275,6 +275,53 @@ async fn a_swap_replaces_only_the_signature_it_recognises() {
         "the same signature again is no edit"
     );
 
+    // Words typed on at the end of the signature's own line are kept, on a line of theirs.
+    let run_on = Doc {
+        nodes: vec![
+            para("Hello"),
+            Node::Object(mail_logic::editor::Object::Signature),
+            para("Ada at Work, my words"),
+        ],
+    };
+    let (op, _) = swap(
+        &run_on,
+        std::slice::from_ref(work),
+        Some(home),
+        Placement::default(),
+    )
+    .unwrap();
+    let mut swapped = run_on.clone();
+    apply(&mut swapped, op).unwrap();
+    assert_eq!(plain_of(&swapped.nodes), "Hello\nAda at Home\n, my words");
+
+    // The longest signature it begins with is the one it was, though a shorter one fits too, and
+    // a longer word is not one with more typed on.
+    let titled = Signature {
+        text: "Ada\nCTO".to_owned(),
+        ..work.clone()
+    };
+    let short = Signature {
+        text: "Ada".to_owned(),
+        ..work.clone()
+    };
+    for (words, kept) in [
+        (["Ada", "CTO"], "Hello\nAda at Home"),
+        (["Adam", "CTO"], "Hello\nAda at Home"),
+    ] {
+        let mut signed = Doc {
+            nodes: vec![
+                para("Hello"),
+                Node::Object(mail_logic::editor::Object::Signature),
+                para(words[0]),
+                para(words[1]),
+            ],
+        };
+        let known = [short.clone(), titled.clone()];
+        let (op, _) = swap(&signed, &known, Some(home), Placement::default()).unwrap();
+        apply(&mut signed, op).unwrap();
+        assert_eq!(plain_of(&signed.nodes), kept);
+    }
+
     let blank = Doc {
         nodes: vec![para("")],
     };

@@ -38,6 +38,7 @@ use ui_components::root::common::Common;
 use mail_ui_kit::book;
 use mail_ui_kit::debounce::use_debounced_text;
 use mail_ui_kit::escape::clear_on_escape;
+use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::pick::{Ask, choose, file_name};
 use mail_ui_kit::press::on_primary;
@@ -187,7 +188,11 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
             for card in book::cards(&client, &text).await {
                 let photo = match card.addresses.first() {
                     Some(address) => book::photo(&client, address).await,
-                    None => None,
+                    // No address to look it up by: the card itself holds it.
+                    None => book::details(&client, &card.id)
+                        .await
+                        .photo
+                        .filter(|photo| photo.starts_with("data:image/")),
                 };
                 cards.push((card, photo));
             }
@@ -209,6 +214,14 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
         .map(|_| copy::empty::NO_GROUPS);
     // An unread book lists nobody.
     let (_, cards, every_group) = read.unwrap_or_default();
+    let people_pages: Vec<ContactsPage> = cards
+        .iter()
+        .map(|(card, _)| ContactsPage::Person(card.id.clone()))
+        .collect();
+    let group_pages: Vec<ContactsPage> = every_group
+        .iter()
+        .map(|group| ContactsPage::Group(group.id.clone()))
+        .collect();
     let people: Vec<ListItem<String>> = cards
         .into_iter()
         .map(|(card, photo)| {
@@ -335,31 +348,61 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
                 }
             }
             FormSection {
-                List::<String> { label: copy::titles::CONTACT_SYNC, items: sync, style: ListStyle::Grouped }
+                KeyList {
+                    label: copy::titles::CONTACT_SYNC,
+                    items: sync,
+                    onpick: move |_| push(shell, ContactsPage::Sync),
+                }
             }
             FormSection { title: Some(copy::headers::PEOPLE.to_owned()),
                 if !people.is_empty() {
-                    List::<String> { label: copy::headers::PEOPLE, items: people, style: ListStyle::Grouped }
+                    KeyList {
+                        label: copy::headers::PEOPLE,
+                        items: people,
+                        onpick: move |key: String| push_keyed(shell, &people_pages, &key),
+                    }
                 }
                 if let Some(none) = no_people {
                     FieldRow { label: none }
                 }
             }
             FormSection {
-                List::<String> { label: copy::aria::ADD_A_CONTACT, items: new_contact, style: ListStyle::Grouped }
+                KeyList {
+                    label: copy::aria::ADD_A_CONTACT,
+                    items: new_contact,
+                    onpick: move |_| push(shell, ContactsPage::NewPerson),
+                }
             }
             FormSection { title: Some(copy::headers::GROUPS.to_owned()),
                 if !groups.is_empty() {
-                    List::<String> { label: copy::headers::GROUPS, items: groups, style: ListStyle::Grouped }
+                    KeyList {
+                        label: copy::headers::GROUPS,
+                        items: groups,
+                        onpick: move |key: String| push_keyed(shell, &group_pages, &key),
+                    }
                 }
                 if let Some(none) = no_groups {
                     FieldRow { label: none }
                 }
             }
             FormSection {
-                List::<String> { label: copy::aria::ADD_A_GROUP, items: new_group, style: ListStyle::Grouped }
+                KeyList {
+                    label: copy::aria::ADD_A_GROUP,
+                    items: new_group,
+                    onpick: move |_| make_group(shell, edits, made),
+                }
             }
         }
+    }
+}
+
+/// Push the page among `pages` whose row has the list key `key`.
+fn push_keyed(shell: Signal<Shell>, pages: &[ContactsPage], key: &str) {
+    if let Some(page) = pages
+        .iter()
+        .find(|page| row_id(page).as_deref() == Some(key))
+    {
+        push(shell, page.clone());
     }
 }
 
@@ -536,7 +579,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                 for (at, postal) in shown.postal.iter().cloned().enumerate() {
                     PostalFields { key: "postal-{at}", draft, at, postal }
                 }
-                List::<String> {
+                KeyList {
                     label: copy::controls::ADD_ADDRESS,
                     items: vec![ListItem::row(
                         "contact-add-address".to_owned(),
@@ -551,8 +594,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                             }
                         },
                     )],
-                    style: ListStyle::Grouped,
-                    onpick: move |_: String| draft.write().postal.push(Postal::default()),
+                    onpick: move |_| draft.write().postal.push(Postal::default()),
                 }
             }
             FormSection {

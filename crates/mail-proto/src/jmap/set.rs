@@ -82,10 +82,8 @@ fn on(yes: bool) -> Value {
 /// Mailboxes without a role are labels and stay. So does Sent: archiving a message you sent does
 /// not unsend it, and taking it out of Sent would leave another client's Sent folder short.
 ///
-/// Archiving on a server with no Archive mailbox takes the email out of the inbox and nothing
-/// else, which is what archiving is where mailboxes are labels. A server refuses that for an
-/// email in no other mailbox (an email must be in at least one), and the refusal is permanent:
-/// the local archive is undone rather than retried.
+/// Archiving needs a mailbox to go into, since an email must be in at least one: a server with
+/// no Archive is given one first ([`make_archive`]).
 pub fn filing_patch(
     role: MailboxRole,
     mailboxes: &Mailboxes,
@@ -180,6 +178,33 @@ pub fn labels_patch(
         patch.insert(format!("mailboxIds/{id}"), json!(true));
     }
     Ok(patch)
+}
+
+/// The `Mailbox/set` arguments that give the account an Archive: the mailbox already called that,
+/// or a new one.
+pub fn make_archive(mailboxes: &Mailboxes) -> Map<String, Value> {
+    const NAME: &str = "Archive";
+    let (verb, what) = match mailboxes.id_for_path(NAME) {
+        Some(id) => (
+            "update",
+            keyed(String::from(id.clone()), json!({ "role": "archive" })),
+        ),
+        None => (
+            "create",
+            json!({ "new": {
+                "name": NAME, "parentId": null, "role": "archive", "isSubscribed": true
+            } }),
+        ),
+    };
+    Map::from_iter([(verb.to_owned(), what)])
+}
+
+/// `path` and the mailboxes above it, outermost first: the order they are made in.
+pub fn lineage(path: &str) -> Vec<String> {
+    path.match_indices(DELIMITER)
+        .map(|(at, _)| path[..at].to_owned())
+        .chain([path.to_owned()])
+        .collect()
 }
 
 /// The `Mailbox/set` arguments that do `work`.

@@ -14,7 +14,13 @@ pub use css::{
 };
 
 /// The UI kit's class a rule here names.
-const _: &[&str] = &[css::ds_text_field];
+const _: &[&str] = &[
+    css::ds_text_field,
+    css::ds_row,
+    css::ds_row_words,
+    css::ds_row_title,
+    css::ds_row_detail,
+];
 
 /// The UI kit's classes that mailo's own elements wear to look like one of its parts.
 pub(crate) mod worn {

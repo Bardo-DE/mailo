@@ -296,6 +296,38 @@ async fn a_rename_renames_the_servers_labels_and_not_the_users() {
     assert_eq!(names, vec!["Jobs", "Work/ideas"]);
 }
 
+/// A label the server mirrors a folder as goes with the folder, unless mail still has it; the
+/// person's own label of a name no folder has stays.
+#[tokio::test]
+async fn a_folder_that_goes_takes_the_label_it_was_mirrored_as() {
+    let (_dir, store, ada) = ada().await;
+    let label = |name: &str, origin| Label {
+        id: LabelId::generate(),
+        account: ada.clone(),
+        name: name.to_owned(),
+        color: None,
+        origin,
+    };
+    let folders = ["Work", "Trips"].map(|path| listed(&ada, path, None, None));
+    committed!(store, w => {
+        replace_listing(&mut w, &ada, &folders).await.unwrap();
+        for each in [
+            label("Work", LabelOrigin::Provider),
+            label("Trips", LabelOrigin::Provider),
+            label("Mine", LabelOrigin::User),
+        ] {
+            crate::label::insert(&mut w, &each).await.unwrap();
+        }
+    });
+    let ((), topics) =
+        committed!(store, w => replace_listing(&mut w, &ada, &folders[..1]).await.unwrap());
+    assert!(topics.areas.contains(Areas::LABELS));
+    let mut read = store.read().await.unwrap();
+    let left = crate::label::list(&mut read, &ada).await.unwrap();
+    let left: Vec<_> = left.into_iter().map(|label| label.name).collect();
+    assert_eq!(left, ["Mine", "Work"]);
+}
+
 #[tokio::test]
 async fn put_keeps_the_role_and_remove_says_whether_there_was_a_folder() {
     let (_dir, store, ada) = ada().await;

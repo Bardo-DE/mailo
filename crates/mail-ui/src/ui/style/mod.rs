@@ -49,11 +49,12 @@ pub(in crate::ui) mod tests {
     /// element that needs one carries it as an inline `style`, set from Rust beside the number it
     /// comes from (the window's root its sidebar width, the swiped sidebar its offset, and the UI
     /// kit's root the Space's ink and tint, a swatch its Space's colours, the last message's frame
-    /// how tall its page is).
+    /// how tall its page is, the composer's format bar where the selection starts).
     const PER_ELEMENT: &[&str] = &[
         "--side-w",
         "--space-dx",
         "--page-height",
+        "--selected-at",
         "--f-ink",
         "--f-solid",
         "--dot-c1",

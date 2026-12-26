@@ -9,6 +9,8 @@
 
 use super::{SettingsView, Slots};
 use dioxus::prelude::*;
+use keymap::StandardAction;
+use mail_ui_kit::actions::{self, Heard};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::frame::Frame;
 use mail_ui_kit::settings_at::SettingsAsked;
@@ -57,7 +59,6 @@ fn SettingsShell(slots: Slots) -> Element {
             accounts_pane: first.pane(),
             spaces_pane: first.spaces_pane(),
             contacts_pane: first.contacts_pane(),
-            appearance: try_consume_context::<mail_ui_kit::view::Appearance>().unwrap_or_default(),
             keymap: dirs
                 .as_ref()
                 .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))
@@ -123,6 +124,10 @@ fn SettingsShell(slots: Slots) -> Element {
     mail_ui_kit::frame::use_followed_configuration(shell, spaces, Some(handle), keys);
     let on_key = move |event: Event<KeyboardData>| {
         let key = event.key().to_string();
+        // ⌘Z outside a field does what the toast's Undo does.
+        if actions::heard(keys, &event, false) == Some(Heard::Standard(StandardAction::Undo)) {
+            mail_ui_kit::motion::key(&key, true, false, shell);
+        }
         // Escape with the keyboard outside a pane (on the window itself, or the sidebar) still goes
         // back from a page pushed in the accounts' panes; inside one the pane's stack took it.
         if key == "Escape" {

@@ -130,7 +130,6 @@ fn contexts(dir: &std::path::Path, store: &Arc<Store>, configured: &Configured) 
             Arc::clone(store),
             mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
         ),
-        mail_ui_kit::view::Appearance::default(),
         None,
         Some(mail_ui_kit::appearance::WindowDirs {
             config: dir.join("config"),

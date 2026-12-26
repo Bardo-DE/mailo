@@ -1,11 +1,10 @@
-//! The provider mark on a row or in a field: the UI kit's `ProviderMark`, given the cached icon
-//! when the setting says icons.
+//! The provider mark on a row or in a field: the UI kit's `ProviderMark`, given the provider's
+//! cached icon, or its letter when none is cached.
 
 use crate::style::css;
 use dioxus::prelude::*;
 use mail_core::client::provider::Provider;
 use mail_core::client::provider::icon::Loaded;
-use mail_ui_model::settings::ProviderMarks;
 use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -133,48 +132,42 @@ pub(crate) fn provider_of_mark(mark: MarkProvider) -> Option<Provider> {
     }
 }
 
-/// How the UI kit's `mark` is drawn under the provider-marks setting: [`mark_style`] for the provider
-/// behind it, else the letter. For parts that name a mark rather than one of mailo's providers
-/// (Add Account's list and its steps).
-pub fn style_of_mark(mark: MarkProvider, marks: ProviderMarks, at: MarkAt) -> MarkStyle {
-    provider_of_mark(mark).map_or(MarkStyle::Letter, |provider| {
-        mark_style(provider, marks, at)
-    })
+/// How the UI kit's `mark` is drawn: [`mark_style`] for the provider behind it, else the letter.
+/// For parts that name a mark rather than one of mailo's providers (Add Account's list and its
+/// steps).
+pub fn style_of_mark(mark: MarkProvider, at: MarkAt) -> MarkStyle {
+    provider_of_mark(mark).map_or(MarkStyle::Letter, |provider| mark_style(provider, at))
 }
 
-/// How `provider` is drawn under the provider-marks setting: the cached icon when the setting
-/// says icons and one is held, drawn for `at`, else the letter. Reads the startup load, so call it
-/// in a render.
-pub fn mark_style(provider: Provider, marks: ProviderMarks, at: MarkAt) -> MarkStyle {
-    let uri = match marks {
-        ProviderMarks::Icons => current().uri(provider, at.side()),
-        ProviderMarks::Letters => None,
-    };
-    uri.map_or(MarkStyle::Letter, |uri| MarkStyle::Image(ImageSource(uri)))
+/// How `provider` is drawn: the cached icon when one is held, drawn for `at`, else the letter.
+/// Reads the startup load, so call it in a render.
+pub fn mark_style(provider: Provider, at: MarkAt) -> MarkStyle {
+    current()
+        .uri(provider, at.side())
+        .map_or(MarkStyle::Letter, |uri| MarkStyle::Image(ImageSource(uri)))
 }
 
 /// The mark on a row or in a field: the cached icon, or the letter, at a row's size wherever it
 /// stands.
 #[component]
-pub fn ProvChip(provider: Provider, marks: ProviderMarks) -> Element {
-    let style = mark_style(provider, marks, MarkAt::Row);
+pub fn ProvChip(provider: Provider) -> Element {
+    let style = mark_style(provider, MarkAt::Row);
     rsx! {
         ProviderMark { provider: mark_of(provider), size: ControlSize::Small, style }
     }
 }
 
-/// What leads an account's row in Settings (Accounts, Vacation Reply): its provider's mark, as the
-/// provider-marks setting draws it, or the mark of mail kept on this computer, a row's tile wide
+/// What leads an account's row in Settings (Accounts, Vacation Reply): its provider's mark, or the
+/// mark of mail kept on this computer, a row's tile wide
 /// (`acct-mark`, `style/parts.css`).
 pub fn account_mark(row: &AccountRow) -> RowLeading {
     let provider = mail_core::client::provider::provider(&row.plan);
-    let marks = crate::prefs::current().window.provider_marks;
     let mark = if row.is_local() {
         MarkProvider::Local
     } else {
         mark_of(provider)
     };
-    let style = mark_style(provider, marks, MarkAt::List);
+    let style = mark_style(provider, MarkAt::List);
     RowLeading::Element(rsx! {
         ProviderMark {
             provider: mark,
@@ -202,7 +195,7 @@ mod tests {
         }
         assert_eq!(provider_of_mark(MarkProvider::Local), None);
         assert_eq!(
-            style_of_mark(MarkProvider::Imap, ProviderMarks::Icons, MarkAt::Row),
+            style_of_mark(MarkProvider::Imap, MarkAt::Row),
             MarkStyle::Letter
         );
     }
@@ -213,25 +206,17 @@ mod tests {
         std::fs::write(dir.path().join("google.png"), cached_png())
             .unwrap_or_else(|err| panic!("{err}"));
         let loaded = read(dir.path());
-        let cases = [
-            (ProviderMarks::Icons, true, true),
-            (ProviderMarks::Letters, true, false),
-            (ProviderMarks::Icons, false, false),
-        ];
-        for (marks, with_file, image) in cases {
-            let html = render_chip(
-                marks,
-                if with_file {
-                    loaded.clone()
-                } else {
-                    Loaded::default()
-                },
-            );
-            let name = format!("{marks:?} file={with_file}");
+        for with_file in [true, false] {
+            let html = render_chip(if with_file {
+                loaded.clone()
+            } else {
+                Loaded::default()
+            });
+            let name = format!("file={with_file}");
             let uri = loaded
                 .uri(Provider::Google, MarkAt::Row.side())
                 .unwrap_or_else(|| panic!("no uri"));
-            if image {
+            if with_file {
                 assert!(html.contains("data-kind=\"image\""), "{name}: {html}");
                 assert!(html.contains(&format!("src=\"{uri}\"")), "{name}: {html}");
                 assert!(!html.contains("file:"), "{name}: {html}");
@@ -289,22 +274,14 @@ mod tests {
         image::load_from_memory(&bytes).unwrap_or_else(|err| panic!("{err}"))
     }
 
-    fn render_chip(marks: ProviderMarks, loaded: Loaded) -> String {
-        let mut dom = VirtualDom::new(ChipHarness)
-            .with_root_context(ChipCase { marks })
-            .with_root_context(loaded);
+    fn render_chip(loaded: Loaded) -> String {
+        let mut dom = VirtualDom::new(ChipHarness).with_root_context(loaded);
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
     }
 
-    #[derive(Clone)]
-    struct ChipCase {
-        marks: ProviderMarks,
-    }
-
     #[component]
     fn ChipHarness() -> Element {
-        let case = consume_context::<ChipCase>();
-        rsx! { ProvChip { provider: Provider::Google, marks: case.marks } }
+        rsx! { ProvChip { provider: Provider::Google } }
     }
 }

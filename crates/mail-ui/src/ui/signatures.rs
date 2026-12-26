@@ -22,6 +22,7 @@ use mail_domain::AccountId;
 use mail_domain::{Draft, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse};
 use mail_logic::editor::{Doc, Node, ParaKind, Session};
 use mail_ui_kit::data::{AccountRow, use_account_rows};
+use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::view::{Shell, SignaturesAt};
 use mail_ui_model::copy;
@@ -242,15 +243,46 @@ fn SignatureList(shell: Signal<Shell>, account: AccountId) -> Element {
         Form {
             for (identity, signatures) in every {
                 FormSection { key: "{identity.id}", title: aliased.then(|| heading(&identity)),
-                    List::<String> {
+                    KeyList {
                         label: heading(&identity),
                         items: rows(&identity, &signatures, shell, fresh),
-                        style: ListStyle::Grouped,
+                        onpick: picked(&identity, &signatures, shell, fresh),
                     }
                 }
             }
         }
     }
+}
+
+/// What Return on one of an identity's [`rows`] does: what a click on it does.
+fn picked(
+    identity: &Identity,
+    signatures: &[Signature],
+    shell: Signal<Shell>,
+    fresh: Fresh,
+) -> EventHandler<String> {
+    let account = identity.account.clone();
+    let whose = identity.id;
+    let ids: Vec<SignatureId> = signatures.iter().map(|kept| kept.id).collect();
+    EventHandler::new(move |key: String| {
+        if key == new_row_id(whose) {
+            new_signature(whose, shell, account.clone(), fresh);
+        } else if let Some(id) = ids.iter().find(|id| row_id(**id) == key) {
+            push(shell, SignaturesAt::Signature(account.clone(), *id));
+        }
+    })
+}
+
+/// Make a signature for `whose` and push its page.
+fn new_signature(whose: IdentityId, shell: Signal<Shell>, account: AccountId, fresh: Fresh) {
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        if let Ok(made) = client.signing().create(whose, "").await {
+            let mut fresh = fresh.0;
+            fresh.set(Some(made.id));
+            push(shell, SignaturesAt::Signature(account, made.id));
+        }
+    });
 }
 
 /// An identity's rows: each signature, which pushes its page, then New Signature, which makes
@@ -262,7 +294,10 @@ fn rows(
     fresh: Fresh,
 ) -> Vec<ListItem<String>> {
     let account = identity.account.clone();
-    let open = move |id: SignatureId| push(shell, SignaturesAt::Signature(account.clone(), id));
+    let open = {
+        let account = account.clone();
+        move |id: SignatureId| push(shell, SignaturesAt::Signature(account.clone(), id))
+    };
     let mut items: Vec<ListItem<String>> = signatures
         .iter()
         .map(|kept| {
@@ -300,17 +335,7 @@ fn rows(
                 leading: mail_ui_kit::common::add_mark(),
                 title: copy::controls::NEW_SIGNATURE,
                 size: RowSize::Settings,
-                onclick: move |_| {
-                    let open = open.clone();
-                    spawn(async move {
-                        let client = mail_ui_kit::live::client();
-                        if let Ok(made) = client.signing().create(whose, "").await {
-                            let mut fresh = fresh.0;
-                            fresh.set(Some(made.id));
-                            open(made.id);
-                        }
-                    });
-                },
+                onclick: move |_| new_signature(whose, shell, account.clone(), fresh),
                 common: Common {
                     id: Some(new_row_id(whose)),
                     aria_label: Some(copy::aria::new_signature_for(&identity.from.email)),

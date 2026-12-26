@@ -69,11 +69,11 @@ pub fn Unlock(
 pub const WRONG: &str = "Wrong passphrase.";
 
 /// The field and its button, nothing else: for a place that says the prompt itself (the
-/// composer's banner, which says it as the banner's text). `prompt` names the field for
-/// assistive technology; `validity` is the field's own refusal of what was last typed.
+/// composer's banner, which says it as the banner's text). `prompt`, when given, joins `noun` in
+/// the field's name; `validity` is the field's own refusal of what was last typed.
 #[component]
 pub fn Passphrase(
-    prompt: String,
+    #[props(default)] prompt: Option<String>,
     act: String,
     noun: Option<String>,
     working: Busy,
@@ -90,11 +90,15 @@ pub fn Passphrase(
     };
     let on_enter = give.clone();
     let noun = noun.unwrap_or_else(|| "Passphrase".to_owned());
-    let label = format!("{noun}: {prompt}");
+    let label = match &prompt {
+        Some(prompt) => format!("{noun}: {prompt}"),
+        None => noun,
+    };
     rsx! {
         div {
             class: css::unlock_row,
             onkeydown: move |event: KeyboardEvent| {
+                crate::motion::keep_undo(&event);
                 if event.key().to_string() == "Enter" {
                     event.prevent_default();
                     on_enter();

@@ -229,11 +229,6 @@ fn main() {
         return;
     }
     {
-        let look = mail_ui_kit::view::Appearance {
-            marks: mail_ui_model::settings::load(&settings)
-                .window
-                .provider_marks,
-        };
         // What mailo wrote before the UI kit: read only, for Spaces made before theme and motion
         // were theirs.
         let legacy = mail_ui_kit::appearance::legacy(&config);
@@ -244,7 +239,6 @@ fn main() {
         let spaces = mail_ui_kit::space::boot(dirs.as_ref(), &ids, &legacy);
         if let Err(why) = mail_app::window::open(
             store,
-            look,
             spaces,
             dirs,
             start.unwrap_or_else(mail_ui_model::ask::Open::raise),

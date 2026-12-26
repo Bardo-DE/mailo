@@ -174,14 +174,6 @@ pub fn download_failure(name: &str, retry: &Retry, why: &str, account: &str) -> 
     }
 }
 
-/// The toast after a save: the folder the file went to, by its name.
-pub fn saved_toast(path: &Path) -> String {
-    match folder_of(path) {
-        Some(folder) => format!("Saved to {folder}"),
-        None => "Saved".to_owned(),
-    }
-}
-
 /// The name of the folder `path` is in.
 pub(super) fn folder_of(path: &Path) -> Option<&str> {
     path.parent()

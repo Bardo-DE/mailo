@@ -17,13 +17,13 @@ use crate::settings::field::leave_field;
 use dioxus::prelude::*;
 use mail_core::client::profile::{Listed, ProfileId, Profiles as Held};
 use mail_ui_kit::common::{Problem, add_mark};
+use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::profiles::{OpenProfile, use_profiles};
 use mail_ui_kit::view::{ProfileStep, ProfilesPage, Shell};
 use mail_ui_model::copy;
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::fields::text_field_model::{Invalid, Validity};
-use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
 use ui_components::motion::detail::stamp::EventStamp;
@@ -151,13 +151,27 @@ fn Root(shell: Signal<Shell>, listed: Signal<Vec<Listed>>) -> Element {
             ..Common::default()
         },
     )];
+    let ids: Vec<ProfileId> = listed
+        .read()
+        .iter()
+        .map(|one| one.profile.id().clone())
+        .collect();
+    let open_keyed = move |key: String| {
+        if let Some(id) = ids.iter().find(|id| row_id(id) == key) {
+            push(shell, ProfilesPage::Profile(id.clone()));
+        }
+    };
     rsx! {
         Form {
             FormSection {
-                List::<String> { label: copy::titles::PROFILES, items, style: ListStyle::Grouped }
+                KeyList { label: copy::titles::PROFILES, items, onpick: open_keyed }
             }
             FormSection {
-                List::<String> { label: copy::aria::ADD_A_PROFILE, items: add, style: ListStyle::Grouped }
+                KeyList {
+                    label: copy::aria::ADD_A_PROFILE,
+                    items: add,
+                    onpick: move |_| push(shell, ProfilesPage::New),
+                }
             }
         }
     }
@@ -311,6 +325,7 @@ fn NewPage(shell: Signal<Shell>) -> Element {
                         label: copy::fields::PROFILE_NAME,
                         value: typed(),
                         placeholder: copy::fields::PROFILE_NAME,
+                        focus: FieldFocus::OnMount,
                         validity: validity(wrong()),
                         onkey: leave_field,
                         oninput: move |now: String| {

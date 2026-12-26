@@ -448,6 +448,19 @@ fn method(
             })).collect::<Vec<_>>(),
             "notFound": []
         })),
+        // Creating only, which is all that is asked of it here.
+        "Mailbox/set" => {
+            let mut made = Map::new();
+            for (key, wanted) in args["create"].as_object().into_iter().flatten() {
+                let id = state.fresh("mb");
+                let name = wanted["name"].as_str().unwrap().to_owned();
+                let parent = wanted["parentId"].as_str().map(str::to_owned);
+                let role = wanted["role"].as_str().map(str::to_owned);
+                state.mailboxes.push((id.clone(), name, parent, role));
+                made.insert(key.clone(), json!({ "id": id }));
+            }
+            one(json!({ "accountId": ACCOUNT_ID, "newState": "m2", "created": made }))
+        }
         "Mailbox/changes" => one(json!({
             "accountId": ACCOUNT_ID, "oldState": args["sinceState"], "newState": "m1",
             "hasMoreChanges": false, "created": [], "updated": [], "destroyed": []

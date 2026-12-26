@@ -423,7 +423,7 @@ fn PageView(
     };
     let over = sizing::over(&read).is_some();
     let seal_bar = read.seal_bar.clone();
-    let anyway_label = "Send anyway";
+    let anyway_label = copy::controls::SEND_ANYWAY;
     // The plain text is written out only while it is shown: not on every key.
     let flowed = match read.plain {
         Fold::Open => Some(mail_logic::editor::to_flowed(&read.session.doc)),
@@ -518,7 +518,7 @@ fn PageView(
                         }
                     }
                 }
-                Props { page, shell }
+                Props { page }
                 div { class: css::c_main,
                     if let Some(notice) = notice {
                         InlineBanner {
@@ -555,10 +555,10 @@ fn PageView(
                         .to_owned(),
                         actions: rsx! {
                             if lacking != Lacking::Subject {
-                                Attach { page, label: "Attach a file", bezel: Bezel::Push }
+                                Attach { page, label: copy::controls::ATTACH_FILE, bezel: Bezel::Push }
                             }
                             Button {
-                                label: "Send anyway",
+                                label: anyway_label,
                                 onclick: on_primary(move || send(Anyway::Yes)),
                                 common: Common { aria_label: Some(anyway_label.to_owned()), ..Common::default() },
                             }

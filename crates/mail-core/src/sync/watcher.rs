@@ -324,6 +324,7 @@ impl Host for Watching {
                 account,
                 started,
                 wanted,
+                look,
                 cancel,
                 progress,
             } = call;
@@ -339,6 +340,7 @@ impl Host for Watching {
                 cancel: BTreeMap::from([(account.clone(), cancel)]),
                 wanted,
                 now: Some(started),
+                look,
             };
             let mail = self.mail_now();
             let done = survive(mail.sync().run_due(std::slice::from_ref(&account), hooks)).await;

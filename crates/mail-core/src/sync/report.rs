@@ -5,6 +5,7 @@
 //! which folder is at fault. None of that can be read back out of a sentence, so no sentence is
 //! made here; the window and the command line each word a [`PassEnd`] for themselves.
 
+pub use crate::runtime::pass::Look;
 use mail_logic::remedy::Offer;
 
 use std::collections::BTreeMap;
@@ -211,6 +212,7 @@ pub struct Hooks {
     pub wanted: crate::runtime::wanted::Wanted,
     /// When the pass began, as its caller counts it; the handle's clock when not said.
     pub now: Option<jiff::Timestamp>,
+    pub look: Look,
 }
 
 impl std::fmt::Debug for Hooks {
@@ -219,6 +221,7 @@ impl std::fmt::Debug for Hooks {
             .field("progress", &self.progress.as_ref().map(|_| "a sink"))
             .field("cancel", &self.cancel.keys().collect::<Vec<_>>())
             .field("now", &self.now)
+            .field("look", &self.look)
             .finish()
     }
 }

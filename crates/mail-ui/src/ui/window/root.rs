@@ -67,7 +67,6 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     let read = mail_ui_kit::live::use_live(move || mail_core::client::query::Conversation(thread));
     let mut shell = use_signal(|| {
         let mut shell = Shell {
-            appearance: try_consume_context::<mail_ui_kit::view::Appearance>().unwrap_or_default(),
             keymap: try_consume_context::<mail_ui_kit::appearance::WindowDirs>()
                 .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))
                 .unwrap_or_default(),

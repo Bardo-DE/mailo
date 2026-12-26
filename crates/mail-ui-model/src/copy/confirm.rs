@@ -73,6 +73,13 @@ pub fn only_copy(mail: &str) -> String {
     format!("This server deletes mail once downloaded, so these {mail} are the only copy.")
 }
 
+/// Asked on an account's page before Remove Alias takes an address off it.
+pub fn remove_alias(address: &str) -> String {
+    format!("Remove {address}?")
+}
+/// What removing an alias changes and takes.
+pub const REMOVE_ALIAS_LOSES: &str = "Drafts and templates written as it move to the account’s own address, and its signatures are deleted. This can’t be undone.";
+
 /// Delete Contact…'s question.
 pub fn delete_contact(name: &str) -> String {
     match name.trim() {

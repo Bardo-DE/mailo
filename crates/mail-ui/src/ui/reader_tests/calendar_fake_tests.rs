@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 /// An in-memory [`CalendarStore`].
 #[derive(Debug)]
-pub(super) struct Fake {
+pub(in crate::ui) struct Fake {
     pub calendars: Vec<CalendarRef>,
     /// Each event with the calendar it is in, in the order put.
     pub events: Mutex<Vec<(String, Event)>>,

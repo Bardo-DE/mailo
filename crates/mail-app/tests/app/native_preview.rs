@@ -237,7 +237,6 @@ async fn open() -> Window {
     );
     let contexts = mail_ui::ui::native::contexts(
         client.clone(),
-        mail_ui_kit::view::Appearance::default(),
         None,
         None,
         mail_ui_model::ask::Open::raise(),

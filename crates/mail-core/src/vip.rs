@@ -15,6 +15,8 @@ use mail_store::{Reads, Write, contact};
 
 pub use mail_store::contact::Vip;
 
+use mail_domain::ParseAddressError;
+use mail_logic::contact::learn;
 use mail_logic::vip::{Mark, Vips};
 
 /// The VIPs the store holds, or none when it cannot say: a list that cannot be read marks
@@ -58,6 +60,10 @@ pub async fn set(
 ) -> Result<(), CoreError> {
     match mark {
         Mark::Vip => {
+            // Refused here, by its type: the store's own refusal is worded for the log.
+            if learn::normalise(address).is_none() {
+                return Err(ParseAddressError::NotAnAddress(address.trim().to_owned()).into());
+            }
             contact::put_vip(write, address, name).await?;
         }
         Mark::NotVip => {
@@ -71,6 +77,17 @@ pub async fn set(
 mod tests {
     use super::*;
     use mail_logic::vip::toggled;
+
+    #[tokio::test]
+    async fn what_is_no_address_is_refused_by_its_type() {
+        let (_dir, store) = mail_store::testing::open().await;
+        let mut write = store.write().await.unwrap();
+        assert!(matches!(
+            set(&mut write, "not an address", None, Mark::Vip).await,
+            Err(CoreError::Address(ParseAddressError::NotAnAddress(_)))
+        ));
+        assert!(read(&mut write).await.is_empty());
+    }
 
     #[tokio::test]
     async fn marking_and_unmarking_goes_through_the_store() {

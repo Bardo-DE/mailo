@@ -261,10 +261,10 @@ mod tests {
             empty: 1,
         });
         assert!(
-            said.starts_with("imported 1 addresses from 2 cards"),
+            said.starts_with("Imported 1 address from 2 cards"),
             "{said}"
         );
-        assert!(said.contains("1 cards had no email address"), "{said}");
+        assert!(said.contains("1 card had no email address"), "{said}");
         let said = imported(&Imported {
             cards: 2,
             addresses: 1,
@@ -272,6 +272,16 @@ mod tests {
             people: 1,
             empty: 0,
         });
-        assert!(said.contains("imported 1 group"), "{said}");
+        assert!(said.contains("Imported 1 group"), "{said}");
+        assert_eq!(
+            imported(&Imported {
+                cards: 0,
+                addresses: 0,
+                groups: 0,
+                people: 0,
+                empty: 0,
+            }),
+            "No contacts were found in the file\n"
+        );
     }
 }

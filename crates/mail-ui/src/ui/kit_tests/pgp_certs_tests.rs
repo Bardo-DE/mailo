@@ -76,15 +76,15 @@ async fn certificates_are_listed_own_first_with_what_is_known_of_each() {
     assert!(page.contains("CN=Me"), "{page}");
     assert!(
         page.contains(
-            "me@example.test · valid 2026-01-01 to 2028-01-01 · issued by CN=Example Test Mail CA"
+            "me@example.test · valid 2026-01-01 to 2028-01-01 · issued by CN=Example Test Mail CA,O=Example · your identity"
         ),
         "{page}"
     );
     assert!(
-        page.contains("your identity · not trusted by you · private key held here"),
+        page.contains("not trusted by you · private key held here"),
         "{page}"
     );
-    assert!(page.contains("imported · trusted by you"), "{page}");
+    assert!(page.contains(">trusted by you · "), "{page}");
 }
 
 #[tokio::test]
@@ -116,7 +116,7 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
 
     let typed = type_into(
         &mut dom,
-        asked.one("aria-label", &format!("Password: {prompt}")),
+        asked.one("aria-label", mail_ui_model::copy::fields::PASSWORD),
         PASSWORD,
     );
     assert!(

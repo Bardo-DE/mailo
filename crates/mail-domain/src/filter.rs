@@ -10,6 +10,7 @@ use crate::remote::MailboxRef;
 use crate::state::{Attachments, MailboxRole, Pin, ReadState, Snooze, Star};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 mod fold;
 mod spell;
@@ -97,7 +98,8 @@ pub enum Filter {
     /// - no move of it into another folder ([`crate::Op::File`]) is still queued.
     ///
     /// A copy of it into the mailbox that is still queued ([`crate::Op::Copy`]) stands for an
-    /// address there until the server answers, weighed by the other two the same way.
+    /// address there until the server answers, weighed by the other two the same way. So does a
+    /// queued move into the mailbox, weighed by the role that folder files mail as.
     ///
     /// The address is server truth and is never changed optimistically — it is what the
     /// outbox addresses the message by. The other two are the local intent laid over it, the
@@ -341,7 +343,7 @@ pub struct Placing {
     /// Every mailbox the message has a server address in, by path.
     pub addresses: Vec<MailboxRef>,
     /// The folders the moves still queued for it are taking it to.
-    pub moving: Vec<String>,
+    pub moving: Vec<MailboxRef>,
     /// The folders the copies still queued for it are putting it in, each once.
     pub copying: Vec<MailboxRef>,
     /// Whether it is waiting for a sync to find where a move put it, so that work queued for it
@@ -370,7 +372,7 @@ impl Placed {
         role: MailboxRole,
         addresses: Vec<MailboxRef>,
         roles: &crate::FolderRoles,
-        moving: &[String],
+        moving: &[MailboxRef],
     ) -> Vec<Placed> {
         Placed::of_message_copied(role, addresses, roles, moving, Vec::new())
     }
@@ -383,27 +385,36 @@ impl Placed {
     /// copy, or, where it gave none, from the sync of that folder that finds it. Whether it is
     /// filed as held is the message's, weighed against the addresses it has; a place it is only
     /// being copied to is not one of them.
+    ///
+    /// The folder a queued move is taking it to lists it from that moment too, unless it has been
+    /// filed somewhere else since: trashed, say, before the server answered.
     pub fn of_message_copied(
         role: MailboxRole,
         addresses: Vec<MailboxRef>,
         roles: &crate::FolderRoles,
-        moving: &[String],
+        moving: &[MailboxRef],
         copying: Vec<MailboxRef>,
     ) -> Vec<Placed> {
-        let filed = if addresses.iter().any(|m| roles.filed_as(&m.path) == role) {
-            Filed::AsHeld
-        } else {
-            Filed::Away
-        };
+        let filed = |held: bool| if held { Filed::AsHeld } else { Filed::Away };
+        let as_held = filed(addresses.iter().any(|m| roles.filed_as(&m.path) == role));
         let arriving: Vec<MailboxRef> = copying
             .into_iter()
             .filter(|to| !addresses.contains(to))
             .collect();
+        let moved = moving
+            .iter()
+            .filter(|to| !addresses.contains(to) && !arriving.contains(to))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|to| (to.clone(), filed(roles.filed_as(&to.path) == role)));
+        let moved: Vec<(MailboxRef, Filed)> = moved.collect();
         addresses
             .into_iter()
             .chain(arriving)
-            .map(|mailbox| {
-                let leaving = if moving.iter().any(|to| *to != mailbox.path) {
+            .map(|mailbox| (mailbox, as_held))
+            .chain(moved)
+            .map(|(mailbox, filed)| {
+                let leaving = if moving.iter().any(|to| *to != mailbox) {
                     Leaving::Elsewhere
                 } else {
                     Leaving::Staying

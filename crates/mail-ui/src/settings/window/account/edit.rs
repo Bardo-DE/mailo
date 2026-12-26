@@ -56,6 +56,7 @@ pub fn About(row: AccountRow) -> Element {
     let labels = use_resource({
         let row = row.clone();
         move || {
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
             let row = row.clone();
             async move { keeping_labels(&row).await }
         }

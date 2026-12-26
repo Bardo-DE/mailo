@@ -31,6 +31,7 @@ pub mod history;
 pub mod host;
 pub mod hover;
 pub mod intent;
+pub mod key_list;
 pub mod keymap;
 pub mod kit;
 pub mod lines;

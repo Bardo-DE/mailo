@@ -22,6 +22,7 @@
 use super::{Host, Note};
 use crate::runtime::Woke;
 use crate::runtime::fetch::{self, BACKOFF_CEILING, Event, Link, Live, Trigger};
+use crate::runtime::pass::Look;
 use mail_domain::AccountId;
 use mail_domain::Retry;
 use mail_logic::schedule::Daemon;
@@ -150,26 +151,42 @@ pub fn decide(running: bool, push: Push, daemon: Daemon, link: &Link) -> Action 
     }
 }
 
-/// Whether a start that was ignored should be tried again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rerun {
-    Yes,
-    No,
-}
-
-/// The accounts that were told of mail while a pass was running.
+/// What was asked of each account while a pass of its was running, for the pass after it.
 #[derive(Debug, Default)]
-pub struct Dirty(BTreeSet<AccountId>);
+pub struct Dirty {
+    /// What asked. A person asking to look at everything outweighs the server's word of mail.
+    owed: BTreeMap<AccountId, Trigger>,
+    /// The accounts whose running pass was begun to look at everything.
+    whole: BTreeSet<AccountId>,
+}
 
 impl Dirty {
     /// `event` is about to reach `link`: remember it if the link will ignore it for being busy.
     pub fn heard(&mut self, account: AccountId, link: &Link, event: &Event) {
-        if link.is_busy() && matches!(event, Event::Start(Trigger::Push)) {
-            self.0.insert(account);
+        if !link.is_busy() {
+            return;
+        }
+        match event {
+            Event::Start(Trigger::Push) => {
+                self.owed.entry(account).or_insert(Trigger::Push);
+            }
+            // The pass running is the one asked for when it looks at everything already.
+            Event::Start(Trigger::Manual) if !self.whole.contains(&account) => {
+                self.owed.insert(account, Trigger::Manual);
+            }
+            _ => {}
         }
     }
 
-    /// `event` moved `before` to `after`: whether a start remembered earlier is due now.
+    /// A pass of `account` begins, looking at `look`.
+    pub fn began(&mut self, account: AccountId, look: Look) {
+        match look {
+            Look::Everything => self.whole.insert(account),
+            Look::Due => self.whole.remove(&account),
+        };
+    }
+
+    /// `event` moved `before` to `after`: what a start remembered earlier asks for now.
     ///
     /// Only a pass that finished and left the account current. A cancelled one is not to be
     /// restarted behind a person's back, and a failed one has its own backoff.
@@ -179,19 +196,20 @@ impl Dirty {
         before: &Link,
         after: &Link,
         event: &Event,
-    ) -> Rerun {
+    ) -> Option<Trigger> {
         if !before.is_busy() || after.is_busy() {
-            return Rerun::No;
+            return None;
         }
-        let owed = self.0.remove(&account);
-        match (owed, event, after) {
-            (true, Event::Finished { .. }, Link::Current { .. }) => Rerun::Yes,
-            _ => Rerun::No,
+        let owed = self.owed.remove(&account);
+        match (event, after) {
+            (Event::Finished { .. }, Link::Current { .. }) => owed,
+            _ => None,
         }
     }
 
     pub fn forget(&mut self, account: &AccountId) {
-        self.0.remove(account);
+        self.owed.remove(account);
+        self.whole.remove(account);
     }
 }
 

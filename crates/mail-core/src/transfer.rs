@@ -205,7 +205,7 @@ pub enum TransferError {
     },
     #[error(
         "{} is a directory but not a Maildir (it has no cur, new or tmp inside), Apple Mail's \
-         mailboxes or a Thunderbird profile",
+         mailboxes, a Thunderbird profile or a folder of .eml files",
         .0.display()
     )]
     NotMailFolder(PathBuf),

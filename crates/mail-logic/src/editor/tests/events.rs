@@ -359,3 +359,37 @@ fn text_typed_after_an_inline_shortcut_is_not_marked() {
         ("p", "# ")
     );
 }
+
+/// A mark asked for with nothing selected is on for what is typed next, and asking again takes
+/// it off.
+#[test]
+fn a_mark_with_nothing_selected_is_for_the_text_typed_next() {
+    let formats = [
+        ("formatBold", Mark::Bold),
+        ("formatItalic", Mark::Italic),
+        ("formatUnderline", Mark::Underline),
+        ("formatStrikeThrough", Mark::Strike),
+        ("formatCode", Mark::Code),
+    ];
+    for (format, mark) in formats {
+        let mut session = Session::new();
+        type_text(&mut session, "a", 0, 1);
+        for next in ["b", "c"] {
+            let event = InputEvent::new(format, None, Vec::new(), false);
+            session.handle(&event, 10).unwrap();
+            type_text(&mut session, next, 20, 1);
+        }
+        let Some(Node::Para { runs, .. }) = session.doc.nodes.first() else {
+            panic!("a paragraph was typed");
+        };
+        let marked: Vec<_> = runs
+            .iter()
+            .map(|run| (run.text.as_str(), run.marks.has(mark)))
+            .collect();
+        assert_eq!(
+            marked,
+            [("a", false), ("b", true), ("c", false)],
+            "{format}"
+        );
+    }
+}

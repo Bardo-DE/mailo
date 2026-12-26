@@ -242,6 +242,33 @@ fn a_watch_runs_when_pushed_to_unclaimed_and_not_stopped_for_a_person() {
     );
 }
 
+/// Sync pressed during a pass that is not looking at everything is made after it, once, and still
+/// looks at everything; during one that is, it is the pass asked for.
+#[test]
+fn a_sync_pressed_while_a_pass_runs_still_looks_at_everything() {
+    let manual = Event::Start(Trigger::Manual);
+    let push = Event::Start(Trigger::Push);
+    let syncing = syncing_over(current(Live::Pushed));
+    let rest = current(Live::Pushed);
+    for (look, owed) in [
+        (Look::Due, Some(Trigger::Manual)),
+        (Look::Everything, Some(Trigger::Push)),
+    ] {
+        let mut dirty = Dirty::default();
+        dirty.began(acct_account(), look);
+        dirty.heard(acct_account(), &syncing, &manual);
+        dirty.heard(acct_account(), &syncing, &push);
+        assert_eq!(
+            dirty.settled(acct_account(), &syncing, &rest, &finished()),
+            owed
+        );
+        assert_eq!(
+            dirty.settled(acct_account(), &syncing, &rest, &finished()),
+            None
+        );
+    }
+}
+
 #[test]
 fn a_push_that_finds_a_pass_running_is_owed_a_pass_when_it_finishes() {
     let push = Event::Start(Trigger::Push);
@@ -257,7 +284,7 @@ fn a_push_that_finds_a_pass_running_is_owed_a_pass_when_it_finishes() {
             &current(Live::Pushed),
             &finished()
         ),
-        Rerun::No
+        None
     );
 
     // Heard while syncing: owed once, and only to a pass that finished.
@@ -265,7 +292,7 @@ fn a_push_that_finds_a_pass_running_is_owed_a_pass_when_it_finishes() {
     dirty.heard(acct_account(), &syncing(), &push);
     assert_eq!(
         dirty.settled(acct_account(), &syncing(), &syncing(), &Event::Tick),
-        Rerun::No,
+        None,
         "still running"
     );
     assert_eq!(
@@ -275,7 +302,7 @@ fn a_push_that_finds_a_pass_running_is_owed_a_pass_when_it_finishes() {
             &current(Live::Pushed),
             &finished()
         ),
-        Rerun::Yes
+        Some(Trigger::Push)
     );
     assert_eq!(
         dirty.settled(
@@ -284,7 +311,7 @@ fn a_push_that_finds_a_pass_running_is_owed_a_pass_when_it_finishes() {
             &current(Live::Pushed),
             &finished()
         ),
-        Rerun::No,
+        None,
         "owed once"
     );
 
@@ -303,7 +330,7 @@ fn a_push_that_finds_a_pass_running_is_owed_a_pass_when_it_finishes() {
         dirty.heard(acct_account(), &syncing(), &push);
         assert_eq!(
             dirty.settled(acct_account(), &syncing(), &after, &event),
-            Rerun::No
+            None
         );
         assert_eq!(
             dirty.settled(
@@ -312,7 +339,7 @@ fn a_push_that_finds_a_pass_running_is_owed_a_pass_when_it_finishes() {
                 &current(Live::Pushed),
                 &finished()
             ),
-            Rerun::No,
+            None,
             "the debt was cleared with the pass that ended"
         );
     }
@@ -349,7 +376,7 @@ fn the_verdict_table() {
             vec![current(Live::Polling), waiting()],
             vec![
                 Event::Start(Trigger::Manual),
-                Event::Start(Trigger::FolderOpen),
+                Event::Start(Trigger::Due),
                 Event::SignedIn,
                 Event::Cancel,
                 Event::Live(Live::Pushed),

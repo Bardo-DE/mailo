@@ -139,6 +139,8 @@ fn an_alias_added_in_settings_is_offered_in_from_and_removed_again() {
             let remove = labelled(copy::controls::REMOVE_ALIAS);
             scroll_to(settings, SCROLLER, &remove);
             click(settings, &remove);
+            until(settings, "Remove Alias asks", |h| h.count(".ds-alert") == 1);
+            click(settings, ".ds-alert [data-role=\"destructive\"]");
             until(
                 settings,
                 "the alias is gone from the store and the page",

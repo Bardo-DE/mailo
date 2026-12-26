@@ -261,12 +261,7 @@ async fn a_refused_sign_in_stops_that_account_until_it_is_signed_in_again() {
     assert!(!is_running(&dom));
 
     // Neither a timer nor a person pressing Sync knocks on a server that has said no.
-    for trigger in [
-        Trigger::Poll,
-        Trigger::Push,
-        Trigger::Manual,
-        Trigger::FolderOpen,
-    ] {
+    for trigger in [Trigger::Poll, Trigger::Push, Trigger::Manual, Trigger::Due] {
         fetching.sync_all(trigger);
     }
     fetching.send(acct_account(), Event::Tick);

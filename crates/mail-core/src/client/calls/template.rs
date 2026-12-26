@@ -2,6 +2,7 @@
 
 use crate::client::CallError;
 use crate::client::Client;
+use crate::template::Deleted;
 use jiff::Timestamp;
 use mail_domain::*;
 
@@ -28,13 +29,26 @@ impl Templates<'_> {
     }
 
     /// `crate::template::delete`.
-    pub async fn delete(&self, template: TemplateId) -> Result<String, CallError> {
+    pub async fn delete(&self, template: TemplateId) -> Result<Deleted, CallError> {
         self.0
             .on_runtime(async move |client| {
                 let mut write = client.store().write().await?;
-                let name = crate::template::delete(&mut write, template).await?;
+                let had = crate::template::delete(&mut write, template).await?;
                 write.commit().await?;
-                Ok(name)
+                Ok(had)
+            })
+            .await
+    }
+
+    /// `crate::template::restore`.
+    pub async fn restore(&self, had: &Deleted) -> Result<(), CallError> {
+        let had = had.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                crate::template::restore(&mut write, &had).await?;
+                write.commit().await?;
+                Ok(())
             })
             .await
     }

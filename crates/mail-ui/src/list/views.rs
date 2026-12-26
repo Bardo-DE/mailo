@@ -21,6 +21,7 @@ use ui_components::components::content::label::{Label, LabelStyle};
 use ui_components::components::controls::button_model::Answers;
 use ui_components::components::fields::field_row::{FieldGroup, FieldRow, RowLayout};
 use ui_components::components::overlays::sheet_attach::Attach;
+use ui_components::focus::request::use_focus_request;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -151,6 +152,7 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
     let mut group_at = use_signal(|| None::<MountedRef>);
     let mut sorting = use_signal(|| false);
     let mut sort_at = use_signal(|| None::<MountedRef>);
+    let name_focus = use_focus_request().with_select_all();
     let Some(draft) = shell.read().view_editor.clone() else {
         return rsx! {};
     };
@@ -206,7 +208,8 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
                             value: draft.name.clone(),
                             placeholder: copy::fields::SAVED_VIEW_NAME_EXAMPLE.to_owned(),
                             validity: name_refused,
-                            focus: FieldFocus::OnMount,
+                            // The name offered is replaced by the first letter typed.
+                            focus: FieldFocus::Controlled(name_focus),
                             oninput: move |value: String| edit(shell, |draft| draft.name = value),
                         }
                     }

@@ -165,7 +165,7 @@ async fn a_name_in_chinese_survives_import_then_export() {
     let said = book::import(&client, CARD.as_bytes())
         .await
         .unwrap_or_else(|why| panic!("import: {why}"));
-    assert!(said.contains("imported 1 addresses from 1 cards"), "{said}");
+    assert!(said.contains("Imported 1 address from 1 card"), "{said}");
     assert_eq!(offered(&client).await, before + 1);
     assert_eq!(
         named(&client, "xiaoming.wang@example.test").await,

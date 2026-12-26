@@ -77,12 +77,7 @@ fn start_from_resting_states_begins_a_pass() {
         (waiting(t(20, 0), 2), First::No),
     ];
     for (from, first) in cases {
-        for trigger in [
-            Trigger::Poll,
-            Trigger::Push,
-            Trigger::Manual,
-            Trigger::FolderOpen,
-        ] {
+        for trigger in [Trigger::Poll, Trigger::Push, Trigger::Manual, Trigger::Due] {
             let (to, fx) = go(&from, Event::Start(trigger), now);
             assert_eq!(to, syncing(first, from.clone()), "{from:?} {trigger:?}");
             assert_eq!(fx, vec![Effect::RunPass]);
@@ -450,16 +445,20 @@ fn an_account_that_has_been_fetched_never_goes_back_to_first() {
 }
 
 #[test]
-fn a_broken_link_starts_only_when_a_person_asks() {
+fn a_broken_link_starts_only_for_what_a_person_asked() {
     let link = broken();
-    for trigger in [Trigger::Poll, Trigger::Push, Trigger::FolderOpen] {
+    for trigger in [Trigger::Poll, Trigger::Push] {
         assert_eq!(
             go(&link, Event::Start(trigger), t(0, 0)),
             (link.clone(), vec![])
         );
     }
-    let (to, fx) = go(&link, Event::Start(Trigger::Manual), t(0, 0));
-    assert_eq!((to, fx), (syncing(First::No, link), vec![Effect::RunPass]));
+    for trigger in [Trigger::Manual, Trigger::Due] {
+        assert_eq!(
+            go(&link, Event::Start(trigger), t(0, 0)),
+            (syncing(First::No, link.clone()), vec![Effect::RunPass])
+        );
+    }
 }
 
 #[test]

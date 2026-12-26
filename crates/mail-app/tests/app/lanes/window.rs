@@ -210,7 +210,6 @@ impl Shared {
         mail_ui::ui::native::contexts(
             self.clients
                 .open(Arc::clone(&self.store), self.runtime.clone()),
-            mail_ui_kit::view::Appearance::default(),
             None,
             Some(self.dirs.clone()),
             mail_ui_model::ask::Open::raise(),

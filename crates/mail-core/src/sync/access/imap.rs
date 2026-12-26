@@ -38,7 +38,8 @@ impl Access for Imap {
         Box::pin(async move {
             let mut engine = signed_engine(run, pass.mode)
                 .await?
-                .downloading_since(run.account.window.since(run.now));
+                .downloading_since(run.account.window.since(run.now))
+                .looking(pass.look);
             crate::sync::pass(
                 &mut engine,
                 &pass.mailboxes,

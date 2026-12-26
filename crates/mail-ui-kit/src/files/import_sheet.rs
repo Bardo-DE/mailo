@@ -21,8 +21,10 @@ use crate::debounce::use_debounced;
 use crate::menu::{MenuItem, Right, anchor_at, narrowed, palette_groups};
 use crate::pick::{Ask, choose};
 use crate::press::{SheetClose, available, on_primary};
+use crate::space::{Handle, Member, with_member};
 use crate::view::{FileSheet, Shell};
 use crate::widgets::pick_list::PickList;
+use mail_core::client::Logged;
 use mail_ui_model::copy;
 
 /// The path the sheet's field holds.
@@ -35,6 +37,34 @@ fn typed(shell: &Shell) -> String {
 
 fn set_typed(mut shell: Signal<Shell>, path: String) {
     shell.write().files = Some(FileSheet::Import { path });
+}
+
+/// Show local folders in the Space on screen when no Space does: mail just imported into them
+/// would otherwise be in no list.
+async fn show_local_folders(spaces: Handle) {
+    let accounts = crate::live::client()
+        .stored()
+        .list_accounts()
+        .await
+        .or_log_default("the accounts could not be read");
+    let Some(local) = accounts
+        .into_iter()
+        .find(|account| account.plan.address == mail_domain::presets::LOCAL_FOLDERS)
+        .map(|account| account.id)
+    else {
+        return;
+    };
+    let shown = spaces
+        .spaces()
+        .peek()
+        .list()
+        .iter()
+        .any(|space| space.payload.accounts.contains(&local));
+    if !shown {
+        spaces.apply(spaces.current(), |space| {
+            space.payload.accounts = with_member(&space.payload.accounts, local, Member::In);
+        });
+    }
 }
 
 /// The sheet. Mounted while `shell.files` is an import.
@@ -61,6 +91,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
         }
     });
     let mut dest = use_signal(Dest::default);
+    let spaces = use_hook(try_consume_context::<Handle>);
     let mut menu_open = use_signal(|| false);
     let mut into_button = use_signal(|| None::<MountedRef>);
     let mut find = use_signal(String::new);
@@ -127,8 +158,14 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                 )
                 .await
             },
-            // What it imported draws the window again: nothing more to do after.
-            || {},
+            // What it imported draws the window again.
+            move || {
+                if dest.peek().clone() == Dest::Local
+                    && let Some(spaces) = spaces
+                {
+                    spawn(show_local_folders(spaces));
+                }
+            },
         );
     };
     // Return anywhere no control took it is Import, while the button is.

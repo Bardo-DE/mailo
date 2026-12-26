@@ -287,7 +287,7 @@ async fn an_attachment_mentioned_and_missing_shows_one_bar_until_send_anyway() {
         "one warning bar:\n{markup}"
     );
     assert!(
-        markup.contains("Attach a file") && markup.contains("Send anyway"),
+        markup.contains("Attach a File") && markup.contains("Send Anyway"),
         "{markup}"
     );
     assert_eq!(queued(&store).await, before, "the guard let it through");
@@ -296,7 +296,7 @@ async fn an_attachment_mentioned_and_missing_shows_one_bar_until_send_anyway() {
         Guard::Warn(Lacking::File)
     );
 
-    click(&mut window.dom, after_send.one("aria-label", "Send anyway"));
+    click(&mut window.dom, after_send.one("aria-label", "Send Anyway"));
     window.settled().await;
     assert_eq!(queued(&store).await, before + 1, "Send anyway did not send");
 }

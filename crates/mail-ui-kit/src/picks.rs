@@ -33,11 +33,17 @@ pub async fn act_on_picked(
 ) -> usize {
     let ids: Vec<ThreadId> = listed.iter().map(|summary| summary.id).collect();
     let targets = shell.peek().acted_on(&ids);
-    let summaries: Vec<ThreadSummary> = listed
+    let mut summaries: Vec<ThreadSummary> = listed
         .iter()
         .filter(|summary| targets.contains(&summary.id))
         .cloned()
         .collect();
+    for thread in targets.iter().filter(|thread| !ids.contains(thread)) {
+        // A conversation that cannot be read is left alone.
+        if let Ok(loaded) = client.stored().thread(*thread).await {
+            summaries.push(loaded.summary);
+        }
+    }
     match op_for_selection(action, &summaries) {
         Some(kind) => act_kind_all(client, shell, &targets, kind).await,
         None => 0,

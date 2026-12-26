@@ -18,6 +18,12 @@ use std::sync::Arc;
 /// Every method is one exchange with the store, or a few: nothing is cached between calls, so a
 /// caller that puts and then finds sees the store's own answer.
 pub trait CalendarStore: Send + Sync {
+    /// Whether the store can say what it holds, so that an event put there can be found and
+    /// changed later. One that only hands events on to another program cannot.
+    fn answers(&self) -> bool {
+        true
+    }
+
     /// Every calendar the store holds, in its order.
     fn calendars(&self) -> impl Future<Output = Result<Vec<CalendarRef>, CalendarError>> + Send;
 

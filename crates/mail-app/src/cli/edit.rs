@@ -1,7 +1,8 @@
 //! Changing a draft from the command line, and the ways to start one from a message already here:
 //! `mailo edit`, `mailo again`, `mailo redirect`, and `mailo drafts <id>`, which prints one whole.
 
-use super::{Recipients, everyone, remedy};
+use super::groups::everyone;
+use super::{Recipients, remedy};
 use clap::ValueEnum;
 use jiff::Timestamp;
 use mail_core::error::CoreError;
@@ -39,7 +40,7 @@ impl From<Urgency> for Priority {
 pub struct Edit {
     /// The draft's id, as `drafts` prints it
     pub draft: DraftId,
-    /// Who it goes to: a@b[,c@d]
+    /// Who it goes to: a@b[,c@d], or a contact group's name
     #[arg(long, value_name = "ADDRESSES")]
     pub to: Vec<Recipients>,
     /// Who gets a copy
@@ -76,13 +77,20 @@ pub struct Edit {
     pub text: String,
 }
 
+/// Who the edit's To, Cc and Bcc name.
+struct Named {
+    to: Vec<Address>,
+    cc: Vec<Address>,
+    bcc: Vec<Address>,
+}
+
 impl Edit {
     /// `draft` as this makes it. The address it leaves from is the store's to change.
-    fn over(&self, draft: Draft, now: Timestamp) -> Draft {
-        let list = |given: &[Recipients], none: bool, had: Vec<Address>| match (given, none) {
+    fn over(&self, draft: Draft, named: Named, now: Timestamp) -> Draft {
+        let list = |given: Vec<Address>, none: bool, had: Vec<Address>| match (given, none) {
             (_, true) => Vec::new(),
-            ([], false) => had,
-            (given, false) => everyone(given),
+            (given, false) if given.is_empty() => had,
+            (given, false) => given,
         };
         // Text typed here is all the message says: the composer's HTML of what it said before
         // goes with it. Kept as `format=flowed`, as every draft's text is.
@@ -92,9 +100,9 @@ impl Edit {
             (draft.text, draft.html)
         };
         Draft {
-            to: list(&self.to, false, draft.to),
-            cc: list(&self.cc, self.no_cc, draft.cc),
-            bcc: list(&self.bcc, self.no_bcc, draft.bcc),
+            to: list(named.to, false, draft.to),
+            cc: list(named.cc, self.no_cc, draft.cc),
+            bcc: list(named.bcc, self.no_bcc, draft.bcc),
             subject: self.subject.clone().unwrap_or(draft.subject),
             text,
             html,
@@ -122,7 +130,14 @@ pub(super) async fn edit(store: &Store, edit: &Edit, now: Timestamp) -> Result<S
         Some(address) => Some(sends_as(store, address).await?),
         None => None,
     };
-    rewrite(store, edit, from, now).await.map_err(remedy::error)
+    let named = Named {
+        to: everyone(store, &edit.to).await?,
+        cc: everyone(store, &edit.cc).await?,
+        bcc: everyone(store, &edit.bcc).await?,
+    };
+    rewrite(store, edit, named, from, now)
+        .await
+        .map_err(remedy::error)
 }
 
 /// Everyone who sends as `address`.
@@ -148,6 +163,7 @@ async fn sends_as(store: &Store, address: &str) -> Result<Vec<Identity>, String>
 async fn rewrite(
     store: &Store,
     edit: &Edit,
+    named: Named,
     from: Option<Vec<Identity>>,
     now: Timestamp,
 ) -> Result<String, CoreError> {
@@ -160,7 +176,7 @@ async fn rewrite(
             .or(found.first())
             .map(|identity| identity.id)
     });
-    let changed = edit.over(had, now);
+    let changed = edit.over(had, named, now);
     mail_core::compose::save(&mut write, &changed).await?;
     let changed = match from {
         Some(identity) => {
@@ -191,6 +207,7 @@ pub(super) async fn again(
 ) -> Result<String, CoreError> {
     let mut write = store.write().await?;
     let draft = mail_core::compose::draft_again(&mut write, message, now).await?;
+    mail_core::compose::keep_on_server(&mut write, draft.id, now).await?;
     let said = whole(&draft, &every(&mut write).await?);
     write.commit().await?;
     Ok(said)
@@ -203,7 +220,7 @@ pub(super) async fn redirect(
     to: &[Recipients],
     now: Timestamp,
 ) -> Result<String, String> {
-    let to = everyone(to);
+    let to = everyone(store, to).await?;
     let mut write = store.write().await.map_err(remedy::error)?;
     // No time to take it back in: it leaves on the next sync, which is asked for by hand.
     mail_core::compose::redirect(&mut write, message, &to, jiff::SignedDuration::ZERO, now)

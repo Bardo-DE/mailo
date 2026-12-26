@@ -97,8 +97,8 @@ pub(in crate::ui) fn scope(shell: &Shell) -> mail_ui_kit::space::Scope {
 /// and the server's label of the same name are one thing seen twice; it is drawn once, here, as
 /// a folder, because the folder side is the one that can be made, renamed, deleted and
 /// followed, and its mail is listed and counted through the label. Labels no mailbox backs —
-/// the ones made in this client, and every label on a server without labels-as-mailboxes —
-/// stay in Labels.
+/// the ones made in this client, and the keywords of a server without labels-as-mailboxes — stay
+/// in Labels.
 ///
 /// A mailbox with no name of the person's ([`Folder::named`]) is not drawn: a level with no
 /// name is a stray separator, and a name spelled as a system flag is the server's. The real All
@@ -128,7 +128,7 @@ pub(in crate::ui) fn arrange(accounts: &[AccountFolders], show: Show) -> Option<
             .iter()
             .filter(|f| f.protected().is_none() && f.named())
             .collect();
-        taken.extend(own.iter().filter_map(|f| label_of(f)));
+        taken.extend(own.iter().filter_map(|f| label_at(f, labels)));
         let shown: Vec<Folder> = own
             .iter()
             .filter(|f| show == Show::All || f.subscription == Subscription::Subscribed)
@@ -192,9 +192,16 @@ fn leaf_of(folder: &Folder) -> String {
 
 /// The server's label that is this mailbox, where labels are mailboxes.
 fn label_for(folder: &Folder, labels: &[Label], server_labels: ServerLabels) -> Option<LabelId> {
-    if server_labels != ServerLabels::Supported {
-        return None;
+    match server_labels {
+        ServerLabels::Supported => label_at(folder, labels),
+        ServerLabels::LocalOnly | ServerLabels::Keywords => None,
     }
+}
+
+/// The label of the server's that goes by this mailbox's path: the mailbox itself where labels
+/// are mailboxes, and elsewhere what a move or a copy into the folder files mail under. Either
+/// way the folder's row is where its mail is listed, and the label has no row of its own.
+fn label_at(folder: &Folder, labels: &[Label]) -> Option<LabelId> {
     labels
         .iter()
         .find(|l| l.origin == LabelOrigin::Provider && l.name == folder.path)

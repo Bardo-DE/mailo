@@ -276,3 +276,16 @@ async fn only_a_photo_written_into_the_card_is_shown() {
     }
     assert_eq!(photo_of(&mut write, "nobody@example.test").await, None);
 }
+
+/// A card with no `UID` imported a second time is the one already here.
+#[tokio::test]
+async fn a_card_without_a_uid_imported_twice_is_one_person() {
+    let (_dir, store) = open().await;
+    let card = b"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Grace Hopper\r\n\
+                 EMAIL:grace@example.test\r\nEND:VCARD\r\n";
+    let mut write = store.write().await.unwrap();
+    for _ in 0..2 {
+        crate::contacts::import(&mut write, card).await.unwrap();
+    }
+    assert_eq!(contact::cards(&mut write).await.unwrap().len(), 1);
+}

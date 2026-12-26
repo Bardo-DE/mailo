@@ -60,13 +60,23 @@ const IN_FOLDER_COPY: &str = "SELECT x.thread FROM folder f \
      JOIN outbox r ON r.folder = f.id AND r.kind = 'copy' \
      JOIN pending_change q ON q.outbox = r.id JOIN message x ON x.id = q.message \
      WHERE f.account = ";
-/// What each of the three holds after the path: filed as held, and not moving away.
+/// The messages a queued move is taking to a folder, listed there until the server answers unless
+/// they have been filed somewhere else since; followed by the account and the path.
+const IN_FOLDER_MOVE: &str = "SELECT x.thread FROM folder f \
+     JOIN outbox r ON r.folder = f.id AND r.kind = 'file' \
+     JOIN pending_change q ON q.outbox = r.id JOIN message x ON x.id = q.message \
+     AND x.role = CASE WHEN upper(f.path) = 'INBOX' THEN 'inbox' \
+     ELSE coalesce(f.role, 'archive') END \
+     WHERE f.account = ";
+/// What the first three hold after the path: filed as held, and not moving away.
 const IN_FOLDER_TAIL: &str = concat!(
     " AND ",
     filed_as_held!(),
     " AND ",
     not_moving_away!("r.folder")
 );
+/// What a move into the folder holds after the path: no other move is queued.
+const MOVED_TAIL: &str = concat!(" AND ", not_moving_away!("r.folder"));
 
 /// Pushes `filter` as one SQL condition over the thread `t` and its newest message `n`, as
 /// [`crate::thread`]'s list statement names them. `now` resolves what is relative to it: the
@@ -119,10 +129,13 @@ pub(crate) fn push(builder: &mut QueryBuilder<Sqlite>, filter: &Filter, now: Tim
         }
         Filter::InFolder(folder) => {
             builder.push("(t.id IN (");
-            for (at, head) in [IN_FOLDER_IMAP, IN_FOLDER_GRAPH, IN_FOLDER_COPY]
-                .into_iter()
-                .enumerate()
-            {
+            let heads = [
+                (IN_FOLDER_IMAP, IN_FOLDER_TAIL),
+                (IN_FOLDER_GRAPH, IN_FOLDER_TAIL),
+                (IN_FOLDER_COPY, IN_FOLDER_TAIL),
+                (IN_FOLDER_MOVE, MOVED_TAIL),
+            ];
+            for (at, (head, tail)) in heads.into_iter().enumerate() {
                 if at > 0 {
                     builder.push(" UNION ");
                 }
@@ -131,7 +144,7 @@ pub(crate) fn push(builder: &mut QueryBuilder<Sqlite>, filter: &Filter, now: Tim
                     .push_bind(folder.account.as_str().to_owned())
                     .push(" AND f.path = ")
                     .push_bind(folder.path.clone())
-                    .push(IN_FOLDER_TAIL);
+                    .push(tail);
             }
             builder.push("))");
         }

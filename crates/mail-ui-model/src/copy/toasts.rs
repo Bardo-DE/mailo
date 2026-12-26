@@ -55,9 +55,13 @@ pub const DRAFT_DELETED: &str = "Draft deleted";
 /// Cancel Sending, done: the message is a draft again.
 pub const SENDING_CANCELLED: &str = "Sending cancelled";
 
-/// A file written into the downloads directory.
+/// A file saved: the folder it went to, by its name.
 pub fn saved_to(path: &std::path::Path) -> String {
-    format!("Saved to {}", path.display())
+    let folder = path.parent().and_then(std::path::Path::file_name);
+    match folder.and_then(std::ffi::OsStr::to_str) {
+        Some(folder) => format!("Saved to {folder}"),
+        None => "Saved".to_owned(),
+    }
 }
 
 /// Save All, done: how many attachments were written, and the folder's name.

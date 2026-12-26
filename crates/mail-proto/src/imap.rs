@@ -180,9 +180,10 @@ pub enum ImapCommand {
     RequireUidValidity(u32),
     /// `LSUB "" "*"`: the mailboxes the user follows (RFC 3501 §6.3.9).
     Lsub,
-    /// `CREATE <mailbox>`.
+    /// `CREATE <mailbox>`. With `tolerate`, a refusal is passed over: it is there already.
     Create {
         mailbox: String,
+        tolerate: bool,
     },
     /// `RENAME <from> <to>`. The server moves everything beneath `from` too.
     Rename {
@@ -199,6 +200,7 @@ pub enum ImapCommand {
     /// `SUBSCRIBE <mailbox>`.
     Subscribe {
         mailbox: String,
+        tolerate: bool,
     },
     /// `UNSUBSCRIBE <mailbox>`.
     Unsubscribe {
@@ -825,10 +827,10 @@ impl ImapSession {
             ImapCommand::List => "LIST \"\" \"*\"".to_owned(),
             ImapCommand::Lsub => "LSUB \"\" \"*\"".to_owned(),
             // Every name goes out as modified UTF-7, quoted: the wire name is the identity.
-            ImapCommand::Create { mailbox } => format!("CREATE {}", wire(mailbox)),
+            ImapCommand::Create { mailbox, .. } => format!("CREATE {}", wire(mailbox)),
             ImapCommand::Rename { from, to } => format!("RENAME {} {}", wire(from), wire(to)),
             ImapCommand::Delete { mailbox } => format!("DELETE {}", wire(mailbox)),
-            ImapCommand::Subscribe { mailbox } => format!("SUBSCRIBE {}", wire(mailbox)),
+            ImapCommand::Subscribe { mailbox, .. } => format!("SUBSCRIBE {}", wire(mailbox)),
             ImapCommand::Unsubscribe { mailbox } => format!("UNSUBSCRIBE {}", wire(mailbox)),
             ImapCommand::GetQuotaRoot { mailbox } => format!("GETQUOTAROOT {}", wire(mailbox)),
             ImapCommand::RequireEmpty { mailbox } => {
@@ -1315,6 +1317,8 @@ impl ImapSession {
                         self.commands.get(index),
                         Some(
                             ImapCommand::UidStore { tolerate: true, .. }
+                                | ImapCommand::Create { tolerate: true, .. }
+                                | ImapCommand::Subscribe { tolerate: true, .. }
                                 | ImapCommand::Compress
                                 | ImapCommand::NotifyNone
                         )

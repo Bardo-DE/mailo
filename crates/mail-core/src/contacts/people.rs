@@ -18,6 +18,7 @@ use mail_domain::pim::vcard::Details;
 use mail_domain::pim::vcard::{self, apply, details_of};
 use mail_store::contact::{self, Card, CardId, Contact, Edit, Home, Origin};
 use mail_store::{Reads, StoreError, Write};
+use sha2::Digest as _;
 
 /// `card`, whose text is `vcard`, as the store keeps a person's card made here: listed by its
 /// display name, else its first address, and named by the `UID` its text gives.
@@ -254,6 +255,18 @@ pub async fn photo_of(reads: &mut impl Reads, address: &str) -> Option<String> {
         .filter(|photo| photo.starts_with("data:image/"))
 }
 
+/// The `UID` for a card that came with none, by what it says: the same card imported again is the
+/// one already here.
+pub(crate) fn uid_of(card: &str) -> String {
+    let digest = sha2::Sha256::digest(card.as_bytes());
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    format!(
+        "urn:uuid:{}",
+        uuid::Builder::from_custom_bytes(bytes).into_uuid()
+    )
+}
+
 /// `card` as a person's card made here, for an import: its `UID` kept, or one given it, and a
 /// card imported before with that `UID` replaced. A card that says nothing — no name, no
 /// address — is not kept.
@@ -261,11 +274,9 @@ pub(crate) async fn import_card(write: &mut Write, card: &vcard::Card) -> Result
     if card.display_name().is_none() && card.addresses().is_empty() {
         return Ok(false);
     }
+    let unnamed = vcard::write(card);
     let mut card = card.clone();
-    let uid = card
-        .uid
-        .get_or_insert_with(|| format!("urn:uuid:{}", uuid::Uuid::new_v4()))
-        .clone();
+    let uid = card.uid.get_or_insert_with(|| uid_of(&unnamed)).clone();
     let id = CardId::local(&uid);
     // A re-import replaces its own card; the addresses it no longer lists are let go of.
     let before = contact::card(write, &id)

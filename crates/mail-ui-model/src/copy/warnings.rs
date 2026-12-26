@@ -70,12 +70,12 @@ pub fn named_but_goes(claims: &str, href: &str) -> String {
 pub const OPEN_ANYWAY: &str = "Open Link";
 
 pub const REPORT_TITLE: &str = "Report as phishing?";
-pub const REPORT_BODY: &str = "It moves to Junk, your junk filter learns from it, and it is marked as phishing where your mail server keeps that. Nothing is sent to the sender or anyone else; only your mail provider learns of it.";
+pub const REPORT_BODY: &str = "It moves to Spam, your junk filter learns from it, and it is marked as phishing where your mail server keeps that. Nothing is sent to the sender or anyone else; only your mail provider learns of it.";
 pub const REPORT: &str = "Report";
 pub const REPORT_AND_BLOCK: &str = "Report and Block Sender";
 pub fn not_reported(why: &str) -> String {
     format!("Not reported: {why}")
 }
 
-pub const REPORTED_TOAST: &str = "Reported as phishing and moved to Junk";
+pub const REPORTED_TOAST: &str = "Reported as phishing and moved to Spam";
 pub const REPORTED_AND_BLOCKED: &str = "Reported as phishing and blocked the sender";

@@ -23,7 +23,7 @@ use super::float::{
 use super::page::{Float, Page};
 use super::styling;
 use super::templates::{self, TemplateFloat, page_slash_items};
-use mail_logic::editor::{InputEvent, Mark, Nest, Node, Op, ParaKind, Presence, Range};
+use mail_logic::editor::{InputEvent, Mark, Nest, Node, Op, ParaKind, Range};
 use mail_ui_kit::actions::{Heard, Own};
 use mail_ui_kit::common::classed;
 use mail_ui_kit::menu::{MenuKey, anchor_at, menu_items, menu_key};
@@ -181,7 +181,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 Float::SaveTemplate(_) | Float::Templates => rsx! {
                     TemplateFloat { page, shell, at: at() }
                 },
-                _ if bar => rsx! { Bubble { page, place: above } },
+                _ if bar => rsx! { div { class: css::bubble_line, style: above, Bubble { page } } },
                 _ => rsx! {},
             }
         }
@@ -286,7 +286,7 @@ pub(super) fn key_taken(
         Some(Heard::Standard(StandardAction::Italic)) => format(page, "formatItalic"),
         Some(Heard::Standard(StandardAction::Underline)) => format(page, "formatUnderline"),
         Some(Heard::Own(Own::Strikethrough)) => format(page, "formatStrikeThrough"),
-        Some(Heard::Own(Own::Code)) => code(page),
+        Some(Heard::Own(Own::Code)) => format(page, "formatCode"),
         // ⌘K is the search bar in the window; in the body it is Link, over a selection.
         Some(Heard::Own(Own::Search)) => {
             let has = page.read().selection.is_some();
@@ -338,7 +338,7 @@ fn set_active(mut page: Signal<Page>, to: usize) {
     }
 }
 
-/// Bold, italic, underline, strike, undo and redo go through the editor as the input events a
+/// Bold, italic, underline, strike, code, undo and redo go through the editor as the input events a
 /// browser would have sent, so they are recorded and undone exactly like typed ones.
 pub fn format(mut page: Signal<Page>, input_type: &str) -> bool {
     let mut write = page.write();
@@ -348,31 +348,6 @@ pub fn format(mut page: Signal<Page>, input_type: &str) -> bool {
     if write.session.handle(&event, now_ms()).is_ok() && write.session.doc != before {
         write.touch();
     }
-    true
-}
-
-/// Inline code over the selection, or off when it is all code already.
-pub fn code(mut page: Signal<Page>) -> bool {
-    let Some(range) = page.read().selection else {
-        return false;
-    };
-    let on = if covered(&page.read(), range, Mark::Code) {
-        Presence::Off
-    } else {
-        Presence::On
-    };
-    let caret = page.read().session.caret;
-    let mut write = page.write();
-    commit(
-        &mut write,
-        vec![Op::SetMark {
-            range,
-            mark: Mark::Code,
-            on,
-        }],
-        caret,
-    );
-    write.selection = Some(range);
     true
 }
 
@@ -413,7 +388,7 @@ pub fn covered(page: &Page, range: Range, mark: Mark) -> bool {
 /// The format bar over a selection: Turn into (a pop-up button), the four marks (a the UI kit
 /// segmented control that holds any number down), inline code and a link.
 #[component]
-fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
+fn Bubble(page: Signal<Page>) -> Element {
     // Why the typed link was not taken, said under the field until it is typed in again.
     let mut wrong = use_signal(|| None::<String>);
     let read = page.read();
@@ -467,7 +442,6 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
         div {
             class: css::bubble,
             "data-anchor": "above",
-            style: place,
             onmousedown: move |event| event.prevent_default(),
             match float {
                 Float::Link(typed) => rsx! {
@@ -521,13 +495,8 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
                         label: "Text style".to_owned(),
                         choices: marks,
                         tracking: Tracking::SelectAny(held),
-                        onchange: move |mark: Mark| match mark {
-                            Mark::Code => {
-                                code(page);
-                            }
-                            Mark::Bold | Mark::Italic | Mark::Underline | Mark::Strike => {
-                                format(page, mark_command(mark));
-                            }
+                        onchange: move |mark: Mark| {
+                            format(page, mark_command(mark));
                         },
                     }
                     Button {

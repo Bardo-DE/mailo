@@ -47,7 +47,6 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
                 Arc::new(mail),
                 mail_core::client::ClientConfig::new(tokio::runtime::Handle::current()),
             ),
-            mail_ui_kit::view::Appearance::default(),
             None,
             Some(dirs.clone()),
             mail_ui_model::ask::Open::raise(),

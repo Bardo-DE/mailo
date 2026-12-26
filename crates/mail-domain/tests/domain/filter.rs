@@ -978,6 +978,18 @@ fn in_folder_matches_a_message_held_there_and_filed_as_held() {
             false,
         ),
         (
+            "moved into the folder, and the move not yet confirmed",
+            vec![M(Archive, vec![inbox.clone()], vec!["Projects/2026"])],
+            Filter::InFolder(projects.clone()),
+            true,
+        ),
+        (
+            "moved into the folder and trashed since",
+            vec![M(Trash, vec![inbox.clone()], vec!["Projects/2026"])],
+            Filter::InFolder(projects.clone()),
+            false,
+        ),
+        (
             "moved into the folder it is already in: not leaving it",
             vec![M(Archive, vec![projects.clone()], vec!["Projects/2026"])],
             Filter::InFolder(projects.clone()),
@@ -1013,7 +1025,10 @@ fn in_folder_matches_a_message_held_there_and_filed_as_held() {
         let folders: Vec<Placed> = messages
             .into_iter()
             .flat_map(|M(role, addresses, moving)| {
-                let moving: Vec<String> = moving.into_iter().map(str::to_owned).collect();
+                let moving: Vec<MailboxRef> = moving
+                    .into_iter()
+                    .map(|path| at(acct_account_a(), path))
+                    .collect();
                 Placed::of_message(role, addresses, &roles, &moving)
             })
             .collect();
@@ -1044,7 +1059,7 @@ fn a_queued_copy_lists_the_message_in_its_folder() {
     let inbox = at("INBOX");
     let projects = at("Projects");
     // (case, role, addresses, moves queued, listed in Projects once copied there)
-    type Case<'a> = (&'a str, MailboxRole, Vec<MailboxRef>, Vec<String>, bool);
+    type Case<'a> = (&'a str, MailboxRole, Vec<MailboxRef>, Vec<MailboxRef>, bool);
     let cases: Vec<Case> = vec![
         (
             "in the inbox, copied",
@@ -1057,7 +1072,7 @@ fn a_queued_copy_lists_the_message_in_its_folder() {
             "and a move elsewhere queued after it",
             MailboxRole::Inbox,
             vec![inbox.clone()],
-            vec!["Elsewhere".to_owned()],
+            vec![at("Elsewhere")],
             false,
         ),
         // Trashed here: filed as none of its addresses, so in none of its folders.

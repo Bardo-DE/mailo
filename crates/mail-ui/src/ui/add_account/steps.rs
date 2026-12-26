@@ -15,7 +15,6 @@ use mail_ui_model::add_account::form::{
     Edit, Field, Problem, Protocol, Security, ServerForm, Servers, Side, Wrong,
 };
 use mail_ui_model::copy::{controls, errors, fields, headers, status, titles};
-use mail_ui_model::settings::ProviderMarks;
 use ui_components::base::vocab::{Availability, RowState};
 use ui_components::components::content::avatar::{AvatarSize, face};
 use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
@@ -52,34 +51,22 @@ pub(super) fn slug(step: &Step) -> &'static str {
     }
 }
 
-/// `step`, its provider marks drawn as `marks` says; nothing once it is closed.
-pub(super) fn draw(
-    step: &Step,
-    choices: &[Choice],
-    marks: ProviderMarks,
-    send: Callback<Event>,
-) -> Element {
+/// `step`, drawn; nothing once it is closed.
+pub(super) fn draw(step: &Step, choices: &[Choice], send: Callback<Event>) -> Element {
     match step {
-        Step::Providers { query, cursor } => list(choices, query, cursor.as_ref(), marks, send),
+        Step::Providers { query, cursor } => list(choices, query, cursor.as_ref(), send),
         Step::SignIn {
             choice,
             address,
             password,
             refused,
-        } => sign_in(
-            choice,
-            address,
-            password.as_ref(),
-            refused.as_deref(),
-            marks,
-            send,
-        ),
-        Step::Servers { choice, form, .. } => servers(choice, form, marks, send),
+        } => sign_in(choice, address, password.as_ref(), refused.as_deref(), send),
+        Step::Servers { choice, form, .. } => servers(choice, form, send),
         Step::Browser {
             choice,
             page: Some(page),
             ..
-        } => browser(choice, page, marks, send),
+        } => browser(choice, page, send),
         Step::Looking { choice, .. }
         | Step::Adding { choice, .. }
         | Step::Browser {
@@ -87,7 +74,7 @@ pub(super) fn draw(
         } => rsx! {
             Frame {
                 title: titles::signing_in_to(&spoken(choice)),
-                mark: Some(mark(choice, marks, MarkAt::Header)),
+                mark: Some(mark(choice, MarkAt::Header)),
                 send,
                 body: waiting(status::THIS_TAKES_A_MOMENT.to_owned()),
                 actions: rsx! {
@@ -109,7 +96,6 @@ fn list(
     choices: &[Choice],
     query: &str,
     cursor: Option<&ProviderId>,
-    marks: ProviderMarks,
     send: Callback<Event>,
 ) -> Element {
     let items = listed(choices, query)
@@ -124,7 +110,7 @@ fn list(
                 selection: cursor == Some(&choice.id),
                 ..RowState::default()
             };
-            let (provider, style) = mark(choice, marks, MarkAt::List);
+            let (provider, style) = mark(choice, MarkAt::List);
             let leading = match picture(provider, &style, MarkAt::List) {
                 Some(source) => RowLeading::Source(source),
                 None => RowLeading::Avatar(provider.avatar(AvatarSize::Size28)),
@@ -188,7 +174,6 @@ fn sign_in(
     address: &str,
     password: Option<&Password>,
     refused: Option<&str>,
-    marks: ProviderMarks,
     send: Callback<Event>,
 ) -> Element {
     let ready = !address.trim().is_empty() && !password.is_some_and(Password::is_empty);
@@ -200,7 +185,7 @@ fn sign_in(
     rsx! {
         Frame {
             title: titles::sign_in_to(&spoken(choice)),
-            mark: Some(mark(choice, marks, MarkAt::Header)),
+            mark: Some(mark(choice, MarkAt::Header)),
             send,
             body: rsx! {
                 TextField {
@@ -221,12 +206,7 @@ fn sign_in(
     }
 }
 
-fn servers(
-    choice: &Choice,
-    form: &ServerForm,
-    marks: ProviderMarks,
-    send: Callback<Event>,
-) -> Element {
+fn servers(choice: &Choice, form: &ServerForm, send: Callback<Event>) -> Element {
     let problem = form.problem();
     let submit = submit_when(problem.is_none(), send);
     let edit = Callback::new(move |edit| send.call(Event::Server(edit)));
@@ -246,7 +226,7 @@ fn servers(
     rsx! {
         Frame {
             title: titles::sign_in_to(&spoken(choice)),
-            mark: Some(mark(choice, marks, MarkAt::Header)),
+            mark: Some(mark(choice, MarkAt::Header)),
             send,
             body: rsx! {
                 Form {
@@ -298,7 +278,7 @@ fn servers(
     }
 }
 
-fn browser(choice: &Choice, page: &Page, marks: ProviderMarks, send: Callback<Event>) -> Element {
+fn browser(choice: &Choice, page: &Page, send: Callback<Event>) -> Element {
     let url = page.url.clone();
     let copy = match page.copied {
         true => controls::COPIED,
@@ -307,7 +287,7 @@ fn browser(choice: &Choice, page: &Page, marks: ProviderMarks, send: Callback<Ev
     rsx! {
         Frame {
             title: titles::CONTINUE_IN_BROWSER,
-            mark: Some(mark(choice, marks, MarkAt::Header)),
+            mark: Some(mark(choice, MarkAt::Header)),
             send,
             body: rsx! {
                 {waiting(status::finish_in_browser(&spoken(choice)))}
@@ -644,7 +624,7 @@ fn spoken(choice: &Choice) -> String {
 }
 
 /// The mark `choice` wears: its own letter or picture, or the neutral one.
-fn mark(choice: &Choice, marks: ProviderMarks, at: MarkAt) -> (MarkProvider, MarkStyle) {
+fn mark(choice: &Choice, at: MarkAt) -> (MarkProvider, MarkStyle) {
     let provider = match choice.id.as_str() {
         "google" => MarkProvider::Google,
         "microsoft" => MarkProvider::Microsoft,
@@ -653,7 +633,7 @@ fn mark(choice: &Choice, marks: ProviderMarks, at: MarkAt) -> (MarkProvider, Mar
         "yahoo" => MarkProvider::Yahoo,
         _ => MarkProvider::Imap,
     };
-    (provider, style_of_mark(provider, marks, at))
+    (provider, style_of_mark(provider, at))
 }
 
 /// The picture `style` holds, at the size `at` paints it; `None` draws the letter.

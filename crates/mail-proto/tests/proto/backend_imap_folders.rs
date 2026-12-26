@@ -444,3 +444,108 @@ fn a_listed_name_may_be_a_literal() {
         "{listed:?}"
     );
 }
+
+/// Lists `lines` to an account taken to archive as `was`, and gives back what is learnt.
+fn listed(lines: &[&str], was: ArchiveMeans) -> AccountCaps {
+    let lines: String = lines.iter().map(|l| format!("S: * LIST {l}\n")).collect();
+    let walk = trace(&format!(
+        "C: a002 LIST \"\" \"*\"\n{lines}S: a002 OK LIST completed\n\
+         C: a003 LSUB \"\" \"*\"\nS: a003 OK LSUB completed\nDONE\n"
+    ));
+    let backend = password_backend(AccountCaps {
+        archive: was,
+        ..caps(ServerLabels::LocalOnly)
+    });
+    match replay(&mut Driven::new(backend, Ask::ListFolders), &walk).unwrap() {
+        Told::Folders { caps, .. } => *caps,
+        other => panic!("a listing reports folders: {other:?}"),
+    }
+}
+
+/// Where mail is archived is learnt from the listing. An account whose servers were looked up
+/// starts as `LocalOnly`, under which nothing filed is ever sent.
+#[test]
+fn a_listing_says_where_mail_is_archived() {
+    let inbox = r#"(\HasChildren) "/" "INBOX""#;
+    let cases: [(&str, &[&str], &str); 5] = [
+        (
+            "the folder marked for it",
+            &[inbox, r#"(\Archive) "/" "Old mail""#],
+            "Old mail",
+        ),
+        (
+            "a folder named for it",
+            &[inbox, r#"() "/" "Archive""#],
+            "Archive",
+        ),
+        (
+            "none, so one is to be made",
+            &[inbox, r#"(\Trash) "/" "Deleted Items""#],
+            "Archive",
+        ),
+        (
+            "none, where the others are kept under INBOX",
+            &[r#"() "." "INBOX""#, r#"(\Trash) "." "INBOX.Trash""#],
+            "INBOX.Archive",
+        ),
+        (
+            "a view of everything takes no mail",
+            &[inbox, r#"(\All) "/" "All""#],
+            "Archive",
+        ),
+    ];
+    for (what, lines, path) in cases {
+        assert_eq!(
+            listed(lines, ArchiveMeans::LocalOnly).archive,
+            ArchiveMeans::MoveToFolder(path.to_owned()),
+            "{what}"
+        );
+    }
+    // Gmail archives by leaving the inbox, whatever folders it lists.
+    assert_eq!(
+        listed(&[inbox, r#"() "/" "Archive""#], ArchiveMeans::DropInbox).archive,
+        ArchiveMeans::DropInbox
+    );
+    // `\Archive` plays the archive before `\All` does.
+    let both = listed(
+        &[r#"(\All) "/" "All""#, r#"(\Archive) "/" "Archive""#],
+        ArchiveMeans::LocalOnly,
+    );
+    assert_eq!(both.folders.path(MailboxRole::Archive), Some("Archive"));
+}
+
+/// The first message archived makes the folder, and a folder that is there after all is no
+/// reason to stop.
+#[test]
+fn archiving_makes_the_folder_a_server_has_not_got() {
+    let walk = trace(concat!(
+        "C: a002 SELECT \"INBOX\"\n",
+        "S: a002 OK [READ-WRITE] SELECT completed\n",
+        "C: a003 CREATE \"Archive\"\n",
+        "S: a003 NO [ALREADYEXISTS] there already\n",
+        "C: a004 SUBSCRIBE \"Archive\"\n",
+        "S: a004 OK SUBSCRIBE completed\n",
+        "C: a005 UID MOVE 7 \"Archive\"\n",
+        "S: a005 OK moved\n",
+        "DONE\n",
+    ));
+    let backend = password_backend(AccountCaps {
+        archive: ArchiveMeans::MoveToFolder("Archive".to_owned()),
+        move_ext: MoveExt::Supported,
+        folders: FolderRoles::default(),
+        ..caps(ServerLabels::LocalOnly)
+    });
+    let ask = Ask::SetMailbox {
+        remotes: vec![RemoteRef::Imap {
+            mailbox: "INBOX".to_owned(),
+            uidvalidity: 1,
+            uid: 7,
+        }],
+        role: MailboxRole::Archive,
+    };
+    let told = replay(&mut Driven::new(backend, ask), &walk).unwrap();
+    assert!(
+        matches!(&told, Told::Moved { into, .. } if into == "Archive"),
+        "{told:?}"
+    );
+}

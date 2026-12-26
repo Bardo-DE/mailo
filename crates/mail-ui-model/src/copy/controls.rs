@@ -187,7 +187,9 @@ pub fn picture_size(choice: &str) -> String {
 pub fn use_pictures(choice: &str) -> String {
     format!("Use {choice} Pictures")
 }
-/// The size warning, once Send was pressed: send it as it is.
+/// The warning bar's way to add the file the message speaks of.
+pub const ATTACH_FILE: &str = "Attach a File";
+/// A warning under Send, once it was pressed: send it as it is.
 pub const SEND_ANYWAY: &str = "Send Anyway";
 /// The quick filter's toggles under the list's toolbar: what each keeps.
 pub const FILTER_UNREAD: &str = "Unread";

@@ -138,6 +138,55 @@ fn j_goes_on_from_a_conversation_that_was_archived() {
 }
 
 #[test]
+fn archiving_what_is_read_keeps_it_opens_the_next_or_shows_the_list() {
+    crate::lane(async move {
+        use mail_ui_model::settings::AfterFiling;
+        for then in [
+            AfterFiling::KeepOpen,
+            AfterFiling::OpenNext,
+            AfterFiling::ShowList,
+        ] {
+            let mut window = Window::open_with(
+                jiff::Timestamp::now(),
+                async |_: &Store| {},
+                move |dir, contexts| {
+                    let file = mail_ui_model::settings::SettingsFile::in_dir(&dir.join("config"));
+                    mail_ui_model::settings::change(&file, |settings| {
+                        settings.reading.after_filing = then;
+                    })
+                    .expect("the settings are written");
+                    contexts
+                },
+            )
+            .await;
+            let [_, second, third, _] = INBOX.map(|(_, subject)| subject);
+            window.open_subject(second);
+
+            window.press(&[], Key::Char('e'), 1);
+            window.until("the second leaves", |h| row_of(h, second).is_none());
+            match then {
+                AfterFiling::KeepOpen => {
+                    window.until("it is archived", |h| h.count(".ds-toast") == 1);
+                    assert!(reading(&window.harness, second), "still open");
+                }
+                AfterFiling::OpenNext => {
+                    window.until("the next is opened", |h| reading(h, third));
+                }
+                AfterFiling::ShowList => {
+                    window.until("the reader closes", |h| {
+                        !reading(h, second) && !reading(h, third)
+                    });
+                }
+            }
+            if then == AfterFiling::ShowList {
+                window.press(&[], Key::Enter, 1);
+                window.until("Return opens the one after it", |h| reading(h, third));
+            }
+        }
+    });
+}
+
+#[test]
 fn under_the_unread_filter_the_open_row_stays_until_another_is_opened() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;

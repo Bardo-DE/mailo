@@ -43,7 +43,8 @@ pub enum UnsubscribeFailure {
     #[error("the list's server is at {to}, which is not on the public internet; nothing was sent")]
     NotPublic { to: String },
     /// No answer: the name did not resolve, the connection failed, TLS failed, or it timed out.
-    #[error("could not reach the list's server: {0}")]
+    /// Holds what the network said, for the log.
+    #[error("the list's server can't be reached; nothing was unsubscribed")]
     Unreachable(String),
 }
 
@@ -132,7 +133,10 @@ fn failure(err: reqwest::Error) -> UnsubscribeFailure {
         }
         source = cause.source();
     }
-    UnsubscribeFailure::Unreachable(chain(&err))
+    // Not the address: it names the person to the list.
+    let why = chain(&err.without_url());
+    log::warn!("unsubscribing: {why}");
+    UnsubscribeFailure::Unreachable(why)
 }
 
 /// An error and its causes on one line: reqwest's own message is only "error sending request".

@@ -978,3 +978,41 @@ fn caps(labels: ServerLabels) -> AccountCaps {
         ..crate::support::caps()
     }
 }
+
+/// A pass a person asked for looks at everything: the folders are listed again and what was
+/// deleted elsewhere is looked for, which the timers' passes leave to their own intervals.
+#[tokio::test]
+async fn a_pass_asked_for_by_hand_waits_for_no_interval() {
+    use mail_core::sync::report::Look;
+    let (port, seen) = serve(mailboxes(1));
+    let (_dir, store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing()).await;
+    pass(&store, &secrets).await;
+    let asked = |look: Look| {
+        seen.lock().unwrap().clear();
+        let (store, secrets, seen) = (store.clone(), secrets.clone(), seen.clone());
+        async move {
+            crate::blocking::run(
+                store,
+                secrets,
+                &ClientRegistry::default(),
+                now(),
+                Hooks {
+                    look,
+                    ..Hooks::default()
+                },
+            )
+            .await
+            .expect("a pass against a reachable server runs");
+            seen.lock().unwrap().join("\n")
+        }
+    };
+    let due = asked(Look::Due).await;
+    let everything = asked(Look::Everything).await;
+    assert!(!due.contains("LIST "), "{due}");
+    assert!(everything.contains("LIST "), "{everything}");
+    let sweeps = |said: &str| said.matches("SEARCH ALL").count();
+    assert!(
+        sweeps(&everything) > sweeps(&due),
+        "{due}\n---\n{everything}"
+    );
+}

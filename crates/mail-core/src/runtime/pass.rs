@@ -398,3 +398,14 @@ async fn next_attempt(
     let mut read = store.read().await?;
     outbox::next_fresh(&mut read, account, after).await
 }
+
+/// How much of an account a pass looks at.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Look {
+    /// New mail, and whatever else is due by its own interval: the timers' and the pushes'.
+    #[default]
+    Due,
+    /// Everything now, marks and deletions made elsewhere and the folder list too: a person
+    /// asked, and expects to see what they just did on another device.
+    Everything,
+}

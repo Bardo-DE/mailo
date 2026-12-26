@@ -7,11 +7,10 @@
 use mail_core::Store;
 use std::sync::Arc;
 
-/// Open the window over `store`, already wearing `look` and `spaces`, open where `start` says.
+/// Open the window over `store`, already wearing `spaces`, open where `start` says.
 /// Returns when the window closes, or at once when it could not open.
 pub fn open(
     store: Arc<Store>,
-    look: mail_ui_kit::view::Appearance,
     spaces: mail_ui_kit::space::Spaces,
     dirs: Option<mail_ui_kit::appearance::WindowDirs>,
     start: mail_ui_model::ask::Open,
@@ -66,5 +65,5 @@ pub fn open(
             browse: Arc::new(mail_ui_kit::original::System),
         },
     };
-    mail_ui::ui::run(program, look, spaces, dirs, start)
+    mail_ui::ui::run(program, spaces, dirs, start)
 }

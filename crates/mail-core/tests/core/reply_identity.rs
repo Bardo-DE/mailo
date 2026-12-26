@@ -76,10 +76,16 @@ async fn store() -> (TempDir, Store, Identity) {
 
 /// Deliver a message from Ada to `to`, Cc Bea, and return its id.
 async fn delivered(store: &Store, uidl: &str, to: &str) -> MessageId {
+    delivered_saying(store, uidl, to, "\r\nHello.\r\n").await
+}
+
+/// [`delivered`], with `rest` after its own header lines: any more of them, a blank line, and the
+/// body.
+async fn delivered_saying(store: &Store, uidl: &str, to: &str, rest: &str) -> MessageId {
     let raw = format!(
         "From: Ada <ada@example.test>\r\nTo: {to}\r\nCc: bea@example.test, {ME}\r\n\
          Subject: The {uidl}\r\nDate: Mon, 5 Oct 2026 09:00:00 +0000\r\n\
-         Message-ID: <{uidl}@example.test>\r\n\r\nHello.\r\n"
+         Message-ID: <{uidl}@example.test>\r\n{rest}"
     );
     absorb(
         store,
@@ -262,11 +268,21 @@ async fn the_plan_keeps_a_copy_of_every_alias_and_the_own_address_stays() {
         email: "no-at-sign".to_owned(),
         ..Typed::default()
     };
-    assert!(
-        identity::add_alias(&store, account(), &nowhere)
-            .await
-            .is_err()
-    );
+    assert!(matches!(
+        identity::add_alias(&store, account(), &nowhere).await,
+        Err(mail_core::CoreError::Address(_))
+    ));
+    // An address the account has already is refused by its type, whatever its case.
+    let again = Typed {
+        email: "News@Example.test".to_owned(),
+        ..Typed::default()
+    };
+    assert!(matches!(
+        identity::add_alias(&store, account(), &again).await,
+        Err(mail_core::CoreError::Draft(
+            DraftError::AlreadySendsAs { .. }
+        ))
+    ));
     assert_eq!(identities(&store).await.len(), 2);
 }
 
@@ -321,4 +337,37 @@ async fn a_copy_to_myself_is_added_once_and_follows_the_draft_to_another_address
         "the copy goes to the address it now leaves from"
     );
     assert_eq!(draft_of(&store, draft.id).await, moved, "and is saved so");
+}
+
+/// A message that came with HTML alone is quoted, and passed on, by the words of its HTML.
+#[tokio::test]
+async fn a_message_with_html_alone_is_answered_and_forwarded_with_its_words() {
+    let (_dir, store, _) = store().await;
+    let html = "Content-Type: text/html; charset=utf-8\r\n\r\n\
+                <p>Lunch is at <b>noon</b>.</p>\r\n";
+    let original = delivered_saying(&store, "html", ME, html).await;
+    let reply = in_write!(store, |write| compose::draft_reply(
+        &mut write,
+        original,
+        ReplyScope::Sender,
+        "",
+        now()
+    )
+    .await
+    .unwrap());
+    assert!(reply.text.contains("Lunch is at noon."), "{:?}", reply.text);
+    let forward = in_write!(store, |write| compose::draft_forward(
+        &mut write,
+        original,
+        &[],
+        "",
+        now()
+    )
+    .await
+    .unwrap());
+    assert!(
+        forward.text.contains("Lunch is at noon."),
+        "{:?}",
+        forward.text
+    );
 }

@@ -502,6 +502,111 @@ async fn a_flag_changed_here_reaches_the_server_as_a_patch() {
     assert_eq!(held(&s.store, 1).await.unwrap().star, Star::Starred);
 }
 
+/// A label made here is a mailbox there from the first conversation that wears it, with those
+/// above it made first.
+#[tokio::test]
+async fn a_label_made_here_is_made_on_the_server_when_something_wears_it() {
+    let mut s = setup().await;
+    let ids = seed(&s.fake);
+    pass(&mut s).await;
+    let hello = held(&s.store, 1).await.unwrap();
+    let label = in_write!(s.store, |write| mail_store::label::create(
+        &mut write,
+        &acct_account(),
+        "Trips/Lisbon"
+    )
+    .await
+    .unwrap());
+    let (thread, _) = conversation(&s.store, hello.thread).await;
+    let caps = presets::jmap(
+        USER,
+        "https://unused.example".parse().unwrap(),
+        HttpAuth::Basic,
+    )
+    .expected_caps;
+    let applied = Op::Label(label, Membership::In).apply(
+        &Target::Threads(vec![hello.thread]),
+        &thread,
+        std::slice::from_ref(&hello),
+        &caps,
+        now(),
+    );
+    apply(&s.store, &applied.forward).await;
+    let intent = applied.remote.expect("a label the server is told of");
+    enqueue(&s.store, intent, &applied.inverse).await;
+
+    let report = pass(&mut s).await;
+    assert_eq!(report.outbox_settled, 1);
+    let (parent, made, worn) = {
+        let state = s.fake.state.lock().unwrap();
+        let find = |name: &str| {
+            state
+                .mailboxes
+                .iter()
+                .find(|(_, n, ..)| n == name)
+                .cloned()
+                .unwrap()
+        };
+        let worn = state.email(&ids[0]).unwrap().mailboxes.clone();
+        (find("Trips"), find("Lisbon"), worn)
+    };
+    assert_eq!(made.2.as_ref(), Some(&parent.0));
+    assert!(worn.contains(&made.0) && !worn.contains(&parent.0));
+    pass(&mut s).await;
+    let hello = held(&s.store, 1).await.unwrap();
+    assert_eq!(label_names(&s.store, &hello).await, ["Trips/Lisbon"]);
+}
+
+/// Archiving on a server with no Archive makes one: an email must be in some mailbox, so taking
+/// it out of the inbox alone would be refused and undone.
+#[tokio::test]
+async fn archiving_makes_the_archive_a_server_has_not_got() {
+    use mail_domain::ArchiveMeans;
+    let mut s = setup().await;
+    let ids = seed(&s.fake);
+    s.fake
+        .state
+        .lock()
+        .unwrap()
+        .mailboxes
+        .retain(|(_, name, ..)| name != "Archive");
+    pass(&mut s).await;
+    let hello = held(&s.store, 1).await.unwrap();
+    let (thread, _) = conversation(&s.store, hello.thread).await;
+    let account = mail_store::account::get(&mut s.store.read().await.unwrap(), &acct_account())
+        .await
+        .unwrap()
+        .unwrap();
+    let caps = account
+        .caps
+        .expect("the first pass said what the server can do");
+    assert_eq!(caps.archive, ArchiveMeans::DropInbox);
+    let applied = Op::Archive.apply(
+        &Target::Threads(vec![hello.thread]),
+        &thread,
+        std::slice::from_ref(&hello),
+        &caps,
+        now(),
+    );
+    apply(&s.store, &applied.forward).await;
+    let intent = applied.remote.expect("an archive the server is told of");
+    enqueue(&s.store, intent, &applied.inverse).await;
+
+    assert_eq!(pass(&mut s).await.outbox_settled, 1);
+    let (made, worn) = {
+        let state = s.fake.state.lock().unwrap();
+        let made = state
+            .mailboxes
+            .iter()
+            .find(|(.., role)| role.as_deref() == Some("archive"))
+            .cloned()
+            .expect("an Archive was made");
+        (made, state.email(&ids[0]).unwrap().mailboxes.clone())
+    };
+    assert_eq!(made.1, "Archive");
+    assert_eq!(worn, [made.0]);
+}
+
 /// A copy within one account is the same email in one more mailbox: the target added to its
 /// `mailboxIds` by a patch, the inbox left, and still one message here after the next sync.
 #[tokio::test]

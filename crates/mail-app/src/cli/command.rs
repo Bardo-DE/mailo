@@ -145,7 +145,7 @@ pub enum Command {
     Forward {
         /// The message's id, as `show` prints it
         message: MessageId,
-        /// Who it goes to: a@b[,c@d]
+        /// Who it goes to: a@b[,c@d], or a contact group's name
         // A forward has no recipients of its own, and nothing here adds one to a draft.
         #[arg(long, required = true, value_name = "ADDRESSES")]
         to: Vec<Recipients>,
@@ -167,7 +167,7 @@ pub enum Command {
     Redirect {
         /// The message's id, as `show` prints it
         message: MessageId,
-        /// Who it goes to: a@b[,c@d]
+        /// Who it goes to: a@b[,c@d], or a contact group's name
         #[arg(long, required = true, value_name = "ADDRESSES")]
         to: Vec<Recipients>,
     },
@@ -453,8 +453,8 @@ pub enum Command {
     },
     /// Bring in mail from a file or a folder; running it again adds nothing already there
     ///
-    /// An mbox (Google Takeout's too), a Maildir, one .eml, Apple Mail's mailboxes (an export or
-    /// its .emlx files) or a Thunderbird profile.
+    /// An mbox (Google Takeout's too), a Maildir, one .eml or a folder of them, Apple Mail's
+    /// mailboxes (an export or its .emlx files) or a Thunderbird profile.
     Import {
         path: PathBuf,
         /// Upload it into a folder on an IMAP account, instead of keeping it on this computer
@@ -573,26 +573,31 @@ pub enum Consent {
     Ask,
 }
 
-/// The addresses of one `--to a@b[,c@d]`: at least one.
+/// Who one `--to` names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Recipients(pub Vec<Address>);
+pub enum Recipients {
+    /// `a@b[,c@d]`: at least one.
+    Addresses(Vec<Address>),
+    /// A contact group, by its name: whoever it holds when the message is made.
+    Group(String),
+}
 
 impl std::str::FromStr for Recipients {
     type Err = String;
 
     fn from_str(typed: &str) -> Result<Self, String> {
+        let name = typed.trim();
+        // Every address has an @ in it.
+        if !name.is_empty() && !name.contains('@') {
+            return Ok(Recipients::Group(name.to_owned()));
+        }
         let addresses =
             mail_core::compose::addresses::parse_addresses(typed).map_err(super::remedy::error)?;
         if addresses.is_empty() {
             return Err("there is no address in it".to_owned());
         }
-        Ok(Recipients(addresses))
+        Ok(Recipients::Addresses(addresses))
     }
-}
-
-/// Everyone the options named, in the order typed.
-pub(super) fn everyone(options: &[Recipients]) -> Vec<Address> {
-    options.iter().flat_map(|to| to.0.clone()).collect()
 }
 
 /// `mailo template …`.
@@ -611,7 +616,8 @@ pub enum TemplateCommand {
     Use {
         /// The template's id, as `template list` prints it
         template: TemplateId,
-        /// Who it goes to, instead of the template's own: a@b[,c@d]
+        /// Who it goes to, instead of the template's own: a@b[,c@d], or a
+        /// contact group's name
         #[arg(long, value_name = "ADDRESSES")]
         to: Vec<Recipients>,
     },
@@ -740,9 +746,9 @@ impl From<Role> for MailboxRole {
 pub struct Compose {
     /// The sending account, when there is a choice.
     pub from: Option<String>,
-    pub to: Vec<Address>,
-    pub cc: Vec<Address>,
-    pub bcc: Vec<Address>,
+    pub to: Vec<Recipients>,
+    pub cc: Vec<Recipients>,
+    pub bcc: Vec<Recipients>,
     pub subject: String,
     /// Read from stdin, by [`super::exec::prepare`].
     pub body: String,
@@ -758,7 +764,7 @@ pub struct Compose {
 #[derive(Debug, Args)]
 #[command(group(clap::ArgGroup::new("protection").args(["sign", "encrypt"]).multiple(true)))]
 struct ComposeWords {
-    /// Who it goes to: a@b[,c@d]
+    /// Who it goes to: a@b[,c@d], or a contact group's name
     // A draft with nobody to send it to is one no command can finish.
     #[arg(long, required = true, value_name = "ADDRESSES")]
     to: Vec<Recipients>,
@@ -812,9 +818,9 @@ impl From<ComposeWords> for Compose {
         };
         Compose {
             from: words.from,
-            to: everyone(&words.to),
-            cc: everyone(&words.cc),
-            bcc: everyone(&words.bcc),
+            to: words.to,
+            cc: words.cc,
+            bcc: words.bcc,
             subject: words.subject,
             body: String::new(),
             receipt: words.receipt,

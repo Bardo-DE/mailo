@@ -90,21 +90,22 @@ pub fn KeyRow(pgp: PgpKey, confirm: Signal<Confirm>, run: Callback<Job>, busy: B
     let id = short(fingerprint);
     let mine = pgp.secret == SecretHeld::Held;
     let verified = pgp.trust == KeyTrust::Verified;
-    let mut meta = vec![pgp.emails.join(", ")];
-    meta.extend(lifetime(&pgp, Timestamp::now()));
-    meta.push(format!("added {}", pgp.first_seen.strftime("%Y-%m-%d")));
-    meta.push(source(&pgp).to_owned());
-    meta.push(
+    // The row cuts its line short where it runs out: what an act changes stands first.
+    let mut meta = vec![
         if verified {
             "verified by you"
         } else {
             "not verified"
         }
         .to_owned(),
-    );
+    ];
     if mine {
         meta.push("secret key held here".to_owned());
     }
+    meta.push(pgp.emails.join(", "));
+    meta.extend(lifetime(&pgp, Timestamp::now()));
+    meta.push(format!("added {}", pgp.first_seen.strftime("%Y-%m-%d")));
+    meta.push(source(&pgp).to_owned());
     let meta = meta
         .into_iter()
         .filter(|part| !part.is_empty())
@@ -298,12 +299,11 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
                     width: SheetWidth::Narrow,
                     common: in_card(),
                     onclose: move |()| confirm.set(Confirm::Nothing),
-                    div { class: css::keys_ask,
-                        Label { text: format!("{file} is an identity file. Type its password to import it."), role: LabelRole::Secondary }
+                    div { class: css::sheet_form,
+                        Label { text: mail_ui_model::copy::help::identity_file(&file), role: LabelRole::Secondary }
                         Passphrase {
-                            prompt: format!("{file} is an identity file. Type its password to import it."),
                             act: "Import".to_owned(),
-                            noun: "Password".to_owned(),
+                            noun: mail_ui_model::copy::fields::PASSWORD.to_owned(),
                             working: busy,
                             on_unlock: move |password: Password| {
                                 confirm.set(Confirm::Nothing);

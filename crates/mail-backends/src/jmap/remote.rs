@@ -12,7 +12,9 @@
 
 use super::{Client, Jmap, at, email_ids};
 use crate::{Action, Answer, Did, Drafts, Error, Got, Letter, Remote, Submit};
-use mail_domain::{DeliveryReport, JmapEmailId, JmapMailboxId, MailboxRole, RemoteRef, SystemFlag};
+use mail_domain::{
+    DeliveryReport, FolderWork, JmapEmailId, JmapMailboxId, MailboxRole, RemoteRef, SystemFlag,
+};
 use mail_proto::jmap::{
     self, CORE, Dsn, EmailSummary, Filed, Identity, Ids, MAIL, Mailboxes, SUBMISSION, SetResult,
     Submission,
@@ -44,6 +46,65 @@ impl Jmap {
         self.current_mailboxes(client).await
     }
 
+    /// `mailboxes`, with one made for each of `labels` that has none. A label here is a mailbox
+    /// there, and one the person made is not on the server until something wears it.
+    async fn labelled(
+        &self,
+        client: &Client,
+        labels: &[String],
+        mut mailboxes: Mailboxes,
+    ) -> Result<Mailboxes, Error> {
+        for label in labels {
+            for path in jmap::lineage(label) {
+                if mailboxes.id_for_path(&path).is_some() {
+                    continue;
+                }
+                self.refolder(client, &FolderWork::Create { path }, &mailboxes)
+                    .await?;
+                mailboxes = self.current_mailboxes(client).await?;
+            }
+        }
+        Ok(mailboxes)
+    }
+
+    /// `mailboxes`, with an Archive made for mail filed there on a server that has none: an
+    /// email must be in some mailbox, so it cannot only leave the inbox.
+    async fn with_archive(
+        &self,
+        client: &Client,
+        role: MailboxRole,
+        mailboxes: Mailboxes,
+    ) -> Result<Mailboxes, Error> {
+        if role != MailboxRole::Archive || mailboxes.id_for_role(role).is_some() {
+            return Ok(mailboxes);
+        }
+        self.set_mailboxes(client, jmap::make_archive(&mailboxes))
+            .await?;
+        self.current_mailboxes(client).await
+    }
+
+    /// Change the mailboxes themselves; the next use lists them again.
+    async fn refolder(
+        &self,
+        client: &Client,
+        work: &FolderWork,
+        mailboxes: &Mailboxes,
+    ) -> Result<(), Error> {
+        self.set_mailboxes(client, jmap::folder_work(work, mailboxes)?)
+            .await
+    }
+
+    async fn set_mailboxes(&self, client: &Client, args: Patch) -> Result<(), Error> {
+        let call = jmap::mailbox_set(&client.session.account, args, "f");
+        let responses = client.call(&[CORE, MAIL], &[call]).await?;
+        let result = SetResult::parse(responses.answer("f", "Mailbox/set")?)?;
+        if let Some(e) = result.first_refusal("changing the folder") {
+            return Err(e.into());
+        }
+        *self.mailboxes.lock().await = None;
+        Ok(())
+    }
+
     async fn act(&self, action: Action, did: &mut Vec<Did>) -> Result<(), Error> {
         let client = self.session().await?;
         let mailboxes = self.known_mailboxes(&client).await?;
@@ -59,13 +120,17 @@ impl Jmap {
                 keyword,
                 membership,
             } => (remotes, jmap::keyword_patch(keyword, membership)),
-            Action::Role { remotes, role } => (remotes, jmap::filing_patch(role, &mailboxes)?),
+            Action::Role { remotes, role } => {
+                let mailboxes = self.with_archive(&client, role, mailboxes).await?;
+                (remotes, jmap::filing_patch(role, &mailboxes)?)
+            }
             Action::Labels {
                 remotes,
                 add,
                 remove,
             } => {
                 let mailboxes = self.mailboxes_with(&client, &add, mailboxes).await?;
+                let mailboxes = self.labelled(&client, &add, mailboxes).await?;
                 (remotes, jmap::labels_patch(&add, &remove, &mailboxes)?)
             }
             Action::File { remotes, folder } => {
@@ -111,16 +176,7 @@ impl Jmap {
                     .await;
             }
             Action::Folder(work) => {
-                let args = jmap::folder_work(&work, &mailboxes)?;
-                let call = jmap::mailbox_set(&client.session.account, args, "f");
-                let responses = client.call(&[CORE, MAIL], &[call]).await?;
-                let result = SetResult::parse(responses.answer("f", "Mailbox/set")?)?;
-                if let Some(e) = result.first_refusal("changing the folder") {
-                    return Err(e.into());
-                }
-                // The list changed; the next use lists it again.
-                *self.mailboxes.lock().await = None;
-                return Ok(());
+                return self.refolder(&client, &work, &mailboxes).await;
             }
         };
         let update = email_ids(&remotes)

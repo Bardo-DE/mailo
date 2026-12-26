@@ -24,7 +24,7 @@ use super::life;
 use super::page::{Float, Page, PageKind, Phase, address};
 use mail_logic::editor::{Caret, Node, Op, Range, runs_text};
 use mail_ui_kit::menu::{MenuItem, MenuKey, menu_key, narrowed, palette_groups};
-use mail_ui_kit::motion::{Follow, tell};
+use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::view::Shell;
 use mail_ui_kit::widgets::pick_list::PickList;
 use mail_ui_model::copy;
@@ -123,15 +123,16 @@ pub fn pick(page: &mut Page, key: &str) -> bool {
 // The list of templates is the kit's, one list for ⌘K and for this one.
 pub use mail_ui_kit::template_list::{every, named, template_rows};
 
-/// Delete the template `key` names, returning what the toast says.
-pub async fn forget(client: &Client, key: &str) -> Result<String, String> {
+/// Delete the template `key` names, returning what the toast says and what its Undo puts back.
+pub async fn forget(client: &Client, key: &str) -> Result<(String, Restore), String> {
     let id = named(&every(client).await, key).ok_or_else(|| "that template is gone".to_owned())?;
-    let name = client
+    let had = client
         .template()
         .delete(id)
         .await
         .map_err(mail_ui_kit::remedy::told)?;
-    Ok(format!("Deleted template “{name}”"))
+    let said = format!("Deleted template “{}”", had.template.name);
+    Ok((said, Restore::Template(Box::new(had))))
 }
 
 /// Keep the page's message as a template under the name typed, returning what the toast says.
@@ -206,7 +207,7 @@ fn forget_here(mut page: Signal<Page>, key: &str) {
     spawn(async move {
         let client = mail_ui_kit::live::client();
         match forget(&client, &key).await {
-            Ok(said) => tell(said, Follow::Nothing),
+            Ok((said, had)) => tell(said, Follow::Restore(had)),
             Err(why) => page.write().notice = Some(why),
         }
     });

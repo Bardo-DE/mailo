@@ -28,10 +28,10 @@ pub use look::bring_look;
 pub use notices::{Notices, Shows};
 pub use text::{Found, Invalid};
 pub use words::{
-    Accent, BadgeCounts, BrandLogos, CopyMyself, CustomStyles, DarkMessages, DeleteMeans,
-    EraseAfter, GroupByDate, JunkOrder, JunkSwitch, JunkTreat, KeepCalendar, LabelChips,
-    LoadRemoteImages, MarkRead, MarkReadDelay, MessageFormat, NewMail, NotifyFor, NotifyPlaces,
-    NotifySound, PreferPlainText, Protect, ProviderMarks, ReadReceipts, Reduce, RelayKind,
+    Accent, AfterFiling, BadgeCounts, BrandLogos, CopyMyself, CustomStyles, DarkMessages,
+    DeleteMeans, EraseAfter, GroupByDate, JunkOrder, JunkSwitch, JunkTreat, KeepCalendar,
+    LabelChips, LoadRemoteImages, MarkRead, MarkReadDelay, MessageFormat, NewMail, NotifyFor,
+    NotifyPlaces, NotifySound, PreferPlainText, Protect, ReadReceipts, Reduce, RelayKind,
     RemoveUnedited, ReplySameFormat, ServerSearch, SignatureAboveQuote, Snippets, Spelling,
     TextZoom, Theme, UndoSend, UpdateChannel, WhileQuit, ZoomStep,
 };
@@ -62,12 +62,6 @@ fn page() -> Page {
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "window", page = page())]
 pub struct WindowSettings {
-    #[settings(
-        label = "Provider marks",
-        help = "Show each account's provider as its logo or as a letter.",
-        section = "Mail"
-    )]
-    pub provider_marks: ProviderMarks,
     #[settings(
         label = "Message preview",
         help = "Show a line of each conversation's latest message in the list.",
@@ -207,6 +201,14 @@ impl NotificationSettings {
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "compose", page = page())]
 pub struct ComposeSettings {
+    /// The account a new message leaves from, by its address in lowercase; empty, or an address
+    /// no account has, is Automatic: the account being looked at.
+    #[settings(
+        label = "Send new messages from",
+        help = "The address of the account a new message starts from. Empty is the account whose mail you are looking at.",
+        section = "Composing"
+    )]
+    pub send_from: String,
     #[settings(
         label = "Check spelling",
         help = "Underline misspelt words as you type.",
@@ -326,6 +328,12 @@ pub struct ReadingSettings {
         section = "Reading"
     )]
     pub mark_read_delay: MarkReadDelay,
+    #[settings(
+        label = "After you archive or delete",
+        help = "What happens to the conversation you are reading once it is archived, deleted, moved or marked as spam.",
+        section = "Reading"
+    )]
+    pub after_filing: AfterFiling,
     /// Set from the reader with Bigger, Smaller and Actual Size; the desktop's Settings app draws
     /// it as a slider.
     #[settings(
@@ -609,8 +617,8 @@ pub struct JunkSettings {
     )]
     pub trust_server: JunkSwitch,
     #[settings(
-        label = "Filter before my rules",
-        help = "Run the junk filter before your rules. Off runs it after them.",
+        label = "Run the junk filter",
+        help = "A rule that comes first can keep mail from the filter; the filter first keeps junk from your rules.",
         section = "Junk Mail"
     )]
     pub order: JunkOrder,
@@ -830,6 +838,12 @@ fn with_word_labels(mut key: KeySpec) -> KeySpec {
         "notifications.badge" => key.labels = labels::<BadgeCounts>(),
         "notifications.sound" => key.labels = labels::<NotifySound>(),
         "appearance.theme" => key.labels = labels::<Theme>(),
+        "reading.after_filing" => key.labels = labels::<AfterFiling>(),
+        "reading.read_receipts" => key.labels = labels::<ReadReceipts>(),
+        "mailboxes.delete" => key.labels = labels::<DeleteMeans>(),
+        "mailboxes.erase_trash" | "mailboxes.erase_spam" => key.labels = labels::<EraseAfter>(),
+        "junk.treat" => key.labels = labels::<JunkTreat>(),
+        "junk.order" => key.labels = labels::<JunkOrder>(),
         "region.hours" => key.labels = labels::<HourCycle>(),
         _ => {}
     }

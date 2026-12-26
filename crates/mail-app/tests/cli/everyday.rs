@@ -370,6 +370,12 @@ async fn a_group_is_made_filled_and_deleted() {
     at.says("group add Climbers ada@x.test").await;
     at.says("group remove Climbers kim@x.test").await;
     at.refuses("group remove Climbers kim@x.test").await;
+    let said = at.says("compose --to climbers --subject Saturday").await;
+    assert!(
+        said.contains("lee@x.test") && said.contains("ada@x.test"),
+        "{said}"
+    );
+    at.refuses("compose --to Swimmers").await;
     at.says("group rename Climbers Walkers").await;
     let said = at.says("group").await;
     assert!(said.contains("Walkers  (2)"), "{said}");

@@ -205,6 +205,7 @@ pub(super) fn cert_items(
             Row {
                 leading: add_mark(),
                 title: mail_ui_model::copy::fields::SMIME_CERTIFICATE,
+                common: tagged("wraps", "yes"),
                 detail: Some(TextLine::from("A certificate, or your identity as a PKCS#12 file.")),
                 size: RowSize::Settings,
                 accessory: Accessory::Slot(rsx! {
@@ -249,11 +250,8 @@ fn CertRow(cert: SmimeCert, confirm: Signal<Confirm>, run: Callback<Job>, busy: 
     let id = cert_short(fingerprint);
     let mine = cert.secret == SecretHeld::Held;
     let trusted = cert.trust == KeyTrust::Verified;
+    // The row cuts its line short where it runs out: what an act changes stands first.
     let mut meta = vec![
-        cert.emails.join(", "),
-        validity(&cert, Timestamp::now()),
-        format!("issued by {}", cert.issuer),
-        source(&cert).to_owned(),
         if trusted {
             "trusted by you"
         } else {
@@ -264,6 +262,12 @@ fn CertRow(cert: SmimeCert, confirm: Signal<Confirm>, run: Callback<Job>, busy: 
     if mine {
         meta.push("private key held here".to_owned());
     }
+    meta.extend([
+        cert.emails.join(", "),
+        validity(&cert, Timestamp::now()),
+        format!("issued by {}", cert.issuer),
+        source(&cert).to_owned(),
+    ]);
     let meta = meta
         .into_iter()
         .filter(|part| !part.is_empty())

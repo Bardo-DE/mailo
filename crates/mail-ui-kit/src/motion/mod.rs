@@ -13,6 +13,7 @@
 //! (`list_query::hide`), and the undo and the toast that names it come when it is done.
 
 pub mod drag;
+mod onward;
 mod toast;
 
 pub use drag::Ghost;
@@ -114,6 +115,7 @@ pub enum Restore {
     Key(PgpKey),
     Cert(SmimeCert),
     Signature(Signature),
+    Template(Box<mail_core::client::template::Deleted>),
     View(View),
     /// A redirect still in its grace period: Undo withdraws it.
     Redirect(mail_core::client::compose::Redirected),
@@ -131,6 +133,7 @@ impl Restore {
             Restore::Key(key) => client.keys().restore(key).await.map_err(not_put_back),
             Restore::Cert(cert) => client.certs().restore(cert).await.map_err(not_put_back),
             Restore::Signature(had) => client.signing().restore(had).await.map_err(not_put_back),
+            Restore::Template(had) => client.template().restore(had).await.map_err(not_put_back),
             Restore::View(view) => match client.act(Keep::View(view.clone())).await {
                 Some(Acted { done, .. }) => done.map(|_| ()).map_err(not_put_back),
                 None => Err(copy::errors::NOT_KEPT_CLOSING.to_owned()),
@@ -159,7 +162,7 @@ pub struct Toasts {
     /// deed it offered from [`Motion::toast`] when pressed.
     pub on_deed: EventHandler<()>,
     /// What the Undo of a deletion in Settings does: it reads what to put back from
-    /// [`Motion::toast`] when pressed.
+    /// the window's motion when pressed.
     pub on_restore: EventHandler<()>,
     /// What the Undo of Block Sender does: it reads the rule and the move to take back from
     /// [`Motion::toast`] when pressed.
@@ -173,6 +176,9 @@ pub struct Motion {
     /// sent, or take a block back), kept here for its button's handler to read. The toast
     /// itself is the UI kit's, through [`Motion::toasts`].
     pub toast: Signal<Option<Said>>,
+    /// What was deleted last that is not mail, for ⌘Z: kept past its toast, and let go when it is
+    /// put back or something newer can be undone.
+    put_away: CopyValue<Option<Restore>>,
     /// The window root's toast host and the handlers its buttons call, once the list has mounted
     /// under the root. Not reactive: only a toast being said reads it.
     pub toasts: CopyValue<Option<Toasts>>,
@@ -259,6 +265,7 @@ pub fn use_motion_resending(resend: Resender) -> Motion {
     use_hook(|| {
         dioxus::core::provide_root_context(Motion {
             toast: Signal::new(None),
+            put_away: CopyValue::new(None),
             toasts: CopyValue::new(None),
             dest: Signal::new(None),
             drag: Signal::new(drag::Drag::Idle),
@@ -330,6 +337,12 @@ pub(crate) fn act_saying(
         .collect();
     let then_erase = deletes_now();
     let motion = motion();
+    let filed: Vec<ThreadId> = ops
+        .iter()
+        .filter(|(_, op)| onward::files(op))
+        .map(|(thread, _)| *thread)
+        .collect();
+    let onward = onward::Onward::after(motion, shell, &filed, onward::Leaves::WhatIsRead);
     let gesture = begin(motion);
     let ticket = crate::live::client().act(Perform {
         ops,
@@ -352,8 +365,13 @@ pub(crate) fn act_saying(
             .copied()
             .collect();
         hiding.settle(Some(generation), &refused);
+        // One refused is still there to be read.
+        let onward = onward.filter(|onward| !refused.contains(&onward.from()));
         let (applied, kept) = performed(motion, shell, done, hours, instead);
         end(motion, shell, gesture, kept);
+        if let Some(onward) = onward {
+            onward.go(shell);
+        }
         applied
     })
     .unwrap_or(0)
@@ -637,6 +655,7 @@ pub fn destroy_all(_store: &Client, mut shell: Signal<Shell>, threads: &[ThreadI
     let asked = threads.len();
     let threads = threads.to_vec();
     let motion = motion();
+    let onward = onward::Onward::after(motion, shell, &threads, onward::Leaves::Whole);
     when_done(ticket, move |acted| {
         let Some(Acted {
             done: gone,
@@ -650,9 +669,12 @@ pub fn destroy_all(_store: &Client, mut shell: Signal<Shell>, threads: &[ThreadI
         if gone.is_empty() {
             return 0;
         }
+        shell.write().undo.forget_messages(&gone);
+        if let Some(onward) = onward {
+            onward.go(shell);
+        }
         {
             let mut shell = shell.write();
-            shell.undo.forget_messages(&gone);
             if shell.open.is_some_and(|open| threads.contains(&open)) {
                 shell.close();
             }
@@ -703,11 +725,15 @@ pub async fn spam_and_offer_unblock(
     rule: Option<Rule>,
     text: String,
 ) {
+    let onward = onward::Onward::after(motion(), shell, &[thread], onward::Leaves::Whole);
     let undo = match resolve(client, thread, OpKind::Spam).await {
         Some(op) => client.acting().perform(thread, op).await,
         None => None,
     };
     let moved = undo.and_then(|undo| shell.write().undo.push_all(vec![undo]));
+    if let Some(onward) = onward.filter(|_| moved.is_some()) {
+        onward.go(shell);
+    }
     tell(text, Follow::Unblock { rule, undo: moved });
 }
 
@@ -716,6 +742,7 @@ pub async fn spam_and_offer_unblock(
 pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Option<String>) {
     let client = crate::live::client();
     let motion = motion();
+    let onward = onward::Onward::after(motion, shell, &[thread], onward::Leaves::Whole);
     // The alert that asked is gone by now, so the task is the window's.
     dioxus::core::spawn_forever(async move {
         let undos = match client.phishing().report(thread).await {
@@ -730,6 +757,9 @@ pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Optio
         let Some(account) = undos.first().map(|undo| undo.account.clone()) else {
             return;
         };
+        if let Some(onward) = onward {
+            onward.go(shell);
+        }
         let Some(sender) = sender else {
             record_through(
                 motion,
@@ -766,6 +796,23 @@ pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Optio
     });
 }
 
+/// Put back what an Undo offered to, saying why where it cannot be.
+async fn put_back(client: &Client, restore: Restore) {
+    if let Err(why) = restore.put_back(client).await {
+        tell(why, Follow::Nothing);
+    }
+}
+
+/// Keep ⌘Z and Ctrl+Z pressed in a field from the window around it, whose Undo is not the field's.
+pub fn keep_undo(event: &KeyboardEvent) {
+    let chord = event
+        .modifiers()
+        .intersects(Modifiers::META | Modifiers::CONTROL);
+    if chord && matches!(event.key(), Key::Character(z) if z.eq_ignore_ascii_case("z")) {
+        event.stop_propagation();
+    }
+}
+
 /// Take back the newest op: ⌘Z.
 ///
 /// A gesture asked a moment ago and not done yet is the newest one: the undo waits for it and
@@ -774,6 +821,11 @@ pub(crate) async fn undo_last(client: &Client, mut shell: Signal<Shell>) -> bool
     if let Some(mut motion) = motion()
         && motion.underway.write().undo_pressed()
     {
+        return true;
+    }
+    // A view, rule or signature deleted since the newest op is what was done last.
+    if let Some(put_away) = motion().and_then(Motion::take_restore) {
+        put_back(client, put_away).await;
         return true;
     }
     let Some(entry) = shell.write().undo.pop() else {
@@ -903,11 +955,33 @@ pub fn key(name: &str, undo: bool, typing: bool, shell: Signal<Shell>) -> bool {
 }
 
 impl Motion {
+    /// What was deleted last that can be put back: taken, so it is put back once, and with it the
+    /// toast that offers it, if that is still up.
+    fn take_restore(mut self) -> Option<Restore> {
+        let offered = self.put_away.write().take()?;
+        let up = matches!(
+            self.toast.peek().as_ref().map(|said| &said.follow),
+            Some(Follow::Restore(_))
+        );
+        if up {
+            self.toast.set(None);
+            if let Some(toasts) = *self.toasts.peek() {
+                toasts.hub.hide();
+            }
+        }
+        Some(offered)
+    }
+
     /// Put up the toast. The next op replaces it; otherwise it leaves on its own. All of them are
     /// the UI kit's: an undo, plain words, or one button of the follow-up's own ("Archive All", or
     /// "Undo" for a block).
     fn say(mut self, text: String, follow: Follow) {
         let toasts = *self.toasts.peek();
+        match &follow {
+            Follow::Restore(restore) => self.put_away.set(Some(restore.clone())),
+            Follow::Undo(_) | Follow::Unblock { .. } => self.put_away.set(None),
+            Follow::Do(_) | Follow::Nothing => {}
+        }
         match (follow, toasts) {
             (Follow::Undo(handle), Some(toasts)) => {
                 self.toast.set(None);

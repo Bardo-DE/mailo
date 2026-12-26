@@ -179,9 +179,20 @@ async fn saved_listed_started_from_and_deleted() {
     );
 
     // And it goes, saying so.
-    assert_eq!(
-        forget(&client, &kept.id.to_string()).await.as_deref(),
-        Ok("Deleted template “Weekly”")
-    );
+    let (said, undo) = forget(&client, &kept.id.to_string())
+        .await
+        .unwrap_or_else(|why| panic!("not deleted: {why}"));
+    assert_eq!(said, "Deleted template “Weekly”");
     assert_eq!(every(&client).await.len(), before);
+
+    // What the toast's Undo does: the whole template, under its own id.
+    undo.put_back(&client)
+        .await
+        .unwrap_or_else(|why| panic!("not put back: {why}"));
+    let back = every(&client)
+        .await
+        .into_iter()
+        .map(|(_, template)| template)
+        .find(|template| template.id == kept.id);
+    assert_eq!(back, Some(kept));
 }

@@ -76,11 +76,31 @@ pub async fn start(
     Ok(draft)
 }
 
-/// Delete a template, returning the name it had.
-pub async fn delete(write: &mut Write, template: TemplateId) -> Result<String, CoreError> {
+/// A template [`delete`] took, with all that was stored of it, for [`restore`] to put back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deleted {
+    pub template: Template,
+    pub reply_to: Vec<Address>,
+}
+
+/// Delete a template, returning it as it was.
+pub async fn delete(write: &mut Write, template: TemplateId) -> Result<Deleted, CoreError> {
     let record = kept(write, template).await?;
     draft::remove_template(write, template).await?;
-    Ok(record.name)
+    Ok(Deleted {
+        reply_to: record.reply_to.clone(),
+        template: Template::from(record),
+    })
+}
+
+/// Put back a template [`delete`] took, under its own id.
+pub async fn restore(write: &mut Write, had: &Deleted) -> Result<(), CoreError> {
+    let record = TemplateRecord {
+        reply_to: had.reply_to.clone(),
+        ..TemplateRecord::from(&had.template)
+    };
+    draft::put_template(write, &record).await?;
+    Ok(())
 }
 
 /// Every template on every account, as `(account address, template)`, accounts oldest first.

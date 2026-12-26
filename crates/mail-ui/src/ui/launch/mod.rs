@@ -1,7 +1,7 @@
 //! Opening the window.
 //!
-//! The window reads seven values as root contexts: the client, the look, the Spaces, the provider
-//! icons, where it opens, the directories it writes (when there are any), and where brand logos
+//! The window reads six values as root contexts: the client, the Spaces, the provider icons,
+//! where it opens, the directories it writes (when there are any), and where brand logos
 //! are cached (when there is a cache directory). `native.rs` hands them over to the UI kit's Blitz
 //! window.
 
@@ -12,7 +12,6 @@ use mail_core::client::profile::Profiles;
 use mail_core::client::provider::icon::Loaded;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::Spaces;
-use mail_ui_kit::view::Appearance;
 use std::sync::Arc;
 
 pub(super) mod gate;
@@ -114,7 +113,6 @@ impl Resident {
 /// What the window is opened with.
 pub(super) struct Opening {
     pub program: Program,
-    pub look: Appearance,
     pub spaces: Spaces,
     pub dirs: Option<WindowDirs>,
     pub start: mail_ui_model::ask::Open,
@@ -125,12 +123,11 @@ pub(super) struct Opening {
     pub found: gate::Found,
 }
 
-/// Launch the shell, already wearing `look` and `spaces`, open where `start` says. Returns when
+/// Launch the shell, already wearing `spaces`, open where `start` says. Returns when
 /// the app ends: when the window closes, except on macOS, where mailo.app goes on until it is
 /// quit (`crate::background`); or at once when it could not open (no runtime, no event loop).
 pub fn run(
     program: Program,
-    look: Appearance,
     spaces: Spaces,
     dirs: Option<WindowDirs>,
     start: mail_ui_model::ask::Open,
@@ -145,7 +142,6 @@ pub fn run(
     let found = gate::Found(dirs.as_ref().map(gate::found).unwrap_or_default());
     let opening = Opening {
         program,
-        look,
         spaces,
         dirs,
         start,

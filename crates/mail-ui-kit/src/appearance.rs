@@ -11,27 +11,23 @@
 //! theme is a Space's that was made before Spaces had one.
 
 use mail_core::client::config::read_json;
-use mail_ui_model::settings::ProviderMarks;
 use serde::Deserialize;
 use serde::de::Deserializer;
 use std::path::{Path, PathBuf};
 use ui_components::prelude::*;
 
-/// What mailo wrote before the UI kit: theme, motion and marks in one JSON file.
+/// What mailo wrote before the UI kit: theme and motion in one JSON file.
 pub const LEGACY_FILE_NAME: &str = "appearance.json";
 
 /// What `appearance.json` said, read leniently and never written.
 ///
-/// The theme is a Space's written before Spaces had one; the marks seed `settings.toml`. Its accent and motion are read by nobody.
+/// The theme is a Space's written before Spaces had one. Its accent and motion are read by nobody.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(default)]
 pub struct Legacy {
     /// Which palette the window resolved to.
     #[serde(deserialize_with = "de_theme")]
     pub theme: Theme,
-    /// Provider marks: their icons, or the letter.
-    #[serde(deserialize_with = "de_marks")]
-    pub marks: ProviderMarks,
 }
 
 /// `dir/appearance.json`, or the first-run value when there is none or it cannot be read.
@@ -62,12 +58,6 @@ fn de_theme<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Theme, D::Erro
         .unwrap_or_default())
 }
 
-fn de_marks<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ProviderMarks, D::Error> {
-    Ok(word(deserializer)?
-        .and_then(|word| serde_json::from_value(serde_json::Value::String(word)).ok())
-        .unwrap_or_default())
-}
-
 /// Config and state directories the window reads and writes.
 ///
 /// Tests pass a [`tempfile`] pair. A launch with no home directory passes none,
@@ -82,77 +72,41 @@ pub struct WindowDirs {
 mod tests {
     use super::{Legacy, legacy};
     use crate::view::Theme;
-    use mail_ui_model::settings::ProviderMarks;
 
     #[test]
     fn the_old_appearance_json_keeps_each_field_it_can_read() {
-        // The migration table. A field it cannot read is dropped on its own: a bad theme or
-        // marks word, a retired `accent` or `motion`, a field it never knew. Every such row also
-        // sets a theme or marks that is not the default, because a loader that threw the whole
+        // The migration table. A field it cannot read is dropped on its own: a retired
+        // `accent` or `motion`, a field it never knew. Every such row also sets a theme that is
+        // not the default, because a loader that threw the whole
         // file away would return the default too. Reading never rewrites the JSON.
         let cases: &[(&str, &str, Legacy)] = &[
             (
                 "theme only",
                 r#"{"theme":"dark"}"#,
-                Legacy {
-                    theme: Theme::Dark,
-                    ..Legacy::default()
-                },
-            ),
-            (
-                "unknown theme keeps the marks",
-                r#"{"theme":"sepia","marks":"letters"}"#,
-                Legacy {
-                    marks: ProviderMarks::Letters,
-                    ..Legacy::default()
-                },
-            ),
-            (
-                "marks letters",
-                r#"{"marks":"letters"}"#,
-                Legacy {
-                    marks: ProviderMarks::Letters,
-                    ..Legacy::default()
-                },
-            ),
-            (
-                "unknown marks keeps the theme",
-                r#"{"marks":"crests","theme":"dark"}"#,
-                Legacy {
-                    theme: Theme::Dark,
-                    ..Legacy::default()
-                },
+                Legacy { theme: Theme::Dark },
             ),
             (
                 "an old file with every field",
                 r#"{"theme":"dark","accent":"pine","motion":"calm"}"#,
-                Legacy {
-                    theme: Theme::Dark,
-                    marks: ProviderMarks::Icons,
-                },
+                Legacy { theme: Theme::Dark },
             ),
             (
                 "an accent this build never knew",
                 r#"{"accent":"rose","theme":"light"}"#,
                 Legacy {
                     theme: Theme::Light,
-                    ..Legacy::default()
                 },
             ),
             (
                 "an accent that is not a word",
-                r#"{"accent":7,"marks":"letters"}"#,
-                Legacy {
-                    marks: ProviderMarks::Letters,
-                    ..Legacy::default()
-                },
+                r#"{"accent":7,"theme":"dark"}"#,
+                Legacy { theme: Theme::Dark },
             ),
             (
                 "an unknown field is ignored",
-                r#"{"theme":"light","future":true,"motion":"extra","marks":"letters"}"#,
+                r#"{"theme":"light","future":true,"motion":"extra"}"#,
                 Legacy {
                     theme: Theme::Light,
-                    marks: ProviderMarks::Letters,
                 },
             ),
         ];

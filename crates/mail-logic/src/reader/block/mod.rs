@@ -11,7 +11,7 @@ mod html;
 mod image;
 mod kind;
 mod limits;
-mod linkify;
+pub(in crate::reader) mod linkify;
 mod machine;
 mod parse;
 mod style;

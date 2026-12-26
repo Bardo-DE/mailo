@@ -11,15 +11,19 @@ pub use ask::{Ask, FetchSince, Moved, Resync, Told};
 pub use quota::Quota;
 pub use search::{Found, Searching};
 
-use super::folders::{already_so, folder_commands, listing, roles};
+use super::folders::{already_so, archive, folder_commands, listing, roles};
 use crate::imap::{Access, ImapCommand, ImapSession, Resume};
 use crate::machine::{IoReady, Machine, Progress, ProtoError};
 use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ExpungeMeans, FolderWork, Ingest, MailboxRef,
     MailboxRole, Membership, MoveExt, PartTree, RemoteRef, ReplyMark, ServerLabels, ServerThreads,
-    SyncCursor, SystemFlag, UidValidity,
+    SyncCursor, SystemFlag, UidValidity, WatchMode,
 };
+use std::time::Duration;
+
+/// How often a server with no `IDLE` is asked for new mail.
+const UNPUSHED: Duration = Duration::from_secs(300);
 
 /// Builds a session for one command walk, owning the credential so the backend never sees it.
 ///
@@ -1030,7 +1034,24 @@ impl ImapBackend {
                                 "filing into {role:?}: this server named no folder for it"
                             )));
                         };
-                        let marks = junk_marks(&self.caps, &source.path, role, &set);
+                        // The archive folder of a server that has none is made by the first
+                        // message put in it, as Apple Mail makes it.
+                        let made = role == MailboxRole::Archive
+                            && !self.caps.folders.0.iter().any(|(path, _)| *path == target);
+                        let marks = if made {
+                            vec![
+                                ImapCommand::Create {
+                                    mailbox: target.clone(),
+                                    tolerate: true,
+                                },
+                                ImapCommand::Subscribe {
+                                    mailbox: target.clone(),
+                                    tolerate: true,
+                                },
+                            ]
+                        } else {
+                            junk_marks(&self.caps, &source.path, role, &set)
+                        };
                         self.move_into(&source, &remotes, set, target, marks)
                     }
                 }
@@ -1280,6 +1301,11 @@ impl ImapBackend {
                 } else {
                     MoveExt::Absent
                 };
+                caps.watch = if seen("IDLE") {
+                    WatchMode::Idle
+                } else {
+                    WatchMode::Poll { every: UNPUSHED }
+                };
                 // Gmail's extensions bring its labels and its own conversation ids.
                 let gmail = seen("X-GM-EXT-1");
                 caps.labels = if gmail {
@@ -1294,6 +1320,10 @@ impl ImapBackend {
                 } else {
                     ServerThreads::Jwz
                 };
+                // And Gmail archives by leaving the inbox, however the account was added.
+                if gmail {
+                    caps.archive = ArchiveMeans::DropInbox;
+                }
                 // Never inferred from a capability: see ExpungeMeans.
                 caps.expunge = ExpungeMeans::Forbidden;
                 caps.observed_at = at;
@@ -1309,6 +1339,7 @@ impl ImapBackend {
                 let listed = listing(&transcript.untagged, self.account.clone());
                 let mut caps = self.caps.clone();
                 caps.folders = roles(&listed);
+                caps.archive = archive(&listed, &caps.folders, &caps.archive);
                 self.caps = caps.clone();
                 Progress::Done(Told::Folders {
                     caps: Box::new(caps),

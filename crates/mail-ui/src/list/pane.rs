@@ -458,6 +458,7 @@ pub fn ThreadList(
     for band in group_list(
         shown,
         &shell.read().grouping(),
+        shell.read().date_order(),
         &names,
         jiff::Timestamp::now(),
         &jiff::tz::TimeZone::system(),

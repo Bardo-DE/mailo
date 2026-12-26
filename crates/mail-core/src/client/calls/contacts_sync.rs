@@ -157,7 +157,7 @@ impl ContactSync<'_> {
                     // Nobody is left to read this: the future that asked is gone.
                     () = cancelled.cancelled() => return Err(ConsentError::Declined),
                 }
-                client.tell(account, Event::Start(Trigger::Manual));
+                client.tell(account, Event::Start(Trigger::Due));
                 Ok(())
             })
             .await
