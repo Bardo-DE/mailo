@@ -112,7 +112,7 @@ pub(super) fn resolve(
     batch: &[(&RemoteRef, &Parsed)],
     ids: &mut Ids<'_>,
 ) -> Resolved {
-    let Destination { mailbox, role } = into;
+    let Destination { mailbox, role, .. } = into;
     let entries: Vec<Entry<'_>> = batch
         .iter()
         .map(|(remote, parsed)| Entry {
@@ -391,6 +391,7 @@ mod tests {
                 path: "INBOX".to_owned(),
             },
             role: MailboxRole::Inbox,
+            came: crate::write::Came::Kept,
         }
     }
 

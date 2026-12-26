@@ -17,5 +17,5 @@ pub use apply::apply;
 pub use commit::{CommitError, commit};
 pub use enqueue::enqueue;
 pub use import::import;
-pub use ingest::{ChunkError, Ingested, ingest, ingest_chunk};
+pub use ingest::{Came, ChunkError, Ingested, ingest, ingest_as, ingest_chunk};
 pub use refile::refile;

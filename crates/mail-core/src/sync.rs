@@ -894,9 +894,8 @@ async fn pass_on<E: Driven>(
     // The junk filter and the rules, over what arrived in any folder this pass, before the drain
     // so that what they queue leaves in the same pass. After the bodies, so a rule about words in
     // the body finds them for every message the pass had room to fetch.
-    let arrived = done.counts.arrived.clone();
     if let Some(caps) = engine.caps() {
-        arrival(engine.store(), account, caps, &arrived, now, &mut done).await;
+        arrival(engine.store(), account, caps, now, &mut done).await;
     }
 
     // And the outbox waits for the person, after what had arrived was acted on.
@@ -979,35 +978,37 @@ fn said(folder: Option<&str>, e: &RuntimeError) -> String {
 /// conversations they muted, then what the rules asked of the client (forwards, replies, a
 /// notification). One step for every protocol, between the last fetch and the outbox drain.
 ///
-/// A failure of it says so and the pass goes on: unjudged mail in the inbox is what there was
-/// before the filter.
+/// What it acts on is what the store has marked as arrived and not judged
+/// ([`mail_store::unjudged`]), whichever fetch brought it, and that is what is then announced. A
+/// failure of it says so and the pass goes on; the mail stays marked for the next.
 async fn arrival(
     store: &Store,
     account: &Configured,
     caps: &mail_domain::AccountCaps,
-    arrived: &[mail_domain::MessageId],
     now: jiff::Timestamp,
     done: &mut Done,
 ) {
     let has_server = account.plan.incoming.caps().has_server;
     let ran = async {
         let mut write = store.write().await?;
+        let arrived = mail_store::unjudged::take(&mut write, &account.id).await?;
         let ran = crate::arrival::arrive(
             &mut write,
             &account.id,
             has_server,
             caps,
-            arrived,
+            &arrived,
             account.junk,
             now,
         )
         .await?;
         write.commit().await?;
-        Ok::<_, StoreError>(ran)
+        Ok::<_, StoreError>((arrived, ran))
     }
     .await;
     match ran {
-        Ok(ran) => {
+        Ok((arrived, ran)) => {
+            done.counts.arrived = arrived;
             done.counts.ruled.extend(ran.acted);
             // Forwards and replies are queued before the drain, so they leave in this pass.
             let noted = crate::rules::speak::carry_out(
@@ -1072,7 +1073,6 @@ async fn one_mailbox<E: Driven>(
         .headers(mailbox, cancel, now, HEADERS_PER_PASS, &mut one)
         .await;
     done.counts.headers_fetched += one.headers_fetched;
-    done.counts.arrived.extend(one.arrived);
     done.notes(folder, one.needs_attention);
     say(emit, headers(done_count(one.headers_fetched)));
     // Named, because "cannot select" on a folder the server listed is worth seeing and is not a
@@ -1183,6 +1183,9 @@ async fn fetch_folder<E: Driven>(
         None,
     )
     .await?;
+    if let Some(caps) = engine.caps() {
+        arrival(engine.store(), run.account, caps, run.now, &mut done).await;
+    }
     Ok(done)
 }
 

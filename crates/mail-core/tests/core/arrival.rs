@@ -1129,3 +1129,40 @@ async fn mail_the_server_filed_as_spam_teaches_the_filter() {
     let after = junk_counts(&store).await;
     assert_eq!(after, (before.0 + 1, before.1));
 }
+
+/// What is owed a look is what a pass stored for the first time, once: not what is stored again,
+/// what a search found, or what this client put there.
+#[tokio::test]
+async fn only_new_mail_is_marked_as_arrived_and_it_is_taken_once() {
+    use mail_core::write::{Came, ingest_as};
+    let (_dir, store, raw) = fixture().await;
+    let one = |n: u32| arriving(n, "ada@example.test", MailboxRole::Inbox, raw);
+    let store_as = async |fetched: Fetched, came: Came| {
+        ingest_as(&store, &account(), ingest(vec![fetched]), &[], came, at(9))
+            .await
+            .unwrap();
+    };
+    let take = async || {
+        in_write!(store, |write| mail_store::unjudged::take(
+            &mut write,
+            &account()
+        )
+        .await
+        .unwrap())
+    };
+    let (new, found, kept) = (one(1), one(2), one(3));
+    store_as(new.clone(), Came::Arrived).await;
+    store_as(new.clone(), Came::Arrived).await;
+    store_as(found.clone(), Came::Found).await;
+    store_as(found.clone(), Came::Arrived).await;
+    store_as(kept, Came::Kept).await;
+    assert_eq!(take().await, [new.message.id]);
+    assert_eq!(take().await, []);
+    let listed = in_read!(store, |read| mail_store::message::found_in(
+        &mut read,
+        &[new.message.thread, found.message.thread]
+    )
+    .await
+    .unwrap());
+    assert_eq!(listed, [found.message.thread]);
+}

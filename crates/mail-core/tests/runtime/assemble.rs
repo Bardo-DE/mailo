@@ -221,6 +221,7 @@ async fn an_unreadable_arrival_is_skipped_and_counted() {
             mail_core::runtime::Destination {
                 mailbox: inbox(),
                 role: MailboxRole::Inbox,
+                came: mail_core::Came::Kept,
             },
             None,
             vec![

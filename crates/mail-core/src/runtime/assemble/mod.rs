@@ -25,6 +25,7 @@ mod resolve;
 
 use crate::runtime::RuntimeError;
 use crate::runtime::pass::hold_folder;
+pub use crate::write::Came;
 use commit::Gather;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -47,6 +48,8 @@ pub struct Assembly {
     /// What the messages taught about their senders' keys, kept in the transaction the messages
     /// are written in.
     pub rows: Vec<Row>,
+    /// How those of its messages that are new here came to be.
+    pub came: Came,
 }
 
 impl Assembly {
@@ -62,7 +65,8 @@ impl Assembly {
         now: Timestamp,
     ) -> Result<Patch, RuntimeError> {
         hold_folder(store, &self.ingest.mailbox).await?;
-        match crate::write::ingest(store, account, self.ingest, &self.rows, now).await {
+        match crate::write::ingest_as(store, account, self.ingest, &self.rows, self.came, now).await
+        {
             Ok(ingested) => {
                 if ingested.keys_changed {
                     crate::runtime::epoch::keys_changed();
@@ -97,7 +101,11 @@ pub async fn assemble(
     assemble_as(
         store,
         account,
-        Destination { mailbox, role },
+        Destination {
+            mailbox,
+            role,
+            came: Came::Kept,
+        },
         cursor,
         arrivals,
         Provenance::Wire,
@@ -194,6 +202,7 @@ async fn assemble_as(
         index
     };
     // 2. Resolve.
+    let came = into.came;
     let frame = Frame {
         account: &account,
         fallback: fallback_date,
@@ -218,6 +227,7 @@ async fn assemble_as(
         assembly: Assembly {
             ingest: resolved.ingest,
             rows: resolved.rows,
+            came,
         },
         unreadable,
     })
@@ -390,7 +400,11 @@ pub async fn appended(
     flags: &[SystemFlag],
     fallback_date: Timestamp,
 ) -> Result<Patch, RuntimeError> {
-    let Assembly { mut ingest, rows } = assemble_as(
+    let Assembly {
+        mut ingest,
+        rows,
+        came,
+    } = assemble_as(
         store,
         account.clone(),
         into,
@@ -412,7 +426,7 @@ pub async fn appended(
             fetched.message.marks = fetched.message.marks.with(ReplyMark::Replied);
         }
     }
-    Assembly { ingest, rows }
+    Assembly { ingest, rows, came }
         .write(store, &account, fallback_date)
         .await
 }
@@ -467,6 +481,7 @@ pub async fn absorb(
         Destination {
             mailbox,
             role: MailboxRole::Inbox,
+            came: Came::Kept,
         },
         cursor,
         arrivals,
@@ -484,6 +499,8 @@ pub async fn absorb(
 pub struct Destination {
     pub mailbox: MailboxRef,
     pub role: MailboxRole,
+    /// How a message new here came to be: with a pass, by a search, or kept by this client.
+    pub came: Came,
 }
 
 /// The same, told which role the mailbox serves.

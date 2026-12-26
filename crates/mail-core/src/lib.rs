@@ -79,7 +79,7 @@ pub use crate::runtime::wanted;
 /// The runtime types mail-core's API hands out and takes: re-exported, so a front end goes
 /// through mail-core alone.
 pub use crate::runtime::{
-    Arrival, Destination, Logged, Searched, ServerHits, absorb, absorb_into, assemble, fetch,
+    Arrival, Came, Destination, Logged, Searched, ServerHits, absorb, absorb_into, assemble, fetch,
     sieve::Pushed,
 };
 pub use environment::{Environment, Program};

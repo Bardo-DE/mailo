@@ -612,6 +612,9 @@ async fn folders(shared: Arc<Shared>, mut asked: UnboundedReceiver<FolderAsk>) {
                 )
                 .await
                 .unwrap_or_else(|e| Err(format!("fetching stopped: {e}")));
+            if let (Some(on), Ok(end)) = (&fetcher.seams.announce, &done) {
+                announce(shared.store(), std::slice::from_ref(end), on, now).await;
+            }
             let (event, at) = (ended(done), shared.now());
             fetcher.change(|fetched| {
                 let folder = fetched.folders.entry((account, path)).or_default();

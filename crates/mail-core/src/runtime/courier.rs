@@ -19,6 +19,7 @@ use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
 use crate::runtime::turn::turn;
 use crate::runtime::wanted::{UNREADABLE_RETRY, Wanted, by_band, header_slice};
 use crate::runtime::{Logged, RuntimeError, SyncReport};
+use crate::write::Came;
 use jiff::Timestamp;
 use mail_backends::{
     Action, Bytes, Depth, Did, Got, Hits, Letter, Named, Next, Pull, Put, Remote, Search, Seen,
@@ -34,7 +35,7 @@ use mail_net::NetError;
 use mail_proto::backend::imap::move_target;
 use mail_proto::{ProtoError, Refusal};
 use mail_store::outbox::Settle;
-use mail_store::{Store, account, folder, message, outbox, remote};
+use mail_store::{Store, account, folder, outbox, remote};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -232,7 +233,7 @@ impl Courier {
                 .came
                 .into_iter()
                 .partition(|message| held.insert(message.remote.clone()));
-            self.absorb(new, now, report).await?;
+            self.absorb(new, Came::Arrived, now, report).await?;
             let mut seen = page.seen;
             seen.extend(known.into_iter().filter_map(|message| message.seen));
             let moved = (at.as_ref() != Some(&cursor)).then(|| cursor.clone());
@@ -401,21 +402,22 @@ impl Courier {
             return Ok(());
         }
         let Got { got, end } = pull.fetch(wanted, depth, cancel).await;
-        self.absorb(got, now, report).await?;
+        self.absorb(got, Came::Arrived, now, report).await?;
         Ok(end?)
     }
 
     /// Store messages new here, then their flags and labels: those sit on messages that exist.
     async fn absorb(
         &self,
-        came: Vec<mail_backends::Message>,
+        messages: Vec<mail_backends::Message>,
+        came: Came,
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
         let mut batches: Vec<(Destination, bool, Vec<Arrival>)> = Vec::new();
         let mut seen = Vec::new();
         let mut sizes = Vec::new();
-        for message in came {
+        for message in messages {
             let mailbox = self.holding(&message.remote);
             let role = message
                 .seen
@@ -429,7 +431,11 @@ impl Courier {
                 Bytes::Headers(raw) => (raw, true),
                 Bytes::Whole(raw) => (raw, false),
             };
-            let to = Destination { mailbox, role };
+            let to = Destination {
+                mailbox,
+                role,
+                came,
+            };
             let arrival = Arrival {
                 remote: message.remote,
                 raw,
@@ -588,6 +594,7 @@ impl Courier {
             let to = Destination {
                 role: self.filed(&mailbox),
                 mailbox: mailbox.clone(),
+                came: Came::Kept,
             };
             let stored = self.keep(to, arrivals, false, now).await?;
             report.unreadable(&mailbox, stored.unreadable);
@@ -632,22 +639,13 @@ impl Courier {
             .partition(|m| matches!(m.bytes, Bytes::None));
         let named: Vec<RemoteRef> = named.into_iter().map(|m| m.remote).collect();
         let mut report = SyncReport::default();
-        self.absorb(came, now, &mut report).await?;
-        let fetched = self
-            .headers(
-                pull,
-                &CancellationToken::new(),
-                &named,
-                Depth::Headers { or_whole: false },
-                now,
-                &mut report,
-            )
-            .await;
-        // Marked even when the rest failed: a later search finds them held, and marks nothing.
-        let mut write = self.store.write().await?;
-        message::mark_found(&mut write, &self.account, &report.arrived, now).await?;
-        write.commit().await?;
-        fetched?;
+        self.absorb(came, Came::Found, now, &mut report).await?;
+        if !named.is_empty() {
+            let depth = Depth::Headers { or_whole: false };
+            let Got { got, end } = pull.fetch(&named, depth, &CancellationToken::new()).await;
+            self.absorb(got, Came::Found, now, &mut report).await?;
+            end?;
+        }
         let mut hits = ServerHits {
             fetched: report.arrived.len(),
             more: total.saturating_sub(at.len() as u64),
@@ -1286,6 +1284,7 @@ impl Courier {
         let to = Destination {
             mailbox: self.holding(&remote),
             role,
+            came: Came::Kept,
         };
         crate::runtime::assemble::appended(
             &self.store,

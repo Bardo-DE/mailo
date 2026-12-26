@@ -28,6 +28,7 @@ async fn absorb_in(store: &Store, role: MailboxRole, arrivals: Vec<Arrival>) -> 
         Destination {
             mailbox: inbox(),
             role,
+            came: mail_core::Came::Kept,
         },
         None,
         arrivals,
@@ -162,6 +163,7 @@ async fn arrive_signed(store: &Store, role: MailboxRole, raw: Vec<u8>, uidl: &st
         Destination {
             mailbox: inbox(),
             role,
+            came: mail_core::Came::Kept,
         },
         None,
         vec![Arrival {

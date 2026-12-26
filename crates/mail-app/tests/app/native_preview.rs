@@ -209,6 +209,7 @@ async fn seeded(dir: &std::path::Path) -> Arc<Store> {
         Destination {
             mailbox: inbox,
             role: MailboxRole::Inbox,
+            came: mail_core::Came::Kept,
         },
         vec![arrival("big", rebuilt(&date(3)))],
         now,

@@ -583,3 +583,39 @@ async fn a_rule_acts_on_mail_the_pass_it_arrives_and_the_server_hears_it_once() 
     assert_eq!(commands_like(&heard, "UID STORE").len(), 1);
     assert_eq!(commands_like(&heard, "UID MOVE").len(), 1);
 }
+
+/// A pass that ended after storing new mail and before acting on it, as one stopped or cut off
+/// does: the next pass acts on that mail and says it arrived, and the one after does neither.
+#[tokio::test]
+async fn mail_a_pass_stored_and_never_judged_is_judged_by_the_next() {
+    let drop: Maildrop = Arc::new(Mutex::new(vec![(
+        1,
+        raw(1, "News <news@lists.example>", "this week"),
+    )]));
+    let port = serve(drop, Arc::default()).await;
+    let (_dir, store) = mail_core::fixtures::seed::open().await;
+    let store = Arc::new(store);
+    configure(&store, acct_account(), &plan(port), &caps()).await;
+    run(
+        &store,
+        &["rules", "add", "News", "from:lists.example", "--archive"],
+    )
+    .await
+    .unwrap();
+    let inbox = MailboxRef {
+        account: acct_account(),
+        path: "INBOX".to_owned(),
+    };
+    let cancel = CancellationToken::new();
+    let stored = engine(port, store.clone())
+        .sync(&inbox, &cancel, Timestamp::now(), 10)
+        .await
+        .unwrap();
+    assert_eq!(stored.arrived.len(), 1);
+
+    let report = one_pass(port, &store).await;
+    assert_eq!(report.counts.ruled.len(), 1, "{:?}", report.counts.ruled);
+    assert_eq!(report.counts.arrived, stored.arrived);
+    let report = one_pass(port, &store).await;
+    assert!(report.counts.ruled.is_empty() && report.counts.arrived.is_empty());
+}

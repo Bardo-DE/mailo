@@ -20,6 +20,7 @@ async fn deliver(store: &Store, path: &str, role: MailboxRole, uidl: &str, subje
                 path: path.to_owned(),
             },
             role,
+            came: mail_core::Came::Kept,
         },
         None,
         vec![Arrival {
@@ -114,6 +115,7 @@ async fn a_message_in_two_folders_is_stored_once_and_keeps_the_first_role() {
                     path: path.to_owned(),
                 },
                 role,
+                came: mail_core::Came::Kept,
             },
             None,
             vec![Arrival {

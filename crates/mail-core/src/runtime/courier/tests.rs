@@ -111,14 +111,16 @@ async fn what_a_search_brought_before_it_failed_is_marked_as_found() {
     let held = seed::message_ids(&store, &account).await;
     assert_eq!(held.len(), 1);
     let mut read = store.read().await.unwrap();
-    let thread = message::get(&mut read, held[0])
+    let thread = mail_store::message::get(&mut read, held[0])
         .await
         .unwrap()
         .expect("it is held")
         .record
         .thread;
     assert_eq!(
-        message::found_in(&mut read, &[thread]).await.unwrap(),
+        mail_store::message::found_in(&mut read, &[thread])
+            .await
+            .unwrap(),
         [thread]
     );
 }

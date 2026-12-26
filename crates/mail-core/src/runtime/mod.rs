@@ -31,7 +31,9 @@ pub(crate) mod turn;
 pub mod unsubscribe;
 pub mod wanted;
 
-pub use assemble::{Absorbed, Arrival, Destination, absorb, absorb_counted, absorb_into, assemble};
+pub use assemble::{
+    Absorbed, Arrival, Came, Destination, absorb, absorb_counted, absorb_into, assemble,
+};
 pub use error::{Logged, RuntimeError};
 pub use graph::GraphEngine;
 pub use imap::ImapEngine;

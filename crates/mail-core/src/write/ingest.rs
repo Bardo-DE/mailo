@@ -22,7 +22,7 @@ use mail_logic::ingest::{Expunged, Keyword};
 use mail_store::message::{Put, Record, Stored};
 use mail_store::{
     Store, StoreError, Write, account, blob, contact, folder, key, label, message, outbox, remote,
-    sync,
+    sync, unjudged,
 };
 
 /// How much of a raw message is read for its list headers. Header sections past this are rare
@@ -52,6 +52,29 @@ pub struct ChunkError {
     pub source: StoreError,
 }
 
+/// How the messages of an ingest that are new here came to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Came {
+    /// New mail: the junk filter, the rules and the notices are owed a look at it
+    /// ([`mail_store::unjudged`]).
+    Arrived,
+    /// A search of the server found it: old mail, listed where a search's finds are.
+    Found,
+    /// Neither: put there by this client, or known of already.
+    Kept,
+}
+
+/// [`ingest_as`] of what has not just arrived.
+pub async fn ingest(
+    store: &Store,
+    account: &AccountId,
+    ingest: Ingest,
+    rows: &[Row],
+    now: Timestamp,
+) -> Result<Ingested, ChunkError> {
+    ingest_as(store, account, ingest, rows, Came::Kept, now).await
+}
+
 /// Writes `ingest`, then lays still-pending local changes back over it, one transaction for each
 /// chunk. The rows go with the first chunk, with the messages they were learnt from; a pass that
 /// writes nothing else still writes them.
@@ -60,11 +83,12 @@ pub struct ChunkError {
 /// and split, a reader would see messages with no address until the last chunk landed.
 ///
 /// The folder the ingest is of, and the folder of each address in it, must be stored.
-pub async fn ingest(
+pub async fn ingest_as(
     store: &Store,
     account: &AccountId,
     ingest: Ingest,
     rows: &[Row],
+    came: Came,
     now: Timestamp,
 ) -> Result<Ingested, ChunkError> {
     let mut written = Ingested {
@@ -76,7 +100,7 @@ pub async fn ingest(
     };
     for (chunk, piece) in decide::pieces(ingest).into_iter().enumerate() {
         let rows = if chunk == 0 { rows } else { &[] };
-        match committed(store, account, piece, rows, now).await {
+        match committed(store, account, piece, rows, came, now).await {
             Ok((patch, keys_changed)) => {
                 written.patch.changes.extend(patch.changes);
                 written.keys_changed |= keys_changed;
@@ -99,10 +123,11 @@ async fn committed(
     account: &AccountId,
     chunk: Ingest,
     rows: &[Row],
+    came: Came,
     now: Timestamp,
 ) -> Result<(Patch, bool), StoreError> {
     let mut write = store.write().await?;
-    let done = ingest_chunk(&mut write, account, chunk, rows, now).await?;
+    let done = ingest_chunk(&mut write, account, chunk, rows, came, now).await?;
     write.commit().await?;
     Ok(done)
 }
@@ -141,6 +166,7 @@ pub async fn ingest_chunk(
     account: &AccountId,
     chunk: Ingest,
     rows: &[Row],
+    came: Came,
     now: Timestamp,
 ) -> Result<(Patch, bool), StoreError> {
     let mut done = Done::default();
@@ -153,7 +179,7 @@ pub async fn ingest_chunk(
         upsert_label(write, label).await?;
         done.changes.push(Change::LabelUpsert(label.clone()));
     }
-    arrive(write, account, &chunk.messages, now, &mut done).await?;
+    arrive(write, account, &chunk.messages, came, now, &mut done).await?;
     // What the messages taught about keys, against the keys as they stand with these messages
     // written. A lesson that cannot be kept is no reason to lose the mail it came with.
     let keys_changed = learn_keys(write, rows).await?;
@@ -230,11 +256,24 @@ async fn arrive(
     write: &mut Write,
     account: &AccountId,
     messages: &[Fetched],
+    came: Came,
     now: Timestamp,
     done: &mut Done,
 ) -> Result<(), StoreError> {
     let written: Vec<&Message> = messages.iter().map(|fetched| &fetched.message).collect();
     let puts = put_messages(write, account, &written, now, done).await?;
+    let new: Vec<MessageId> = puts
+        .iter()
+        .filter_map(|put| match put {
+            Put::Inserted(id) => Some(*id),
+            Put::Filled(_) | Put::Held(_) => None,
+        })
+        .collect();
+    match came {
+        Came::Arrived => unjudged::mark(write, account, &new).await?,
+        Came::Found => message::mark_found(write, account, &new, now).await?,
+        Came::Kept => {}
+    }
     for (fetched, put) in messages.iter().zip(puts) {
         remote::put(write, account, &fetched.remote, put.id()).await?;
         learn_message(write, account, put.id(), &fetched.message, fetched.raw).await?;

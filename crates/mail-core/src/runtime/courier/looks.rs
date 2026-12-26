@@ -10,6 +10,7 @@ use crate::runtime::assemble::{Arrival, Destination, absorb_rebuilt_into};
 use crate::runtime::pass::keep_server_sizes;
 use crate::runtime::wanted::{BANDS, UNREADABLE_RETRY, backlog, header_slice};
 use crate::runtime::{RuntimeError, SyncReport};
+use crate::write::Came;
 use jiff::Timestamp;
 use mail_backends::{Depth, Error, Gone, Got, Next, Page, Parts, Pull, Recheck, Start};
 use mail_domain::{
@@ -160,7 +161,7 @@ impl Courier {
                 }
                 let depth = Depth::Headers { or_whole: false };
                 let Got { got, end } = pull.fetch(&batch, depth, cancel).await;
-                match self.absorb(got, now, report).await {
+                match self.absorb(got, Came::Arrived, now, report).await {
                     Ok(()) => {}
                     // Stored in part, and the report says so.
                     Err(RuntimeError::Ingest(_)) => return Ok(false),
@@ -379,6 +380,7 @@ impl Courier {
             let to = Destination {
                 role: self.filed(&mailbox),
                 mailbox,
+                came: Came::Kept,
             };
             let arrival = vec![Arrival { remote, raw }];
             absorb_rebuilt_into(&self.store, self.account.clone(), to, arrival, now).await?;

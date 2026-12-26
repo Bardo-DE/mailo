@@ -62,6 +62,7 @@ async fn deliver_to(store: &Store, account: AccountId, path: &str, uid: u32, sub
                 path: path.to_owned(),
             },
             role,
+            came: mail_core::Came::Kept,
         },
         None,
         vec![Arrival {

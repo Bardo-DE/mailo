@@ -40,6 +40,7 @@ pub mod testing;
 pub mod thread;
 mod topics;
 mod transaction;
+pub mod unjudged;
 pub mod view;
 
 use std::path::{Path, PathBuf};

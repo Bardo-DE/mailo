@@ -115,6 +115,7 @@ pub async fn sent_copy(store: &Store, uidl: &str, raw: &[u8]) {
                 path: "Sent".to_owned(),
             },
             role: MailboxRole::Sent,
+            came: mail_core::Came::Kept,
         },
         Some(SyncCursor::Pop),
         vec![Arrival {
