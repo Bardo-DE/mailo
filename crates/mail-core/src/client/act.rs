@@ -46,7 +46,7 @@ pub struct Perform {
 
 /// What was applied, each with what takes it back, and what was refused, each with why, in the
 /// order they were asked for. What was refused changed nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[must_use]
 pub struct Performed {
     pub done: Vec<(On, Op, Undo)>,

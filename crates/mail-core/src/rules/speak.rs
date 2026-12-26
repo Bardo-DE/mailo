@@ -88,6 +88,13 @@ async fn message_of(store: &Store, id: MessageId) -> Result<Message, StoreError>
         .ok_or(StoreError::NotFound { what: "message" })
 }
 
+/// Whether the account of `message` may send now, asked before a draft is made that would be left
+/// behind unsent, or a sender recorded as answered who was not.
+async fn may_send(store: &Store, message: &Message) -> Result<(), CoreError> {
+    let accounts = crate::gather::acting_accounts(&mut store.read().await?).await?;
+    crate::compose::freeze::sends_from(&message.account, &accounts)
+}
+
 /// Make `draft` the rule's, not a person's, and queue it.
 async fn send(
     store: &Store,
@@ -130,6 +137,7 @@ async fn forward(
     if message.from.as_ref().is_some_and(|from| from.email == to) {
         return Ok(());
     }
+    may_send(store, &message).await?;
     if guard::guard(store, one, &message, own, occasion, now)
         .await
         .is_err()
@@ -160,6 +168,7 @@ async fn reply(
     .into_iter()
     .find(|kept| kept.name == template)
     .ok_or_else(|| CoreError::from(RuleError::NoTemplate(template.to_owned())))?;
+    may_send(store, &message).await?;
     // Last: it is what records the sender as answered.
     if guard::guard(store, one, &message, own, occasion, now)
         .await

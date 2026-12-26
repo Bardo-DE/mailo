@@ -254,6 +254,7 @@ impl ContactOps<'_> {
     ) -> Result<(), ConsentError> {
         let mail = self.0;
         let roster = mail.roster().await.map_err(stored)?;
+        crate::sync::unpaused(&roster, account).map_err(stored)?;
         let owner = crate::sync::connected_one(&roster, account).ok_or(ConsentError::NotOffered)?;
         let service = offered(mail, &owner).ok_or(ConsentError::NotOffered)?;
         if ask == Ask::Again || !permitted(mail, &owner, service).await {

@@ -165,6 +165,7 @@ impl crate::mail::RuleOps<'_> {
         takeover: Takeover,
     ) -> Result<Pushed, CoreError> {
         let mail = self.0;
+        crate::sync::unpaused(&mail.roster().await?, &account.id)?;
         pushed(
             mail.store(),
             &mail.vault(),
@@ -208,6 +209,13 @@ impl crate::mail::RuleOps<'_> {
     /// JMAP `VacationResponse`, or Exchange's automatic replies. See [`put_away`].
     pub async fn put_away(&self, account: &mail_logic::accounts::Configured) -> PushDone {
         let mail = self.0;
+        let free = mail
+            .roster()
+            .await
+            .and_then(|roster| crate::sync::unpaused(&roster, &account.id));
+        if let Err(why) = free {
+            return PushDone::NotPushed(why);
+        }
         put_away(
             mail.store(),
             mail.vault(),
@@ -268,7 +276,7 @@ pub async fn run_vacation(
             from,
             until,
         } => {
-            let account = super::pick(accounts, account.as_deref())?;
+            let account = super::pick_reached(accounts, account.as_deref())?;
             // Refused before anything is kept: a reply nobody will send is worse than none,
             // because the user believes it is going out.
             away_server(&account.plan).map_err(|why| {
@@ -300,7 +308,7 @@ pub async fn run_vacation(
             Ok(VacationDone::On { kept, pushed })
         }
         VacationCmd::Off { account } => {
-            let account = super::pick(accounts, account.as_deref())?;
+            let account = super::pick_reached(accounts, account.as_deref())?;
             let had = vacation_of(store, &account.id).await?.is_some();
             keep_vacation(store, &account.id, None, now).await?;
             // Off says nothing to a server that was never told: a reply set elsewhere stays.
@@ -455,7 +463,7 @@ pub async fn run_sieve(
 ) -> Result<SieveDone, CoreError> {
     match command {
         SieveCmd::Push { account, takeover } => {
-            let account = super::pick(accounts, account.as_deref())?;
+            let account = super::pick_reached(accounts, account.as_deref())?;
             let pushed = pushed(store, secrets, &account, *takeover, saved, now).await?;
             Ok(SieveDone::Pushed {
                 address: account.address,
@@ -463,7 +471,7 @@ pub async fn run_sieve(
             })
         }
         SieveCmd::Status { account } => {
-            let account = super::pick(accounts, account.as_deref())?;
+            let account = super::pick_reached(accounts, account.as_deref())?;
             status(store, secrets, &account, saved, now)
                 .await
                 .map(SieveDone::Status)

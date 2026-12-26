@@ -18,11 +18,10 @@ use dioxus::prelude::*;
 use email_headers::Unsubscribe;
 use jiff::Timestamp;
 use mail_core::client::Client;
+use mail_core::client::Perform;
 use mail_core::client::message::Looks;
 use mail_core::client::unsubscribe::{Found, Outcome};
-use mail_core::client::{Acted, Perform};
 use mail_domain::*;
-use mail_logic::undo::Undo;
 use mail_ui_kit::view::Shell;
 
 // A thread's way out of its list, with the name the alert and the toast call the list by.
@@ -178,17 +177,18 @@ pub async fn archive_list(client: &Client, shell: Signal<Shell>, sender: &str, l
     });
     let list = list.to_owned();
     mail_ui_kit::motion::when_done(ticket, move |acted| {
-        let undone: Vec<Undo> = match acted {
-            Some(Acted { done, .. }) => done.done.into_iter().map(|(.., undo)| undo).collect(),
-            None => Vec::new(),
+        // A client that has stopped did nothing.
+        let done = acted.map(|acted| acted.done).unwrap_or_default();
+        let kept = if done.done.is_empty() && done.refused.is_empty() {
+            mail_ui_kit::motion::tell_through(motion, format!("Nothing left from {list}"));
+            None
+        } else {
+            let say = |_: &Op, count| match count {
+                1 => format!("Archived 1 conversation from {list}"),
+                n => format!("Archived {n} conversations from {list}"),
+            };
+            mail_ui_kit::motion::performed(motion, shell, done, say).1
         };
-        let count = undone.len();
-        let text = match count {
-            0 => format!("Nothing left from {list}"),
-            1 => format!("Archived 1 conversation from {list}"),
-            n => format!("Archived {n} conversations from {list}"),
-        };
-        let kept = mail_ui_kit::motion::record_through(motion, shell, undone, text);
         mail_ui_kit::motion::end(motion, shell, gesture, kept);
     });
 }

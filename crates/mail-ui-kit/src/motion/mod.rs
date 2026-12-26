@@ -348,7 +348,11 @@ pub(crate) fn act_saying(
         hiding.settle(Some(generation), &refused);
         // One refused is still there to be read.
         let onward = onward.filter(|onward| !refused.iter().any(|on| on.holds(onward.from())));
-        let (applied, kept) = performed(motion, shell, done, hours, instead);
+        let (applied, kept) = performed(motion, shell, done, |op, count| {
+            instead.unwrap_or_else(|| {
+                copy::toasts::performed_on(op, count, &jiff::tz::TimeZone::system(), hours)
+            })
+        });
         end(motion, shell, gesture, kept);
         if let Some(onward) = onward {
             onward.go(shell);
@@ -381,15 +385,15 @@ pub fn end(motion: Option<Motion>, shell: Signal<Shell>, gesture: u64, kept: Opt
     }
 }
 
-/// Keep what `performed` takes back as one entry and say it, with why anything was refused: what an
+/// Keep what `performed` takes back as one entry and say it, in the words `say` has for the op and
+/// how many it was applied to, with why anything was refused: what an
 /// op applied comes to in the window. Returns how many were applied, and the handle of the entry
 /// kept.
-fn performed(
+pub fn performed(
     motion: Option<Motion>,
     shell: Signal<Shell>,
     Performed { done, refused }: Performed,
-    hours: mail_logic::when::HourCycle,
-    instead: Option<String>,
+    say: impl FnOnce(&Op, usize) -> String,
 ) -> (usize, Option<UndoHandle>) {
     let count = done.len();
     let Some((_, op, _)) = done.first() else {
@@ -398,10 +402,7 @@ fn performed(
         }
         return (0, None);
     };
-    let said = instead.unwrap_or_else(|| {
-        copy::toasts::performed_on(op, count, &jiff::tz::TimeZone::system(), hours)
-    });
-    let said = with_refused(said, &refused);
+    let said = with_refused(say(op, count), &refused);
     let undos = done.into_iter().map(|(.., undo)| undo).collect();
     match record_through(motion, shell, undos, said) {
         Some(handle) => (count, Some(handle)),

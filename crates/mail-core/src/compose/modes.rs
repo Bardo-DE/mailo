@@ -203,13 +203,8 @@ pub async fn redirect(
 ) -> Result<Redirected, CoreError> {
     let original = message_of(write, message).await?;
     let account = original.account.clone();
+    super::freeze::sends_from(&account, &crate::gather::acting_accounts(write).await?)?;
     let stored = mail_store::account::get(write, &account).await?;
-    if stored
-        .as_ref()
-        .is_some_and(|stored| !stored.plan.incoming.caps().has_server)
-    {
-        return Err(crate::runtime::RuntimeError::NoServer("send from").into());
-    }
     if let Some(stored) = stored.filter(|stored| stored.plan.outgoing == Outgoing::Graph) {
         return Err(CoreError::from(DraftError::RedirectThroughGraph {
             address: stored.plan.address,

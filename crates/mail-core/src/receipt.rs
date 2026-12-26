@@ -121,6 +121,10 @@ pub async fn answer(
     };
 
     let settled = if answer == ReceiptAnswer::Sent {
+        crate::compose::freeze::sends_from(
+            &original.account,
+            &crate::gather::acting_accounts(write).await?,
+        )?;
         let raw = original
             .body
             .raw()

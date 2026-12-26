@@ -61,18 +61,29 @@ pub async fn remove(write: &mut Write, id: NotDoneId) -> Result<(), StoreError> 
     Ok(())
 }
 
-/// Keeps that `entry` was given up, for `why`. Not a message's sending, which its draft says
-/// itself, nor a draft's copy, which the next edit puts up again.
+/// Whether `op` is a change the person made and would miss. Not a message's sending, which its
+/// draft says itself; not a draft's copy, which the next edit puts up again; and not what mailo
+/// marks by itself, that a message was read, answered or its receipt sent, which stays marked
+/// wherever it can be and is no news where it cannot.
+fn missed(op: &ProtoOp) -> bool {
+    !matches!(
+        op,
+        ProtoOp::Submit { .. }
+            | ProtoOp::KeepDraft { .. }
+            | ProtoOp::DropDraft { .. }
+            | ProtoOp::SetKeyword { .. }
+            | ProtoOp::SetFlags { star: None, .. }
+    )
+}
+
+/// Keeps that `entry` was given up, for `why`, when its change is one the person would miss.
 pub(crate) async fn keep(
     write: &mut Write,
     entry: &Entry,
     why: &str,
     now: Timestamp,
 ) -> Result<(), StoreError> {
-    if matches!(
-        entry.op,
-        ProtoOp::Submit { .. } | ProtoOp::KeepDraft { .. } | ProtoOp::DropDraft { .. }
-    ) {
+    if !missed(&entry.op) {
         return Ok(());
     }
     sqlx::query(INSERT)

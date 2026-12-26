@@ -60,15 +60,29 @@ async fn queue_read(
     forward: Option<UndoId>,
     now: i64,
 ) -> OutboxId {
+    let read = (Some(ReadState::Read), None);
+    queue_flags(store, ada, messages, read, undo, forward, now).await
+}
+
+/// Queues setting `flags` on `messages`, with `undo`, at `now` milliseconds.
+async fn queue_flags(
+    store: &Store,
+    ada: &AccountId,
+    messages: &[MessageId],
+    (read, star): (Option<ReadState>, Option<Star>),
+    undo: Vec<Change>,
+    forward: Option<UndoId>,
+    now: i64,
+) -> OutboxId {
     let intent = RemoteIntent::SetFlags {
         messages: messages.to_vec(),
-        read: Some(ReadState::Read),
-        star: None,
+        read,
+        star,
     };
     let op = ProtoOp::SetFlags {
         remotes: Vec::new(),
-        read: Some(ReadState::Read),
-        star: None,
+        read,
+        star,
     };
     let undo = patch(undo);
     let (id, _) = committed!(store, w => enqueue(&mut w, &Queued {
@@ -536,11 +550,17 @@ async fn what_a_server_refused_is_kept_until_it_is_put_away() {
         let mut read = store.read().await.unwrap();
         crate::not_done::list(&mut read).await.unwrap()
     };
-    let id = queue_read(&store, &ada, &messages, unread_undo(&messages), None, 1_000).await;
     let refused = |retry| Settle::Failed {
         reason: "read-only".to_owned(),
         retry,
     };
+    // That it was read is marked by mailo itself: no news where it cannot be.
+    let id = queue_read(&store, &ada, &messages, unread_undo(&messages), None, 1_000).await;
+    settle_as(&store, id, refused(Retry::Fatal), 1_500).await;
+    assert_eq!(kept().await, []);
+    let starred = (None, Some(Star::Starred));
+    let unstar = vec![Change::MessageStar(messages[0], Star::Unstarred)];
+    let id = queue_flags(&store, &ada, &messages, starred, unstar, None, 1_600).await;
     settle_as(&store, id, refused(Retry::Now), 2_000).await;
     assert_eq!(kept().await, [], "still to be tried");
     settle_as(&store, id, refused(Retry::Fatal), 3_000).await;

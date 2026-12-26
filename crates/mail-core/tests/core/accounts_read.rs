@@ -271,3 +271,29 @@ async fn a_call_for_an_account_not_connected_or_not_stored_is_gone() {
         );
     }
 }
+
+/// Whatever would connect for a paused account is refused, and says so by its address.
+#[tokio::test]
+async fn nothing_connects_for_a_paused_account() {
+    use mail_core::account::AccountError;
+    use mail_core::error::CoreError;
+    let (_dir, store) = four().await;
+    set_syncing(&store, id(1), Syncing::Paused).await;
+    let mail = mail_core::Mail::new(
+        std::sync::Arc::new(store),
+        tokio::runtime::Handle::current(),
+    );
+    let paused = |done: Result<(), CoreError>| {
+        assert!(
+            matches!(done, Err(CoreError::Account(AccountError::Paused { .. }))),
+            "{done:?}"
+        );
+    };
+    let sync = mail.sync();
+    paused(
+        sync.folder_now(id(1), "Lists", Default::default())
+            .await
+            .map(drop),
+    );
+    paused(sync.drain(id(1)).await.map(drop));
+}

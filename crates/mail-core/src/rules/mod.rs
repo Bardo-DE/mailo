@@ -87,6 +87,17 @@ pub(crate) fn pick(
     }
 }
 
+/// [`pick`], to connect to its server for now: refused for a paused one
+/// ([`crate::sync::unpaused`]).
+fn pick_reached(
+    accounts: &Accounts,
+    named: Option<&str>,
+) -> Result<mail_logic::accounts::Configured, CoreError> {
+    let picked = pick(accounts, named)?;
+    crate::sync::unpaused(accounts, &picked.id)?;
+    Ok(picked)
+}
+
 /// An account's rules, in the order they run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccountRules {

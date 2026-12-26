@@ -281,6 +281,8 @@ fn admits(view: &ThreadView, act: &Act, labels: &[Label]) -> Result<(), Refused>
         }
     };
     match &act.op {
+        // Out of Trash or Spam it is filed rather than put back: a row dragged onto Archive.
+        Op::Archive if matches!(here, Whereabouts::Trash | Whereabouts::Spam) => Ok(()),
         Op::Archive => moves(OpKind::Archive, Whereabouts::Archive),
         Op::Trash => moves(OpKind::Trash, Whereabouts::Trash),
         Op::Spam => moves(OpKind::Spam, Whereabouts::Spam),
@@ -694,11 +696,8 @@ mod tests {
         let cases = [
             (Inbox, Op::Archive, None),
             (Archive, Op::Archive, Some(Refused::Already)),
-            (
-                Trash,
-                Op::Archive,
-                Some(Refused::NotOffered(OpKind::Archive)),
-            ),
+            (Trash, Op::Archive, None),
+            (Spam, Op::Archive, None),
             (
                 Sent,
                 Op::Archive,

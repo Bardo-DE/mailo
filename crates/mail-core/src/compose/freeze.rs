@@ -75,13 +75,18 @@ pub fn admits(draft: &Draft, accounts: &Accounts) -> Result<(), CoreError> {
         | SendState::Failed { .. }
         | SendState::Editing => {}
     }
-    // Refused before anything is built or queued: an entry in the outbox of an account with no
-    // server would sit there for ever, and the draft would say "queued" the whole time.
-    if !accounts.has_server(&draft.account) {
+    sends_from(&draft.account, accounts)
+}
+
+/// Whether anything may be sent from `account` among `accounts`: a draft, a message redirected, a
+/// receipt. Asked before anything is built or queued, because an entry in the outbox of an account
+/// with no server would sit there for ever, and of a paused one until it is resumed, saying
+/// "queued" the whole time.
+pub fn sends_from(account: &mail_domain::AccountId, accounts: &Accounts) -> Result<(), CoreError> {
+    if !accounts.has_server(account) {
         return Err(crate::runtime::RuntimeError::NoServer("send from").into());
     }
-    // So would one of a paused account, until it is no longer paused.
-    if let Some(account) = accounts.get(&draft.account)
+    if let Some(account) = accounts.get(account)
         && account.paused
     {
         return Err(CoreError::from(DraftError::AccountPaused {

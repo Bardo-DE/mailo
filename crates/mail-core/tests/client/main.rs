@@ -552,6 +552,124 @@ fn what_one_action_did_is_taken_back_in_one_commit() {
     assert_eq!(took.generation.0, before.0 + 1);
 }
 
+/// The commit of `Perform` for `op` on each of `threads`, and what came of it.
+fn performed(
+    client: &Client,
+    threads: &[mail_domain::ThreadId],
+    op: &mail_domain::Op,
+) -> mail_core::client::act::Performed {
+    done(
+        client.act(mail_core::client::Perform {
+            ops: threads
+                .iter()
+                .map(|thread| (mail_domain::On::Conversation(*thread), op.clone()))
+                .collect(),
+            then_erase: false,
+        }),
+    )
+    .expect("done")
+    .done
+}
+
+/// What `why` refuses, as the act says it.
+fn refusal(why: &mail_core::client::CallError) -> mail_logic::act::Refused {
+    match why.fault() {
+        mail_core::client::Fault::Refused(why) => *why,
+        other => panic!("not a refusal: {other:?}"),
+    }
+}
+
+#[test]
+fn one_refused_among_several_says_why_and_keeps_no_other_from_being_done_or_taken_back() {
+    use mail_domain::{On, Op};
+    use mail_logic::act::Refused;
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    add(&store, 1, "one@example.test");
+    let here = seed_conversation(&store);
+    let gone = mail_domain::ThreadId::generate();
+
+    let first = performed(&client, &[gone, here], &Op::Archive);
+    let [(on, _, undo)] = &first.done[..] else {
+        panic!("one done: {first:?}");
+    };
+    assert_eq!(*on, On::Conversation(here));
+    let [(on, why)] = &first.refused[..] else {
+        panic!("one refused: {first:?}");
+    };
+    assert_eq!((*on, refusal(why)), (On::Conversation(gone), Refused::Gone));
+    let again = performed(&client, &[here], &Op::Archive);
+    assert_eq!(refusal(&again.refused[0].1), Refused::Already);
+
+    // Nothing in the inbox is there to delete for good, and the one that is not there is said too.
+    let erased = done(client.act(mail_core::client::Destroy(vec![
+        On::Conversation(here),
+        On::Conversation(gone),
+    ])))
+    .expect("done")
+    .done;
+    let why: Vec<_> = erased.refused.iter().map(|(_, why)| refusal(why)).collect();
+    assert_eq!(why, [Refused::NothingToDelete, Refused::Gone]);
+    let back = done(client.act(mail_core::client::TakeBack(vec![undo.clone()])))
+        .expect("done")
+        .done;
+    assert_eq!((back.back.len(), back.refused.len()), (1, 0));
+}
+
+#[test]
+fn what_a_server_turned_down_is_listed_for_the_accounts_shown_until_it_is_put_away() {
+    use mail_core::client::query::NotDone;
+    use mail_domain::{Op, Retry, Star};
+    use mail_logic::scope::Scope;
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let one = imap_account(&store, 1);
+    let thread = mail_domain::ThreadId::generate();
+    let record = seed::record(&one, thread, 1);
+    let at = mail_domain::RemoteRef::Imap {
+        mailbox: "INBOX".to_owned(),
+        uidvalidity: 1,
+        uid: 1,
+    };
+    run(async {
+        seed::put(&store, std::slice::from_ref(&record)).await;
+        seed::folders(&store, &one, &["INBOX"]).await;
+        seed::remote_at(&store, &one, &at, record.id).await;
+    });
+    let refused = |op: Op| {
+        assert_eq!(performed(&client, &[thread], &op).done.len(), 1, "{op:?}");
+        run(async {
+            in_write!(store, |write| {
+                let due = mail_store::outbox::due(&mut write, &one, Timestamp::MAX)
+                    .await
+                    .unwrap();
+                let settled = mail_store::outbox::Settle::Failed {
+                    reason: "read-only".to_owned(),
+                    retry: Retry::Fatal,
+                };
+                mail_store::outbox::settle(&mut write, due[0].id, settled, Timestamp::now())
+                    .await
+                    .unwrap()
+            })
+        });
+    };
+    let kept = |scope: Scope| client.live(NotDone(scope)).wait().to_vec();
+    // That it was read is mailo's own to mark, and no news.
+    refused(Op::SetRead(ReadState::Read));
+    assert!(kept(Scope::All).is_empty());
+    refused(Op::SetStar(Star::Starred));
+    let listed = kept(Scope::Accounts(vec![one.clone()]));
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].why, "read-only");
+    assert!(kept(Scope::Accounts(vec![account(9)])).is_empty());
+
+    done(client.act(mail_core::client::act::PutAway(vec![listed[0].id])))
+        .expect("done")
+        .done
+        .unwrap();
+    until("put away", || kept(Scope::All).is_empty());
+}
+
 #[test]
 fn what_was_given_before_a_stop_is_still_done() {
     let (store, _dir) = on_disk();

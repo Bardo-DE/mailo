@@ -143,13 +143,25 @@ impl ContactOps<'_> {
                 return Ok(Synced::NothingYet);
             }
             let mut synced = Vec::new();
-            for source in listed.iter().filter(|source| source.enabled) {
+            let roster = mail.roster().await?;
+            // A paused account's books wait for it, and keep no other from being synced.
+            let waits = |source: &Source| {
+                source
+                    .account()
+                    .is_some_and(|owner| crate::sync::unpaused(&roster, owner).is_err())
+            };
+            for source in listed
+                .iter()
+                .filter(|source| source.enabled && !waits(source))
+            {
                 synced.extend(run(mail, source).await?);
             }
             return Ok(Synced::Books(synced));
         };
-        let accounts = crate::sync::connected(&mail.roster().await?);
+        let roster = mail.roster().await?;
+        let accounts = crate::sync::connected(&roster);
         let owner = owner_of(&accounts, account)?;
+        crate::sync::unpaused(&roster, &owner.id)?;
         let start = parse_url(url)?;
         let found = find(mail, Some(owner), &owner.id, user, &start).await?;
         let listed = contact::sources(&mut mail.store().read().await?).await?;

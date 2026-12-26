@@ -121,7 +121,9 @@ pub async fn sweep_in(write: &mut Write, now: Timestamp) -> Result<Swept, CoreEr
     for held in held(write).await {
         match landed(write, &held).await? {
             Some(thread) => {
-                crate::snooze::set(write, thread, remind(held.at, held.set), now).await?;
+                if !moved_on(write, thread, remind(held.at, held.set), now).await? {
+                    continue;
+                }
                 release(write, held.draft).await?;
                 swept.attached.push(thread);
             }
@@ -146,7 +148,9 @@ pub async fn sweep_in(write: &mut Write, now: Timestamp) -> Result<Swept, CoreEr
         if next == summary.follow_up {
             continue;
         }
-        crate::snooze::set(write, summary.id, Op::SetFollowUp(next), now).await?;
+        if !moved_on(write, summary.id, Op::SetFollowUp(next), now).await? {
+            continue;
+        }
         match next {
             FollowUp::Inactive => swept.cleared.push(summary.id),
             FollowUp::Returned { .. } => swept.returned.push(ThreadSummary {
@@ -157,6 +161,24 @@ pub async fn sweep_in(write: &mut Write, now: Timestamp) -> Result<Swept, CoreEr
         }
     }
     Ok(swept)
+}
+
+/// Do `op` to `thread`, and whether it was done. One conversation refused, as one of an account
+/// whose row will not read is, is logged and keeps no other from being swept.
+async fn moved_on(
+    write: &mut Write,
+    thread: ThreadId,
+    op: Op,
+    now: Timestamp,
+) -> Result<bool, CoreError> {
+    match crate::snooze::set(write, thread, op, now).await {
+        Ok(()) => Ok(true),
+        Err(CoreError::Act(why)) => {
+            log::warn!("a reminder could not be moved on: {why}");
+            Ok(false)
+        }
+        Err(other) => Err(other),
+    }
 }
 
 /// When the next sweep has something to do on its own: the soonest reminder still waiting.

@@ -82,18 +82,22 @@ pub(crate) async fn reached(
     accounts: &Accounts,
     id: &AccountId,
 ) -> Result<Configured, CoreError> {
-    if let Some(account) = accounts.get(id)
-        && account.paused
-    {
-        return Err(CoreError::from(AccountError::Paused {
-            address: account.address.clone(),
-        }));
-    }
+    unpaused(accounts, id)?;
     match connected_one(accounts, id) {
         Some(account) => Ok(account),
         None => Err(crate::gather::unreadable(store, id)
             .await
             .unwrap_or_else(|| AccountError::Gone.into())),
+    }
+}
+
+/// Refused for a paused account, which nothing connects for until it is resumed.
+pub(crate) fn unpaused(accounts: &Accounts, id: &AccountId) -> Result<(), CoreError> {
+    match accounts.get(id) {
+        Some(account) if account.paused => Err(CoreError::from(AccountError::Paused {
+            address: account.address.clone(),
+        })),
+        _ => Ok(()),
     }
 }
 
