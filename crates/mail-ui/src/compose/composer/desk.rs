@@ -17,7 +17,7 @@ use mail_core::client::{Fault, Watch};
 use mail_domain::{DraftId, ThreadId};
 
 use super::life;
-use super::page::{Page, Phase, Saved, When};
+use super::page::{Notice, Page, Phase, Saved, When};
 use super::recipients::commit_typed;
 use crate::compose::spelling;
 use mail_ui_kit::appearance::WindowDirs;
@@ -222,7 +222,7 @@ async fn autosave(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
                     page.write().saved = Saved::Clean(written.fingerprint());
                 }
                 Ok(_) => {}
-                Err(why) => page.write().notice = Some(why),
+                Err(why) => page.write().notice = Some(Notice::Failed(why)),
             }
         }
         last = edits;
@@ -273,7 +273,7 @@ async fn follow(desk: Desk, draft: DraftId, mut page: Signal<Page>) -> bool {
         taken.saved = Saved::Dirty;
         let stamp = life::stamp(&client);
         if let Err(why) = life::save_stamped(&client, &taken, stamp, Timestamp::now()).await {
-            page.write().notice = Some(why);
+            page.write().notice = Some(Notice::Failed(why));
             return false;
         }
     }
@@ -283,7 +283,9 @@ async fn follow(desk: Desk, draft: DraftId, mut page: Signal<Page>) -> bool {
         next.draft = own;
         // Written again where it now is, with whatever was typed since.
         next.saved = Saved::Dirty;
-        next.notice = Some(mail_ui_model::copy::empty::DRAFT_KEPT_APART.to_owned());
+        next.notice = Some(Notice::Told(
+            mail_ui_model::copy::empty::DRAFT_KEPT_APART.to_owned(),
+        ));
         move_page(desk, draft, Some(next));
         return true;
     }

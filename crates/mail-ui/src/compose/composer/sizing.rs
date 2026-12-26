@@ -19,6 +19,7 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
 use super::page::{Float, Guard, Page};
+use mail_ui_kit::banner::BannerButton;
 use mail_ui_kit::menu::{Floating, MenuItem, Right};
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
@@ -209,18 +210,13 @@ pub(super) fn TooLarge(page: Signal<Page>, on_anyway: EventHandler<()>) -> Eleme
             text,
             actions: rsx! {
                 if let Some((size, words)) = smaller {
-                    Button {
-                        label: words.clone(),
-                        onclick: on_primary(move || choose(&mut page.write(), size)),
-                        common: Common { aria_label: Some(words), ..Common::default() },
+                    BannerButton {
+                        label: words,
+                        onpress: move |()| choose(&mut page.write(), size),
                     }
                 }
                 if stopped {
-                    Button {
-                        label: copy::controls::SEND_ANYWAY,
-                        onclick: on_primary(move || on_anyway.call(())),
-                        common: Common { aria_label: Some(copy::controls::SEND_ANYWAY.to_owned()), ..Common::default() },
-                    }
+                    BannerButton { label: copy::controls::SEND_ANYWAY, onpress: on_anyway }
                 }
             },
         }

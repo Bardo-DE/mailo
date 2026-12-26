@@ -236,6 +236,12 @@
   flex: none;
   padding: 0 var(--s-10) var(--s-8) calc(var(--s-4) + var(--hair) + var(--s-11) + 2 * var(--s-10));
 }
+/* What a server refused, over the rows and in from the list's edges as they are. */
+.list-said {
+  flex: none;
+  width: calc(100% - 2 * var(--s-10));
+  margin: 0 var(--s-10) var(--s-8);
+}
 /* What the accounts are doing: a bar across the list's top, under its toolbar, while a download
    counts (its words are the sidebar's sync mark's tip), the placeholder rows before the first
    mail. Layout only. */

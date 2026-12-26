@@ -3,7 +3,7 @@
 //! rule and the choice of which range an event acts on.
 
 use super::float;
-use super::page::Page;
+use super::page::{Notice, Page};
 use mail_logic::editor::{InputEvent, Range};
 use mail_ui_model::copy;
 
@@ -76,7 +76,7 @@ fn apply(page: &mut Page, event: &InputEvent, at_ms: u64) {
     let keeps_selection = event.input_type.starts_with("format");
     if let Err(why) = page.session.handle(event, at_ms) {
         log::warn!("composer: an edit was refused: {why}");
-        page.notice = Some(copy::toasts::EDIT_REFUSED.to_owned());
+        page.notice = Some(Notice::Failed(copy::toasts::EDIT_REFUSED.to_owned()));
         return;
     }
     if !keeps_selection {

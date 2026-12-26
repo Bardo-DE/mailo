@@ -11,13 +11,11 @@ use mail_domain::Message;
 use mail_logic::reader::FrameBody;
 use mail_logic::trust::links_of;
 use mail_logic::trust::warnings::{Finding, Known, Sent, findings};
-use mail_ui_kit::press::on_primary;
+use mail_ui_kit::banner::BannerButton;
 use mail_ui_model::copy;
 use mail_ui_model::settings::MailSettings;
 use std::sync::Arc;
-use ui_components::components::controls::button_model::Bezel;
 use ui_components::prelude::*;
-use ui_components::root::common::Common;
 
 /// The warning over `message`, if there is anything to warn about. `known` is `None` until the
 /// person's correspondents are read, and nothing is judged before then; `reported` says the
@@ -97,13 +95,13 @@ pub fn Warning(
                 detail: Some(TextLine::from(detail)),
                 actions: (count > 0 || excusable.is_some()).then(|| rsx! {
                     if count > 0 {
-                        Press {
+                        BannerButton {
                             label: if all() { copy::warnings::SHOW_FEWER.to_owned() } else { copy::warnings::show_more(count) },
                             onpress: move |()| all.toggle(),
                         }
                     }
                     if let Some(address) = excusable.clone() {
-                        Press {
+                        BannerButton {
                             label: copy::warnings::SENDER_IS_FINE.to_owned(),
                             onpress: move |()| {
                                 let address = address.clone();
@@ -122,19 +120,6 @@ pub fn Warning(
                     Also { finding: finding.clone() }
                 }
             }
-        }
-    }
-}
-
-/// One of the banner's buttons.
-#[component]
-fn Press(label: String, onpress: EventHandler<()>) -> Element {
-    rsx! {
-        Button {
-            bezel: Bezel::Inline,
-            label: label.clone(),
-            common: Common { aria_label: Some(label), ..Common::default() },
-            onclick: on_primary(move || onpress.call(())),
         }
     }
 }

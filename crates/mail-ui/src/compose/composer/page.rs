@@ -39,6 +39,15 @@ pub(super) fn day_of(at: Timestamp, zone: &TimeZone) -> String {
     at.to_zoned(zone.clone()).strftime("%a %-d %b").to_string()
 }
 
+/// What the page says over its body, until it is put away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Notice {
+    /// Something asked of the page was not done, and why.
+    Failed(String),
+    /// Something the person is told, with nothing wrong.
+    Told(String),
+}
+
 /// When Send sends. A scheduled send is held in the outbox until then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
@@ -415,7 +424,7 @@ pub struct Page {
     /// it comes, unless something else is typed there first.
     pub awaiting: Option<List>,
     pub misread: Option<Misread>,
-    pub notice: Option<String>,
+    pub notice: Option<Notice>,
 }
 
 impl Page {

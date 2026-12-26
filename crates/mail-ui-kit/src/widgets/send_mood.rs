@@ -8,7 +8,7 @@ pub enum SendMood {
     /// Nothing wrong: counting, sending or sent.
     #[default]
     Calm,
-    /// It will not go: the pill turns to `--danger`.
+    /// It will not go: the pill's mark turns to `--danger`.
     Fatal,
 }
 

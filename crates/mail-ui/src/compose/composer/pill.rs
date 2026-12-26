@@ -118,6 +118,16 @@ pub fn face(
     }
 }
 
+/// Whether the pill has no more to say of a send that stands at `state`: "Sent" has been up its
+/// while, or the draft that did not go is `open`, and its page says why.
+fn over(state: &SendState, open: bool, now: Timestamp) -> bool {
+    match state {
+        SendState::Sent { at, .. } => now.duration_since(*at) >= SENT_STAYS,
+        SendState::Failed { retry, reason } => open && not_sent(retry, reason).is_some(),
+        _ => false,
+    }
+}
+
 /// What a send that did not go says, on the pill and over the draft when it is opened. `None`
 /// for one being tried again now.
 pub(super) fn not_sent(retry: &Retry, reason: &str) -> Option<(String, Mood)> {
@@ -177,8 +187,8 @@ impl Offer {
     }
 }
 
-/// The pill at the bottom of the card: the UI kit's `SendPill`, in a box of mailo's that centres it
-/// over the card rather than the window.
+/// The pill at the bottom right of the window, where the toast is said too: the toast stands over
+/// it while both are up.
 #[component]
 pub fn SendPill(shell: Signal<Shell>) -> Element {
     let Some(desk) = try_use_context::<Desk>() else {
@@ -198,6 +208,7 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
     });
     let _ = tick();
     // Where the send stands, read again with each tick and each move of the store.
+    // Whose it is comes with it: one read for the send before says nothing of this one.
     let read = use_resource(move || {
         let _ = tick();
         let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::OUTBOX);
@@ -210,13 +221,31 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
                 .await
                 // A draft the client cannot read has no state to say.
                 .ok()
-                .map(|draft| draft.state)
+                .map(|draft| (draft.id, draft.state))
         }
     });
-    let state = read.read().clone().flatten();
+    let state_of = move |draft: mail_domain::DraftId| {
+        read.read()
+            .clone()
+            .flatten()
+            .and_then(|(read, state)| (read == draft).then_some(state))
+    };
+    use_effect(move || {
+        let _ = tick();
+        let mut outbox = desk.outbox;
+        let draft = outbox.read().as_ref().map(|out| out.draft);
+        let open = draft.is_some() && shell.read().composing == draft;
+        if draft
+            .and_then(state_of)
+            .is_some_and(|state| over(&state, open, Timestamp::now()))
+        {
+            outbox.set(None);
+        }
+    });
     let Some(out) = desk.outbox.read().clone() else {
         return rsx! {};
     };
+    let state = state_of(out.draft);
     let now = Timestamp::now();
     let Some(face) = face(
         &out,

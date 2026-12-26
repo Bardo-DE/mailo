@@ -9,7 +9,6 @@
 
 use ui_components::components::overlays::inline_banner::InlineBanner;
 use ui_components::prelude::*;
-use ui_components::root::common::Common;
 
 use dioxus::prelude::*;
 use email_crypto::openpgp::Fingerprint;
@@ -20,8 +19,8 @@ use mail_domain::Draft;
 use mail_core::client::pgp::PgpError;
 use mail_core::client::smime::SmimeError;
 use mail_logic::password::Password;
+use mail_ui_kit::banner::BannerButton;
 use mail_ui_kit::pgp::{Busy, Passphrase, Scheme, Tried, WRONG, seams, short};
-use mail_ui_kit::press::on_primary;
 
 /// What the warning bar says about signing and encrypting.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,11 +134,7 @@ pub(crate) enum BarAct {
 /// A button in the bar.
 fn act(words: &'static str, on_act: EventHandler<BarAct>, what: fn() -> BarAct) -> Element {
     rsx! {
-        Button {
-            label: words.to_string(),
-            onclick: on_primary(move || on_act.call(what())),
-            common: Common { aria_label: Some(words.to_string()), ..Common::default() },
-        }
+        BannerButton { label: words, onpress: move |()| on_act.call(what()) }
     }
 }
 
@@ -169,10 +164,9 @@ pub(crate) fn SealWarn(bar: SealBar, on_act: EventHandler<BarAct>) -> Element {
                 Severity::Warn,
                 format!("No OpenPGP key for {listed}"),
                 rsx! {
-                    Button {
-                        label: look.to_string(),
-                        onclick: on_primary(move || on_act.call(BarAct::LookUp(addresses.clone()))),
-                        common: Common { aria_label: Some(look.to_string()), ..Common::default() },
+                    BannerButton {
+                        label: look,
+                        onpress: move |()| on_act.call(BarAct::LookUp(addresses.clone())),
                     }
                     {act(without, on_act, || BarAct::WithoutEncryption)}
                 },

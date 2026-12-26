@@ -371,3 +371,18 @@
 .ds-row[data-wraps="yes"] .ds-row-detail {
   white-space: normal;
 }
+/* What mailo says in place is a card, as an invitation is, and as what it says in passing is
+   (`widgets/send_pill.css`): the surface, a hairline and the media corner. Only the mark takes the
+   severity's colour. The banner is the UI kit's, so it is named by its class. */
+.ds-inline-banner[data-severity] {
+  background: var(--surface);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-media);
+  box-shadow: var(--shadow-1);
+  padding: var(--s-8) var(--s-12);
+}
+/* A banner alone at the top of a page, in from its edges as the page's own words are. */
+.banner-inset {
+  width: calc(100% - 2 * var(--s-18));
+  margin: var(--s-12) var(--s-18) 0;
+}

@@ -6,17 +6,19 @@
 //! while it counts (Undo is offered), `Idle` once it is done (Undo goes, and after `ToastHold`
 //! the pill slides away). The pill slides up on the frame after it mounts, by a CSS transition.
 //!
-//! The outbox's states ride on the same pill: a failed [`SendMood`] turns it `--danger`, the button
+//! The outbox's states ride on the same pill: a failed [`SendMood`] turns its mark `--danger`, the button
 //! can say Cancel or be absent ([`PillAction`]), and a refusal reads as a second line under the
 //! text.
 
 stylance::import_style!(css, "send_pill.css");
 
-// The UI kit's own parts, as they sit in this one.
+// The UI kit's own parts, as they sit in this one, and its toast, which is drawn as this is.
 const _: &[&str] = &[
     css::ds_progress,
     css::ds_progress_fill,
     css::ds_progress_track,
+    css::ds_toast,
+    css::ds_toast_action,
 ];
 
 use crate::widgets::hold_for::{Begin, HoldFor, HoldForIn, use_hold_for};
@@ -65,17 +67,17 @@ impl PillAction {
     }
 }
 
-/// How many characters of a stopped send's words the pill shows: two lines of the pill in the
-/// narrowest window, since Blitz clamps no lines and would cut a third with no `…`.
-const STOPPED_WORDS: usize = 96;
+/// How many characters of a stopped send's words the pill shows: one line of it in the narrowest
+/// window, since Blitz cuts a longer one with no `…`.
+const STOPPED_WORDS: usize = 48;
 
 /// The undo-send pill.
 ///
 /// `operation` is the send: `Running` while it counts down, `Idle` once it is sent. `Fatal` turns
-/// the pill `--danger`. `action` is the button's word while counting (`onundo` hears it either
+/// the mark `--danger`. `action` is the button's word while counting (`onundo` hears it either
 /// way). `refusal` is a second line under the text: why an Undo or Cancel was refused ("Too late
 /// to take it back"), or "No recipients". `stopped` is a send that did not go and is not being
-/// tried now: a warning mark stands where the ring was, the words are cut to two lines' worth,
+/// tried now: a warning mark stands where the ring was, the words are cut to a line's worth,
 /// ending in `…`, with the whole in their tip, a press on them is `onopen`'s and a cross after them is `ondismiss`'s.
 #[component]
 pub fn SendPill(
@@ -122,7 +124,9 @@ pub fn SendPill(
             onmounted: move |event| common.mounted(event),
             ..data,
             if stopped {
-                Glyph { icon: Icon::TriangleAlert, size: IconSize::Compact }
+                span { class: css::ds_send_pill_mark,
+                    Glyph { icon: Icon::TriangleAlert, size: IconSize::Compact }
+                }
             } else {
                 ProgressIndicator {
                     style: ProgressStyle::Ring,

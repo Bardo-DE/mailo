@@ -10,6 +10,7 @@ pub mod actions;
 pub mod add_account;
 pub mod appearance;
 pub mod avatar;
+pub mod banner;
 pub mod bin;
 pub mod book;
 pub mod cache;

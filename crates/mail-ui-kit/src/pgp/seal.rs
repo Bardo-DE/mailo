@@ -7,7 +7,7 @@
 //! under the head, as banners nobody can miss. A message encrypted to a key not here has no body
 //! to show, so its banner says so and offers the account's page, where the key is imported.
 
-use crate::press::on_primary;
+use crate::banner::BannerButton;
 use crate::style::css;
 use dioxus::prelude::*;
 use mail_domain::{AccountId, BlobHash, MessageId};
@@ -162,9 +162,9 @@ fn shut_line(at: usize, said: Said, scheme: Scheme, account: AccountId) -> Eleme
             text: said.text,
             detail: Some(TextLine::from(detail)),
             actions: Some(rsx! {
-                Button {
+                BannerButton {
                     label,
-                    onclick: on_primary(move || crate::settings_at::open_account(account.clone())),
+                    onpress: move |()| crate::settings_at::open_account(account.clone()),
                 }
             }),
         }

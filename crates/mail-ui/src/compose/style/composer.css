@@ -507,30 +507,30 @@
   box-shadow: inset 0 0 0 var(--s-2) var(--accent-text);
   background: var(--accent-soft);
 }
-/* undo send: the UI kit's SendPill, centred over the card rather than the window. The pill is
-   in the flow of the box, which so has the pill's size: centred between the card's edges by its
-   auto margins, covering nothing else the pointer wants, and pressed where it is drawn. */
+/* undo send: the SendPill, at the bottom right of the window where the UI kit puts a toast. While
+   it is up the toast stands over it; while a message is written both stand above the composer's
+   action row, whose buttons are there. The toast is drawn by the UI kit's root, after the window and
+   not in it. */
 .send-at {
   position: absolute;
-  left: var(--side-w, 0);
-  right: 0;
+  right: var(--s-14);
   bottom: var(--s-14);
-  width: max-content;
-  margin: 0 auto;
   max-width: calc(100% - var(--side-w, 0px) - var(--s-14) * 2);
   z-index: var(--z-card);
 }
 .app.no-side .send-at {
-  left: 0;
   max-width: calc(100% - var(--s-14) * 2);
 }
-/* The pill and the toast stand on one line, `--s-14` up, where the UI kit puts a toast; while a
-   message is written both stand above the composer's action row, whose buttons are there. The
-   toast is drawn by the UI kit's root, after the window and not in it. */
 /* stylelint-disable selector-class-pattern, selector-max-specificity -- no box of mailo's holds the toast */
+.app.sending ~ .ds-overlay .ds-toast:not([data-place="top"]) {
+  bottom: calc(var(--s-14) + var(--ctl-h-l) + var(--s-14));
+}
 .app.writing .send-at,
 .app.writing ~ .ds-overlay .ds-toast:not([data-place="top"]) {
   bottom: calc(var(--s-14) + var(--ctl-h-l) + var(--s-10) * 2);
+}
+.app.sending.writing ~ .ds-overlay .ds-toast:not([data-place="top"]) {
+  bottom: calc(var(--s-14) + (var(--ctl-h-l) + var(--s-14)) * 2);
 }
 /* stylelint-enable selector-class-pattern, selector-max-specificity */
 .tpl-name,

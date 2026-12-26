@@ -974,20 +974,16 @@ fn NotDone(shell: Signal<Shell>) -> Element {
             severity: Severity::Warn,
             text: copy::status::not_done_on_server(kept.len(), newest.subject.as_deref()),
             detail: Some(TextLine::from(newest.why.clone())),
-            actions: rsx! {
-                Button {
-                    label: copy::controls::DISMISS,
-                    onclick: on_primary(move || {
-                        let ticket = mail_ui_kit::live::client()
-                            .act(mail_core::client::act::PutAway(ids.clone()));
-                        mail_ui_kit::motion::when_done(ticket, |put| {
-                            if let Some(Err(why)) = put.map(|put| put.done) {
-                                let why = mail_ui_kit::remedy::told(why);
-                                mail_ui_kit::motion::tell(why, mail_ui_kit::motion::Follow::Nothing);
-                            }
-                        });
-                    }),
-                }
+            common: classed(css::list_said),
+            onclose: move |()| {
+                let ticket = mail_ui_kit::live::client()
+                    .act(mail_core::client::act::PutAway(ids.clone()));
+                mail_ui_kit::motion::when_done(ticket, |put| {
+                    if let Some(Err(why)) = put.map(|put| put.done) {
+                        let why = mail_ui_kit::remedy::told(why);
+                        mail_ui_kit::motion::tell(why, mail_ui_kit::motion::Follow::Nothing);
+                    }
+                });
             },
         }
     }

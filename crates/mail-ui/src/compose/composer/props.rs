@@ -29,7 +29,7 @@ use dioxus::prelude::*;
 
 use super::foot::{DeliveryRow, PriorityRow};
 use super::later::{PICK_KEY, PICK_LABEL};
-use super::page::{Float, Guard, Page, PageKind, When, day_of};
+use super::page::{Float, Guard, Notice, Page, PageKind, When, day_of};
 use super::protection::ProtectionRow;
 use super::receipt::ReceiptRow;
 use super::recipients::{
@@ -405,7 +405,7 @@ fn move_to(mut page: Signal<Page>, key: &str) {
                 write.from = draft.account;
                 write.identity = draft.identity;
             }
-            Err(why) => page.write().notice = Some(why),
+            Err(why) => page.write().notice = Some(Notice::Failed(why)),
         }
     });
 }

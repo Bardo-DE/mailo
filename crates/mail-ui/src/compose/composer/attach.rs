@@ -16,36 +16,28 @@ use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::file_drop::drag::FileDrop;
 use ui_components::file_drop::hook::{FileDropHandle, use_file_drop};
 use ui_components::prelude::*;
-use ui_components::root::common::Common;
 use ui_components::style::tokens::control_size::ControlSize;
 
 use super::life;
-use super::page::{Guard, Page};
+use super::page::{Guard, Notice, Page};
 use mail_core::client::compose::ATTACHMENT_BUDGET;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::settings::MessageFormat;
 
-/// A file picker, as a button: the native dialog (`ui::pick`). Each file chosen lands on the
-/// draft and in the strip at the body's end. `bezel` is the bar's it stands in: the composer's
-/// foot (`Toolbar`, its glyph alone with a tip), or a banner's actions (`Push`, its words).
+/// The foot's file picker, its glyph alone with a tip: the native dialog (`ui::pick`). Each file
+/// chosen lands on the draft and in the strip at the body's end.
 #[component]
-pub(super) fn Attach(page: Signal<Page>, label: &'static str, bezel: Bezel) -> Element {
-    let (image, size) = match bezel {
-        Bezel::Toolbar => (ImagePosition::Only, ControlSize::Large),
-        _ => (ImagePosition::Leading, ControlSize::Regular),
-    };
+pub(super) fn Attach(page: Signal<Page>) -> Element {
+    let label = mail_ui_model::copy::controls::ATTACH;
     rsx! {
         Button {
-            bezel,
+            bezel: Bezel::Toolbar,
             label,
-            image,
-            size,
+            image: ImagePosition::Only,
+            size: ControlSize::Large,
             icon: Icon::Paperclip,
-            title: (image == ImagePosition::Only).then(|| label.to_owned()),
+            title: label.to_owned(),
             onclick: on_primary(move || choose(page)),
-            // The composer's tests find this button by its accessible name, which the UI kit copies
-            // onto aria-label only for an icon-only button; a labelled one names it here.
-            common: Common { aria_label: Some(label.to_owned()), ..Common::default() },
         }
     }
 }
@@ -101,11 +93,11 @@ pub(super) async fn paste_image(mut page: Signal<Page>, png: Vec<u8>) {
     };
     match placed {
         Ok(()) => {}
-        Err(BodyRefused::Said(why)) => page.write().notice = Some(why),
+        Err(BodyRefused::Said(why)) => page.write().notice = Some(Notice::Failed(why)),
         // A pasted picture the body cannot hold is kept as a file, as a dropped one is.
         Err(BodyRefused::AsFile) => {
             if let Err(why) = as_file(page, name, &png).await {
-                page.write().notice = Some(why);
+                page.write().notice = Some(Notice::Failed(why));
             }
         }
     }
@@ -224,7 +216,7 @@ fn take(mut page: Signal<Page>, paths: Vec<(PathBuf, Lands)>) {
             }
         }
         if !refused.is_empty() {
-            page.write().notice = Some(refused.join("; "));
+            page.write().notice = Some(Notice::Failed(refused.join("; ")));
         }
     });
 }
@@ -279,7 +271,7 @@ pub(super) fn remove(mut page: Signal<Page>, file: Carried, copies: usize) {
                 write.attached = attached;
                 cleared(&mut write);
             }
-            Err(why) => page.write().notice = Some(why),
+            Err(why) => page.write().notice = Some(Notice::Failed(why)),
         }
     });
 }

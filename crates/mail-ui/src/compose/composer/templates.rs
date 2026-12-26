@@ -21,7 +21,7 @@ use mail_domain::{Draft, TemplateId};
 use super::desk::{self, Desk};
 use super::float::{commit, query, slash_items};
 use super::life;
-use super::page::{Float, Page, PageKind, Phase, address};
+use super::page::{Float, Notice, Page, PageKind, Phase, address};
 use mail_logic::editor::{Caret, Node, Op, Range, runs_text};
 use mail_ui_kit::menu::{MenuItem, MenuKey, menu_key, narrowed, palette_groups};
 use mail_ui_kit::motion::{Follow, Restore, tell};
@@ -196,7 +196,7 @@ fn start_here(mut page: Signal<Page>, mut shell: Signal<Shell>, key: &str) {
                 }
                 shell.write().compose(draft.id);
             }
-            Err(why) => page.write().notice = Some(why),
+            Err(why) => page.write().notice = Some(Notice::Failed(why)),
         }
     });
 }
@@ -208,7 +208,7 @@ fn forget_here(mut page: Signal<Page>, key: &str) {
         let client = mail_ui_kit::live::client();
         match forget(&client, &key).await {
             Ok((said, had)) => tell(said, Follow::Restore(had)),
-            Err(why) => page.write().notice = Some(why),
+            Err(why) => page.write().notice = Some(Notice::Failed(why)),
         }
     });
 }
@@ -228,7 +228,7 @@ fn save_here(mut page: Signal<Page>) {
         mail_ui_kit::host::Host::focus_next_frame(".c-body");
         match saved {
             Ok(said) => tell(said, Follow::Nothing),
-            Err(why) => page.write().notice = Some(why),
+            Err(why) => page.write().notice = Some(Notice::Failed(why)),
         }
     });
 }

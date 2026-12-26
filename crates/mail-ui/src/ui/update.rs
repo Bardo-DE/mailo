@@ -15,7 +15,7 @@
 use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_os::update::{Channel, Failure, Running, fetch, install, manifest};
-use mail_ui_kit::press::on_primary;
+use mail_ui_kit::banner::BannerButton;
 use mail_ui_model::copy;
 use mail_ui_model::settings::{MailSettings, UpdateChannel};
 use std::path::{Path, PathBuf};
@@ -24,7 +24,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 use ui_components::prelude::*;
-use ui_components::style::tokens::control_size::ControlSize;
 
 /// How long after the first window opens the first look waits, so it is not in the launch's way.
 const FIRST: Duration = Duration::from_secs(60);
@@ -267,10 +266,9 @@ pub(super) fn UpdateBanner() -> Element {
                 severity: Severity::Info,
                 text: copy::status::update_ready(&version),
                 actions: rsx! {
-                    Button {
+                    BannerButton {
                         label: copy::controls::RESTART_TO_UPDATE,
-                        size: ControlSize::Small,
-                        onclick: on_primary(restart),
+                        onpress: move |()| restart(),
                     }
                 },
             }

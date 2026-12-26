@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use super::page::{Guard, Lacking, Page, Phase, Saved, When, Wire};
+use super::page::{Guard, Lacking, Notice, Page, Phase, Saved, When, Wire};
 use super::protection::Protection;
 use super::recipients::commit_typed;
 use super::seal::SealBar;
@@ -221,7 +221,7 @@ pub async fn load(client: &Client, draft: DraftId, compose: &ComposeSettings) ->
     if let SendState::Failed { retry, reason } = &stored.state
         && let Some((why, _)) = super::pill::not_sent(retry, reason)
     {
-        page.notice = Some(why);
+        page.notice = Some(Notice::Failed(why));
     }
     Some(page)
 }
@@ -550,7 +550,9 @@ pub async fn send(
     // The draft the page was on is gone, and the words are in one of their own: what Send was
     // pressed on is not what is there now.
     if saved.id != page.peek().draft {
-        page.write().notice = Some(mail_ui_model::copy::empty::DRAFT_KEPT_APART.to_owned());
+        page.write().notice = Some(Notice::Told(
+            mail_ui_model::copy::empty::DRAFT_KEPT_APART.to_owned(),
+        ));
         return Ok(Sent::Stopped);
     }
     let (protection, pictures) = {

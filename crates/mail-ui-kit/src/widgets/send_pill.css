@@ -1,16 +1,22 @@
-/* SendPill: a dark pill, in the flow of whatever places it, that slides up on `data-shown=visible`, a `ProgressIndicator` ring that drains as the countdown runs
-   (inked for the dark pill), and Undo while counting.
-   The outbox's states: `data-mood=fatal` turns the pill `--danger` with its ink. The refusal is a second, lighter line under the text, and may wrap. */
+/* SendPill: the toast's card (below), in the flow of whatever places it, that slides up on
+   `data-shown=visible`: a `ProgressIndicator` ring that drains as the countdown runs, the words, and
+   Undo while counting.
+   A send that did not go has a mark where the ring was, `--danger` when it needs the person
+   (`data-mood=fatal`). The refusal of an Undo is a second, quieter line under the text. */
 
 .ds-send-pill {
   transform: translateY(160%);
   display: flex;
   align-items: center;
-  gap: var(--s-10);
-  background: var(--ink);
-  color: var(--paper);
-  border-radius: var(--r-pill);
-  padding: var(--s-6) var(--s-6) var(--s-6) var(--s-12);
+  gap: var(--s-8);
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: var(--ctl-h-l);
+  background: var(--surface);
+  color: var(--ink);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-media);
+  padding: var(--s-6) var(--s-8) var(--s-6) var(--s-12);
   font-size: var(--fs-meta);
   font-weight: 600;
   box-shadow: var(--shadow-2);
@@ -21,26 +27,18 @@
   transform: translateY(0);
 }
 .ds-send-pill .ds-progress[data-style="ring"] .ds-progress-track {
-  color: var(--paper);
-  opacity: 0.25;
+  color: var(--line);
 }
 .ds-send-pill .ds-progress[data-style="ring"] .ds-progress-fill {
-  color: var(--paper);
+  color: var(--accent-text);
 }
-.ds-send-pill .ds-send-pill-undo {
-  border: 0;
-  cursor: default;
-  background: var(--paper);
-  color: var(--ink);
-  border-radius: var(--r-pill);
-  padding: var(--s-4) var(--s-12);
-  font-size: var(--fs-small);
-  font-weight: 700;
+.ds-send-pill-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--warn);
 }
-
-.ds-send-pill[data-mood="fatal"] {
-  background: var(--danger);
-  color: var(--danger-ink);
+.ds-send-pill[data-mood="fatal"] .ds-send-pill-mark {
+  color: var(--danger);
 }
 .ds-send-pill-text {
   display: flex;
@@ -49,21 +47,26 @@
 }
 .ds-send-pill-why {
   font-weight: 500;
-  opacity: 0.8;
+  color: var(--ink-soft);
   white-space: normal;
   max-width: 280px;
 }
-.ds-send-pill[data-mood="fatal"] .ds-send-pill-undo {
-  background: var(--danger-ink);
-  color: var(--danger);
+/* Undo is a small push button, as the toast's action and a banner's buttons are. */
+.ds-send-pill .ds-send-pill-undo {
+  border: 0;
+  cursor: default;
+  height: var(--ctl-h-s);
+  background: var(--fill-btn);
+  color: var(--ink);
+  border-radius: var(--ctl-r-s);
+  padding: 0 var(--ctl-pad-s);
+  font-size: var(--ctl-fs-s);
+  font-weight: 600;
 }
-/* A send that did not go: the words are two lines at most (the tip holds the rest) and the whole
-   of them opens the draft; the cross dismisses. */
-.ds-send-pill[data-stopped] {
-  white-space: normal;
-  box-sizing: border-box;
-  max-width: 100%;
+.ds-send-pill .ds-send-pill-undo:active {
+  background: var(--fill);
 }
+/* A send that did not go: the whole of its words opens the draft, and the cross dismisses. */
 .ds-send-pill .ds-send-pill-open {
   border: 0;
   cursor: default;
@@ -73,11 +76,10 @@
   text-align: start;
   padding: 0;
   min-width: 0;
-  max-width: 420px;
-  max-height: 2.8em;
-  line-height: 1.4;
   overflow: hidden;
-  overflow-wrap: anywhere;
+}
+.ds-send-pill .ds-send-pill-open:hover {
+  text-decoration: underline;
 }
 .ds-send-pill .ds-send-pill-dismiss {
   flex: none;
@@ -85,25 +87,33 @@
   border: 0;
   cursor: default;
   background: transparent;
-  color: inherit;
+  color: var(--ink-soft);
   border-radius: var(--r-pill);
-  padding: var(--s-4) var(--s-6);
-}
-/* Its buttons, on ink: Undo's plate goes a step darker under the pointer and another while pressed,
-   the words that open the draft are underlined, and the cross takes a plate like Undo's. */
-.ds-send-pill .ds-send-pill-undo:hover {
-  background: var(--surface-2);
-}
-.ds-send-pill .ds-send-pill-undo:active {
-  background: var(--line);
-}
-.ds-send-pill .ds-send-pill-open:hover {
-  text-decoration: underline;
+  padding: var(--s-4);
 }
 .ds-send-pill .ds-send-pill-dismiss:hover {
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--fill-btn);
 }
 .ds-send-pill .ds-send-pill-dismiss:active {
-  background: var(--line);
+  background: var(--fill);
+}
+/* The toast, the UI kit's own, on the same card with the same button. */
+.ds-toast[data-presence] {
+  background: var(--surface);
+  color: var(--ink);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-media);
+  padding: var(--s-6) var(--s-8) var(--s-6) var(--s-12);
+}
+.ds-toast[data-presence] .ds-toast-action {
+  height: var(--ctl-h-s);
+  background: var(--fill-btn);
+  color: var(--ink);
+  border-radius: var(--ctl-r-s);
+  padding: 0 var(--ctl-pad-s);
+  font-size: var(--ctl-fs-s);
+  font-weight: 600;
+}
+.ds-toast[data-presence] .ds-toast-action:active {
+  background: var(--fill);
 }

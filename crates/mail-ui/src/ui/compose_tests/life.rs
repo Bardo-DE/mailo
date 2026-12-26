@@ -341,7 +341,12 @@ async fn attach_puts_the_files_the_dialog_chose_on_the_draft() {
         .in_runtime(|| (page.peek().attached.clone(), page.peek().notice.clone()));
     let names: Vec<&str> = attached.iter().map(|file| file.name.as_str()).collect();
     assert_eq!(names, ["agenda.txt"], "{attached:?}");
-    assert_eq!(notice.as_deref(), Some("huge.bin is too large to send."));
+    assert_eq!(
+        notice,
+        Some(crate::compose::composer::page::Notice::Failed(
+            "huge.bin is too large to send.".to_owned()
+        ))
+    );
     let stored = client
         .stored()
         .draft(draft.id)

@@ -41,6 +41,7 @@ use mail_domain::{BlobHash, Inline, Message, MessageId, Retry};
 
 use super::fetch::{self, Again};
 use super::thumb::Thumb;
+use mail_ui_kit::banner::BannerButton;
 use mail_ui_kit::common::classed;
 use mail_ui_kit::pick::{Ask, choose};
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
@@ -233,23 +234,23 @@ pub(super) fn Attachments(
                     detail: Some(failure.detail).filter(|d| !d.is_empty()).map(TextLine::from),
                     actions: match failure.again {
                         Again::Offer => Some(rsx! {
-                            Button {
+                            BannerButton {
                                 label: mail_ui_model::copy::controls::TRY_AGAIN,
                                 common: Common { aria_label: Some(mail_ui_model::copy::aria::try_again_to_download(&name)), ..Common::default() },
-                                onclick: mail_ui_kit::press::on_primary(move || {
+                                onpress: move |()| {
                                     let dir = mail_ui_kit::files::save_dir();
                                     again_saver.save(again_part.clone(), dir);
-                                }),
+                                },
                             }
                         }),
                         Again::SignIn(need) => reauth.map(|reauth| rsx! {
-                            Button {
+                            BannerButton {
                                 label: SIGN_IN,
                                 common: Common { aria_label: Some(format!("{SIGN_IN} to {sign_in_account}")), ..Common::default() },
-                                onclick: mail_ui_kit::press::on_primary({
+                                onpress: {
                                     let sign_in_account = sign_in_account.clone();
-                                    move || reauth.ask(&sign_in_account, need)
-                                }),
+                                    move |()| reauth.ask(&sign_in_account, need)
+                                },
                             }
                         }),
                         Again::Withhold => None,

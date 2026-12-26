@@ -213,10 +213,15 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     } else {
         ""
     };
+    let sending = if desk.outbox.read().is_some() {
+        crate::compose::css::sending
+    } else {
+        ""
+    };
     rsx! {
         Frame { spaces,
             style { {*STYLE} }
-            div { class: "{css::app} {css::message_window} {writing}",
+            div { class: "{css::app} {css::message_window} {writing} {sending}",
                 tabindex: "-1",
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,
@@ -224,7 +229,11 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 div { class: css::card,
                     section { class: crate::reader::css::reader,
                         if let Some(note) = note {
-                            InlineBanner { severity: Severity::Info, text: note }
+                            InlineBanner {
+                                severity: Severity::Info,
+                                text: note,
+                                common: mail_ui_kit::common::classed(mail_ui_kit::style::banner_inset),
+                            }
                         }
                         {reading_column(Some(thread), shell, ReaderIn::Window, composer::beside(shell))}
                         mail_ui_kit::hover::LinkPill {}

@@ -966,6 +966,9 @@ fn Opened(boot: Booted) -> Element {
     if !side.in_column() {
         frame_class = format!("{frame_class} {}", crate::compose::css::no_side);
     }
+    if desk.outbox.read().is_some() {
+        frame_class = format!("{frame_class} {}", crate::compose::css::sending);
+    }
     if shell.read().composing.is_some() {
         frame_class = format!("{frame_class} {}", crate::compose::css::writing);
     }

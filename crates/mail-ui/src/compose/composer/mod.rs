@@ -42,9 +42,9 @@ pub mod wire;
 
 use crate::compose::css;
 use mail_ui_kit::actions::{self, Heard, Own};
+use mail_ui_kit::banner::BannerButton;
 use mail_ui_kit::kept::KeepingMark;
 use mail_ui_kit::style as shared;
-use ui_components::components::controls::button_model::Bezel;
 use ui_components::components::overlays::inline_banner::InlineBanner;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -57,7 +57,7 @@ use mail_domain::{Change, ChangeId, Draft, DraftId, Patch, SendState, ThreadId};
 use attach::Attach;
 use foot::{MoreButton, SendButton};
 use life::{Anyway, Claim, Sent};
-use page::{Fold, Guard, Lacking, Phase, Saved};
+use page::{Fold, Guard, Lacking, Notice, Phase, Saved};
 use props::{Attached, Props};
 use seal::{BarAct, SealBar, SealWarn, Sealed, seal_and_queue};
 
@@ -74,7 +74,6 @@ pub use spell::use_test_dictionaries;
 pub use templates::{every as every_template, template_rows};
 
 use mail_logic::password::Password;
-use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 
@@ -495,7 +494,7 @@ fn PageView(
                         div { class: shared::head_row,
                             div { class: shared::bar_tools,
                                 PageKept { page }
-                                Attach { page, label: mail_ui_model::copy::controls::ATTACH, bezel: Bezel::Toolbar }
+                                Attach { page }
                                 MoreButton {
                                     page,
                                     on_keep: move |()| desk::park(page, shell),
@@ -524,8 +523,14 @@ fn PageView(
                 div { class: css::c_main,
                     if let Some(notice) = notice {
                         InlineBanner {
-                            severity: Severity::Info,
-                            text: notice,
+                            severity: match notice {
+                                Notice::Failed(_) => Severity::Danger,
+                                Notice::Told(_) => Severity::Info,
+                            },
+                            text: match notice {
+                                Notice::Failed(why) => why,
+                                Notice::Told(said) => said,
+                            },
                             onclose: move |()| page.write().notice = None,
                             common: mail_ui_kit::common::classed(css::c_notice),
                         }
@@ -557,12 +562,15 @@ fn PageView(
                         .to_owned(),
                         actions: rsx! {
                             if lacking != Lacking::Subject {
-                                Attach { page, label: copy::controls::ATTACH_FILE, bezel: Bezel::Push }
+                                BannerButton {
+                                    label: copy::controls::ATTACH_FILE,
+                                    icon: Some(Icon::Paperclip),
+                                    onpress: move |()| attach::choose(page),
+                                }
                             }
-                            Button {
+                            BannerButton {
                                 label: anyway_label,
-                                onclick: on_primary(move || send(Anyway::Yes)),
-                                common: Common { aria_label: Some(anyway_label.to_owned()), ..Common::default() },
+                                onpress: move |()| send(Anyway::Yes),
                             }
                         },
                     }
@@ -570,7 +578,7 @@ fn PageView(
                 sizing::TooLarge { page, on_anyway: move |()| send(Anyway::Yes) }
                 SealWarn { bar: seal_bar, on_act: on_seal }
                 if reply {
-                    Attach { page, label: mail_ui_model::copy::controls::ATTACH, bezel: Bezel::Toolbar }
+                    Attach { page }
                     MoreButton {
                         page,
                         on_keep: move |()| desk::park(page, shell),
@@ -639,7 +647,7 @@ async fn send_page(
                     let mut page = page;
                     let mut write = page.write();
                     write.seal_bar = SealBar::Clear;
-                    write.notice = Some(why.clone());
+                    write.notice = Some(Notice::Failed(why.clone()));
                     drop(write);
                     say_if_left(page, desk, why);
                 }
@@ -648,7 +656,7 @@ async fn send_page(
         Ok(sent) => queued(page, desk, sent),
         Err(why) => {
             let mut page = page;
-            page.write().notice = Some(why.clone());
+            page.write().notice = Some(Notice::Failed(why.clone()));
             say_if_left(page, desk, why);
         }
     }
@@ -713,11 +721,11 @@ fn seal_act(mut page: Signal<Page>, desk: Desk, act: BarAct) {
                 match done {
                     Ok((bar, said)) => {
                         write.seal_bar = bar;
-                        write.notice = Some(said);
+                        write.notice = Some(Notice::Told(said));
                     }
                     Err(why) => {
                         write.seal_bar = SealBar::Clear;
-                        write.notice = Some(why);
+                        write.notice = Some(Notice::Failed(why));
                     }
                 }
             });
@@ -789,7 +797,7 @@ pub async fn delete_draft(mut page: Signal<Page>, shell: Signal<Shell>, desk: De
     let stored = match kept {
         Ok(stored) => stored,
         Err(why) => {
-            page.write().notice = Some(why);
+            page.write().notice = Some(Notice::Failed(why));
             return;
         }
     };
@@ -798,7 +806,7 @@ pub async fn delete_draft(mut page: Signal<Page>, shell: Signal<Shell>, desk: De
             page.write().phase = Phase::Closed;
             forget(shell, desk, draft, undo);
         }
-        Err(why) => page.write().notice = Some(mail_ui_kit::remedy::told(why)),
+        Err(why) => page.write().notice = Some(Notice::Failed(mail_ui_kit::remedy::told(why))),
     }
 }
 

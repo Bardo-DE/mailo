@@ -9,17 +9,18 @@ pub const PARTS: &str = include_str!("style/parts.css");
 
 // What more than one part of the window draws, none of which may name another's sheet.
 pub use css::{
-    app, bar_tools, dim, head_row, on_page, pick_field, popover_form, quiet_line, reader_empty,
-    sheet_actions, sheet_form, text_sheet, truncate,
+    app, banner_inset, bar_tools, dim, head_row, on_page, pick_field, popover_form, quiet_line,
+    reader_empty, sheet_actions, sheet_form, text_sheet, truncate,
 };
 
-/// The UI kit's class a rule here names.
+/// The UI kit's classes a rule here names.
 const _: &[&str] = &[
     css::ds_text_field,
     css::ds_row,
     css::ds_row_words,
     css::ds_row_title,
     css::ds_row_detail,
+    css::ds_inline_banner,
 ];
 
 /// The UI kit's classes that mailo's own elements wear to look like one of its parts.

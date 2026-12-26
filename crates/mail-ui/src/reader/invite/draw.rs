@@ -5,6 +5,7 @@ use crate::reader::css;
 use dioxus::prelude::*;
 use mail_core::client::message::Looks;
 use mail_domain::{Attendance, BlobHash, MessageId};
+use mail_ui_kit::banner::BannerButton;
 use mail_ui_kit::menu::{MenuKey, menu_key};
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::press::{available, on_primary};
@@ -252,10 +253,10 @@ pub fn InviteCard(
                         text: said.clone(),
                         detail: note.as_ref().map(|note| TextLine::from(format!("\u{201c}{note}\u{201d}"))),
                         actions: rsx! {
-                            Button {
+                            BannerButton {
                                 label: change,
-                                onclick: on_primary(move || phase.set(Phase::Changing)),
-                                common: Common { aria_label: Some(change.to_owned()), data: mail_ui_kit::common::tagged("invite", "change").data, ..Common::default() },
+                                onpress: move |()| phase.set(Phase::Changing),
+                                common: mail_ui_kit::common::tagged("invite", "change"),
                             }
                         },
                     }
