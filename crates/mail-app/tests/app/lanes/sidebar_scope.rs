@@ -136,7 +136,7 @@ async fn thread_called(store: &Store, subject: &str) -> ThreadId {
 /// `op` on `thread`, as the window would do it.
 async fn act(store: &Store, thread: ThreadId, op: Op) {
     // The undo is the window's; nothing here takes it back.
-    let _ = mail_core::act::perform(store, thread, op).await;
+    mail_core::act::perform(store, thread, op).await.unwrap();
 }
 
 /// The first account's Travel label on its first conversation, and a second account, an IMAP
