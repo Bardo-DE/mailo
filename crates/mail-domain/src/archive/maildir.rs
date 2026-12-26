@@ -173,7 +173,8 @@ pub fn dir_of_folder(path: &str) -> String {
 /// Where a message found in `folder` (`None` for the Maildir's top) under `sub` belongs.
 ///
 /// Mail in `new/` is unread whatever its name says; nothing has seen it. A trashed message is
-/// placed in the trash rather than flagged for deletion: this client never expunges.
+/// placed in the trash rather than flagged for deletion, where another client's expunge would
+/// destroy it.
 pub fn placement(folder: Option<&str>, sub: Sub, flags: &[Flag]) -> Placement {
     let mut system = Vec::new();
     for flag in flags {

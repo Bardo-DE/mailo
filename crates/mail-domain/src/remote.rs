@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 /// An IMAP system flag a message can be uploaded with (RFC 3501 §2.3.2).
 ///
 /// A closed set, and deliberately without `\Deleted`: an upload that arrives already marked for
-/// expunging is a message the next `EXPUNGE` anywhere destroys, and this client never expunges.
+/// expunging is a message the next `EXPUNGE` anywhere destroys, and an upload is never meant to be.
 /// `\Recent` is the server's to set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

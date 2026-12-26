@@ -14,17 +14,20 @@
 //! - **Sequence numbers renumber under you.** An untagged `EXPUNGE` shifts every later
 //!   sequence number, which is how a client deletes the wrong message. Nothing here hands a
 //!   sequence number to a caller; UIDs are the only identity that leaves this module.
-//! - **`\Deleted` and `EXPUNGE` serve two purposes only.** Gmail routes `EXPUNGE` through a
-//!   per-account setting that may be `deleteForever` and cannot be read over IMAP, so nothing
-//!   here moves or cleans up by expunging. One use is the user's own "Delete forever" of mail
+//! - **`\Deleted` and `EXPUNGE` serve three purposes only.** Gmail routes `EXPUNGE` through a
+//!   per-account setting that may be `deleteForever` and cannot be read over IMAP, so nothing is
+//!   expunged there but what the person or this client itself put in the bin. One use is the user's own "Delete forever" of mail
 //!   in the Trash or Spam folder (`Ask::Destroy`), where deleting for good is the point:
 //!   `UID STORE +FLAGS.SILENT (\Deleted)` then `UID EXPUNGE` of the same UIDs (RFC 4315), behind
-//!   a [`ImapCommand::RequireCapability`] guard for `UIDPLUS`. The other is this client's own
+//!   a [`ImapCommand::RequireCapability`] guard for `UIDPLUS`. The second is this client's own
 //!   copies of a draft in the Drafts folder, replaced, discarded or sent (`Ask::RemoveDraft`,
 //!   `Ask::DropDraft`): the same two commands, on the one UID that copy is at or on those a
-//!   search for the draft's `Message-ID` found, and the expunge left out without `UIDPLUS`. A bare `EXPUNGE` does not
-//!   exist here, because it removes every `\Deleted` message in the mailbox, other clients'
-//!   included.
+//!   search for the draft's `Message-ID` found, and the expunge left out without `UIDPLUS`. The
+//!   third is the original of a move on a server without `MOVE`: `UID COPY`, and once the server
+//!   has said the copy is made, the same two commands on the UIDs copied, as RFC 6851 §3.3
+//!   describes a move, and only behind [`ImapCommand::EndUnless`] for `UIDPLUS`. A bare
+//!   `EXPUNGE` does not exist here, because it removes every `\Deleted` message in the mailbox,
+//!   other clients' included.
 
 use crate::credential::Credential;
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
@@ -101,18 +104,15 @@ pub enum ImapCommand {
     Search {
         keys: Vec<crate::search::imap::SearchKey>,
     },
-    /// `UID COPY <set> <mailbox>`. Copy, never move-by-delete: see the module note.
+    /// `UID COPY <set> <mailbox>`. The server makes every copy or none (RFC 3501 §6.4.7).
     UidCopy {
         set: String,
         mailbox: String,
     },
     /// `UID MOVE <set> <mailbox>` (RFC 6851), where the server advertises `MOVE`.
     ///
-    /// The only safe way to actually move a message. The alternative is `COPY`, then `\Deleted`,
-    /// then `EXPUNGE` — and expunging is never used to move, because Gmail may be configured
-    /// to delete permanently and that setting cannot be read over IMAP. `MOVE` is atomic and
-    /// names no flag, so it is not that dance in disguise; it is the primitive the dance was
-    /// always a poor imitation of.
+    /// Atomic, and names no flag. Where it is absent, a move is a copy and the removal of the
+    /// original: see the module note.
     UidMove {
         set: String,
         mailbox: String,
@@ -171,6 +171,12 @@ pub enum ImapCommand {
     /// which would take other clients' deleted mail with it. Put [`ImapCommand::Capability`]
     /// before it, since the list a server gives before sign-in is often short.
     RequireCapability(Vec<String>),
+    /// Sends nothing: the walk ends here, done, unless the capabilities this session has seen
+    /// include one of these atoms.
+    ///
+    /// For what is only safe on a server that has the extension and is left out without it, where
+    /// [`ImapCommand::RequireCapability`] is for a walk that must not start.
+    EndUnless(Vec<String>),
     /// Sends nothing: the walk stops unless the `SELECT` before it reported this `UIDVALIDITY`.
     ///
     /// A UID means the message it was given to only while the mailbox keeps its `UIDVALIDITY`
@@ -712,6 +718,17 @@ impl ImapSession {
             }
             return self.fail(ProtoError::Unsupported(not_offered(any)));
         }
+        if let ImapCommand::EndUnless(any) = &command {
+            let offered = any
+                .iter()
+                .any(|atom| has_capability(&self.transcript.capabilities, atom));
+            // Past the last command is the end of the walk.
+            return self.issue(if offered {
+                index + 1
+            } else {
+                self.commands.len()
+            });
+        }
         if matches!(command, ImapCommand::Compress)
             && !has_capability(&self.transcript.capabilities, "COMPRESS=DEFLATE")
         {
@@ -938,7 +955,9 @@ impl ImapSession {
                 format!("UID EXPUNGE {set}")
             }
             // Never rendered: `issue` either passes over it or stops the walk.
-            ImapCommand::RequireCapability(_) | ImapCommand::RequireUidValidity(_) => {
+            ImapCommand::RequireCapability(_)
+            | ImapCommand::EndUnless(_)
+            | ImapCommand::RequireUidValidity(_) => {
                 return Err(ProtoError::Malformed("a guard is not a command".to_owned()));
             }
             // Never rendered: `issue` writes what the search found in its place, or passes over it.

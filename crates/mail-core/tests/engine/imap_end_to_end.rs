@@ -1636,11 +1636,10 @@ mod round_trip {
     }
 }
 
-/// Archiving, and the two commands that must never appear while doing it.
+/// Archiving, and what may be removed while doing it.
 ///
-/// Never `\Deleted` + `EXPUNGE`: Gmail routes expunging through a per-account
-/// setting that may be `deleteForever` and cannot be read over IMAP, so a client that completes
-/// a move that way can permanently destroy mail on an account whose owner never agreed to it.
+/// `\Deleted` + `EXPUNGE` only for an original already copied, on a server without `MOVE`: a
+/// message is never removed before it is somewhere else.
 mod archiving {
     use super::*;
 
@@ -1662,10 +1661,8 @@ mod archiving {
         seen.lock().unwrap().commands.clone()
     }
 
-    /// A server with MOVE gets `UID MOVE`; one without it gets `UID COPY` and never a MOVE.
-    ///
-    /// The capability existed, was checked, and led to an empty block — so this path copied and
-    /// left the original where it was, whatever the server supported.
+    /// A server with MOVE gets `UID MOVE`; one without it gets `UID COPY`, never a MOVE, and then
+    /// the original is taken out of the inbox.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn archiving_moves_where_the_server_can_and_copies_where_it_cannot() {
         for (move_ext, sent_as) in [
@@ -1693,6 +1690,10 @@ mod archiving {
                     !any("UID MOVE"),
                     "MOVE was sent to a server that never offered it: {sent:?}"
                 );
+                assert!(
+                    any("UID EXPUNGE"),
+                    "the original stays in the inbox: {sent:?}"
+                );
             }
         }
     }
@@ -1700,8 +1701,8 @@ mod archiving {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn nothing_this_client_sends_can_destroy_mail() {
         // The property, asserted over every command of a full working session rather than of one
-        // operation: sync, archive with MOVE, archive without it, flags, sweep. `\Deleted` and
-        // `EXPUNGE` must appear nowhere at all.
+        // operation: sync, archive with MOVE, archive without it, flags, sweep. A message is marked
+        // `\Deleted` or expunged only when it has just been copied, and no other with it.
         for move_ext in [MoveExt::Supported, MoveExt::Absent] {
             let seen: Shared = Arc::new(Mutex::new(Seen::default()));
             let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
@@ -1714,14 +1715,24 @@ mod archiving {
             let later = now() + jiff::SignedDuration::from_hours(2);
             it.engine.sweep(&inbox(), &cancel, later).await.unwrap();
 
+            let mut copied = None;
             for command in commands(&seen) {
                 let upper = command.to_uppercase();
+                if let Some(rest) = upper.strip_prefix("UID COPY ") {
+                    copied = rest.split(' ').next().map(str::to_owned);
+                }
+                if let Some(set) = &copied
+                    && (upper == format!("UID STORE {set} +FLAGS.SILENT (\\DELETED)")
+                        || upper == format!("UID EXPUNGE {set}"))
+                {
+                    continue;
+                }
                 // One backslash, not two. This read `"\\\\DELETED"` until the APPEND tests
                 // showed the same over-escaping elsewhere — two literal backslashes, which no
                 // command contains, so the assertion could never fire. A safety check that
                 // cannot fail is not a safety check.
                 assert!(
-                    !upper.contains("\\DELETED"),
+                    !upper.contains("\\DELETED") || upper.contains(" -FLAGS"),
                     "a \\Deleted flag was sent: {command}"
                 );
                 assert!(

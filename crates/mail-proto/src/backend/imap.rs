@@ -20,6 +20,7 @@ use mail_domain::{
     MailboxRole, Membership, MoveExt, PartTree, RemoteRef, ReplyMark, ServerLabels, ServerThreads,
     SyncCursor, SystemFlag, UidValidity, WatchMode,
 };
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// How often a server with no `IDLE` is asked for new mail.
@@ -289,21 +290,22 @@ impl ImapBackend {
 
     /// Move `set` out of `source` into `target`.
     ///
-    /// `MOVE` where the server has it (RFC 6851): atomic, names no flag, and the only way to
-    /// actually move a message. It is not the `\Deleted` + `EXPUNGE` dance in disguise — it is
-    /// the primitive that dance was always a poor imitation of, which is why it is safe here
-    /// while `Ask::Expunge` stays refused.
+    /// `MOVE` where the server has it (RFC 6851): atomic, and names no flag.
     ///
-    /// Without it, `COPY` and stop, and the original stays in the source mailbox. That is not
-    /// cosmetic: the next survey reports the message as still in the inbox, server truth wins
-    /// once the outbox has settled, and the user's archive quietly comes undone. It is still the
-    /// right trade — the alternative is `\Deleted` on a server whose expunge semantics we cannot
-    /// read — but it is a known limitation, not a non-issue.
+    /// Without it, as iCloud's is, what RFC 6851 §3.3 says a move is: `UID COPY`, then `\Deleted`
+    /// and `UID EXPUNGE` of those same UIDs. The original goes only once the server has said the
+    /// copy is made: a refused copy ends the walk. A message this leaves marked `\Deleted` and not
+    /// expunged, the connection gone in between, is unmarked before it is copied again, or its copy
+    /// would carry the mark. Without `UIDPLUS` there is no expunging one message and not
+    /// another's, so there the original stays. Nothing is sent to a folder that was renumbered
+    /// since the UIDs were given.
+    ///
+    /// Never on Gmail, whose `EXPUNGE` may destroy: filing there is labels
+    /// ([`ArchiveMeans::DropInbox`]).
     ///
     /// Either way the answer is [`Told::Moved`], naming where each message landed when
     /// the server said (`COPYUID`), so the next operation on it is sent there and not to a UID
-    /// that no longer holds it. After a `COPY` the original is still in the source, but the
-    /// message this client shows is the one it filed, and that is the copy.
+    /// that no longer holds it.
     fn move_into(
         &mut self,
         source: &MailboxRef,
@@ -328,20 +330,47 @@ impl ImapBackend {
                 .collect(),
             target: target.clone(),
         };
-        let action = match self.caps.move_ext {
-            MoveExt::Supported => ImapCommand::UidMove {
-                set,
-                mailbox: target,
-            },
-            MoveExt::Absent => ImapCommand::UidCopy {
-                set,
-                mailbox: target,
-            },
+        let select = Self::select(source, Access::ReadWrite);
+        let commands = match self.caps.move_ext {
+            // Marks are set before the move, so they travel with the message (RFC 6851 §3.3).
+            MoveExt::Supported => std::iter::once(select)
+                .chain(marks)
+                .chain([ImapCommand::UidMove {
+                    set,
+                    mailbox: target,
+                }])
+                .collect(),
+            MoveExt::Absent => {
+                let deleted = |sign: &str| ImapCommand::UidStore {
+                    set: set.clone(),
+                    what: format!("{sign}FLAGS.SILENT (\\Deleted)"),
+                    tolerate: false,
+                };
+                // What the UIDs were given under: a renumbered folder's name other messages.
+                let numbered: BTreeSet<u32> = remotes
+                    .iter()
+                    .filter_map(|remote| match remote {
+                        RemoteRef::Imap { uidvalidity, .. } => Some(*uidvalidity),
+                        _ => None,
+                    })
+                    .collect();
+                [ImapCommand::Capability, select]
+                    .into_iter()
+                    .chain(numbered.into_iter().map(ImapCommand::RequireUidValidity))
+                    .chain([deleted("-")])
+                    .chain(marks)
+                    .chain([
+                        ImapCommand::UidCopy {
+                            set: set.clone(),
+                            mailbox: target,
+                        },
+                        ImapCommand::EndUnless(vec!["UIDPLUS".to_owned(), "IMAP4rev2".to_owned()]),
+                        deleted("+"),
+                        ImapCommand::UidExpunge { set: set.clone() },
+                    ])
+                    .collect()
+            }
         };
-        let mut commands = vec![Self::select(source, Access::ReadWrite)];
-        // Set before the move, so they travel with the message (RFC 6851 §3.3, and `COPY`).
-        commands.extend(marks);
-        commands.push(action);
         self.queue(commands)
     }
 

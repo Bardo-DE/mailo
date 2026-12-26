@@ -480,7 +480,8 @@ impl Supported {
 /// IMAP. On an account set that way, `\Deleted` + `EXPUNGE` destroys mail irrecoverably, and a
 /// local undo patch restores only our own row.
 ///
-/// It guards [`crate::ProtoOp::Expunge`], expunging in general, and nothing flips it. The one
+/// It guards [`crate::ProtoOp::Expunge`], expunging in general, and nothing flips it. A move on a
+/// server without `MOVE` still expunges the original it has copied, never on Gmail. The other
 /// exception is [`crate::ProtoOp::Destroy`]: the user's explicit "Delete forever" of mail in the
 /// Trash or Spam folder, which the backend checks by the folder's role, and which on IMAP
 /// expunges exactly its own UIDs (`UID EXPUNGE`, RFC 4315). Destroying there is what the user
@@ -488,7 +489,7 @@ impl Supported {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExpungeMeans {
-    /// Never issue `EXPUNGE`. A "move" is a copy plus a label change; nothing is deleted.
+    /// Never issue `EXPUNGE` of its own accord.
     #[default]
     Forbidden,
     /// The server deletes only what is flagged, and only in the selected mailbox.

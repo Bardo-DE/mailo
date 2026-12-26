@@ -371,7 +371,8 @@ fn a_move_answered_with_copyuid_says_where_each_message_went() {
     );
 }
 
-/// Without MOVE, `UID COPY` carries `COPYUID` in its tagged `OK` (RFC 4315 §3).
+/// Without MOVE, `UID COPY` carries `COPYUID` in its tagged `OK` (RFC 4315 §3). Without `UIDPLUS`
+/// either, nothing is marked to be deleted.
 #[test]
 fn a_copy_answered_with_copyuid_in_its_completion_says_where_it_went() {
     let mut roles = caps(
@@ -384,10 +385,16 @@ fn a_copy_answered_with_copyuid_in_its_completion_says_where_it_went() {
         "S: * OK ready\n",
         "C: a001 LOGIN \"ada@example.test\" \"hunter2\"\n",
         "S: a001 OK logged in\n",
-        "C: a002 SELECT \"INBOX\"\n",
-        "S: a002 OK [READ-WRITE] SELECT completed\n",
-        "C: a003 UID COPY 42 \"Archive\"\n",
-        "S: a003 OK [COPYUID 9 42 5] copied\n",
+        "C: a002 CAPABILITY\n",
+        "S: * CAPABILITY IMAP4rev1\n",
+        "S: a002 OK done\n",
+        "C: a003 SELECT \"INBOX\"\n",
+        "S: * OK [UIDVALIDITY 1] ok\n",
+        "S: a003 OK [READ-WRITE] SELECT completed\n",
+        "C: a004 UID STORE 42 -FLAGS.SILENT (\\Deleted)\n",
+        "S: a004 OK done\n",
+        "C: a005 UID COPY 42 \"Archive\"\n",
+        "S: a005 OK [COPYUID 9 42 5] copied\n",
         "DONE\n"
     );
     let mut driven = Driven::new(
@@ -411,6 +418,125 @@ fn a_copy_answered_with_copyuid_in_its_completion_says_where_it_went() {
             into: "Archive".to_owned()
         }
     );
+}
+
+/// Without MOVE, as on iCloud, the original leaves the folder it was moved out of once it is copied.
+#[test]
+fn a_move_without_the_extension_copies_and_then_removes_the_original() {
+    let mut roles = caps(
+        ServerLabels::LocalOnly,
+        ArchiveMeans::MoveToFolder("Archive".to_owned()),
+    );
+    roles.move_ext = MoveExt::Absent;
+    let trace = concat!(
+        "# SYNTHETIC. RFC 4315 COPYUID on the tagged completion of UID COPY.\n",
+        "S: * OK ready\n",
+        "C: a001 LOGIN \"ada@example.test\" \"hunter2\"\n",
+        "S: a001 OK logged in\n",
+        "C: a002 CAPABILITY\n",
+        "S: * CAPABILITY IMAP4rev1 UIDPLUS\n",
+        "S: a002 OK done\n",
+        "C: a003 SELECT \"INBOX\"\n",
+        "S: * OK [UIDVALIDITY 1] ok\n",
+        "S: a003 OK [READ-WRITE] SELECT completed\n",
+        "C: a004 UID STORE 42 -FLAGS.SILENT (\\Deleted)\n",
+        "S: a004 OK done\n",
+        "C: a005 UID COPY 42 \"Archive\"\n",
+        "S: a005 OK [COPYUID 9 42 5] copied\n",
+        "C: a006 UID STORE 42 +FLAGS.SILENT (\\Deleted)\n",
+        "S: a006 OK done\n",
+        "C: a007 UID EXPUNGE 42\n",
+        "S: * 1 EXPUNGE\n",
+        "S: a007 OK done\n",
+        "DONE\n"
+    );
+    let mut driven = Driven::new(
+        password_backend(roles),
+        Ask::SetMailbox {
+            remotes: vec![imap_ref("INBOX", 42)],
+            role: MailboxRole::Archive,
+        },
+    );
+    assert_eq!(
+        replay(&mut driven, trace).unwrap(),
+        Told::Moved {
+            moved: vec![Moved {
+                from: imap_ref("INBOX", 42),
+                to: Some(RemoteRef::Imap {
+                    mailbox: "Archive".to_owned(),
+                    uidvalidity: 9,
+                    uid: 5,
+                }),
+            }],
+            into: "Archive".to_owned()
+        }
+    );
+}
+
+/// A copy the server refuses leaves the original as it was.
+#[test]
+fn a_move_whose_copy_is_refused_removes_nothing() {
+    let mut roles = caps(
+        ServerLabels::LocalOnly,
+        ArchiveMeans::MoveToFolder("Archive".to_owned()),
+    );
+    roles.move_ext = MoveExt::Absent;
+    let trace = concat!(
+        "# SYNTHETIC. A UID COPY over quota (RFC 9208).\n",
+        "S: * OK ready\n",
+        "C: a001 LOGIN \"ada@example.test\" \"hunter2\"\n",
+        "S: a001 OK logged in\n",
+        "C: a002 CAPABILITY\n",
+        "S: * CAPABILITY IMAP4rev1 UIDPLUS\n",
+        "S: a002 OK done\n",
+        "C: a003 SELECT \"INBOX\"\n",
+        "S: * OK [UIDVALIDITY 1] ok\n",
+        "S: a003 OK [READ-WRITE] SELECT completed\n",
+        "C: a004 UID STORE 42 -FLAGS.SILENT (\\Deleted)\n",
+        "S: a004 OK done\n",
+        "C: a005 UID COPY 42 \"Archive\"\n",
+        "S: a005 NO [OVERQUOTA] no room\n",
+        "FAIL\n"
+    );
+    let mut driven = Driven::new(
+        password_backend(roles),
+        Ask::SetMailbox {
+            remotes: vec![imap_ref("INBOX", 42)],
+            role: MailboxRole::Archive,
+        },
+    );
+    replay(&mut driven, trace).unwrap_err();
+}
+
+/// A folder renumbered since the UIDs were given is not touched: they name other messages now.
+#[test]
+fn a_move_out_of_a_renumbered_folder_sends_nothing() {
+    let mut roles = caps(
+        ServerLabels::LocalOnly,
+        ArchiveMeans::MoveToFolder("Archive".to_owned()),
+    );
+    roles.move_ext = MoveExt::Absent;
+    let trace = concat!(
+        "# SYNTHETIC. INBOX was made again since.\n",
+        "S: * OK ready\n",
+        "C: a001 LOGIN \"ada@example.test\" \"hunter2\"\n",
+        "S: a001 OK logged in\n",
+        "C: a002 CAPABILITY\n",
+        "S: * CAPABILITY IMAP4rev1 UIDPLUS\n",
+        "S: a002 OK done\n",
+        "C: a003 SELECT \"INBOX\"\n",
+        "S: * OK [UIDVALIDITY 2] ok\n",
+        "S: a003 OK [READ-WRITE] SELECT completed\n",
+        "FAIL\n"
+    );
+    let mut driven = Driven::new(
+        password_backend(roles),
+        Ask::SetMailbox {
+            remotes: vec![imap_ref("INBOX", 42)],
+            role: MailboxRole::Archive,
+        },
+    );
+    replay(&mut driven, trace).unwrap_err();
 }
 
 /// A `COPYUID` whose sets do not pair up is no answer: an address guessed wrong would send the
