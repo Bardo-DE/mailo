@@ -516,6 +516,35 @@ fn show_all_headers_opens_a_sheet_in_a_window_of_its_own() {
     });
 }
 
+/// Delete Forever, offered in a conversation's own window as in the first, asks there too, and
+/// Escape answers no.
+#[test]
+fn delete_forever_asks_in_a_window_of_its_own() {
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let lunch = thread(&store, INBOX[2].1).await.id;
+        assert!(
+            mail_core::act::perform(&store, lunch, mail_domain::Op::Trash)
+                .await
+                .is_some()
+        );
+        let mut window = message_window(&store, lunch);
+        let more = centre(&mut window, ".reader-head [aria-label=\"More\"]");
+        window.click(more);
+        window.advance(ms(300));
+        crate::row_menu::press_menu_item(&mut window, mail_ui_model::copy::menus::DELETE_FOREVER);
+        settle_until(&mut window, |h| h.count(".ds-alert") == 1);
+        window.key(Key::Escape);
+        settle_until(&mut window, |h| h.count(".ds-alert") == 0);
+        assert_eq!(
+            thread(&store, INBOX[2].1).await.id,
+            lunch,
+            "deleted unasked"
+        );
+    });
+}
+
 /// A banner's click, or `mailo open` from a terminal, reaches the running window over the session
 /// bus as a request (`ui/handoff`); here the bus is left out and the request is pushed straight
 /// into the window's queue, and the window opens that conversation itself, where the person is

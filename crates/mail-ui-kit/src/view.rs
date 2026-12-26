@@ -547,7 +547,7 @@ pub enum Opened {
 /// A further menu, open over one conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FurtherMenu {
-    pub thread: ThreadId,
+    pub on: On,
     pub further: Further,
     pub opened: Opened,
 }
@@ -705,7 +705,7 @@ pub struct Shell {
     /// shown together ([`Self::back`]), and the message of it that was read alone: its row stays
     /// selected, the keyboard is on it and the keys act on it, until another is opened or
     /// another place is chosen.
-    pub rested: Option<(ThreadId, Option<MessageId>)>,
+    pub rested: Option<On>,
     /// The places listed a message to a row, by [`PlaceId`]: the window's
     /// `window.single_messages`, which the window keeps in step with the file. A saved view keeps
     /// its own choice in the view ([`mail_logic::conversation::threading_of`]).
@@ -1324,6 +1324,15 @@ impl Shell {
         self.opened().filter(|_| self.from_side() == Some(list))
     }
 
+    /// A window on `thread` and nothing else, as a conversation's own window starts: nothing
+    /// consented to, nothing found.
+    pub fn on(thread: ThreadId) -> Self {
+        Self {
+            reading: Some(Reading::of(thread)),
+            ..Self::default()
+        }
+    }
+
     /// The conversation open.
     pub fn opened(&self) -> Option<ThreadId> {
         self.reading.as_ref().map(Reading::thread)
@@ -1377,19 +1386,26 @@ impl Shell {
         }
     }
 
-    /// The conversation whose row the keyboard is on, and the message of it read alone: the open
-    /// one, else the one gone back from.
-    pub fn on_row(&self) -> Option<(ThreadId, Option<MessageId>)> {
+    /// What the reader shows of `thread`: the one message opened from its own row, else the
+    /// conversation whole. What an action of the reader's is on.
+    pub fn shown_of(&self, thread: ThreadId) -> On {
+        On::of(
+            thread,
+            self.focus().filter(|_| self.opened() == Some(thread)),
+        )
+    }
+
+    /// What the row the keyboard is on stands for: the open one, else the one gone back from.
+    pub fn on_row(&self) -> Option<On> {
         self.reading
             .as_ref()
-            .map(|reading| (reading.thread, reading.focus))
+            .map(|reading| On::of(reading.thread, reading.focus))
             .or(self.rested)
     }
 
-    /// Stand on `thread`'s row from the keyboard, reading `message` of it alone, without opening
-    /// it: what moving does where the list and the reader are not shown together.
-    pub fn rest_on(&mut self, thread: ThreadId, message: Option<MessageId>) {
-        self.rested = Some((thread, message));
+    /// Stand on the row of `on` from the keyboard, without opening it: what moving does where the list and the reader are not shown together.
+    pub fn rest_on(&mut self, on: On) {
+        self.rested = Some(on);
         self.picked = Picked::none();
         self.wanted = None;
     }
@@ -1409,11 +1425,11 @@ impl Shell {
 
     /// Open again what was gone back from, when nothing is open. Whether it did.
     pub fn reopen(&mut self) -> bool {
-        let (None, Some((thread, message))) = (self.opened(), self.rested) else {
+        let (None, Some(on)) = (self.opened(), self.rested) else {
             return false;
         };
-        self.open(thread);
-        self.read_on(|reading| reading.focus = message);
+        self.open(on.thread());
+        self.read_on(|reading| reading.focus = on.message());
         true
     }
 
@@ -1446,14 +1462,14 @@ impl Shell {
     /// Shift+j or Shift+k among the rows of a list of single messages.
     pub fn extend_rows(&mut self, toward: Toward, ids: &[ThreadId]) {
         self.wanted = None;
-        let on = self.on_row().map(|(thread, _)| thread);
+        let on = self.on_row().map(On::thread);
         self.picked = self.picked.extend_rows(toward, on, ids);
     }
 
     /// Shift+j or Shift+k among the listed `ids`.
     pub fn extend(&mut self, toward: Toward, ids: &[ThreadId]) {
         self.wanted = None;
-        let on = self.on_row().map(|(thread, _)| thread);
+        let on = self.on_row().map(On::thread);
         self.picked = self.picked.extend(toward, on, ids);
     }
 
@@ -1500,7 +1516,7 @@ impl Shell {
         if self.picked.any(ids) {
             self.picked.holds(thread, ids)
         } else {
-            self.on_row().is_some_and(|(on, _)| on == thread)
+            self.on_row().is_some_and(|on| on.thread() == thread)
         }
     }
 
@@ -1558,30 +1574,37 @@ impl Shell {
             .or_else(|| accounts.first().map(|(_, id)| id.clone()))
     }
 
-    /// The conversations an action from the keyboard means, in list order: the picked ones,
-    /// or, with nothing picked, the open one, which the reader shows whether or not it is still
+    /// What an action from the keyboard is on, in list order: the picked conversations, or, with
+    /// nothing picked, what is open, which the reader shows whether or not it is still
     /// listed. One gone back from is only its row, and nothing once that is gone.
-    pub fn acted_on(&self, ids: &[ThreadId]) -> Vec<ThreadId> {
-        let chosen = self.picked.chosen(ids);
-        if chosen.is_empty() {
-            let rested = self.rested.map(|(thread, _)| thread);
-            self.opened()
-                .or(rested.filter(|id| ids.contains(id)))
-                .into_iter()
-                .collect()
-        } else {
-            chosen
+    pub fn acted_on(&self, ids: &[ThreadId]) -> Vec<On> {
+        if self.picked.any(ids) {
+            return self.chosen(ids);
         }
+        let open = self.opened().is_some();
+        self.on_row()
+            .filter(|on| open || ids.contains(&on.thread()))
+            .into_iter()
+            .collect()
     }
 
-    /// The conversations an action on `thread`'s own row means: the whole selection when the
-    /// row is part of it, and the row alone when it is not. A press on a row outside the
+    /// The picked conversations among `ids`, each whole.
+    pub fn chosen(&self, ids: &[ThreadId]) -> Vec<On> {
+        self.picked
+            .chosen(ids)
+            .into_iter()
+            .map(On::Conversation)
+            .collect()
+    }
+
+    /// What an action on the row of `on` means: the whole selection when the row is part of it,
+    /// and what the row stands for when it is not. A press on a row outside the
     /// selection is about that row, as a right-click outside a selection is anywhere else.
-    pub fn with_selection(&self, thread: ThreadId, ids: &[ThreadId]) -> Vec<ThreadId> {
-        if self.picked.holds(thread, ids) {
-            self.picked.chosen(ids)
+    pub fn with_selection(&self, on: On, ids: &[ThreadId]) -> Vec<On> {
+        if self.picked.holds(on.thread(), ids) {
+            self.chosen(ids)
         } else {
-            vec![thread]
+            vec![on]
         }
     }
 
@@ -2556,33 +2579,54 @@ mod keyboard {
         assert!(!offers(&all[3], OpKind::Spam));
     }
 
+    /// Each of `ids` as a conversation whole.
+    fn whole(ids: &[ThreadId]) -> Vec<On> {
+        ids.iter().copied().map(On::Conversation).collect()
+    }
+
     #[test]
     fn a_selection_is_the_place_s_and_a_plain_click_replaces_it() {
         let ids: Vec<ThreadId> = (0..4).map(|_| ThreadId::generate()).collect();
         let mut shell = Shell::default();
         shell.click(ids[1], Click::Plain, &ids);
-        assert_eq!(shell.acted_on(&ids), vec![ids[1]], "the open one alone");
+        assert_eq!(
+            shell.acted_on(&ids),
+            whole(&ids[1..2]),
+            "the open one alone"
+        );
         assert_eq!(
             shell.acted_on(&ids[2..]),
-            vec![ids[1]],
+            whole(&ids[1..2]),
             "off the list, still on screen"
         );
         shell.click(ids[3], Click::Range, &ids);
-        assert_eq!(shell.acted_on(&ids), ids[1..].to_vec());
+        assert_eq!(shell.acted_on(&ids), whole(&ids[1..]));
         assert!(shell.is_selected(ids[2], &ids));
         assert!(!shell.is_selected(ids[0], &ids));
         // A press on a picked row means the selection; on another row, that row.
-        assert_eq!(shell.with_selection(ids[2], &ids), ids[1..].to_vec());
-        assert_eq!(shell.with_selection(ids[0], &ids), vec![ids[0]]);
+        assert_eq!(
+            shell.with_selection(On::Conversation(ids[2]), &ids),
+            whole(&ids[1..])
+        );
+        let message = On::Message(ids[0], MessageId::generate());
+        assert_eq!(
+            shell.with_selection(message, &ids),
+            vec![message],
+            "a message's own row is that message"
+        );
+        assert_eq!(
+            shell.with_selection(On::Conversation(ids[0]), &ids),
+            whole(&ids[..1])
+        );
         // Another place: nothing picked, whatever the new list holds.
         shell.select(1);
         assert!(!shell.picked.any(&ids));
-        assert_eq!(shell.acted_on(&ids), Vec::<ThreadId>::new());
+        assert_eq!(shell.acted_on(&ids), Vec::<On>::new());
         // Picked again, then a plain click: that row, open, and nothing picked.
         shell.pick_all(&ids);
-        assert_eq!(shell.acted_on(&ids), ids);
+        assert_eq!(shell.acted_on(&ids), whole(&ids));
         shell.click(ids[0], Click::Plain, &ids);
-        assert_eq!(shell.acted_on(&ids), vec![ids[0]]);
+        assert_eq!(shell.acted_on(&ids), whole(&ids[..1]));
         assert!(!shell.picked.any(&ids));
         // Esc: the picks go, the reader stays.
         shell.extend(Toward::Next, &ids);
@@ -2789,7 +2833,7 @@ mod finding_tests {
 #[cfg(test)]
 mod card_find_tests {
     use super::{Bar, BarListing, BarOpen, Finding, Further, FurtherMenu, Opened, Shell, Whole};
-    use mail_domain::{Property, Sort, SortDir, ThreadId};
+    use mail_domain::{On, Property, Sort, SortDir, ThreadId};
 
     fn reading() -> Shell {
         let mut shell = Shell::default();
@@ -2913,7 +2957,7 @@ mod card_find_tests {
     fn a_picker_and_the_card_are_never_up_together() {
         let thread = ThreadId::generate();
         let menu = |further| FurtherMenu {
-            thread,
+            on: On::Conversation(thread),
             further,
             opened: Opened::Reader,
         };

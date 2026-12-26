@@ -151,7 +151,7 @@ pub fn label_items(
 /// Choose Time… for any other, typed where the menu stood.
 #[component]
 pub(crate) fn SnoozeMenu(
-    id: ThreadId,
+    on: On,
     shell: Signal<Shell>,
     anchor: Option<MountedRef>,
     /// The snooze button's rect once measured, which wins over `anchor`.
@@ -165,9 +165,9 @@ pub(crate) fn SnoozeMenu(
     // applies; only the undo, the curl and the toast are the window's.
     let snooze = move |at: Timestamp| {
         let client = crate::live::client();
-        let ops = with_selection(shell, id)
+        let ops = with_selection(shell, on)
             .into_iter()
-            .map(|thread| (thread, Op::SetSnooze(Snooze::Until(at))))
+            .map(|on| (on, Op::SetSnooze(Snooze::Until(at))))
             .collect();
         act_all(&client, shell, ops);
     };
@@ -297,7 +297,7 @@ fn ChooseTime(
 /// each is put on or taken off, anchored to the button that opened it.
 #[component]
 pub fn LabelMenu(
-    id: ThreadId,
+    on: On,
     summary: ThreadSummary,
     shell: Signal<Shell>,
     anchor: Option<MountedRef>,
@@ -338,19 +338,19 @@ pub fn LabelMenu(
                 let account = account.clone();
                 let summary = summary.clone();
                 // A label is one account's, so a picked row on another account is left alone.
-                let picked = with_selection(shell, id);
+                let picked = with_selection(shell, on);
                 if key.starts_with("create:") {
                     done();
                 }
                 dioxus::core::Runtime::current().in_scope(home, || {
                     spawn(async move {
-                        let mut targets: Vec<ThreadId> = Vec::with_capacity(picked.len());
-                        for thread in picked {
-                            if thread == id
-                                || crate::move_to::account_of(&client, thread).await
+                        let mut targets: Vec<On> = Vec::with_capacity(picked.len());
+                        for one in picked {
+                            if one == on
+                                || crate::move_to::account_of(&client, one.thread()).await
                                     == Some(account.clone())
                             {
-                                targets.push(thread);
+                                targets.push(one);
                             }
                         }
                         if let Some(name) = key.strip_prefix("create:") {
@@ -372,7 +372,7 @@ pub fn LabelMenu(
                             };
                             let ops = targets
                                 .into_iter()
-                                .map(|thread| (thread, Op::Label(created, Membership::In)))
+                                .map(|on| (on, Op::Label(created, Membership::In)))
                                 .collect();
                             act_all(&client, shell, ops);
                             return;
@@ -390,9 +390,9 @@ pub fn LabelMenu(
                             label_all(&client, shell, &targets, which).await;
                             return;
                         }
-                        let on = summary.labels.contains(&which);
-                        let wanted = if on { Membership::Out } else { Membership::In };
-                        act(&client, shell, id, Op::Label(which, wanted));
+                        let worn = summary.labels.contains(&which);
+                        let wanted = if worn { Membership::Out } else { Membership::In };
+                        act(&client, shell, on, Op::Label(which, wanted));
                     });
                 });
             },

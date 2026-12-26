@@ -102,7 +102,7 @@ fn empty_trash() -> String {
     let all = Destroying {
         bin: Bin::Trash,
         reach: Reach::Everything,
-        threads: Vec::new(),
+        targets: Vec::new(),
         messages: 0,
     };
     words(&all).confirm

@@ -25,12 +25,12 @@ pub enum Drag {
     #[default]
     Idle,
     /// Pressed on a row; not moved far enough yet.
-    Armed { thread: ThreadId, from: (f64, f64) },
+    Armed { on: On, from: (f64, f64) },
     /// Moved far enough: the conversation's subject and sender are being read for the ghost.
-    Reading { thread: ThreadId },
+    Reading { on: On },
     /// Following the pointer.
     Live {
-        thread: ThreadId,
+        on: On,
         subject: String,
         sender: String,
         at: (f64, f64),
@@ -76,9 +76,9 @@ pub fn accepts(place: &Place) -> bool {
 }
 
 /// A press on a row.
-pub fn press(thread: ThreadId, at: (f64, f64)) {
+pub fn press(on: On, at: (f64, f64)) {
     if let Some(mut state) = motion() {
-        state.drag.set(Drag::Armed { thread, from: at });
+        state.drag.set(Drag::Armed { on, from: at });
     }
 }
 
@@ -91,18 +91,17 @@ pub fn moved(at: (f64, f64), held: bool) {
     match drag {
         Drag::Idle => {}
         _ if !held => state.drag.set(Drag::Idle),
-        Drag::Armed { thread, from } => {
+        Drag::Armed { on, from } => {
             if (at.0 - from.0).abs() + (at.1 - from.1).abs() < LIVE {
                 return;
             }
             let client = crate::live::client();
             // Read off the frame; the drag goes live when the conversation is in.
-            state.drag.set(Drag::Reading { thread });
+            state.drag.set(Drag::Reading { on });
             spawn(async move {
-                let read = client.stored().thread(thread).await;
+                let read = client.stored().thread(on.thread()).await;
                 // Let go or cancelled meanwhile: nothing is left to go live.
-                if !matches!(*state.drag.peek(), Drag::Reading { thread: reading } if reading == thread)
-                {
+                if !matches!(*state.drag.peek(), Drag::Reading { on: reading } if reading == on) {
                     return;
                 }
                 let Ok(loaded) = read else {
@@ -114,7 +113,7 @@ pub fn moved(at: (f64, f64), held: bool) {
                     |from| from.name.clone().unwrap_or_else(|| from.email.to_string()),
                 );
                 state.drag.set(Drag::Live {
-                    thread,
+                    on,
                     subject: loaded.summary.subject,
                     sender,
                     at,
@@ -156,17 +155,17 @@ pub fn release(shell: Signal<Shell>) {
     };
     let drag = std::mem::take(&mut *state.drag.write());
     let Drag::Live {
-        thread,
+        on,
         target: Some(index),
         ..
     } = drag
     else {
         return;
     };
-    drop_on(shell, thread, index);
+    drop_on(shell, on, index);
 }
 
-fn drop_on(shell: Signal<Shell>, thread: ThreadId, index: usize) {
+fn drop_on(shell: Signal<Shell>, on: On, index: usize) {
     let Some(place) = shell.peek().places.get(index).cloned() else {
         return;
     };
@@ -175,9 +174,9 @@ fn drop_on(shell: Signal<Shell>, thread: ThreadId, index: usize) {
     };
     let client = crate::live::client();
     // A picked row carries the whole selection with it, as one gesture.
-    let ops = with_selection(shell, thread)
+    let ops = with_selection(shell, on)
         .into_iter()
-        .map(|thread| (thread, op.clone()))
+        .map(|on| (on, op.clone()))
         .collect();
     act_all(&client, shell, ops);
 }

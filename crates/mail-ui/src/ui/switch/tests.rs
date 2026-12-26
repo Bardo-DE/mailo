@@ -5,8 +5,8 @@ use crate::ui::fixtures::{
 };
 use dioxus::core::{ElementId, VirtualDom};
 use mail_domain::AccountId;
-use mail_domain::ThreadId;
 use mail_domain::id::account_id_from_uuid;
+use mail_domain::{MessageId, On, ThreadId};
 use mail_ui_kit::space::{self, Mail, Scope, SpaceId};
 use mail_ui_kit::view::Shell;
 use ui_components::prelude::{Scheme, SpaceLook, Theme, Word};
@@ -55,18 +55,27 @@ fn a_space_gets_its_place_and_thread_back_and_nothing_else() {
 
     let mut elsewhere = Shell::default();
     select(&mut elsewhere, "Sent");
-    elsewhere.open(thread(9));
+    // One message of it alone, with files asked for: neither is of the conversation arrived at.
+    elsewhere.open_message(thread(9), MessageId::generate(), 0);
+    elsewhere.read_on(|reading| {
+        reading.from_side = Some(mail_ui_kit::view::SideList::Favourites);
+        reading.save = Some(MessageId::generate());
+    });
     elsewhere.search = "from:dana".to_owned();
     // Every further menu, Move To's included, is put away with the Space it was opened in.
     elsewhere.further = Some(mail_ui_kit::view::FurtherMenu {
-        thread: thread(9),
+        on: On::Conversation(thread(9)),
         further: mail_ui_kit::view::Further::Move,
         opened: mail_ui_kit::view::Opened::Reader,
     });
     restore(&mut elsewhere, &left);
     assert_eq!(elsewhere.further, None, "a menu followed into the Space");
     assert_eq!(place(&elsewhere), "Archive");
-    assert_eq!(elsewhere.opened(), Some(thread(7)));
+    assert_eq!(
+        elsewhere.reading,
+        Some(mail_ui_kit::view::Reading::of(thread(7))),
+        "something of the conversation left was kept"
+    );
     assert!(
         elsewhere.search.is_empty(),
         "the search followed into the Space"

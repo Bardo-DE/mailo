@@ -493,8 +493,10 @@ fn a_command_is_done_off_the_callers_thread_and_says_its_generation() {
     let before = *store.generation().borrow();
 
     let acted = done(client.act(mail_core::client::Perform {
-        ops: vec![(mail_domain::ThreadId::generate(), mail_domain::Op::Archive)],
-        alone: Vec::new(),
+        ops: vec![(
+            mail_domain::On::Conversation(mail_domain::ThreadId::generate()),
+            mail_domain::Op::Archive,
+        )],
         then_erase: false,
     }))
     .expect("done");
@@ -517,9 +519,13 @@ fn what_one_action_did_is_taken_back_in_one_commit() {
     let archived = done(
         client.act(mail_core::client::Perform {
             ops: threads
-                .map(|thread| (thread, mail_domain::Op::Archive))
+                .map(|thread| {
+                    (
+                        mail_domain::On::Conversation(thread),
+                        mail_domain::Op::Archive,
+                    )
+                })
                 .to_vec(),
-            alone: Vec::new(),
             then_erase: false,
         }),
     )
@@ -539,7 +545,7 @@ fn what_was_given_before_a_stop_is_still_done() {
     let (store, _dir) = on_disk();
     let client = client(&store);
     let ticket = client.act(mail_core::client::Destroy(vec![
-        mail_domain::ThreadId::generate(),
+        mail_domain::On::Conversation(mail_domain::ThreadId::generate()),
     ]));
     client.clone().shutdown(Duration::from_secs(2));
 

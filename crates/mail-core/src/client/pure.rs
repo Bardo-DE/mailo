@@ -509,6 +509,7 @@ pub mod update {
     }
 }
 pub mod conversation {
+    pub use crate::single::alone;
     pub use mail_logic::conversation::{
         Place, Say, Source, allowed_actions, default_places, find_place, folder_filter, folder_of,
         is_label_place, is_vips, kept_single, label_choices, mute_for_all, mute_op, offers, op_for,

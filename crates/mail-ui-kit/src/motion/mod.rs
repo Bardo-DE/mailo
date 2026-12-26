@@ -19,7 +19,7 @@ mod toast;
 pub use drag::Ghost;
 pub use toast::Toast;
 
-use crate::ops::resolve;
+use crate::ops::{resolve, summary_of};
 use crate::view::Shell;
 use dioxus::prelude::*;
 use mail_core::client::Client;
@@ -283,21 +283,16 @@ pub fn motion() -> Option<Motion> {
 }
 
 /// Apply what a button means, and let the window show it.
-pub async fn act_kind(
-    client: &Client,
-    shell: Signal<Shell>,
-    thread: ThreadId,
-    kind: OpKind,
-) -> bool {
-    match resolve(client, thread, kind).await {
-        Some(op) => act(client, shell, thread, op),
+pub async fn act_kind(client: &Client, shell: Signal<Shell>, on: On, kind: OpKind) -> bool {
+    match resolve(client, on.thread(), kind).await {
+        Some(op) => act(client, shell, on, op),
         None => false,
     }
 }
 
-/// Apply `op` to `thread` now, keep its undo, and start whatever motion it means.
-pub fn act(client: &Client, shell: Signal<Shell>, thread: ThreadId, op: Op) -> bool {
-    act_all(client, shell, vec![(thread, op)]) > 0
+/// Apply `op` to `on` now, keep its undo, and start whatever motion it means.
+pub fn act(client: &Client, shell: Signal<Shell>, on: On, op: Op) -> bool {
+    act_all(client, shell, vec![(on, op)]) > 0
 }
 
 /// Apply each op to its conversation now, as one gesture: one undo entry that takes every one
@@ -309,7 +304,7 @@ pub fn act(client: &Client, shell: Signal<Shell>, thread: ThreadId, op: Op) -> b
 /// `Op::apply` is about one thread, so the ops are applied one by one; what makes them one
 /// gesture is that their undos are kept together (`UndoStack::push_all`). A row that no longer
 /// belongs to the list leaves with it: the UI kit's `List` plays that exit.
-pub fn act_all(client: &Client, shell: Signal<Shell>, ops: Vec<(ThreadId, Op)>) -> usize {
+pub fn act_all(client: &Client, shell: Signal<Shell>, ops: Vec<(On, Op)>) -> usize {
     act_saying(client, shell, ops, None)
 }
 
@@ -319,36 +314,25 @@ pub fn act_all(client: &Client, shell: Signal<Shell>, ops: Vec<(ThreadId, Op)>) 
 pub(crate) fn act_saying(
     _store: &Client,
     shell: Signal<Shell>,
-    ops: Vec<(ThreadId, Op)>,
+    ops: Vec<(On, Op)>,
     instead: Option<String>,
 ) -> usize {
     if ops.is_empty() {
         return 0;
     }
-    let asked: Vec<ThreadId> = ops.iter().map(|(thread, _)| *thread).collect();
+    let asked: Vec<On> = ops.iter().map(|(on, _)| *on).collect();
     let hours = crate::clock::hours();
     let hiding = crate::list_query::hide(&ops);
-    let alone: Vec<(ThreadId, mail_domain::MessageId)> = asked
-        .iter()
-        .filter_map(|thread| match target_of(shell, *thread) {
-            Target::Messages(messages) => messages.first().map(|message| (*thread, *message)),
-            Target::Threads(_) => None,
-        })
-        .collect();
     let then_erase = deletes_now();
     let motion = motion();
-    let filed: Vec<ThreadId> = ops
+    let filed: Vec<On> = ops
         .iter()
         .filter(|(_, op)| onward::files(op))
-        .map(|(thread, _)| *thread)
+        .map(|(on, _)| *on)
         .collect();
-    let onward = onward::Onward::after(motion, shell, &filed, onward::Leaves::WhatIsRead);
+    let onward = onward::Onward::after(motion, shell, &filed);
     let gesture = begin(motion);
-    let ticket = crate::live::client().act(Perform {
-        ops,
-        alone,
-        then_erase,
-    });
+    let ticket = crate::live::client().act(Perform { ops, then_erase });
     if let Some(mut motion) = motion {
         motion.dest.set(None);
     }
@@ -359,14 +343,14 @@ pub(crate) fn act_saying(
             return 0;
         };
         // What was refused stays where it was, so it is drawn again.
-        let refused: Vec<ThreadId> = asked
+        let refused: Vec<On> = asked
             .iter()
-            .filter(|thread| !done.iter().any(|(applied, ..)| applied == *thread))
+            .filter(|on| !done.iter().any(|(applied, ..)| applied == *on))
             .copied()
             .collect();
         hiding.settle(Some(generation), &refused);
         // One refused is still there to be read.
-        let onward = onward.filter(|onward| !refused.contains(&onward.from()));
+        let onward = onward.filter(|onward| !refused.iter().any(|on| on.holds(onward.from())));
         let (applied, kept) = performed(motion, shell, done, hours, instead);
         end(motion, shell, gesture, kept);
         if let Some(onward) = onward {
@@ -405,7 +389,7 @@ pub fn end(motion: Option<Motion>, shell: Signal<Shell>, gesture: u64, kept: Opt
 fn performed(
     motion: Option<Motion>,
     shell: Signal<Shell>,
-    done: Vec<(ThreadId, Op, Undo)>,
+    done: Vec<(On, Op, Undo)>,
     hours: mail_logic::when::HourCycle,
     instead: Option<String>,
 ) -> (usize, Option<UndoHandle>) {
@@ -421,22 +405,6 @@ fn performed(
     match record_through(motion, shell, undos, said) {
         Some(handle) => (count, Some(handle)),
         None => (0, None),
-    }
-}
-
-/// What an action on `thread` reaches: the one message the reader shows alone, when `thread` is
-/// the open conversation opened from a message's own row and nothing is picked, else the
-/// conversation whole. A picked row is a conversation, whichever of its messages' rows it is.
-fn target_of(shell: Signal<Shell>, thread: ThreadId) -> Target {
-    let current = shell.peek();
-    match current.focus() {
-        Some(message)
-            if current.opened() == Some(thread)
-                && current.picked.chosen(&drawn_order()).is_empty() =>
-        {
-            Target::Messages(vec![message])
-        }
-        _ => Target::Threads(vec![thread]),
     }
 }
 
@@ -611,7 +579,7 @@ pub fn record_through(
     handle
 }
 
-/// Apply what a button means to each of `threads`, as one gesture ([`act_all`]).
+/// Apply what a button means to each of `targets`, as one gesture ([`act_all`]).
 ///
 /// Resolved per conversation, and only where that conversation allows it (`mail_core::client::conversation::offers`):
 /// archiving a selection that holds something already archived archives the rest and leaves
@@ -619,44 +587,40 @@ pub fn record_through(
 pub async fn act_kind_all(
     client: &Client,
     shell: Signal<Shell>,
-    threads: &[ThreadId],
+    targets: &[On],
     kind: OpKind,
 ) -> usize {
-    let mut ops = Vec::with_capacity(threads.len());
-    for thread in threads {
-        // A conversation that cannot be read is left alone.
-        let Ok(loaded) = client.stored().thread(*thread).await else {
+    let mut ops = Vec::with_capacity(targets.len());
+    for on in targets {
+        let Some(summary) = summary_of(client, *on).await else {
             continue;
         };
-        if !mail_core::client::conversation::offers(&loaded.summary, kind) {
+        if !mail_core::client::conversation::offers(&summary, kind) {
             continue;
         }
-        if let Some(op) = resolve(client, *thread, kind).await {
-            ops.push((*thread, op));
+        if let Some(op) = resolve(client, on.thread(), kind).await {
+            ops.push((*on, op));
         }
     }
     act_all(client, shell, ops)
 }
 
-/// Delete forever what each of `threads` holds in `bin`, as one gesture the user has already
+/// Delete forever what each of `targets` holds in `bin`, as one gesture the user has already
 /// confirmed. Nothing goes on the undo stack, and what is there about those messages is
 /// forgotten, so ⌘Z cannot claim to bring any of them back. Returns how many messages were
 /// deleted. The rows leave with the list: the UI kit's `List` plays the exit, and the toast has no
 /// Undo.
-pub fn destroy_all(_store: &Client, mut shell: Signal<Shell>, threads: &[ThreadId]) -> usize {
-    if threads.is_empty() {
+pub fn destroy_all(_store: &Client, mut shell: Signal<Shell>, targets: &[On]) -> usize {
+    if targets.is_empty() {
         return 0;
     }
-    let ops: Vec<(ThreadId, Op)> = threads
-        .iter()
-        .map(|thread| (*thread, Op::Destroy))
-        .collect();
+    let ops: Vec<(On, Op)> = targets.iter().map(|on| (*on, Op::Destroy)).collect();
     let hiding = crate::list_query::hide(&ops);
-    let ticket = crate::live::client().act(Destroy(threads.to_vec()));
-    let asked = threads.len();
-    let threads = threads.to_vec();
+    let ticket = crate::live::client().act(Destroy(targets.to_vec()));
+    let asked = targets.len();
+    let targets = targets.to_vec();
     let motion = motion();
-    let onward = onward::Onward::after(motion, shell, &threads, onward::Leaves::Whole);
+    let onward = onward::Onward::after(motion, shell, &targets);
     when_done(ticket, move |acted| {
         let Some(Acted {
             done: gone,
@@ -676,7 +640,8 @@ pub fn destroy_all(_store: &Client, mut shell: Signal<Shell>, threads: &[ThreadI
         }
         {
             let mut shell = shell.write();
-            if shell.opened().is_some_and(|open| threads.contains(&open)) {
+            let read = shell.opened().map(|open| shell.shown_of(open));
+            if read.is_some_and(|read| targets.iter().any(|on| on.holds(read))) {
                 shell.close();
             }
         }
@@ -726,7 +691,7 @@ pub async fn spam_and_offer_unblock(
     rule: Option<Rule>,
     text: String,
 ) {
-    let onward = onward::Onward::after(motion(), shell, &[thread], onward::Leaves::Whole);
+    let onward = onward::Onward::after(motion(), shell, &[On::Conversation(thread)]);
     let undo = match resolve(client, thread, OpKind::Spam).await {
         Some(op) => client.acting().perform(thread, op).await,
         None => None,
@@ -743,7 +708,7 @@ pub async fn spam_and_offer_unblock(
 pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Option<String>) {
     let client = crate::live::client();
     let motion = motion();
-    let onward = onward::Onward::after(motion, shell, &[thread], onward::Leaves::Whole);
+    let onward = onward::Onward::after(motion, shell, &[On::Conversation(thread)]);
     // The alert that asked is gone by now, so the task is the window's.
     dioxus::core::spawn_forever(async move {
         let undos = match client.phishing().report(thread).await {
@@ -850,10 +815,10 @@ pub fn drawn_messages() -> Vec<MessageId> {
         .unwrap_or_default()
 }
 
-/// The conversations an action on `thread`'s own row means: the selection when the row is in
-/// it, the row alone when it is not (`Shell::with_selection`).
-pub fn with_selection(shell: Signal<Shell>, thread: ThreadId) -> Vec<ThreadId> {
-    shell.peek().with_selection(thread, &drawn_order())
+/// What an action on the row of `on` means: the selection when the row is in it, what the row
+/// stands for when it is not (`Shell::with_selection`).
+pub fn with_selection(shell: Signal<Shell>, on: On) -> Vec<On> {
+    shell.peek().with_selection(on, &drawn_order())
 }
 
 /// Take back the op the toast named, by the handle its undo carried: the toast's tab.

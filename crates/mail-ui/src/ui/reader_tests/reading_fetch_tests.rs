@@ -214,7 +214,7 @@ async fn headers_only() -> (Arc<Store>, ThreadId, tempfile::TempDir) {
 
 #[component]
 fn Open(thread: ThreadId) -> Element {
-    let shell = use_signal(Shell::default);
+    let shell = use_signal(|| Shell::on(thread));
     rsx! { Ds { appearance: Appearance::default(), material: Material::Window, crate::reader::reading::Reader { thread, shell } } }
 }
 

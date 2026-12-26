@@ -152,7 +152,7 @@ async fn receipt_answer(store: &Store, message: MessageId) -> Option<ReceiptAnsw
 
 #[component]
 fn Open(thread: ThreadId, policy: Option<ReadReceipts>, mark: MarkRead) -> Element {
-    let shell = use_signal(Shell::default);
+    let shell = use_signal(|| Shell::on(thread));
     // A window's settings, when the case has one: a reader with none answers nothing.
     use_hook(|| {
         if let Some(policy) = policy {

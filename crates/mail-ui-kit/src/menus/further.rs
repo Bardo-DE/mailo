@@ -7,13 +7,14 @@ use super::{LabelMenu, SnoozeMenu};
 use crate::move_to::{Gesture, MoveMenu};
 use crate::view::{Further, Opened, Shell};
 use dioxus::prelude::*;
-use mail_domain::ThreadSummary;
+use mail_domain::{On, ThreadSummary};
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 
-/// The further menu open over `summary`, when `opened` is where it was asked for.
+/// The further menu open over `on`, which `summary` sums up, when `opened` is where it was asked for.
 #[component]
 pub fn FurtherMenus(
+    on: On,
     summary: ThreadSummary,
     opened: Opened,
     shell: Signal<Shell>,
@@ -23,27 +24,26 @@ pub fn FurtherMenus(
     #[props(default)]
     placed: Option<Rect>,
 ) -> Element {
-    let id = summary.id;
     let Some(menu) = shell
         .read()
         .further
-        .filter(|menu| menu.thread == id && menu.opened == opened)
+        .filter(|menu| menu.on == on && menu.opened == opened)
     else {
         return rsx! {};
     };
     match menu.further {
         Further::Snooze => rsx! {
-            SnoozeMenu { id, shell, anchor, placed }
+            SnoozeMenu { on, shell, anchor, placed }
         },
         Further::Label => rsx! {
-            LabelMenu { id, summary, shell, anchor, placed }
+            LabelMenu { on, summary, shell, anchor, placed }
         },
         Further::Redirect => rsx! {
-            RedirectMenu { id, shell, anchor, placed }
+            RedirectMenu { on, shell, anchor, placed }
         },
         Further::Move => rsx! {
             MoveMenu {
-                thread: id,
+                on,
                 shell,
                 anchor,
                 placed,
@@ -52,7 +52,7 @@ pub fn FurtherMenus(
         },
         Further::Copy => rsx! {
             MoveMenu {
-                thread: id,
+                on,
                 shell,
                 anchor,
                 placed,

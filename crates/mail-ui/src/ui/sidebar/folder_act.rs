@@ -67,6 +67,28 @@ pub(in crate::ui) fn labels_in(
         .collect()
 }
 
+/// What a window has to know of the mail beside the conversation it shows, put into its shell as
+/// the client reads it: the labels, whose each is, and the VIPs. Written only when it changed.
+///
+/// The one way in for every window, so what one learns, another does too.
+pub(in crate::ui) fn learn(
+    mut shell: Signal<Shell>,
+    accounts: &[mail_core::client::query::Account],
+    vips: &mail_core::client::vip::Vips,
+) {
+    let (labels, label_accounts) = (known_labels(accounts), label_accounts(accounts));
+    let news = {
+        let shell = shell.peek();
+        shell.labels != labels || shell.label_accounts != label_accounts || shell.vips != *vips
+    };
+    if news {
+        let mut shell = shell.write();
+        shell.labels = labels;
+        shell.label_accounts = label_accounts;
+        shell.vips = vips.clone();
+    }
+}
+
 /// Every account's labels, by name: what the search box resolves `label:` against.
 pub(in crate::ui) fn known_labels(
     accounts: &[mail_core::client::query::Account],

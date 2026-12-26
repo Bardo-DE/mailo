@@ -137,7 +137,10 @@ pub(super) fn ReaderTools(
                 key: "{kind:?}",
                 tool: ToolButton::of(kind, offered(says(kind, &summary, now))),
                 aria: None,
-                onclick: move |_| press(shell, id, Pressed::Op(kind), Opened::Reader),
+                onclick: move |_| {
+                    let on = shell.peek().shown_of(id);
+                    press(shell, on, Pressed::Op(kind), Opened::Reader);
+                },
             }
         }
     }
@@ -276,7 +279,10 @@ pub(super) fn ReaderMore(
                     menu.set(More::Shut);
                     match pick {
                         // Unsnooze acts at once; Snooze, Label and Move open their menus here.
-                        Pick::Press(pressed) => press(shell, id, pressed, Opened::Reader),
+                        Pick::Press(pressed) => {
+                            let on = shell.peek().shown_of(id);
+                            press(shell, on, pressed, Opened::Reader);
+                        }
                         Pick::Print => further.set(Further::Print),
                         Pick::View => further.set(Further::View),
                         Pick::Unsubscribe => {
@@ -292,11 +298,14 @@ pub(super) fn ReaderMore(
                         }
                         Pick::ReplyList => compose_on(shell, id, Composes::ReplyList),
                         Pick::Again => compose_on(shell, id, Composes::Again),
-                        Pick::Redirect => shell.write().toggle_further(FurtherMenu {
-                            thread: id,
-                            further: mail_ui_kit::view::Further::Redirect,
-                            opened: Opened::Reader,
-                        }),
+                        Pick::Redirect => {
+                            let on = shell.peek().shown_of(id);
+                            shell.write().toggle_further(FurtherMenu {
+                                on,
+                                further: mail_ui_kit::view::Further::Redirect,
+                                opened: Opened::Reader,
+                            });
+                        }
                         Pick::SaveFiles => {
                             if let Some((message, _)) = files {
                                 shell.write().read_on(|reading| reading.save = Some(message));
@@ -321,7 +330,7 @@ pub(super) fn ReaderMore(
                 onclose: move |_| menu.set(More::Shut),
             }
         }
-        FurtherMenus { summary: summary.clone(), opened: Opened::Reader, shell, anchor: tool() }
+        FurtherMenus { on: shell.read().shown_of(id), summary: summary.clone(), opened: Opened::Reader, shell, anchor: tool() }
         match (further(), peek) {
             (Further::Print, _) => rsx! {
                 crate::reader::print::PrintMenu { thread: id, anchor: tool(), on_close: done }
@@ -382,7 +391,7 @@ fn block_sender(
 pub fn compose_on(shell: Signal<Shell>, thread: ThreadId, what: Composes) {
     let client = mail_ui_kit::live::client();
     // The peek ends before the composer opens: it writes the shell.
-    let writes = Writes::answering(&shell.peek(), thread, what);
+    let writes = Writes::On(shell.peek().shown_of(thread), what);
     spawn(async move {
         match open_composer(&client, shell, writes).await {
             Ok(()) => {}

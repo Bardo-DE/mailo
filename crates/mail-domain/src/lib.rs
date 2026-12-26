@@ -99,7 +99,8 @@ pub use keyword::{THUNDERBIRD_TAGS, keyword_label, label_keyword};
 pub use message::{Message, MessageKey, SortFacts, Thread, ThreadSummary};
 pub use message_id::RfcMessageId;
 pub use op::{
-    Action, Applied, Change, Op, OpKind, OpPreview, Patch, RemoteIntent, Target, report_phishing,
+    Action, Applied, Change, On, Op, OpKind, OpPreview, Patch, RemoteIntent, Target,
+    report_phishing,
 };
 pub use parts::PartTree;
 pub use pgp::{

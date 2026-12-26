@@ -158,7 +158,7 @@ fn offer_from(raw_headers: &str) -> Option<Offer> {
 
 #[component]
 fn Open(thread: ThreadId) -> Element {
-    let shell = use_signal(Shell::default);
+    let shell = use_signal(|| Shell::on(thread));
     rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell, tools: true } } }
 }
 

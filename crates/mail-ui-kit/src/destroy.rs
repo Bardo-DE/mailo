@@ -8,6 +8,7 @@
 
 use crate::bin::{Bin, Destroying, Reach, bin_shown, doomed, offered, words};
 use crate::motion::destroy_all;
+use crate::ops::summary_of;
 use crate::press::on_primary;
 use crate::view::Shell;
 use dioxus::prelude::*;
@@ -23,55 +24,46 @@ use ui_components::style::tokens::control_size::ControlSize;
 /// How many conversations one page of the Empty count reads.
 const PAGE: u32 = 500;
 
-/// Ask about `threads`: those of them with mail in the bin shown or, with no bin shown (a
+/// Ask about `targets`: those of them with mail in the bin shown or, with no bin shown (a
 /// search), in the bin the first of them is in. Nothing opens when none of them has mail there.
 ///
 /// The conversations are read off the thread that draws, and the alert opens when they are.
-pub(crate) fn ask_chosen(client: &Client, shell: Signal<Shell>, threads: &[ThreadId]) {
+pub(crate) fn ask_chosen(client: &Client, shell: Signal<Shell>, targets: &[On]) {
     let shown = bin_shown(&shell.peek());
     let client = client.clone();
-    let threads = threads.to_vec();
+    let targets = targets.to_vec();
     opened(
         shell,
-        async move { chosen_in(&client, shown, &threads).await },
+        async move { chosen_in(&client, shown, &targets).await },
     );
 }
 
 /// What [`ask_chosen`] asks, once read.
-async fn chosen_in(
-    client: &Client,
-    shown: Option<Bin>,
-    threads: &[ThreadId],
-) -> Option<Destroying> {
+async fn chosen_in(client: &Client, shown: Option<Bin>, targets: &[On]) -> Option<Destroying> {
     let bin = match shown {
         Some(bin) => bin,
         None => {
-            // A conversation that cannot be read has no bin to name.
-            let first = client.stored().thread(*threads.first()?).await.ok()?;
+            let first = summary_of(client, *targets.first()?).await?;
             [Bin::Trash, Bin::Spam]
                 .into_iter()
-                .find(|bin| offered(Some(*bin), &first.summary))?
+                .find(|bin| offered(Some(*bin), &first))?
         }
     };
-    let mut chosen: Vec<ThreadId> = Vec::with_capacity(threads.len());
-    for thread in threads {
-        let loaded = client.stored().thread(*thread).await;
-        if loaded.is_ok_and(|loaded| offered(Some(bin), &loaded.summary)) {
-            chosen.push(*thread);
+    let mut chosen: Vec<On> = Vec::with_capacity(targets.len());
+    for on in targets {
+        let summary = summary_of(client, *on).await;
+        if summary.is_some_and(|summary| offered(Some(bin), &summary)) {
+            chosen.push(*on);
         }
     }
     Some(counted(client, bin, Reach::Chosen, chosen).await)
 }
 
-/// Ask about everything the bin shown holds, in the accounts in view: Empty Trash.
+/// Ask about everything `bin` holds, in the accounts shown: Empty Trash.
 ///
 /// The bin is paged through off the thread that draws, and the alert opens when it has been.
-pub fn ask_everything(client: &Client, shell: Signal<Shell>) {
-    let Some(bin) = bin_shown(&shell.peek()) else {
-        return;
-    };
-    // The whole bin, whatever the quick filter shows of it.
-    let (scope, query) = (shell.peek().listed_scope(), shell.peek().whole_query(PAGE));
+pub fn ask_everything(client: &Client, shell: Signal<Shell>, bin: Bin) {
+    let (scope, query) = (shell.peek().listed_scope(), bin.query(PAGE));
     let client = client.clone();
     opened(shell, async move {
         everything_in(&client, bin, &scope, query).await
@@ -85,19 +77,23 @@ async fn everything_in(
     scope: &mail_logic::scope::Scope,
     mut query: Query,
 ) -> Option<Destroying> {
-    let mut threads = Vec::new();
+    let mut targets = Vec::new();
     while let Ok(page) = client
         .stored()
         .threads(scope, &query, jiff::Timestamp::now())
         .await
     {
-        threads.extend(page.items.iter().map(|summary| summary.id));
+        targets.extend(
+            page.items
+                .iter()
+                .map(|summary| On::Conversation(summary.id)),
+        );
         match page.next {
             Some(next) if !page.items.is_empty() => query.page.after = Some(next),
             _ => break,
         }
     }
-    Some(counted(client, bin, Reach::Everything, threads).await)
+    Some(counted(client, bin, Reach::Everything, targets).await)
 }
 
 /// Read what `ask` makes of the store, then open the alert on it. An empty bin has nothing to
@@ -112,20 +108,21 @@ fn opened(mut shell: Signal<Shell>, ask: impl Future<Output = Option<Destroying>
     });
 }
 
-/// `threads` with the messages each holds in `bin` counted.
-async fn counted(client: &Client, bin: Bin, reach: Reach, threads: Vec<ThreadId>) -> Destroying {
+/// `targets` with the messages each holds in `bin` counted.
+async fn counted(client: &Client, bin: Bin, reach: Reach, targets: Vec<On>) -> Destroying {
     let mut messages = 0;
-    for thread in &threads {
+    for on in &targets {
         // A conversation that cannot be read holds nothing to count.
-        if let Ok(loaded) = client.stored().thread(*thread).await {
-            let held = crate::ops::messages_of(client, &loaded.messages).await;
+        if let Ok(loaded) = client.stored().thread(on.thread()).await {
+            let mut held = crate::ops::messages_of(client, &loaded.messages).await;
+            held.retain(|message| on.message().is_none_or(|only| message.id == only));
             messages += doomed(&held, bin);
         }
     }
     Destroying {
         bin,
         reach,
-        threads,
+        targets,
         messages,
     }
 }
@@ -142,7 +139,7 @@ fn confirm(shell: Signal<Shell>) {
     };
     close(shell);
     let client = crate::live::client();
-    destroy_all(&client, shell, &asked.threads);
+    destroy_all(&client, shell, &asked.targets);
 }
 
 /// The confirmation, the UI kit's critical alert over the window while it is open: its Cancel answers
@@ -185,7 +182,7 @@ pub fn EmptyButton(shell: Signal<Shell>) -> Element {
     // Everything the bin shown holds, a conversation of which is enough to know.
     let all = use_memo(move || {
         let shell = shell.read();
-        bin_shown(&shell).map(|_| (shell.listed_scope(), shell.whole_query(1)))
+        bin_shown(&shell).map(|bin| (shell.listed_scope(), bin.query(1)))
     });
     let holds = use_resource(move || {
         let _ = crate::live::moved_for(Watch::THREADS);
@@ -225,7 +222,7 @@ pub fn EmptyButton(shell: Signal<Shell>) -> Element {
             },
             onclick: on_primary(move || {
                 let client = crate::live::client();
-                ask_everything(&client, shell);
+                ask_everything(&client, shell, bin);
             }),
         }
     }

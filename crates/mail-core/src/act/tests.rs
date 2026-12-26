@@ -70,7 +70,7 @@ async fn copies_queued(store: &Store) -> usize {
 /// Delete forever what `thread` holds in Trash or Spam, in a write of its own.
 async fn destroyed(store: &Store, thread: ThreadId) -> Option<Vec<MessageId>> {
     let mut write = store.write().await.unwrap();
-    let gone = destroy(&mut write, thread).await.unwrap();
+    let gone = destroy(&mut write, On::Conversation(thread)).await.unwrap();
     write.commit().await.unwrap();
     gone
 }

@@ -48,6 +48,53 @@ pub enum Target {
     Messages(Vec<MessageId>),
 }
 
+/// What a press is on: a conversation, or one message of it alone, as a list that shows a message
+/// to a row has it.
+///
+/// Built where the press is heard, from the row or the reader, and handed on unchanged, so that
+/// nothing after it has to ask what is open to know what was meant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum On {
+    Conversation(ThreadId),
+    Message(ThreadId, MessageId),
+}
+
+impl On {
+    /// `message` of `thread` alone, or `thread` whole when none is named.
+    pub fn of(thread: ThreadId, message: Option<MessageId>) -> Self {
+        message.map_or(Self::Conversation(thread), |message| {
+            Self::Message(thread, message)
+        })
+    }
+
+    /// The conversation, or the one the message is in.
+    pub fn thread(self) -> ThreadId {
+        match self {
+            Self::Conversation(thread) | Self::Message(thread, _) => thread,
+        }
+    }
+
+    /// The one message, when it is not the whole conversation.
+    pub fn message(self) -> Option<MessageId> {
+        match self {
+            Self::Conversation(_) => None,
+            Self::Message(_, message) => Some(message),
+        }
+    }
+
+    /// Whether `other` is this or a part of it.
+    pub fn holds(self, other: Self) -> bool {
+        self == other || self == Self::Conversation(other.thread())
+    }
+
+    pub fn target(self) -> Target {
+        match self {
+            Self::Conversation(thread) => Target::Threads(vec![thread]),
+            Self::Message(_, message) => Target::Messages(vec![message]),
+        }
+    }
+}
+
 /// An operation the user can perform.
 ///
 /// Reply, forward and send are deliberately absent. They create a [`Draft`], which has its own

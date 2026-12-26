@@ -4,33 +4,22 @@
 use super::Motion;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_domain::{MessageId, Op, Target, ThreadId};
+use mail_domain::{MessageId, On, Op, ThreadId};
 use mail_ui_model::settings::AfterFiling;
 
-/// A row of the list: its conversation, the message it is in a list of single messages, and its
-/// place once the rows that are leaving have left.
-type Row = (ThreadId, Option<MessageId>, usize);
+/// A row of the list: what it stands for, and its place once the rows that are leaving have left.
+type Row = (On, usize);
 
 /// What the reader does when the write is done, settled as it was asked: by then the list no
 /// longer has the row to go on from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Onward {
-    from: ThreadId,
-    /// The message read alone, in a list of single messages.
-    focus: Option<MessageId>,
+    /// What the reader showed.
+    from: On,
     /// The row to go to; `None` when nothing else is listed.
     to: Option<Row>,
     /// Whether it is opened, or only has the keyboard, over the list.
     opens: bool,
-}
-
-/// How much of the open conversation a write files away.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Leaves {
-    /// The one message read alone, where one is, as an op on it does.
-    WhatIsRead,
-    /// Every message of it, as deleting for good does.
-    Whole,
 }
 
 /// Whether `op` files a conversation away.
@@ -42,37 +31,23 @@ pub(super) fn files(op: &Op) -> bool {
 }
 
 impl Onward {
-    /// Where to once `leaving` are filed away, when the open conversation is one of them and is
+    /// Where to once `leaving` are filed away, when what the reader shows is among them and is
     /// listed, and the settings ask for more than leaving it open.
     pub(super) fn after(
         motion: Option<Motion>,
         shell: Signal<Shell>,
-        leaving: &[ThreadId],
-        how: Leaves,
+        leaving: &[On],
     ) -> Option<Onward> {
         let then = crate::prefs::current().reading.after_filing;
-        let from = shell
-            .peek()
-            .opened()
-            .filter(|open| leaving.contains(open))?;
+        let leaves = |row: On| leaving.iter().any(|on| on.holds(row));
+        let from = {
+            let shell = shell.peek();
+            shell.opened().map(|open| shell.shown_of(open))
+        }
+        .filter(|from| leaves(*from))?;
         let motion = motion?;
         let (threads, messages) = (motion.order.peek(), motion.messages.peek());
-        let alone = match (how, super::target_of(shell, from)) {
-            (Leaves::WhatIsRead, Target::Messages(messages)) => messages.first().copied(),
-            _ => None,
-        };
-        let focus = shell.peek().focus();
-        let found = next_row(
-            &threads,
-            &messages,
-            from,
-            focus,
-            |row, thread| match alone {
-                Some(alone) => messages.get(row) == Some(&alone),
-                None => leaving.contains(&thread),
-            },
-        );
-        let to = match found {
+        let to = match next_row(&rows(&threads, &messages), from, leaves) {
             Found::NotListed => return None,
             Found::Last => None,
             Found::Row(row) => Some(row),
@@ -82,16 +57,11 @@ impl Onward {
             AfterFiling::OpenNext => true,
             AfterFiling::ShowList => false,
         };
-        Some(Onward {
-            from,
-            focus,
-            to,
-            opens,
-        })
+        Some(Onward { from, to, opens })
     }
 
-    /// The conversation the reader leaves.
-    pub(super) fn from(&self) -> ThreadId {
+    /// What the reader leaves.
+    pub(super) fn from(&self) -> On {
         self.from
     }
 
@@ -100,26 +70,36 @@ impl Onward {
     pub(super) fn go(self, mut shell: Signal<Shell>) {
         let here = {
             let shell = shell.peek();
-            (shell.opened(), shell.focus())
+            shell.opened().map(|open| shell.shown_of(open))
         };
-        if here != (Some(self.from), self.focus) {
+        if here != Some(self.from) {
             return;
         }
         let mut shell = shell.write();
         match self.to {
-            Some((thread, Some(message), at)) if self.opens => {
+            Some((On::Message(thread, message), at)) if self.opens => {
                 shell.open_message(thread, message, at);
             }
-            Some((thread, None, _)) if self.opens => shell.open(thread),
+            Some((On::Conversation(thread), _)) if self.opens => shell.open(thread),
             to => {
                 shell.close();
                 shell.rested = None;
-                if let Some((thread, message, _)) = to {
-                    shell.rest_on(thread, message);
+                if let Some((on, _)) = to {
+                    shell.rest_on(on);
                 }
             }
         }
     }
+}
+
+/// The list's rows, as what each stands for: `messages` holds one for each of `threads` where the
+/// list shows a message to a row, and nothing otherwise.
+fn rows(threads: &[ThreadId], messages: &[MessageId]) -> Vec<On> {
+    threads
+        .iter()
+        .enumerate()
+        .map(|(at, thread)| On::of(*thread, messages.get(at).copied()))
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,31 +111,21 @@ enum Found {
     Row(Row),
 }
 
-/// The row after `from`'s (`focus`'s, in a list of single messages) that stays, else the nearest
-/// before it.
-fn next_row(
-    threads: &[ThreadId],
-    messages: &[MessageId],
-    from: ThreadId,
-    focus: Option<MessageId>,
-    leaves: impl Fn(usize, ThreadId) -> bool,
-) -> Found {
-    let here = match focus {
-        Some(message) => messages.iter().position(|row| *row == message),
-        None => threads.iter().position(|row| *row == from),
-    };
-    let Some(here) = here else {
+/// The row after `from`'s that stays, else the nearest before it. A conversation read whole from
+/// a list of its messages stands at the first of them.
+fn next_row(rows: &[On], from: On, leaves: impl Fn(On) -> bool) -> Found {
+    let Some(here) = rows.iter().position(|row| from.holds(*row)) else {
         return Found::NotListed;
     };
-    let stays = |at: &usize| threads.get(*at).is_some_and(|thread| !leaves(*at, *thread));
-    let next = (here + 1..threads.len())
+    let stays = |at: &usize| rows.get(*at).is_some_and(|row| !leaves(*row));
+    let next = (here + 1..rows.len())
         .find(stays)
         .or_else(|| (0..here).rev().find(stays));
     let Some(next) = next else {
         return Found::Last;
     };
     let gone = (0..next).filter(|at| !stays(at)).count();
-    Found::Row((threads[next], messages.get(next).copied(), next - gone))
+    Found::Row((rows[next], next - gone))
 }
 
 #[cfg(test)]
@@ -164,7 +134,9 @@ mod tests {
 
     #[test]
     fn the_reader_goes_to_the_next_row_that_stays() {
-        let ids: Vec<ThreadId> = (0..4).map(|_| ThreadId::generate()).collect();
+        let ids: Vec<On> = (0..4)
+            .map(|_| On::Conversation(ThreadId::generate()))
+            .collect();
         // (what, rows leaving, the one open, where to and its place then)
         type Case = (
             &'static str,
@@ -179,11 +151,13 @@ mod tests {
             ("nothing left", &[0, 1, 2, 3], 2, None),
         ];
         for (what, leaving, open, to) in CASES {
-            let found = next_row(&ids, &[], ids[*open], None, |row, _| leaving.contains(&row));
-            let want = to.map_or(Found::Last, |(row, at)| Found::Row((ids[row], None, at)));
+            let found = next_row(&ids, ids[*open], |row| {
+                leaving.iter().any(|at| ids[*at] == row)
+            });
+            let want = to.map_or(Found::Last, |(row, at)| Found::Row((ids[row], at)));
             assert_eq!(found, want, "{what}");
         }
-        let elsewhere = next_row(&ids, &[], ThreadId::generate(), None, |_, _| false);
+        let elsewhere = next_row(&ids, On::Conversation(ThreadId::generate()), |_| false);
         assert_eq!(elsewhere, Found::NotListed);
     }
 
@@ -192,9 +166,8 @@ mod tests {
         let thread = ThreadId::generate();
         let threads = [thread; 3];
         let messages: Vec<MessageId> = (0..3).map(|_| MessageId::generate()).collect();
-        let found = next_row(&threads, &messages, thread, Some(messages[1]), |row, _| {
-            row == 1
-        });
-        assert_eq!(found, Found::Row((thread, Some(messages[2]), 1)));
+        let read = On::Message(thread, messages[1]);
+        let found = next_row(&rows(&threads, &messages), read, |row| read.holds(row));
+        assert_eq!(found, Found::Row((On::Message(thread, messages[2]), 1)));
     }
 }

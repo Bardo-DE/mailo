@@ -63,6 +63,27 @@ fn a_command_is_offered_only_where_it_applies_and_acts_on_the_open_conversation(
 }
 
 #[test]
+fn empty_trash_asks_about_the_trash_while_the_list_shows_a_search() {
+    crate::lane(async move {
+        let mut window = Window::open(async |store| {
+            let trashed = super::look::conversation(store, INBOX[1].1).await.id;
+            mail_core::act::perform(store, trashed, mail_domain::Op::Trash)
+                .await
+                .expect("filed in Trash");
+        })
+        .await;
+        typed(&mut window, "lunch");
+        window.press(&[], Key::Enter, 1);
+        window.until("the list shows the search", |h| {
+            h.count(".ds-search-card") == 0 && h.count(".list .ds-thread") == 1
+        });
+        typed(&mut window, copy::menus::EMPTY_TRASH);
+        pick(&mut window, copy::menus::EMPTY_TRASH);
+        window.until("the alert asks", |h| h.count(".ds-alert") == 1);
+    });
+}
+
+#[test]
 fn a_list_with_nothing_in_it_says_so() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;

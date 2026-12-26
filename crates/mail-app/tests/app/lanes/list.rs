@@ -5,7 +5,7 @@
 
 use mail_core::Store;
 use mail_core::client::Perform;
-use mail_domain::Op;
+use mail_domain::{On, Op};
 use mail_ui_model::copy;
 use ui_blitz::Extent;
 use ui_components::base::geometry::units::Px;
@@ -251,8 +251,7 @@ fn the_open_row_held_under_the_unread_filter_goes_once_it_is_archived_elsewhere(
         window
             .client
             .act(Perform {
-                ops: vec![(thread, Op::Archive)],
-                alone: Vec::new(),
+                ops: vec![(On::Conversation(thread), Op::Archive)],
                 then_erase: false,
             })
             .await

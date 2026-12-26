@@ -298,7 +298,7 @@ pub(super) async fn erase(
         let gone = async {
             let summary = summary_of(store, *thread).await?;
             let mut write = store.write().await.map_err(remedy::error)?;
-            let gone = mail_core::act::destroy(&mut write, *thread)
+            let gone = mail_core::act::destroy(&mut write, mail_domain::On::Conversation(*thread))
                 .await
                 .map_err(remedy::error)?
                 .ok_or("nothing in it is in Trash or Spam; `mailo trash` moves it there")?;

@@ -101,7 +101,7 @@ pub async fn account_of(client: &Client, thread: ThreadId) -> Option<AccountId> 
 pub(crate) async fn file_all_into(
     client: &Client,
     shell: Signal<Shell>,
-    threads: &[ThreadId],
+    threads: &[On],
     folder: &MailboxRef,
 ) -> usize {
     put_all_into(client, shell, threads, folder, Gesture::Move).await
@@ -111,14 +111,14 @@ pub(crate) async fn file_all_into(
 pub(crate) async fn put_all_into(
     client: &Client,
     shell: Signal<Shell>,
-    threads: &[ThreadId],
+    threads: &[On],
     folder: &MailboxRef,
     gesture: Gesture,
 ) -> usize {
-    let mut ours: Vec<ThreadId> = Vec::with_capacity(threads.len());
-    for thread in threads {
-        if account_of(client, *thread).await == Some(folder.account.clone()) {
-            ours.push(*thread);
+    let mut ours: Vec<On> = Vec::with_capacity(threads.len());
+    for on in threads {
+        if account_of(client, on.thread()).await == Some(folder.account.clone()) {
+            ours.push(*on);
         }
     }
     if ours.is_empty() {
@@ -126,10 +126,7 @@ pub(crate) async fn put_all_into(
     }
     match folder_label(client, folder.account.clone(), &folder.path).await {
         Ok(label) => {
-            let ops = ours
-                .into_iter()
-                .map(|thread| (thread, gesture.op(label)))
-                .collect();
+            let ops = ours.into_iter().map(|on| (on, gesture.op(label))).collect();
             act_all(client, shell, ops)
         }
         Err(why) => {
@@ -150,12 +147,12 @@ pub fn drop_on(shell: Signal<Shell>, folder: &MailboxRef) -> bool {
     let Some(mut state) = motion() else {
         return false;
     };
-    let Drag::Live { thread, .. } = state.drag.peek().clone() else {
+    let Drag::Live { on, .. } = state.drag.peek().clone() else {
         return false;
     };
     state.drag.set(Drag::Idle);
     let client = crate::live::client();
-    let threads = with_selection(shell, thread);
+    let threads = with_selection(shell, on);
     let folder = folder.clone();
     spawn(async move {
         file_all_into(&client, shell, &threads, &folder).await;
@@ -171,12 +168,12 @@ pub fn items(destinations: &[Destination]) -> Vec<MenuItem> {
         .collect()
 }
 
-/// The folders `thread` can be moved or copied to, and the move or the copy: the UI kit's `PickList`
+/// The folders what is `on` can be moved or copied to, and the move or the copy: the UI kit's `PickList`
 /// under the control that opened it, its field narrowing the account's folders as it is typed
 /// into.
 #[component]
 pub(crate) fn MoveMenu(
-    thread: ThreadId,
+    on: On,
     shell: Signal<Shell>,
     anchor: Option<MountedRef>,
     /// The opener's rect once measured, which wins over `anchor`.
@@ -192,7 +189,7 @@ pub(crate) fn MoveMenu(
     let _reading = use_resource(move || {
         let client = crate::live::client();
         async move {
-            let account = account_of(&client, thread).await;
+            let account = account_of(&client, on.thread()).await;
             let found = match account.clone() {
                 Some(account) => destinations(&client, account).await,
                 None => Vec::new(),
@@ -246,7 +243,7 @@ pub(crate) fn MoveMenu(
                 let folder = MailboxRef { account, path };
                 on_close.call(());
                 // The whole selection when this row is picked, as one gesture.
-                let threads = with_selection(shell, thread);
+                let threads = with_selection(shell, on);
                 // The closed menu takes its own tasks with it; the filing is read and then made, so
                 // it runs in the scope the menu hangs from, with the window's contexts.
                 dioxus::core::Runtime::current().in_scope(home, || {

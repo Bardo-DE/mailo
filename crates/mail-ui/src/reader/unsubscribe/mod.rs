@@ -168,13 +168,12 @@ pub async fn archive_list(client: &Client, shell: Signal<Shell>, sender: &str, l
     let ops = inbox_from(client, sender)
         .await
         .into_iter()
-        .map(|thread| (thread, Op::Archive))
+        .map(|thread| (On::Conversation(thread), Op::Archive))
         .collect();
     let motion = mail_ui_kit::motion::motion();
     let gesture = mail_ui_kit::motion::begin(motion);
     let ticket = mail_ui_kit::live::client().act(Perform {
         ops,
-        alone: Vec::new(),
         then_erase: false,
     });
     let list = list.to_owned();

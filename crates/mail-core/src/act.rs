@@ -124,16 +124,10 @@ pub async fn caps_here(reads: &mut impl Reads, account: &AccountId, now: Timesta
 ///
 /// Returns what it takes to undo it, which the caller keeps to take it back.
 pub async fn perform(store: &Store, thread: ThreadId, op: Op) -> Option<Undo> {
-    perform_on(store, thread, Target::Threads(vec![thread]), op).await
-}
-
-/// [`perform`], on `target` within `thread`: the conversation whole, or some of its messages,
-/// as opening one message of a list of single messages reads that message and not the rest.
-pub async fn perform_on(store: &Store, thread: ThreadId, target: Target, op: Op) -> Option<Undo> {
     let accounts = crate::gather::acting_accounts_of(store).await;
     let performed = async {
         let mut write = store.write().await?;
-        let performed = perform_with(&mut write, &accounts, thread, target, op).await?;
+        let performed = perform_with(&mut write, &accounts, On::Conversation(thread), op).await?;
         write.commit().await?;
         Ok::<_, StoreError>(performed)
     };
@@ -143,8 +137,8 @@ pub async fn perform_on(store: &Store, thread: ThreadId, target: Target, op: Op)
         .flatten()
 }
 
-/// [`perform_on`], over accounts already read, in the transaction the caller holds: for many
-/// operations in a row. The caller commits it, or drops it to write nothing.
+/// [`perform`], over accounts already read, in the transaction the caller holds: for many
+/// operations in a row, and on one message as well as on a conversation whole. The caller commits it, or drops it to write nothing.
 ///
 /// The conversation is read, the operation decided ([`mail_logic::act::act`]) and written in one
 /// go, so a message that arrives meanwhile is not missed. The server's half is queued with it:
@@ -154,11 +148,10 @@ pub async fn perform_on(store: &Store, thread: ThreadId, target: Target, op: Op)
 pub async fn perform_with(
     write: &mut Write,
     accounts: &Accounts,
-    thread: ThreadId,
-    target: Target,
+    on: On,
     op: Op,
 ) -> Result<Option<Undo>, StoreError> {
-    let Some(acted) = decide(write, accounts, thread, target, op).await? else {
+    let Some(acted) = decide(write, accounts, on.thread(), on.target(), op).await? else {
         return Ok(None);
     };
     crate::write::commit(write, &acted.commit)
@@ -195,16 +188,13 @@ async fn decide(
     Ok(mail_logic::act::act(&snapshot, &[Act { thread, target, op }], Timestamp::now()).pop())
 }
 
-/// Delete forever what `thread` holds in Trash or Spam, here and on the server. Returns the
+/// Delete forever what `on` holds in Trash or Spam, here and on the server. Returns the
 /// messages it removed; `None` when there were none.
 ///
 /// The deletion is queued while the store still knows where each message is, and the messages
 /// removed in the same commit (`Resolve::BeforeForward`); nothing is returned to undo it.
-pub async fn destroy(
-    write: &mut Write,
-    thread: ThreadId,
-) -> Result<Option<Vec<MessageId>>, StoreError> {
-    destroy_target(write, thread, Target::Threads(vec![thread])).await
+pub async fn destroy(write: &mut Write, on: On) -> Result<Option<Vec<MessageId>>, StoreError> {
+    destroy_target(write, on.thread(), on.target()).await
 }
 
 /// [`destroy`], for `messages` of `thread` alone: those of them in Trash or Spam are deleted

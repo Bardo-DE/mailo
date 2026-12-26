@@ -90,7 +90,7 @@ async fn reply(thread: ThreadId, window: Window) {
     log::info!(target: mail_ui_kit::TRACE, "asked for a reply to {thread}");
     let client = mail_ui_kit::live::client();
     let writes = mail_ui_kit::ops::Writes::On(
-        thread,
+        mail_domain::On::Conversation(thread),
         mail_ui_kit::ops::Composes::Reply(mail_domain::ReplyScope::Sender),
     );
     #[expect(
@@ -110,8 +110,13 @@ async fn archive(thread: ThreadId, window: Window) {
         tell(errors::NOT_ARCHIVED.to_owned(), Follow::Nothing);
         return;
     }
-    mail_ui_kit::motion::act_kind(&client, window.shell, thread, mail_domain::OpKind::Archive)
-        .await;
+    mail_ui_kit::motion::act_kind(
+        &client,
+        window.shell,
+        mail_domain::On::Conversation(thread),
+        mail_domain::OpKind::Archive,
+    )
+    .await;
 }
 
 /// The draft is saved first, then the composer opens on it. The draft is read before the shell is

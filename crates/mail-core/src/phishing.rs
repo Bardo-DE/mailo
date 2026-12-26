@@ -8,7 +8,7 @@ use crate::act::{perform_with, refused};
 use crate::error::CoreError;
 use crate::notify::own_addresses;
 use jiff::Timestamp;
-use mail_domain::{MessageId, Op, Target, ThreadId, report_phishing};
+use mail_domain::{MessageId, On, Op, ThreadId, report_phishing};
 use mail_logic::contact::Origin;
 use mail_logic::trust::warnings::{Correspondent, Known};
 use mail_logic::undo::Undo;
@@ -48,8 +48,7 @@ pub async fn report(store: &Store, thread: ThreadId) -> Result<Vec<Undo>, CoreEr
             .await
             .map_err(refused)?;
     }
-    let whole = Target::Threads(vec![thread]);
-    done.extend(perform_with(&mut write, &accounts, thread, whole, Op::Spam).await?);
+    done.extend(perform_with(&mut write, &accounts, On::Conversation(thread), Op::Spam).await?);
     write.commit().await?;
     Ok(done)
 }

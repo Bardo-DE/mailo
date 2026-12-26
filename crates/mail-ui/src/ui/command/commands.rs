@@ -182,7 +182,7 @@ fn empty(acts: Acts, bin: Bin) {
     if let Some(index) = index {
         crate::ui::sidebar::go_to(shell, pages, index);
         let client = mail_ui_kit::live::client();
-        mail_ui_kit::destroy::ask_everything(&client, shell);
+        mail_ui_kit::destroy::ask_everything(&client, shell, bin);
     }
 }
 
@@ -312,7 +312,7 @@ impl Command for ForwardAttached {
         let Some(open) = shell.peek().opened() else {
             return;
         };
-        let writes = Writes::answering(&shell.peek(), open, Composes::ForwardAttached);
+        let writes = Writes::On(shell.peek().shown_of(open), Composes::ForwardAttached);
         spawn(async move {
             let client = mail_ui_kit::live::client();
             if let Err(why) = open_composer(&client, shell, writes).await {
@@ -375,10 +375,11 @@ impl Command for Redirect {
     fn run(&self, acts: Acts) {
         let mut shell = acts.shell;
         on_open(acts.shell, |open| {
+            let on = shell.peek().shown_of(open);
             shell
                 .write()
                 .toggle_further(mail_ui_kit::view::FurtherMenu {
-                    thread: open,
+                    on,
                     further: mail_ui_kit::view::Further::Redirect,
                     opened: mail_ui_kit::view::Opened::Reader,
                 });

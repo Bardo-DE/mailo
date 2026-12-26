@@ -15,6 +15,7 @@ pub mod print;
 pub mod reading;
 pub mod receipt;
 pub mod sender;
+pub mod sheets;
 pub mod unsubscribe;
 pub mod warning;
 

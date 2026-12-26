@@ -16,7 +16,9 @@ use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_core::client::query::StillListed;
 use mail_core::client::{Generation, Snapshot};
-use mail_domain::{Filter, MessageId, Op, OpPreview, PageReq, ReadState, ThreadId, ThreadSummary};
+use mail_domain::{
+    Filter, MessageId, On, Op, OpPreview, PageReq, ReadState, ThreadId, ThreadSummary,
+};
 
 /// The list's answer, split into what each part of the pane reads.
 #[derive(Debug, Clone, Copy)]
@@ -86,7 +88,7 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
     let mut hides = use_signal(Vec::<Hide>::new);
     let listed = use_memo(move || request().0.filter());
     // The open conversation, or the one gone back from: its row stays the keyboard's.
-    let open = use_memo(move || shell.read().on_row().map(|(thread, _)| thread));
+    let open = use_memo(move || shell.read().on_row().map(On::thread));
     // Whether the open conversation would be listed were it unread, asked while the list is one
     // of unread mail.
     let still = use_live_as_read(move || {
@@ -187,33 +189,41 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
     });
     // What a write of the window's own took out of the list and the rows do not show yet is not
     // drawn: the row leaves on the press, not when the store has it.
-    let hidden = move |id: ThreadId| {
+    let hidden = move |row: On| {
         let at = read_at();
         hides
             .read()
             .iter()
             .filter(|hide| hide.until.is_none_or(|until| at < until))
-            .any(|hide| hide.threads.contains(&id))
+            .any(|hide| hide.rows.contains(&row))
     };
-    let shown = move |rows: &[ThreadSummary]| {
-        rows.iter()
-            .filter(|row| !hidden(row.id))
-            .cloned()
-            .collect::<Vec<_>>()
-    };
+
     ListView {
-        threads: use_memo(move || shown(&drawn.read().threads)),
+        threads: use_memo(move || {
+            let drawn = drawn.read();
+            drawn
+                .rows()
+                .filter(|(on, _)| !hidden(*on))
+                .map(|(_, row)| row.clone())
+                .collect()
+        }),
         messages: use_memo(move || {
             let drawn = drawn.read();
             drawn
-                .threads
-                .iter()
-                .zip(&drawn.messages)
-                .filter(|(row, _)| !hidden(row.id))
-                .map(|(_, message)| *message)
+                .rows()
+                .filter(|(on, _)| !hidden(*on))
+                .filter_map(|(on, _)| on.message())
                 .collect()
         }),
-        top: use_memo(move || shown(&drawn.read().top)),
+        top: use_memo(move || {
+            let drawn = drawn.read();
+            drawn
+                .top
+                .iter()
+                .filter(|row| !hidden(On::Conversation(row.id)))
+                .cloned()
+                .collect()
+        }),
         read: use_memo(move || drawn.read().threads.len()),
         marking: use_memo(move || drawn.read().marking.clone()),
         paging: use_memo(move || pages() > reached()),
@@ -228,7 +238,8 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
 #[derive(Debug, Clone, PartialEq)]
 struct Hide {
     serial: u64,
-    threads: Vec<ThreadId>,
+    /// What each row taken out stands for.
+    rows: Vec<On>,
     /// `None` while the write is on its way.
     until: Option<Generation>,
 }
@@ -253,7 +264,7 @@ pub struct Hiding(Option<(Hidden, u64)>);
 
 /// Stop drawing what `ops` take out of the window's list, now, before they are written. Nothing
 /// for a window with no list, or a list whose rows only a reading can tell.
-pub fn hide(ops: &[(ThreadId, Op)]) -> Hiding {
+pub fn hide(ops: &[(On, Op)]) -> Hiding {
     let Some(hidden) = try_consume_context::<Hidden>() else {
         return Hiding(None);
     };
@@ -262,20 +273,19 @@ pub fn hide(ops: &[(ThreadId, Op)]) -> Hiding {
     };
     let now = crate::clock::now();
     release(hidden, &filter, ops, now);
-    let threads: Vec<ThreadId> = {
+    let rows: Vec<On> = {
         let drawn = hidden.drawn.peek();
-        ops.iter()
-            .filter(|(thread, op)| {
-                drawn
-                    .threads
-                    .iter()
-                    .find(|row| row.id == *thread)
-                    .is_some_and(|row| mail_core::client::act::leaves(&filter, row, op, now))
+        drawn
+            .rows()
+            .filter(|(on, row)| {
+                ops.iter().any(|(acted, op)| {
+                    acted.holds(*on) && mail_core::client::act::leaves(&filter, row, op, now)
+                })
             })
-            .map(|(thread, _)| *thread)
+            .map(|(on, _)| on)
             .collect()
     };
-    if threads.is_empty() {
+    if rows.is_empty() {
         return Hiding(None);
     }
     let mut hides = hidden.hides;
@@ -288,7 +298,7 @@ pub fn hide(ops: &[(ThreadId, Op)]) -> Hiding {
         + 1;
     hides.write().push(Hide {
         serial,
-        threads,
+        rows,
         until: None,
     });
     Hiding(Some((hidden, serial)))
@@ -297,7 +307,7 @@ pub fn hide(ops: &[(ThreadId, Op)]) -> Hiding {
 /// What `ops` do to the open row held under a filter of unread mail ([`hold`]): one that would
 /// take it out of the list were it still unread drops it, and any other is drawn on it, as no
 /// reading of the list will show it again.
-fn release(hidden: Hidden, filter: &Filter, ops: &[(ThreadId, Op)], now: Timestamp) {
+fn release(hidden: Hidden, filter: &Filter, ops: &[(On, Op)], now: Timestamp) {
     if !lists_unread(filter) {
         return;
     }
@@ -306,7 +316,7 @@ fn release(hidden: Hidden, filter: &Filter, ops: &[(ThreadId, Op)], now: Timesta
     };
     let mut drawn = hidden.drawn;
     let mut released = hidden.released;
-    for (_, op) in ops.iter().filter(|(thread, _)| *thread == open) {
+    for (_, op) in ops.iter().filter(|(on, _)| on.thread() == open) {
         // Marking it read or unread is what the row is held through.
         if matches!(op, Op::SetRead(_)) {
             continue;
@@ -378,7 +388,7 @@ impl Hiding {
     /// The write is done, at `generation`: what it took out stays hidden until the rows are read
     /// at it, and `kept` (what it did not do after all) is shown again now. `None` when it was
     /// not done at all, and everything is shown again.
-    pub fn settle(self, generation: Option<Generation>, kept: &[ThreadId]) {
+    pub fn settle(self, generation: Option<Generation>, kept: &[On]) {
         let Some((hidden, serial)) = self.0 else {
             return;
         };
@@ -391,7 +401,8 @@ impl Hiding {
             Some(generation) => {
                 for hide in hides.iter_mut().filter(|hide| hide.serial == serial) {
                     hide.until = Some(generation);
-                    hide.threads.retain(|thread| !kept.contains(thread));
+                    hide.rows
+                        .retain(|row| !kept.iter().any(|on| on.holds(*row)));
                 }
             }
             None => hides.retain(|hide| hide.serial != serial),

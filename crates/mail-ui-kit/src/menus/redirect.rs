@@ -35,10 +35,14 @@ pub(super) fn recipients(typed: &str) -> Result<Vec<Address>, String> {
     Ok(to)
 }
 
-/// Redirect `id`'s newest message to `to`, and say how it went: with an Undo while it waits.
-async fn redirect(client: &Client, id: ThreadId, to: &[Address]) -> (String, Follow) {
+/// Redirect the message `on` is, or a conversation's newest, to `to`, and say how it went: with an Undo while it waits.
+async fn redirect(client: &Client, on: On, to: &[Address]) -> (String, Follow) {
     let grace = crate::prefs::current().compose.undo_send.grace();
-    let went = match newest(client, id).await {
+    let message = match on.message() {
+        Some(message) => Ok(message),
+        None => newest(client, on.thread()).await,
+    };
+    let went = match message {
         Ok(message) => client
             .compose()
             .redirect(message, to, grace, jiff::Timestamp::now())
@@ -58,7 +62,7 @@ async fn redirect(client: &Client, id: ThreadId, to: &[Address]) -> (String, Fol
 /// The popover, anchored where the menu that asked for it stood.
 #[component]
 pub(crate) fn RedirectMenu(
-    id: ThreadId,
+    on: On,
     shell: Signal<Shell>,
     anchor: Option<MountedRef>,
     #[props(default)] placed: Option<Rect>,
@@ -99,7 +103,7 @@ pub(crate) fn RedirectMenu(
                                 Ok(to) => {
                                     let client = crate::live::client();
                                     spawn(async move {
-                                        let (said, follow) = redirect(&client, id, &to).await;
+                                        let (said, follow) = redirect(&client, on, &to).await;
                                         let mut done = done;
                                         done();
                                         tell(said, follow);

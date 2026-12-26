@@ -254,13 +254,6 @@ fn Opened(boot: Booted) -> Element {
             .map(|accounts| super::sidebar::known_labels(accounts))
             .unwrap_or_default()
     });
-    let label_accounts = use_memo(move || {
-        every
-            .read()
-            .value()
-            .map(|accounts| super::sidebar::label_accounts(accounts))
-            .unwrap_or_default()
-    });
     let folder_refs = use_memo(move || {
         every
             .read()
@@ -280,11 +273,9 @@ fn Opened(boot: Booted) -> Element {
     // program reads them before the window opens): a chip's name is a lookup, and a lookup
     // against an empty list draws an empty chip.
     use_hook(|| {
-        let mut write = shell.write();
-        if every.peek().value().is_some() {
-            write.labels = known.peek().clone();
-            write.label_accounts = label_accounts.peek().clone();
-            write.vips = vip_list.peek().clone();
+        if let Some(accounts) = every.peek().value() {
+            super::sidebar::learn(shell, accounts, &vip_list.peek());
+            let mut write = shell.write();
             write.places = places_with(
                 &known.peek(),
                 &folder_refs.peek(),
@@ -356,15 +347,10 @@ fn Opened(boot: Booted) -> Element {
         let known = known();
         let folders = folder_refs();
         let views = saved_views();
-        if shell.peek().labels != known {
-            let mut write = shell.write();
-            write.labels = known.clone();
-            write.label_accounts = label_accounts.peek().clone();
-        }
         // And the VIPs: one marked in the reader, a row's menu or Settings is listed at once.
         let vips = vip_list();
-        if shell.peek().vips != vips {
-            shell.write().vips = vips.clone();
+        if let Some(accounts) = every.read().value() {
+            super::sidebar::learn(shell, accounts, &vips);
         }
         let next = places_with(&known, &folders, &views, &vips);
         if shell.peek().places != next {
@@ -518,10 +504,7 @@ fn Opened(boot: Booted) -> Element {
     });
     let at = use_memo(move || {
         let on = shell.read().on_row();
-        (
-            on.map(|(thread, _)| thread),
-            on.and_then(|(_, message)| message),
-        )
+        (on.map(On::thread), on.and_then(On::message))
     });
     use_effect(move || {
         let (Some(open), focus) = at() else {
@@ -613,10 +596,9 @@ fn Opened(boot: Booted) -> Element {
         if !matches!(key.as_str(), "Shift" | "Control" | "Alt" | "Meta" | "Super") {
             drop_wanted(shell);
         }
-        // Peek owns it while it is open: Esc closes it, the arrows move between attachments and
-        // turn a PDF's pages, and nothing reaches the conversation behind it.
-        if shell.read().preview().is_some() {
-            crate::reader::reading::peek_key(shell, keys, &event);
+        // What the conversation put up owns it: Peek's arrows, Esc for the rest, and nothing
+        // reaches the mail behind it.
+        if crate::reader::sheets::sheet_key(shell, keys, &event) {
             return;
         }
         // The Import and Export sheets likewise: their fields take letters, Esc closes them.
@@ -643,29 +625,6 @@ fn Opened(boot: Booted) -> Element {
             }
             return;
         }
-        // The Delete Forever alert: Esc cancels it, and no other key does anything, least of all
-        // what it would have done to the rows behind it. Only its button deletes.
-        if shell.read().destroying.is_some() {
-            if key == "Escape" {
-                mail_ui_kit::destroy::close(shell);
-            }
-            return;
-        }
-        // The question about a link: Esc leaves the link alone, and no other key reaches the
-        // mail behind it.
-        if shell.read().link_question.is_some() {
-            if key == "Escape" {
-                shell.write().link_question = None;
-            }
-            return;
-        }
-        // Report Phishing likewise.
-        if shell.read().reporting.is_some() {
-            if key == "Escape" {
-                mail_ui_kit::phishing::close(shell);
-            }
-            return;
-        }
         // Tidy Up likewise: Esc cancels it, and only its button archives.
         if shell.read().applying_rules.is_some() {
             if key == "Escape" {
@@ -683,14 +642,6 @@ fn Opened(boot: Booted) -> Element {
         if shell.read().help.is_some() {
             if key == "Escape" {
                 super::help::close(shell);
-            }
-            return;
-        }
-        // A message's headers or source likewise: Esc closes the sheet, and no key reaches the
-        // rows behind it.
-        if shell.read().raw().is_some() {
-            if key == "Escape" {
-                crate::reader::reading::close_raw(shell);
             }
             return;
         }
@@ -902,22 +853,22 @@ fn Opened(boot: Booted) -> Element {
                 let rows = threads();
                 if !singles.is_empty() && singles.len() == rows.len() {
                     // A message to a row: the cursor moves by message, and opens each alone.
-                    let here = on.and_then(|(_, message)| message);
+                    let here = on.and_then(On::message);
                     if let Some(next) = neighbour(here, &singles, &stood.peek().1, forward)
                         && let Some(at) = singles.iter().position(|m| *m == next)
                     {
                         if shell.peek().walks() {
-                            shell.write().rest_on(rows[at].id, Some(next));
+                            shell.write().rest_on(On::Message(rows[at].id, next));
                         } else {
                             shell.write().open_message(rows[at].id, next, at);
                         }
                     }
                 } else {
                     let ids: Vec<ThreadId> = rows.iter().map(|t| t.id).collect();
-                    let here = on.map(|(thread, _)| thread);
+                    let here = on.map(On::thread);
                     if let Some(id) = neighbour(here, &ids, &stood.peek().0, forward) {
                         if shell.peek().walks() {
-                            shell.write().rest_on(id, None);
+                            shell.write().rest_on(On::Conversation(id));
                         } else {
                             shell.write().open(id);
                         }
@@ -959,8 +910,8 @@ fn Opened(boot: Booted) -> Element {
             }
             Shortcut::TogglePin | Shortcut::Reply | Shortcut::ReplyAll | Shortcut::Forward => {
                 // The row the keys moved to is the one acted on, open or not.
-                if let Some((id, _)) = shell.read().on_row() {
-                    on_thread(&client, shell, id, action);
+                if let Some(on) = on {
+                    on_thread(&client, shell, on, action);
                 }
             }
             Shortcut::ToggleMute => {
@@ -1131,26 +1082,12 @@ fn Opened(boot: Booted) -> Element {
             if shell.read().view_editor.is_some() {
                 super::views::ViewSheet { shell, pages }
             }
-            if shell.read().preview().is_some() {
-                crate::reader::reading::PeekView { shell }
-            }
-            if shell.read().link_question.is_some() {
-                mail_ui_kit::original::LinkAlert { shell }
-            }
-            if shell.read().reporting.is_some() {
-                mail_ui_kit::phishing::ReportAlert { shell }
-            }
-            if shell.read().destroying.is_some() {
-                mail_ui_kit::destroy::DestroyAlert { shell }
-            }
+            crate::reader::sheets::ReaderSheets { shell }
             if shell.read().applying_rules.is_some() {
                 super::rules::apply::ApplyRulesAlert { shell }
             }
             if shell.read().tidying.is_some() {
                 super::tidy::TidySheet { shell }
-            }
-            if shell.read().raw().is_some() {
-                crate::reader::reading::RawSheet { shell }
             }
             if shell.read().help.is_some() {
                 super::help::HelpSheets { shell }

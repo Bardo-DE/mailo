@@ -109,12 +109,12 @@ pub fn intent(heard: Option<Heard>, scope: Scope) -> Option<Intent> {
 /// The keys that mean the same on one open conversation in either window: Pin goes through
 /// `act_kind` like the row's own button, so it has its undo and its toast, and a reply or
 /// forward opens the composer on it.
-pub fn on_thread(client: &Client, shell: Signal<Shell>, thread: ThreadId, action: Shortcut) {
+pub fn on_thread(client: &Client, shell: Signal<Shell>, on: On, action: Shortcut) {
     let client = client.clone();
     let what = match action {
         Shortcut::TogglePin => {
             spawn(async move {
-                act_kind(&client, shell, thread, OpKind::Pin).await;
+                act_kind(&client, shell, on, OpKind::Pin).await;
             });
             return;
         }
@@ -123,7 +123,7 @@ pub fn on_thread(client: &Client, shell: Signal<Shell>, thread: ThreadId, action
         Shortcut::Forward => Composes::Forward,
         _ => return,
     };
-    let writes = Writes::answering(&shell.peek(), thread, what);
+    let writes = Writes::On(on, what);
     spawn(async move {
         #[expect(
             clippy::let_underscore_must_use,

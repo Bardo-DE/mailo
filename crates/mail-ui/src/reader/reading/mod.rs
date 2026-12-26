@@ -78,20 +78,9 @@ fn is_unread(read: &Snapshot<Option<Messages>>, thread: ThreadId, only: Option<M
 /// Mark what is shown read as showing it does: on the server too, where the server keeps flags,
 /// with no toast and no undo, and the list loses its dot. A message opened alone is the only one
 /// read.
-async fn mark_read(client: &Client, thread: ThreadId, only: Option<MessageId>) {
-    let (op, alone) = match only {
-        Some(message) => (Some(Op::SetRead(ReadState::Read)), vec![(thread, message)]),
-        None => (
-            mail_ui_kit::ops::resolve(client, thread, OpKind::MarkRead).await,
-            Vec::new(),
-        ),
-    };
-    let Some(op) = op else {
-        return;
-    };
+fn mark_read(on: On) {
     let ticket = mail_ui_kit::live::client().act(mail_core::client::Perform {
-        ops: vec![(thread, op)],
-        alone,
+        ops: vec![(on, Op::SetRead(ReadState::Read))],
         then_erase: false,
     });
     // Nothing waits on it: what it commits draws the list and the reader again.
@@ -379,7 +368,6 @@ pub fn Reader(
     // it unread) brings no new message, and decides nothing again.
     let decided = use_hook(|| Rc::new(RefCell::new(marking::Decided::default())));
     {
-        let client = client.clone();
         use_effect(use_reactive!(|thread, only| {
             let now: Snapshot<Option<Messages>> = (*read.read()).clone();
             let Snapshot::Ready { value, .. } = &now else {
@@ -408,8 +396,7 @@ pub fn Reader(
             match marking::on_show(reading.mark_read, reading.mark_read_delay, unread) {
                 marking::Mark::Now => {
                     pending.borrow_mut().left();
-                    let client = client.clone();
-                    spawn(async move { mark_read(&client, thread, only).await });
+                    mark_read(On::of(thread, only));
                 }
                 marking::Mark::Leave => pending.borrow_mut().left(),
                 marking::Mark::After(wait) => {
@@ -417,14 +404,13 @@ pub fn Reader(
                         .borrow_mut()
                         .shown(thread, base_machine::time::clock::now(), wait);
                     let pending = pending.clone();
-                    let client = client.clone();
                     spawn(async move {
                         base_machine::time::clock::sleep(wait).await;
                         let due = pending
                             .borrow_mut()
                             .due(thread, base_machine::time::clock::now());
                         if due && is_unread(&read.peek(), thread, only) {
-                            mark_read(&client, thread, only).await;
+                            mark_read(On::of(thread, only));
                         }
                     });
                 }

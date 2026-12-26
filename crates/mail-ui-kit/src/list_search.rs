@@ -15,7 +15,7 @@ use crate::view::{Listing, Rows, Shell};
 use mail_core::client::query::{Conversations, Found, How, Which};
 use mail_core::client::search::{self, Highlight};
 use mail_domain::AccountId;
-use mail_domain::{Filter, LabelId, MessageId, Query, Sort, ThreadId, ThreadSummary};
+use mail_domain::{Filter, LabelId, MessageId, On, Query, Sort, ThreadId, ThreadSummary};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -113,6 +113,17 @@ pub struct Listed {
     /// message to a row (`Rows::Messages`). Empty when it lists conversations.
     pub messages: Vec<MessageId>,
     pub marking: Marking,
+}
+
+impl Listed {
+    /// The rows, each with what it stands for: a conversation, or one message where the place
+    /// lists a message to a row.
+    pub fn rows(&self) -> impl Iterator<Item = (On, &ThreadSummary)> {
+        self.threads
+            .iter()
+            .enumerate()
+            .map(|(at, row)| (On::of(row.id, self.messages.get(at).copied()), row))
+    }
 }
 
 impl Request {

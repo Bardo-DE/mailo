@@ -94,7 +94,8 @@ pub(in crate::ui) fn close(mut shell: Signal<Shell>) {
 async fn run(shell: Signal<Shell>, threads: &[ThreadId]) {
     let client = mail_ui_kit::live::client();
     close(shell);
-    mail_ui_kit::motion::act_kind_all(&client, shell, threads, OpKind::Archive).await;
+    let targets: Vec<On> = threads.iter().copied().map(On::Conversation).collect();
+    mail_ui_kit::motion::act_kind_all(&client, shell, &targets, OpKind::Archive).await;
 }
 
 /// One conversation Tidy Up would archive, drawn as a row like the app's other lists: the

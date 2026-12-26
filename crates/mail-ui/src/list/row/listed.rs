@@ -27,7 +27,7 @@ pub enum Listed {
     Thread(ThreadSummary),
     /// One message, in a place listed a message to a row: the message as a conversation of one
     /// (`mail_core::client::testing::core::single::alone`), under its conversation's id, and which message it is. Its
-    /// menu is its conversation's, as its actions are.
+    /// menu is what that message is offered, and acts on it alone.
     Message(ThreadSummary, MessageId),
     Draft(Draft),
 }

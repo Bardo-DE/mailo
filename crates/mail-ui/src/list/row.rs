@@ -86,6 +86,12 @@ pub fn ListRow(
         Listed::Thread(summary) | Listed::Message(summary, _) => Some(summary.clone()),
         Listed::Draft(_) => None,
     };
+    // What the row stands for, which everything pressed on it is on.
+    let on = match &listed {
+        Listed::Thread(summary) => Some(On::Conversation(summary.id)),
+        Listed::Message(summary, message) => Some(On::Message(summary.id, *message)),
+        Listed::Draft(_) => None,
+    };
     let draft_acts = try_consume_context::<DraftActs>();
     let draft = match &listed {
         Listed::Draft(draft) => Some(draft.id),
@@ -120,10 +126,8 @@ pub fn ListRow(
             .with_image(MenuImage::Icon(mail_ui_kit::vip::GLYPH)),
         );
     }
-    let dragged = thread.as_ref().is_some_and(|summary| {
-        motion().is_some_and(|state| {
-            matches!(*state.drag.read(), drag::Drag::Live { thread, .. } if thread == summary.id)
-        })
+    let dragged = motion().is_some_and(|state| {
+        matches!(*state.drag.read(), drag::Drag::Live { on: dragged, .. } if Some(dragged) == on)
     });
     let state = RowState {
         selection,
@@ -169,14 +173,14 @@ pub fn ListRow(
     let star = thread
         .as_ref()
         .filter(|summary| summary.star == Star::Starred)
-        .map(|summary| {
-            let id = summary.id;
+        .zip(on)
+        .map(|(_, on)| {
             (
                 Check::On,
                 EventHandler::new(move |_: Check| {
                     spawn(async move {
                         let client = mail_ui_kit::live::client();
-                        act_kind(&client, shell, id, OpKind::Unstar).await;
+                        act_kind(&client, shell, on, OpKind::Unstar).await;
                     });
                 }),
             )
@@ -256,9 +260,9 @@ pub fn ListRow(
                         }
                     }
                 },
-                onpointerdown: id.map(|id| EventHandler::new(move |event: PointerEvent| {
+                onpointerdown: on.map(|on| EventHandler::new(move |event: PointerEvent| {
                     let point = event.client_coordinates();
-                    drag::press(id, (point.x, point.y));
+                    drag::press(on, (point.x, point.y));
                 })),
                 common,
             }
@@ -270,13 +274,13 @@ pub fn ListRow(
                     items: menu_rows,
                     on_pick: move |pick: Pick| {
                         row_menu.set(None);
-                        match (pick, id, draft) {
-                            (Pick::Press(pressed), Some(id), _) => {
+                        match (pick, on, draft) {
+                            (Pick::Press(pressed), Some(on), _) => {
                                 // A menu the pick opens stands where this one stood.
                                 if act::further(pressed).is_some() {
                                     further_at.set(Some(at));
                                 }
-                                press(shell, id, pressed, Opened::Row);
+                                press(shell, on, pressed, Opened::Row);
                             }
                             (Pick::DeleteDraft, _, Some(draft)) => {
                                 if let Some(acts) = draft_acts {
@@ -303,8 +307,8 @@ pub fn ListRow(
                     on_close: move |_| row_menu.set(None),
                 }
             }
-            if let Some(summary) = thread {
-                FurtherMenus { summary, opened: Opened::Row, shell, anchor: row_box(), placed: further_at() }
+            if let (Some(on), Some(summary)) = (on, thread) {
+                FurtherMenus { on, summary, opened: Opened::Row, shell, anchor: row_box(), placed: further_at() }
             }
         }
     }

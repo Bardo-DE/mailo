@@ -78,7 +78,9 @@ fn destroying(reach: Reach, threads: usize, messages: usize) -> Destroying {
     Destroying {
         bin: Bin::Trash,
         reach,
-        threads: (0..threads).map(|_| ThreadId::generate()).collect(),
+        targets: (0..threads)
+            .map(|_| On::Conversation(ThreadId::generate()))
+            .collect(),
         messages,
     }
 }

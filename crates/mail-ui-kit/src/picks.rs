@@ -7,6 +7,7 @@
 //! one Ctrl Z that puts all five back.
 
 use crate::motion::{act_all, act_kind_all};
+use crate::ops::summary_of;
 use crate::press::on_primary;
 use crate::style::css;
 use crate::toolbar::{Tool, ToolButton};
@@ -33,16 +34,18 @@ pub async fn act_on_picked(
 ) -> usize {
     let ids: Vec<ThreadId> = listed.iter().map(|summary| summary.id).collect();
     let targets = shell.peek().acted_on(&ids);
-    let mut summaries: Vec<ThreadSummary> = listed
-        .iter()
-        .filter(|summary| targets.contains(&summary.id))
-        .cloned()
-        .collect();
-    for thread in targets.iter().filter(|thread| !ids.contains(thread)) {
-        // A conversation that cannot be read is left alone.
-        if let Ok(loaded) = client.stored().thread(*thread).await {
-            summaries.push(loaded.summary);
-        }
+    let mut summaries: Vec<ThreadSummary> = Vec::with_capacity(targets.len());
+    for on in &targets {
+        // A row listed has said what it is; one message's row is one of several of its
+        // conversation, so that is read.
+        let row = listed
+            .iter()
+            .find(|row| *on == On::Conversation(row.id))
+            .cloned();
+        summaries.extend(match row {
+            Some(row) => Some(row),
+            None => summary_of(client, *on).await,
+        });
     }
     match op_for_selection(action, &summaries) {
         Some(kind) => act_kind_all(client, shell, &targets, kind).await,
@@ -55,14 +58,13 @@ pub async fn act_on_picked(
 pub(crate) async fn label_all(
     client: &Client,
     shell: Signal<Shell>,
-    threads: &[ThreadId],
+    threads: &[On],
     label: LabelId,
 ) -> usize {
-    let mut wearing: Vec<(ThreadId, bool)> = Vec::with_capacity(threads.len());
-    for thread in threads {
-        // A conversation that cannot be read is left alone.
-        if let Ok(loaded) = client.stored().thread(*thread).await {
-            wearing.push((*thread, loaded.summary.labels.contains(&label)));
+    let mut wearing: Vec<(On, bool)> = Vec::with_capacity(threads.len());
+    for on in threads {
+        if let Some(summary) = summary_of(client, *on).await {
+            wearing.push((*on, summary.labels.contains(&label)));
         }
     }
     let wanted = if wearing.iter().all(|(_, on)| *on) {
@@ -76,26 +78,24 @@ pub(crate) async fn label_all(
             Membership::In => !*on,
             Membership::Out => *on,
         })
-        .map(|(thread, _)| (thread, Op::Label(label, wanted)))
+        .map(|(on, _)| (on, Op::Label(label, wanted)))
         .collect();
     act_all(client, shell, ops)
 }
 
 /// Mute each of `threads`, or unmute them: unmute when every one is already muted, mute
 /// otherwise, and only the ones it changes. One gesture, one undo.
-pub async fn mute_all(client: &Client, shell: Signal<Shell>, threads: &[ThreadId]) -> usize {
+pub async fn mute_all(client: &Client, shell: Signal<Shell>, threads: &[On]) -> usize {
     let mut summaries: Vec<ThreadSummary> = Vec::with_capacity(threads.len());
-    for thread in threads {
-        // A conversation that cannot be read is left alone.
-        if let Ok(loaded) = client.stored().thread(*thread).await {
-            summaries.push(loaded.summary);
-        }
+    for on in threads {
+        // Muting is the conversation's, whichever message of it was pressed.
+        summaries.extend(summary_of(client, On::Conversation(on.thread())).await);
     }
     let wanted = mute_for_all(&summaries);
     let ops = summaries
         .iter()
         .filter(|summary| summary.mute != wanted)
-        .map(|summary| (summary.id, Op::SetMute(wanted)))
+        .map(|summary| (On::Conversation(summary.id), Op::SetMute(wanted)))
         .collect();
     act_all(client, shell, ops)
 }
@@ -126,7 +126,7 @@ fn run(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>, picking: Picking
     let listed = threads.peek().clone();
     let ids: Vec<ThreadId> = listed.iter().map(|summary| summary.id).collect();
     if picking == Picking::Destroy {
-        let chosen = shell.peek().picked.chosen(&ids);
+        let chosen = shell.peek().chosen(&ids);
         crate::destroy::ask_chosen(&client, shell, &chosen);
         return;
     }

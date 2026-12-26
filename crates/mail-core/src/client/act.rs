@@ -13,8 +13,7 @@ use futures_util::StreamExt as _;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    Filter, LabelId, MatchCtx, MessageId, Op, OpPreview, Target, ThreadId, ThreadSummary, View,
-    ViewId,
+    Filter, LabelId, MatchCtx, MessageId, On, Op, OpPreview, ThreadSummary, View, ViewId,
 };
 use mail_logic::accounts::Accounts;
 use mail_logic::undo::Undo;
@@ -35,20 +34,17 @@ pub trait Act: Send + 'static {
     fn run(self, store: &Store, now: Timestamp) -> impl Future<Output = Self::Done> + Send;
 }
 
-/// Apply each op to its conversation, oldest first.
+/// Apply each op to what it is on, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Perform {
-    pub ops: Vec<(ThreadId, Op)>,
-    /// Conversations whose op reaches only the one message named, not the conversation whole:
-    /// a message opened alone from a list that shows a message to a row.
-    pub alone: Vec<(ThreadId, MessageId)>,
+    pub ops: Vec<(On, Op)>,
     /// Whether what an op moved to Trash is erased from there once the server holds it
     /// ([`crate::erase::mark_deleted`]), for a Delete that means "deletes now".
     pub then_erase: bool,
 }
 
 /// The ops that were applied, each with what takes it back. One that was refused is not here.
-pub type Performed = Vec<(ThreadId, Op, Undo)>;
+pub type Performed = Vec<(On, Op, Undo)>;
 
 /// The accounts an op may act on, read in a snapshot of their own. With none known, which
 /// refuses every op, when the store cannot be read: the reason is logged.
@@ -65,30 +61,21 @@ impl Act for Perform {
     type Done = Performed;
 
     async fn run(self, store: &Store, now: Timestamp) -> Performed {
-        let Perform {
-            ops,
-            alone,
-            then_erase,
-        } = self;
+        let Perform { ops, then_erase } = self;
         let accounts = acting_accounts(store).await;
-        let (accounts, alone) = (&accounts, &alone);
+        let accounts = &accounts;
         let done: Performed = futures_util::stream::iter(ops)
-            .filter_map(|(thread, op)| async move {
-                let target = match alone.iter().find(|(of, _)| *of == thread) {
-                    Some((_, message)) => Target::Messages(vec![*message]),
-                    None => Target::Threads(vec![thread]),
-                };
+            .filter_map(|(on, op)| async move {
                 let undo = async {
                     let mut write = store.write().await?;
                     let undo =
-                        crate::act::perform_with(&mut write, accounts, thread, target, op.clone())
-                            .await?;
+                        crate::act::perform_with(&mut write, accounts, on, op.clone()).await?;
                     write.commit().await?;
                     Ok::<_, StoreError>(undo)
                 }
                 .await
                 .or_log("an op could not be applied")??;
-                Some((thread, op, undo))
+                Some((on, op, undo))
             })
             .collect()
             .await;
@@ -150,9 +137,9 @@ impl Act for TakeBack {
     }
 }
 
-/// Delete for good what each conversation holds in Trash or Spam.
+/// Delete for good what each conversation holds in Trash or Spam, or each message that is there.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Destroy(pub Vec<ThreadId>);
+pub struct Destroy(pub Vec<On>);
 
 impl Act for Destroy {
     /// The messages deleted.
@@ -160,10 +147,10 @@ impl Act for Destroy {
 
     async fn run(self, store: &Store, _now: Timestamp) -> Vec<MessageId> {
         futures_util::stream::iter(self.0)
-            .filter_map(|thread| async move {
+            .filter_map(|on| async move {
                 async {
                     let mut write = store.write().await?;
-                    let gone = crate::act::destroy(&mut write, thread).await?;
+                    let gone = crate::act::destroy(&mut write, on).await?;
                     write.commit().await?;
                     Ok::<_, StoreError>(gone)
                 }

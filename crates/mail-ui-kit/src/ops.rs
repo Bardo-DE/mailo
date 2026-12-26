@@ -99,26 +99,10 @@ pub enum Writes {
     /// A message that answers nothing: the pencil, ⌘N and ⌘K's New Message.
     New,
     /// A reply or forward of a conversation: the row's buttons, `r`, `a`, `f` and ⌘K's forward.
-    On(ThreadId, Composes),
-    /// A reply or forward of the one message of a conversation the reader shows, opened from a
-    /// list of single messages: the message answered is that one, not the newest.
-    OnMessage(ThreadId, MessageId, Composes),
+    /// On a conversation it is of the newest message; on one message, of that one.
+    On(On, Composes),
     /// A draft already stored: its row in Drafts, ⌘K's Recent, a `mailto:` link.
     Draft(DraftId),
-}
-
-impl Writes {
-    /// A reply or forward of `thread`: of the message the reader shows alone when `thread` is the
-    /// open conversation and was opened from a message's own row ([`Shell::focus`]), else of the
-    /// conversation.
-    pub fn answering(shell: &Shell, thread: ThreadId, what: Composes) -> Self {
-        match shell.focus() {
-            Some(message) if shell.opened() == Some(thread) => {
-                Self::OnMessage(thread, message, what)
-            }
-            _ => Self::On(thread, what),
-        }
-    }
 }
 
 /// Open the composer on `what`. With no account to send from, a new message says so and offers
@@ -131,19 +115,15 @@ pub async fn open_composer(
 ) -> Result<(), String> {
     let opened = match what {
         Writes::New => return write_to(client, shell, &[]).await,
-        Writes::On(thread, composes) | Writes::OnMessage(thread, _, composes) => {
-            let only = match what {
-                Writes::OnMessage(_, message, _) => Some(message),
-                _ => None,
-            };
+        Writes::On(on, composes) => {
             // Read here, as the press is heard: the selection is the window's, in its frames.
             let selected = match composes.answers() {
                 // A conversation that cannot be read has no selection to quote.
-                true => client.stored().thread(thread).await.ok(),
+                true => client.stored().thread(on.thread()).await.ok(),
                 false => None,
             }
             .and_then(|loaded| crate::frame_selection::selected(&loaded.messages));
-            match start_composing_on(client, thread, only, composes, selected).await {
+            match start_composing_on(client, on, composes, selected).await {
                 Ok(draft) => {
                     let draft = copied(client, draft).await;
                     shell.write().compose(draft.id);
@@ -217,11 +197,11 @@ async fn copied(client: &Client, draft: Draft) -> Draft {
 /// conversation's newest otherwise.
 pub(crate) async fn start_composing_on(
     client: &Client,
-    thread: ThreadId,
-    only: Option<MessageId>,
+    on: On,
     what: Composes,
     selected: Option<(MessageId, String)>,
 ) -> Result<Draft, String> {
+    let (thread, only) = (on.thread(), on.message());
     match what {
         Composes::Reply(scope) => {
             start_reply(client, thread, only, Answer::Scope(scope), selected).await
@@ -345,6 +325,22 @@ pub async fn apply_op(client: &Client, thread: ThreadId, kind: OpKind) -> bool {
         Some(op) => apply(client, thread, op).await,
         None => false,
     }
+}
+
+/// The conversation `on` is, or its one message summed up as a conversation of one, as that
+/// message's own row has it. `None` for one that cannot be read, which every caller leaves alone.
+pub async fn summary_of(client: &Client, on: On) -> Option<ThreadSummary> {
+    // What cannot be read is left alone.
+    let loaded = client.stored().thread(on.thread()).await.ok()?;
+    let Some(message) = on.message() else {
+        return Some(loaded.summary);
+    };
+    // As above.
+    let message = client.stored().message(message).await.ok()?;
+    Some(mail_core::client::conversation::alone(
+        &message,
+        &loaded.summary,
+    ))
 }
 
 /// The operation a button means for this conversation now.

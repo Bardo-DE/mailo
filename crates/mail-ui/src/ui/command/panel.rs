@@ -11,7 +11,6 @@ use mail_core::client::message::{Bodies, Looks};
 use mail_core::client::search::Results;
 use mail_domain::Template;
 use mail_domain::ThreadId;
-use mail_logic::mailbox_filter::for_role;
 use mail_ui_kit::bin::Bin;
 use mail_ui_kit::cache::use_looks;
 use mail_ui_kit::debounce::{Settled, use_debounced};
@@ -105,18 +104,9 @@ async fn found(client: &Client, looks: &Looks, shell: Shell) -> Found {
     };
     let mut filled = Vec::new();
     for bin in [Bin::Trash, Bin::Spam] {
-        let source = Source::Mail(for_role(bin.role()));
-        let Some(index) = shell.places.iter().position(|one| one.source == source) else {
-            continue;
-        };
-        // The bin as its place lists it, which is what Empty would empty.
-        let mut there = shell.clone();
-        there.search.clear();
-        there.select(index);
-        let query = there.whole_query(1);
         match client
             .stored()
-            .threads(&there.listed_scope(), &query, jiff::Timestamp::now())
+            .threads(&shell.listed_scope(), &bin.query(1), jiff::Timestamp::now())
             .await
         {
             Ok(page) if !page.items.is_empty() => filled.push(bin),

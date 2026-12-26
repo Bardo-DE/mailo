@@ -7,6 +7,7 @@ use mail_ui_model::copy;
 use mail_ui_model::settings::{SettingsFile, load};
 
 use super::drive::Key;
+use super::row_menu::row_action;
 use super::window::{Window, account, deliver, hours_ago};
 use mail_core::client::Client;
 
@@ -34,6 +35,46 @@ fn rows_read(window: &mut Window, what: &str, want: &[&str]) {
             .collect();
         subjects == want
     });
+}
+
+/// The mailbox the message called `subject` is in.
+async fn of(client: &Client, subject: &str) -> Option<mail_domain::MailboxRole> {
+    let query = mail_domain::Query {
+        filter: mail_domain::Filter::All,
+        sort: mail_domain::Sort {
+            property: mail_domain::Property::Date,
+            dir: mail_domain::SortDir::Desc,
+        },
+        page: mail_domain::PageReq {
+            after: None,
+            limit: 100,
+        },
+    };
+    let stored = client.stored();
+    let threads = stored
+        .threads(
+            &mail_logic::scope::Scope::All,
+            &query,
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap()
+        .items;
+    for summary in threads {
+        // A conversation that cannot be read is one the window does not show either.
+        let Ok(thread) = stored.thread(summary.id).await else {
+            continue;
+        };
+        for id in thread.messages {
+            // As above, for a message.
+            if let Ok(message) = stored.message(id).await
+                && message.subject == subject
+            {
+                return Some(message.mailbox);
+            }
+        }
+    }
+    None
 }
 
 #[test]
@@ -160,44 +201,6 @@ fn archiving_the_message_shown_alone_leaves_the_rest_of_its_conversation_in_the_
             h.count(".reader-body article.frame") == 1
         });
         window.press(&[], Key::Char('e'), 1);
-        let of = async |client: &Client, subject: &str| {
-            let query = mail_domain::Query {
-                filter: mail_domain::Filter::All,
-                sort: mail_domain::Sort {
-                    property: mail_domain::Property::Date,
-                    dir: mail_domain::SortDir::Desc,
-                },
-                page: mail_domain::PageReq {
-                    after: None,
-                    limit: 100,
-                },
-            };
-            let stored = client.stored();
-            let threads = stored
-                .threads(
-                    &mail_logic::scope::Scope::All,
-                    &query,
-                    jiff::Timestamp::now(),
-                )
-                .await
-                .unwrap()
-                .items;
-            for summary in threads {
-                // A conversation that cannot be read is one the window does not show either.
-                let Ok(thread) = stored.thread(summary.id).await else {
-                    continue;
-                };
-                for id in thread.messages {
-                    // As above, for a message.
-                    if let Ok(message) = stored.message(id).await
-                        && message.subject == subject
-                    {
-                        return Some(message.mailbox);
-                    }
-                }
-            }
-            None
-        };
         window
             .until_stored("the invitation is archived", async |client| {
                 of(client, LUNCH).await == Some(mail_domain::MailboxRole::Archive)
@@ -208,5 +211,93 @@ fn archiving_the_message_shown_alone_leaves_the_rest_of_its_conversation_in_the_
             Some(mail_domain::MailboxRole::Inbox),
             "the answer went with it"
         );
+    });
+}
+
+/// The inbox a message to a row, as the ⋯ turns it.
+async fn by_message() -> Window {
+    let mut window = Window::open(answer).await;
+    window.click(&format!("[aria-label=\"{}\"]", copy::aria::MORE));
+    window.menu_item(copy::menus::ORGANISE_BY_CONVERSATION);
+    rows_read(
+        &mut window,
+        "each message is a row",
+        &[
+            REPLY,
+            "Flight to the conference",
+            "The invoice for September",
+            LUNCH,
+            "Notes from the review",
+        ],
+    );
+    window
+}
+
+#[test]
+fn a_message_s_row_acts_on_that_message_whichever_one_is_open() {
+    crate::lane(async move {
+        let mut window = by_message().await;
+        window.open_subject(LUNCH);
+        window.until("the reader shows the one message", |h| {
+            h.count(".reader-body article.frame") == 1
+        });
+        // The answer's own row, while the invitation of the same conversation is open.
+        row_action(
+            &mut window.harness,
+            &super::triage::item(1),
+            copy::menus::MOVE_TO_TRASH,
+        );
+        window
+            .until_stored("the answer is in Trash", async |client| {
+                of(client, REPLY).await == Some(mail_domain::MailboxRole::Trash)
+            })
+            .await;
+        assert_eq!(
+            of(&window.client, LUNCH).await,
+            Some(mail_domain::MailboxRole::Inbox),
+            "the message open went instead, or with it"
+        );
+        rows_read(
+            &mut window,
+            "its row alone leaves",
+            &[
+                "Flight to the conference",
+                "The invoice for September",
+                LUNCH,
+                "Notes from the review",
+            ],
+        );
+        assert_eq!(
+            window.harness.count(".reader-body article.frame"),
+            1,
+            "the reader left the message it shows"
+        );
+    });
+}
+
+#[test]
+fn the_toolbar_s_reply_answers_the_message_shown() {
+    crate::lane(async move {
+        let mut window = by_message().await;
+        window.open_subject(LUNCH);
+        window.until("the reader shows the one message", |h| {
+            h.count(".reader-body article.frame") == 1
+        });
+        window.click(&format!(
+            ".reader-head [aria-label=\"{}\"]",
+            copy::menus::REPLY
+        ));
+        window.until("Reply opens a reply", |h| {
+            h.count(".inline-reply .c-body") == 1
+        });
+        let drafts = window
+            .client
+            .stored()
+            .drafts(account())
+            .await
+            .expect("the drafts");
+        let answered = drafts[0].in_reply_to.expect("the reply answers a message");
+        let answered = window.client.stored().message(answered).await;
+        assert_eq!(answered.expect("the message").subject, LUNCH);
     });
 }

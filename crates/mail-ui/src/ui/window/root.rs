@@ -65,45 +65,21 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     // The conversation and the labels, as the client keeps them read: the window reads no store.
     let every = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
     let read = mail_ui_kit::live::use_live(move || mail_core::client::query::Conversation(thread));
-    let mut shell = use_signal(|| {
-        let mut shell = Shell {
-            keymap: try_consume_context::<mail_ui_kit::appearance::WindowDirs>()
-                .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))
-                .unwrap_or_default(),
-            labels: every
-                .peek()
-                .value()
-                .map(|accounts| crate::ui::sidebar::known_labels(accounts))
-                .unwrap_or_default(),
-            label_accounts: every
-                .peek()
-                .value()
-                .map(|accounts| crate::ui::sidebar::label_accounts(accounts))
-                .unwrap_or_default(),
-            ..Shell::default()
-        };
-        // Opened as a click opens it: nothing consented to, nothing found.
-        shell.open(thread);
-        shell
+    let mut shell = use_signal(|| Shell {
+        keymap: try_consume_context::<mail_ui_kit::appearance::WindowDirs>()
+            .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))
+            .unwrap_or_default(),
+        ..Shell::on(thread)
     });
-    // The labels, whose each is, and the VIPs, as the client reads them again.
+    // Before the first frame, so a chip's name is there to be drawn, and as each is read again.
     let vips = mail_ui_kit::live::use_live(|| mail_core::client::query::VipList);
-    use_effect(move || {
-        if let Some(accounts) = every.read().value() {
-            let labels = crate::ui::sidebar::known_labels(accounts);
-            let label_accounts = crate::ui::sidebar::label_accounts(accounts);
-            if shell.peek().labels != labels || shell.peek().label_accounts != label_accounts {
-                let mut write = shell.write();
-                write.labels = labels;
-                write.label_accounts = label_accounts;
-            }
+    let learn = move || {
+        if let (Some(accounts), Some(vips)) = (every.read().value(), vips.read().value()) {
+            crate::ui::sidebar::learn(shell, accounts, vips);
         }
-        if let Some(vips) = vips.read().value()
-            && shell.peek().vips != **vips
-        {
-            shell.write().vips = vips.as_ref().clone();
-        }
-    });
+    };
+    use_hook(learn);
+    use_effect(learn);
     // The accounts the From row can send from, read again when one comes or goes.
     let sending = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
@@ -151,20 +127,13 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
             return;
         }
         let key = event.key().to_string();
-        if shell.read().preview().is_some() {
-            crate::reader::reading::peek_key(shell, keys, &event);
+        if crate::reader::sheets::sheet_key(shell, keys, &event) {
             return;
         }
         // Escape clears the marks of a find first, as in the first window.
         if key == "Escape" && shell.peek().marks_showing() {
             let mut shell = shell;
             shell.write().clear_find();
-            return;
-        }
-        if shell.read().raw().is_some() {
-            if key == "Escape" {
-                crate::reader::reading::close_raw(shell);
-            }
             return;
         }
         let typing = shell.read().composing.is_some();
@@ -219,11 +188,11 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 }
             }
             Shortcut::TogglePin | Shortcut::Reply | Shortcut::ReplyAll | Shortcut::Forward => {
-                on_thread(&client, shell, thread, action);
+                on_thread(&client, shell, On::Conversation(thread), action);
             }
             Shortcut::ToggleMute => {
                 spawn(async move {
-                    mail_ui_kit::picks::mute_all(&client, shell, &[thread]).await;
+                    mail_ui_kit::picks::mute_all(&client, shell, &[On::Conversation(thread)]).await;
                 });
             }
             _ => {
@@ -251,18 +220,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 tabindex: "-1",
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,
-                if shell.read().link_question.is_some() {
-                    mail_ui_kit::original::LinkAlert { shell }
-                }
-                if shell.read().reporting.is_some() {
-                    mail_ui_kit::phishing::ReportAlert { shell }
-                }
-                if shell.read().preview().is_some() {
-                    crate::reader::reading::PeekView { shell }
-                }
-                if shell.read().raw().is_some() {
-                    crate::reader::reading::RawSheet { shell }
-                }
+                crate::reader::sheets::ReaderSheets { shell }
                 div { class: css::card,
                     section { class: crate::reader::css::reader,
                         if let Some(note) = note {

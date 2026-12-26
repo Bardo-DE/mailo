@@ -217,7 +217,7 @@ pub(super) fn answer(seen: &Seen, n: usize) -> dioxus::core::ElementId {
 
 #[component]
 pub(super) fn Open(thread: ThreadId) -> Element {
-    let shell = use_signal(Shell::default);
+    let shell = use_signal(|| Shell::on(thread));
     let saves = use_context::<Saves>();
     use_context_provider(|| SaveDir(saves.0.clone()));
     rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell } } }

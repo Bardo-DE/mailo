@@ -7,7 +7,7 @@
 //! when the window asks at all. Pure: the alert and its buttons are `ui::destroy`.
 
 use crate::view::{Shell, Source};
-use mail_domain::{MailboxRole, Message, ThreadId, ThreadSummary};
+use mail_domain::{MailboxRole, Message, On, PageReq, Query, ThreadSummary};
 use mail_logic::mailbox_filter::for_role;
 
 /// A place mail is deleted forever from.
@@ -23,6 +23,15 @@ impl Bin {
         match self {
             Bin::Trash => MailboxRole::Trash,
             Bin::Spam => MailboxRole::Spam,
+        }
+    }
+
+    /// Everything in it, a page of `limit` at a time: what Empty empties, whatever the list shows.
+    pub fn query(self, limit: u32) -> Query {
+        Query {
+            filter: for_role(self.role()),
+            sort: crate::view::NEWEST_FIRST,
+            page: PageReq { after: None, limit },
         }
     }
 
@@ -74,8 +83,8 @@ pub enum Reach {
 pub struct Destroying {
     pub bin: Bin,
     pub reach: Reach,
-    pub threads: Vec<ThreadId>,
-    /// Messages in the bin among `threads`.
+    pub targets: Vec<On>,
+    /// Messages in the bin among `targets`.
     pub messages: usize,
 }
 
@@ -91,7 +100,7 @@ pub struct Words {
 /// The alert's words: how much, from where, and that it cannot be undone.
 pub fn words(destroying: &Destroying) -> Words {
     let bin = destroying.bin.name();
-    let conversations = destroying.threads.len();
+    let conversations = destroying.targets.len();
     let title = match (destroying.reach, conversations) {
         (Reach::Everything, _) => format!("Empty {bin}?"),
         (Reach::Chosen, 1) => "Delete this conversation forever?".to_owned(),

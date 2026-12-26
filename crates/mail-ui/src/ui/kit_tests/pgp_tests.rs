@@ -152,7 +152,7 @@ thread_local! {
 
 #[component]
 fn Open(thread: ThreadId) -> Element {
-    let shell = use_signal(Shell::default);
+    let shell = use_signal(|| Shell::on(thread));
     SHELL.with(|slot| slot.set(Some(shell)));
     rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell } } }
 }

@@ -14,7 +14,7 @@ mod sync;
 mod tile_menu;
 mod tiles;
 
-pub(super) use self::folder_act::{folder_places, known_labels, label_accounts};
+pub(super) use self::folder_act::{folder_places, known_labels, learn};
 use self::folder_tree::{Show, arrange, scope};
 use self::folders::FolderList;
 pub(in crate::ui) use self::panes::place_icon;

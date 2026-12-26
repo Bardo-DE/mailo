@@ -213,7 +213,7 @@ fn open_at(mut shell: Signal<Shell>, threads: &[ThreadSummary], messages: &[Mess
     };
     let message = messages.get(at).filter(|_| messages.len() == threads.len());
     if shell.peek().walks() {
-        shell.write().rest_on(row.id, message.copied());
+        shell.write().rest_on(On::of(row.id, message.copied()));
         return;
     }
     match message {
@@ -398,7 +398,7 @@ pub fn ThreadList(
         let current = shell.read();
         match message {
             Some(message) if !current.picked.any(&keys) => {
-                current.on_row() == Some((id, Some(message)))
+                current.on_row() == Some(On::Message(id, message))
             }
             _ => current.is_selected(id, &keys),
         }
@@ -491,10 +491,10 @@ pub fn ThreadList(
     let draft_at = resting.filter(|resting| drafts().iter().any(|draft| draft.id == *resting));
     let cursor = match shell.read().on_row() {
         _ if draft_at.is_some() => draft_at.map(|draft| Slot::Draft(draft.to_string())),
-        Some((_, Some(message))) if order.contains(&Slot::Message(message)) => {
+        Some(On::Message(_, message)) if order.contains(&Slot::Message(message)) => {
             Some(Slot::Message(message))
         }
-        on => on.map(|(thread, _)| Slot::Thread(thread)),
+        on => on.map(|on| Slot::Thread(on.thread())),
     };
     // Home and End are the list's ends, loaded or not. The arrows are the window's
     // (`ui::app`), so the list is given no `onselect` to move by.
@@ -543,7 +543,7 @@ pub fn ThreadList(
             }
             Some(Slot::Top(thread) | Slot::Server(thread)) => {
                 if shell.peek().walks() {
-                    shell.write().rest_on(*thread, None);
+                    shell.write().rest_on(On::Conversation(*thread));
                 } else {
                     shell.write().open(*thread);
                 }
