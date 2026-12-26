@@ -191,7 +191,6 @@
   color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  user-select: text;
   background: var(--surface-2);
   border: var(--hair) solid var(--line-soft);
   border-radius: var(--r-tiny);
@@ -289,14 +288,12 @@
   font-size: var(--fs-help);
   color: var(--ink-soft);
   word-break: break-all;
-  user-select: text;
 }
 .add-account-detail {
   margin: 0;
   font-size: var(--fs-help);
   color: var(--ink-soft);
   overflow-wrap: anywhere;
-  user-select: text;
 }
 /* The question over damaged settings (`launch::gate`): each file's name, then why, its lines
    kept, from the alert's leading edge. */
@@ -321,7 +318,6 @@
   color: var(--ink-soft);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  user-select: text;
 }
 /* A window too narrow for the sidebar's column has no divider to drag it by, and no stop of Tab's
    there. */

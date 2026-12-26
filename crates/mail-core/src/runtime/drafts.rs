@@ -16,8 +16,8 @@ use std::time::Duration;
 use jiff::Timestamp;
 use mail_backends::{DraftFolder, Drafts, Removed};
 use mail_domain::{
-    AccountId, BlobHash, Change, ChangeId, Draft, DraftId, Identity, MailboxRef, Message, Patch,
-    PendingAttachment, RemoteRef, Retry, Retryable, RfcMessageId, SendState,
+    AccountId, BlobHash, Change, ChangeId, Draft, DraftId, Identity, IdentityId, MailboxRef,
+    Message, Patch, PendingAttachment, RemoteRef, Retry, Retryable, RfcMessageId, SendState,
 };
 use mail_logic::draft_copy::{
     Arrived, CopyId, Here, Link, Listed, Numbering, Step, Wanted, Written, arrived, settle,
@@ -326,14 +326,19 @@ fn message_id_of(message: &[u8]) -> Option<String> {
         .map(|id| id.as_str().to_owned())
 }
 
-/// What tells whether the addresses an account sends from have changed.
+/// How [`draft_incoming::read`] finds a draft's identity. Raised when it finds more, so that the
+/// copies left on the server for want of one are read again.
+const SENDER_RULE: &str = "2\n";
+
+/// What tells whether an account's draft may find an identity it did not find before: the rule,
+/// and the addresses the account sends from.
 fn identities_hash(identities: &[Identity]) -> BlobHash {
     let mut addresses: Vec<String> = identities
         .iter()
         .map(|identity| format!("{}\n", identity.from.email))
         .collect();
     addresses.sort();
-    BlobHash::of(addresses.concat().as_bytes())
+    BlobHash::of(format!("{SENDER_RULE}{}", addresses.concat()).as_bytes())
 }
 
 impl Folder<'_> {
@@ -454,7 +459,12 @@ impl Folder<'_> {
         }
 
         let settled: Vec<CopyId> = replaces.into_iter().collect();
-        let incoming = match read(&mut write, self.account, &raw, self.now).await? {
+        let held = match replaces.and_then(|old| links.iter().find(|(id, _)| *id == old)) {
+            Some((_, link)) => crate::read::draft(&mut write, link.draft).await?,
+            None => None,
+        };
+        let was = held.map(|draft| draft.identity);
+        let incoming = match read(&mut write, self.account, &raw, was, self.now).await? {
             Ok(incoming) => incoming,
             Err((why, waits)) => {
                 log::info!("a draft on the server is left there: {why}");
@@ -615,15 +625,17 @@ impl Folder<'_> {
     }
 }
 
-/// `raw` as a draft of `account`, with the messages it answers and forwards looked up here.
+/// `raw` as a draft of `account`, with the messages it answers and forwards looked up here. `was`
+/// is the identity of the draft it is a newer writing of.
 async fn read(
     write: &mut Write,
     account: &AccountId,
     raw: &[u8],
+    was: Option<IdentityId>,
     now: Timestamp,
 ) -> Result<Result<Incoming, (Refusal, Waits)>, RuntimeError> {
     let identities = mail_store::account::identities(write, account).await?;
-    let mut incoming = match draft_incoming::read(raw, &identities, now) {
+    let mut incoming = match draft_incoming::read(raw, &identities, was, now) {
         Ok(incoming) => incoming,
         Err(why) => {
             let waits = match why {

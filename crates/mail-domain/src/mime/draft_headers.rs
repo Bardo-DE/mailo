@@ -9,6 +9,8 @@ use mail_parser::{HeaderName, Headers, MessageParser, MessagePart};
 /// What a draft takes from a copy's headers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftHeaders {
+    /// `From` is missing or empty, as Outlook leaves it until the message is sent.
+    pub sender_unsaid: bool,
     pub priority: Priority,
     /// `Disposition-Notification-To` as written: the copy asks for a read receipt there.
     pub receipt_to: Option<String>,
@@ -113,6 +115,9 @@ pub fn draft_headers(raw: &[u8]) -> Result<DraftHeaders, Unheld> {
     }
 
     Ok(DraftHeaders {
+        sender_unsaid: headers
+            .all(HeaderName::From)
+            .all(|header| header.raw_value().trim_ascii().is_empty()),
         priority: priority(headers),
         receipt_to: field(headers, "Disposition-Notification-To"),
         automatic: field(headers, "Auto-Submitted")

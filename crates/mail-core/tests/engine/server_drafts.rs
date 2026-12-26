@@ -986,6 +986,30 @@ async fn gmail_moves_a_copy_another_client_wrote_to_trash_and_leaves_it_there() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_left_there_for_saying_no_sender_is_read_again_and_taken() {
+    let folder: Shared = Arc::default();
+    let mut it = on_gmail(&folder, true).await;
+    discard(&it.store, it.draft.id).await;
+    folder.lock().unwrap().held.push(Held {
+        uid: 40,
+        flags: vec!["\\Draft".to_owned()],
+        body: "To: bea@example.test\r\nSubject: unsent\r\n\r\nno sender yet\r\n".to_owned(),
+    });
+    folder.lock().unwrap().next_uid = 41;
+    // As it was left when only a draft that names its sender was taken.
+    let copy = RemoteRef::Imap {
+        mailbox: "Drafts".to_owned(),
+        uidvalidity: 7,
+        uid: 40,
+    };
+    let then = seed::Waits::Identities(BlobHash::of(b"me@example.test\n"));
+    seed::left_on_the_server(&it.store, &acct_account(), &[copy], &then).await;
+
+    pass(&mut it, 0).await;
+    assert_eq!(words(&texts(&it.store).await), ["no sender yet"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_draft_begun_in_gmail_and_changed_here_leaves_one_copy() {
     let folder: Shared = Arc::default();
     let mut it = on_gmail(&folder, true).await;

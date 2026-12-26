@@ -31,6 +31,7 @@ use mail_ui_kit::widgets::thread_height::{ThreadLines, thread_card_gap, thread_c
 use mail_ui_model::copy;
 use std::collections::BTreeMap;
 use ui_components::components::chrome::toolbar::view::Toolbar;
+use ui_components::components::content::label::LabelRole;
 use ui_components::components::content::label::{Label, LabelStyle};
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::components::lists::virtual_list::{RowHeight, VirtualList};
@@ -886,7 +887,13 @@ fn ServerOnly(shell: Signal<Shell>) -> Element {
         return rsx! {};
     }
     rsx! {
-        Label { text: copy::status::drafts_on_server_only(count), style: LabelStyle::Footnote }
+        div { class: css::list_note,
+            Label {
+                text: copy::status::drafts_on_server_only(count),
+                style: LabelStyle::Footnote,
+                role: LabelRole::Secondary,
+            }
+        }
     }
 }
 

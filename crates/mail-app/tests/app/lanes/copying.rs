@@ -1,9 +1,11 @@
 //! Copying from a message. A message's body is a frame with a document of its own, so what is
 //! selected in it is that document's, not the window's: words dragged over in a sender's HTML or
 //! a plain-text message are copied by ⌘C, a right click on them offers Copy, and ⌘A with the
-//! keyboard in the message selects the message's words, not every conversation in the list.
+//! keyboard in the message selects the message's words, not every conversation in the list. What
+//! the window itself writes, on its panes and in Settings, is copied the same way.
 
 use mail_core::Store;
+use mail_core::fixtures::seed;
 use mail_ui_model::copy;
 use ui_components::base::press::PointerButton;
 use ui_components::prelude::{Point, Px};
@@ -11,7 +13,7 @@ use ui_harness::Harness;
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::look::row;
-use super::window::{Window, deliver, ms};
+use super::window::{Window, account, deliver, ms};
 
 /// A security notice laid out as a bulk sender's tool lays one out: `multipart/alternative`, its
 /// HTML a `<body style="margin:0;padding:0">` holding flush paragraphs and no centring table.
@@ -200,5 +202,182 @@ fn command_a_in_a_message_selects_its_words_and_not_the_list() {
             window.press(&[PRIMARY], Key::Char('c'), 1);
             assert_eq!(window.harness.clipboard_text(), Some(all));
         }
+    });
+}
+
+/// A line of the window's own document: from its first letter to its last, and what it is in.
+struct Words {
+    from: Point,
+    to: Point,
+    text: String,
+    path: String,
+}
+
+/// Every line the window's own document draws, at the points where its words are.
+fn words_on(harness: &Harness) -> Vec<Words> {
+    harness.with_doc(|doc| {
+        let mut out = Vec::new();
+        let mut next = vec![(doc.root_element().id, String::new())];
+        while let Some((id, over)) = next.pop() {
+            let Some(node) = doc.get_node(id) else {
+                continue;
+            };
+            let path = match node.element_data() {
+                Some(element) => {
+                    let attr = |name: &str| {
+                        let found = element.attrs().iter().find(|a| &*a.name.local == name);
+                        found.map_or(String::new(), |a| a.value.to_string())
+                    };
+                    format!(
+                        "{over} > {}.{}[{}]",
+                        element.name.local,
+                        attr("class"),
+                        attr("role")
+                    )
+                }
+                None => over,
+            };
+            let words: String = node
+                .children
+                .iter()
+                .filter_map(|child| doc.get_node(*child))
+                .filter(|child| child.is_text_node())
+                .map(|child| child.text_content())
+                .collect();
+            if !words.trim().is_empty()
+                && let Some(rect) = doc.get_client_bounding_rect(id)
+            {
+                let y = (rect.y + (rect.height / 2.0).min(9.0)) as f32;
+                // Where the words themselves are pressed: a centred line starts past its box.
+                let on: Vec<f32> = (0..rect.width as u32)
+                    .map(|dx| rect.x as f32 + dx as f32 + 0.5)
+                    .filter(|x| {
+                        doc.hit(*x, y)
+                            .is_some_and(|hit| hit.is_text && hit.node_id == id)
+                    })
+                    .collect();
+                if let [from, .., to] = on[..] {
+                    out.push(Words {
+                        from: Point {
+                            x: Px(from),
+                            y: Px(y),
+                        },
+                        to: Point {
+                            x: Px(to),
+                            y: Px(y),
+                        },
+                        text: words.trim().to_owned(),
+                        path: path.clone(),
+                    });
+                }
+            }
+            next.extend(
+                node.children
+                    .iter()
+                    .rev()
+                    .map(|child| (*child, path.clone())),
+            );
+        }
+        out
+    })
+}
+
+/// What is pressed rather than read: its words are its name, and a drag on it is no selection.
+const PRESSED: [&str; 7] = [
+    "> button.",
+    "[button]",
+    "ds-row",
+    "ds-thread",
+    "ds-section-header",
+    "ds-page-header",
+    "ds-popup",
+];
+
+/// Drag over every line on `screen`, press ⌘C, then press a word twice, and say which lines gave
+/// nothing up.
+fn uncopied(harness: &mut Harness, screen: &str) -> Vec<String> {
+    let mut failed = Vec::new();
+    let lines = words_on(harness);
+    assert!(!lines.is_empty(), "nothing is written on {screen}");
+    for line in lines {
+        if PRESSED.iter().any(|part| line.path.contains(part)) {
+            continue;
+        }
+        harness.set_clipboard_text("");
+        harness.drag(line.from, line.to, 8);
+        harness.advance(ms(60));
+        super::hands::press(harness, &[PRIMARY], Key::Char('c'), 1);
+        harness.advance(ms(700));
+        let copied = harness.clipboard_text();
+        let word = Point {
+            x: Px(line.from.x.0 + 3.0),
+            y: line.from.y,
+        };
+        harness.click(word);
+        harness.click(word);
+        harness.advance(ms(700));
+        let twice = harness.with_doc(|doc| doc.get_selected_text());
+        if copied.is_none_or(|words| words.trim().is_empty()) || twice.is_none() {
+            failed.push(format!("{screen}: {:?} at {}", line.text, line.path));
+        }
+    }
+    failed
+}
+
+#[test]
+fn every_line_that_is_read_and_not_pressed_can_be_copied() {
+    crate::lane(async move {
+        let mut window = Window::open(async |store: &Store| {
+            letters(store).await;
+            let copies = [1, 2].map(|n| mail_domain::RemoteRef::Graph {
+                mailbox: "Drafts".to_owned(),
+                id: format!("draft-{n}"),
+            });
+            seed::left_on_the_server(store, &account(), &copies, &seed::Waits::Nothing).await;
+        })
+        .await;
+        window.open_subject(NOTICE_SUBJECT);
+        window.harness.advance(ms(600));
+        let mut failed = uncopied(&mut window.harness, "a message");
+
+        window.press(&[PRIMARY, Key::Shift], Key::Char('h'), 1);
+        window.until("the headers are shown", |h| h.count(".raw-text") == 1);
+        window.harness.advance(ms(400));
+        failed.extend(uncopied(&mut window.harness, "its headers"));
+        window.press(&[], Key::Escape, 1);
+        window.until("Escape closes them", |h| h.count(".text-sheet") == 0);
+
+        window.click("[data-place=\"Drafts\"]");
+        let note = copy::status::drafts_on_server_only(2);
+        window.until("the note over Drafts", |h| {
+            h.text_of(".list-note").as_deref() == Some(note.as_str())
+        });
+        window.harness.advance(ms(400));
+        let left = |selector: &str| window.harness.rect(selector).expect("drawn").origin.x.0;
+        let (note, title) = (left(".list-note .ds-label"), left(".list-title"));
+        assert!(
+            (note - title).abs() < 1.0,
+            "{note} under a title at {title}"
+        );
+        failed.extend(uncopied(&mut window.harness, "Drafts"));
+
+        for page in [
+            copy::titles::GENERAL,
+            copy::titles::ACCOUNTS,
+            copy::titles::SPACES,
+            copy::titles::COMPOSING,
+            copy::titles::VIEWING,
+            copy::titles::NOTIFICATIONS,
+            copy::titles::PRIVACY,
+            copy::titles::JUNK_MAIL,
+            copy::titles::RULES,
+            copy::titles::KEYBOARD,
+        ] {
+            window.in_settings(page, |settings| {
+                settings.advance(ms(400));
+                failed.extend(uncopied(settings, page));
+            });
+        }
+        assert!(failed.is_empty(), "not copied:\n{}", failed.join("\n"));
     });
 }

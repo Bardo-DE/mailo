@@ -29,9 +29,9 @@ pub fn found_in_attachment(name: &str) -> String {
 /// Over Drafts, while a server holds drafts that cannot be opened here.
 pub fn drafts_on_server_only(count: u64) -> String {
     if count == 1 {
-        "1 draft is only on the server".to_owned()
+        "1 draft can’t be opened here, and stays on the server".to_owned()
     } else {
-        format!("{count} drafts are only on the server")
+        format!("{count} drafts can’t be opened here, and stay on the server")
     }
 }
 

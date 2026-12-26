@@ -19,6 +19,7 @@ use tempfile::TempDir;
 
 use crate::Store;
 use crate::account::{self, NewAccount};
+pub use crate::draft::Waits;
 
 /// Runs a write on `$store`, binding it as `$w` in `$body`, and commits it: the body's value and
 /// the topics the commit said.
@@ -372,6 +373,23 @@ pub async fn put(store: &Store, records: &[crate::message::Record]) {
 }
 
 // ---- outbox and draft
+
+/// Copies of drafts that `account`'s server holds and this client did not take, each waiting for
+/// `waits`.
+pub async fn left_on_the_server(
+    store: &Store,
+    account: &AccountId,
+    copies: &[mail_domain::RemoteRef],
+    waits: &Waits,
+) {
+    let mut write = store.write().await.unwrap();
+    for copy in copies {
+        crate::draft::refuse(&mut write, account, copy, None, waits)
+            .await
+            .unwrap();
+    }
+    write.commit().await.unwrap();
+}
 
 /// Writes and commits an identity of `account` sending as `email`.
 pub async fn add_identity(

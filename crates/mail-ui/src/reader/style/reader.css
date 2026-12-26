@@ -596,7 +596,6 @@ article.frame:last-of-type .html {
   color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  user-select: text;
   background: var(--surface-2);
   border: var(--hair) solid var(--line-soft);
   border-radius: var(--r-tiny);

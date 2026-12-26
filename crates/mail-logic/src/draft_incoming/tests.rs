@@ -70,7 +70,7 @@ fn an_ordinary_draft_of_another_program_is_taken() {
         ("Word", WORD),
     ];
     for (name, body) in cases {
-        let got = read(&html(body), &[me()], now());
+        let got = read(&html(body), &[me()], None, now());
         let incoming = got.unwrap_or_else(|refusal| panic!("{name}: {refusal:?}"));
         assert_eq!(incoming.draft.state, SendState::Editing, "{name}");
         assert!(incoming.draft.text.contains("Ada"), "{name}");
@@ -177,19 +177,48 @@ fn what_editing_here_would_lose_is_refused() {
         ),
     ];
     for (name, raw, want) in cases {
-        assert_eq!(read(&raw, &[me()], now()), Err(want), "{name}");
+        assert_eq!(read(&raw, &[me()], None, now()), Err(want), "{name}");
     }
     let mut other = me();
     other.from = address("Me", "other@example.test");
     assert_eq!(
-        read(&message("", "a"), &[other], now()),
+        read(&message("", "a"), &[other], None, now()),
         Err(Refusal::NoIdentity)
     );
 }
 
 #[test]
+fn a_draft_that_says_no_sender_is_from_the_account_s_default_address() {
+    let mut other = me();
+    other.from = address("Me", "other@example.test");
+    other.default = IsDefault::Alternate;
+    other.id = IdentityId::generate();
+    let mine = me();
+    for from in ["", "From: \r\n"] {
+        let raw = format!("{from}To: ada@example.test\r\nSubject: Lunch\r\n\r\nHi\r\n");
+        let got = read(raw.as_bytes(), &[other.clone(), mine.clone()], None, now()).expect("taken");
+        assert_eq!(got.draft.identity, mine.id, "with {from:?}");
+
+        // A newer writing of a draft from the other address stays from there.
+        let got = read(
+            raw.as_bytes(),
+            &[other.clone(), mine.clone()],
+            Some(other.id),
+            now(),
+        );
+        assert_eq!(got.expect("taken").draft.identity, other.id);
+    }
+    // One that is written and cannot be read as an address of the account is still somebody's.
+    for from in ["Somebody", "Team:;", "x@other.test:;"] {
+        let raw = format!("From: {from}\r\nTo: ada@example.test\r\n\r\nHi\r\n");
+        let got = read(raw.as_bytes(), std::slice::from_ref(&mine), None, now());
+        assert_eq!(got, Err(Refusal::NoIdentity), "with {from:?}");
+    }
+}
+
+#[test]
 fn text_that_is_not_flowed_keeps_its_lines() {
-    let got = read(&message("", "one \r\ntwo\r\n"), &[me()], now()).expect("taken");
+    let got = read(&message("", "one \r\ntwo\r\n"), &[me()], None, now()).expect("taken");
     assert_eq!(got.draft.text, "one\ntwo\n");
 }
 
@@ -248,7 +277,7 @@ fn a_copy_of_our_own_comes_back_as_the_draft_it_was() {
         &parts,
     )
     .expect("built");
-    let mut incoming = read(&raw, std::slice::from_ref(&identity), now())
+    let mut incoming = read(&raw, std::slice::from_ref(&identity), None, now())
         .and_then(|incoming| incoming.answering(Some(&parent)))
         .expect("our own copy is taken")
         .forwarding(Some(&forwarded));

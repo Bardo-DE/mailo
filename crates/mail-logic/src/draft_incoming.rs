@@ -15,8 +15,8 @@ use mail_domain::mime::{
     Delsp, Flowed, MimeError, Parsed, ParsedPart, Unheld, draft_headers, parse, unflow,
 };
 use mail_domain::{
-    Address, BlobHash, ContentId, Draft, Identity, Inline, IsDefault, Message, ReceiptRequest,
-    RfcMessageId,
+    Address, BlobHash, ContentId, Draft, Identity, IdentityId, Inline, IsDefault, Message,
+    ReceiptRequest, RfcMessageId,
 };
 use mime::Mime;
 
@@ -117,14 +117,25 @@ impl Incoming {
 }
 
 /// `raw`, a draft copy, as a draft of one of `identities`, the account's. `now` is when it is
-/// written here.
-pub fn read(raw: &[u8], identities: &[Identity], now: Timestamp) -> Result<Incoming, Refusal> {
+/// written here. A copy that names no sender is from `was`, the identity of the draft it is a
+/// newer writing of, or else from the account's default.
+pub fn read(
+    raw: &[u8],
+    identities: &[Identity],
+    was: Option<IdentityId>,
+    now: Timestamp,
+) -> Result<Incoming, Refusal> {
     let parsed = parse(raw)?;
     if parsed.cut_short {
         return Err(Refusal::Incomplete);
     }
     let headers = draft_headers(raw)?;
-    let identity = sender(&parsed, identities).ok_or(Refusal::NoIdentity)?;
+    let identity = if headers.sender_unsaid {
+        unsaid(identities, was)
+    } else {
+        sender(&parsed, identities)
+    }
+    .ok_or(Refusal::NoIdentity)?;
     let reply_to_held = match parsed.reply_to.as_slice() {
         [] => true,
         [only] => identity
@@ -231,6 +242,16 @@ fn sender<'a>(parsed: &Parsed, identities: &'a [Identity]) -> Option<&'a Identit
                 identity.default == IsDefault::Default,
             )
         })
+}
+
+/// The identity of a copy that names none: `was` while the account has it, else the default.
+fn unsaid(identities: &[Identity], was: Option<IdentityId>) -> Option<&Identity> {
+    let named = |id| identities.iter().find(|identity| identity.id == id);
+    was.and_then(named).or_else(|| {
+        identities
+            .iter()
+            .find(|identity| identity.default == IsDefault::Default)
+    })
 }
 
 /// Whether the header value `asked` is `address` and nothing else.

@@ -2,6 +2,8 @@
 // An exception is a `stylelint-disable` comment that says why, after `--`.
 
 const TOKEN = "Use a token (docs/design-language.md).";
+const SELECTABLE =
+  "Text is selectable unless a rule forbids it, and Blitz selects none that says `user-select: text`: leave the line out.";
 const UNDRAWN = "Blitz, which draws mailo's window, does not draw this.";
 
 export default {
@@ -45,8 +47,9 @@ export default {
       {
         "/^(margin|padding|gap|row-gap|column-gap)/": ["/(^|[\\s(-])[\\d.]+(px|rem)/"],
         "/^(transition|animation)/": ["/(^|[\\s,])[\\d.]+m?s\\b/", "/cubic-bezier/", "/infinite/"],
+        "user-select": ["text", "all", "contain"],
       },
-      { message: TOKEN },
+      { message: (property) => (property === "user-select" ? SELECTABLE : TOKEN) },
     ],
 
     // What the renderer lacks.
