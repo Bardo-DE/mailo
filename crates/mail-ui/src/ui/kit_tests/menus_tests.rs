@@ -25,7 +25,11 @@ mod naming_a_conversation {
         let travel = a_label(&store, "travel").await;
         let thread = client
             .stored()
-            .threads(&inbox_query(), jiff::Timestamp::now())
+            .threads(
+                &mail_ui_kit::space::Scope::All,
+                &inbox_query(),
+                jiff::Timestamp::now(),
+            )
             .await
             .unwrap()
             .items[0]
@@ -67,7 +71,11 @@ mod naming_a_conversation {
         let travel = a_label(&store, "travel").await;
         let thread = client
             .stored()
-            .threads(&inbox_query(), jiff::Timestamp::now())
+            .threads(
+                &mail_ui_kit::space::Scope::All,
+                &inbox_query(),
+                jiff::Timestamp::now(),
+            )
             .await
             .unwrap()
             .items[0]

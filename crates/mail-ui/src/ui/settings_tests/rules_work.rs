@@ -69,7 +69,11 @@ async fn running_a_rule_acts_on_what_matches_and_counts_to_the_end() {
     let receipt = crate::ui::fixtures::thread_like(&store, "Your receipt from").await;
     let others: Vec<ThreadId> = client
         .stored()
-        .threads(&crate::ui::fixtures::inbox_query(), jiff::Timestamp::now())
+        .threads(
+            &mail_ui_kit::space::Scope::All,
+            &crate::ui::fixtures::inbox_query(),
+            jiff::Timestamp::now(),
+        )
         .await
         .unwrap()
         .items

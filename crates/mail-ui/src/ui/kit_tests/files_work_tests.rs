@@ -77,6 +77,7 @@ async fn subjects(store: &Arc<Store>, account: AccountId) -> Vec<String> {
     let page = client
         .stored()
         .threads(
+            &mail_ui_kit::space::Scope::All,
             &Query {
                 filter: Filter::Account(account),
                 sort: Sort {
@@ -214,12 +215,23 @@ async fn an_mbox_is_counted_then_imported_into_local_folders_once() {
 async fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
     let built = crate::ui::fixtures::work().await;
     let out = tempfile::tempdir().unwrap();
-    let chosen = mail_core::client::testing::core::export::select(&built.store, "inbox", now())
-        .await
-        .unwrap();
+    let chosen = mail_core::client::testing::core::export::select(
+        &built.store,
+        &mail_ui_kit::space::Scope::All,
+        &mail_core::client::export::What::Words("inbox".to_owned()),
+        now(),
+    )
+    .await
+    .unwrap();
     assert!(!chosen.is_empty(), "the fixture's inbox has mail");
     assert_eq!(
-        work::counted(&crate::ui::fixtures::client(&built.store), "inbox", now()).await,
+        work::counted(
+            &crate::ui::fixtures::client(&built.store),
+            &mail_ui_kit::space::Scope::All,
+            &mail_core::client::export::What::Words("inbox".to_owned()),
+            now()
+        )
+        .await,
         Counted::Some(chosen.len())
     );
     for format in writers() {
@@ -227,7 +239,8 @@ async fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
         assert!(!path.exists());
         let (done, said) = export_now(
             &crate::ui::fixtures::client(&built.store),
-            "inbox",
+            &mail_ui_kit::space::Scope::All,
+            &mail_core::client::export::What::Words("inbox".to_owned()),
             &Target::new(format, path.clone()),
             now(),
             |_| {},
@@ -400,7 +413,7 @@ async fn the_export_opens_on_the_search_or_the_place_being_shown() {
     // What the field opens with means what the place lists.
     let built = crate::ui::fixtures::work().await;
     assert!(matches!(
-        work::counted(&crate::ui::fixtures::client(&built.store), "is:kept", now()).await,
+        work::counted(&crate::ui::fixtures::client(&built.store), &mail_ui_kit::space::Scope::All, &mail_core::client::export::What::Words("is:kept".to_owned()), now()).await,
         Counted::Some(n) if n > 0
     ));
 }

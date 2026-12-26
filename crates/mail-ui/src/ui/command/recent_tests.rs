@@ -31,7 +31,11 @@ async fn recent_lists_this_spaces_conversations_newest_first_then_its_drafts() {
     let client = crate::ui::fixtures::client(&store);
     let threads: Vec<ThreadId> = client
         .stored()
-        .threads(&inbox_query(), jiff::Timestamp::now())
+        .threads(
+            &mail_ui_kit::space::Scope::All,
+            &inbox_query(),
+            jiff::Timestamp::now(),
+        )
         .await
         .unwrap()
         .items
@@ -64,7 +68,11 @@ async fn recent_lists_at_most_a_handful_of_conversations() {
     let client = crate::ui::fixtures::client(&store);
     let threads: Vec<ThreadId> = client
         .stored()
-        .threads(&inbox_query(), jiff::Timestamp::now())
+        .threads(
+            &mail_ui_kit::space::Scope::All,
+            &inbox_query(),
+            jiff::Timestamp::now(),
+        )
         .await
         .unwrap()
         .items

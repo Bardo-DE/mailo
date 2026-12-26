@@ -173,13 +173,14 @@ fn slug(query: &str) -> String {
     }
 }
 
-/// How many messages `query` means, or why it means none.
+/// How many messages of the accounts in `scope` `what` means, or why it means none.
 pub async fn selection_size(
     store: &Store,
-    query: &str,
+    scope: &mail_logic::scope::Scope,
+    what: &export::What,
     now: Timestamp,
 ) -> Result<usize, CoreError> {
-    Ok(export::select(store, query, now).await?.len())
+    Ok(export::select(store, scope, what, now).await?.len())
 }
 
 /// What to do about a file that could not be created, where the name is what was wrong.

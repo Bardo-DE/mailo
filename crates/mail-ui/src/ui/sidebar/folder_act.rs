@@ -82,6 +82,21 @@ pub(in crate::ui) fn known_labels(
         .collect()
 }
 
+/// Whose each of [`known_labels`] is.
+pub(in crate::ui) fn label_accounts(
+    accounts: &[mail_core::client::query::Account],
+) -> std::collections::BTreeMap<LabelId, AccountId> {
+    accounts
+        .iter()
+        .flat_map(|account| {
+            account
+                .labels()
+                .iter()
+                .map(|label| (label.id, account.id.clone()))
+        })
+        .collect()
+}
+
 /// A change that happened: what the toast says, and how to take it back, when it can be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::ui) struct Done {

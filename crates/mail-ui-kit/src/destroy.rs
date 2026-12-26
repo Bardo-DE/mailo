@@ -71,20 +71,24 @@ pub fn ask_everything(client: &Client, shell: Signal<Shell>) {
         return;
     };
     // The whole bin, whatever the quick filter shows of it.
-    let query = shell.peek().whole_query(PAGE);
+    let (scope, query) = (shell.peek().listed_scope(), shell.peek().whole_query(PAGE));
     let client = client.clone();
-    opened(
-        shell,
-        async move { everything_in(&client, bin, query).await },
-    );
+    opened(shell, async move {
+        everything_in(&client, bin, &scope, query).await
+    });
 }
 
 /// What [`ask_everything`] asks, once read.
-async fn everything_in(client: &Client, bin: Bin, mut query: Query) -> Option<Destroying> {
+async fn everything_in(
+    client: &Client,
+    bin: Bin,
+    scope: &mail_logic::scope::Scope,
+    mut query: Query,
+) -> Option<Destroying> {
     let mut threads = Vec::new();
     while let Ok(page) = client
         .stored()
-        .threads(&query, jiff::Timestamp::now())
+        .threads(scope, &query, jiff::Timestamp::now())
         .await
     {
         threads.extend(page.items.iter().map(|summary| summary.id));
@@ -181,16 +185,17 @@ pub fn EmptyButton(shell: Signal<Shell>) -> Element {
     // Everything the bin shown holds, a conversation of which is enough to know.
     let all = use_memo(move || {
         let shell = shell.read();
-        bin_shown(&shell).map(|_| shell.whole_query(1))
+        bin_shown(&shell).map(|_| (shell.listed_scope(), shell.whole_query(1)))
     });
     let holds = use_resource(move || {
         let _ = crate::live::moved_for(Watch::THREADS);
-        let query = all();
+        let all = all();
         let client = crate::live::client();
         async move {
+            let (scope, query) = all?;
             let page = client
                 .stored()
-                .threads(&query?, jiff::Timestamp::now())
+                .threads(&scope, &query, jiff::Timestamp::now())
                 .await;
             // A bin that cannot be read leaves the button to be pressed, which reads it again.
             Some(match page {

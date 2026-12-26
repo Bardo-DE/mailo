@@ -222,7 +222,7 @@ fn page(limit: u32, filter: Filter) -> Query {
 async fn longest(client: &Client, now: Timestamp) -> ThreadSummary {
     let mut candidates = client
         .stored()
-        .threads(&page(500, Filter::All), now)
+        .threads(&mail_logic::scope::Scope::All, &page(500, Filter::All), now)
         .await
         .unwrap()
         .items;
@@ -230,6 +230,7 @@ async fn longest(client: &Client, now: Timestamp) -> ThreadSummary {
         client
             .stored()
             .threads(
+                &mail_logic::scope::Scope::All,
                 &Query {
                     sort: Sort {
                         property: Property::Date,
@@ -292,6 +293,7 @@ fn what_one_frame_of_the_window_costs() {
             client
                 .stored()
                 .threads(
+                    &mail_logic::scope::Scope::All,
                     &page(50, mail_logic::mailbox_filter::for_role(MailboxRole::Inbox)),
                     now,
                 )
@@ -305,7 +307,11 @@ fn what_one_frame_of_the_window_costs() {
         let badges = timed(7, async || {
             for place in &places {
                 if let view::Source::Mail(filter) = &place.source {
-                    client.stored().count(filter, now).await.unwrap();
+                    client
+                        .stored()
+                        .count(&mail_logic::scope::Scope::All, filter, now)
+                        .await
+                        .unwrap();
                 }
             }
         })
@@ -357,7 +363,7 @@ fn what_one_frame_of_the_window_costs() {
             );
             client
                 .stored()
-                .threads(&page(50, filter), now)
+                .threads(&mail_logic::scope::Scope::All, &page(50, filter), now)
                 .await
                 .unwrap();
         })
@@ -412,7 +418,11 @@ fn rendering_the_same_message_twice_does_not_cost_twice() {
         let store = client.source();
         let first = client
             .stored()
-            .threads(&page(1, Filter::All), Timestamp::now())
+            .threads(
+                &mail_logic::scope::Scope::All,
+                &page(1, Filter::All),
+                Timestamp::now(),
+            )
             .await
             .unwrap()
             .items

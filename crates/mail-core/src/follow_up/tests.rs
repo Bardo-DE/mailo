@@ -99,7 +99,7 @@ async fn reminded(store: &Store) -> Vec<ThreadSummary> {
 
 async fn returned_at(store: &Store, now: Timestamp) -> Vec<ThreadSummary> {
     let mut read = store.read().await.unwrap();
-    returned(&mut read, None, now).await
+    returned(&mut read, &Filter::All, now).await
 }
 
 async fn held_now(store: &Store) -> Vec<Held> {
@@ -254,10 +254,10 @@ async fn a_returned_conversation_leaves_the_top_when_archived_or_snoozed() {
     assert_eq!(returned_at(&store, day(2)).await.len(), 0, "archived");
     // Still waiting in the Waiting place, which lists every reminder.
     let mut read = store.read().await.unwrap();
-    assert_eq!(waiting(&mut read, None, day(2)).await.len(), 1);
+    assert_eq!(waiting(&mut read, &Filter::All, day(2)).await.len(), 1);
     // And not on another account's list.
     let elsewhere = Filter::Account(account_id_from_uuid(uuid::Uuid::from_u128(0xa2)));
-    assert_eq!(waiting(&mut read, Some(&elsewhere), day(2)).await.len(), 0);
+    assert_eq!(waiting(&mut read, &elsewhere, day(2)).await.len(), 0);
 }
 
 /// A draft queued to leave, as `crate::compose` leaves it.

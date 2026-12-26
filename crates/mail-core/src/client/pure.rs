@@ -181,6 +181,7 @@ pub mod discover {
 }
 pub mod export {
     pub use crate::client::files::{Target, usual};
+    pub use crate::export::What;
     pub use mail_logic::transfer::{Exported, RawHead};
 }
 pub mod folder {
@@ -512,7 +513,7 @@ pub mod conversation {
         Place, Say, Source, allowed_actions, default_places, find_place, folder_filter, folder_of,
         is_label_place, is_vips, kept_single, label_choices, mute_for_all, mute_op, offers, op_for,
         organises, own_places, places_with, reply_target, saved_of, saved_place, says,
-        says_for_all, scoped, scoped_unread_filter, step, threading_of, turns_off, unread_filter,
+        says_for_all, step, threading_of, turns_off, unread_filter,
     };
     pub use mail_logic::place_id::{OwnPlace, PlaceId};
 }

@@ -16,7 +16,7 @@ use mail_domain::{Filter, MailboxRole, Star};
 use mail_logic::mailbox_filter::{for_role, pending_snooze};
 
 use crate::view::{Shell, Source as Listed};
-use mail_core::client::export::{Exported, Target};
+use mail_core::client::export::{Exported, Target, What};
 use mail_core::client::import::{Destination, Imported, Source};
 use mail_ui_model::copy;
 
@@ -336,12 +336,28 @@ fn place_words(source: &Listed) -> Option<&'static str> {
     .map(|(_, words)| words)
 }
 
-/// How many messages `query` means, as the sheet says it, or why it means none.
-pub async fn counted(client: &Client, query: &str, now: Timestamp) -> Counted {
-    if query.trim().is_empty() {
+/// The folder the window lists, which no words name; `None` over any other place or a search.
+pub fn folder_shown(shell: &Shell) -> Option<Filter> {
+    if shell.replaces_place() {
+        return None;
+    }
+    match &shell.places.get(shell.selected)?.source {
+        Listed::Mail(folder @ Filter::InFolder(_)) => Some(folder.clone()),
+        _ => None,
+    }
+}
+
+/// How many messages `what` means in the accounts of `scope`, as the sheet says it, or why it means none.
+pub async fn counted(
+    client: &Client,
+    scope: &mail_logic::scope::Scope,
+    what: &What,
+    now: Timestamp,
+) -> Counted {
+    if matches!(what, What::Words(words) if words.trim().is_empty()) {
         return Counted::Blank;
     }
-    match client.transfer().selection_size(query, now).await {
+    match client.transfer().selection_size(scope, what, now).await {
         Ok(count) => Counted::Some(count),
         Err(why) => Counted::Refused(sentence(&why)),
     }
@@ -355,17 +371,18 @@ pub enum Counted {
     Refused(String),
 }
 
-/// Export what `query` means to `target`: the window's function, and the one its tests drive.
+/// Export what `what` means in the accounts of `scope` to `target`: the window's function, and the one its tests drive.
 pub async fn export_now(
     client: &Client,
-    query: &str,
+    scope: &mail_logic::scope::Scope,
+    what: &What,
     target: &Target,
     now: Timestamp,
     progress: impl FnMut(&Exported) + Send + 'static,
 ) -> Result<(Exported, String), String> {
     let chosen = client
         .export()
-        .select(query, now)
+        .select(scope, what, now)
         .await
         .map_err(|why| sentence(&why))?;
     if chosen.is_empty() {

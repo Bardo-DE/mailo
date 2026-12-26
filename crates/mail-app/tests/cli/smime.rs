@@ -703,6 +703,7 @@ mod reading {
         crate::cli_mail::client(store)
             .stored()
             .threads(
+                &mail_logic::scope::Scope::All,
                 &Query {
                     filter: Filter::Text(TextMatch::Contains(word.to_owned())),
                     sort: Sort {

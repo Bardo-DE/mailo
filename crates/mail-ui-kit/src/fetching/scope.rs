@@ -17,7 +17,7 @@ pub(super) fn in_scope(
 
 /// [`in_scope`] for what the window is showing.
 pub(super) fn in_view(with_links: &BTreeSet<AccountId>, shell: &Shell) -> Vec<AccountId> {
-    in_scope(with_links, &shell.space_scope)
+    in_scope(with_links, shell.shown.space())
 }
 
 #[cfg(test)]

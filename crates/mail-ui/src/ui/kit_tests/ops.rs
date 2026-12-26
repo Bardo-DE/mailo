@@ -20,7 +20,11 @@ mod tests {
         async fn first_thread(client: &Client) -> ThreadId {
             client
                 .stored()
-                .threads(&inbox_query(), jiff::Timestamp::now())
+                .threads(
+                    &mail_ui_kit::space::Scope::All,
+                    &inbox_query(),
+                    jiff::Timestamp::now(),
+                )
                 .await
                 .unwrap()
                 .items

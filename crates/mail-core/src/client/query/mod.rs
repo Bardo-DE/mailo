@@ -11,6 +11,7 @@ use crate::client::{Changed, ClientError, Query, Watch};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Filter, Folder, Label, ServerLabels, View};
+use mail_logic::scope::Scope;
 use mail_store::{Read, StoreError};
 
 /// Every account, oldest first, with its mailboxes.
@@ -124,23 +125,26 @@ impl Query for Views {
     }
 }
 
-/// How many conversations each filter matches, all counted in one moment of the database.
-///
-/// Answered filter by filter, beside the filter, so an answer is never read against another
-/// list of filters by position.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Counts(pub Vec<Filter>);
+/// What is counted: the conversations a filter matches, of the accounts in a scope.
+pub type Counting = (Scope, Filter);
 
-/// Each filter asked, and how many it matches. `None` where the count could not be made: no
+/// How many conversations each filter matches in the accounts beside it, all counted in one
+/// moment of the database.
+///
+/// Answered beside what was asked, so an answer is never read against another list by position.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Counts(pub Vec<Counting>);
+
+/// Each thing counted, and how many there are. `None` where the count could not be made: no
 /// number rather than a wrong one, and said in the log.
-pub type Counted = Vec<(Filter, Option<u64>)>;
+pub type Counted = Vec<(Counting, Option<u64>)>;
 
 impl Counts {
-    /// The count `counted` has for `filter`, if it counted it.
-    pub fn of(counted: &Counted, filter: &Filter) -> Option<u64> {
+    /// The count `counted` has for `counting`, if it counted it.
+    pub fn of(counted: &Counted, counting: &Counting) -> Option<u64> {
         counted
             .iter()
-            .find(|(asked, _)| asked == filter)
+            .find(|(asked, _)| asked == counting)
             .and_then(|(_, n)| *n)
     }
 }
@@ -155,35 +159,40 @@ impl Query for Counts {
 
     async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Counted, ClientError> {
         let mut counted = Vec::with_capacity(self.0.len());
-        for filter in &self.0 {
-            let n = count(read, filter, now)
+        for (scope, filter) in &self.0 {
+            let n = count(read, scope, filter, now)
                 .await
                 .inspect_err(|why| log::warn!("a count failed: {why}"))
                 // Said above; no number rather than a wrong one.
                 .ok();
-            counted.push((filter.clone(), n));
+            counted.push(((scope.clone(), filter.clone()), n));
         }
         Ok(counted)
     }
 }
 
-/// How many conversations of every account `filter` matches at `now`.
-async fn count(read: &mut Read, filter: &Filter, now: Timestamp) -> Result<u64, StoreError> {
+/// How many conversations of the accounts in `scope` `filter` matches at `now`.
+pub(super) async fn count(
+    read: &mut Read,
+    scope: &Scope,
+    filter: &Filter,
+    now: Timestamp,
+) -> Result<u64, StoreError> {
     let everywhere = mail_store::thread::Scope {
         account: None,
         place: mail_store::thread::Place::Everywhere,
     };
-    mail_store::filter::count(read, filter, &everywhere, now).await
+    mail_store::filter::count(read, &scope.over(filter.clone()), &everywhere, now).await
 }
 
 /// What Favourites shows of a Space's pins: each pin's unread count, and the pinned conversations
 /// themselves, most recently pinned first, all in one reading.
 ///
-/// A pin is a filter the caller built (a person, a search); `scope` narrows all of them to a
-/// Space's accounts, and `shown` is the most pinned conversations wanted.
+/// A pin is a filter the caller built (a person, a search); all of them are over the accounts of
+/// `scope`, and `shown` is the most pinned conversations wanted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pins {
-    pub scope: Option<Filter>,
+    pub scope: Scope,
     pub pins: Vec<Filter>,
     pub shown: u32,
 }
@@ -207,27 +216,19 @@ impl Query for Pins {
         use mail_domain::{PageReq, Property, Query as Asked, ReadState, Sort, SortDir};
         let mut unread = Vec::with_capacity(self.pins.len());
         for pin in &self.pins {
-            let parts: Vec<Filter> = [Filter::Read(ReadState::Unread), pin.clone()]
-                .into_iter()
-                .chain(self.scope.clone())
-                .collect();
+            let unread_of = Filter::And(vec![Filter::Read(ReadState::Unread), pin.clone()]);
             unread.push(
-                count(read, &Filter::And(parts), now)
+                count(read, &self.scope, &unread_of, now)
                     .await
                     .inspect_err(|why| log::warn!("a pin could not be counted: {why}"))
                     // Said above; a count that could not be made is nothing.
                     .unwrap_or(0),
             );
         }
-        let pinned = Filter::Pinned;
-        let filter = match self.scope.clone() {
-            Some(scope) => Filter::And(vec![scope, pinned]),
-            None => pinned,
-        };
         let threads = crate::read::threads(
             read,
             &Asked {
-                filter,
+                filter: self.scope.over(Filter::Pinned),
                 sort: Sort {
                     property: Property::Pin,
                     dir: SortDir::Desc,
@@ -245,10 +246,11 @@ impl Query for Pins {
     }
 }
 
-/// The drafts of some accounts, every kind: what Drafts lists, and from which Scheduled and
-/// whatever shows a count of it are told. A draft written, sent, held or taken back changes it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct DraftsOf(pub Vec<AccountId>);
+/// The drafts of the accounts in a scope, every kind: what Drafts lists, and from which
+/// Scheduled and whatever shows a count of it are told. A draft written, sent, held or taken
+/// back changes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftsOf(pub Scope);
 
 impl Query for DraftsOf {
     fn bucket(&self) -> u64 {
@@ -258,22 +260,22 @@ impl Query for DraftsOf {
     type Output = Vec<mail_domain::Draft>;
 
     fn reads(&self, changed: &Changed) -> bool {
-        changed.touches(Watch::DRAFTS | Watch::OUTBOX)
+        changed.touches(Watch::DRAFTS | Watch::OUTBOX | Watch::ACCOUNTS)
     }
 
     async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
         let mut drafts = Vec::new();
-        for account in &self.0 {
-            drafts.extend(crate::read::drafts(read, account).await?);
+        for account in accounts_in(read, &self.0).await? {
+            drafts.extend(crate::read::drafts(read, &account).await?);
         }
         Ok(drafts)
     }
 }
 
-/// How many drafts of some accounts are only on their servers: copies that could not be read as
-/// drafts here and are left there.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct DraftsOnServerOnly(pub Vec<AccountId>);
+/// How many drafts of the accounts in a scope are only on their servers: copies that could not be
+/// read as drafts here and are left there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftsOnServerOnly(pub Scope);
 
 impl Query for DraftsOnServerOnly {
     fn bucket(&self) -> u64 {
@@ -283,16 +285,22 @@ impl Query for DraftsOnServerOnly {
     type Output = u64;
 
     fn reads(&self, changed: &Changed) -> bool {
-        changed.touches(Watch::DRAFTS)
+        changed.touches(Watch::DRAFTS | Watch::ACCOUNTS)
     }
 
     async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
         let mut held = 0;
-        for account in &self.0 {
-            held += mail_store::draft::refused_count(read, account).await?;
+        for account in accounts_in(read, &self.0).await? {
+            held += mail_store::draft::refused_count(read, &account).await?;
         }
         Ok(held)
     }
+}
+
+/// The accounts there are, of those in `scope`.
+async fn accounts_in(read: &mut Read, scope: &Scope) -> Result<Vec<AccountId>, StoreError> {
+    let accounts = mail_store::account::list(read).await?;
+    Ok(scope.kept(accounts.iter().map(|account| &account.id)))
 }
 
 mod conversation;
@@ -301,7 +309,7 @@ mod paces;
 mod still_listed;
 mod summaries;
 pub use conversation::{Conversation, Messages};
-pub use conversations::{Conversations, Found, How, Search};
+pub use conversations::{Conversations, Found, How, Search, Which};
 pub use paces::Paces;
 pub use still_listed::StillListed;
 pub use summaries::Summaries;

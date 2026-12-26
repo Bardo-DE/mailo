@@ -69,9 +69,16 @@ mod tests {
         );
     }
 }
+use mail_ui_kit::space::Scope;
+
 /// What the client counts for `filter`, the way the sidebar asks for a badge: none for none.
-async fn count_badges(client: &Client, filters: &[Option<Filter>]) -> Vec<Option<u64>> {
-    let asked: Vec<Filter> = filters.iter().flatten().cloned().collect();
+async fn count_badges(
+    client: &Client,
+    scope: &Scope,
+    filters: &[Option<Filter>],
+) -> Vec<Option<u64>> {
+    let counting = |filter: &Filter| (scope.clone(), filter.clone());
+    let asked = filters.iter().flatten().map(counting).collect();
     let counted = client
         .read(mail_core::client::query::Counts(asked))
         .await
@@ -79,22 +86,24 @@ async fn count_badges(client: &Client, filters: &[Option<Filter>]) -> Vec<Option
     filters
         .iter()
         .map(|filter| {
-            mail_core::client::query::Counts::of(&counted, filter.as_ref()?).filter(|n| *n > 0)
+            mail_core::client::query::Counts::of(&counted, &counting(filter.as_ref()?))
+                .filter(|n| *n > 0)
         })
         .collect()
 }
 mod badge_tests {
     use super::*;
     use mail_domain::{ReadState, ThreadSummary};
-    use mail_ui_kit::view::{Listing, Shell, Source, default_places, scoped_unread_filter};
+    use mail_ui_kit::view::{Listing, Rows, Shell, Source, default_places, unread_filter};
     use std::collections::BTreeSet;
 
     /// The rows `shell` lists for the place it has selected, when that place lists threads.
     async fn listed(client: &Client, shell: &Shell) -> Option<Vec<ThreadSummary>> {
         match shell.listing(1000) {
-            listing @ (Listing::Threads(_) | Listing::Inbox { .. }) => {
-                Some(list_for(client, listing).await)
-            }
+            listing @ Listing {
+                rows: Rows::Threads(_) | Rows::Inbox { .. },
+                ..
+            } => Some(list_for(client, listing).await),
             _ => None,
         }
     }
@@ -111,8 +120,14 @@ mod badge_tests {
             places: default_places(),
             ..Shell::default()
         };
-        let every: Vec<ThreadSummary> =
-            list_for(&client, Listing::Threads(shell.query(1000))).await;
+        let every: Vec<ThreadSummary> = list_for(
+            &client,
+            Listing {
+                scope: Scope::All,
+                rows: Rows::Threads(shell.query(1000)),
+            },
+        )
+        .await;
         let accounts: BTreeSet<_> = every.iter().map(|row| row.account.clone()).collect();
         assert!(
             accounts.len() > 1,
@@ -127,7 +142,7 @@ mod badge_tests {
                 .map(|id| mail_ui_kit::space::Scope::Accounts(vec![id])),
         );
         for scope in scopes {
-            shell.space_scope = scope.clone();
+            shell.show_space(scope.clone(), false);
             for (index, place) in default_places().iter().enumerate() {
                 if matches!(
                     place.source,
@@ -145,11 +160,12 @@ mod badge_tests {
                     .count() as u64;
                 let badge = count_badges(
                     &client,
-                    &[scoped_unread_filter(&place.source, shell.account_filter())],
+                    &shell.listed_scope(),
+                    &[unread_filter(&place.source)],
                 )
                 .await[0]
                     .unwrap_or(0);
-                let unscoped = count_badges(&client, &[scoped_unread_filter(&place.source, None)])
+                let unscoped = count_badges(&client, &Scope::All, &[unread_filter(&place.source)])
                     .await[0]
                     .unwrap_or(0);
                 differed |= unscoped != badge;
@@ -170,7 +186,7 @@ mod quick_tests {
     use super::*;
     use mail_domain::{MatchCtx, ThreadId, ThreadSummary};
     use mail_ui_kit::quick::{self, Toggle};
-    use mail_ui_kit::view::{Listing, Shell, Source, default_places, scoped_unread_filter};
+    use mail_ui_kit::view::{Rows, Shell, Source, default_places, unread_filter};
 
     /// Every combination of the toggles, none included, as the search line holding them.
     fn combinations() -> Vec<String> {
@@ -208,7 +224,8 @@ mod quick_tests {
             let badge = async |shell: &Shell| {
                 count_badges(
                     &client,
-                    &[scoped_unread_filter(&place.source, shell.account_filter())],
+                    &shell.listed_scope(),
+                    &[unread_filter(&place.source)],
                 )
                 .await
             };
@@ -263,10 +280,9 @@ mod quick_tests {
         shell.search = Toggle::Attachments.flip("");
         assert_eq!(shell.whole_query(10), unfiltered);
         assert_ne!(shell.query(10), unfiltered);
-        assert_eq!(shell.list_scope(), Some(Toggle::Attachments.filter()));
-        match shell.listing(10) {
-            Listing::Inbox { scope, .. } => {
-                assert_eq!(scope, Some(Toggle::Attachments.filter()))
+        match shell.listing(10).rows {
+            Rows::Inbox { returned, .. } => {
+                assert_eq!(returned, Toggle::Attachments.filter())
             }
             other => panic!("the first place is not the Inbox: {other:?}"),
         }

@@ -604,31 +604,7 @@ pub fn saved_of(place: &Place) -> Option<&View> {
     }
 }
 
-/// What a place's unread count counts, or `None` when it has no unread count.
-///
-/// Unread threads, and only for mail: "3 unread drafts" is not a thing, because a draft is not
-/// something that arrives and is not something anyone has failed to read yet.
-///
-/// Sent and Archive get one too. That looks odd until a filter rule files an unread message
-/// straight into Archive, at which point a countless Archive is a message the user never learns
-/// about.
-/// `filter` narrowed to `scope`, the accounts the window is showing (`None` is every account).
-///
-/// The one narrowing the list and the window's counts both go through, so an unread count counts what
-/// opening its place lists: a count over every account beside a list of one said Trash held a
-/// message that was in another account's Trash.
-pub fn scoped(scope: Option<Filter>, filter: Filter) -> Filter {
-    match scope {
-        Some(scope) => Filter::And(vec![scope, filter]),
-        None => filter,
-    }
-}
-
-/// What a place's unread count counts in `scope`: its unread, among the accounts its list shows.
-pub fn scoped_unread_filter(source: &Source, scope: Option<Filter>) -> Option<Filter> {
-    unread_filter(source).map(|filter| scoped(scope, filter))
-}
-
+/// What a place's unread count counts: its unread.
 pub fn unread_filter(source: &Source) -> Option<Filter> {
     match source {
         Source::Mail(filter) => Some(unread_in(without_bins(filter.clone()))),

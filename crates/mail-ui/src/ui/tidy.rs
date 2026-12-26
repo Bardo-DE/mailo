@@ -34,11 +34,11 @@ const PAGE: u32 = 500;
 const SHOWN: usize = 5;
 
 /// The conversations Tidy Up archives, newest first: read, in the Inbox of the accounts `scope`
-/// names (`None` is every account), last written to more than `age` before `now`, and neither
+/// names, last written to more than `age` before `now`, and neither
 /// starred, pinned, snoozed nor waiting on a reply.
 pub(in crate::ui) async fn candidates(
     client: &Client,
-    scope: Option<Filter>,
+    scope: mail_ui_kit::space::Scope,
     age: Age,
     now: jiff::Timestamp,
 ) -> Vec<ThreadSummary> {
@@ -54,7 +54,7 @@ pub(in crate::ui) async fn candidates(
         }),
     ]);
     let mut query = Query {
-        filter: mail_core::client::conversation::scoped(scope, filter),
+        filter,
         sort: Sort {
             property: Property::Date,
             dir: SortDir::Desc,
@@ -65,7 +65,7 @@ pub(in crate::ui) async fn candidates(
         },
     };
     let mut found = Vec::new();
-    while let Ok(page) = client.stored().threads(&query, now).await {
+    while let Ok(page) = client.stored().threads(&scope, &query, now).await {
         let last = page.items.is_empty();
         found.extend(
             page.items
@@ -138,7 +138,7 @@ pub(in crate::ui) fn TidySheet(shell: Signal<Shell>) -> Element {
     let listed = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::THREADS);
         let age = shell.read().tidying;
-        let scope = shell.read().account_filter();
+        let scope = shell.read().listed_scope();
         let client = mail_ui_kit::live::client();
         let now = mail_ui_kit::clock::now();
         async move {

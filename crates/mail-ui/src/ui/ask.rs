@@ -43,7 +43,11 @@ impl Window {
             let _ = self.spaces.switch(id);
         }
         let mut shell = self.shell;
-        show(ask, &mut shell.write());
+        let mut shell = shell.write();
+        if let Some(account) = &account {
+            shell.reveal(account);
+        }
+        show(ask, &mut shell);
     }
 }
 

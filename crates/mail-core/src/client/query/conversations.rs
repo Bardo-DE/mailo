@@ -13,25 +13,33 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::Term;
 use mail_domain::{Filter, LabelId, MessageId, PageReq, Query, ThreadId, ThreadSummary};
+use mail_logic::scope::Scope;
 use mail_logic::search::{self, Highlight, Source};
 use mail_store::Read;
 use std::collections::BTreeMap;
 
-/// Which conversations.
+/// Some conversations of the accounts in `scope`, and of no other.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Conversations {
+pub struct Conversations {
+    pub scope: Scope,
+    pub which: Which,
+}
+
+/// Which conversations of a [`Conversations`]' accounts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Which {
     /// The ones `Query` matches, in its order and to its depth.
     Matching(Query),
     /// The messages `Query` matches, each a row of its own with the conversation it is of
     /// ([`crate::single::listed`]).
     Singles(Query),
-    /// The ones `query` matches, under the conversations whose follow-up reminder came back
-    /// with no reply, on the accounts `scope` narrows to.
-    WithReturned { query: Query, scope: Option<Filter> },
-    /// The ones waiting on a reply, on the accounts `scope` narrows to.
-    Waiting { scope: Option<Filter> },
-    /// Every one opened, newest first, on the accounts `scope` narrows to.
-    Opened { scope: Option<Filter> },
+    /// The ones `query` matches, under those `returned` fits whose follow-up reminder came back
+    /// with no reply.
+    WithReturned { query: Query, returned: Filter },
+    /// The ones waiting on a reply.
+    Waiting,
+    /// Every one opened, newest first.
+    Opened,
     /// The ones a search line finds.
     Searched(Search),
     /// None: what no query can list (drafts are not conversations).
@@ -46,8 +54,6 @@ pub struct Search {
     pub labels: Vec<(String, LabelId)>,
     /// What `account:` resolves against: each account's address.
     pub accounts: Vec<(String, AccountId)>,
-    /// The accounts searched, as a filter; `None` is every account.
-    pub scope: Option<Filter>,
     /// What a bare pattern is run within. `None` when there is nothing to run it within.
     pub within: Option<Query>,
     pub limit: u32,
@@ -58,7 +64,7 @@ pub struct Search {
 pub struct Found {
     pub threads: Vec<ThreadSummary>,
     /// Which message each of [`Self::threads`] is, in the same order, when the rows are
-    /// messages ([`Conversations::Singles`]). Empty when they are conversations.
+    /// messages ([`Which::Singles`]). Empty when they are conversations.
     pub messages: Vec<MessageId>,
     /// For a search: the few best matches among the newest. Empty when nothing was searched
     /// for, when only operators were given, and when it would repeat the first conversations.
@@ -100,10 +106,12 @@ impl Asked for Conversations {
             threads,
             ..Found::default()
         };
-        Ok(match self {
-            Conversations::Matching(query) => listed(matching(read, query, now).await?),
-            Conversations::Singles(query) => {
-                let (threads, messages) = crate::single::listed(read, query, now)
+        let scope = &self.scope;
+        Ok(match &self.which {
+            Which::Matching(query) => listed(matching(read, scope, query, now).await?),
+            Which::Singles(query) => {
+                let query = over(scope, query);
+                let (threads, messages) = crate::single::listed(read, &query, now)
                     .await?
                     .items
                     .into_iter()
@@ -115,34 +123,53 @@ impl Asked for Conversations {
                     ..Found::default()
                 }
             }
-            Conversations::WithReturned { query, scope } => {
-                let returned = crate::follow_up::returned(read, scope.as_ref(), now).await;
+            Which::WithReturned { query, returned } => {
+                let returned = scope.over(returned.clone());
+                let returned = crate::follow_up::returned(read, &returned, now).await;
                 listed(mail_logic::follow_up::on_top(
                     returned,
-                    matching(read, query, now).await?,
+                    matching(read, scope, query, now).await?,
                 ))
             }
-            Conversations::Waiting { scope } => {
-                listed(crate::follow_up::waiting(read, scope.as_ref(), now).await)
+            Which::Waiting => {
+                let every = scope.over(Filter::All);
+                listed(crate::follow_up::waiting(read, &every, now).await)
             }
-            Conversations::Opened { scope } => {
-                listed(crate::history::listed(read, scope.as_ref(), now).await)
+            Which::Opened => {
+                let every = scope.over(Filter::All);
+                listed(crate::history::listed(read, &every, now).await)
             }
-            Conversations::Searched(search) => searched(read, search, now).await?,
-            Conversations::None => Found::default(),
+            Which::Searched(search) => searched(read, scope, search, now).await?,
+            Which::None => Found::default(),
         })
+    }
+}
+
+/// `query`, over the accounts of `scope`.
+pub(super) fn over(scope: &Scope, query: &Query) -> Query {
+    Query {
+        filter: scope.over(query.filter.clone()),
+        ..query.clone()
     }
 }
 
 async fn matching(
     read: &mut Read,
+    scope: &Scope,
     query: &Query,
     now: Timestamp,
 ) -> Result<Vec<ThreadSummary>, ClientError> {
-    Ok(crate::read::threads(read, query, now).await?.items)
+    Ok(crate::read::threads(read, &over(scope, query), now)
+        .await?
+        .items)
 }
 
-async fn searched(read: &mut Read, search: &Search, now: Timestamp) -> Result<Found, ClientError> {
+async fn searched(
+    read: &mut Read,
+    scope: &Scope,
+    search: &Search,
+    now: Timestamp,
+) -> Result<Found, ClientError> {
     let label = mail_logic::query::Known {
         labels: &search.labels,
         accounts: &search.accounts,
@@ -156,7 +183,7 @@ async fn searched(read: &mut Read, search: &Search, now: Timestamp) -> Result<Fo
     let bare = highlight.pattern.is_some()
         && search::extract(&search.input).is_ok_and(|extracted| extracted.rest.trim().is_empty());
     if bare && let Some(within) = &search.within {
-        let threads = matching(read, within, now).await?;
+        let threads = matching(read, scope, within, now).await?;
         let threads = match &highlight.pattern {
             Some(pattern) => threads
                 .into_iter()
@@ -173,10 +200,7 @@ async fn searched(read: &mut Read, search: &Search, now: Timestamp) -> Result<Fo
             how: How::Within,
         });
     }
-    let mut scoped = Scoped {
-        read,
-        scope: search.scope.clone(),
-    };
+    let mut scoped = Scoped { read, scope };
     let searched = match search::search_list(
         &search.input,
         &mut scoped,
@@ -222,15 +246,12 @@ fn invalid(why: String) -> Found {
 /// the same `And(accounts, ...)` a query over them is.
 struct Scoped<'a> {
     read: &'a mut Read,
-    scope: Option<Filter>,
+    scope: &'a Scope,
 }
 
 impl Scoped<'_> {
     fn narrow(&self, filter: &Filter) -> Filter {
-        match &self.scope {
-            Some(scope) => Filter::And(vec![scope.clone(), filter.clone()]),
-            None => filter.clone(),
-        }
+        self.scope.over(filter.clone())
     }
 }
 

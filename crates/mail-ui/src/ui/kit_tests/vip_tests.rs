@@ -78,6 +78,7 @@ async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_plac
     let want: Vec<String> = crate::ui::fixtures::client(&built.store)
         .stored()
         .threads(
+            &mail_ui_kit::space::Scope::All,
             &Query {
                 filter: Filter::FromAddress(DANA.parse().unwrap()),
                 sort: Sort {

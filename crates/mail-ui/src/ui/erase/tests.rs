@@ -38,7 +38,11 @@ async fn delete_now_is_erased_by_the_window_and_trash_is_kept() {
         let client = crate::ui::fixtures::client(&store);
         let thread = client
             .stored()
-            .threads(&inbox_query(), jiff::Timestamp::now())
+            .threads(
+                &mail_ui_kit::space::Scope::All,
+                &inbox_query(),
+                jiff::Timestamp::now(),
+            )
             .await
             .unwrap()
             .items[0]

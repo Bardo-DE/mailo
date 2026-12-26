@@ -26,7 +26,7 @@ use mail_ui_kit::picks::PickBar;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 use mail_ui_kit::style as shared;
-use mail_ui_kit::view::{Listing, Nothing, OwnPlace, PlaceId, Shell, Whole};
+use mail_ui_kit::view::{Nothing, OwnPlace, PlaceId, Rows, Shell, Whole};
 use mail_ui_kit::widgets::thread_height::{ThreadLines, thread_card_gap, thread_card_height};
 use mail_ui_model::copy;
 use std::collections::BTreeMap;
@@ -279,7 +279,7 @@ pub fn ThreadList(
             return Vec::new();
         }
         let listed: Vec<ThreadId> = threads.read().iter().map(|t| t.id).collect();
-        found_threads(&asked.read(), &line, &listed)
+        found_threads(&asked.read(), &shell.read().listed_scope(), &line, &listed)
     });
     let summaries =
         mail_ui_kit::live::use_live(move || mail_core::client::query::Summaries(hits()));
@@ -318,7 +318,7 @@ pub fn ThreadList(
         .map(|(name, id)| (*id, name.clone()))
         .collect();
     // Local folders are never synced: with only them in view the ⋯ has no Sync Now.
-    let quiet = syncs_nothing(&rows(), &shell.read().space_scope);
+    let quiet = syncs_nothing(&rows(), shell.read().shown.space());
     // Said by the links of the accounts in view, and said of nothing when they have none.
     let fetching = try_consume_context::<Fetching>();
     let links: Vec<Link> = fetching
@@ -870,17 +870,12 @@ fn reason(why: &str) -> String {
 /// Over Drafts, how many drafts of the accounts listed are only on a server, when any are.
 #[component]
 fn ServerOnly(shell: Signal<Shell>) -> Element {
-    let every = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
     let held = mail_ui_kit::live::use_live(move || {
-        let accounts = match shell.read().listing(PAGE) {
-            Listing::Drafts { scope } => every
-                .read()
-                .value()
-                .map(|accounts| scope.kept(accounts.iter().map(|account| &account.id)))
-                .unwrap_or_default(), // none read yet: nothing to count
-            _ => Vec::new(),
-        };
-        mail_core::client::query::DraftsOnServerOnly(accounts)
+        let listing = shell.read().listing(PAGE);
+        mail_core::client::query::DraftsOnServerOnly(match listing.rows {
+            Rows::Drafts => listing.scope,
+            _ => mail_ui_kit::space::Scope::Accounts(Vec::new()),
+        })
     });
     let count = held.read().value().map_or(0, |count| **count);
     if count == 0 {

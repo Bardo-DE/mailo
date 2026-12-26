@@ -76,6 +76,7 @@ async fn every_message(store: &Arc<Store>, account: AccountId) -> Vec<Message> {
     let stored = client.stored();
     let page = stored
         .threads(
+            &mail_logic::scope::Scope::All,
             &Query {
                 filter: Filter::Account(account),
                 sort: Sort {
@@ -158,7 +159,14 @@ async fn a_takeout_mbox_lands_in_local_folders_threaded_labelled_and_only_once()
     );
 
     // And it is searchable like any other mail.
-    let found = export::select(&store, "noon", now()).await.unwrap();
+    let found = export::select(
+        &store,
+        &mail_logic::scope::Scope::All,
+        &export::What::Words("noon".to_owned()),
+        now(),
+    )
+    .await
+    .unwrap();
     assert_eq!(found, vec![reply.id]);
 }
 
@@ -318,7 +326,14 @@ async fn a_search_exports_to_mbox_and_reads_back_the_same_bytes() {
         .await
         .unwrap();
 
-    let chosen = export::select(&store, "from:bob", now()).await.unwrap();
+    let chosen = export::select(
+        &store,
+        &mail_logic::scope::Scope::All,
+        &export::What::Words("from:bob".to_owned()),
+        now(),
+    )
+    .await
+    .unwrap();
     assert_eq!(chosen.len(), 1, "only Bob's message, not the thread");
     let out = dir.path().join("out.mbox");
     let done = export::export(
@@ -364,7 +379,14 @@ async fn everything_exports_to_a_maildir_that_imports_back_as_the_same_mail() {
         .await
         .unwrap();
 
-    let all = export::select(&store, "all", now()).await.unwrap();
+    let all = export::select(
+        &store,
+        &mail_logic::scope::Scope::All,
+        &export::What::Words("all".to_owned()),
+        now(),
+    )
+    .await
+    .unwrap();
     let root = dir.path().join("Exported");
     let done = export::export(
         &store,
@@ -439,7 +461,14 @@ async fn every_file_an_export_writes_is_its_owner_s_alone() {
     import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet)
         .await
         .unwrap();
-    let all = export::select(&store, "all", now()).await.unwrap();
+    let all = export::select(
+        &store,
+        &mail_logic::scope::Scope::All,
+        &export::What::Words("all".to_owned()),
+        now(),
+    )
+    .await
+    .unwrap();
     let out = dir.path().join("out");
     let targets = [
         export::Target::new(&export::MboxWriter, out.join("all.mbox")),
@@ -520,7 +549,14 @@ async fn a_message_with_no_body_yet_is_skipped_and_counted() {
     )
     .await
     .unwrap());
-    let chosen = export::select(&store, "inbox", now()).await.unwrap();
+    let chosen = export::select(
+        &store,
+        &mail_logic::scope::Scope::All,
+        &export::What::Words("inbox".to_owned()),
+        now(),
+    )
+    .await
+    .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let target = export::Target::new(&export::EmlWriter, dir.path().join("out"));
     let done = export::export(
@@ -608,7 +644,14 @@ async fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_on
     )
     .await
     .unwrap());
-    let chosen = export::select(&store, "inbox", now()).await.unwrap();
+    let chosen = export::select(
+        &store,
+        &mail_logic::scope::Scope::All,
+        &export::What::Words("inbox".to_owned()),
+        now(),
+    )
+    .await
+    .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let target = export::Target::new(&export::EmlWriter, dir.path().join("out"));
     let done = export::export(

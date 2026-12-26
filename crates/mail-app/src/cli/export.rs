@@ -2,14 +2,15 @@
 
 use super::Store;
 use mail_core::error::CoreError;
-use mail_core::export::{self, Target};
+use mail_core::export::{self, Target, What};
+use mail_logic::scope::Scope;
 use mail_os::said::export::said;
 
 /// `mailo export QUERY… --mbox FILE | --maildir DIR | --eml DIR`: what matches is counted on
 /// stderr, then progress every hundred, then the answer.
 pub async fn run(store: &Store, query: &str, target: &Target) -> Result<String, CoreError> {
     let now = jiff::Timestamp::now();
-    let chosen = export::select(store, query, now).await?;
+    let chosen = export::select(store, &Scope::All, &What::Words(query.to_owned()), now).await?;
     eprintln!("{} message(s) match", chosen.len());
     let done = export::export(
         store,

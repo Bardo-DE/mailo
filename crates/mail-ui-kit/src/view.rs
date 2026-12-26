@@ -18,8 +18,7 @@ use ui_components::style::appearance::peek::PeekMode;
 
 pub use mail_core::client::conversation::{
     OwnPlace, Place, PlaceId, Source, default_places, find_place, folder_filter, folder_of,
-    is_label_place, is_vips, own_places, places_with, saved_of, saved_place, scoped_unread_filter,
-    unread_filter,
+    is_label_place, is_vips, own_places, places_with, saved_of, saved_place, unread_filter,
 };
 
 /// What a place is called in the window: mailo's own places by the window's copy, a label, folder
@@ -251,7 +250,12 @@ pub enum FileSheet {
     /// "Import mail…": the path typed so far.
     Import { path: String },
     /// "Export mail…": which messages, as a search or a place's name.
-    Export { query: String },
+    /// `place` is the folder the sheet was opened over, which no words name, until the field is
+    /// typed in.
+    Export {
+        query: String,
+        place: Option<Filter>,
+    },
 }
 
 /// A page of Settings' Rules pane: the accounts, one account's rules pushed over them, and a
@@ -622,8 +626,6 @@ pub struct Wanted {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ListedNow {
     place: Option<PlaceId>,
-    /// The Space's accounts.
-    scope: crate::space::Scope,
     /// The line as typed: two patterns can ask the same of the store.
     search: String,
     /// The query, its accounts and quick filter, its order, and conversations or messages.
@@ -712,11 +714,10 @@ pub struct Shell {
     /// The VIPs, read from the client as `labels` is: whom `is:vip` and the VIPs place mean, and
     /// whose name a row and the reader mark.
     pub vips: mail_core::client::vip::Vips,
-    /// Accounts the current Space shows.
-    pub space_scope: crate::space::Scope,
-    /// The account tile that is pressed: the list shows that account's mail alone. `None` is
-    /// every account in [`Self::space_scope`].
-    pub account: Option<AccountId>,
+    /// The account of each of [`Self::labels`].
+    pub label_accounts: std::collections::BTreeMap<LabelId, AccountId>,
+    /// The accounts the window shows.
+    pub shown: Shown,
     /// How this page's rows are grouped. Not a client query.
     pub group: GroupByDate,
     /// The order chosen for each place's list, by [`PlaceId`]: `window.sorts` in
@@ -873,8 +874,8 @@ impl Default for Shell {
             accounts: Vec::new(),
             labels: Vec::new(),
             vips: mail_core::client::vip::Vips::default(),
-            space_scope: crate::space::Scope::All,
-            account: None,
+            label_accounts: std::collections::BTreeMap::new(),
+            shown: Shown::default(),
             group: GroupByDate::Off,
             sorts: std::collections::BTreeMap::new(),
             snippets: Snippets::default(),
@@ -954,7 +955,8 @@ impl Shell {
     }
 
     /// The query for everything the place (or the search) holds, the quick filter aside: what
-    /// Empty Trash empties, whatever the list is narrowed to.
+    /// Empty Trash empties, whatever the list is narrowed to. It names no accounts: those it is
+    /// asked of are [`Self::listed_scope`].
     ///
     /// A non-empty search box replaces the place rather than narrowing it, which is what every
     /// mail client does and what users expect: searching while in Archive should not hide
@@ -985,7 +987,6 @@ impl Shell {
         } else {
             mail_logic::query::parse_with(needle, &jiff::tz::TimeZone::system(), &self.known())
         };
-        let filter = self.with_account(filter);
         Query {
             filter,
             sort,
@@ -1130,78 +1131,46 @@ impl Shell {
     /// searching is global here, and a user who types into it is looking for a message, not
     /// filtering the drafts they can already see.
     pub fn listing(&self, limit: u32) -> Listing {
+        Listing {
+            scope: self.listed_scope(),
+            rows: self.rows(limit),
+        }
+    }
+
+    fn rows(&self, limit: u32) -> Rows {
         if self.replaces_place() {
-            return Listing::Threads(self.query(limit));
+            return Rows::Threads(self.query(limit));
         }
         // A place kept a message to a row lists its messages, the inbox too: the follow-ups
         // that came back are conversations, and sit on top of the conversations' list only.
         if self.threading() == Threading::Single {
-            return Listing::Messages(self.query(limit));
+            return Rows::Messages(self.query(limit));
         }
         match self.places.get(self.selected).map(|p| &p.source) {
-            Some(Source::Drafts) => Listing::Drafts {
-                scope: self.listed_scope(),
-            },
-            Some(Source::Scheduled) => Listing::Scheduled {
-                scope: self.listed_scope(),
-            },
-            Some(Source::Waiting) => Listing::Waiting {
-                scope: self.account_filter(),
-            },
-            Some(Source::History) => Listing::History {
-                scope: self.account_filter(),
-            },
+            Some(Source::Drafts) => Rows::Drafts,
+            Some(Source::Scheduled) => Rows::Scheduled,
+            Some(Source::Waiting) => Rows::Waiting,
+            Some(Source::History) => Rows::History,
             // The conversations put on top are narrowed as the rows under them are.
-            Some(Source::Mail(filter)) if *filter == for_role(MailboxRole::Inbox) => {
-                Listing::Inbox {
-                    query: self.query(limit),
-                    scope: self.list_scope(),
-                }
-            }
-            _ => Listing::Threads(self.query(limit)),
+            Some(Source::Mail(filter)) if *filter == for_role(MailboxRole::Inbox) => Rows::Inbox {
+                query: self.query(limit),
+                returned: self.narrowing().unwrap_or(Filter::All),
+            },
+            _ => Rows::Threads(self.query(limit)),
         }
-    }
-
-    /// Narrow `filter` to the accounts listed: the pressed tile's, else the Space's.
-    fn with_account(&self, filter: Filter) -> Filter {
-        mail_core::client::conversation::scoped(self.account_filter(), filter)
     }
 
     /// The accounts the list shows: the pressed tile's alone, else the Space's. A tile wins over
     /// the Space, so pressing one account inside a Space of three shows that account; a tile for
     /// an account the Space no longer shows is not pressed.
     pub fn listed_scope(&self) -> crate::space::Scope {
-        match &self.account {
-            Some(id) if self.space_scope.shows(id.clone()) => {
-                crate::space::Scope::Accounts(vec![id.clone()])
-            }
-            _ => self.space_scope.clone(),
-        }
-    }
-
-    /// The accounts listed, as a filter. `None` is every account.
-    ///
-    /// The search pipeline narrows its candidates with this, so a search inside a Space finds
-    /// what [`Self::query`] would, and nothing from an account the Space (or the pressed tile)
-    /// leaves out.
-    pub fn account_filter(&self) -> Option<Filter> {
-        self.listed_scope().filter()
-    }
-
-    /// The accounts listed, narrowed by the quick filter's toggles when the search line is made
-    /// of them ([`Self::narrowing`]): what a search's candidates and the Inbox's returned
-    /// reminders are held to. `None` is every conversation.
-    pub fn list_scope(&self) -> Option<Filter> {
-        match (self.account_filter(), self.narrowing()) {
-            (Some(accounts), Some(quick)) => Some(Filter::And(vec![accounts, quick])),
-            (accounts, quick) => accounts.or(quick),
-        }
+        self.shown.scope()
     }
 
     /// Whether the quick filter can narrow what the list shows: conversations, from a place, a
     /// saved view or a search. Drafts, Scheduled, Waiting and History list something else.
     pub fn filterable(&self) -> bool {
-        matches!(self.listing(0), Listing::Threads(_) | Listing::Inbox { .. })
+        matches!(self.rows(0), Rows::Threads(_) | Rows::Inbox { .. })
     }
 
     /// Select a place, and drop any open thread that no longer belongs to the new list.
@@ -1218,9 +1187,40 @@ impl Shell {
     /// List `account` alone, or every account the Space shows (`None`): another list, as another
     /// place is.
     pub fn choose_account(&mut self, account: Option<AccountId>) {
-        if self.account != account {
-            self.account = account;
+        if self.shown.pressed != account {
+            self.shown.pressed = account;
             self.leave_list();
+            self.leave_hidden_place();
+        }
+    }
+
+    /// Show the Space whose accounts are `space`. The pressed account stays pressed while the
+    /// Space holds it, unless the Space is `another` one.
+    pub fn show_space(&mut self, space: crate::space::Scope, another: bool) {
+        let stays = |id: &AccountId| !another && space.shows(id.clone());
+        self.shown = Shown {
+            pressed: self.shown.pressed.take().filter(stays),
+            space,
+        };
+        self.leave_hidden_place();
+    }
+
+    /// Show `account`'s mail: every account of the Space, when another one is pressed.
+    pub fn reveal(&mut self, account: &AccountId) {
+        if !self.listed_scope().shows(account.clone()) {
+            self.choose_account(None);
+        }
+    }
+
+    /// A folder or label of an account no longer shown gives way to the first place, the Inbox.
+    fn leave_hidden_place(&mut self) {
+        let of = match self.places.get(self.selected).map(|place| &place.id) {
+            Some(PlaceId::Folder(folder)) => Some(&folder.account),
+            Some(PlaceId::Label(label)) => self.label_accounts.get(label),
+            _ => None,
+        };
+        if of.is_some_and(|account| !self.listed_scope().shows(account.clone())) {
+            self.select(0);
         }
     }
 
@@ -1385,7 +1385,6 @@ impl Shell {
     fn listed_now(&self) -> ListedNow {
         ListedNow {
             place: self.places.get(self.selected).map(|place| place.id.clone()),
-            scope: self.space_scope.clone(),
             search: self.search.clone(),
             listing: self.listing(0),
         }
@@ -1416,6 +1415,15 @@ impl Shell {
         }
     }
 
+    /// The labels of `account`: the only ones its conversations can have.
+    pub fn labels_of(&self, account: &AccountId) -> Vec<(String, LabelId)> {
+        self.labels
+            .iter()
+            .filter(|(_, label)| self.label_accounts.get(label) == Some(account))
+            .cloned()
+            .collect()
+    }
+
     /// The label whose mail is listed, when the place shown is one.
     pub fn label_shown(&self) -> Option<LabelId> {
         match self.places.get(self.selected).map(|place| &place.id) {
@@ -1443,14 +1451,15 @@ impl Shell {
             Some(PlaceId::Folder(folder)) => Some(folder.account.clone()),
             _ => None,
         };
-        let space = match &self.space_scope {
+        let space = match self.shown.space() {
             crate::space::Scope::All => Vec::new(),
             crate::space::Scope::Accounts(accounts) => accounts.clone(),
         };
         named
             .or_else(|| {
-                self.account
-                    .clone()
+                self.shown
+                    .pressed()
+                    .cloned()
                     .into_iter()
                     .chain(folder)
                     .chain(label)
@@ -1806,35 +1815,73 @@ pub fn op_for_selection(shortcut: Shortcut, summaries: &[ThreadSummary]) -> Opti
         .find(|kind| summaries.iter().any(|summary| offers(summary, *kind)))
 }
 
-/// What the list pane should render.
+/// The accounts the window shows: a Space's, or one of them alone while its tile is pressed.
+///
+/// Set only through the shell ([`Shell::show_space`], [`Shell::choose_account`]), which leaves
+/// what belonged to an account no longer shown.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Shown {
+    space: crate::space::Scope,
+    pressed: Option<AccountId>,
+}
+
+impl Shown {
+    /// Every account of a Space, none pressed.
+    pub fn of(space: crate::space::Scope) -> Self {
+        Self {
+            space,
+            pressed: None,
+        }
+    }
+
+    /// The Space's accounts, whichever is pressed.
+    pub fn space(&self) -> &crate::space::Scope {
+        &self.space
+    }
+
+    /// The account whose tile is pressed.
+    pub fn pressed(&self) -> Option<&AccountId> {
+        self.pressed.as_ref()
+    }
+
+    fn scope(&self) -> crate::space::Scope {
+        match &self.pressed {
+            Some(id) if self.space.shows(id.clone()) => {
+                crate::space::Scope::Accounts(vec![id.clone()])
+            }
+            _ => self.space.clone(),
+        }
+    }
+}
+
+/// What the list pane should render: rows of the accounts in `scope`, and of no other.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Listing {
+pub struct Listing {
+    pub scope: crate::space::Scope,
+    pub rows: Rows,
+}
+
+/// Which rows a [`Listing`] is of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rows {
     Threads(Query),
     /// The place's messages, a message to a row ([`mail_core::client::testing::core::single`]): Organise by
     /// Conversation turned off for it.
     Messages(Query),
-    /// The inbox: its query, under the conversations whose follow-up reminder came back with no
-    /// reply, on the accounts `scope` narrows to ([`mail_logic::follow_up::returned`]).
+    /// The inbox: its query, under the conversations `returned` fits whose follow-up reminder
+    /// came back with no reply ([`mail_logic::follow_up::returned`]).
     Inbox {
         query: Query,
-        scope: Option<Filter>,
+        returned: Filter,
     },
-    /// The drafts of the accounts `scope` shows, which no `Query` can express.
-    Drafts {
-        scope: crate::space::Scope,
-    },
-    /// The drafts held to leave at a time, soonest first, on the accounts `scope` shows.
-    Scheduled {
-        scope: crate::space::Scope,
-    },
-    /// The conversations waiting on a reply, on the accounts `scope` narrows to.
-    Waiting {
-        scope: Option<Filter>,
-    },
-    /// Every conversation opened, newest first, on the accounts `scope` narrows to.
-    History {
-        scope: Option<Filter>,
-    },
+    /// The drafts, which no `Query` can express.
+    Drafts,
+    /// The drafts held to leave at a time, soonest first.
+    Scheduled,
+    /// The conversations waiting on a reply.
+    Waiting,
+    /// Every conversation opened, newest first.
+    History,
 }
 
 #[cfg(test)]
@@ -1955,9 +2002,9 @@ mod listing_tests {
                 .unwrap_or_else(|| panic!("{name}: there is no {place} place"));
             shell.select(index);
             shell.search = search.to_owned();
-            match (want, shell.listing(50)) {
-                (Want::Drafts, Listing::Drafts { .. }) => {}
-                (Want::Threads(filter), Listing::Threads(query)) => {
+            match (want, shell.listing(50).rows) {
+                (Want::Drafts, Rows::Drafts) => {}
+                (Want::Threads(filter), Rows::Threads(query)) => {
                     assert_eq!(query.filter, filter, "{name}")
                 }
                 (_, other) => panic!("{name}: listed {other:?}"),
@@ -1969,7 +2016,7 @@ mod listing_tests {
     fn the_inbox_the_waiting_and_the_history_place_keep_their_lists_until_a_search() {
         let mut shell = Shell::default();
         assert!(
-            matches!(shell.listing(50), Listing::Inbox { .. }),
+            matches!(shell.listing(50).rows, Rows::Inbox { .. }),
             "the inbox lists returned reminders on top"
         );
         let waiting = shell
@@ -1978,9 +2025,9 @@ mod listing_tests {
             .position(|p| p.source == Source::Waiting)
             .expect("there is a Waiting place");
         shell.select(waiting);
-        assert_eq!(shell.listing(50), Listing::Waiting { scope: None });
+        assert_eq!(shell.listing(50).rows, Rows::Waiting);
         shell.search = "invoice".to_owned();
-        assert!(matches!(shell.listing(50), Listing::Threads(_)));
+        assert!(matches!(shell.listing(50).rows, Rows::Threads(_)));
 
         shell.search.clear();
         let history = shell
@@ -1989,9 +2036,9 @@ mod listing_tests {
             .position(|p| p.source == Source::History)
             .expect("there is a History place");
         shell.select(history);
-        assert_eq!(shell.listing(50), Listing::History { scope: None });
+        assert_eq!(shell.listing(50).rows, Rows::History);
         shell.search = "invoice".to_owned();
-        assert!(matches!(shell.listing(50), Listing::Threads(_)));
+        assert!(matches!(shell.listing(50).rows, Rows::Threads(_)));
     }
 
     /// A place kept a message to a row lists its messages, the inbox without its returned
@@ -2005,10 +2052,10 @@ mod listing_tests {
         };
         let inbox = shell.query(50);
         assert_eq!(shell.threading(), Threading::Single);
-        assert_eq!(shell.listing(50), Listing::Messages(inbox));
+        assert_eq!(shell.listing(50).rows, Rows::Messages(inbox));
         shell.search = "invoice".to_owned();
         assert_eq!(shell.threading(), Threading::Threaded);
-        assert!(matches!(shell.listing(50), Listing::Threads(_)));
+        assert!(matches!(shell.listing(50).rows, Rows::Threads(_)));
         assert!(!shell.organises(), "a search offers no choice");
         shell.search.clear();
 
@@ -2028,7 +2075,7 @@ mod listing_tests {
         shell.select(waiting);
         assert_eq!(shell.focus, None, "let go with the place");
         assert!(!shell.organises());
-        assert_eq!(shell.listing(50), Listing::Waiting { scope: None });
+        assert_eq!(shell.listing(50).rows, Rows::Waiting);
     }
 
     /// The quick filter's toggles in the search narrow a place or a saved view rather than
@@ -2068,8 +2115,8 @@ mod listing_tests {
             &jiff::tz::TimeZone::system(),
             &shell.known(),
         );
-        assert_eq!(shell.query(50).filter, shell.with_account(asked));
-        assert!(matches!(shell.listing(50), Listing::Threads(_)));
+        assert_eq!(shell.query(50).filter, asked);
+        assert!(matches!(shell.listing(50).rows, Rows::Threads(_)));
 
         // Another place: the line stays, and narrows the new place.
         shell.search = "is:unread".to_owned();
@@ -2083,8 +2130,8 @@ mod listing_tests {
         );
         // The Inbox keeps its own listing, its returned reminders held to the toggle too.
         shell.select(0);
-        match shell.listing(50) {
-            Listing::Inbox { scope, .. } => assert_eq!(scope, Some(unread)),
+        match shell.listing(50).rows {
+            Rows::Inbox { returned, .. } => assert_eq!(returned, unread),
             other => panic!("the first place is not the Inbox: {other:?}"),
         }
 
@@ -2098,13 +2145,47 @@ mod listing_tests {
         assert!(shell.filterable(), "a search in Drafts lists mail");
     }
 
+    /// A folder or a label is left for the Inbox once its account is no longer shown, by a tile or
+    /// another Space, and stays while it is; asking for an account's mail lets another's tile go.
+    #[test]
+    fn the_place_of_an_account_no_longer_shown_is_left() {
+        use crate::space::Scope;
+        let account = |n: u128| mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(n));
+        let label = LabelId::generate();
+        let mut shell = Shell::default();
+        shell.show_space(Scope::Accounts(vec![account(1), account(2)]), true);
+        shell.labels = vec![("Work".to_owned(), label)];
+        shell.label_accounts = std::iter::once((label, account(2))).collect();
+        shell.places.push(Place {
+            id: PlaceId::Label(label),
+            name: "Work".to_owned(),
+            source: Source::Mail(Filter::HasLabel(label)),
+            unread: None,
+        });
+        let work = shell.places.len() - 1;
+        assert_eq!(shell.labels_of(&account(2)).len(), 1);
+        assert!(shell.labels_of(&account(1)).is_empty());
+
+        shell.select(work);
+        shell.choose_account(Some(account(2)));
+        assert_eq!(shell.selected, work, "its own account's tile");
+        shell.choose_account(Some(account(1)));
+        assert_eq!(shell.selected, 0, "another's");
+
+        shell.reveal(&account(2));
+        assert_eq!(shell.shown.pressed(), None);
+        shell.select(work);
+        shell.show_space(Scope::Accounts(vec![account(1)]), true);
+        assert_eq!(shell.selected, 0, "a Space without it");
+    }
+
     #[test]
     fn the_page_limit_reaches_the_query() {
         // "Show more" works by asking for a bigger page, so a limit that did not travel would
         // make the button do nothing at all.
         let shell = Shell::default();
-        match shell.listing(250) {
-            Listing::Inbox { query, .. } => assert_eq!(query.page.limit, 250),
+        match shell.listing(250).rows {
+            Rows::Inbox { query, .. } => assert_eq!(query.page.limit, 250),
             other => panic!("the Inbox lists its own query: {other:?}"),
         }
     }
@@ -2754,7 +2835,7 @@ mod card_find_tests {
         assert_eq!(wanted(|_| {}), Some(Whole::SelectAll));
         assert_eq!(wanted(|shell| shell.search = "is:unread".to_owned()), None);
         assert_eq!(
-            wanted(|shell| shell.space_scope = crate::space::Scope::Accounts(Vec::new())),
+            wanted(|shell| shell.show_space(crate::space::Scope::Accounts(Vec::new()), false)),
             None
         );
         assert_eq!(

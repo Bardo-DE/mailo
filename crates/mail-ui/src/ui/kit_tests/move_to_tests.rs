@@ -162,7 +162,11 @@ async fn in_folder(store: &Arc<Store>, path: &str) -> u64 {
     });
     crate::ui::fixtures::client(store)
         .stored()
-        .count(&place, jiff::Timestamp::now())
+        .count(
+            &mail_ui_kit::space::Scope::All,
+            &place,
+            jiff::Timestamp::now(),
+        )
         .await
         .unwrap()
 }
@@ -173,7 +177,11 @@ async fn filed_in(store: &Arc<Store>, path: &str) -> u64 {
     let label = folder_label(&client, acct_imap(), path).await.unwrap();
     client
         .stored()
-        .count(&Filter::HasLabel(label), jiff::Timestamp::now())
+        .count(
+            &mail_ui_kit::space::Scope::All,
+            &Filter::HasLabel(label),
+            jiff::Timestamp::now(),
+        )
         .await
         .unwrap()
 }

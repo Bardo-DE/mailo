@@ -50,8 +50,11 @@ pub fn open_import(mut shell: Signal<Shell>) {
 /// Open the Export sheet on what the window is showing. Its first field takes the cursor as it
 /// mounts.
 pub fn open_export(mut shell: Signal<Shell>) {
-    let query = work::prefill(&shell.peek());
-    shell.write().files = Some(FileSheet::Export { query });
+    let (query, place) = {
+        let shell = shell.peek();
+        (work::prefill(&shell), work::folder_shown(&shell))
+    };
+    shell.write().files = Some(FileSheet::Export { query, place });
 }
 
 /// Close the sheet.

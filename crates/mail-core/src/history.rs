@@ -27,13 +27,9 @@ pub async fn record(store: &Store, thread: ThreadId, now: Timestamp) {
         .or_log("the open could not be added to History");
 }
 
-/// Every conversation opened, newest first, each once, narrowed to `scope`: the History place.
+/// Every conversation opened, newest first, each once, narrowed to `within`: the History place.
 /// What cannot be read is logged and lists nothing.
-pub async fn listed(
-    reads: &mut impl Reads,
-    scope: Option<&Filter>,
-    now: Timestamp,
-) -> Vec<ThreadSummary> {
+pub async fn listed(reads: &mut impl Reads, within: &Filter, now: Timestamp) -> Vec<ThreadSummary> {
     let opened = async {
         let ids: Vec<ThreadId> = mail_store::history::recent(reads)
             .await?
@@ -46,7 +42,7 @@ pub async fn listed(
     opened
         .or_log_default("History could not be read")
         .into_iter()
-        .filter(|summary| in_scope(summary, scope, now))
+        .filter(|summary| in_scope(summary, within, now))
         .collect()
 }
 
@@ -143,11 +139,11 @@ mod tests {
         record(&store, thread(1), day(4)).await;
 
         let mut read = store.read().await.unwrap();
-        assert_eq!(numbers(&listed(&mut read, None, day(5)).await), [1, 3, 2]);
-        let first = Filter::Account(account(1));
         assert_eq!(
-            numbers(&listed(&mut read, Some(&first), day(5)).await),
-            [1, 3]
+            numbers(&listed(&mut read, &Filter::All, day(5)).await),
+            [1, 3, 2]
         );
+        let first = Filter::Account(account(1));
+        assert_eq!(numbers(&listed(&mut read, &first, day(5)).await), [1, 3]);
     }
 }

@@ -15,6 +15,7 @@ use mail_core::{Arrival, Store};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
+use mail_logic::scope::Scope;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::{self, Mail};
 use mail_ui_model::copy;
@@ -260,15 +261,12 @@ fn seen(h: &Harness) -> Side {
 async fn expected(client: &Client, scope: &[AccountId]) -> Side {
     let now = jiff::Timestamp::now();
     let stored = client.stored();
-    let accounts = Filter::Or(scope.iter().cloned().map(Filter::Account).collect());
+    let accounts = Scope::Accounts(scope.to_vec());
     let unread = async |place: Filter| {
         let n = stored
             .count(
-                &Filter::And(vec![
-                    accounts.clone(),
-                    place,
-                    Filter::Read(ReadState::Unread),
-                ]),
+                &accounts,
+                &Filter::And(vec![place, Filter::Read(ReadState::Unread)]),
                 now,
             )
             .await
@@ -474,6 +472,137 @@ fn drafts_and_what_is_left_on_the_server_are_the_accounts_shown() {
         window.harness.advance(ms(100));
         window.click("[data-place=\"Drafts\"]");
         shows(&mut window, "the Space of the first alone", 1, 2);
+    });
+}
+
+/// Every way of asking for mail holds to the accounts it is asked of: a list, a search, a count,
+/// one read at once, and what an export takes.
+#[test]
+fn every_list_count_search_and_export_is_of_the_accounts_asked() {
+    use mail_core::client::export::What;
+    use mail_core::client::query::{Conversations, Counts, Search, Which};
+    crate::lane(async move {
+        let window = opened().await;
+        let client = &window.client;
+        let now = jiff::Timestamp::now();
+        let everything = Query {
+            filter: Filter::All,
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
+            },
+            page: PageReq {
+                after: None,
+                limit: 100,
+            },
+        };
+        let store = terminal(&window).await;
+        let (mine, theirs) = (
+            threads_of(&store, account()).await,
+            threads_of(&store, other()).await,
+        );
+        assert!(!mine.is_empty() && theirs.len() == 2, "the seed");
+        let both: Vec<ThreadId> = mine.iter().chain(&theirs).copied().collect();
+        let sorted = |mut ids: Vec<ThreadId>| {
+            ids.sort();
+            ids.dedup();
+            ids
+        };
+        for (scope, want) in [
+            (Scope::All, both.clone()),
+            (Scope::Accounts(vec![account(), other()]), both),
+            (Scope::Accounts(vec![account()]), mine),
+            (Scope::Accounts(vec![other()]), theirs),
+            (Scope::Accounts(Vec::new()), Vec::new()),
+        ] {
+            let want = sorted(want);
+            let found = async |which: Which| {
+                let scope = scope.clone();
+                let found = client.read(Conversations { scope, which }).await;
+                sorted(
+                    found
+                        .expect("a list")
+                        .threads
+                        .iter()
+                        .map(|t| t.id)
+                        .collect(),
+                )
+            };
+            assert_eq!(
+                found(Which::Matching(everything.clone())).await,
+                want,
+                "{scope:?}"
+            );
+            assert_eq!(
+                found(Which::Singles(everything.clone())).await,
+                want,
+                "{scope:?}"
+            );
+            let search = Search {
+                input: "is:unread".to_owned(),
+                labels: Vec::new(),
+                accounts: Vec::new(),
+                within: None,
+                limit: 100,
+            };
+            let unread = client
+                .stored()
+                .threads(
+                    &scope,
+                    &Query {
+                        filter: Filter::Read(ReadState::Unread),
+                        ..everything.clone()
+                    },
+                    now,
+                )
+                .await
+                .expect("a page");
+            let unread = sorted(unread.items.iter().map(|t| t.id).collect());
+            assert!(unread.iter().all(|id| want.contains(id)), "{scope:?}");
+            assert_eq!(found(Which::Searched(search)).await, unread, "{scope:?}");
+
+            let total = u64::try_from(want.len()).expect("a count");
+            let asked = (scope.clone(), Filter::All);
+            let counted = client
+                .read(Counts(vec![asked.clone()]))
+                .await
+                .expect("counts");
+            assert_eq!(Counts::of(&counted, &asked), Some(total), "{scope:?}");
+            let stored = client.stored();
+            assert_eq!(
+                stored
+                    .count(&scope, &Filter::All, now)
+                    .await
+                    .expect("a count"),
+                total,
+                "{scope:?}"
+            );
+
+            let taken = client
+                .export()
+                .select(&scope, &What::Words("all".to_owned()), now)
+                .await
+                .expect("an export");
+            let mut of = Vec::new();
+            for id in taken {
+                of.push(stored.message(id).await.expect("the message").thread);
+            }
+            assert_eq!(sorted(of), want, "{scope:?}");
+        }
+
+        // A folder is exported as the folder, which no words name.
+        let folder = What::Listed(Filter::InFolder(MailboxRef {
+            account: other(),
+            path: PROJECTS.to_owned(),
+        }));
+        for (scope, count) in [(vec![other()], 1), (vec![account()], 0)] {
+            let taken = client
+                .export()
+                .select(&Scope::Accounts(scope), &folder, now)
+                .await
+                .expect("an export");
+            assert_eq!(taken.len(), count);
+        }
     });
 }
 

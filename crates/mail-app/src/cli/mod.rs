@@ -702,12 +702,13 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 .into_iter()
                 .map(|role| (role, mail_logic::mailbox_filter::for_role(role)))
                 .collect();
-            let asked: Vec<Filter> = places
+            let every = |place: &Filter| (mail_logic::scope::Scope::All, place.clone());
+            let asked = places
                 .iter()
                 .flat_map(|(_, place)| {
                     [
-                        place.clone(),
-                        mail_logic::mailbox_filter::unread_in(place.clone()),
+                        every(place),
+                        every(&mail_logic::mailbox_filter::unread_in(place.clone())),
                     ]
                 })
                 .collect();
@@ -721,10 +722,10 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             let counting = || "a count could not be made".to_owned();
             let mut out = String::new();
             for (role, place) in &places {
-                let total = Counts::of(&counted, place).ok_or_else(counting)?;
+                let total = Counts::of(&counted, &every(place)).ok_or_else(counting)?;
                 let unread = Counts::of(
                     &counted,
-                    &mail_logic::mailbox_filter::unread_in(place.clone()),
+                    &every(&mail_logic::mailbox_filter::unread_in(place.clone())),
                 )
                 .ok_or_else(counting)?;
                 if total > 0 {

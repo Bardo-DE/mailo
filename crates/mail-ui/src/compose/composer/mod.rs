@@ -63,7 +63,7 @@ use seal::{BarAct, SealBar, SealWarn, Sealed, seal_and_queue};
 /// The body, on its own: Settings writes a signature in it.
 pub use body::Body;
 pub use desk::{Desk, park_current, reopen, use_desk};
-pub use later::{cancel_scheduled, scheduled, scheduled_in, send_again, sending_in};
+pub use later::{cancel_scheduled, scheduled, scheduled_in, send_again};
 pub use page::Page;
 pub use page::PageKind;
 pub use page::When;

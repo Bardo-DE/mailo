@@ -91,15 +91,15 @@ fn a_space_left_on_an_account_tile_comes_back_whole() {
     let recall: space::Recall =
         serde_json::from_str(&stored).unwrap_or_else(|e| panic!("an old recall failed: {e}"));
     let mut shell = Shell {
-        space_scope: scope.clone(),
+        shown: mail_ui_kit::view::Shown::of(scope.clone()),
         ..Shell::default()
     };
     restore(&mut shell, &recall);
     assert_eq!(place(&shell), "Archive");
     assert_eq!(shell.open, Some(thread(7)));
     assert_eq!(
-        shell.account_filter(),
-        scope.filter(),
+        shell.listed_scope(),
+        scope,
         "the list is narrower than the Space"
     );
 }

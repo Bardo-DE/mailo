@@ -8,13 +8,14 @@ use dioxus::prelude::*;
 use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_kit::clock::WallClock;
+use mail_ui_kit::space::Scope;
 use std::sync::Arc;
 use std::time::Duration;
 
 /// The fixture's one read conversation that nobody starred: Sam's notes are read but starred.
 const ACCEPTED: &str = "Accepted: Design review, Thursday 14:00";
 
-async fn subjects(store: &Arc<Store>, scope: Option<Filter>, age: Age) -> Vec<String> {
+async fn subjects(store: &Arc<Store>, scope: Scope, age: Age) -> Vec<String> {
     let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 30);
     candidates(&crate::ui::fixtures::client(store), scope, age, later)
         .await
@@ -40,9 +41,13 @@ async fn in_inbox(store: &Arc<Store>, thread: ThreadId) -> bool {
 async fn only_old_read_conversations_nobody_marked_are_offered() {
     let built = work().await;
     let store = built.store.clone();
-    assert_eq!(subjects(&store, None, Age::OneWeek).await, [ACCEPTED]);
+    assert_eq!(subjects(&store, Scope::All, Age::OneWeek).await, [ACCEPTED]);
     // Thirty days on, nothing in the fixture is three months old.
-    assert!(subjects(&store, None, Age::ThreeMonths).await.is_empty());
+    assert!(
+        subjects(&store, Scope::All, Age::ThreeMonths)
+            .await
+            .is_empty()
+    );
     let accepted = thread_like(&store, "Accepted").await;
     assert!(
         mail_core::client::testing::core::snooze::pin(&store, accepted, jiff::Timestamp::now())
@@ -50,7 +55,7 @@ async fn only_old_read_conversations_nobody_marked_are_offered() {
             .unwrap_or(false)
     );
     assert!(
-        subjects(&store, None, Age::OneWeek).await.is_empty(),
+        subjects(&store, Scope::All, Age::OneWeek).await.is_empty(),
         "a pinned conversation is offered"
     );
 }
@@ -59,9 +64,9 @@ async fn only_old_read_conversations_nobody_marked_are_offered() {
 #[tokio::test]
 async fn only_the_spaces_accounts_are_offered() {
     let built = work().await;
-    let elsewhere = Filter::Account(mail_domain::id::new_account_id());
+    let elsewhere = Scope::Accounts(vec![mail_domain::id::new_account_id()]);
     assert!(
-        subjects(&built.store, Some(elsewhere), Age::OneWeek)
+        subjects(&built.store, elsewhere, Age::OneWeek)
             .await
             .is_empty()
     );
@@ -82,7 +87,7 @@ async fn the_sheet_archives_what_it_lists_and_undo_restores_it() {
     let accepted = thread_like(&built.store, "Accepted").await;
     let listed: Vec<ThreadId> = candidates(
         &crate::ui::fixtures::client(&built.store),
-        None,
+        Scope::All,
         Age::default(),
         later,
     )

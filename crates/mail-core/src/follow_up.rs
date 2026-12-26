@@ -49,7 +49,7 @@ async fn reminders(reads: &mut impl Reads) -> Result<Vec<ThreadSummary>, StoreEr
 /// reminder, so the row leaves the way any other row would.
 pub async fn returned(
     reads: &mut impl Reads,
-    scope: Option<&Filter>,
+    within: &Filter,
     now: Timestamp,
 ) -> Vec<ThreadSummary> {
     let mut back: Vec<ThreadSummary> = reminders(reads)
@@ -62,7 +62,7 @@ pub async fn returned(
                 || summary.mailboxes.contains(MailboxRole::Sent)
         })
         .filter(|summary| !matches!(summary.snooze, Snooze::Until(at) if at > now))
-        .filter(|summary| in_scope(summary, scope, now))
+        .filter(|summary| in_scope(summary, within, now))
         .collect();
     // The store lists them soonest due first; the one that came back last goes on top.
     back.reverse();
@@ -73,14 +73,14 @@ pub async fn returned(
 /// is logged and lists nothing.
 pub async fn waiting(
     reads: &mut impl Reads,
-    scope: Option<&Filter>,
+    within: &Filter,
     now: Timestamp,
 ) -> Vec<ThreadSummary> {
     reminders(reads)
         .await
         .or_log_default("the reminders could not be read")
         .into_iter()
-        .filter(|summary| in_scope(summary, scope, now))
+        .filter(|summary| in_scope(summary, within, now))
         .collect()
 }
 

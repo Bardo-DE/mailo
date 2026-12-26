@@ -3,8 +3,10 @@
 use crate::client::CallError;
 use crate::client::Client;
 use crate::client::files::Target;
+use crate::export::What;
 use jiff::Timestamp;
 use mail_domain::*;
+use mail_logic::scope::Scope;
 use mail_logic::transfer::{Exported, RawHead};
 use std::path::{Path, PathBuf};
 
@@ -73,11 +75,16 @@ impl Export<'_> {
     }
 
     /// `crate::export::select`.
-    pub async fn select(&self, query: &str, now: Timestamp) -> Result<Vec<MessageId>, CallError> {
-        let query = query.to_owned();
+    pub async fn select(
+        &self,
+        scope: &Scope,
+        what: &What,
+        now: Timestamp,
+    ) -> Result<Vec<MessageId>, CallError> {
+        let (scope, what) = (scope.clone(), what.clone());
         self.0
             .on_runtime(async move |client| {
-                crate::export::select(client.store(), &query, now)
+                crate::export::select(client.store(), &scope, &what, now)
                     .await
                     .map_err(crate::client::CallError::from)
             })

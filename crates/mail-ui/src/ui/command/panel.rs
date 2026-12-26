@@ -116,7 +116,7 @@ async fn found(client: &Client, looks: &Looks, shell: Shell) -> Found {
         let query = there.whole_query(1);
         match client
             .stored()
-            .threads(&query, jiff::Timestamp::now())
+            .threads(&there.listed_scope(), &query, jiff::Timestamp::now())
             .await
         {
             Ok(page) if !page.items.is_empty() => filled.push(bin),

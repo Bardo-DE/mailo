@@ -258,12 +258,17 @@ impl Stored<'_> {
             .await
     }
 
+    /// A page of the conversations `query` lists, of the accounts in `scope`.
     pub async fn threads(
         &self,
+        scope: &mail_logic::scope::Scope,
         query: &Query,
         now: Timestamp,
     ) -> Result<Page<ThreadSummary>, CallError> {
-        let query = query.clone();
+        let query = Query {
+            filter: scope.over(query.filter.clone()),
+            ..query.clone()
+        };
         self.0
             .on_runtime(async move |client| {
                 let mut read = client.store().read().await?;
@@ -272,8 +277,14 @@ impl Stored<'_> {
             .await
     }
 
-    pub async fn count(&self, filter: &Filter, now: Timestamp) -> Result<u64, CallError> {
-        let filter = filter.clone();
+    /// How many conversations `filter` matches, of the accounts in `scope`.
+    pub async fn count(
+        &self,
+        scope: &mail_logic::scope::Scope,
+        filter: &Filter,
+        now: Timestamp,
+    ) -> Result<u64, CallError> {
+        let filter = scope.over(filter.clone());
         self.0
             .on_runtime(async move |client| {
                 let everywhere = Scope {

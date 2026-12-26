@@ -1071,7 +1071,8 @@ pub async fn belongs(
             folders.extend(placed);
         }
     }
-    shell.query(1).filter.fit(&MatchCtx {
+    let listed = shell.listed_scope().over(shell.query(1).filter);
+    listed.fit(&MatchCtx {
         summary: &after.summary,
         corpus: None,
         folders: &folders,

@@ -45,14 +45,14 @@ pub(super) fn open(mut shell: Signal<Shell>, person: Person) {
     }
 }
 
-/// The threads `person` is in, within `shell`'s Space: what they sent, and what went to them.
-fn with(shell: &Shell, person: &Person) -> Filter {
+/// The threads `person` is in, of the accounts `shell` lists: what they sent, and what went to them.
+fn with(person: &Person) -> Filter {
     let mut any = vec![Filter::To(TextMatch::Contains(person.address.clone()))];
     // A name that is no address has sent nothing.
     if let Ok(email) = person.address.parse() {
         any.insert(0, Filter::FromAddress(email));
     }
-    shell.space_scope.over(Filter::Or(any))
+    Filter::Or(any)
 }
 
 /// The panel's rows for `person` opened: their acts under their name (the card's row says Show
@@ -203,7 +203,7 @@ pub(super) fn Threads(shell: Signal<Shell>, threads: Signal<Vec<ThreadSummary>>)
     let opened = use_memo(move || match &shell.read().bar {
         Bar::Open(open) => match &open.listing {
             BarListing::Person { person, .. } => {
-                Some((person.clone(), with(&shell.read(), person)))
+                Some((person.clone(), shell.read().listed_scope(), with(person)))
             }
             _ => None,
         },
@@ -214,28 +214,27 @@ pub(super) fn Threads(shell: Signal<Shell>, threads: Signal<Vec<ThreadSummary>>)
         let client = mail_ui_kit::live::client();
         async move {
             let mut threads = threads;
-            let Some((person, filter)) = opened else {
+            let Some((person, scope, filter)) = opened else {
                 threads.set(Vec::new());
                 return;
             };
             threads.set(Vec::new());
-            let found = client
-                .on_runtime(async move |client| match client.source().read().await {
-                    Ok(mut read) => {
-                        mail_core::client::search::Source::listed(
-                            &mut mail_core::client::search::StoreSource(&mut read),
-                            &filter,
-                            mail_core::client::search::first(THREADS),
-                            jiff::Timestamp::now(),
-                        )
-                        .await
-                    }
-                    Err(why) => {
-                        log::warn!("the person's conversations were not read: {why}");
-                        Vec::new()
-                    }
-                })
-                .await;
+            let query = mail_domain::Query {
+                filter,
+                sort: mail_ui_kit::view::NEWEST_FIRST,
+                page: mail_core::client::search::first(THREADS),
+            };
+            let found = match client
+                .stored()
+                .threads(&scope, &query, jiff::Timestamp::now())
+                .await
+            {
+                Ok(page) => page.items,
+                Err(why) => {
+                    log::warn!("the person's conversations were not read: {why}");
+                    Vec::new()
+                }
+            };
             if opened_now(shell) == Some(person) {
                 threads.set(found);
             }

@@ -54,19 +54,17 @@ pub fn due(
     Ok(at)
 }
 
-/// Whether a conversation belongs where the list is narrowed to.
-pub fn in_scope(summary: &ThreadSummary, scope: Option<&Filter>, now: Timestamp) -> bool {
-    scope.is_none_or(|filter| {
-        filter.fit(&MatchCtx {
-            summary,
-            corpus: None,
-            folders: &[],
-            sizes: &[],
-            cc: &[],
-            vips: &[],
-            attachments: &[],
-            now,
-        })
+/// Whether `within` fits a conversation, by its summary alone.
+pub fn in_scope(summary: &ThreadSummary, within: &Filter, now: Timestamp) -> bool {
+    within.fit(&MatchCtx {
+        summary,
+        corpus: None,
+        folders: &[],
+        sizes: &[],
+        cc: &[],
+        vips: &[],
+        attachments: &[],
+        now,
     })
 }
 

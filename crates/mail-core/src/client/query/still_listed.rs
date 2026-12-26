@@ -4,16 +4,17 @@
 use crate::client::{Changed, ClientError, Query, bucket_of};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::{DateRange, Filter, ThreadId, ThreadSummary};
+use mail_logic::scope::Scope;
 use mail_store::Read;
 
-/// The summary of the conversation, if the query finds it: `None` once it does not, or the
+/// The summary of the conversation, if the query finds it among the accounts of the scope: `None` once it does not, or the
 /// conversation is gone. `StillListed(None)` asks nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StillListed(pub Option<(ThreadId, mail_domain::Query)>);
+pub struct StillListed(pub Option<(ThreadId, Scope, mail_domain::Query)>);
 
 impl Query for StillListed {
     fn bucket(&self) -> u64 {
-        bucket_of(&self.0.as_ref().map(|(thread, _)| *thread))
+        bucket_of(&self.0.as_ref().map(|(thread, ..)| *thread))
     }
 
     type Output = Option<ThreadSummary>;
@@ -21,7 +22,7 @@ impl Query for StillListed {
     fn reads(&self, changed: &Changed) -> bool {
         self.0
             .as_ref()
-            .is_some_and(|(thread, _)| changed.topics.threads.contains(thread))
+            .is_some_and(|(thread, ..)| changed.topics.threads.contains(thread))
     }
 
     async fn run(
@@ -29,7 +30,7 @@ impl Query for StillListed {
         read: &mut Read,
         now: Timestamp,
     ) -> Result<Option<ThreadSummary>, ClientError> {
-        let Some((thread, within)) = &self.0 else {
+        let Some((thread, scope, within)) = &self.0 else {
             return Ok(None);
         };
         let Some(held) = crate::read::summaries_of(read, std::slice::from_ref(thread))
@@ -48,7 +49,10 @@ impl Query for StillListed {
                 .ok(), // There is no end past the last instant there is.
         };
         let query = mail_domain::Query {
-            filter: Filter::And(vec![within.filter.clone(), Filter::Date(moment)]),
+            filter: scope.over(Filter::And(vec![
+                within.filter.clone(),
+                Filter::Date(moment),
+            ])),
             ..within.clone()
         };
         let found = crate::read::threads(read, &query, now).await?.items;

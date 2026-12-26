@@ -1,6 +1,6 @@
 //! The list box, as the client is asked it.
 //!
-//! A search is the client's ([`mail_core::client::query::Conversations::Searched`]), which runs
+//! A search is the client's ([`mail_core::client::query::Which::Searched`]), which runs
 //! [`mail_core::client::search::search_list`], the function `mailo search` calls, with the window's label
 //! index, over the accounts the Space shows. So `from:`, a prefix, a phrase and `re:/…/` mean the
 //! same thing in the list, in the search bar's panel and in the terminal. The rows are the
@@ -11,8 +11,8 @@
 //! place already has loaded ("pattern over this page") rather than over a ranked sample of all
 //! mail that would look like a search and not be one.
 
-use crate::view::{Listing, Shell};
-use mail_core::client::query::{Conversations, Found, How};
+use crate::view::{Listing, Rows, Shell};
+use mail_core::client::query::{Conversations, Found, How, Which};
 use mail_core::client::search::{self, Highlight};
 use mail_domain::AccountId;
 use mail_domain::{Filter, LabelId, MessageId, Query, Sort, ThreadId, ThreadSummary};
@@ -36,8 +36,8 @@ pub struct Search {
     pub labels: Vec<(String, LabelId)>,
     /// `account:` resolves against these: each account's address.
     pub accounts: Vec<(String, AccountId)>,
-    /// The Space's narrowing and the quick filter's, applied to every candidate.
-    pub scope: Option<Filter>,
+    /// The accounts searched: those listed.
+    pub scope: mail_logic::scope::Scope,
     /// The place's own query, for a bare pattern. `None` while Drafts is selected.
     pub page: Option<Query>,
     pub limit: u32,
@@ -59,20 +59,15 @@ impl Request {
         if text.trim().is_empty() || narrowed {
             return Self::Place(place.listing(limit));
         }
-        let page = match place.listing(limit) {
-            Listing::Threads(query) | Listing::Messages(query) | Listing::Inbox { query, .. } => {
-                Some(query)
-            }
-            Listing::Drafts { .. }
-            | Listing::Scheduled { .. }
-            | Listing::Waiting { .. }
-            | Listing::History { .. } => None,
+        let page = match place.listing(limit).rows {
+            Rows::Threads(query) | Rows::Messages(query) | Rows::Inbox { query, .. } => Some(query),
+            Rows::Drafts | Rows::Scheduled | Rows::Waiting | Rows::History => None,
         };
         Self::Search(Search {
             input: text.to_owned(),
             labels: shell.labels.clone(),
             accounts: shell.accounts.clone(),
-            scope: shell.list_scope(),
+            scope: shell.listed_scope(),
             page,
             limit,
         })
@@ -115,7 +110,7 @@ pub struct Listed {
     /// typed, and when it would repeat the first rows.
     pub top: Vec<ThreadSummary>,
     /// Which message each of [`Self::threads`] is, in the same order, when the place lists a
-    /// message to a row (`Listing::Messages`). Empty when it lists conversations.
+    /// message to a row (`Rows::Messages`). Empty when it lists conversations.
     pub messages: Vec<MessageId>,
     pub marking: Marking,
 }
@@ -125,9 +120,10 @@ impl Request {
     /// for a search and for the lists a query does not make.
     pub fn filter(&self) -> Option<Filter> {
         match self {
-            Request::Place(Listing::Threads(query) | Listing::Inbox { query, .. }) => {
-                Some(query.filter.clone())
-            }
+            Request::Place(Listing {
+                scope,
+                rows: Rows::Threads(query) | Rows::Inbox { query, .. },
+            }) => Some(scope.over(query.filter.clone())),
             _ => None,
         }
     }
@@ -136,9 +132,10 @@ impl Request {
     /// does not make.
     pub fn sort(&self) -> Option<Sort> {
         match self {
-            Request::Place(
-                Listing::Threads(query) | Listing::Messages(query) | Listing::Inbox { query, .. },
-            ) => Some(query.sort),
+            Request::Place(Listing {
+                rows: Rows::Threads(query) | Rows::Messages(query) | Rows::Inbox { query, .. },
+                ..
+            }) => Some(query.sort),
             _ => None,
         }
     }
@@ -146,23 +143,28 @@ impl Request {
     /// What the client is asked for this request.
     pub fn asked(&self) -> Conversations {
         match self {
-            Request::Place(listing) => match listing.clone() {
-                Listing::Threads(query) => Conversations::Matching(query),
-                Listing::Messages(query) => Conversations::Singles(query),
-                Listing::Inbox { query, scope } => Conversations::WithReturned { query, scope },
-                Listing::Waiting { scope } => Conversations::Waiting { scope },
-                Listing::History { scope } => Conversations::Opened { scope },
-                // Not conversations: the list draws them from elsewhere.
-                Listing::Drafts { .. } | Listing::Scheduled { .. } => Conversations::None,
+            Request::Place(listing) => Conversations {
+                scope: listing.scope.clone(),
+                which: match listing.rows.clone() {
+                    Rows::Threads(query) => Which::Matching(query),
+                    Rows::Messages(query) => Which::Singles(query),
+                    Rows::Inbox { query, returned } => Which::WithReturned { query, returned },
+                    Rows::Waiting => Which::Waiting,
+                    Rows::History => Which::Opened,
+                    // Not conversations: the list draws them from elsewhere.
+                    Rows::Drafts | Rows::Scheduled => Which::None,
+                },
             },
-            Request::Search(search) => Conversations::Searched(mail_core::client::query::Search {
-                input: search.input.clone(),
-                labels: search.labels.clone(),
-                accounts: search.accounts.clone(),
+            Request::Search(search) => Conversations {
                 scope: search.scope.clone(),
-                within: search.page.clone(),
-                limit: search.limit,
-            }),
+                which: Which::Searched(mail_core::client::query::Search {
+                    input: search.input.clone(),
+                    labels: search.labels.clone(),
+                    accounts: search.accounts.clone(),
+                    within: search.page.clone(),
+                    limit: search.limit,
+                }),
+            },
         }
     }
 }

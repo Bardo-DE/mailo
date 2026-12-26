@@ -190,6 +190,7 @@ async fn every_state(store: &Arc<Store>, root: &Path) -> String {
         root,
         FileSheet::Export {
             query: "inbox".to_owned(),
+            place: None,
         },
     );
     crate::ui::fixtures::rebuild_settled(&mut export).await;
@@ -284,6 +285,7 @@ async fn local_folders_send_nothing_and_tell_no_server() {
     let thread = client
         .stored()
         .threads(
+            &mail_ui_kit::space::Scope::All,
             &Query {
                 filter: Filter::Account(local.clone()),
                 sort: Sort {

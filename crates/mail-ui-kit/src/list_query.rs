@@ -10,8 +10,8 @@ use crate::data::PAGE;
 use crate::debounce::use_debounced;
 use crate::list_search::{Listed, Request};
 use crate::live::use_live_as_read;
-use crate::view::Listing;
 use crate::view::Shell;
+use crate::view::{Listing, Rows};
 use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_core::client::query::StillListed;
@@ -91,21 +91,27 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
     // of unread mail.
     let still = use_live_as_read(move || {
         let within = match request().1 {
-            Request::Place(Listing::Threads(query) | Listing::Inbox { query, .. })
-                if lists_unread(&query.filter) =>
-            {
-                Some(mail_domain::Query {
+            Request::Place(Listing {
+                scope,
+                rows: Rows::Threads(query) | Rows::Inbox { query, .. },
+            }) if lists_unread(&query.filter) => Some((
+                scope,
+                mail_domain::Query {
                     filter: whatever_read(&query.filter),
                     page: PageReq {
                         after: None,
                         limit: PAGE,
                     },
                     ..query
-                })
-            }
+                },
+            )),
             _ => None,
         };
-        StillListed(open().zip(within))
+        StillListed(
+            open()
+                .zip(within)
+                .map(|(thread, (scope, query))| (thread, scope, query)),
+        )
     });
     // The open row a write of the window's own took away, which is not held.
     let mut released = use_signal(|| None::<ThreadId>);
@@ -130,7 +136,7 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
         }
         // Read here, so that an answer changing draws the list again.
         let answer = match &*still.read() {
-            (StillListed(Some((asked, _))), Snapshot::Ready { value, .. }) => {
+            (StillListed(Some((asked, ..))), Snapshot::Ready { value, .. }) => {
                 Some((*asked, value.clone()))
             }
             _ => None,

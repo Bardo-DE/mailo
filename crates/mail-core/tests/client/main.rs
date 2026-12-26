@@ -324,15 +324,16 @@ fn counts_answer_each_filter_beside_it() {
     let (store, _dir) = on_disk();
     let client = client(&store);
     add(&store, 1, "one@example.test");
-    let unread = Filter::Read(ReadState::Unread);
-    let nothing = Filter::Nothing;
+    let every = |filter| (mail_logic::scope::Scope::All, filter);
+    let unread = every(Filter::Read(ReadState::Unread));
+    let nothing = every(Filter::Nothing);
     let counts = client.live(Counts(vec![unread.clone(), nothing.clone()]));
 
     let counted = counts.wait();
 
     assert_eq!(Counts::of(&counted, &nothing), Some(0));
     assert_eq!(Counts::of(&counted, &unread), Some(0));
-    assert_eq!(Counts::of(&counted, &Filter::All), None, "not asked");
+    assert_eq!(Counts::of(&counted, &every(Filter::All)), None, "not asked");
 }
 
 #[test]

@@ -104,8 +104,8 @@ fn picked(pick: Pick, mut shell: Signal<Shell>, handle: Handle, account: Option<
                     with_member(&space.payload.accounts, id.clone(), Member::Out);
             });
             // A tile pressed to narrow the list to it narrows nothing once it is gone.
-            if shell.peek().account.as_ref() == Some(&id) {
-                shell.write().account = None;
+            if shell.peek().shown.pressed() == Some(&id) {
+                shell.write().choose_account(None);
             }
         }
         (Pick::Settings, Some(id)) => mail_ui_kit::settings_at::open_account(id),

@@ -312,14 +312,14 @@ pub fn LabelMenu(
     // The labels are in memory, so the list narrows on every keystroke. Escape closes the list
     // whatever the field holds, as in Move to (the UI kit's `PickList` owns the field's keys).
     let mut typed = use_signal(String::new);
-    let (create, base): (Vec<MenuItem>, Vec<MenuItem>) =
-        label_items(&shell.read().labels, &summary, &typed())
-            .into_iter()
-            .partition(|item| item.key.starts_with("create:"));
+    let own = shell.read().labels_of(&summary.account);
+    let (create, base): (Vec<MenuItem>, Vec<MenuItem>) = label_items(&own, &summary, &typed())
+        .into_iter()
+        .partition(|item| item.key.starts_with("create:"));
     let mut items = crate::menu::narrowed(&base, &typed());
     items.extend(create);
     let account = summary.account.clone();
-    let empty = if shell.read().labels.is_empty() {
+    let empty = if own.is_empty() {
         copy::empty::NO_LABELS
     } else {
         copy::empty::NO_LABEL_MATCHES

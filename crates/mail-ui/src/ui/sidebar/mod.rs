@@ -14,12 +14,12 @@ mod sync;
 mod tile_menu;
 mod tiles;
 
-pub(super) use self::folder_act::{folder_places, known_labels};
+pub(super) use self::folder_act::{folder_places, known_labels, label_accounts};
 use self::folder_tree::{Show, arrange, scope};
 use self::folders::FolderList;
 pub(in crate::ui) use self::panes::place_icon;
 use self::panes::{Favourites, PlaceList, counted_of, pins_of};
-use self::tiles::{AccountTiles, tile_filter, tile_rows};
+use self::tiles::{AccountTiles, tile_counts, tile_rows};
 use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_ui_kit::live::use_live;
@@ -70,6 +70,9 @@ pub(super) fn Places(
     let space = spaces.read().current().clone();
     // Every account with its folders and labels, kept read by the client.
     let accounts = use_live(|| mail_core::client::query::Accounts);
+    // The accounts Favourites, Folders and Labels are for. A memo, so a keystroke in the search
+    // box — a shell change — lays out none of them again.
+    let in_scope = use_memo(move || scope(&shell.read()));
     // The Space's pins counted and its pinned conversations, kept read: nothing here reads the
     // store while a frame is drawn.
     let pinned = use_live(move || {
@@ -82,7 +85,7 @@ pub(super) fn Places(
             .iter()
             .map(|account| (account.address.clone(), account.id.clone()))
             .collect();
-        pins_of(spaces.read().current(), &labels, &named)
+        pins_of(spaces.read().current(), in_scope(), &labels, &named)
     });
     let counted = use_memo(move || {
         pinned
@@ -92,7 +95,7 @@ pub(super) fn Places(
             .unwrap_or_default()
     });
     // Each tile's unread, counted as the client counts anything: read again as mail arrives.
-    let tile_counts = use_live(move || {
+    let tile_unread = use_live(move || {
         mail_core::client::query::Counts(
             spaces
                 .read()
@@ -101,14 +104,14 @@ pub(super) fn Places(
                 .accounts
                 .iter()
                 .cloned()
-                .map(tile_filter)
+                .map(tile_counts)
                 .collect(),
         )
     });
     // The Space's account tiles, as the Space's accounts change or their counts do.
     let tiled = use_memo(move || {
         let accounts = accounts.read();
-        let counts = tile_counts.read();
+        let counts = tile_unread.read();
         tile_rows(
             accounts
                 .value()
@@ -117,9 +120,6 @@ pub(super) fn Places(
             spaces.read().current(),
         )
     });
-    // The accounts the Folders and Labels sections are for. A memo, so a keystroke in the search
-    // box — a shell change — lays out neither again.
-    let in_scope = use_memo(move || scope(&shell.read()));
     // The labels drawn: only those of the accounts in scope.
     let drawn = use_memo(move || {
         accounts
@@ -131,15 +131,7 @@ pub(super) fn Places(
     // Whether a message is waiting for its time on this Space's accounts: the Scheduled place is
     // drawn only then. Read again as a send is scheduled or taken back.
     let desk = try_use_context::<crate::compose::composer::Desk>();
-    let held = use_live(move || {
-        let accounts = accounts.read();
-        // None read yet: nothing to ask about.
-        let accounts = accounts.value().map_or(&[][..], |read| read.as_slice());
-        mail_core::client::query::DraftsOf(crate::compose::composer::sending_in(
-            accounts,
-            &in_scope(),
-        ))
-    });
+    let held = use_live(move || mail_core::client::query::DraftsOf(in_scope()));
     let scheduled = use_memo(move || {
         // A send just held for later is a place before the client has read it back.
         if let Some(desk) = desk

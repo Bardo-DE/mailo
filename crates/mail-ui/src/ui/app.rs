@@ -24,8 +24,7 @@ use mail_ui_kit::spaces::{Showing, Switched, space_pressed, use_spaces};
 use mail_ui_kit::style as shared;
 use mail_ui_kit::view::Bar;
 use mail_ui_kit::view::{
-    Listing, PageMenu, Peek, Shell, Shortcut, Whole, nothing_to_show, places_with,
-    scoped_unread_filter,
+    PageMenu, Peek, Rows, Shell, Shortcut, Whole, nothing_to_show, places_with, unread_filter,
 };
 use mail_ui_model::ask::{Ask, Open};
 use mail_ui_model::copy;
@@ -255,6 +254,13 @@ fn Opened(boot: Booted) -> Element {
             .map(|accounts| super::sidebar::known_labels(accounts))
             .unwrap_or_default()
     });
+    let label_accounts = use_memo(move || {
+        every
+            .read()
+            .value()
+            .map(|accounts| super::sidebar::label_accounts(accounts))
+            .unwrap_or_default()
+    });
     let folder_refs = use_memo(move || {
         every
             .read()
@@ -277,6 +283,7 @@ fn Opened(boot: Booted) -> Element {
         let mut write = shell.write();
         if every.peek().value().is_some() {
             write.labels = known.peek().clone();
+            write.label_accounts = label_accounts.peek().clone();
             write.vips = vip_list.peek().clone();
             write.places = places_with(
                 &known.peek(),
@@ -305,7 +312,7 @@ fn Opened(boot: Booted) -> Element {
 
     // The accounts the list is showing. A memo of its own, so only a change of Space reaches the
     // counts, never a keystroke.
-    let badge_scope = use_memo(move || shell.read().account_filter());
+    let badge_scope = use_memo(move || shell.read().listed_scope());
     // What each place's badge counts, in the order of the places drawn. A memo, so a keystroke
     // (a shell change that leaves the places as they are) asks nothing again.
     let badge_filters = use_memo(move || {
@@ -314,8 +321,8 @@ fn Opened(boot: Booted) -> Element {
             .read()
             .places
             .iter()
-            .map(|place| scoped_unread_filter(&place.source, scope.clone()))
-            .collect::<Vec<Option<Filter>>>()
+            .map(|place| unread_filter(&place.source).map(|filter| (scope.clone(), filter)))
+            .collect::<Vec<Option<mail_core::client::query::Counting>>>()
     });
     // The counts, kept by the client and read again as mail arrives or changes, off the thread
     // that draws.
@@ -350,7 +357,9 @@ fn Opened(boot: Booted) -> Element {
         let folders = folder_refs();
         let views = saved_views();
         if shell.peek().labels != known {
-            shell.write().labels = known.clone();
+            let mut write = shell.write();
+            write.labels = known.clone();
+            write.label_accounts = label_accounts.peek().clone();
         }
         // And the VIPs: one marked in the reader, a row's menu or Settings is listed at once.
         let vips = vip_list();
@@ -394,14 +403,8 @@ fn Opened(boot: Booted) -> Element {
             (all.current().id, all.current().payload.scope())
         };
         let moved = on_space.replace(Some(id)).is_some_and(|was| was != id);
-        let pressed = shell.peek().account.clone();
-        let left = pressed.is_some_and(|account| moved || !scope.shows(account));
-        if shell.peek().space_scope != scope || left {
-            let mut write = shell.write();
-            write.space_scope = scope;
-            if left {
-                write.account = None;
-            }
+        if moved || *shell.peek().shown.space() != scope {
+            shell.write().show_space(scope, moved);
         }
     });
 
@@ -464,7 +467,7 @@ fn Opened(boot: Booted) -> Element {
             let scope = next.current().payload.scope();
             let mut spaces = spaces;
             spaces.set(next);
-            shell.write().space_scope = scope;
+            shell.write().show_space(scope, false);
         }
     });
 
@@ -547,13 +550,10 @@ fn Opened(boot: Booted) -> Element {
     // The drafts of the accounts listed, kept read, while Drafts or Scheduled is shown; nothing is read
     // for any other place.
     let held = mail_ui_kit::live::use_live(move || {
-        let accounts = every.read();
-        // None read yet: nothing to ask about.
-        let accounts = accounts.value().map_or(&[][..], |read| read.as_slice());
-        mail_core::client::query::DraftsOf(match shell.read().listing(PAGE) {
-            Listing::Drafts { scope } => scope.kept(accounts.iter().map(|account| &account.id)),
-            Listing::Scheduled { scope } => crate::compose::composer::sending_in(accounts, &scope),
-            _ => Vec::new(),
+        let listing = shell.read().listing(PAGE);
+        mail_core::client::query::DraftsOf(match listing.rows {
+            Rows::Drafts | Rows::Scheduled => listing.scope,
+            _ => mail_ui_kit::space::Scope::Accounts(Vec::new()),
         })
     });
     let drafts = use_memo(move || {
@@ -562,9 +562,9 @@ fn Opened(boot: Booted) -> Element {
             .value()
             .map(|drafts| drafts.to_vec())
             .unwrap_or_default();
-        match shell.read().listing(PAGE) {
-            Listing::Drafts { .. } => found,
-            Listing::Scheduled { .. } => crate::compose::composer::scheduled_in(found),
+        match shell.read().listing(PAGE).rows {
+            Rows::Drafts => found,
+            Rows::Scheduled => crate::compose::composer::scheduled_in(found),
             _ => Vec::new(),
         }
     });
@@ -1437,7 +1437,11 @@ mod tests {
     async fn inbox_count(client: &Client) -> usize {
         client
             .stored()
-            .threads(&inbox_query(), jiff::Timestamp::now())
+            .threads(
+                &mail_ui_kit::space::Scope::All,
+                &inbox_query(),
+                jiff::Timestamp::now(),
+            )
             .await
             .unwrap()
             .items

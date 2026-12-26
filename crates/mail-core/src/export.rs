@@ -20,6 +20,7 @@ use mail_domain::{
     BlobHash, Body, Filter, LabelId, MailboxRole, MatchCtx, Message, MessageId, Mute, PageReq, Pin,
     Property, Query, Snooze, Sort, SortDir, SystemFlag, ThreadSummary,
 };
+use mail_logic::scope::Scope;
 use mail_logic::transfer::{Exported, RawHead};
 use mail_store::{Reads, Store, contact};
 use std::io::Write;
@@ -47,7 +48,16 @@ pub fn usual() -> &'static dyn Writer {
 /// How many threads are asked for at a time while choosing messages.
 const PAGE: u32 = 200;
 
-/// The messages `query` means, oldest first.
+/// What an export is of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    /// What was typed: a place's name, or a search ([`select`]).
+    Words(String),
+    /// A list no words name: a server's folder.
+    Listed(Filter),
+}
+
+/// The messages `what` means in the accounts of `scope`, oldest first.
 ///
 /// A place's name alone — `inbox`, `archive`, `sent`, `drafts`, `trash`, `spam` — means the
 /// messages in it, and `all` means every message. Anything else is a search, and each thread
@@ -56,13 +66,17 @@ const PAGE: u32 = 200;
 /// is what the search found.
 pub async fn select(
     store: &Store,
-    query: &str,
+    scope: &Scope,
+    what: &What,
     now: Timestamp,
 ) -> Result<Vec<MessageId>, CoreError> {
-    let words = query.trim();
-    let place = place_named(words);
     let mut read = store.read().await?;
+    let (place, listed, words) = match what {
+        What::Words(words) => (place_named(words.trim()), None, words.trim()),
+        What::Listed(filter) => (None, Some(filter.clone()), ""),
+    };
     let (filter, regex) = match (place, words) {
+        _ if let Some(filter) = listed => (filter, None),
         (Some(Chosen::Role(role)), _) => (Filter::InMailbox(role), None),
         (Some(Chosen::All), _) => (Filter::All, None),
         (None, "") => return Err(CoreError::from(TransferError::NoSelection)),
@@ -80,13 +94,14 @@ pub async fn select(
         }
     };
 
+    let within = scope.over(filter.clone());
     let mut chosen: Vec<(Timestamp, MessageId)> = Vec::new();
     let mut after = None;
     loop {
         let page = crate::read::threads(
             &mut read,
             &Query {
-                filter: filter.clone(),
+                filter: within.clone(),
                 sort: Sort {
                     property: Property::Date,
                     dir: SortDir::Desc,

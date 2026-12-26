@@ -22,6 +22,7 @@ use mail_domain::ThreadId;
 use mail_proto::search::Searched;
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::press::on_primary;
+use mail_ui_kit::space::Scope;
 use mail_ui_model::copy;
 use std::sync::Arc;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
@@ -112,10 +113,19 @@ pub fn answer_for<'a>(asked: &'a [Asked], input: &str, account: AccountId) -> Op
         .map(|a| &a.answer)
 }
 
-/// Every conversation the servers named for `input`, newest first, less those in `listed`.
-pub fn found_threads(asked: &[Asked], input: &str, listed: &[ThreadId]) -> Vec<ThreadId> {
+/// Every conversation the servers of the accounts in `scope` named for `input`, newest first,
+/// less those in `listed`.
+pub fn found_threads(
+    asked: &[Asked],
+    scope: &Scope,
+    input: &str,
+    listed: &[ThreadId],
+) -> Vec<ThreadId> {
     let mut out: Vec<ThreadId> = Vec::new();
-    for a in asked.iter().filter(|a| a.input == input) {
+    for a in asked
+        .iter()
+        .filter(|a| a.input == input && scope.shows(a.account.clone()))
+    {
         if let Answer::Found { threads, .. } = &a.answer {
             for thread in threads {
                 if !listed.contains(thread) && !out.contains(thread) {
@@ -432,7 +442,18 @@ mod tests {
                 },
             },
         ];
-        assert_eq!(found_threads(&asked, "lunch", &[id(2)]), vec![id(1), id(3)]);
-        assert_eq!(found_threads(&asked, "lunc", &[]), Vec::<ThreadId>::new());
+        assert_eq!(
+            found_threads(&asked, &Scope::All, "lunch", &[id(2)]),
+            vec![id(1), id(3)]
+        );
+        assert_eq!(
+            found_threads(&asked, &Scope::All, "lunc", &[]),
+            Vec::<ThreadId>::new()
+        );
+        let elsewhere = Scope::Accounts(Vec::new());
+        assert_eq!(
+            found_threads(&asked, &elsewhere, "lunch", &[]),
+            Vec::<ThreadId>::new()
+        );
     }
 }

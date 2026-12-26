@@ -436,7 +436,6 @@ pub fn draft(
     }
 }
 
-/// The smallest valid template of `account` from `identity`, called `name`.
 /// Writes and commits a [`draft`] from `account`'s default identity.
 pub async fn put_draft(store: &Store, account: &AccountId, subject: &str) {
     let mut write = store.write().await.unwrap();
@@ -447,6 +446,7 @@ pub async fn put_draft(store: &Store, account: &AccountId, subject: &str) {
     write.commit().await.unwrap();
 }
 
+/// The smallest valid template of `account` from `identity`, called `name`.
 pub fn template(
     account: &AccountId,
     identity: IdentityId,

@@ -9,7 +9,7 @@ use mail_domain::Filter;
 use serde::{Deserialize, Serialize};
 
 /// Which accounts a view shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
 pub enum Scope {
     /// Every account, in one list.

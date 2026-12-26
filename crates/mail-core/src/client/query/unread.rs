@@ -19,7 +19,7 @@ pub async fn unread(
         Places::Inbox => Vec::new(),
         Places::Followed => followed_folders(read).await?,
     };
-    super::count(read, &filter_over(&followed, scope), now).await
+    super::count(read, scope, &counted_in(&followed, scope), now).await
 }
 
 /// The mailboxes the accounts' servers list as followed ([`mail_logic::accounts::followed`]).
@@ -42,7 +42,7 @@ async fn followed_folders(read: &mut Read) -> Result<Vec<MailboxRef>, StoreError
 /// The inbox's own badge filter (`place::unread_in` of the inbox place, which the sidebar's badge
 /// uses too), so the launcher and the sidebar's Inbox badge cannot disagree about what "unread in
 /// the inbox" means: snoozed conversations are away, and read ones are read.
-fn filter_over(followed: &[MailboxRef], scope: &Scope) -> Filter {
+fn counted_in(followed: &[MailboxRef], scope: &Scope) -> Filter {
     let inbox = unread_in(for_role(MailboxRole::Inbox));
     let mut any: Vec<Filter> = followed
         .iter()
@@ -50,8 +50,8 @@ fn filter_over(followed: &[MailboxRef], scope: &Scope) -> Filter {
         .map(|mailbox| unread_in(Filter::InFolder(mailbox.clone())))
         .collect();
     if any.is_empty() {
-        return scope.over(inbox);
+        return inbox;
     }
     any.insert(0, inbox);
-    scope.over(Filter::Or(any))
+    Filter::Or(any)
 }

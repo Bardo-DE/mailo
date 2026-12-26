@@ -47,11 +47,16 @@ impl Transfer<'_> {
     }
 
     /// `crate::transfer::selection_size`.
-    pub async fn selection_size(&self, query: &str, now: Timestamp) -> Result<usize, CallError> {
-        let query = query.to_owned();
+    pub async fn selection_size(
+        &self,
+        scope: &mail_logic::scope::Scope,
+        what: &crate::export::What,
+        now: Timestamp,
+    ) -> Result<usize, CallError> {
+        let (scope, what) = (scope.clone(), what.clone());
         self.0
             .on_runtime(async move |client| {
-                crate::transfer::selection_size(client.store(), &query, now)
+                crate::transfer::selection_size(client.store(), &scope, &what, now)
                     .await
                     .map_err(crate::client::CallError::from)
             })

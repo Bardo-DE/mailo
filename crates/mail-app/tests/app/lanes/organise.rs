@@ -174,7 +174,11 @@ fn archiving_the_message_shown_alone_leaves_the_rest_of_its_conversation_in_the_
             };
             let stored = client.stored();
             let threads = stored
-                .threads(&query, jiff::Timestamp::now())
+                .threads(
+                    &mail_logic::scope::Scope::All,
+                    &query,
+                    jiff::Timestamp::now(),
+                )
                 .await
                 .unwrap()
                 .items;

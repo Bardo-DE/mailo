@@ -15,7 +15,7 @@ use dioxus::prelude::*;
 use mail_core::client::provider::{Provider, provider};
 use mail_core::client::query::{Account, Counted, Counts};
 use mail_domain::AccountId;
-use mail_domain::{Filter, MailboxRole};
+use mail_domain::MailboxRole;
 use mail_logic::mailbox_filter::{for_role, unread_in};
 use mail_ui_kit::data::account_rows;
 use mail_ui_kit::fetching::Fetching;
@@ -46,11 +46,11 @@ pub(super) struct TileRow {
 }
 
 /// What a tile's count counts: the unread in its account's Inbox, as the Inbox's own count does.
-pub(super) fn tile_filter(account: AccountId) -> Filter {
-    Filter::And(vec![
+pub(super) fn tile_counts(account: AccountId) -> mail_core::client::query::Counting {
+    (
+        mail_ui_kit::space::Scope::Accounts(vec![account]),
         unread_in(for_role(MailboxRole::Inbox)),
-        Filter::Account(account),
-    ])
+    )
 }
 
 /// The tiles for `space`: each account it shows, in the order they were put in it, that the
@@ -69,7 +69,7 @@ pub(super) fn tile_rows(
             id: account.id.clone(),
             name: mail_ui_kit::data::named(account),
             unread: counted
-                .and_then(|counted| Counts::of(counted, &tile_filter(account.id.clone())))
+                .and_then(|counted| Counts::of(counted, &tile_counts(account.id.clone())))
                 .unwrap_or(0),
             via: if account.local {
                 None
@@ -182,7 +182,7 @@ pub(super) fn AccountTiles(
         );
     }
     let selected = if several {
-        shell.read().account.clone()
+        shell.read().shown.pressed().cloned()
     } else {
         rows.first().map(|row| row.id.clone())
     };
@@ -224,7 +224,7 @@ pub(super) fn AccountTiles(
                 menu.set(Some((asked.key, asked.at)));
             })),
             onpick: move |account: Option<AccountId>| {
-                if several && shell.peek().account != account {
+                if several && shell.peek().shown.pressed() != account.as_ref() {
                     shell.write().choose_account(account);
                     pages.set(1);
                 }
@@ -296,7 +296,7 @@ fn bring_in(handle: Handle, account: AccountId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{all_status, status_of, tile_filter};
+    use super::{all_status, status_of, tile_counts};
     use mail_domain::MailboxRole;
     use mail_ui_kit::widgets::pin_tile::PinStatus;
     use mail_ui_model::copy;
@@ -375,11 +375,9 @@ mod tests {
             (Some(account(3)), space.clone()),
         ];
         for (pressed, want) in cases {
-            let shell = mail_ui_kit::view::Shell {
-                space_scope: space.clone(),
-                account: pressed.clone(),
-                ..mail_ui_kit::view::Shell::default()
-            };
+            let mut shell = mail_ui_kit::view::Shell::default();
+            shell.show_space(space.clone(), true);
+            shell.choose_account(pressed.clone());
             assert_eq!(shell.listed_scope(), want, "{pressed:?}");
         }
     }
@@ -412,7 +410,11 @@ mod tests {
             ..mail_domain::testing::summary()
         };
         let counts = |summary: &mail_domain::ThreadSummary| {
-            tile_filter(summary.account.clone()).fit(&mail_domain::MatchCtx {
+            {
+                let (scope, filter) = tile_counts(summary.account.clone());
+                scope.over(filter)
+            }
+            .fit(&mail_domain::MatchCtx {
                 summary,
                 corpus: None,
                 folders: &[],

@@ -49,15 +49,16 @@ pub(super) struct Counts {
 }
 
 /// What Favourites needs read for `space`: its pins as filters, as the labels and accounts it is
-/// told of resolve them, in the Space's scope.
+/// told of resolve them, in the accounts of `scope`.
 pub(super) fn pins_of(
     space: &Space,
+    scope: mail_ui_kit::space::Scope,
     labels: &[(String, LabelId)],
     accounts: &[(String, mail_domain::AccountId)],
 ) -> query::Pins {
     let known = mail_logic::query::Known { labels, accounts };
     query::Pins {
-        scope: space.payload.scope().filter(),
+        scope,
         pins: space
             .payload
             .pins

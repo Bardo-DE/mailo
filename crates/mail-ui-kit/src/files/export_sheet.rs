@@ -18,14 +18,25 @@ use crate::debounce::use_debounced;
 use crate::pick::{Ask, choose};
 use crate::press::{SheetClose, available, on_primary};
 use crate::view::{FileSheet, Shell};
-use mail_core::client::export::{Target, usual};
+use mail_core::client::export::{Target, What, usual};
 use mail_core::client::formats::{Writer, writers};
 
 /// The query the sheet's field holds.
 fn typed(shell: &Shell) -> String {
     match &shell.files {
-        Some(FileSheet::Export { query }) => query.clone(),
+        Some(FileSheet::Export { query, .. }) => query.clone(),
         _ => String::new(),
+    }
+}
+
+/// What the sheet exports: the folder it was opened over, else what its field holds.
+fn exported(shell: &Shell) -> What {
+    match &shell.files {
+        Some(FileSheet::Export {
+            place: Some(folder),
+            ..
+        }) => What::Listed(folder.clone()),
+        _ => What::Words(typed(shell)),
     }
 }
 
@@ -45,11 +56,14 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
     let mut counted = use_signal(|| None::<Counted>);
     let _count = use_resource(move || {
         let settled = debounced.settled.read().clone();
+        let (scope, what) = {
+            let shell = shell.peek();
+            (shell.listed_scope(), exported(&shell))
+        };
         let client = crate::live::client();
         async move {
             counted.set(None);
-            let text = settled.text.clone();
-            let done = work::counted(&client, &text, jiff::Timestamp::now()).await;
+            let done = work::counted(&client, &scope, &what, jiff::Timestamp::now()).await;
             if debounced.is_latest(settled.generation) {
                 counted.set(Some(done));
             }
@@ -80,7 +94,10 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
     let start = {
         let target_path = target_path.clone();
         move |(): ()| {
-            let query = typed(&shell.peek());
+            let (scope, what) = {
+                let shell = shell.peek();
+                (shell.listed_scope(), exported(&shell))
+            };
             let target = Target::new(format(), work::expand_here(&target_path));
             let of = count.unwrap_or(0);
             let client = crate::live::client();
@@ -90,7 +107,8 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                 move |report| async move {
                     work::export_now(
                         &client,
-                        &query,
+                        &scope,
+                        &what,
                         &target,
                         jiff::Timestamp::now(),
                         move |done| report(done.written),
@@ -128,7 +146,10 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                             focus: FieldFocus::OnMount,
                             oninput: move |value: String| {
                                 outdated(phase);
-                                shell.write().files = Some(FileSheet::Export { query: value });
+                                shell.write().files = Some(FileSheet::Export {
+                                    query: value,
+                                    place: None,
+                                });
                             },
                         }
                         if counting {
