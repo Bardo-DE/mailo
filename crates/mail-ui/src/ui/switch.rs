@@ -16,7 +16,7 @@ pub(super) fn recall_of(shell: &Shell) -> Recall {
             .places
             .get(shell.selected)
             .map(|place| place.id.clone()),
-        open: shell.open,
+        open: shell.opened(),
     }
 }
 
@@ -31,13 +31,16 @@ pub(super) fn restore(shell: &mut Shell, recall: &Recall) {
         .as_ref()
         .and_then(|id| mail_ui_kit::view::find_place(&shell.places, id))
         .unwrap_or(0);
-    shell.open = recall.open;
+    // As a click opens it, and nothing of what was read in the Space left.
+    match recall.open {
+        Some(thread) => shell.open(thread),
+        None => shell.close(),
+    }
     shell.picked = mail_ui_model::selection::Picked::none();
     // A Select All or End still waiting was asked of the list left, and so was the row gone
     // back from.
     shell.wanted = None;
     shell.rested = None;
-    shell.show_remote_images = false;
     shell.search.clear();
     shell.page_menu = PageMenu::Closed;
     shell.further = None;

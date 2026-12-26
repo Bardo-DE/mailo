@@ -151,7 +151,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
             return;
         }
         let key = event.key().to_string();
-        if shell.read().preview.is_some() {
+        if shell.read().preview().is_some() {
             crate::reader::reading::peek_key(shell, keys, &event);
             return;
         }
@@ -161,7 +161,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
             shell.write().clear_find();
             return;
         }
-        if shell.read().raw.is_some() {
+        if shell.read().raw().is_some() {
             if key == "Escape" {
                 crate::reader::reading::close_raw(shell);
             }
@@ -257,10 +257,10 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 if shell.read().reporting.is_some() {
                     mail_ui_kit::phishing::ReportAlert { shell }
                 }
-                if shell.read().preview.is_some() {
+                if shell.read().preview().is_some() {
                     crate::reader::reading::PeekView { shell }
                 }
-                if shell.read().raw.is_some() {
+                if shell.read().raw().is_some() {
                     crate::reader::reading::RawSheet { shell }
                 }
                 div { class: css::card,

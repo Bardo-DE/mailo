@@ -61,9 +61,9 @@ pub(in crate::ui) struct Found {
 pub(in crate::ui) fn applies(command: &dyn Command, shell: &Shell, found: &Found) -> bool {
     match command.needs() {
         Needs::Nothing => true,
-        Needs::Open => shell.open.is_some(),
+        Needs::Open => shell.opened().is_some(),
         Needs::Chosen => !chosen(shell).is_empty(),
-        Needs::ListAddress => shell.open.is_some() && found.list_address == shell.open,
+        Needs::ListAddress => shell.opened().is_some() && found.list_address == shell.opened(),
         Needs::Organised => organised(shell),
         Needs::Mail(bin) => found.filled.contains(&bin),
     }
@@ -74,7 +74,7 @@ pub(in crate::ui) fn applies(command: &dyn Command, shell: &Shell, found: &Found
 fn chosen(shell: &Shell) -> Vec<ThreadId> {
     match &shell.bar {
         Bar::Open(open) if !open.picked.is_empty() => open.picked.clone(),
-        Bar::Open(_) | Bar::Closed => shell.open.into_iter().collect(),
+        Bar::Open(_) | Bar::Closed => shell.opened().into_iter().collect(),
     }
 }
 
@@ -163,7 +163,7 @@ pub(in crate::ui) const COMMANDS: &[&dyn Command] = &[
 
 /// Run the conversation open behind the menu through `then`, as Reply's `r` takes it.
 fn on_open(shell: Signal<Shell>, then: impl FnOnce(ThreadId)) {
-    let open = shell.peek().open;
+    let open = shell.peek().opened();
     if let Some(open) = open {
         then(open);
     }
@@ -309,7 +309,7 @@ impl Command for ForwardAttached {
     /// or a message rebuilt from its parts) is said where every other outcome of a command is.
     fn run(&self, acts: Acts) {
         let shell = acts.shell;
-        let Some(open) = shell.peek().open else {
+        let Some(open) = shell.peek().opened() else {
             return;
         };
         let writes = Writes::answering(&shell.peek(), open, Composes::ForwardAttached);
@@ -504,7 +504,7 @@ impl Command for Print {
     }
 
     fn run(&self, acts: Acts) {
-        let open = acts.shell.read().open;
+        let open = acts.shell.read().opened();
         if let Some(job) = crate::reader::print::job_for(open) {
             crate::reader::print::print(job);
         }

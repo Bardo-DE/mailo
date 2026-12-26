@@ -112,8 +112,10 @@ impl Writes {
     /// open conversation and was opened from a message's own row ([`Shell::focus`]), else of the
     /// conversation.
     pub fn answering(shell: &Shell, thread: ThreadId, what: Composes) -> Self {
-        match shell.focus {
-            Some(message) if shell.open == Some(thread) => Self::OnMessage(thread, message, what),
+        match shell.focus() {
+            Some(message) if shell.opened() == Some(thread) => {
+                Self::OnMessage(thread, message, what)
+            }
             _ => Self::On(thread, what),
         }
     }

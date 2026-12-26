@@ -45,8 +45,7 @@ pub fn place_name(place: &Place) -> &str {
 }
 
 /// The place to have chosen once the places are `next`, the window having had `was` with `selected`
-/// chosen: the same place, found again by its source. A place that has gone leaves the choice at
-/// its index, kept in range. The VIPs place is drawn only while somebody is a VIP, so with the
+/// chosen: the same place, found again by its source, and none when it has gone. The VIPs place is drawn only while somebody is a VIP, so with the
 /// last one removed it goes from the sidebar and the choice goes to the Inbox, not to a list the
 /// sidebar no longer shows.
 pub fn selected_after(
@@ -54,7 +53,7 @@ pub fn selected_after(
     selected: usize,
     next: &[Place],
     vips: &mail_core::client::vip::Vips,
-) -> usize {
+) -> Option<usize> {
     let current = was.get(selected);
     if vips.is_empty() && current.is_some_and(is_vips) {
         let inbox = default_places()
@@ -65,12 +64,10 @@ pub fn selected_after(
             .iter()
             .position(|place| Some(&place.source) == inbox.as_ref())
         {
-            return at;
+            return Some(at);
         }
     }
-    current
-        .and_then(|was| next.iter().position(|place| place.source == was.source))
-        .unwrap_or_else(|| selected.min(next.len().saturating_sub(1)))
+    current.and_then(|was| next.iter().position(|place| place.source == was.source))
 }
 
 /// What a Mute button or menu item says for these conversations: what pressing it would do.
@@ -632,6 +629,63 @@ struct ListedNow {
     listing: Listing,
 }
 
+/// The conversation the reader shows, and everything that lasts only as long as it is shown.
+///
+/// One value, so opening another conversation, closing this one or going to another Space cannot
+/// leave a part of it behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reading {
+    thread: ThreadId,
+    /// The one message of the open conversation the reader shows, when it was opened from a list
+    /// of single messages ([`Self::threading`]). `None` shows the conversation whole. Belongs to
+    /// the open conversation: [`Self::open`], [`Self::select`] and [`Self::close`] drop it.
+    pub focus: Option<MessageId>,
+    /// The sidebar list the open thread was opened from, if one was. The sidebar has one
+    /// selected row: that list's row for the thread while this holds, the place otherwise.
+    pub from_side: Option<SideList>,
+    /// Whether "Show images" was pressed for the thread currently open: the reader may fetch
+    /// every one of its messages' remote images.
+    ///
+    /// Per thread and not persisted. Under `reading.remote_images = "ask"` (the default),
+    /// consenting to load one sender's images is not consent for the next message, and a remote
+    /// image is a read receipt the sender never asked for. `trusted` and `always` are the
+    /// person's standing consent, given in the settings rather than here; the reader adds what
+    /// they allow message by message (`reading::images`), and this press covers the rest.
+    pub show_remote_images: bool,
+    /// Peek, over the window: an attachment or a link's card. `None` is closed. Belongs to the
+    /// open thread: [`Self::open`], [`Self::close`] and [`Self::select`] drop it.
+    pub preview: Option<Preview>,
+    /// A message's header lines or its whole source, in a sheet over the window. `None` is
+    /// closed. Belongs to the open thread, as [`Self::preview`] does.
+    pub raw: Option<RawAsked>,
+    /// The message whose files the reader's ⋯ › Save Attachments… asked to save into a folder:
+    /// its strip (`reading::attachments`) takes the ask and clears it. Belongs to the open thread.
+    pub save: Option<MessageId>,
+    /// ⌘F's find in the open conversation, marked in the reader. `None` marks nothing. Belongs
+    /// to the open thread, as Peek does.
+    pub find: Option<Finding>,
+}
+
+impl Reading {
+    /// `thread` opened whole: nothing consented to, nothing found, nothing over it.
+    pub fn of(thread: ThreadId) -> Self {
+        Self {
+            thread,
+            focus: None,
+            from_side: None,
+            show_remote_images: false,
+            preview: None,
+            raw: None,
+            save: None,
+            find: None,
+        }
+    }
+
+    pub fn thread(&self) -> ThreadId {
+        self.thread
+    }
+}
+
 /// Everything the shell is currently showing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shell {
@@ -642,7 +696,9 @@ pub struct Shell {
     /// Whether the quick filter's row of toggles is drawn. The toggles themselves are in
     /// [`Self::search`]; this is only whether their row is up, and is never written anywhere.
     pub filter_row: crate::quick::Row,
-    pub open: Option<ThreadId>,
+    /// What the reader shows. `None` is nothing open. Changed by [`Self::open`],
+    /// [`Self::open_message`] and [`Self::close`]; what belongs to it goes with it.
+    pub reading: Option<Reading>,
     /// Whether the window has room for the list or the reader, not both.
     pub one_pane: bool,
     /// The conversation left by going back to the list from the reader where the two are not
@@ -650,17 +706,10 @@ pub struct Shell {
     /// selected, the keyboard is on it and the keys act on it, until another is opened or
     /// another place is chosen.
     pub rested: Option<(ThreadId, Option<MessageId>)>,
-    /// The one message of the open conversation the reader shows, when it was opened from a list
-    /// of single messages ([`Self::threading`]). `None` shows the conversation whole. Belongs to
-    /// the open conversation: [`Self::open`], [`Self::select`] and [`Self::close`] drop it.
-    pub focus: Option<MessageId>,
     /// The places listed a message to a row, by [`PlaceId`]: the window's
     /// `window.single_messages`, which the window keeps in step with the file. A saved view keeps
     /// its own choice in the view ([`mail_logic::conversation::threading_of`]).
     pub single: Vec<PlaceId>,
-    /// The sidebar list the open thread was opened from, if one was. The sidebar has one
-    /// selected row: that list's row for the thread while this holds, the place otherwise.
-    pub from_side: Option<SideList>,
     /// The conversations picked for an action on several at once. Empty: actions mean `open`.
     ///
     /// Dropped with the place ([`Self::select`]), and replaced by a plain click
@@ -670,15 +719,6 @@ pub struct Shell {
     /// What waits for the whole list ([`Self::want_whole`]). Opening, picking or choosing a
     /// place drops it.
     pub wanted: Option<Wanted>,
-    /// Whether "Show images" was pressed for the thread currently open: the reader may fetch
-    /// every one of its messages' remote images.
-    ///
-    /// Per thread and not persisted. Under `reading.remote_images = "ask"` (the default),
-    /// consenting to load one sender's images is not consent for the next message, and a remote
-    /// image is a read receipt the sender never asked for. `trusted` and `always` are the
-    /// person's standing consent, given in the settings rather than here; the reader adds what
-    /// they allow message by message (`reading::images`), and this press covers the rest.
-    pub show_remote_images: bool,
     /// Where the reader sits. Per session, not persisted.
     pub peek: Peek,
     /// The further menu one of a conversation's actions opened (Snooze's times, Label's labels,
@@ -777,18 +817,6 @@ pub struct Shell {
     pub no_account: bool,
     /// What the undo toast and ⌘Z can take back, newest last.
     pub undo: mail_logic::undo::UndoStack,
-    /// Peek, over the window: an attachment or a link's card. `None` is closed. Belongs to the
-    /// open thread: [`Self::open`], [`Self::close`] and [`Self::select`] drop it.
-    pub preview: Option<Preview>,
-    /// A message's header lines or its whole source, in a sheet over the window. `None` is
-    /// closed. Belongs to the open thread, as [`Self::preview`] does.
-    pub raw: Option<RawAsked>,
-    /// The message whose files the reader's ⋯ › Save Attachments… asked to save into a folder:
-    /// its strip (`reading::attachments`) takes the ask and clears it. Belongs to the open thread.
-    pub save: Option<MessageId>,
-    /// ⌘F's find in the open conversation, marked in the reader. `None` marks nothing. Belongs
-    /// to the open thread, as Peek does.
-    pub find: Option<Finding>,
 }
 
 /// A find in the open message, while the reader marks it: what is typed and the match it is on,
@@ -857,13 +885,10 @@ impl Default for Shell {
             selected: 0,
             search: String::new(),
             filter_row: crate::quick::Row::default(),
-            open: None,
-            focus: None,
+            reading: None,
             single: Vec::new(),
-            from_side: None,
             picked: Picked::none(),
             wanted: None,
-            show_remote_images: false,
             peek: Peek::Side,
             composing: None,
             left_replies: Vec::new(),
@@ -902,10 +927,6 @@ impl Default for Shell {
             help: None,
             no_account: false,
             undo: mail_logic::undo::UndoStack::default(),
-            preview: None,
-            raw: None,
-            save: None,
-            find: None,
         }
     }
 }
@@ -1243,42 +1264,33 @@ impl Shell {
     /// Show `next` as the places, with the one selected still selected. A place gone, or one of an
     /// account not shown, gives way to the Inbox.
     pub fn replace_places(&mut self, next: Vec<Place>) {
-        self.selected = selected_after(&self.places, self.selected, &next, &self.vips);
+        let stays = selected_after(&self.places, self.selected, &next, &self.vips);
         self.places = next;
-        self.leave_hidden_place();
+        match stays {
+            Some(at) => {
+                self.selected = at;
+                self.leave_hidden_place();
+            }
+            None => self.select(0),
+        }
     }
 
     /// Drop what belonged to the list left.
     fn leave_list(&mut self) {
-        self.open = None;
+        self.reading = None;
         self.rested = None;
-        self.focus = None;
-        self.from_side = None;
         // What was picked was picked in the old list.
         self.picked = Picked::none();
         self.wanted = None;
-        // Consent is per thread, so changing what is shown revokes it.
-        self.show_remote_images = false;
-        self.preview = None;
-        self.raw = None;
-        self.save = None;
-        self.find = None;
     }
 
     /// Open a thread. What was picked is replaced by it, as a plain click on a row replaces a
     /// selection in any list, and a Shift range measures from it next.
     pub fn open(&mut self, thread: ThreadId) {
-        self.open = Some(thread);
+        self.reading = Some(Reading::of(thread));
         self.rested = None;
-        self.focus = None;
-        self.from_side = None;
         self.picked = Picked::clicked(thread);
         self.wanted = None;
-        self.show_remote_images = false;
-        self.preview = None;
-        self.raw = None;
-        self.save = None;
-        self.find = None;
     }
 
     /// Open `message` alone, from its row `at` in a list of single messages: its conversation is
@@ -1287,31 +1299,91 @@ impl Shell {
     pub fn open_message(&mut self, thread: ThreadId, message: MessageId, at: usize) {
         self.open(thread);
         self.picked = Picked::clicked_row(thread, at);
-        self.focus = Some(message);
+        if let Some(reading) = &mut self.reading {
+            reading.focus = Some(message);
+        }
     }
 
     /// Open a thread from its row in one of the sidebar's lists: that row is then the sidebar's
     /// selected row.
     pub fn open_from(&mut self, thread: ThreadId, list: SideList) {
         self.open(thread);
-        self.from_side = Some(list);
+        if let Some(reading) = &mut self.reading {
+            reading.from_side = Some(list);
+        }
     }
 
     /// Whether place `index` is the sidebar's selected row: the list's place, unless a row of
     /// Favourites took the selection by opening its thread.
     pub fn place_selected(&self, index: usize) -> bool {
-        self.selected == index && self.from_side.is_none()
+        self.selected == index && self.from_side().is_none()
     }
 
     /// The thread whose row in `list` is the sidebar's selected row, if one took it.
     pub fn selected_in(&self, list: SideList) -> Option<ThreadId> {
-        self.open.filter(|_| self.from_side == Some(list))
+        self.opened().filter(|_| self.from_side() == Some(list))
+    }
+
+    /// The conversation open.
+    pub fn opened(&self) -> Option<ThreadId> {
+        self.reading.as_ref().map(Reading::thread)
+    }
+
+    /// The one message of the open conversation shown alone, when it was opened from its own row.
+    pub fn focus(&self) -> Option<MessageId> {
+        self.reading.as_ref().and_then(|reading| reading.focus)
+    }
+
+    /// The sidebar's list the open conversation was opened from.
+    pub fn from_side(&self) -> Option<SideList> {
+        self.reading.as_ref().and_then(|reading| reading.from_side)
+    }
+
+    /// Whether "Show images" was pressed for the open conversation.
+    pub fn shows_images(&self) -> bool {
+        self.reading
+            .as_ref()
+            .is_some_and(|reading| reading.show_remote_images)
+    }
+
+    /// Peek, over the open conversation.
+    pub fn preview(&self) -> Option<&Preview> {
+        self.reading
+            .as_ref()
+            .and_then(|reading| reading.preview.as_ref())
+    }
+
+    /// The header lines or source shown over the open conversation.
+    pub fn raw(&self) -> Option<RawAsked> {
+        self.reading.as_ref().and_then(|reading| reading.raw)
+    }
+
+    /// The message whose files are asked for ([`Reading::save`]).
+    pub fn save(&self) -> Option<MessageId> {
+        self.reading.as_ref().and_then(|reading| reading.save)
+    }
+
+    /// The find in the open conversation.
+    pub fn finding(&self) -> Option<&Finding> {
+        self.reading
+            .as_ref()
+            .and_then(|reading| reading.find.as_ref())
+    }
+
+    /// Change what is shown of the open conversation; nothing when none is open.
+    pub fn read_on(&mut self, change: impl FnOnce(&mut Reading)) {
+        if let Some(reading) = &mut self.reading {
+            change(reading);
+        }
     }
 
     /// The conversation whose row the keyboard is on, and the message of it read alone: the open
     /// one, else the one gone back from.
     pub fn on_row(&self) -> Option<(ThreadId, Option<MessageId>)> {
-        self.open.map(|open| (open, self.focus)).or(self.rested)
+        self.reading
+            .as_ref()
+            .map(|reading| (reading.thread, reading.focus))
+            .or(self.rested)
     }
 
     /// Stand on `thread`'s row from the keyboard, reading `message` of it alone, without opening
@@ -1325,7 +1397,7 @@ impl Shell {
     /// Whether a key that moves through the list only stands on the row it reaches: the list
     /// and the reader are not shown together, and the list is what is shown.
     pub fn walks(&self) -> bool {
-        self.one_pane && self.open.is_none()
+        self.one_pane && self.opened().is_none()
     }
 
     /// Close the reader and go back to the list, staying on the row that was open.
@@ -1337,11 +1409,11 @@ impl Shell {
 
     /// Open again what was gone back from, when nothing is open. Whether it did.
     pub fn reopen(&mut self) -> bool {
-        let (None, Some((thread, message))) = (self.open, self.rested) else {
+        let (None, Some((thread, message))) = (self.opened(), self.rested) else {
             return false;
         };
         self.open(thread);
-        self.focus = message;
+        self.read_on(|reading| reading.focus = message);
         true
     }
 
@@ -1350,14 +1422,7 @@ impl Shell {
     /// Consent is per thread, so closing revokes it the way [`Self::open`] and
     /// [`Self::select`] do. A remote image is a read receipt.
     pub fn close(&mut self) {
-        self.open = None;
-        self.focus = None;
-        self.from_side = None;
-        self.show_remote_images = false;
-        self.preview = None;
-        self.raw = None;
-        self.save = None;
-        self.find = None;
+        self.reading = None;
     }
 
     /// A click on a conversation's row, among the listed `ids`: a plain one opens it, Ctrl
@@ -1366,8 +1431,8 @@ impl Shell {
         self.wanted = None;
         match click {
             Click::Plain => self.open(thread),
-            Click::Toggle => self.picked = self.picked.toggle(thread, self.open, ids),
-            Click::Range => self.picked = self.picked.range(thread, self.open, ids),
+            Click::Toggle => self.picked = self.picked.toggle(thread, self.opened(), ids),
+            Click::Range => self.picked = self.picked.range(thread, self.opened(), ids),
         }
     }
 
@@ -1375,7 +1440,7 @@ impl Shell {
     /// conversation once for each of its messages: the range is of rows.
     pub fn click_row(&mut self, at: usize, ids: &[ThreadId]) {
         self.wanted = None;
-        self.picked = self.picked.range_rows(at, self.open, ids);
+        self.picked = self.picked.range_rows(at, self.opened(), ids);
     }
 
     /// Shift+j or Shift+k among the rows of a list of single messages.
@@ -1500,7 +1565,7 @@ impl Shell {
         let chosen = self.picked.chosen(ids);
         if chosen.is_empty() {
             let rested = self.rested.map(|(thread, _)| thread);
-            self.open
+            self.opened()
                 .or(rested.filter(|id| ids.contains(id)))
                 .into_iter()
                 .collect()
@@ -1584,7 +1649,7 @@ impl Shell {
     /// The words of the search, as text to mark in the open conversation: nothing while no
     /// conversation is open.
     pub fn search_words(&self) -> Vec<String> {
-        if self.open.is_none() {
+        if self.opened().is_none() {
             return Vec::new();
         }
         mail_core::client::search::text_words(
@@ -1598,7 +1663,7 @@ impl Shell {
     /// phrase; the words of the search, each on its own, while the find holds them or there is
     /// no find; nothing for a find typed empty.
     pub fn marking(&self) -> Vec<String> {
-        match &self.find {
+        match self.finding() {
             Some(finding) if !finding.seeded => {
                 if finding.find.query.trim().is_empty() {
                     Vec::new()
@@ -1616,16 +1681,17 @@ impl Shell {
     /// there is kept; otherwise it opens on the words of the search the conversation was opened
     /// from, if there are any.
     pub fn find_in_message(&mut self) -> bool {
-        if self.open.is_none() || self.composing.is_some() {
+        if self.opened().is_none() || self.composing.is_some() {
             return false;
         }
-        if self.find.is_none() {
+        if self.finding().is_none() {
             let words = self.search_words();
-            self.find = Some(if words.is_empty() {
+            let find = if words.is_empty() {
                 Finding::default()
             } else {
                 Finding::seeded(&words)
-            });
+            };
+            self.read_on(|reading| reading.find = Some(find));
         }
         let before = match &self.bar {
             Bar::Open(open) => open.before.clone(),
@@ -1666,11 +1732,10 @@ impl Shell {
         open.moved = false;
         let before = open.before.clone();
         if self
-            .find
-            .as_ref()
+            .finding()
             .is_some_and(|finding| finding.find.query.trim().is_empty())
         {
-            self.find = None;
+            self.clear_find();
         }
         let changed = self.search != before;
         self.search = before;
@@ -1679,20 +1744,24 @@ impl Shell {
 
     /// Enter or ⌘G, Shift+Enter or ⇧⌘G: the next or previous match of the find there is.
     pub fn step_find(&mut self, step: mail_core::client::search::Step) {
-        if let Some(finding) = self.find.as_mut() {
-            finding.step(step);
-        }
+        self.read_on(|reading| {
+            if let Some(finding) = &mut reading.find {
+                finding.step(step);
+            }
+        });
     }
 
     /// Whether a find's marks are showing in the reader with the card away and no message being
     /// written, so Escape clears them before it closes anything behind.
     pub fn marks_showing(&self) -> bool {
-        self.find.is_some() && self.bar == Bar::Closed && self.composing.is_none()
+        self.finding().is_some() && self.bar == Bar::Closed && self.composing.is_none()
     }
 
     /// The marks go: the find is over. Whether there was one.
     pub fn clear_find(&mut self) -> bool {
-        self.find.take().is_some()
+        self.reading
+            .as_mut()
+            .is_some_and(|reading| reading.find.take().is_some())
     }
 
     /// Take the composer off the screen. It writes nothing: the composer keeps its page's words
@@ -1720,7 +1789,7 @@ impl Shell {
     /// (`allowed`, from `reading::images::auto_allow`).
     pub fn policy_with(&self, allowed: bool) -> SanitizePolicy {
         SanitizePolicy {
-            remote_images: if self.show_remote_images || allowed {
+            remote_images: if self.shows_images() || allowed {
                 RemoteImages::Allowed
             } else {
                 RemoteImages::Blocked
@@ -1956,25 +2025,24 @@ mod tests {
     fn consent_to_remote_images_does_not_survive_changing_what_is_shown() {
         // A remote image is a read receipt. Agreeing to load one sender's is not agreeing to
         // the next message's, so consent is revoked by opening anything else.
-        let mut shell = Shell {
-            show_remote_images: true,
-            ..Shell::default()
-        };
+        let mut shell = Shell::default();
         shell.open(ThreadId::generate());
-        assert!(!shell.show_remote_images);
+        shell.read_on(|reading| reading.show_remote_images = true);
+        shell.open(ThreadId::generate());
+        assert!(!shell.shows_images());
 
-        shell.show_remote_images = true;
+        shell.read_on(|reading| reading.show_remote_images = true);
         shell.select(1);
-        assert!(!shell.show_remote_images);
+        assert!(!shell.shows_images());
         assert_eq!(shell.policy().remote_images, RemoteImages::Blocked);
         // What a conversation opens under is what the cache warms under.
         assert_eq!(shell.policy(), SanitizePolicy::FRAME);
 
         shell.open(ThreadId::generate());
-        shell.show_remote_images = true;
+        shell.read_on(|reading| reading.show_remote_images = true);
         shell.close();
-        assert!(shell.open.is_none(), "close left the reader open");
-        assert!(!shell.show_remote_images, "close kept image consent");
+        assert!(shell.opened().is_none(), "close left the reader open");
+        assert!(!shell.shows_images(), "close kept image consent");
     }
 }
 
@@ -2093,9 +2161,12 @@ mod listing_tests {
         let thread = ThreadId::generate();
         let message = MessageId::generate();
         shell.open_message(thread, message, 0);
-        assert_eq!((shell.open, shell.focus), (Some(thread), Some(message)));
+        assert_eq!(
+            (shell.opened(), shell.focus()),
+            (Some(thread), Some(message))
+        );
         shell.open(thread);
-        assert_eq!(shell.focus, None, "opened whole");
+        assert_eq!(shell.focus(), None, "opened whole");
         shell.open_message(thread, message, 0);
 
         let waiting = shell
@@ -2104,7 +2175,7 @@ mod listing_tests {
             .position(|p| p.source == Source::Waiting)
             .expect("there is a Waiting place");
         shell.select(waiting);
-        assert_eq!(shell.focus, None, "let go with the place");
+        assert_eq!(shell.focus(), None, "let go with the place");
         assert!(!shell.organises());
         assert_eq!(shell.listing(50).rows, Rows::Waiting);
     }
@@ -2517,7 +2588,7 @@ mod keyboard {
         shell.extend(Toward::Next, &ids);
         assert!(shell.unpick(&ids));
         assert!(!shell.unpick(&ids), "nothing left to let go");
-        assert_eq!(shell.open, Some(ids[0]));
+        assert_eq!(shell.opened(), Some(ids[0]));
     }
 }
 
@@ -2643,18 +2714,18 @@ mod viewing_tests {
             }),
         ];
         for preview in shown {
-            let mut shell = Shell {
-                preview: Some(preview.clone()),
-                ..Shell::default()
-            };
+            let mut shell = Shell::default();
             shell.open(ThreadId::generate());
-            assert_eq!(shell.preview, None, "open: {preview:?}");
-            shell.preview = Some(preview.clone());
+            shell.read_on(|reading| reading.preview = Some(preview.clone()));
+            shell.open(ThreadId::generate());
+            assert_eq!(shell.preview(), None, "open: {preview:?}");
+            shell.read_on(|reading| reading.preview = Some(preview.clone()));
             shell.close();
-            assert_eq!(shell.preview, None, "close: {preview:?}");
-            shell.preview = Some(preview.clone());
+            assert_eq!(shell.preview(), None, "close: {preview:?}");
+            shell.open(ThreadId::generate());
+            shell.read_on(|reading| reading.preview = Some(preview.clone()));
             shell.select(1);
-            assert_eq!(shell.preview, None, "select: {preview:?}");
+            assert_eq!(shell.preview(), None, "select: {preview:?}");
         }
     }
 }
@@ -2702,16 +2773,16 @@ mod finding_tests {
         let found = || Some(Finding::default());
         let mut shell = Shell::default();
         shell.open(thread);
-        shell.find = found();
+        shell.read_on(|reading| reading.find = found());
         shell.open(ThreadId::generate());
-        assert_eq!(shell.find, None, "open");
-        shell.find = found();
+        assert_eq!(shell.finding(), None, "open");
+        shell.read_on(|reading| reading.find = found());
         shell.close();
-        assert_eq!(shell.find, None, "close");
+        assert_eq!(shell.finding(), None, "close");
         shell.open(thread);
-        shell.find = found();
+        shell.read_on(|reading| reading.find = found());
         shell.select(1);
-        assert_eq!(shell.find, None, "select");
+        assert_eq!(shell.finding(), None, "select");
     }
 }
 
@@ -2724,6 +2795,16 @@ mod card_find_tests {
         let mut shell = Shell::default();
         shell.open(ThreadId::generate());
         shell
+    }
+
+    /// Type `text` over the find there is.
+    fn retype(shell: &mut Shell, text: &str) {
+        assert!(shell.finding().is_some(), "a find");
+        shell.read_on(|reading| {
+            if let Some(find) = &mut reading.find {
+                find.retype(text.to_owned());
+            }
+        });
     }
 
     fn listing(shell: &Shell) -> Option<BarListing> {
@@ -2741,8 +2822,8 @@ mod card_find_tests {
         assert_eq!(listing(&shell), Some(BarListing::Message));
         assert_eq!(shell.search, "from:dana");
         assert_eq!(
-            shell.find,
-            Some(Finding::default()),
+            shell.finding(),
+            Some(&Finding::default()),
             "a search of operators gives no words"
         );
         let Bar::Open(BarOpen { before, .. }) = &shell.bar else {
@@ -2756,7 +2837,7 @@ mod card_find_tests {
         let mut shell = Shell::default();
         assert!(!shell.find_in_message(), "nothing open");
         assert_eq!(shell.bar, Bar::Closed);
-        assert_eq!(shell.find, None);
+        assert_eq!(shell.finding(), None);
         // And with no conversation there are no words to mark, whatever is searched.
         shell.search = "invoice".to_owned();
         assert!(shell.marking().is_empty());
@@ -2772,7 +2853,7 @@ mod card_find_tests {
             "marked before any find"
         );
         assert!(shell.find_in_message());
-        let finding = shell.find.clone().expect("a find");
+        let finding = shell.finding().cloned().expect("a find");
         assert_eq!(finding.find.query, "invoice march");
         assert!(finding.seeded);
         assert_eq!(
@@ -2781,16 +2862,12 @@ mod card_find_tests {
             "each word on its own"
         );
         // Typed over, the text is one phrase and the words are no longer marked.
-        shell
-            .find
-            .as_mut()
-            .expect("a find")
-            .retype("invoice m".to_owned());
+        retype(&mut shell, "invoice m");
         assert_eq!(shell.marking(), ["invoice m"]);
         // Typed empty marks nothing, and clearing the search clears the words.
-        shell.find.as_mut().expect("a find").retype(String::new());
+        retype(&mut shell, "");
         assert!(shell.marking().is_empty());
-        shell.find = None;
+        shell.read_on(|reading| reading.find = None);
         shell.search = String::new();
         assert!(shell.marking().is_empty());
     }
@@ -2805,7 +2882,7 @@ mod card_find_tests {
         assert!(shell.message_to_search());
         assert_eq!(listing(&shell), Some(BarListing::Search));
         assert_eq!(shell.search, "from:dana");
-        assert_eq!(shell.find, None, "a find typed empty is over");
+        assert_eq!(shell.finding(), None, "a find typed empty is over");
         assert!(!shell.message_to_search(), "already the search");
     }
 
@@ -2813,11 +2890,7 @@ mod card_find_tests {
     fn a_find_with_words_keeps_its_marks_when_the_card_is_the_search_again() {
         let mut shell = reading();
         assert!(shell.find_in_message());
-        shell
-            .find
-            .as_mut()
-            .expect("a find")
-            .retype("report".to_owned());
+        retype(&mut shell, "report");
         shell.open_bar();
         assert_eq!(listing(&shell), Some(BarListing::Search));
         assert_eq!(shell.marking(), ["report"]);
@@ -2827,11 +2900,7 @@ mod card_find_tests {
     fn escape_clears_marks_only_with_the_card_away() {
         let mut shell = reading();
         assert!(shell.find_in_message());
-        shell
-            .find
-            .as_mut()
-            .expect("a find")
-            .retype("report".to_owned());
+        retype(&mut shell, "report");
         assert!(!shell.marks_showing(), "the card is up");
         shell.bar = Bar::Closed;
         assert!(shell.marks_showing());

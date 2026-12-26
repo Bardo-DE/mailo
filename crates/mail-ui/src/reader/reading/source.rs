@@ -107,7 +107,7 @@ fn meant(messages: &[MessageId], focus: Option<MessageId>) -> Option<MessageId> 
 /// Ask for `raw` of `thread`'s message the keys mean ([`meant`]).
 pub fn ask(shell: Signal<Shell>, thread: ThreadId, raw: Raw) {
     let client = mail_ui_kit::live::client();
-    let focus = shell.peek().focus;
+    let focus = shell.peek().focus();
     spawn(async move {
         let newest = client
             .stored()
@@ -124,18 +124,20 @@ pub fn ask(shell: Signal<Shell>, thread: ThreadId, raw: Raw) {
 
 /// Ask for `raw` of `message`, as its own menu does.
 pub fn ask_message(mut shell: Signal<Shell>, message: MessageId, raw: Raw) {
-    shell.write().raw = Some(RawAsked { message, raw });
+    shell
+        .write()
+        .read_on(|reading| reading.raw = Some(RawAsked { message, raw }));
 }
 
 /// Close the sheet.
 pub fn close(mut shell: Signal<Shell>) {
-    shell.write().raw = None;
+    shell.write().read_on(|reading| reading.raw = None);
 }
 
 /// The sheet, over the window while it is asked for.
 #[component]
 pub fn RawSheet(shell: Signal<Shell>) -> Element {
-    let Some(asked) = shell.read().raw else {
+    let Some(asked) = shell.read().raw() else {
         return rsx! {};
     };
     let title = match asked.raw {

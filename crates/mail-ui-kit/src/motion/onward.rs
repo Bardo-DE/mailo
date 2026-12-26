@@ -51,14 +51,17 @@ impl Onward {
         how: Leaves,
     ) -> Option<Onward> {
         let then = crate::prefs::current().reading.after_filing;
-        let from = shell.peek().open.filter(|open| leaving.contains(open))?;
+        let from = shell
+            .peek()
+            .opened()
+            .filter(|open| leaving.contains(open))?;
         let motion = motion?;
         let (threads, messages) = (motion.order.peek(), motion.messages.peek());
         let alone = match (how, super::target_of(shell, from)) {
             (Leaves::WhatIsRead, Target::Messages(messages)) => messages.first().copied(),
             _ => None,
         };
-        let focus = shell.peek().focus;
+        let focus = shell.peek().focus();
         let found = next_row(
             &threads,
             &messages,
@@ -97,7 +100,7 @@ impl Onward {
     pub(super) fn go(self, mut shell: Signal<Shell>) {
         let here = {
             let shell = shell.peek();
-            (shell.open, shell.focus)
+            (shell.opened(), shell.focus())
         };
         if here != (Some(self.from), self.focus) {
             return;

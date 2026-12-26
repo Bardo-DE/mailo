@@ -35,8 +35,7 @@ pub(super) fn is_on(shell: &Shell) -> bool {
 /// What the field holds in this mode: the find's text.
 pub(super) fn text(shell: &Shell) -> String {
     shell
-        .find
-        .as_ref()
+        .finding()
         .map(|finding| finding.find.query.clone())
         .unwrap_or_default()
 }
@@ -44,7 +43,7 @@ pub(super) fn text(shell: &Shell) -> String {
 /// The chips under the field: the scope, and where the find is while there is something to say.
 pub(super) fn chips(shell: &Shell) -> Vec<String> {
     let mut chips = vec![copy::fields::IN_THIS_MESSAGE.to_owned()];
-    chips.extend(shell.find.as_ref().and_then(count));
+    chips.extend(shell.finding().and_then(count));
     chips
 }
 
@@ -52,8 +51,7 @@ pub(super) fn chips(shell: &Shell) -> Vec<String> {
 pub(super) fn steps(shell: Signal<Shell>) -> Option<Element> {
     let can_step = shell
         .read()
-        .find
-        .as_ref()
+        .finding()
         .is_some_and(|finding| finding.at().is_some());
     can_step.then(|| {
         rsx! {
@@ -95,10 +93,12 @@ fn count(finding: &Finding) -> Option<String> {
 
 /// The field now holds `typed`: found again from the first match.
 pub(super) fn retype(shell: &mut Shell, typed: String) {
-    shell
-        .find
-        .get_or_insert_with(Finding::default)
-        .retype(typed);
+    shell.read_on(|reading| {
+        reading
+            .find
+            .get_or_insert_with(Finding::default)
+            .retype(typed);
+    });
 }
 
 /// The card is the ordinary search again, the list's search back as it was before the card.

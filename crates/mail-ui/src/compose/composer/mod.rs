@@ -103,7 +103,7 @@ pub fn beside(mut shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Compos
     let draft = use_memo(move || shell.read().composing);
     let read = use_resource(move || {
         let draft = draft();
-        let open = shell.peek().open;
+        let open = shell.peek().opened();
         async move {
             let draft = draft?;
             let standing = match answered(draft).await {
@@ -116,7 +116,7 @@ pub fn beside(mut shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Compos
     use_effect(move || {
         let (open, on_screen) = {
             let shell = shell.read();
-            (shell.open, shell.composing)
+            (shell.opened(), shell.composing)
         };
         let stands = (*read.read()).flatten();
         match on_screen {
@@ -158,7 +158,7 @@ pub fn beside(mut shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Compos
     // The answer of the last draft is not this draft's.
     let (_, standing) = (*read.read()).flatten().filter(|(of, _)| *of == draft)?;
     // Never drawn under, or in place of, a conversation it does not belong to.
-    if !holds(standing, shell.read().open) {
+    if !holds(standing, shell.read().opened()) {
         return None;
     }
     Some(mail_ui_kit::composing::Composing {

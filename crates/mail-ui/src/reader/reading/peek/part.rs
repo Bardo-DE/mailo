@@ -154,7 +154,7 @@ pub(super) async fn stepped(client: &Client, viewing: Viewing, by: i32) -> Optio
 
 /// What Peek shows, when it is an attachment.
 fn viewing_of(shell: &Shell) -> Option<Viewing> {
-    match &shell.preview {
+    match &shell.preview() {
         Some(Preview::Part(viewing)) => Some(*viewing),
         _ => None,
     }
@@ -365,7 +365,7 @@ pub(super) fn open_in_app(viewing: Viewing) {
     });
 }
 
-/// Peek on an attachment. Mounted while `shell.preview` is a part.
+/// Peek on an attachment. Mounted while `Shell::preview` is a part.
 #[component]
 pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
     let toasts = use_hook(try_consume_context::<ui_components::stack::toast_hub::ToastHub>);
@@ -400,7 +400,9 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
                         ..viewing
                     };
                     if settled != viewing {
-                        shell.write().preview = Some(Preview::Part(settled));
+                        shell
+                            .write()
+                            .read_on(|reading| reading.preview = Some(Preview::Part(settled)));
                     }
                 }
             }

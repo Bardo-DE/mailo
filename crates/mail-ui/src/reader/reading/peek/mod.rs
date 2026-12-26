@@ -59,7 +59,9 @@ pub(super) fn open_from(
 /// arrows reach it.
 pub fn open(mut shell: Signal<Shell>, message: MessageId, index: usize) {
     opener().0.replace(None);
-    shell.write().preview = Some(Preview::Part(Viewing::of(message, index)));
+    shell
+        .write()
+        .read_on(|reading| reading.preview = Some(Preview::Part(Viewing::of(message, index))));
     mail_ui_kit::host::Host::focus_app();
 }
 
@@ -92,13 +94,15 @@ fn inline_index(attachments: &[mail_domain::Attachment], cid: &ContentId) -> Opt
 /// Open a link's destination card in Peek.
 pub fn open_link(mut shell: Signal<Shell>, card: LinkCard) {
     opener().0.replace(None);
-    shell.write().preview = Some(Preview::Link(card));
+    shell
+        .write()
+        .read_on(|reading| reading.preview = Some(Preview::Link(card)));
     mail_ui_kit::host::Host::focus_app();
 }
 
 /// Close Peek, and give the keyboard back to what it was opened from, else to the window.
 fn close(mut shell: Signal<Shell>) {
-    shell.write().preview = None;
+    shell.write().read_on(|reading| reading.preview = None);
     match opener().0.take() {
         // From the root: what asked may be the panel that is closing, whose tasks go with it.
         Some(thumb) => {
@@ -117,25 +121,29 @@ fn pressed(act: impl FnOnce()) {
 
 /// Turn a PDF's pages by `by`.
 fn turn(mut shell: Signal<Shell>, by: i32) {
-    let preview = shell.peek().preview.clone();
+    let preview = shell.peek().preview().cloned();
     if let Some(Preview::Part(viewing)) = preview {
         let turned = viewing.turned(by);
         if turned != viewing {
-            shell.write().preview = Some(Preview::Part(turned));
+            shell
+                .write()
+                .read_on(|reading| reading.preview = Some(Preview::Part(turned)));
         }
     }
 }
 
 /// Move to the message's stored attachment `by` places on, if there is one that way.
 fn step(mut shell: Signal<Shell>, by: i32) {
-    let preview = shell.peek().preview.clone();
+    let preview = shell.peek().preview().cloned();
     let Some(Preview::Part(viewing)) = preview else {
         return;
     };
     spawn(async move {
         let client = mail_ui_kit::live::client();
         if let Some(next) = part::stepped(&client, viewing, by).await {
-            shell.write().preview = Some(Preview::Part(next));
+            shell
+                .write()
+                .read_on(|reading| reading.preview = Some(Preview::Part(next)));
         }
     });
 }
@@ -143,7 +151,7 @@ fn step(mut shell: Signal<Shell>, by: i32) {
 /// A key while Peek is open. It takes every key, so nothing reaches the conversation behind it.
 pub fn peek_key(shell: Signal<Shell>, keys: Keys, event: &KeyboardEvent) {
     if mail_ui_kit::actions::is_open_in_app(keys, &event.key(), event.modifiers()) {
-        let preview = shell.peek().preview.clone();
+        let preview = shell.peek().preview().cloned();
         match preview {
             Some(Preview::Part(viewing)) => part::open_in_app(viewing),
             Some(Preview::Link(card)) => {
@@ -164,10 +172,10 @@ pub fn peek_key(shell: Signal<Shell>, keys: Keys, event: &KeyboardEvent) {
     }
 }
 
-/// Peek, on what `shell.preview` holds. Mounted while it holds something.
+/// Peek, on what `Shell::preview` holds. Mounted while it holds something.
 #[component]
 pub fn PeekView(shell: Signal<Shell>) -> Element {
-    match shell.read().preview.clone() {
+    match shell.read().preview().cloned() {
         Some(Preview::Part(_)) => rsx! { part::PartPeek { shell } },
         Some(Preview::Link(card)) => rsx! { link::LinkPeek { card, shell } },
         None => rsx! {},

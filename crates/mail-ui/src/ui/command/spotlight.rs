@@ -480,11 +480,10 @@ fn leave(mut shell: Signal<Shell>) {
         let mut write = shell.write();
         write.bar = Bar::Closed;
         if write
-            .find
-            .as_ref()
+            .finding()
             .is_some_and(|finding| finding.find.query.trim().is_empty())
         {
-            write.find = None;
+            write.clear_find();
         }
     }
 }

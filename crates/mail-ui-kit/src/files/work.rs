@@ -327,6 +327,11 @@ fn place_words(source: &Listed) -> Option<&'static str> {
     if *filter == pending_snooze() {
         return Some("is:snoozed");
     }
+    role_word(filter)
+}
+
+/// The word for the role `filter` lists, when it lists one.
+fn role_word(filter: &Filter) -> Option<&'static str> {
     [
         (MailboxRole::Inbox, "inbox"),
         (MailboxRole::Archive, "archive"),
@@ -347,7 +352,10 @@ pub fn listed_shown(shell: &Shell) -> Option<Filter> {
         return None;
     }
     let source = &shell.places.get(shell.selected)?.source;
-    let named = place_words(source).is_some() && shell.narrowing().is_none();
+    // A role's word means what its place lists. `is:starred` and its like also find what is in
+    // Trash and Spam, which their places leave out.
+    let named = matches!(source, Listed::Mail(filter) if role_word(filter).is_some())
+        && shell.narrowing().is_none();
     match source {
         Listed::Mail(_) | Listed::Saved(_) if !named => Some(shell.query(0).filter),
         _ => None,

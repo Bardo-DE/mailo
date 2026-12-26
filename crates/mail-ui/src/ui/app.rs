@@ -469,7 +469,7 @@ fn Opened(boot: Booted) -> Element {
     // to the mail.
     let today_dirs = dirs.clone();
     use_effect(move || {
-        let open = shell.read().open;
+        let open = shell.read().opened();
         if open == seen_open() {
             return;
         }
@@ -615,7 +615,7 @@ fn Opened(boot: Booted) -> Element {
         }
         // Peek owns it while it is open: Esc closes it, the arrows move between attachments and
         // turn a PDF's pages, and nothing reaches the conversation behind it.
-        if shell.read().preview.is_some() {
+        if shell.read().preview().is_some() {
             crate::reader::reading::peek_key(shell, keys, &event);
             return;
         }
@@ -688,7 +688,7 @@ fn Opened(boot: Booted) -> Element {
         }
         // A message's headers or source likewise: Esc closes the sheet, and no key reaches the
         // rows behind it.
-        if shell.read().raw.is_some() {
+        if shell.read().raw().is_some() {
             if key == "Escape" {
                 crate::reader::reading::close_raw(shell);
             }
@@ -747,7 +747,7 @@ fn Opened(boot: Booted) -> Element {
             }
             Some(Intent::Print) => {
                 // The open conversation, as one flow. Nothing open: nothing printed, nothing said.
-                let open = shell.read().open;
+                let open = shell.read().opened();
                 if let Some(job) = crate::reader::print::job_for(open) {
                     crate::reader::print::print(job);
                 }
@@ -777,7 +777,7 @@ fn Opened(boot: Booted) -> Element {
                 return;
             }
             Some(Intent::Raw(raw)) => {
-                let open = shell.read().open;
+                let open = shell.read().opened();
                 if let Some(open) = open {
                     crate::reader::reading::ask_raw(shell, open, raw);
                 }
@@ -809,7 +809,7 @@ fn Opened(boot: Booted) -> Element {
         if key == "Enter"
             && event.modifiers().is_empty()
             && !typing_now
-            && shell.peek().open.is_none()
+            && shell.peek().opened().is_none()
             && shell.peek().rested.is_some()
         {
             shell.write().reopen();
@@ -838,7 +838,7 @@ fn Opened(boot: Booted) -> Element {
         if key == "Escape" {
             let floating = {
                 let current = shell.read();
-                current.composing.is_none() && current.open.is_some() && current.peek.floats()
+                current.composing.is_none() && current.opened().is_some() && current.peek.floats()
             };
             if floating {
                 shell.write().close();
@@ -848,7 +848,7 @@ fn Opened(boot: Booted) -> Element {
         // Shift+Enter opens the open conversation in a window of its own (a focused row's own
         // handler takes it first, for that row).
         if intent == Some(Intent::OpenInWindow) {
-            let open = shell.read().open;
+            let open = shell.read().opened();
             if let Some(open) = open {
                 mail_ui_kit::window::open_in_window(open);
             }
@@ -860,7 +860,7 @@ fn Opened(boot: Booted) -> Element {
             return;
         };
         let client = mail_ui_kit::live::client();
-        let open = shell.read().open;
+        let open = shell.read().opened();
         // What the keys that move go from: the open row, else the one gone back from.
         let on = shell.read().on_row();
         // A list with the focus that moves by these keys itself has moved already.
@@ -946,9 +946,7 @@ fn Opened(boot: Booted) -> Element {
                     if side.arrangement() == PaneArrangement::Single {
                         back_to_list(desk, shell);
                     } else {
-                        let mut write = shell.write();
-                        write.open = None;
-                        write.focus = None;
+                        shell.write().close();
                     }
                 } else if matches!(
                     super::command::affordance(&shell.read().search, &shell.read().bar),
@@ -1019,9 +1017,9 @@ fn Opened(boot: Booted) -> Element {
     }
     // The open thread or the composer: a column of the card, or, floating, the UI kit's `Peek` over it.
     let reading = rsx! {
-        {reading_column(shell.read().open, shell, ReaderIn::Pane, composer::beside(shell))}
+        {reading_column(shell.read().opened(), shell, ReaderIn::Pane, composer::beside(shell))}
     };
-    let floating = shell.read().open.is_some() || shell.read().composing.is_some();
+    let floating = shell.read().opened().is_some() || shell.read().composing.is_some();
     let pinned = side.in_column();
     // Too narrow for both, the card shows the list or the reader, one at a time.
     let single = side.arrangement() == PaneArrangement::Single;
@@ -1133,7 +1131,7 @@ fn Opened(boot: Booted) -> Element {
             if shell.read().view_editor.is_some() {
                 super::views::ViewSheet { shell, pages }
             }
-            if shell.read().preview.is_some() {
+            if shell.read().preview().is_some() {
                 crate::reader::reading::PeekView { shell }
             }
             if shell.read().link_question.is_some() {
@@ -1151,7 +1149,7 @@ fn Opened(boot: Booted) -> Element {
             if shell.read().tidying.is_some() {
                 super::tidy::TidySheet { shell }
             }
-            if shell.read().raw.is_some() {
+            if shell.read().raw().is_some() {
                 crate::reader::reading::RawSheet { shell }
             }
             if shell.read().help.is_some() {
@@ -1190,7 +1188,7 @@ impl Searched {
     fn of(shell: &Shell) -> Self {
         Self {
             search: shell.search.clone(),
-            open: shell.open,
+            open: shell.opened(),
             composing: shell.composing,
         }
     }

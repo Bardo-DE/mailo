@@ -455,7 +455,7 @@ pub fn Reader(
     // Images that cannot be fetched the way Privacy says are not fetched another way: the line
     // over the message says so, where it would offer Load Images.
     let route_problem = mail_ui_kit::prefs::route_problem();
-    let pressed = shell.read().show_remote_images && !block_all;
+    let pressed = shell.read().shows_images() && !block_all;
     let peek = shell.read().peek;
     // What this reader sent to be rendered off the thread, and the count that moves when some of
     // it lands (`render::render_later`).
@@ -1037,7 +1037,7 @@ fn ImagesHidden(
                 label: controls::LOAD_IMAGES,
                 common: Common { aria_label: Some(controls::LOAD_IMAGES.to_owned()), ..Common::default() },
                 onclick: on_primary(move || {
-                    shell.write().show_remote_images = true;
+                    shell.write().read_on(|reading| reading.show_remote_images = true);
                     mail_ui_kit::host::Host::focus_app();
                 }),
             }
@@ -1057,7 +1057,7 @@ fn ImagesHidden(
                             log::warn!("remote images: {why}");
                         }
                         // This conversation's images now, whatever the write did.
-                        shell.write().show_remote_images = true;
+                        shell.write().read_on(|reading| reading.show_remote_images = true);
                         mail_ui_kit::host::Host::focus_app();
                     }),
                 }

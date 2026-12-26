@@ -99,7 +99,7 @@ impl Wanted {
 /// What the commands need of the client: whether `open`'s newest message names a list's
 /// address, and which bins hold mail.
 async fn found(client: &Client, looks: &Looks, shell: Shell) -> Found {
-    let list_address = match shell.open {
+    let list_address = match shell.opened() {
         Some(open) => names_list(client, looks, open).await.then_some(open),
         None => None,
     };
@@ -312,7 +312,7 @@ pub(super) fn Fetch(
         })
     });
     let scope = use_memo(move || shell.read().listed_scope());
-    let open = use_memo(move || shell.read().open);
+    let open = use_memo(move || shell.read().opened());
     let looks = use_looks();
     let _read = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(

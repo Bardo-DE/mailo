@@ -161,8 +161,14 @@ fn the_last_vip_removed_leaves_the_vips_place_for_the_inbox() {
         .iter()
         .position(|place| place.id == mail_ui_kit::view::PlaceId::INBOX)
         .expect("the Inbox");
-    assert_eq!(selected_after(&was, at, &next, &Vips::default()), inbox);
+    assert_eq!(
+        selected_after(&was, at, &next, &Vips::default()),
+        Some(inbox)
+    );
     // While somebody is a VIP the place stays chosen, and another place stays as it was.
-    assert_eq!(selected_after(&was, at, &own_places(&some), &some), at);
-    assert_eq!(selected_after(&was, 1, &next, &Vips::default()), 1);
+    assert_eq!(
+        selected_after(&was, at, &own_places(&some), &some),
+        Some(at)
+    );
+    assert_eq!(selected_after(&was, 1, &next, &Vips::default()), Some(1));
 }

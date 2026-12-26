@@ -65,7 +65,7 @@ pub(super) fn open(card: &LinkCard, shell: Signal<Shell>) {
     }
 }
 
-/// Peek on a link. Mounted while `shell.preview` is a link.
+/// Peek on a link. Mounted while `Shell::preview` is a link.
 #[component]
 pub(super) fn LinkPeek(card: LinkCard, shell: Signal<Shell>) -> Element {
     let Said {

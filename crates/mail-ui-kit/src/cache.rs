@@ -58,7 +58,7 @@ pub fn use_warming(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) {
     let kept = use_hook(|| Rc::new(RefCell::new(Vec::new())));
     // A memo, so that only a change of the open conversation counts, not every keystroke the
     // shell sees.
-    let open = use_memo(move || shell.read().open);
+    let open = use_memo(move || shell.read().opened());
     // Warmed as the reader will look them up: with the body the settings prefer, and again when
     // that changes.
     let settings = use_hook(try_consume_context::<Signal<mail_ui_model::settings::MailSettings>>);

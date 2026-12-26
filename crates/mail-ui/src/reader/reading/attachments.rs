@@ -289,10 +289,10 @@ pub(super) fn Attachments(
         let all = all.clone();
         let parts = parts.clone();
         move || {
-            if shell.read().save != Some(message) {
+            if shell.read().save() != Some(message) {
                 return;
             }
-            shell.write().save = None;
+            shell.write().read_on(|reading| reading.save = None);
             match parts.as_slice() {
                 [] => {}
                 [only] => all.save_to(only.clone()),

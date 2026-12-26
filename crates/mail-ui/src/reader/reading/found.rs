@@ -539,11 +539,11 @@ pub(super) fn use_found(shell: Signal<Shell>) -> Frames {
     let looking = use_memo(move || {
         let now = shell.read();
         (
-            now.find.as_ref().map(|finding| finding.find.query.clone()),
+            now.finding().map(|finding| finding.find.query.clone()),
             now.marking(),
         )
     });
-    let at = use_memo(move || shell.read().find.as_ref().and_then(Finding::at));
+    let at = use_memo(move || shell.read().finding().and_then(Finding::at));
     let refinding = frames.clone();
     use_effect(move || {
         let (typed, terms) = looking();
@@ -558,11 +558,15 @@ pub(super) fn use_found(shell: Signal<Shell>) -> Frames {
                 return;
             };
             let mut shell = shell;
-            let news = shell.peek().find.as_ref().is_some_and(|finding| {
+            let news = shell.peek().finding().is_some_and(|finding| {
                 finding.find.query == typed && !(finding.counted && finding.total == total)
             });
-            if news && let Some(finding) = shell.write().find.as_mut() {
-                finding.found(&typed, total);
+            if news {
+                shell.write().read_on(|reading| {
+                    if let Some(finding) = &mut reading.find {
+                        finding.found(&typed, total);
+                    }
+                });
             }
         });
     });

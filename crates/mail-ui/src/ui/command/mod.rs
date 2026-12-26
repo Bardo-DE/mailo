@@ -75,7 +75,7 @@ fn act(ctx: Ctx, choice: Option<Choice>) {
     match choice {
         Choice::Pick(Pick::Open(id)) => {
             // What is being read already was not searched for: nothing changes behind it.
-            if shell.peek().open == Some(id) {
+            if shell.peek().opened() == Some(id) {
                 restore(shell, pages);
             }
             shell.write().open(id);

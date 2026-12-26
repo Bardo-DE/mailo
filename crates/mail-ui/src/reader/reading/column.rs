@@ -26,7 +26,7 @@ pub fn reading_column(
     // The one message opened from a list of single messages, in the window's reader only: a
     // conversation's own window shows it whole.
     let only = match place {
-        ReaderIn::Pane => shell.read().focus,
+        ReaderIn::Pane => shell.read().focus(),
         ReaderIn::Window => None,
     };
     // The reader is keyed by its conversation (a key holds only in a list, so a list of one):

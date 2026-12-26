@@ -66,7 +66,7 @@ fn a_space_gets_its_place_and_thread_back_and_nothing_else() {
     restore(&mut elsewhere, &left);
     assert_eq!(elsewhere.further, None, "a menu followed into the Space");
     assert_eq!(place(&elsewhere), "Archive");
-    assert_eq!(elsewhere.open, Some(thread(7)));
+    assert_eq!(elsewhere.opened(), Some(thread(7)));
     assert!(
         elsewhere.search.is_empty(),
         "the search followed into the Space"
@@ -75,7 +75,7 @@ fn a_space_gets_its_place_and_thread_back_and_nothing_else() {
     // A Space never left opens on the first place, with nothing open.
     restore(&mut elsewhere, &space::Recall::default());
     assert_eq!(place(&elsewhere), "Inbox");
-    assert_eq!(elsewhere.open, None);
+    assert_eq!(elsewhere.opened(), None);
 }
 
 /// A Space left while accounts had tiles stored the tile left pressed. It still reads, and
@@ -96,7 +96,7 @@ fn a_space_left_on_an_account_tile_comes_back_whole() {
     };
     restore(&mut shell, &recall);
     assert_eq!(place(&shell), "Archive");
-    assert_eq!(shell.open, Some(thread(7)));
+    assert_eq!(shell.opened(), Some(thread(7)));
     assert_eq!(
         shell.listed_scope(),
         scope,

@@ -299,7 +299,7 @@ pub(super) fn ReaderMore(
                         }),
                         Pick::SaveFiles => {
                             if let Some((message, _)) = files {
-                                shell.write().save = Some(message);
+                                shell.write().read_on(|reading| reading.save = Some(message));
                             }
                         }
                         Pick::ShowLight => {

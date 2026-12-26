@@ -429,9 +429,10 @@ fn performed(
 /// conversation whole. A picked row is a conversation, whichever of its messages' rows it is.
 fn target_of(shell: Signal<Shell>, thread: ThreadId) -> Target {
     let current = shell.peek();
-    match current.focus {
+    match current.focus() {
         Some(message)
-            if current.open == Some(thread) && current.picked.chosen(&drawn_order()).is_empty() =>
+            if current.opened() == Some(thread)
+                && current.picked.chosen(&drawn_order()).is_empty() =>
         {
             Target::Messages(vec![message])
         }
@@ -675,7 +676,7 @@ pub fn destroy_all(_store: &Client, mut shell: Signal<Shell>, threads: &[ThreadI
         }
         {
             let mut shell = shell.write();
-            if shell.open.is_some_and(|open| threads.contains(&open)) {
+            if shell.opened().is_some_and(|open| threads.contains(&open)) {
                 shell.close();
             }
         }

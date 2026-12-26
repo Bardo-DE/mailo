@@ -248,7 +248,7 @@ pub(super) fn PlaceList(
             label: copy::aria::PLACES,
             items,
             style: ListStyle::SourceList,
-            cursor: (listed(selected) && shell.read().from_side.is_none()).then_some(PlaceKey::Place(selected)),
+            cursor: (listed(selected) && shell.read().from_side().is_none()).then_some(PlaceKey::Place(selected)),
             onselect: move |key: PlaceKey| {
                 if let PlaceKey::Place(index) = key {
                     super::go_to(shell, pages, index);

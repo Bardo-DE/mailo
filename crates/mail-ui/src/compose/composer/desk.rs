@@ -420,7 +420,7 @@ pub(super) fn leave(
     }
     life::flush(client, &page.peek());
     let drawn_again = shell.try_peek().is_ok_and(|shell| {
-        shell.composing == Some(draft) && under.is_none_or(|thread| shell.open == Some(thread))
+        shell.composing == Some(draft) && under.is_none_or(|thread| shell.opened() == Some(thread))
     });
     if !drawn_again {
         // What the page was saying has been seen: it is not said again when it is opened.

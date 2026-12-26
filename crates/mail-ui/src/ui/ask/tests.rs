@@ -34,15 +34,15 @@ fn open_thread_selects_the_inbox_and_opens_the_conversation() {
     let thread = ThreadId::generate();
     let mut shell = Shell::default();
     shell.select(3);
-    shell.show_remote_images = true;
+    shell.read_on(|reading| reading.show_remote_images = true);
     open_thread(&mut shell, thread);
     assert_eq!(shell.selected, 0, "not the inbox");
     assert_eq!(
         shell.places[shell.selected].id,
         mail_ui_kit::view::PlaceId::INBOX
     );
-    assert_eq!(shell.open, Some(thread));
-    assert!(!shell.show_remote_images, "consent carried over");
+    assert_eq!(shell.opened(), Some(thread));
+    assert!(!shell.shows_images(), "consent carried over");
 }
 
 #[tokio::test]
