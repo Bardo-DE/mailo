@@ -87,7 +87,8 @@ fn search(folder: &Folder, criteria: &str) -> String {
         .iter()
         .filter(|held| {
             // DRAFT matches the \Draft flag (RFC 9051 §6.4.4.1).
-            held.flags.iter().any(|f| f == "\\Draft")
+            (held.flags.iter().any(|f| f == "\\Draft")
+                || !upper.split(' ').any(|key| key == "DRAFT"))
                 && !(upper.starts_with("UNDELETED") && held.flags.iter().any(|f| f == "\\Deleted"))
                 && id
                     .as_ref()
@@ -1042,4 +1043,56 @@ async fn gmail_is_sent_nothing_without_uidplus() {
     pass(&mut it, 0).await;
     assert_eq!(uploads(&folder), 0);
     assert_eq!(words(&texts(&it.store).await), ["to be continued"]);
+}
+
+/// Gmail's site puts a draft changed there in the folder as another message, under an id of its
+/// own and without the `\Draft` flag, and the copy it was made from goes.
+#[tokio::test]
+async fn a_draft_changed_on_gmail_s_site_is_changed_here() {
+    for message_id in ["<of-gmail-s-own@mail.gmail.com>", ""] {
+        let folder: Shared = Arc::default();
+        let mut it = on_gmail(&folder, true).await;
+        keep(&it.store, &it.draft).await;
+        pass(&mut it, 0).await;
+        {
+            let mut folder = folder.lock().unwrap();
+            let ours = folder.held.pop().expect("the copy went up");
+            let id = match message_id {
+                "" => ours.id_header().trim_end().to_owned(),
+                own => format!("Message-ID: {own}"),
+            };
+            let uid = folder.next_uid;
+            folder.next_uid += 1;
+            folder.held.push(Held {
+                uid,
+                flags: vec!["\\Seen".to_owned()],
+                body: format!(
+                    "MIME-Version: 1.0\r\nDate: Sun, 27 Dec 2026 05:22:00 +0800\r\n{id}\r\n\
+                     Subject: Draft Test\r\nFrom: Me <me@example.test>\r\n\
+                     Content-Type: multipart/alternative; boundary=\"00000000000012ab\"\r\n\r\n\
+                     --00000000000012ab\r\nContent-Type: text/plain; charset=\"UTF-8\"\r\n\r\n\
+                     draft\r\n\r\nand more\r\n\r\n\
+                     --00000000000012ab\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n\
+                     <div dir=\"ltr\"><p>draft</p><div>and more</div></div>\r\n\r\n\
+                     --00000000000012ab--\r\n"
+                ),
+            });
+        }
+        pass(&mut it, 1).await;
+        pass(&mut it, 2).await;
+        let there = texts(&it.store).await;
+        assert_eq!(there.len(), 1, "{there:?}");
+        assert!(
+            there[0].1.contains("draft") && there[0].1.contains("and more"),
+            "{there:?}"
+        );
+        // And changed here again, one copy is left there.
+        write_on(&it.store, there[0].0, "finished").await;
+        pass(&mut it, 3).await;
+        pass(&mut it, 4).await;
+        assert_eq!(words(&texts(&it.store).await), ["finished"]);
+        let folder = folder.lock().unwrap();
+        assert_eq!(folder.held.len(), 1, "{:?}", folder.commands);
+        assert!(folder.held[0].body.contains("finished"));
+    }
 }

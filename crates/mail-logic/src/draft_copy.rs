@@ -13,7 +13,7 @@ use mail_domain::{DraftId, RemoteRef};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CopyId(pub i64);
 
-/// One draft the folder holds. The caller lists only messages the server marks as drafts and has
+/// One draft the folder holds. The caller lists only messages the server holds as drafts and has
 /// not marked deleted, and only a listing that came whole is settled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {

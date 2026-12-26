@@ -374,7 +374,7 @@ pub struct DraftFolder {
     /// IMAP's `UIDVALIDITY`, which says whether an address kept here still names what it did.
     /// `None` where an address is never given to another message.
     pub uidvalidity: Option<u32>,
-    /// Only what the server marks as a draft, and not what it is in the middle of sending.
+    /// Only what the server holds as a draft, and not what it is in the middle of sending.
     /// [`Listed::message_id`] is `None` where the listing does not say it: see
     /// [`Drafts::describe`].
     pub drafts: Vec<Listed>,

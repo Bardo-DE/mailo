@@ -554,11 +554,19 @@ impl ImapBackend {
 
     /// Every draft in the folder at `mailbox`, by its address alone ([`Ask::ListDrafts`]): it
     /// is asked on every pass, and most of what it finds is already known.
+    ///
+    /// Only what is flagged `\Draft`: another in the folder may be a message on its way out. Where
+    /// mailboxes are labels (Gmail) all it holds are drafts, and one written on Gmail's site has no
+    /// such flag: passed over it would look deleted, and the draft here would go with it.
     fn list_drafts(&mut self, mailbox: MailboxRef) -> Progress<Told> {
         if let Some(refused) = self.outside_drafts(&mailbox.path) {
             return refused;
         }
         let needed = self.labelled_drafts_need();
+        let criteria = match self.caps.archive {
+            ArchiveMeans::DropInbox => "UNDELETED",
+            ArchiveMeans::MoveToFolder(_) | ArchiveMeans::LocalOnly => "UNDELETED DRAFT",
+        };
         let mut commands = Vec::new();
         if !needed.is_empty() {
             commands.push(ImapCommand::Capability);
@@ -566,7 +574,7 @@ impl ImapBackend {
         }
         commands.push(Self::select(&mailbox, Access::ReadOnly));
         commands.push(ImapCommand::UidSearch {
-            criteria: "UNDELETED DRAFT".to_owned(),
+            criteria: criteria.to_owned(),
         });
         self.job = Job::ListingDrafts { mailbox };
         self.queue(commands)
