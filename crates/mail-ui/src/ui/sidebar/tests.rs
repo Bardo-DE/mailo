@@ -243,15 +243,23 @@ fn attributes(raw: &str) -> Vec<(String, String)> {
 #[tokio::test]
 async fn a_label_row_offers_edit_label_on_a_right_click_and_has_no_overflow_button() {
     use crate::ui::fixtures::{
-        dispatching, menu_names, rebuild_into, right_click, settle, settle_quiet_seen, work,
+        dispatching, menu_names, rebuild_into, right_click, settle_until, work,
     };
     dispatching();
     let built = work().await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
-    let seen = rebuild_into(&mut dom);
-    let seen = seen.merge(settle_quiet_seen(&mut dom).await);
+    let (quiet, bound) = (
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(20),
+    );
+    let mut seen = rebuild_into(&mut dom);
+    // Every render is kept, as a row drawn again has another element to press.
+    settle_until(&mut dom, &mut seen, quiet, bound, |dom| {
+        dioxus_ssr::render(dom).contains("data-place=\"spec\"")
+    })
+    .await;
     let page = dioxus_ssr::render(&dom);
     assert!(
         !page.contains(&mail_ui_model::copy::aria::actions_for("spec")),
@@ -263,8 +271,11 @@ async fn a_label_row_offers_edit_label_on_a_right_click_and_has_no_overflow_butt
     );
 
     let row = seen.one("data-place", "spec");
-    let menu = right_click(&mut dom, row);
-    let _ = settle(&mut dom, menu);
+    let mut menu = right_click(&mut dom, row);
+    settle_until(&mut dom, &mut menu, quiet, bound, |dom| {
+        !menu_names(&dioxus_ssr::render(dom)).is_empty()
+    })
+    .await;
     let page = dioxus_ssr::render(&dom);
     assert_eq!(
         menu_names(&page),
