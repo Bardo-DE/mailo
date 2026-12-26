@@ -16,6 +16,9 @@ const PLACE: &str = include_str!("../../sql/draft/copy_place.sql");
 const UNWANT: &str = include_str!("../../sql/draft/copy_unwant.sql");
 const UNWANT_ONE: &str = include_str!("../../sql/draft/copy_unwant_one.sql");
 const FORGET: &str = include_str!("../../sql/draft/copy_forget.sql");
+const DOUBT: &str = include_str!("../../sql/draft/copy_doubt.sql");
+const DOUBT_ONE: &str = include_str!("../../sql/draft/copy_doubt_one.sql");
+const DOUBTED: &str = include_str!("../../sql/draft/copy_doubted.sql");
 const LIST: &str = include_str!("../../sql/draft/copy_list.sql");
 const OF: &str = include_str!("../../sql/draft/copy_of.sql");
 
@@ -99,6 +102,42 @@ pub async fn unwant_one(write: &mut Write, id: CopyId) -> Result<(), StoreError>
         .execute(write.connection())
         .await?;
     Ok(())
+}
+
+/// Marks every link of `account` whose copy is wanted: one that nothing ties to a draft was left
+/// on the server unread, and may be what became of any of theirs.
+pub async fn doubt(write: &mut Write, account: &AccountId) -> Result<(), StoreError> {
+    sqlx::query(DOUBT)
+        .bind(account.as_str())
+        .execute(write.connection())
+        .await?;
+    Ok(())
+}
+
+/// Whether [`doubt`] marked this link.
+pub async fn doubted(reads: &mut impl Reads, id: CopyId) -> Result<bool, StoreError> {
+    let marked: Option<bool> = sqlx::query_scalar(DOUBTED)
+        .bind(id.0)
+        .fetch_optional(reads.connection())
+        .await?;
+    Ok(marked == Some(true))
+}
+
+/// Puts the link `copy` in the place of `old`, with the mark [`doubt`] left on that one.
+pub async fn relink(
+    write: &mut Write,
+    old: CopyId,
+    copy: &DraftCopy,
+) -> Result<CopyId, StoreError> {
+    let new = link(write, copy).await?;
+    if doubted(write, old).await? {
+        sqlx::query(DOUBT_ONE)
+            .bind(new.0)
+            .execute(write.connection())
+            .await?;
+    }
+    unlink(write, old).await?;
+    Ok(new)
 }
 
 /// Forgets a link: its copy is gone, or another holds its place. Whether there was one.

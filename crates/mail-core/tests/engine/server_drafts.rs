@@ -1096,3 +1096,85 @@ async fn a_draft_changed_on_gmail_s_site_is_changed_here() {
         assert!(folder.held[0].body.contains("finished"));
     }
 }
+
+/// A draft kept here whose copy is gone from the server, with copies there it was not told of:
+/// one of them may be what became of it, so it goes only once each of them is here.
+#[tokio::test]
+async fn a_draft_is_not_thrown_away_beside_a_copy_that_is_not_here() {
+    let elsewhere = |uid: u32, html: &str| Held {
+        uid,
+        flags: vec![],
+        body: format!(
+            "From: Me <me@example.test>\r\nSubject: elsewhere\r\n\
+             Message-ID: <else-{uid}@example.test>\r\n\
+             Content-Type: text/html; charset=utf-8\r\n\r\n{html}\r\n"
+        ),
+    };
+    // (how many are there, what they say, whether the draft is still here after each pass)
+    let unread = "<p>more</p>";
+    let refused = "<p><font color=\"red\">more</font></p>";
+    for (count, html, kept) in [
+        (1, refused, [true, true]),
+        (25, refused, [true, true]),
+        // More than one pass reads.
+        (25, unread, [true, false]),
+        (1, unread, [false, false]),
+    ] {
+        let folder: Shared = Arc::default();
+        let mut it = on_gmail(&folder, true).await;
+        keep(&it.store, &it.draft).await;
+        pass(&mut it, 0).await;
+        {
+            let mut folder = folder.lock().unwrap();
+            folder.held = (100..100 + count).map(|uid| elsewhere(uid, html)).collect();
+            folder.next_uid = 1000;
+        }
+        for (at, kept) in (1..).zip(kept) {
+            pass(&mut it, at).await;
+            let here = texts(&it.store).await;
+            let still = here.iter().any(|(id, _)| *id == it.draft.id);
+            assert_eq!(still, kept, "{count} of {html}, pass {at}: {here:?}");
+        }
+    }
+}
+
+/// The copy that cannot be opened is seen while the draft's own is still there, which goes later.
+#[tokio::test]
+async fn a_draft_is_kept_when_its_copy_goes_after_one_that_could_not_be_opened_came() {
+    let folder: Shared = Arc::default();
+    let mut it = on_gmail(&folder, true).await;
+    keep(&it.store, &it.draft).await;
+    pass(&mut it, 0).await;
+    let ours = {
+        let mut folder = folder.lock().unwrap();
+        let ours = folder.held[0].uid;
+        folder.held.push(Held {
+            uid: 100,
+            flags: vec![],
+            body: "From: Me <me@example.test>\r\nSubject: elsewhere\r\n\
+                   Message-ID: <else@example.test>\r\n\
+                   Content-Type: text/html; charset=utf-8\r\n\r\n\
+                   <p><font color=\"red\">more</font></p>\r\n"
+                .to_owned(),
+        });
+        folder.next_uid = 1000;
+        ours
+    };
+    pass(&mut it, 1).await;
+    // Its own is saved again there first, as it was and at another address.
+    for held in &mut folder.lock().unwrap().held {
+        if held.uid == ours {
+            held.uid = 101;
+            held.body = held
+                .body
+                .replacen("Subject:", "X-Saved: again\r\nSubject:", 1);
+        }
+    }
+    pass(&mut it, 2).await;
+    folder.lock().unwrap().held.retain(|held| held.uid != 101);
+    pass(&mut it, 3).await;
+    pass(&mut it, 4).await;
+    let here = texts(&it.store).await;
+    assert_eq!(here.len(), 1, "{here:?}");
+    assert_eq!(here[0].0, it.draft.id);
+}

@@ -287,6 +287,8 @@ pub(crate) async fn reconcile(
     // Links whose fate a copy read has already settled.
     let mut settled: HashSet<CopyId> = HashSet::new();
     let mut fetched = 0;
+    // Whether a copy was left for the next pass: it may be what became of a draft whose own is gone.
+    let mut unread = false;
     for step in settle(&listed, &links) {
         if cancel.is_cancelled() {
             return Err(RuntimeError::Cancelled);
@@ -296,7 +298,10 @@ pub(crate) async fn reconcile(
             // replace a link's are first among these ([`settle`]).
             Step::Fetch { .. }
                 if fetched == FETCHED_PER_PASS
-                    || (fetched > 0 && started.elapsed() >= FETCHING_FOR) => {}
+                    || (fetched > 0 && started.elapsed() >= FETCHING_FOR) =>
+            {
+                unread = true;
+            }
             Step::Fetch { copy, replaces } => {
                 fetched += 1;
                 let replaces = replaces.filter(|id| !settled.contains(id));
@@ -309,6 +314,7 @@ pub(crate) async fn reconcile(
             Step::Remove(id) if !settled.contains(&id) => {
                 remove(server, store, account, path, id, cancel, now).await?;
             }
+            Step::Throw(_) if unread => {}
             Step::Throw(id) if !settled.contains(&id) => folder.throw(id).await?,
             Step::Forget(id) if !settled.contains(&id) => folder.forget(id).await?,
             Step::Upload(_) | Step::Remove(_) | Step::Throw(_) | Step::Forget(_) => {}
@@ -374,12 +380,13 @@ impl Folder<'_> {
     }
 
     /// The copy of link `id` went from the server: so does its draft, when it still says what
-    /// the copy said and no other copy of it is wanted.
+    /// the copy said, no other copy of it is wanted, and none was left there that may be it.
     async fn throw(&self, id: CopyId) -> Result<(), RuntimeError> {
         let mut write = self.store.write().await?;
         let Some(link) = link_of(&mut write, self.account, id).await? else {
             return Ok(());
         };
+        let doubted = mail_store::draft::doubted(&mut write, id).await?;
         mail_store::draft::unlink(&mut write, id).await?;
         let others = mail_store::draft::links_of(&mut write, link.draft)
             .await?
@@ -387,6 +394,7 @@ impl Folder<'_> {
             .any(|(_, other)| other.wanted == Wanted::Kept);
         if let Some(draft) = crate::read::draft(&mut write, link.draft).await?
             && !others
+            && !doubted
             && draft.state == SendState::Editing
             && draft.fingerprint() == link.agreed
         {
@@ -459,7 +467,8 @@ impl Folder<'_> {
         }
 
         let settled: Vec<CopyId> = replaces.into_iter().collect();
-        let held = match replaces.and_then(|old| links.iter().find(|(id, _)| *id == old)) {
+        let replaced = replaces.and_then(|old| links.iter().find(|(id, _)| *id == old));
+        let held = match replaced {
             Some((_, link)) => crate::read::draft(&mut write, link.draft).await?,
             None => None,
         };
@@ -473,6 +482,10 @@ impl Folder<'_> {
                     .await?;
                 if let Some(old) = replaces {
                     mail_store::draft::unlink(&mut write, old).await?;
+                }
+                // Where it took the place of a wanted copy, whose draft it is is known.
+                if replaced.is_none_or(|(_, link)| link.wanted == Wanted::Removed) {
+                    mail_store::draft::doubt(&mut write, self.account).await?;
                 }
                 write.commit().await?;
                 return Ok(Some(settled));
@@ -521,7 +534,6 @@ impl Folder<'_> {
             return Ok(Some(vec![*id]));
         }
 
-        let replaced = replaces.and_then(|old| links.iter().find(|(id, _)| *id == old));
         if let Some((old, link)) = replaced {
             let now_says = crate::read::draft(&mut write, link.draft)
                 .await?
@@ -531,9 +543,8 @@ impl Folder<'_> {
             // copy of the same draft, not another. A discarded one stays discarded.
             let both = link.wanted == Wanted::Kept && now_says == Some(said);
             if said == link.agreed || both {
-                mail_store::draft::unlink(&mut write, *old).await?;
                 let link = linked(link.draft, said, link.wanted);
-                mail_store::draft::link(&mut write, &link).await?;
+                mail_store::draft::relink(&mut write, *old, &link).await?;
                 write.commit().await?;
                 return Ok(Some(settled));
             }

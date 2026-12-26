@@ -31,7 +31,10 @@ mod template;
 #[cfg(test)]
 mod tests;
 
-pub use copy::{DraftCopy, Place, link, links, links_of, place, unlink, unwant, unwant_one};
+pub use copy::{
+    DraftCopy, Place, doubt, doubted, link, links, links_of, place, relink, unlink, unwant,
+    unwant_one,
+};
 pub use follow::{
     Refused, Waits, forget_refused, refuse, refused, refused_count, replaced, successor,
 };
