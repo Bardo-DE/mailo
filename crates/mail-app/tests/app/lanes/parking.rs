@@ -45,13 +45,9 @@ async fn leave_and_return(window: &mut Window) {
             stored(client).await
         })
         .await;
-    assert!(
-        window
-            .text(".list")
-            .contains(mail_ui_model::copy::status::REPLY_DRAFT),
-        "the row does not say a reply waits: {}",
-        window.text(".list")
-    );
+    window.until("the row does not say a reply waits", |h| {
+        h.count(".list [data-reply-draft]") == 1
+    });
     window.open_subject(INBOX[0].1);
     window.until("the reply is there again, with its words", |h| {
         h.text_of(&format!("{REPLY} .c-body"))

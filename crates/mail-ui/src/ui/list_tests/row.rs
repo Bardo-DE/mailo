@@ -5,7 +5,7 @@
 use crate::ui::app::App;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Seen, chord, click, dispatching, listed_subjects, menu_names, open_row_menu,
-    rebuild_settled, row_action, settle, settle_quiet, work,
+    rebuild_settled, row_action, settle, settle_quiet, settle_until, work,
 };
 use dioxus::core::{ElementId, VirtualDom};
 use mail_core::client::Client;
@@ -13,6 +13,10 @@ use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_model::copy::menus;
 use std::sync::Arc;
+use ui_harness::harness::SETTLE_BOUND;
+
+/// How long a step of waiting for a value to land is.
+const STEP: std::time::Duration = std::time::Duration::from_millis(5);
 
 struct Window {
     dom: VirtualDom,
@@ -255,4 +259,62 @@ async fn an_archived_conversation_s_menu_offers_move_to_inbox_and_not_archive() 
         !names.iter().any(|name| name == menus::ARCHIVE),
         "{names:?}"
     );
+}
+
+/// A reply being written marks its conversation's row from what is stored, with nothing this
+/// window remembers of it, and the mark goes when the draft does.
+#[tokio::test]
+async fn a_stored_reply_draft_marks_its_conversations_row_until_it_is_deleted() {
+    let Window {
+        mut dom,
+        mut seen,
+        store,
+        client,
+        dana,
+        _root,
+        ..
+    } = window().await;
+    assert!(!dioxus_ssr::render(&dom).contains("data-reply-draft"));
+
+    let thread = client.stored().thread(dana).await.unwrap();
+    let answered = thread.messages[0];
+    crate::ui::fixtures::identify(&store, thread.summary.account.clone(), "me@example.test").await;
+    let reply = mail_core::client::testing::in_write!(store, |write| {
+        let mut draft = mail_core::client::testing::core::compose::draft_new(
+            &mut write,
+            thread.summary.account.clone(),
+            &[],
+            "",
+            "",
+            jiff::Timestamp::now(),
+            &mail_logic::compose::Writing::PLAIN,
+        )
+        .await
+        .unwrap();
+        draft.in_reply_to = Some(answered);
+        mail_core::client::testing::core::write::apply(
+            &mut write,
+            &draft.account,
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+            },
+            draft.updated,
+        )
+        .await
+        .unwrap();
+        draft.id
+    });
+    let marked = |dom: &VirtualDom| dioxus_ssr::render(dom).contains("data-reply-draft");
+    settle_until(&mut dom, &mut seen, STEP, SETTLE_BOUND, marked).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(marked(&dom), "no mark for a stored reply draft:\n{page}");
+    assert!(
+        page.contains(mail_ui_model::copy::aria::UNSENT_REPLY),
+        "the mark has no name:\n{page}"
+    );
+
+    client.compose().discard(reply).await.unwrap();
+    settle_until(&mut dom, &mut seen, STEP, SETTLE_BOUND, |dom| !marked(dom)).await;
+    assert!(!marked(&dom), "the mark stayed after its draft went");
 }

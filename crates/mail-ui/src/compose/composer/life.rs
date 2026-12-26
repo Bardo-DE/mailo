@@ -213,6 +213,10 @@ pub async fn load(client: &Client, draft: DraftId, compose: &ComposeSettings) ->
     let mut page = Page::opened(&stored, Vec::new(), attached, &inline);
     super::signoff::adopt(client, &mut page).await;
     page.format = format_of(client, &stored, &page.session.doc, compose).await;
+    // One that closing would throw away has nothing in it to be saved.
+    if client.compose().abandoned(draft).await {
+        page.saved = Saved::Opened(None);
+    }
     // A draft whose send failed says why where it is written again.
     if let SendState::Failed { retry, reason } = &stored.state
         && let Some((why, _)) = super::pill::not_sent(retry, reason)
@@ -260,7 +264,7 @@ pub async fn save(client: &Client, page: &mut Page, now: Timestamp) -> Result<Dr
             .await
             .map_err(|e| e.to_string())?,
     };
-    page.saved = Saved::Clean;
+    page.saved = Saved::Clean(edited.fingerprint());
     Ok(edited)
 }
 
@@ -361,8 +365,9 @@ async fn put(client: &Client, page: &Page, now: Timestamp) -> Result<Draft, Stri
 /// What became of a page put aside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Aside {
-    /// Its words are kept in this draft, to be listed where drafts put aside are.
-    Kept(DraftId),
+    /// Its words are kept in this draft, to be listed where drafts put aside are, with the
+    /// fingerprint of what it says.
+    Kept(DraftId, BlobHash),
     /// Nothing was put in it ([`Draft::untouched_by`]): closing a composer opened by mistake leaves
     /// no draft behind.
     Thrown,
@@ -393,8 +398,8 @@ pub async fn set_aside(
                 };
             }
         }
-        Saved::Opened | Saved::Clean if gone_or_sent().await => return Ok(Aside::Left),
-        Saved::Opened | Saved::Clean => {}
+        Saved::Opened(_) | Saved::Clean(_) if gone_or_sent().await => return Ok(Aside::Left),
+        Saved::Opened(_) | Saved::Clean(_) => {}
     }
     let draft = moved(client, page.draft);
     if client.compose().abandoned(draft).await {
@@ -402,12 +407,14 @@ pub async fn set_aside(
         return Ok(Aside::Thrown);
     }
     // What was written goes up now that the page is put away, for finishing it elsewhere.
-    if page.saved != Saved::Opened
+    if !matches!(page.saved, Saved::Opened(_))
         && let Err(why) = client.compose().copies_now(draft, now).await
     {
         log::warn!("the draft's copy did not go up at once: {why}");
     }
-    Ok(Aside::Kept(draft))
+    let stored = client.stored().draft(draft).await;
+    let says = stored.map_err(|e| e.to_string())?.fingerprint();
+    Ok(Aside::Kept(draft, says))
 }
 
 /// Whether the warning bar's "Send anyway" was pressed.

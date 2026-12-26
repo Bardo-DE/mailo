@@ -9,7 +9,7 @@ use sqlx::sqlite::SqliteRow;
 
 use crate::codec::{self, DecodeError, from_json, to_json, unreadable};
 use crate::transaction::sealed::Sealed;
-use crate::{Reads, StoreError, Write};
+use crate::{Areas, Reads, StoreError, Write};
 
 const ADD: &str = include_str!("../../sql/draft/copy_add.sql");
 const PLACE: &str = include_str!("../../sql/draft/copy_place.sql");
@@ -65,6 +65,7 @@ pub async fn link(write: &mut Write, copy: &DraftCopy) -> Result<CopyId, StoreEr
         })
         .execute(write.connection())
         .await?;
+    write.touch(Areas::DRAFT_COPIES);
     Ok(CopyId(done.last_insert_rowid()))
 }
 
@@ -77,7 +78,15 @@ pub async fn place(write: &mut Write, id: CopyId, place: &Place) -> Result<bool,
         .bind(id.0)
         .execute(write.connection())
         .await?;
-    Ok(done.rows_affected() > 0)
+    Ok(touched(write, done.rows_affected()) > 0)
+}
+
+/// Says the links moved, when `rows` of them did.
+fn touched(write: &mut Write, rows: u64) -> u64 {
+    if rows > 0 {
+        write.touch(Areas::DRAFT_COPIES);
+    }
+    rows
 }
 
 /// Marks every copy of `draft` as one to remove, but `keep`: the one that takes their place, or
@@ -92,15 +101,16 @@ pub async fn unwant(
         .bind(keep.map(|id| id.0))
         .execute(write.connection())
         .await?;
-    Ok(done.rows_affected())
+    Ok(touched(write, done.rows_affected()))
 }
 
 /// Marks one copy as one to remove.
 pub async fn unwant_one(write: &mut Write, id: CopyId) -> Result<(), StoreError> {
-    sqlx::query(UNWANT_ONE)
+    let done = sqlx::query(UNWANT_ONE)
         .bind(id.0)
         .execute(write.connection())
         .await?;
+    touched(write, done.rows_affected());
     Ok(())
 }
 
@@ -146,7 +156,7 @@ pub async fn unlink(write: &mut Write, id: CopyId) -> Result<bool, StoreError> {
         .bind(id.0)
         .execute(write.connection())
         .await?;
-    Ok(done.rows_affected() > 0)
+    Ok(touched(write, done.rows_affected()) > 0)
 }
 
 /// The links of an account, the oldest first.

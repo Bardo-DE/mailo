@@ -126,6 +126,37 @@ async fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
     assert_eq!(due(later(11)).await, 1, "the page is put away");
 }
 
+/// The page's mark says nothing as it opens, a dot while what was typed is not saved, and a
+/// check once autosave has written it.
+#[tokio::test]
+async fn the_page_marks_whether_what_is_on_it_is_saved() {
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, mut seen) = Window::open(client, draft, None).await;
+    let mut page = window.page();
+    let opened = window.render();
+    assert!(opened.contains(r#"data-kept="none""#), "{opened}");
+
+    window
+        .dom
+        .in_runtime(|| type_text(&mut page.write(), "hello"));
+    let changed = window.render();
+    assert!(changed.contains(r#"data-kept="changed""#), "{changed}");
+    assert!(
+        changed.contains(mail_ui_model::copy::aria::NOT_YET_SAVED),
+        "{changed}"
+    );
+
+    let saved = window
+        .drawn_until(&mut seen, |markup| markup.contains(r#"data-kept="saved""#))
+        .await;
+    assert!(
+        saved.contains(mail_ui_model::copy::aria::SAVED_HERE),
+        "{saved}"
+    );
+}
+
 #[tokio::test]
 async fn send_with_nobody_to_send_to_queues_nothing_and_marks_the_to_field_invalid() {
     let (store, _dir) = seeded().await;
@@ -871,7 +902,7 @@ async fn opening_and_closing_a_draft_writes_and_queues_nothing() {
         .await
         .expect("the draft's page again");
     let aside = life::set_aside(&client, &opened, life::stamp(&client), now).await;
-    assert_eq!(aside, Ok(life::Aside::Kept(draft.id)));
+    assert_eq!(aside, Ok(life::Aside::Kept(draft.id, before.fingerprint())));
     let after = client
         .stored()
         .draft(draft.id)
@@ -941,4 +972,97 @@ async fn a_clean_open_page_follows_the_draft_that_took_its_draft_s_place() {
     let page = window.page();
     let _runtime = window.enter();
     assert_eq!(page.peek().draft, newer.id);
+}
+
+#[test]
+fn the_page_s_mark_says_where_the_words_on_it_are() {
+    use crate::compose::composer::page::{Saved, keeping};
+    use mail_core::client::compose::Kept;
+    use mail_ui_kit::kept::Keeping;
+    let [these, others] = [BlobHash::of(b"these"), BlobHash::of(b"others")];
+    for (saved, kept, says) in [
+        (Saved::Opened(None), Some(Kept::Here), Keeping::Nothing),
+        (Saved::Opened(Some(these)), Some(Kept::Here), Keeping::Saved),
+        (
+            Saved::Opened(Some(these)),
+            Some(Kept::OnServer(these)),
+            Keeping::OnServer,
+        ),
+        (Saved::Dirty, Some(Kept::OnServer(these)), Keeping::Changed),
+        // Just written, and where it is not asked again yet.
+        (
+            Saved::Clean(these),
+            Some(Kept::OnServer(others)),
+            Keeping::Saved,
+        ),
+        (
+            Saved::Clean(these),
+            Some(Kept::OnServer(these)),
+            Keeping::OnServer,
+        ),
+        // An account that keeps no drafts on a server.
+        (Saved::Clean(these), None, Keeping::Saved),
+    ] {
+        assert_eq!(keeping(saved, kept), says, "{saved:?} {kept:?}");
+    }
+}
+
+/// Letters in To that are not a person yet are not in the draft that is stored.
+#[test]
+fn a_page_with_a_recipient_half_typed_is_not_saved() {
+    use crate::compose::composer::page::Saved;
+    let mut page = page_of("");
+    let opened = page.standing();
+    page.typed_to = "bea@exa".to_owned();
+    assert_eq!(page.standing(), Saved::Dirty);
+    page.typed_to = " ".to_owned();
+    assert_eq!(page.standing(), opened);
+}
+
+/// A new message with only the copy to its sender that Settings asks for has nothing to save.
+#[tokio::test]
+async fn a_page_says_saved_only_of_a_draft_with_something_in_it() {
+    use crate::compose::composer::life;
+    use crate::compose::composer::page::Saved;
+    let (store, _dir) = seeded().await;
+    let client = crate::ui::fixtures::client(&store);
+    let compose = mail_ui_model::settings::ComposeSettings::default();
+    let blank = fresh_draft(&store).await;
+    let opened = async |draft: &Draft| {
+        let write = client
+            .compose()
+            .rewrite(draft.id, None, {
+                let draft = draft.clone();
+                move |_| draft
+            })
+            .await;
+        write.unwrap_or_else(|why| panic!("write: {why}"));
+        life::load(&client, draft.id, &compose)
+            .await
+            .expect("the draft's page")
+            .saved
+    };
+    let from = client
+        .stored()
+        .draft(blank.id)
+        .await
+        .unwrap_or_else(|why| panic!("the draft: {why}"));
+    let mine = Address {
+        name: None,
+        email: "me@example.test".parse().unwrap(),
+    };
+    let copied = Draft {
+        to: Vec::new(),
+        subject: String::new(),
+        text: String::new(),
+        html: None,
+        bcc: vec![mine],
+        ..from
+    };
+    assert_eq!(opened(&copied).await, Saved::Opened(None));
+    let begun = Draft {
+        subject: "Lunch".to_owned(),
+        ..copied
+    };
+    assert!(matches!(opened(&begun).await, Saved::Opened(Some(_))));
 }

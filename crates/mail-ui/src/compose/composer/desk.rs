@@ -218,7 +218,9 @@ async fn autosave(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
             let saved = life::save_stamped(&client, &taken, stamp, now).await;
             match saved {
                 // Clean only when nothing was typed while it was written.
-                Ok(Some(_)) if page.peek().edits == edits => page.write().saved = Saved::Clean,
+                Ok(Some(written)) if page.peek().edits == edits => {
+                    page.write().saved = Saved::Clean(written.fingerprint());
+                }
                 Ok(_) => {}
                 Err(why) => page.write().notice = Some(why),
             }
@@ -264,11 +266,7 @@ async fn follow(desk: Desk, draft: DraftId, mut page: Signal<Page>) -> bool {
     }
     let (unsaved, edits) = {
         let read = page.peek();
-        let typed = [&read.typed_to, &read.typed_cc, &read.typed_bcc];
-        (
-            read.saved == Saved::Dirty || typed.iter().any(|typed| !typed.trim().is_empty()),
-            read.edits,
-        )
+        (read.standing() == Saved::Dirty, read.edits)
     };
     if unsaved && life::moved(&client, draft) == draft {
         let mut taken = page.peek().clone();
@@ -439,9 +437,9 @@ async fn set_aside(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
         }
         kept => {
             let at = match kept {
-                Ok(life::Aside::Kept(at)) => {
+                Ok(life::Aside::Kept(at, says)) => {
                     // The page says what is stored now: opened again, it is compared with that.
-                    page.write().saved = Saved::Clean;
+                    page.write().saved = Saved::Clean(says);
                     at
                 }
                 Ok(life::Aside::Thrown | life::Aside::Left) => draft,

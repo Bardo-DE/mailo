@@ -1,6 +1,7 @@
 //! What the composer page holds: the draft's properties, the editor session, and the state of
 //! the page around them. Pure: nothing here reads the client or a clock.
 
+use mail_ui_kit::kept::Keeping;
 use mail_ui_kit::lines::List;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -9,13 +10,14 @@ use jiff::{Timestamp, tz::TimeZone};
 use mail_domain::AccountId;
 use mail_domain::EmailAddress;
 use mail_domain::{
-    Address, DeliveryReport, Draft, DraftId, IdentityId, Priority, ReceiptRequest, SignatureId,
+    Address, BlobHash, DeliveryReport, Draft, DraftId, IdentityId, Priority, ReceiptRequest,
+    SignatureId,
 };
 use mail_logic::picture::PictureSize;
 use mail_logic::when::HourCycle;
 use mail_ui_model::settings::MessageFormat;
 
-use mail_core::client::compose::{Carried, doc_of};
+use mail_core::client::compose::{Carried, Kept, doc_of};
 use mail_logic::editor::{Doc, Person, Pos, Range, Session};
 
 /// Whether the page stands alone in the reader column or sits under a thread.
@@ -226,16 +228,32 @@ impl Lacking {
     }
 }
 
-/// Whether the page's changes are in the client. Never drawn: autosave is silent, and a save that
-/// fails says so through `notice`.
+/// Whether the page's changes are in the client. Drawn as a small mark in the page's bar
+/// ([`keeping`]); a save that fails says so through `notice`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Saved {
-    /// As it was opened: nothing to save yet.
-    Opened,
-    /// Everything on the page is in the client, written by this page.
-    Clean,
+    /// As it was opened: the fingerprint of the draft, or none for one nothing was put in.
+    Opened(Option<BlobHash>),
+    /// Everything on the page is in the client, written by this page: the fingerprint of the draft
+    /// it was written as.
+    Clean(BlobHash),
     /// Changed since the last save.
     Dirty,
+}
+
+/// What the page's mark says: of a page `saved` so, whose stored draft is `kept` there.
+pub fn keeping(saved: Saved, kept: Option<Kept>) -> Keeping {
+    match (saved, kept) {
+        (Saved::Dirty, _) => Keeping::Changed,
+        (Saved::Opened(None), _) => Keeping::Nothing,
+        // The answer for words since changed says nothing of these.
+        (Saved::Opened(Some(says)) | Saved::Clean(says), Some(Kept::OnServer(there)))
+            if says == there =>
+        {
+            Keeping::OnServer
+        }
+        (Saved::Opened(Some(_)) | Saved::Clean(_), _) => Keeping::Saved,
+    }
 }
 
 /// Writing, or folding away after Send.
@@ -469,7 +487,7 @@ impl Page {
             fresh: BTreeMap::new(),
             float: Float::Closed,
             guard: Guard::Clear,
-            saved: Saved::Opened,
+            saved: Saved::Opened(Some(draft.fingerprint())),
             edits: 0,
             phase: Phase::Writing,
             quoted: Fold::Folded,
@@ -561,6 +579,17 @@ impl Page {
             List::To => &mut self.to,
             List::Cc => &mut self.cc,
             List::Bcc => &mut self.bcc,
+        }
+    }
+
+    /// [`Page::saved`], with what is typed in a recipient field and not yet a person counted as a
+    /// change.
+    pub fn standing(&self) -> Saved {
+        let typed = [&self.typed_to, &self.typed_cc, &self.typed_bcc];
+        if typed.iter().any(|typed| !typed.trim().is_empty()) {
+            Saved::Dirty
+        } else {
+            self.saved
         }
     }
 

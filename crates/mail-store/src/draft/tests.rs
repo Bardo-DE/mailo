@@ -319,6 +319,47 @@ async fn the_message_a_draft_answers_going_leaves_the_draft() {
 }
 
 #[tokio::test]
+async fn a_conversation_has_a_reply_waiting_while_a_draft_answering_it_is_being_written() {
+    let (_dir, store, ada, identity) = composer().await;
+    let (answered, forwarded) = (ThreadId::generate(), ThreadId::generate());
+    let original = fixture::record(&ada, answered, 1);
+    let other = fixture::record(&ada, forwarded, 2);
+    fixture::put(&store, &[original.clone(), other.clone()]).await;
+    let reply = Record {
+        in_reply_to: Some(original.id),
+        ..fixture::draft(&ada, identity, "Re: Subject 1", 3)
+    };
+    let second = Record {
+        id: DraftId::generate(),
+        state: SendState::Failed {
+            reason: "refused".to_owned(),
+            retry: Retry::NeedsReauth,
+        },
+        ..reply.clone()
+    };
+    let forward = Record {
+        forward_of: Some(other.id),
+        ..fixture::draft(&ada, identity, "Fwd: Subject 2", 4)
+    };
+    committed!(store, w => {
+        put(&mut w, &reply).await.unwrap();
+        put(&mut w, &second).await.unwrap();
+        put(&mut w, &forward).await.unwrap();
+    });
+    let waiting = async || {
+        let mut read = store.read().await.unwrap();
+        reply_threads(&mut read, &ada).await.unwrap()
+    };
+    assert_eq!(waiting().await, [answered].into(), "once, and no forward");
+
+    committed!(store, w => {
+        set_state(&mut w, reply.id, &SendState::Queued, at(5)).await.unwrap();
+        remove(&mut w, second.id).await.unwrap();
+    });
+    assert!(waiting().await.is_empty(), "one on its way, one gone");
+}
+
+#[tokio::test]
 async fn two_drafts_attaching_the_same_bytes_share_one_blob() {
     let (_dir, store, ada, identity) = composer().await;
     let (first, _) =
@@ -608,4 +649,34 @@ async fn a_draft_s_links_follow_its_copies_and_outlive_it() {
         )],
         "a discarded draft's copy is still to be removed"
     );
+}
+
+/// What shows where a draft is kept is told whenever a link to its copy changes.
+#[tokio::test]
+async fn a_link_to_a_copy_made_placed_or_gone_is_told() {
+    use mail_logic::draft_copy::Wanted;
+    let (_dir, store, ada, _) = composer().await;
+    let copy = DraftCopy {
+        account: ada,
+        draft: DraftId::generate(),
+        place: None,
+        message_id: "one@example.test".to_owned(),
+        put: None,
+        agreed: BlobHash::of(b"words"),
+        wanted: Wanted::Kept,
+    };
+    let at = Place {
+        remote: mail_domain::RemoteRef::Imap {
+            mailbox: "Drafts".to_owned(),
+            uidvalidity: 7,
+            uid: 1,
+        },
+        version: None,
+    };
+    let (id, made) = committed!(store, w => link(&mut w, &copy).await.unwrap());
+    let (_, placed) = committed!(store, w => assert!(place(&mut w, id, &at).await.unwrap()));
+    let (_, gone) = committed!(store, w => assert!(unlink(&mut w, id).await.unwrap()));
+    for told in [made, placed, gone] {
+        assert_eq!(told.areas, Areas::DRAFT_COPIES);
+    }
 }

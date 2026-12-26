@@ -27,11 +27,13 @@ bitflags::bitflags! {
         const RULES    = 1 << 9;
         const VIEWS    = 1 << 10;
         const SETTINGS = 1 << 11;
+        /// Where drafts' copies on a server stand.
+        const DRAFT_COPIES = 1 << 12;
     }
 }
 
 /// The areas of the store, each as the [`Watch`] that names it.
-const AREAS: [(Areas, Watch); 9] = [
+const AREAS: [(Areas, Watch); 10] = [
     (Areas::FOLDERS, Watch::FOLDERS),
     (Areas::LABELS, Watch::LABELS),
     (Areas::OUTBOX, Watch::OUTBOX),
@@ -41,6 +43,7 @@ const AREAS: [(Areas, Watch); 9] = [
     (Areas::RULES, Watch::RULES),
     (Areas::VIEWS, Watch::VIEWS),
     (Areas::SETTINGS, Watch::SETTINGS),
+    (Areas::DRAFT_COPIES, Watch::DRAFT_COPIES),
 ];
 
 /// What changed since a value was last marked: the topics of the commits heard, and whether the

@@ -103,6 +103,22 @@ pub const HAS_ATTACHMENTS: &str = "Has Attachments";
 /// The mark beside a VIP's name, in a row and the reader: its name and its tooltip.
 pub const VIP: &str = "VIP";
 
+/// The pencil on the row of a conversation with a reply still being written.
+pub const UNSENT_REPLY: &str = "Unsent reply";
+/// The composer's mark: changes that are not saved yet.
+pub const NOT_YET_SAVED: &str = "Not saved yet";
+/// The composer's mark: the page is kept on this computer.
+pub const SAVED_HERE: &str = "Saved on this computer";
+/// The composer's mark: the server's copy says what the page says.
+pub const SAVED_ON_SERVER: &str = "Saved on the server";
+/// The mark on a draft's row whose account keeps drafts on its server, when it is not there.
+pub const ONLY_HERE: &str = "Only on this computer";
+
+/// A row's name with what one of its marks says: "Sam, Lunch, 10:02, Unsent reply".
+pub fn with_mark(row: &str, mark: &str) -> String {
+    format!("{row}, {mark}")
+}
+
 /// Settings › General › VIPs: a VIP's Remove, for the person it names.
 pub fn remove_vip(who: &str) -> String {
     format!("Remove {who} from VIPs")

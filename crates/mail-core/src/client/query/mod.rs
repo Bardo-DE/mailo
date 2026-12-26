@@ -8,11 +8,13 @@ mod unread;
 pub use unread::unread;
 
 use crate::client::{Changed, ClientError, Query, Watch};
+use crate::compose::Kept;
 use jiff::Timestamp;
-use mail_domain::AccountId;
+use mail_domain::{AccountId, DraftId, ThreadId};
 use mail_domain::{AccountPlan, Filter, Folder, Label, ServerLabels, View};
 use mail_logic::scope::Scope;
 use mail_store::{Read, StoreError};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Every account, oldest first, with its mailboxes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -269,6 +271,89 @@ impl Query for DraftsOf {
             drafts.extend(crate::read::drafts(read, &account).await?);
         }
         Ok(drafts)
+    }
+}
+
+/// The conversations of the accounts in a scope with a reply still being written
+/// ([`mail_store::draft::reply_threads`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplyDrafts(pub Scope);
+
+impl Query for ReplyDrafts {
+    fn bucket(&self) -> u64 {
+        crate::client::live::bucket_of(&self.0)
+    }
+
+    type Output = BTreeSet<ThreadId>;
+
+    /// Threads too: the message a draft answers may move to another conversation.
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::DRAFTS | Watch::THREADS)
+    }
+
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
+        let mut threads = BTreeSet::new();
+        for account in accounts_in(read, &self.0).await? {
+            threads.extend(mail_store::draft::reply_threads(read, &account).await?);
+        }
+        Ok(threads)
+    }
+}
+
+/// Where each draft of the accounts in a scope is kept, of those whose account keeps drafts on
+/// its server ([`Kept`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftsKept(pub Scope);
+
+impl Query for DraftsKept {
+    fn bucket(&self) -> u64 {
+        crate::client::live::bucket_of(&self.0)
+    }
+
+    type Output = BTreeMap<DraftId, Kept>;
+
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::DRAFTS | Watch::DRAFT_COPIES | Watch::ACCOUNTS)
+    }
+
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
+        let mut kept = BTreeMap::new();
+        for account in accounts_in(read, &self.0).await? {
+            if !crate::compose::keeps_drafts(read, &account).await {
+                continue;
+            }
+            for draft in crate::read::drafts(read, &account).await? {
+                if let Some(at) = crate::compose::kept_at(read, &draft).await? {
+                    kept.insert(draft.id, at);
+                }
+            }
+        }
+        Ok(kept)
+    }
+}
+
+/// [`DraftsKept`] for one draft: `None` too when the draft is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DraftKept(pub DraftId);
+
+impl Query for DraftKept {
+    fn bucket(&self) -> u64 {
+        crate::client::live::bucket_of(&self.0)
+    }
+
+    type Output = Option<Kept>;
+
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::DRAFTS | Watch::DRAFT_COPIES | Watch::ACCOUNTS)
+    }
+
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
+        match crate::read::draft(read, self.0).await? {
+            Some(draft) if crate::compose::keeps_drafts(read, &draft.account).await => {
+                Ok(crate::compose::kept_at(read, &draft).await?)
+            }
+            Some(_) | None => Ok(None),
+        }
     }
 }
 

@@ -16,9 +16,10 @@ use crate::list::css;
 use crate::list::marked::{Piece, pieces};
 use dioxus::prelude::*;
 use keymap::Platform;
-use listed::{Listed, Opens, RowModel};
+use listed::{Drafted, Listed, Opens, RowModel};
 use mail_core::client::provider::Provider;
 use mail_domain::*;
+use mail_ui_kit::kept::{OnlyHereMark, ReplyDraftMark};
 use mail_ui_kit::menus::FurtherMenus;
 use mail_ui_kit::motion::drawn_order;
 use mail_ui_kit::motion::{act_kind, drag, motion};
@@ -35,7 +36,6 @@ use std::ops::Range;
 use ui_components::base::command::holds_primary;
 use ui_components::base::press::{PointerButton, Press};
 use ui_components::base::vocab::RowState;
-use ui_components::components::content::label::{Label, LabelRole};
 use ui_components::components::content::text_runs::{RunTone, TextRun};
 use ui_components::components::controls::chip::{Chip, ChipVariant};
 use ui_components::components::menus::item::item::{MenuImage, MenuItem as DsMenuItem};
@@ -73,6 +73,9 @@ pub fn ListRow(
     via: Option<AccountMark>,
     /// Picked, or open with nothing picked, asked by the list, which knows what is listed.
     selection: bool,
+    /// What is drafted: asked by the list, which reads it for all its rows at once.
+    #[props(default)]
+    drafted: Drafted,
 ) -> Element {
     let platform = use_platform();
     let keys = use_keys();
@@ -143,7 +146,7 @@ pub fn ListRow(
     };
     // Where a test, and a hover card, find a message held for its time: by its subject.
     let common = Common {
-        aria_label: Some(model.label.clone()),
+        aria_label: Some(drafted.named(&model.label)),
         data: listed
             .held()
             .and_then(|_| DataName::parse("scheduled").ok())
@@ -152,16 +155,10 @@ pub fn ListRow(
         ..Common::default()
     };
     let via = via.map(|via| rsx! { ViaChip { via } });
-    // A reply left under this conversation is marked on its row.
-    let replying = thread
-        .as_ref()
-        .is_some_and(|summary| shell.read().reply_left(summary.id).is_some());
-    let via = match (replying, via) {
-        (false, via) => via,
-        (true, via) => Some(rsx! {
-            Label { text: copy::status::REPLY_DRAFT.to_owned(), role: LabelRole::Secondary }
-            {via}
-        }),
+    let mark = match drafted {
+        Drafted::Nothing => None,
+        Drafted::ReplyWaits => Some(rsx! { ReplyDraftMark {} }),
+        Drafted::OnlyHere => Some(rsx! { OnlyHereMark {} }),
     };
     let via = match (vip, via) {
         (false, via) => via,
@@ -188,10 +185,10 @@ pub fn ListRow(
             )
         });
     let tags = match &thread {
-        Some(summary) => {
-            rsx! { Tags { summary: summary.clone(), chips, shown: shell.read().label_chips.is_on() } }
-        }
-        None => rsx! {},
+        Some(summary) => rsx! {
+            Tags { summary: summary.clone(), chips, shown: shell.read().label_chips.is_on(), mark }
+        },
+        None => rsx! { {mark} },
     };
     // The star wears the flag's colour (list.css), red included.
     let flag = thread
@@ -319,7 +316,13 @@ pub fn ListRow(
 /// A conversation's marks at the end of its row: its labels, muted, a reply that never came,
 /// replied to or forwarded, files.
 #[component]
-fn Tags(summary: ThreadSummary, chips: Vec<String>, shown: bool) -> Element {
+fn Tags(
+    summary: ThreadSummary,
+    chips: Vec<String>,
+    shown: bool,
+    /// What the row says of a draft, beside the marks of what was answered.
+    mark: Option<Element>,
+) -> Element {
     let no_reply = mail_logic::follow_up::returned_words(&summary.follow_up);
     let muted = summary.mute == Mute::Muted;
     let files = matches!(summary.attachments, Attachments::Present { .. });
@@ -352,6 +355,7 @@ fn Tags(summary: ThreadSummary, chips: Vec<String>, shown: bool) -> Element {
                 "{words}"
             }
         }
+        {mark}
         mail_ui_kit::reply_marks::ReplyMarkGlyphs { marks: summary.marks }
         if files {
             span { class: css::clip, aria_label: copy::aria::HAS_ATTACHMENTS,

@@ -6,11 +6,12 @@
 
 use crate::list::css;
 use crate::list::page::{Dated, ListMore};
-use crate::list::row::listed::Listed;
+use crate::list::row::listed::{Drafted, Listed};
 use crate::list::row::{AccountMark, ListRow};
 use crate::list::server_search::{Asked, found_threads};
 use crate::list::view_groups::group_list;
 use dioxus::prelude::*;
+use mail_core::client::compose::Kept;
 use mail_core::client::fetch::Link;
 use mail_core::client::provider::provider;
 use mail_domain::AccountId;
@@ -377,6 +378,19 @@ pub fn ThreadList(
     let automatic: Vec<(AccountId, String)> = if more() { Vec::new() } else { servers.clone() };
     crate::list::server_search::use_server_search(&line, &automatic, asked);
     let server_rows = found();
+    // What is drafted, each read once for every row listed: the conversations with a reply being
+    // written, and in Drafts, where each draft is kept.
+    let replies = mail_ui_kit::live::use_live(move || {
+        mail_core::client::query::ReplyDrafts(shell.read().listing(PAGE).scope)
+    });
+    let kept = mail_ui_kit::live::use_live(move || {
+        let listing = shell.read().listing(PAGE);
+        mail_core::client::query::DraftsKept(match listing.rows {
+            Rows::Drafts => listing.scope,
+            _ => mail_ui_kit::space::Scope::Accounts(Vec::new()),
+        })
+    });
+
     let state = use_hook(mail_ui_kit::motion::motion);
     let shown = rows_of(
         threads(),
@@ -610,6 +624,8 @@ pub fn ThreadList(
     // cheaply as one of twenty. Each item's height is known before it is drawn — a mail or draft
     // row, or a heading — and each is held to it (`style/list.css`).
     let keys = order;
+    let replies = replies.read().value().cloned();
+    let kept = kept.read().value().cloned();
     let row = Callback::new(move |slot: Slot| {
         held.draw(&slot, |listed, selection| {
             let Dress { via, chips, hit } = match &listed {
@@ -632,7 +648,25 @@ pub fn ThreadList(
                 hours,
             );
             debug_assert_eq!(model.lines, listed.lines(snippets));
-            rsx! { ListRow { listed, model, shell, chips, via, selection } }
+            let drafted = match &listed {
+                // A message's own row stands for that message alone.
+                Listed::Thread(summary) | Listed::Opened(summary, _)
+                    if replies
+                        .as_ref()
+                        .is_some_and(|waiting| waiting.contains(&summary.id)) =>
+                {
+                    Drafted::ReplyWaits
+                }
+                Listed::Draft(draft)
+                    if kept
+                        .as_ref()
+                        .is_some_and(|kept| kept.get(&draft.id) == Some(&Kept::Here)) =>
+                {
+                    Drafted::OnlyHere
+                }
+                _ => Drafted::Nothing,
+            };
+            rsx! { ListRow { listed, model, shell, chips, via, selection, drafted } }
         })
     });
     let height = RowHeight::PerKey(Callback::new(move |slot: Slot| {

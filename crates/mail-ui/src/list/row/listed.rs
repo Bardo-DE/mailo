@@ -49,6 +49,28 @@ pub struct RowModel {
     pub lines: ThreadLines,
 }
 
+/// What a row's mark says of a draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Drafted {
+    #[default]
+    Nothing,
+    /// A conversation with a reply still being written.
+    ReplyWaits,
+    /// A draft that is only on this computer, though its account keeps drafts on its server.
+    OnlyHere,
+}
+
+impl Drafted {
+    /// The row's name, `label`, with what the mark says.
+    pub fn named(self, label: &str) -> String {
+        match self {
+            Drafted::Nothing => label.to_owned(),
+            Drafted::ReplyWaits => copy::aria::with_mark(label, copy::aria::UNSENT_REPLY),
+            Drafted::OnlyHere => copy::aria::with_mark(label, copy::aria::ONLY_HERE),
+        }
+    }
+}
+
 /// What a click on a row opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opens {

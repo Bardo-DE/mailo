@@ -198,6 +198,28 @@
   flex: none;
   color: var(--ink-faint);
 }
+/* What is drafted, on a row and in the composer: small, and in the quiet ink, as a VIP's is. */
+.draft-mark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--ink-faint);
+}
+/* The composer's saved mark: one box whatever it says, so nothing beside it moves. */
+.kept-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--s-16);
+  height: var(--s-16);
+}
+.kept-dot {
+  width: var(--s-6);
+  height: var(--s-6);
+  border-radius: var(--r-pill);
+  background: currentcolor;
+}
 /* The mark of a message replied to or forwarded, in a row's tail and in the reader's header. */
 .reply-mark {
   display: inline-flex;

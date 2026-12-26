@@ -42,6 +42,7 @@ pub mod wire;
 
 use crate::compose::css;
 use mail_ui_kit::actions::{self, Heard, Own};
+use mail_ui_kit::kept::KeepingMark;
 use mail_ui_kit::style as shared;
 use ui_components::components::controls::button_model::Bezel;
 use ui_components::components::overlays::inline_banner::InlineBanner;
@@ -343,8 +344,8 @@ async fn still_stands(client: &Client, page: Signal<Page>) -> bool {
     };
     match saved {
         Saved::Dirty => true,
-        Saved::Opened => false,
-        Saved::Clean => client.stored().draft(draft).await.is_ok_and(|stored| {
+        Saved::Opened(_) => false,
+        Saved::Clean(_) => client.stored().draft(draft).await.is_ok_and(|stored| {
             !matches!(stored.state, SendState::Failed { .. })
                 && page.peek().apply_to(&stored, stored.updated) == stored
         }),
@@ -493,6 +494,7 @@ fn PageView(
                     div { class: css::c_head,
                         div { class: shared::head_row,
                             div { class: shared::bar_tools,
+                                PageKept { page }
                                 Attach { page, label: mail_ui_model::copy::controls::ATTACH, bezel: Bezel::Toolbar }
                                 MoreButton {
                                     page,
@@ -577,12 +579,23 @@ fn PageView(
                                     },
                     }
                     span { class: css::grow }
+                    PageKept { page }
                     SendButton { page, on_send: move |()| press_send() }
                 }
             }
             }
         }
     }
+}
+
+/// Whether what is on `page` is kept, as one small mark beside its Send.
+#[component]
+fn PageKept(page: Signal<Page>) -> Element {
+    let draft = use_memo(move || page.read().draft);
+    let saved = use_memo(move || page.read().standing());
+    let kept = mail_ui_kit::live::use_live(move || mail_core::client::query::DraftKept(draft()));
+    let kept = kept.read().value().and_then(|kept| **kept);
+    rsx! { KeepingMark { keeping: page::keeping(saved(), kept) } }
 }
 
 /// Send, through the guards. Queued, the page folds away and the pill takes over. A draft to be

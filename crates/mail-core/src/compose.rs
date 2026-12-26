@@ -1188,18 +1188,63 @@ pub(crate) async fn follow_on_server(
         return Ok(());
     }
     let agreed = draft.fingerprint();
-    if links.iter().any(|(_, link)| {
-        link.account == draft.account
-            && link.wanted == Wanted::Kept
-            && link.place.is_some()
-            && link.agreed == agreed
-    }) || mail_store::outbox::upload_waits(write, &draft.account, draft.id, now).await?
+    if links
+        .iter()
+        .any(|(_, link)| says(link, &draft.account, agreed))
+        || mail_store::outbox::upload_waits(write, &draft.account, draft.id, now).await?
     {
         return Ok(());
     }
     let due = now + COPY_AFTER;
     crate::runtime::server_drafts::queue_keep(write, draft, mailbox, due).await?;
     Ok(())
+}
+
+/// Whether the copy `link` ties to is on `account`'s server, is wanted there, and says what a
+/// draft of fingerprint `agreed` says.
+fn says(link: &mail_store::draft::DraftCopy, account: &AccountId, agreed: BlobHash) -> bool {
+    link.account == *account
+        && link.wanted == Wanted::Kept
+        && link.place.is_some()
+        && link.agreed == agreed
+}
+
+/// Where a draft's latest words are, on an account that keeps drafts on its server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// On this computer only: not put up yet, changed since it was, or one to be signed or
+    /// encrypted, which no server holds.
+    Here,
+    /// The copy on the server says what the draft says: words of this fingerprint.
+    OnServer(BlobHash),
+}
+
+/// Whether `account` keeps drafts on its server ([`crate::runtime::server_drafts::folder`]).
+pub(crate) async fn keeps_drafts(reads: &mut impl Reads, account: &AccountId) -> bool {
+    drafts_on_server(reads, account).await.is_some()
+}
+
+/// Where `draft`, on an account that [`keeps_drafts`], is kept. `None` for a rule's own, or one
+/// on its way out.
+pub(crate) async fn kept_at(
+    reads: &mut impl Reads,
+    draft: &Draft,
+) -> Result<Option<Kept>, StoreError> {
+    let written = matches!(draft.state, SendState::Editing | SendState::Failed { .. });
+    if !written || draft.automatic {
+        return Ok(None);
+    }
+    let links = mail_store::draft::links_of(reads, draft.id).await?;
+    let agreed = draft.fingerprint();
+    let up = !crate::runtime::server_drafts::protected(draft)
+        && links
+            .iter()
+            .any(|(_, link)| says(link, &draft.account, agreed));
+    Ok(Some(if up {
+        Kept::OnServer(agreed)
+    } else {
+        Kept::Here
+    }))
 }
 
 /// Have the copies that wait to go up on the account of `draft` go now: its page was put away, and
@@ -2039,6 +2084,48 @@ mod server_copy_tests {
         linked(&store, &draft).await;
         saved(&store, &draft).await;
         assert!(queued(&store).await.is_empty());
+    }
+
+    /// Where a draft is kept, as the composer and Drafts mark it.
+    #[tokio::test]
+    async fn a_draft_is_on_the_server_only_while_its_copy_there_says_what_it_says() {
+        async fn told(store: &Store, draft: &Draft) -> Option<Kept> {
+            let mut read = store.read().await.unwrap();
+            kept_at(&mut read, draft).await.unwrap()
+        }
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        assert_eq!(told(&store, &draft).await, Some(Kept::Here), "never put up");
+        linked(&store, &draft).await;
+        let there = Kept::OnServer(draft.fingerprint());
+        assert_eq!(told(&store, &draft).await, Some(there));
+        let changed = Draft {
+            subject: "more".to_owned(),
+            ..draft.clone()
+        };
+        assert_eq!(told(&store, &changed).await, Some(Kept::Here), "changed");
+        let signed = Draft {
+            openpgp: Some(Mode::Sign),
+            ..draft.clone()
+        };
+        linked(&store, &signed).await;
+        assert_eq!(told(&store, &signed).await, Some(Kept::Here), "signed");
+        let queued = Draft {
+            state: SendState::Queued,
+            ..draft.clone()
+        };
+        assert_eq!(told(&store, &queued).await, None, "on its way");
+
+        let pop = Incoming::Pop3 {
+            endpoint: Endpoint {
+                host: "pop.example.test".to_owned(),
+                port: 995,
+                tls: Tls::Implicit,
+            },
+            leave: LeaveOnServer::Keep,
+        };
+        let (_dir, store, draft) = writing(pop, &[SpecialUse::Drafts]).await;
+        let mut read = store.read().await.unwrap();
+        assert!(!keeps_drafts(&mut read, &draft.account).await, "POP3");
     }
 
     #[tokio::test]

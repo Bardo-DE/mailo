@@ -17,6 +17,9 @@ bitflags::bitflags! {
         const RULES    = 1 << 6;
         const VIEWS    = 1 << 7;
         const SETTINGS = 1 << 8;
+        /// The links between drafts and their copies on a server: apart from [`Areas::DRAFTS`],
+        /// as an upload finishing changes no draft.
+        const DRAFT_COPIES = 1 << 9;
     }
 }
 

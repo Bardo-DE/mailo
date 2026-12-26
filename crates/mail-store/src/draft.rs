@@ -12,10 +12,11 @@ use jiff::Timestamp;
 use mail_domain::BlobHash;
 use mail_domain::{
     AccountId, Address, ContentId, DeliveryReport, DraftId, IdentityId, MessageId, Mode, Priority,
-    ReceiptRequest, SendState,
+    ReceiptRequest, SendState, ThreadId,
 };
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
+use std::collections::BTreeSet;
 
 use crate::codec::{self, AddressKind, Word, unreadable};
 use crate::transaction::sealed::Sealed;
@@ -53,6 +54,7 @@ const ATTACHMENT_INSERT: &str = include_str!("../sql/draft/attachment_insert.sql
 const REMOVE: &str = include_str!("../sql/draft/remove.sql");
 const WITHDRAW: &str = include_str!("../sql/draft/withdraw.sql");
 const SET_STATE: &str = include_str!("../sql/draft/set_state.sql");
+const REPLY_THREADS: &str = include_str!("../sql/draft/reply_threads.sql");
 
 /// A file attached to a draft or a template: bytes in the blob store, named by their hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +128,22 @@ pub async fn list(reads: &mut impl Reads, account: &AccountId) -> Result<Vec<Rec
         drafts.push(record_of(reads, row).await?);
     }
     Ok(drafts)
+}
+
+/// The conversations of `account` with a reply still being written, from whichever account: a
+/// person's draft, not on its way or sent,
+/// that answers a message of theirs. A forward answers none.
+pub async fn reply_threads(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<BTreeSet<ThreadId>, StoreError> {
+    let rows = sqlx::query(REPLY_THREADS)
+        .bind(account.as_str())
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| id_of(row, "thread", ThreadId::from_uuid, "draft"))
+        .collect()
 }
 
 /// Stores the bytes of a file and says how a draft or a template attaches it.
