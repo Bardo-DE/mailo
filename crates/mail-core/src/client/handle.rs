@@ -742,19 +742,14 @@ impl Shared {
 
     /// Mark stale every value held that reads any of what `changed` says moved.
     pub(crate) fn invalidate(self: &Arc<Self>, changed: Changed) {
-        if let Some(fetcher) = self.fetcher() {
-            if changed.touches(Watch::ACCOUNTS) {
-                self.task(|shared| async move {
-                    if let Some(fetcher) = shared.fetcher() {
-                        fetcher
-                            .accounts(shared.config_dir().as_deref(), &shared.store)
-                            .await;
-                    }
-                });
-            }
-            if changed.touches(Watch::OUTBOX) {
-                fetcher.outbox_moved();
-            }
+        if self.fetcher().is_some() && changed.touches(Watch::ACCOUNTS) {
+            self.task(|shared| async move {
+                if let Some(fetcher) = shared.fetcher() {
+                    fetcher
+                        .accounts(shared.config_dir().as_deref(), &shared.store)
+                        .await;
+                }
+            });
         }
         if changed.touches(crate::client::clock::MOVES) {
             self.clock_poked.notify_one();

@@ -9,10 +9,6 @@
 //!
 //! Where every account stands is one value, [`Fetched`], told to whoever follows it
 //! ([`crate::client::Client::fetched`]). What it means to a person is the caller's.
-//!
-//! A send leaves with a pass, and a polled account's next pass may be minutes away: so when a
-//! send queued for later (or held for Undo) comes due, its account is asked for a pass then
-//! ([`outbox`]).
 
 use crate::client::handle::{Shared, survive};
 use crate::fetch::{FolderEffect, FolderEvent};
@@ -193,14 +189,6 @@ impl Fetched {
     }
 }
 
-/// The longest the outbox is left unread while nothing in it is due: what a send queued by
-/// another process waits at most.
-const OUTBOX_AT_MOST: Duration = Duration::from_secs(60);
-
-/// How soon a send that came due while its account was fetching is asked for again: that pass
-/// began before it was due, so it may have gone by the outbox already.
-const OUTBOX_AGAIN: Duration = Duration::from_secs(1);
-
 /// A folder to fetch, and when it was asked for.
 type FolderAsk = (AccountId, String, Timestamp);
 
@@ -215,8 +203,6 @@ pub(crate) struct Fetcher {
     /// What the scheduler was last told of the accounts. Held while they are read, so a reading
     /// begun earlier cannot be told after a later one.
     told: tokio::sync::Mutex<Told>,
-    /// Woken when the outbox changed.
-    outbox: tokio::sync::Notify,
 }
 
 /// The accounts as the store and the person's settings have them now.
@@ -252,7 +238,6 @@ impl Fetcher {
             inboxes: Mutex::new(Some((inbox, folders))),
             state: tokio::sync::watch::Sender::new(Arc::new(Fetched::default())),
             told: tokio::sync::Mutex::default(),
-            outbox: tokio::sync::Notify::new(),
         }
     }
 
@@ -279,11 +264,6 @@ impl Fetcher {
             reason = "the receiver is held in `inboxes`, so the send is not refused"
         )]
         let _ = self.tx.send(Note::Accounts(every));
-    }
-
-    /// The outbox changed: a send may have been queued, or have left.
-    pub(crate) fn outbox_moved(&self) {
-        self.outbox.notify_one();
     }
 
     pub(crate) fn fetched(&self) -> tokio::sync::watch::Receiver<Arc<Fetched>> {
@@ -574,7 +554,6 @@ pub(crate) async fn run(shared: Arc<Shared>) {
     };
     tokio::join!(
         folders(shared.clone(), asked),
-        outbox(shared.clone()),
         passes(shared.clone(), inbox)
     );
 }
@@ -639,87 +618,6 @@ async fn folders(shared: Arc<Shared>, mut asked: UnboundedReceiver<FolderAsk>) {
                 *folder = folder.step(event, at).0;
             });
         });
-    }
-}
-
-/// When the next send of `account` never yet tried is due after `after`.
-async fn next_due(
-    store: &Store,
-    account: &AccountId,
-    after: Timestamp,
-) -> Result<Option<Timestamp>, mail_store::StoreError> {
-    let mut read = store.read().await?;
-    mail_store::outbox::next_fresh(&mut read, account, after).await
-}
-
-/// Ask each account for a pass when a send in its outbox comes due: one queued for later, or
-/// held for Undo. Sends already due when fetching began go with the first pass.
-async fn outbox(shared: Arc<Shared>) {
-    let Some(fetcher) = shared.fetcher() else {
-        return;
-    };
-    let began = shared.now();
-    while survive("looking for sends due", due_sends(&shared, fetcher, began))
-        .await
-        .is_none()
-    {
-        shared.clock().sleep(fetcher.seams.timing.retry).await;
-    }
-}
-
-/// [`outbox`], for the sends that come due after `began`.
-async fn due_sends(shared: &Shared, fetcher: &Fetcher, began: Timestamp) {
-    // Per account, the moment up to which its sends have been asked for.
-    let mut asked: BTreeMap<AccountId, Timestamp> = BTreeMap::new();
-    loop {
-        let now = shared.now();
-        let accounts: Vec<AccountId> = fetcher
-            .told
-            .lock()
-            .await
-            .every
-            .iter()
-            .map(|(id, _)| id.clone())
-            .collect();
-        // The moment to look again, kept as a moment rather than a span: the reads below take
-        // time, and a span measured from before them would wake late by as much.
-        let mut wake = now + OUTBOX_AT_MOST;
-        for account in accounts {
-            let after = *asked.entry(account.clone()).or_insert(began);
-            // An outbox that cannot be read now is said, and read again on the next look.
-            let due = match next_due(shared.store(), &account, after).await {
-                Ok(Some(due)) => due,
-                Ok(None) => continue,
-                Err(why) => {
-                    log::warn!("a send's time could not be read: {why}");
-                    continue;
-                }
-            };
-            if due > now {
-                wake = wake.min(due);
-                continue;
-            }
-            let busy = fetcher
-                .state
-                .borrow()
-                .links
-                .get(&account)
-                .is_none_or(Link::is_busy);
-            if busy {
-                wake = wake.min(now + OUTBOX_AGAIN);
-            } else {
-                fetcher.tell(account.clone(), Event::Start(Trigger::Due));
-                asked.insert(account, due);
-                wake = now;
-            }
-        }
-        // A moment already passed is no wait; the span is positive otherwise.
-        let wait = Duration::try_from(wake.duration_since(shared.now())).unwrap_or_default();
-        let clock = shared.clock();
-        tokio::select! {
-            () = clock.sleep(wait) => {}
-            () = fetcher.outbox.notified() => {}
-        }
     }
 }
 

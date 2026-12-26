@@ -15,11 +15,15 @@
 //! may hold only what threads can share: an `Arc`, a `Mutex`, a channel, a callback that is
 //! `Send + Sync`), and each future a host hands back is `Send`.
 //!
+//! A send leaves with a pass, and an account's next pass may be long away: so when something in its
+//! outbox comes due, its account is asked for a pass then ([`outbox`]).
+//!
 //! Beside this, a push is a long-lived watch per account the server can push to ([`live`]); the
 //! background daemon and a `mailo watch` are kept from running two ([`Daemon`], [`Schedule`]).
 
 mod delegate;
 mod live;
+mod outbox;
 mod start;
 mod tasks;
 
@@ -81,6 +85,8 @@ pub enum Note {
     Event(AccountId, Event),
     /// The accounts that have a server, with how often each wants a pass, are these now.
     Accounts(Vec<(AccountId, Duration)>),
+    /// Something in the outbox may have come due: see [`outbox`].
+    Outbox,
 }
 
 /// What the scheduler reports to its host, in the order it happens.
@@ -177,6 +183,7 @@ pub struct Scheduler {
     every: BTreeMap<AccountId, Duration>,
     tx: UnboundedSender<Note>,
     held: Held,
+    outbox: outbox::Outbox,
     fresh: Vec<Task>,
 }
 
@@ -213,6 +220,7 @@ impl Scheduler {
         tx: UnboundedSender<Note>,
     ) -> Self {
         let root = CancellationToken::new();
+        let now = host.clock().now();
         Scheduler {
             host,
             store,
@@ -228,6 +236,7 @@ impl Scheduler {
                 lives: Lives::default(),
                 contacts: Arc::default(),
             },
+            outbox: outbox::Outbox::new(now),
             fresh: Vec::new(),
         }
     }
@@ -247,6 +256,12 @@ impl Scheduler {
                 }
             }));
         }
+        self.fresh.push(Box::pin(outbox::knock(
+            self.host.clock(),
+            self.store.subscribe(),
+            self.outbox.next(),
+            self.tx.clone(),
+        )));
         let mut tasks = Tasks::default();
         loop {
             tasks.absorb(&mut self.fresh);
@@ -266,6 +281,7 @@ impl Scheduler {
         match note {
             Note::Event(account, event) => self.handle(account, event),
             Note::Accounts(wanted) => self.follow(wanted).await,
+            Note::Outbox => self.look_at_outbox().await,
         }
     }
 
@@ -454,6 +470,7 @@ impl Scheduler {
             self.held.passes.forget(&account);
             self.held.wakes.forget(&account);
             self.held.lives.forget(&account);
+            self.outbox.forget(&account);
             self.links.remove(&account);
             self.host.changed(Change::Gone(account));
         }
@@ -472,6 +489,7 @@ impl Scheduler {
         for (account, link) in all {
             self.reconcile_watch(&account, &link);
         }
+        self.look_at_outbox().await;
     }
 }
 

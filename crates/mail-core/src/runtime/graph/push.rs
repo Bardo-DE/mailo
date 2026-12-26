@@ -18,15 +18,13 @@
 //! 4. **Renew.** A subscription lasts [`mail_backends::graph::relay::LIFETIME`] and is renewed with a `PATCH` once it has less
 //!    than [`mail_backends::graph::relay::RENEW_WITHIN`] left; one Graph or the relay says is gone is made again.
 //!
-//! A wait ([`Listener::wait`]) is the IMAP one's shape: an alert is [`Woke::Mail`], a send coming
-//! due is [`Woke::Due`], the account's own poll interval is [`Woke::Interval`] (so nothing a poll
+//! A wait ([`Listener::wait`]) is the IMAP one's shape: an alert is [`Woke::Mail`], the account's own poll interval is [`Woke::Interval`] (so nothing a poll
 //! would have found is found later than without a relay; the relay only brings new mail sooner),
 //! and a socket held for [`IDLE_REARM`] is let go and opened afresh at the next wait. A socket
 //! that closes or goes silent is an error, and the scheduler reconnects with its backoff while the
 //! account polls as before.
 
 use crate::runtime::error::Logged;
-use crate::runtime::pass::due_alarm;
 use crate::runtime::{IDLE_REARM, RuntimeError, Woke};
 use jiff::Timestamp;
 use mail_auth::OAuthClient;
@@ -57,7 +55,6 @@ enum Step {
     Alert(Result<Alert, mail_backends::Error>),
     Rearm,
     Interval,
-    Due,
     Cancel,
 }
 
@@ -78,8 +75,6 @@ pub struct Listener {
     secret: Zeroizing<String>,
     subscription: Option<Subscribed>,
     socket: Option<Box<Socket>>,
-    /// How often the outbox is looked in while waiting.
-    outbox: Duration,
     /// Set up anew since the last wait, so notifications may have been missed: the next wait
     /// says so at once.
     owed: bool,
@@ -148,7 +143,6 @@ impl Listener {
             secret: Zeroizing::new(String::new()),
             subscription: None,
             socket: None,
-            outbox: crate::runtime::pass::OUTBOX_LOOK,
             owed: false,
             fresh: false,
             pacing: Pacing::default(),
@@ -313,7 +307,7 @@ impl Listener {
         self.subscription.as_ref().is_some_and(|held| held.id == id)
     }
 
-    /// Wait for an alert from the relay, a send coming due, or `poll`, whichever is first. See
+    /// Wait for an alert from the relay or `poll`, whichever is first. See
     /// the module's documentation. Reads the wall clock, as a watch must.
     pub async fn wait(
         &mut self,
@@ -330,18 +324,10 @@ impl Listener {
         if std::mem::take(&mut self.owed) {
             return Ok(Woke::Mail);
         }
-        let started = self.clock.now();
-        self.keep_subscribed(started, false).await?;
-        let alarm = due_alarm(
-            self.clock.clone(),
-            self.store.clone(),
-            self.account.clone(),
-            started,
-            self.outbox,
-        );
+        self.keep_subscribed(self.clock.now(), false).await?;
         let clock = self.clock.clone();
         let interval = clock.sleep(poll);
-        tokio::pin!(alarm, interval);
+        tokio::pin!(interval);
         loop {
             if self.socket.is_none() {
                 match open_socket(
@@ -376,7 +362,6 @@ impl Listener {
                 alert = socket.next() => Step::Alert(alert),
                 () = self.clock.sleep_until(rearm) => Step::Rearm,
                 () = &mut interval => Step::Interval,
-                () = &mut alarm => Step::Due,
                 () = cancel.cancelled() => Step::Cancel,
             };
             match step {
@@ -403,7 +388,6 @@ impl Listener {
                     return Ok(Woke::Interval);
                 }
                 Step::Interval => return Ok(Woke::Interval),
-                Step::Due => return Ok(Woke::Due),
                 Step::Cancel => return Err(RuntimeError::Cancelled),
             }
         }

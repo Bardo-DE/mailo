@@ -5,29 +5,19 @@
 //! depends on another.
 
 use crate::runtime::RuntimeError;
-use crate::runtime::error::Logged;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{FolderWork, MailboxRef, MessageId, OutboxId, Patch, ProtoOp, RemoteRef, Retry};
 use mail_logic::contact::learn::Submission;
 use mail_logic::dispatch::{Answered, Dispatch};
-use mail_net::time::Clock;
 use mail_store::outbox::{Settle, Settled};
 use mail_store::{Store, StoreError, contact, draft, folder, message, outbox, remote};
-use std::sync::Arc;
-use std::time::Duration;
-
-/// How often a waiting watch looks in the outbox for a send that has come due, unless it is told
-/// otherwise: local and cheap, one indexed query and no network.
-pub const OUTBOX_LOOK: Duration = Duration::from_secs(15);
 
 /// What ended a wait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Woke {
     /// The server said something changed.
     Mail,
-    /// Something in the outbox came due: a scheduled send, or one whose grace for Undo ran out.
-    Due,
     /// The interval ran out, the server ended its IDLE without news, or the IDLE was held for
     /// [`IDLE_REARM`].
     Interval,
@@ -359,44 +349,6 @@ pub async fn keep_server_sizes(
     message::hold_server_sizes(&mut write, &sized).await?;
     write.commit().await?;
     Ok(())
-}
-
-/// Resolves when a never-tried outbox entry that was not yet due at `after` becomes due.
-///
-/// Looks again every `every`, so a send queued after the wait began is noticed; between looks it
-/// sleeps until the earliest time it knows of, so a known one is not late by the interval.
-pub async fn due_alarm(
-    clock: Clock,
-    store: Arc<Store>,
-    account: AccountId,
-    after: Timestamp,
-    every: Duration,
-) {
-    loop {
-        let now = clock.now();
-        let next = next_attempt(&store, &account, after)
-            .await
-            .or_log("the outbox's next attempt could not be read")
-            .flatten();
-        if next.is_some_and(|at| at <= now) {
-            return;
-        }
-        let until = next
-            // a time already past, or too far to count, has no wait
-            .and_then(|at| std::time::Duration::try_from(at.duration_since(now)).ok())
-            .map_or(every, |left| left.min(every));
-        clock.sleep(until).await;
-    }
-}
-
-/// When the first never-tried entry of `account` that was not due at `after` comes due.
-async fn next_attempt(
-    store: &Store,
-    account: &AccountId,
-    after: Timestamp,
-) -> Result<Option<Timestamp>, StoreError> {
-    let mut read = store.read().await?;
-    outbox::next_fresh(&mut read, account, after).await
 }
 
 /// How much of an account a pass looks at.

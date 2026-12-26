@@ -1,14 +1,10 @@
-//! Waiting between passes, and coming back early for a send that has come due.
+//! Waiting between passes: parked in IDLE, or asleep for a poll interval.
 //!
-//! A watch spends almost all of its life here: parked in IDLE, or asleep for a poll interval.
-//! Either can last half an hour, and a send the user scheduled for nine o'clock that left at
-//! twenty-five past because the server had nothing to say in between is a send that did not
-//! happen when it was asked to. So the wait is a race between the server and the outbox, and
-//! the outbox side is local: a query against the store, never a connection.
+//! What the outbox has due is not waited for here: the scheduler asks for a pass when a send comes
+//! due ([`crate::schedule`]), whatever the account's connection is doing.
 
 use super::{ImapEngine, Notify};
 use crate::runtime::RuntimeError;
-use crate::runtime::pass::due_alarm;
 use crate::runtime::{IDLE_REARM, Woke};
 use mail_domain::{MailboxRef, WatchMode};
 use std::time::Duration;
@@ -17,8 +13,6 @@ use tokio_util::sync::CancellationToken;
 /// Why a held IDLE was ended from this side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ended {
-    /// The outbox has something due.
-    Due,
     /// It was held for [`IDLE_REARM`].
     Rearm,
     /// The caller asked the wait to stop.
@@ -26,45 +20,26 @@ enum Ended {
 }
 
 impl ImapEngine {
-    /// Wait for new mail, the way the server prefers, or until the outbox has something due.
+    /// Wait for new mail, the way the server prefers.
     ///
-    /// IDLE where the server offers it, raced against the outbox and held for at most
-    /// [`IDLE_REARM`]; `poll` otherwise, and after an IDLE the server ended without news. When the
-    /// outbox or the re-arm wins an IDLE, the session is interrupted in protocol — `DONE` rather
-    /// than a dropped socket — through the same path as cancellation.
-    ///
-    /// Only sends queued before the wait began are known by time; one queued later, by another
-    /// process, is noticed within [`super::Schedule::outbox`]. Reads the engine's clock, as a
-    /// watch must: it outlives any `now` it could be handed.
+    /// IDLE where the server offers it, held for at most [`IDLE_REARM`]; `poll` otherwise, and
+    /// after an IDLE the server ended without news. A held IDLE that is due to be issued again is
+    /// ended in protocol (`DONE` rather than a dropped socket), through the same path as
+    /// cancellation. Reads the engine's clock, as a watch must: it outlives any `now` it could be
+    /// handed.
     pub async fn wait(
         &mut self,
         mailbox: &MailboxRef,
         cancel: &CancellationToken,
         poll: Duration,
     ) -> Result<Woke, RuntimeError> {
-        let started = self.clock.now();
-        let (clock, store, account, every) = (
-            self.clock.clone(),
-            self.courier.store.clone(),
-            self.courier.account.clone(),
-            self.cadence.outbox,
-        );
-        let alarm = || {
-            due_alarm(
-                clock.clone(),
-                store.clone(),
-                account.clone(),
-                started,
-                every,
-            )
-        };
+        let clock = self.clock.clone();
         let learning = self.notifies() == Notify::Unasked;
 
         // An account that keeps its mail here has no server to park in IDLE on, whatever its
         // stored capabilities say: it only ever sleeps.
         let server = self.courier.plan.incoming.caps().has_server;
         if server && matches!(self.caps().watch, WatchMode::Idle) {
-            let alarm = alarm();
             // IDLE is not held for ever: past `IDLE_REARM` it is ended in protocol and the wait
             // returns, so the next one issues it again on a fresh connection, and the pass in
             // between proves the account is reachable rather than assuming it.
@@ -73,15 +48,11 @@ impl ImapEngine {
             // Scoped, so the watch lets go of the engine before the arms below read it.
             let (ended, result) = {
                 let watched = self.watch(mailbox, &inner);
-                tokio::pin!(watched, alarm, rearm);
+                tokio::pin!(watched, rearm);
                 let mut ended = None;
                 let result = loop {
                     tokio::select! {
                         result = &mut watched => break result,
-                        () = &mut alarm, if ended.is_none() => {
-                            ended = Some(Ended::Due);
-                            inner.cancel();
-                        }
                         () = &mut rearm, if ended.is_none() => {
                             ended = Some(Ended::Rearm);
                             inner.cancel();
@@ -95,9 +66,6 @@ impl ImapEngine {
                 (ended, result)
             };
             match (ended, result) {
-                // Interrupted for the outbox. However the session wound down — a clean `DONE`, or
-                // abandoned after one more exchange — the send is what matters now.
-                (Some(Ended::Due), Ok(_) | Err(RuntimeError::Cancelled)) => return Ok(Woke::Due),
                 // Held as long as IDLE should be, and ended for it: a look at the account, as a
                 // JMAP stream that reaches its hold is. No floor: this is not a busy mailbox.
                 (Some(Ended::Rearm), Ok(_) | Err(RuntimeError::Cancelled)) => {
@@ -119,7 +87,6 @@ impl ImapEngine {
 
         tokio::select! {
             () = clock.sleep(poll) => Ok(Woke::Interval),
-            () = alarm() => Ok(Woke::Due),
             () = cancel.cancelled() => Err(RuntimeError::Cancelled),
         }
     }

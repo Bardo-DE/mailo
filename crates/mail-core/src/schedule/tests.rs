@@ -6,6 +6,7 @@ use crate::runtime::fetch::{First, Pause, Step};
 use mail_domain::SyncCursor;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{MailboxRef, Retry};
+use mail_store::testing::{add, queue_until};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -97,7 +98,6 @@ fn what_a_watch_hears_is_what_the_link_is_told() {
     let table = [
         (Heard::Established, Event::Live(Live::Pushed)),
         (Heard::Mail, Event::Start(Trigger::Push)),
-        (Heard::Due, Event::Start(Trigger::Poll)),
         (Heard::Interval, Event::Start(Trigger::Poll)),
     ];
     for (heard, event) in table {
@@ -918,4 +918,80 @@ async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
     let ran = tokio::time::timeout(Duration::from_millis(300), scheduler.run(&mut rx)).await;
     assert!(ran.is_err(), "the run ended with nothing left to fetch");
     assert_eq!(host.runs(), 1, "a refused account is not tried again");
+}
+
+/// A host on the system's clock. The store answers on a thread of its own, which a paused clock
+/// does not wait for, so what is due by the store is told in real time.
+fn in_real_time() -> Arc<Scripted> {
+    Arc::new(Scripted {
+        clock: Clock::system(),
+        ..Scripted::ending(finished())
+    })
+}
+
+/// However an account is checked, what it has queued is asked for when it is due and not before,
+/// once: queued before the scheduler began, or while it runs.
+#[tokio::test]
+async fn what_comes_due_is_asked_for_then_however_the_account_is_checked() {
+    let soon = SignedDuration::from_millis(400);
+    for interval in [Duration::from_secs(24 * 3600), MANUALLY] {
+        let host = in_real_time();
+        let (_dir, store) = mail_store::testing::open().await;
+        let store = Arc::new(store);
+        add(&store, &acct_account(), "me@example.test").await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let first = host.clock.now() + soon;
+        queue_until(&store, &acct_account(), first).await;
+        let scheduler = Scheduler::new(
+            host.clone(),
+            store.clone(),
+            one_account(current(Live::Polling)),
+            BTreeMap::from([(acct_account(), interval)]),
+            tx.clone(),
+        );
+        let driver = async {
+            eventually("the first asked for", || host.runs() == 1).await;
+            assert!(host.clock.now() >= first, "early: {interval:?}");
+            let second = host.clock.now() + soon;
+            queue_until(&store, &acct_account(), second).await;
+            eventually("one queued while it ran", || host.runs() == 2).await;
+            assert!(host.clock.now() >= second, "early: {interval:?}");
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(host.runs(), 2, "asked for again: {interval:?}");
+        };
+        tokio::select! {
+            _ = scheduler.run(&mut rx) => panic!("the scheduler ended on its own"),
+            () = driver => {}
+        }
+    }
+}
+
+/// An account checked only by hand is given no first pass, so what was already due when the
+/// scheduler began, as after a night with mailo closed, is asked for by itself.
+#[tokio::test]
+async fn what_was_due_before_an_account_checked_manually_was_seen_leaves_at_once() {
+    let host = in_real_time();
+    let (_dir, store) = mail_store::testing::open().await;
+    add(&store, &acct_account(), "me@example.test").await;
+    let night = host.clock.now() - SignedDuration::from_hours(8);
+    queue_until(&store, &acct_account(), night).await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let scheduler = Scheduler::new(
+        host.clone(),
+        Arc::new(store),
+        BTreeMap::new(),
+        BTreeMap::new(),
+        tx.clone(),
+    );
+    let driver = async {
+        tx.send(Note::Accounts(vec![(acct_account(), MANUALLY)]))
+            .unwrap();
+        eventually("its pass", || host.runs() == 1).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(host.runs(), 1, "asked for again and again");
+    };
+    tokio::select! {
+        _ = scheduler.run(&mut rx) => panic!("the scheduler ended on its own"),
+        () = driver => {}
+    }
 }

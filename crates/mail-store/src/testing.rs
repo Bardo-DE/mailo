@@ -487,6 +487,24 @@ pub async fn bare_outbox(store: &Store, account: &AccountId) -> mail_domain::Out
     mail_domain::OutboxId::from_i64(id)
 }
 
+/// Queues, and commits, a change of `account`'s that names no message, due at `due`.
+pub async fn queue_until(store: &Store, account: &AccountId, due: Timestamp) {
+    use mail_domain::{ChangeId, Patch, ProtoOp, RemoteIntent};
+    committed!(store, w => crate::outbox::enqueue(&mut w, &crate::outbox::Queued {
+        account,
+        op: &ProtoOp::Destroy { remotes: Vec::new() },
+        intent: &RemoteIntent::Destroy { messages: Vec::new() },
+        raw: None,
+        messages: &[],
+        undo: &Patch { id: ChangeId::generate(), changes: Vec::new() },
+        undo_blobs: &[],
+        forward: None,
+        now: due,
+    })
+    .await
+    .unwrap());
+}
+
 /// Writes and commits the folders at `paths` of `account`.
 pub async fn folders(store: &Store, account: &AccountId, paths: &[&str]) {
     committed!(store, w => for path in paths {

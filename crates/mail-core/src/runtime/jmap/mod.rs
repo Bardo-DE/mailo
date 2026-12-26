@@ -3,7 +3,6 @@
 //! backend's, and what is kept is the courier's.
 
 use crate::runtime::courier::Courier;
-use crate::runtime::pass::due_alarm;
 use crate::runtime::sending::Login;
 use crate::runtime::{RuntimeError, Searched, SyncReport, Woke};
 use jiff::Timestamp;
@@ -26,8 +25,6 @@ pub struct JmapEngine {
     server: Jmap,
     courier: Courier,
     pushes: bool,
-    /// How often a waiting watch looks in the outbox for a send that has come due.
-    outbox_every: Duration,
     /// What time it is and how a wait is timed: the program's, or a test's paused one.
     clock: Clock,
 }
@@ -68,7 +65,6 @@ impl JmapEngine {
                 plan,
             },
             pushes: false,
-            outbox_every: Duration::from_secs(15),
             clock,
         })
     }
@@ -154,7 +150,7 @@ impl JmapEngine {
         Ok(self.server.reply(vacation, self.clock.now()).await?)
     }
 
-    /// Wait for news from the server, a send coming due, or `poll`, whichever is first.
+    /// Wait for news from the server or `poll`, whichever is first.
     ///
     /// Push where the session names an event source; a plain sleep otherwise, and after a
     /// stream that ended without news. Reads the wall clock, as a watch must.
@@ -163,14 +159,6 @@ impl JmapEngine {
         cancel: &CancellationToken,
         poll: Duration,
     ) -> Result<Woke, RuntimeError> {
-        let alarm = due_alarm(
-            self.clock.clone(),
-            self.courier.store.clone(),
-            self.courier.account.clone(),
-            self.clock.now(),
-            self.outbox_every,
-        );
-        tokio::pin!(alarm);
         if self.pushes {
             let since = self.courier.cursor().await?;
             tokio::select! {
@@ -179,13 +167,11 @@ impl JmapEngine {
                     // The stream ended without news: the interval below is the floor.
                     Heard::Nothing => {}
                 },
-                () = &mut alarm => return Ok(Woke::Due),
                 () = cancel.cancelled() => return Err(RuntimeError::Cancelled),
             }
         }
         tokio::select! {
             () = self.clock.sleep(poll) => Ok(Woke::Interval),
-            () = &mut alarm => Ok(Woke::Due),
             () = cancel.cancelled() => Err(RuntimeError::Cancelled),
         }
     }

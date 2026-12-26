@@ -5,7 +5,6 @@ mod wait;
 
 use crate::runtime::courier::{Courier, PartBudget};
 use crate::runtime::pass::Look;
-use crate::runtime::pass::OUTBOX_LOOK;
 use crate::runtime::sending::{self, Login};
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{RuntimeError, Searched, SyncReport};
@@ -41,12 +40,6 @@ pub struct Cadence {
     pub flags: Duration,
     /// Disappearances: the full address list, diffed against `remote_map`.
     pub expunges: Duration,
-    /// How often a waiting watch looks in the outbox for a send that has come due.
-    ///
-    /// Local and cheap — one indexed query, no network — and the bound on how late a send
-    /// scheduled by *another* process leaves: the watch only knows the times that were queued
-    /// when it began waiting, and this is how it notices the rest.
-    pub outbox: Duration,
 }
 
 impl Default for Cadence {
@@ -58,7 +51,6 @@ impl Default for Cadence {
             // Rarely: it is the most expensive of the three, and a message deleted elsewhere
             // lingering for a few minutes costs the user nothing.
             expunges: Duration::from_secs(900),
-            outbox: OUTBOX_LOOK,
         }
     }
 }

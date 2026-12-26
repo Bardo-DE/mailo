@@ -2,14 +2,13 @@
 //!
 //! The scheduler (`crate::schedule`) runs the passes, and wants only the waiting from
 //! here: one connection kept open (and, for an IMAP server with no `NOTIFY`, a few more for the
-//! folders besides the inbox), and a typed [`Heard`] each time the server, the outbox or the
-//! interval has something to say. [`SyncOps::listen`](crate::SyncOps) is that, built from the
+//! folders besides the inbox), and a typed [`Heard`] each time the server or the interval
+//! has something to say. [`SyncOps::listen`](crate::SyncOps) is that, built from the
 //! engine calls a pass makes (`ImapEngine::wait`, `JmapEngine::wait`) and the floor under
 //! them ([`super::poll_floor`]), so the window and `mailo watch` cannot disagree about how a
 //! server is waited on.
 //!
-//! It runs no pass and holds no lock on the store: [`crate::runtime::ImapEngine::wait`] looks
-//! at the outbox with one short query every few seconds and otherwise only sleeps on a socket.
+//! It runs no pass, reads nothing of the store while it waits, and only sleeps on a socket.
 //!
 //! # What can be waited on
 //!

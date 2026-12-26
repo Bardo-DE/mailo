@@ -42,15 +42,13 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 /// before it listens again.
 pub type Hold = watch::Receiver<u64>;
 
-/// What the server, the outbox or the clock said.
+/// What the server or the clock said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Heard {
     /// The connection is held and the server is being waited on.
     Established,
     /// The server said something changed.
     Mail,
-    /// Something in the outbox came due.
-    Due,
     /// The server ended its wait without news, or the interval ran out. Mail may have arrived
     /// in the gap between one wait and the next, so this is when a quiet account is looked at.
     Interval,
@@ -61,7 +59,6 @@ impl From<Woke> for Heard {
     fn from(woke: Woke) -> Self {
         match woke {
             Woke::Mail => Heard::Mail,
-            Woke::Due => Heard::Due,
             Woke::Interval => Heard::Interval,
         }
     }
@@ -72,10 +69,9 @@ pub fn event_for(heard: Heard) -> Event {
     match heard {
         Heard::Established => Event::Live(Live::Pushed),
         Heard::Mail => Event::Start(Trigger::Push),
-        // A send came due, or the wait ended without news. Neither is the server speaking, so
-        // neither is a push; both are a reason to look, which is the only polling a pushed
-        // account does.
-        Heard::Due | Heard::Interval => Event::Start(Trigger::Poll),
+        // The wait ended without news. That is not the server speaking, so it is no push, and it
+        // is a reason to look, which is the only polling a pushed account does.
+        Heard::Interval => Event::Start(Trigger::Poll),
     }
 }
 

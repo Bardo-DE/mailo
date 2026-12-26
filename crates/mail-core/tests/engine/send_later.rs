@@ -1,22 +1,19 @@
-//! Send later, against a submission server on a real socket: held until its time, stamped with
-//! the moment it leaves, and woken for by a watch that would otherwise sleep through it.
-//!
-//! The incoming server has no news, so an IDLE on it is ended by nothing but the outbox.
+//! Send later, against a submission server on a real socket: held until its time and stamped
+//! with the moment it leaves. When a pass is asked for it is the scheduler's.
 
 use crate::fixture::{IDENTITY, acct_account, idle_only, seed_identity};
-use crate::imap_fake::{self, Heard, Inbox};
+use crate::imap_fake::{self, Inbox};
 use jiff::{SignedDuration, Timestamp};
 use mail_auth::Credential;
 use mail_auth::SecretText;
 use mail_core::fixtures::{in_read, seed};
 use mail_core::runtime::ImapEngine;
 use mail_core::runtime::Woke;
-use mail_core::runtime::imap::Cadence;
 use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -121,8 +118,6 @@ fn identity() -> Identity {
 struct Fixture {
     store: Arc<Store>,
     engine: ImapEngine,
-    /// What the incoming server heard.
-    heard: Heard,
     delivered: Delivered,
     _dir: tempfile::TempDir,
 }
@@ -140,7 +135,7 @@ async fn fixture(watch: WatchMode) -> Fixture {
         )
         .unwrap();
     let (smtp_port, delivered) = smtp().await;
-    let (port, heard) = imap_fake::serve(Inbox {
+    let (port, _) = imap_fake::serve(Inbox {
         held: Vec::new(),
         answer: Arc::new(|_, want| panic!("nothing is here to fetch: {want:?}")),
     })
@@ -164,15 +159,10 @@ async fn fixture(watch: WatchMode) -> Fixture {
         imap_fake::backend(acct_account(), caps),
         store.clone(),
         secrets.clone(),
-    )
-    .with_cadence(Cadence {
-        outbox: Duration::from_millis(50),
-        ..Cadence::default()
-    });
+    );
     Fixture {
         store,
         engine,
-        heard,
         delivered,
         _dir: dir,
     }
@@ -328,96 +318,6 @@ async fn the_date_it_carries_is_when_it_left_not_when_it_was_written() {
     // Everything else is what was frozen: the body and the subject are untouched.
     assert!(message.contains("Subject: first thing"), "{message}");
     assert!(message.contains("good morning"), "{message}");
-}
-
-/// Wait with a poll interval far longer than the test, for a send due in a moment.
-async fn woken_for(
-    mode: WatchMode,
-) -> (
-    Result<Woke, mail_core::runtime::RuntimeError>,
-    Duration,
-    bool,
-) {
-    let mut it = fixture(mode).await;
-    // The clock starts where the due time is taken, not after the send is filed: on a loaded
-    // runner filing it took over 100 ms, and a wake exactly on time then read as early.
-    let started = Instant::now();
-    let soon = Timestamp::now() + SignedDuration::from_millis(300);
-    schedule(&it.store, soon).await;
-    let cancel = CancellationToken::new();
-    let inbox = MailboxRef {
-        account: acct_account(),
-        path: "INBOX".to_owned(),
-    };
-    let woke = tokio::time::timeout(
-        Duration::from_secs(10),
-        it.engine.wait(&inbox, &cancel, Duration::from_secs(300)),
-    )
-    .await
-    .expect("the wait slept through a send that came due");
-    let took = started.elapsed();
-    let ends = async {
-        while !it.heard.lock().unwrap().iter().any(|line| line == "DONE") {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    // The wait is over once `DONE` is sent, which is before the server has read it.
-    let interrupted = mode == WatchMode::Idle
-        && tokio::time::timeout(Duration::from_secs(5), ends)
-            .await
-            .is_ok();
-    (woke, took, interrupted)
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_watch_parked_in_idle_comes_back_for_a_send_that_came_due() {
-    let (woke, took, interrupted) = woken_for(WatchMode::Idle).await;
-    assert_eq!(woke.unwrap(), Woke::Due);
-    assert!(
-        took >= Duration::from_millis(250),
-        "woke before the send was due: {took:?}"
-    );
-    assert!(took < Duration::from_secs(3), "woke late: {took:?}");
-    assert!(
-        interrupted,
-        "the IDLE was dropped rather than ended in protocol"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_watch_that_polls_comes_back_for_it_too() {
-    let (woke, took, _) = woken_for(WatchMode::Poll {
-        every: Duration::from_secs(300),
-    })
-    .await;
-    assert_eq!(woke.unwrap(), Woke::Due);
-    assert!(took >= Duration::from_millis(250), "{took:?}");
-    assert!(took < Duration::from_secs(3), "{took:?}");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_send_scheduled_while_the_watch_waits_is_noticed() {
-    // Another process — `mailo send --at` in a terminal — queues it after the watch has already
-    // looked at the outbox and gone to sleep.
-    let mut it = fixture(WatchMode::Idle).await;
-    let store = it.store.clone();
-    let cancel = CancellationToken::new();
-    let inbox = MailboxRef {
-        account: acct_account(),
-        path: "INBOX".to_owned(),
-    };
-    let later = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        schedule(&store, Timestamp::now() + SignedDuration::from_millis(150)).await;
-    });
-    let woke = tokio::time::timeout(
-        Duration::from_secs(10),
-        it.engine.wait(&inbox, &cancel, Duration::from_secs(300)),
-    )
-    .await
-    .expect("a send queued during the wait was never noticed");
-    later.await.unwrap();
-    assert_eq!(woke.unwrap(), Woke::Due);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
