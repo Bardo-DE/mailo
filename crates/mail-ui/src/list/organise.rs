@@ -51,7 +51,7 @@ pub fn turn(mut shell: Signal<Shell>) {
                     if let Some(place) = write.places.get_mut(at) {
                         *place = saved_place(&view);
                     }
-                    write.read_on(|reading| reading.focus = None);
+                    write.regrouped();
                 },
             );
         }
@@ -59,7 +59,7 @@ pub fn turn(mut shell: Signal<Shell>) {
             {
                 let mut write = shell.write();
                 write.single = kept_single(&write.single, &place, next);
-                write.read_on(|reading| reading.focus = None);
+                write.regrouped();
             }
             // Shown at once whatever the write does; a window with nowhere to write keeps it
             // until it closes.

@@ -100,11 +100,11 @@ pub struct Words {
 /// The alert's words: how much, from where, and that it cannot be undone.
 pub fn words(destroying: &Destroying) -> Words {
     let bin = destroying.bin.name();
-    let conversations = destroying.targets.len();
-    let title = match (destroying.reach, conversations) {
+    let title = match (destroying.reach, destroying.targets.as_slice()) {
         (Reach::Everything, _) => format!("Empty {bin}?"),
-        (Reach::Chosen, 1) => "Delete this conversation forever?".to_owned(),
-        (Reach::Chosen, n) => format!("Delete {n} conversations forever?"),
+        (Reach::Chosen, [On::Message(..)]) => "Delete this message forever?".to_owned(),
+        (Reach::Chosen, [_]) => "Delete this conversation forever?".to_owned(),
+        (Reach::Chosen, several) => format!("Delete {} conversations forever?", several.len()),
     };
     let messages = match destroying.messages {
         1 => "1 message".to_owned(),

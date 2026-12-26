@@ -11,8 +11,8 @@ mod redirect;
 pub use further::FurtherMenus;
 
 use crate::menu::{Floating, MenuItem, MenuKey, Right, anchor_for, menu_key, palette_groups};
+use crate::motion::act_all;
 use crate::motion::with_selection;
-use crate::motion::{act, act_all};
 use crate::picks::label_all;
 use crate::style::css;
 use crate::view::Shell;
@@ -336,7 +336,6 @@ pub fn LabelMenu(
             onpick: move |key: String| {
                 let client = crate::live::client();
                 let account = account.clone();
-                let summary = summary.clone();
                 // A label is one account's, so a picked row on another account is left alone.
                 let picked = with_selection(shell, on);
                 if key.starts_with("create:") {
@@ -386,13 +385,7 @@ pub fn LabelMenu(
                         else {
                             return;
                         };
-                        if targets.len() > 1 {
-                            label_all(&client, shell, &targets, which).await;
-                            return;
-                        }
-                        let worn = summary.labels.contains(&which);
-                        let wanted = if worn { Membership::Out } else { Membership::In };
-                        act(&client, shell, on, Op::Label(which, wanted));
+                        label_all(&client, shell, &targets, which).await;
                     });
                 });
             },

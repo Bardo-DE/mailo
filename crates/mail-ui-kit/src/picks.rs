@@ -33,19 +33,23 @@ pub async fn act_on_picked(
     listed: &[ThreadSummary],
 ) -> usize {
     let ids: Vec<ThreadId> = listed.iter().map(|summary| summary.id).collect();
-    let targets = shell.peek().acted_on(&ids);
+    let targets = shell
+        .peek()
+        .acted_on(&ids, &crate::motion::drawn_messages());
     let mut summaries: Vec<ThreadSummary> = Vec::with_capacity(targets.len());
     for on in &targets {
-        // A row listed has said what it is; one message's row is one of several of its
-        // conversation, so that is read.
-        let row = listed
-            .iter()
-            .find(|row| *on == On::Conversation(row.id))
-            .cloned();
-        summaries.extend(match row {
-            Some(row) => Some(row),
-            None => summary_of(client, *on).await,
-        });
+        // A conversation listed has said what it is, by each of its messages' rows where the list
+        // is of messages, as the bar over the list reads it; anything else is read.
+        let before = summaries.len();
+        summaries.extend(
+            listed
+                .iter()
+                .filter(|row| *on == On::Conversation(row.id))
+                .cloned(),
+        );
+        if summaries.len() == before {
+            summaries.extend(summary_of(client, *on).await);
+        }
     }
     match op_for_selection(action, &summaries) {
         Some(kind) => act_kind_all(client, shell, &targets, kind).await,
@@ -104,7 +108,9 @@ pub async fn mute_all(client: &Client, shell: Signal<Shell>, threads: &[On]) -> 
 /// the open one. `m`, and the pick bar's Mute.
 pub async fn mute_picked(client: &Client, shell: Signal<Shell>, listed: &[ThreadSummary]) -> usize {
     let ids: Vec<ThreadId> = listed.iter().map(|summary| summary.id).collect();
-    let targets = shell.peek().acted_on(&ids);
+    let targets = shell
+        .peek()
+        .acted_on(&ids, &crate::motion::drawn_messages());
     mute_all(client, shell, &targets).await
 }
 
@@ -140,7 +146,9 @@ fn run(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>, picking: Picking
             });
         }
         Picking::Restore => {
-            let targets = shell.peek().acted_on(&ids);
+            let targets = shell
+                .peek()
+                .acted_on(&ids, &crate::motion::drawn_messages());
             spawn(async move {
                 act_kind_all(&client, shell, &targets, OpKind::Restore).await;
             });

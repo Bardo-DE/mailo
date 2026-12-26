@@ -725,17 +725,22 @@ pub fn Reader(
         .iter()
         .map(|row| row.address.trim().to_lowercase())
         .collect();
-    let toolbar = tools::toolbar_ops(&mail_core::client::conversation::allowed_actions(
-        &loaded.summary,
-    ));
+    // What the toolbar acts on: the message shown alone, or the conversation.
+    let meant = only
+        .and_then(|only| shown.iter().find(|(message, ..)| message.id == only))
+        .map_or_else(
+            || loaded.summary.clone(),
+            |(message, ..)| mail_core::client::conversation::alone(message, &loaded.summary),
+        );
+    let toolbar = tools::toolbar_ops(&mail_core::client::conversation::allowed_actions(&meant));
     rsx! {
         div { class: css::reader_head,
             div { class: shared::head_row,
                 div { class: shared::bar_tools,
                     if tools {
-                        tools::ReaderTools { summary: loaded.summary.clone(), ops: toolbar.clone(), shell }
+                        tools::ReaderTools { summary: meant.clone(), ops: toolbar.clone(), shell }
                         tools::ReaderMore {
-                            summary: loaded.summary.clone(),
+                            summary: meant.clone(),
                             toolbar: toolbar.clone(),
                             peek: (place == ReaderIn::Pane).then_some(peek),
                             shell,

@@ -9,10 +9,9 @@
 //! read ones beside them, by the same filter, compiled the same way, as the conversations it
 //! lists otherwise.
 //!
-//! A row is still the conversation's to act on: its summary carries the conversation's id, so
-//! opening, picking and every action reach the conversation as they do from its own row. Which
-//! message the row stands for travels beside it ([`Single::message`]), and the reader shows that
-//! one alone.
+//! A row's summary carries the conversation's id, so opening and picking reach the conversation.
+//! Which message the row stands for travels beside it ([`Single::message`]): the reader shows
+//! that one alone, and an action on the row is on that message ([`mail_domain::On::Message`]).
 
 use crate::error::CoreError;
 use jiff::Timestamp;

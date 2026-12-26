@@ -1,6 +1,6 @@
 //! The reader's consent to remote images, as the network sees it.
 //!
-//! The reader decides, message by message: "Show images" (`Shell::show_remote_images`: per
+//! The reader decides, message by message: "Show images" (`Reading::show_remote_images`: per
 //! thread, never persisted, revoked by opening, selecting or closing), or the person's standing
 //! consent in the settings (`reading.remote_images` and its trusted senders, `reading::images`).
 //! This is where that decision is held for whoever answers the

@@ -45,7 +45,8 @@ pub fn place_name(place: &Place) -> &str {
 }
 
 /// The place to have chosen once the places are `next`, the window having had `was` with `selected`
-/// chosen: the same place, found again by its source, and none when it has gone. The VIPs place is drawn only while somebody is a VIP, so with the
+/// chosen: the same place, found again by what it is, whatever a rename or an edited
+/// view has it list now, and none when it has gone. The VIPs place is drawn only while somebody is a VIP, so with the
 /// last one removed it goes from the sidebar and the choice goes to the Inbox, not to a list the
 /// sidebar no longer shows.
 pub fn selected_after(
@@ -67,7 +68,7 @@ pub fn selected_after(
             return Some(at);
         }
     }
-    current.and_then(|was| next.iter().position(|place| place.source == was.source))
+    current.and_then(|was| next.iter().position(|place| place.id == was.id))
 }
 
 /// What a Mute button or menu item says for these conversations: what pressing it would do.
@@ -699,6 +700,9 @@ pub struct Shell {
     /// What the reader shows. `None` is nothing open. Changed by [`Self::open`],
     /// [`Self::open_message`] and [`Self::close`]; what belongs to it goes with it.
     pub reading: Option<Reading>,
+    /// The one conversation a window of its own is on, which stays open in it: closing starts its
+    /// reading over.
+    pub only: Option<ThreadId>,
     /// Whether the window has room for the list or the reader, not both.
     pub one_pane: bool,
     /// The conversation left by going back to the list from the reader where the two are not
@@ -886,6 +890,7 @@ impl Default for Shell {
             search: String::new(),
             filter_row: crate::quick::Row::default(),
             reading: None,
+            only: None,
             single: Vec::new(),
             picked: Picked::none(),
             wanted: None,
@@ -1329,6 +1334,7 @@ impl Shell {
     pub fn on(thread: ThreadId) -> Self {
         Self {
             reading: Some(Reading::of(thread)),
+            only: Some(thread),
             ..Self::default()
         }
     }
@@ -1433,12 +1439,19 @@ impl Shell {
         true
     }
 
+    /// The list lists the other of conversations and single messages now: what was one message's
+    /// row, open or gone back from, is its conversation's.
+    pub fn regrouped(&mut self) {
+        self.read_on(|reading| reading.focus = None);
+        self.rested = self.rested.map(|on| On::Conversation(on.thread()));
+    }
+
     /// Close the reader.
     ///
     /// Consent is per thread, so closing revokes it the way [`Self::open`] and
     /// [`Self::select`] do. A remote image is a read receipt.
     pub fn close(&mut self) {
-        self.reading = None;
+        self.reading = self.only.map(Reading::of);
     }
 
     /// A click on a conversation's row, among the listed `ids`: a plain one opens it, Ctrl
@@ -1576,14 +1589,20 @@ impl Shell {
 
     /// What an action from the keyboard is on, in list order: the picked conversations, or, with
     /// nothing picked, what is open, which the reader shows whether or not it is still
-    /// listed. One gone back from is only its row, and nothing once that is gone.
-    pub fn acted_on(&self, ids: &[ThreadId]) -> Vec<On> {
+    /// listed. One gone back from is only its row, and nothing once that is gone from the listed
+    /// `ids`, or, for one message's own row, from the `messages` listed.
+    pub fn acted_on(&self, ids: &[ThreadId], messages: &[MessageId]) -> Vec<On> {
         if self.picked.any(ids) {
             return self.chosen(ids);
         }
         let open = self.opened().is_some();
         self.on_row()
-            .filter(|on| open || ids.contains(&on.thread()))
+            .filter(|on| {
+                open || on.message().map_or_else(
+                    || ids.contains(&on.thread()),
+                    |message| messages.contains(&message),
+                )
+            })
             .into_iter()
             .collect()
     }
@@ -2585,22 +2604,67 @@ mod keyboard {
     }
 
     #[test]
+    fn a_message_gone_back_from_is_acted_on_only_while_its_row_is_listed() {
+        let (thread, message) = (ThreadId::generate(), MessageId::generate());
+        let on = On::Message(thread, message);
+        let mut shell = Shell::default();
+        shell.rest_on(on);
+        assert_eq!(shell.acted_on(&[thread], &[message]), [on]);
+        // Its conversation is still listed, by another of its messages.
+        assert_eq!(shell.acted_on(&[thread], &[MessageId::generate()]), []);
+        shell.regrouped();
+        assert_eq!(shell.acted_on(&[thread], &[]), whole(&[thread]));
+    }
+
+    #[test]
+    fn a_window_of_one_conversation_keeps_it_open() {
+        let thread = ThreadId::generate();
+        let mut shell = Shell::on(thread);
+        shell.read_on(|reading| reading.show_remote_images = true);
+        shell.close();
+        assert_eq!(shell.opened(), Some(thread));
+        assert!(
+            !shell.shows_images(),
+            "consent goes with the reading closed"
+        );
+    }
+
+    #[test]
+    fn a_saved_view_edited_elsewhere_stays_the_place_chosen() {
+        let view = |filter| Place {
+            id: PlaceId::View(ViewId::from_uuid(uuid::Uuid::from_u128(7))),
+            name: "Mine".to_owned(),
+            source: Source::Mail(filter),
+            unread: None,
+        };
+        let mut shell = Shell::default();
+        let mut places = shell.places.clone();
+        places.push(view(Filter::All));
+        let at = places.len() - 1;
+        shell.replace_places(places.clone());
+        shell.select(at);
+        places[at] = view(Filter::Vip);
+        shell.replace_places(places);
+        assert_eq!(shell.selected, at);
+    }
+
+    #[test]
     fn a_selection_is_the_place_s_and_a_plain_click_replaces_it() {
         let ids: Vec<ThreadId> = (0..4).map(|_| ThreadId::generate()).collect();
         let mut shell = Shell::default();
         shell.click(ids[1], Click::Plain, &ids);
         assert_eq!(
-            shell.acted_on(&ids),
+            shell.acted_on(&ids, &[]),
             whole(&ids[1..2]),
             "the open one alone"
         );
         assert_eq!(
-            shell.acted_on(&ids[2..]),
+            shell.acted_on(&ids[2..], &[]),
             whole(&ids[1..2]),
             "off the list, still on screen"
         );
         shell.click(ids[3], Click::Range, &ids);
-        assert_eq!(shell.acted_on(&ids), whole(&ids[1..]));
+        assert_eq!(shell.acted_on(&ids, &[]), whole(&ids[1..]));
         assert!(shell.is_selected(ids[2], &ids));
         assert!(!shell.is_selected(ids[0], &ids));
         // A press on a picked row means the selection; on another row, that row.
@@ -2621,12 +2685,12 @@ mod keyboard {
         // Another place: nothing picked, whatever the new list holds.
         shell.select(1);
         assert!(!shell.picked.any(&ids));
-        assert_eq!(shell.acted_on(&ids), Vec::<On>::new());
+        assert_eq!(shell.acted_on(&ids, &[]), Vec::<On>::new());
         // Picked again, then a plain click: that row, open, and nothing picked.
         shell.pick_all(&ids);
-        assert_eq!(shell.acted_on(&ids), whole(&ids));
+        assert_eq!(shell.acted_on(&ids, &[]), whole(&ids));
         shell.click(ids[0], Click::Plain, &ids);
-        assert_eq!(shell.acted_on(&ids), whole(&ids[..1]));
+        assert_eq!(shell.acted_on(&ids, &[]), whole(&ids[..1]));
         assert!(!shell.picked.any(&ids));
         // Esc: the picks go, the reader stays.
         shell.extend(Toward::Next, &ids);

@@ -86,6 +86,15 @@ fn destroying(reach: Reach, threads: usize, messages: usize) -> Destroying {
 }
 
 #[test]
+fn deleting_one_message_asks_about_that_message() {
+    let one = Destroying {
+        targets: vec![On::Message(ThreadId::generate(), MessageId::generate())],
+        ..destroying(Reach::Chosen, 1, 1)
+    };
+    assert_eq!(words(&one).title, "Delete this message forever?");
+}
+
+#[test]
 fn the_sheet_names_the_count_and_says_it_cannot_be_undone() {
     // (reach, conversations, messages, title, confirm)
     const CASES: &[(Reach, usize, usize, &str, &str)] = &[
