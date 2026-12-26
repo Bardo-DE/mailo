@@ -293,7 +293,11 @@ fn PlaceRow(
     let on = shell.read().place_selected(index);
     let count = badges().get(index).copied().flatten();
     let state = use_hook(motion);
-    let accepts = shell.read().places.get(index).is_some_and(drag::accepts);
+    let accepts = state.is_some_and(|state| {
+        let shell = shell.read();
+        let place = shell.places.get(index);
+        place.is_some_and(|place| drag::accepts(&state.drag.read(), place))
+    });
     let drop = state.map_or(DropState::Idle, |state| drop_of(&state, index, accepts));
     // A label's row wears the label's colour, and its right-click menu edits it.
     let mut editing = use_signal(|| false);

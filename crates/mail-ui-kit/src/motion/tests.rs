@@ -1,7 +1,7 @@
 //! The parts of motion that need no window drawn: where a drag may drop, how an Undo pressed
 //! before its action is done waits for it, and where a window's motion state is found.
 
-use super::drag::{drop_op, view_kind};
+use super::drag::{Drag, accepts, drop_op, view_kind};
 use mail_domain::*;
 
 #[test]
@@ -39,6 +39,34 @@ fn what_each_place_accepts() {
         drop_op(&view_kind(&labelled)),
         Some(Op::Label(label, Membership::In))
     );
+}
+
+/// A row lights only the places its own menu would take it to: one in Trash is put back, not
+/// archived, and nothing is lit where it already is.
+#[test]
+fn a_dragged_row_lights_the_places_it_can_go_from_where_it_is() {
+    use mail_domain::OpKind::{Archive, Restore, Spam, Trash};
+    let places = crate::view::default_places();
+    let lit = |offered: &[OpKind]| {
+        let drag = Drag::Live {
+            on: On::Conversation(ThreadId::generate()),
+            offered: offered.to_vec(),
+            subject: String::new(),
+            sender: String::new(),
+            at: (0.0, 0.0),
+            target: None,
+        };
+        ["Inbox", "Archive", "Trash", "Spam", "Starred"]
+            .into_iter()
+            .filter(|name| {
+                places
+                    .iter()
+                    .any(|place| crate::view::place_name(place) == *name && accepts(&drag, place))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lit(&[Archive, Spam, Trash]), ["Archive", "Trash", "Spam"]);
+    assert_eq!(lit(&[Restore, Spam]), ["Inbox", "Spam"]);
 }
 
 /// An Undo pressed before the write it means is done waits for it, and takes that gesture back,

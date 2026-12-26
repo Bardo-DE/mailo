@@ -13,6 +13,7 @@ use super::{Motion, act_all, motion, with_selection};
 use crate::view::{Place, Shell, Source};
 use dioxus::prelude::*;
 use mail_domain::*;
+use mail_logic::conversation::allowed_actions;
 use mail_logic::mailbox_filter::role_of;
 use ui_components::prelude::*;
 
@@ -31,6 +32,8 @@ pub enum Drag {
     /// Following the pointer.
     Live {
         on: On,
+        /// What may be done to it where it is, as its row offers.
+        offered: Vec<OpKind>,
         subject: String,
         sender: String,
         at: (f64, f64),
@@ -70,9 +73,31 @@ pub(crate) fn drop_op(kind: &ViewKind) -> Option<Op> {
     }
 }
 
-/// Whether a place takes drops at all. The sidebar lights only these while a drag is live.
-pub fn accepts(place: &Place) -> bool {
-    drop_op(&view_kind(place)).is_some()
+/// Whether `place` takes what `drag` carries: a drop there means something, and what is dragged
+/// offers it where it is. The sidebar lights only these.
+pub fn accepts(drag: &Drag, place: &Place) -> bool {
+    let Drag::Live { offered, .. } = drag else {
+        return false;
+    };
+    match drop_op(&view_kind(place)) {
+        Some(Op::Archive) => offered.contains(&OpKind::Archive),
+        Some(Op::Trash) => offered.contains(&OpKind::Trash),
+        Some(Op::Spam) => offered.contains(&OpKind::Spam),
+        Some(Op::Restore) => offered.contains(&OpKind::Restore),
+        other => other.is_some(),
+    }
+}
+
+/// What `summary`'s conversation offers, or the one `message` of it dragged by itself, by where
+/// it is.
+fn offered(summary: &ThreadSummary, message: Option<&Message>) -> Vec<OpKind> {
+    let mailboxes = message.map_or(summary.mailboxes, |message| {
+        [message.mailbox].into_iter().collect()
+    });
+    allowed_actions(&ThreadSummary {
+        mailboxes,
+        ..summary.clone()
+    })
 }
 
 /// A press on a row.
@@ -99,12 +124,20 @@ pub fn moved(at: (f64, f64), held: bool) {
             // Read off the frame; the drag goes live when the conversation is in.
             state.drag.set(Drag::Reading { on });
             spawn(async move {
-                let read = client.stored().thread(on.thread()).await;
+                let read = async {
+                    let loaded = client.stored().thread(on.thread()).await?;
+                    let message = match on.message() {
+                        Some(message) => Some(client.stored().message(message).await?),
+                        None => None,
+                    };
+                    Ok::<_, mail_core::client::CallError>((loaded, message))
+                }
+                .await;
                 // Let go or cancelled meanwhile: nothing is left to go live.
                 if !matches!(*state.drag.peek(), Drag::Reading { on: reading } if reading == on) {
                     return;
                 }
-                let Ok(loaded) = read else {
+                let Ok((loaded, message)) = read else {
                     state.drag.set(Drag::Idle);
                     return;
                 };
@@ -114,6 +147,7 @@ pub fn moved(at: (f64, f64), held: bool) {
                 );
                 state.drag.set(Drag::Live {
                     on,
+                    offered: offered(&loaded.summary, message.as_ref()),
                     subject: loaded.summary.subject,
                     sender,
                     at,

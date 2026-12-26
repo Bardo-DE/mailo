@@ -3,7 +3,7 @@
 //! the person puts it away.
 
 use jiff::Timestamp;
-use mail_domain::{AccountId, ProtoOp};
+use mail_domain::{AccountId, Keyword, ProtoOp, ReadState};
 use sqlx::Row;
 
 use crate::codec::{self, unreadable};
@@ -63,16 +63,22 @@ pub async fn remove(write: &mut Write, id: NotDoneId) -> Result<(), StoreError> 
 
 /// Whether `op` is a change the person made and would miss. Not a message's sending, which its
 /// draft says itself; not a draft's copy, which the next edit puts up again; and not what mailo
-/// marks by itself, that a message was read, answered or its receipt sent, which stays marked
-/// wherever it can be and is no news where it cannot.
+/// marks by itself, that a message was read, answered, forwarded or its receipt sent.
 fn missed(op: &ProtoOp) -> bool {
     !matches!(
         op,
         ProtoOp::Submit { .. }
             | ProtoOp::KeepDraft { .. }
             | ProtoOp::DropDraft { .. }
-            | ProtoOp::SetKeyword { .. }
-            | ProtoOp::SetFlags { star: None, .. }
+            | ProtoOp::SetKeyword {
+                keyword: Keyword::MdnSent | Keyword::Answered | Keyword::Forwarded,
+                ..
+            }
+            | ProtoOp::SetFlags {
+                read: Some(ReadState::Read),
+                star: None,
+                ..
+            }
     )
 }
 
