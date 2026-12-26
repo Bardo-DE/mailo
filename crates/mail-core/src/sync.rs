@@ -891,6 +891,7 @@ async fn pass_on<E: Driven>(
     // sync, each pass brings the inbox up to date before it moves on.
     let mut done = Done::default();
     for mailbox in mailboxes {
+        hold(engine.store(), &done).await;
         one_mailbox(engine, mailbox, account.keep, cancel, now, &mut done, emit).await?;
         // A refused sign-in ends the fetching, and so does a server that asks to be left alone
         // for a while: every other folder would be one more failed login.
@@ -934,10 +935,13 @@ async fn pass_on<E: Driven>(
             done.flags(&drained);
             done.notes(None, drained.needs_attention);
         }
-        // The pass's trouble and not its failure: what arrived was judged and is no longer
-        // marked, so this pass is the one that announces it.
+        // Nothing is lost with this pass, so it fails, or was stopped, as at any other step.
+        Err(e) if done.counts.arrived.is_empty() => return Err(PassFailure::of("", e)),
+        // What arrived was judged and is no longer marked: only this pass can announce it.
         Err(e) => {
-            done.trouble(None, e.retry(), e.to_string());
+            if !matches!(e, RuntimeError::Cancelled) {
+                done.trouble(None, e.retry(), e.to_string());
+            }
             done.counts.still_queued =
                 crate::runtime::courier::still_queued(engine.store(), &account.id, now).await;
         }
@@ -949,7 +953,8 @@ async fn pass_on<E: Driven>(
     //
     // Not after a refused sign-in or a rate limit, which would only add one more failed login
     // or one more request the server asked not to receive.
-    if engine.folders_unlisted().await
+    if !cancel.is_cancelled()
+        && engine.folders_unlisted().await
         && !report::needs_person(&done.trouble)
         && report::hold(&done.trouble).is_none()
     {
@@ -1102,6 +1107,7 @@ async fn one_mailbox<E: Driven>(
         .await;
     done.counts.headers_fetched += one.headers_fetched;
     done.counts.arrived.extend(one.arrived);
+    hold(engine.store(), done).await;
     done.notes(folder, one.needs_attention);
     say(emit, headers(done_count(one.headers_fetched)));
     // Named, because "cannot select" on a folder the server listed is worth seeing and is not a
@@ -1157,6 +1163,7 @@ async fn one_mailbox<E: Driven>(
             of: None,
         },
     );
+    hold(engine.store(), done).await;
     // Then, for an account kept offline in full, what the bodies left on the server, largest
     // last. Only once this pass had room to spare for bodies: while a first sync still has
     // messages to fetch, reading them comes before their attachments.
@@ -1164,6 +1171,23 @@ async fn one_mailbox<E: Driven>(
         remote_parts(engine, mailbox, cancel, done).await;
     }
     Ok(())
+}
+
+/// Says that this pass is still at work on the new mail it stored, so that another leaves it alone.
+/// Said between the steps of a pass, by the clock and not by when the pass began: a large mailbox
+/// takes long.
+async fn hold(store: &Store, done: &Done) {
+    if done.counts.arrived.is_empty() {
+        return;
+    }
+    let held = async {
+        let mut write = store.write().await?;
+        mail_store::unjudged::hold(&mut write, &done.counts.arrived, jiff::Timestamp::now())
+            .await?;
+        write.commit().await
+    };
+    held.await
+        .or_log("another pass may act on this one's new mail before its bodies are here");
 }
 
 /// A count of messages, as the `u32` a [`Progress`] carries.

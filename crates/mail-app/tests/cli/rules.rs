@@ -620,9 +620,9 @@ async fn mail_a_pass_stored_and_never_judged_is_judged_by_the_next() {
     assert!(report.counts.ruled.is_empty() && report.counts.arrived.is_empty());
 }
 
-/// Longer ago than a pass takes, so what was stored then was left behind.
+/// Longer ago than a pass leaves its new mail unheld, so what was stored then was left behind.
 fn some_time_ago() -> Timestamp {
-    Timestamp::now() - jiff::SignedDuration::from_mins(11)
+    Timestamp::now() - jiff::SignedDuration::from_mins(31)
 }
 
 /// Rules that cannot be read stop no mail from being announced, and it is announced once: when

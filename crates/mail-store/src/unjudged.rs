@@ -3,8 +3,9 @@
 //! writes what they came to, so a pass that ends between the two leaves it for another.
 //!
 //! Several passes can be at work on an account at once, a window's and a `mailo watch`'s. Each
-//! takes what it stored itself once it has its bodies, and of the rest only what has waited longer
-//! than a pass takes ([`LEFT_BEHIND`]): taken from under a pass still at work, a message would be
+//! takes what it stored itself once it has its bodies, and keeps hold of it until then ([`hold`]); of
+//! the rest it takes only what nobody has held for longer than a step of a pass takes
+//! ([`LEFT_BEHIND`]): taken from under a pass still at work, a message would be
 //! judged on its headers alone, and announced by whoever took it or by nobody.
 
 use jiff::{SignedDuration, Timestamp};
@@ -18,11 +19,12 @@ use crate::{StoreError, Write};
 const MARK: &str = include_str!("../sql/unjudged/mark.sql");
 const LIST: &str = include_str!("../sql/unjudged/list.sql");
 const CLEAR: &str = include_str!("../sql/unjudged/clear.sql");
+const HOLD: &str = include_str!("../sql/unjudged/hold.sql");
 const TELL: &str = include_str!("../sql/unjudged/tell.sql");
 
-/// How long after it was stored a message is taken by another pass than the one that stored it,
-/// which has then ended without taking it.
-pub const LEFT_BEHIND: SignedDuration = SignedDuration::from_mins(10);
+/// How long after it was stored or last held a message is taken by another pass than the one that
+/// stored it, which has then ended without taking it.
+pub const LEFT_BEHIND: SignedDuration = SignedDuration::from_mins(30);
 
 /// A message that has arrived and was taken to be judged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +86,22 @@ pub async fn take(
         });
     }
     Ok(taken)
+}
+
+/// Says at `now` that the pass that stored `messages` is still at work and will take them.
+pub async fn hold(
+    write: &mut Write,
+    messages: &[MessageId],
+    now: Timestamp,
+) -> Result<(), StoreError> {
+    for message in messages {
+        sqlx::query(HOLD)
+            .bind(codec::millis(now))
+            .bind(codec::id_blob(message.as_uuid()))
+            .execute(write.connection())
+            .await?;
+    }
+    Ok(())
 }
 
 /// Says that `messages` were announced and are still to be judged, so that whoever judges them does

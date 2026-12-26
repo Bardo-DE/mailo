@@ -1004,12 +1004,14 @@ pub async fn save(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
     follow_on_server(write, draft, draft.updated).await
 }
 
-/// Store a draft just started to be written in, with `words` of the person's in it. With none yet
-/// it stays here until it is saved: a reply that was only opened is not something to find in
-/// Drafts on another device.
+/// Store a draft just started to be written in, with `words` of the person's in it. With none yet,
+/// and nobody but whom it answers to send it to, it stays here until it is saved: a reply that was
+/// only opened is not something to find in Drafts on another device.
 pub(crate) async fn start(write: &mut Write, draft: &Draft, words: &str) -> Result<(), CoreError> {
     put(write, draft).await?;
-    if words.trim().is_empty() {
+    let to_nobody = draft.to.is_empty() && draft.cc.is_empty() && draft.bcc.is_empty();
+    let addressed = draft.in_reply_to.is_none() && !to_nobody;
+    if words.trim().is_empty() && !addressed {
         return Ok(());
     }
     follow_on_server(write, draft, draft.updated).await
@@ -1822,11 +1824,12 @@ mod server_copy_tests {
     }
 
     #[tokio::test]
-    async fn an_answer_that_was_only_opened_is_put_on_the_server_once_it_is_written_in() {
+    async fn a_draft_that_was_only_opened_is_put_on_the_server_once_it_is_saved() {
         let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
         mail_store::testing::clear_outbox(&store).await;
         let opened = Draft {
             id: DraftId::generate(),
+            to: Vec::new(),
             ..draft
         };
         let mut write = store.write().await.unwrap();
@@ -1834,6 +1837,21 @@ mod server_copy_tests {
         write.commit().await.unwrap();
         assert!(queued(&store).await.is_empty());
         saved(&store, &opened).await;
+        assert_eq!(queued(&store).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_draft_started_to_somebody_is_put_on_the_server_before_it_says_anything() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        mail_store::testing::clear_outbox(&store).await;
+        let started = Draft {
+            id: DraftId::generate(),
+            to: Address::all_in(&["ada@example.test"]),
+            ..draft
+        };
+        let mut write = store.write().await.unwrap();
+        start(&mut write, &started, "").await.unwrap();
+        write.commit().await.unwrap();
         assert_eq!(queued(&store).await.len(), 1);
     }
 

@@ -1173,11 +1173,11 @@ async fn only_new_mail_is_marked_as_arrived_and_it_is_taken_once() {
 }
 
 /// Two passes can be at work on an account at once. One stored a message and is still fetching its
-/// body: the other leaves it alone, until it has waited longer than a pass takes.
+/// body: the other leaves it alone, until nobody has held it for longer than a step of a pass takes.
 #[tokio::test]
 async fn what_another_pass_has_just_stored_is_left_to_it() {
     use mail_core::write::{Came, ingest_as};
-    use mail_store::unjudged::{LEFT_BEHIND, Unjudged, take, told};
+    use mail_store::unjudged::{LEFT_BEHIND, Unjudged, hold, take, told};
     let (_dir, store, raw) = fixture().await;
     let new = arriving(1, "ada@example.test", MailboxRole::Inbox, raw);
     let id = new.message.id;
@@ -1196,7 +1196,10 @@ async fn what_another_pass_has_just_stored_is_left_to_it() {
             .await
             .unwrap())
     };
-    let left = at(9) + LEFT_BEHIND;
+    in_write!(store, |write| hold(&mut write, &[id], at(10))
+        .await
+        .unwrap());
+    let left = at(10) + LEFT_BEHIND;
     let before = left - jiff::SignedDuration::from_secs(1);
     assert_eq!(by_another(before).await, []);
     in_write!(store, |write| told(&mut write, &[id]).await.unwrap());
