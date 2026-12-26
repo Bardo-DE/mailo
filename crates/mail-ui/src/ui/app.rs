@@ -396,9 +396,9 @@ fn Opened(boot: Booted) -> Element {
         let moved = on_space.replace(Some(id)).is_some_and(|was| was != id);
         let pressed = shell.peek().account.clone();
         let left = pressed.is_some_and(|account| moved || !scope.shows(account));
-        if shell.peek().scope != scope || left {
+        if shell.peek().space_scope != scope || left {
             let mut write = shell.write();
-            write.scope = scope;
+            write.space_scope = scope;
             if left {
                 write.account = None;
             }
@@ -464,7 +464,7 @@ fn Opened(boot: Booted) -> Element {
             let scope = next.current().payload.scope();
             let mut spaces = spaces;
             spaces.set(next);
-            shell.write().scope = scope;
+            shell.write().space_scope = scope;
         }
     });
 
@@ -544,30 +544,15 @@ fn Opened(boot: Booted) -> Element {
     // the neighbours of the open conversation — so that opening it is a lookup.
     mail_ui_kit::cache::use_warming(shell, threads);
 
-    // Every account's drafts, kept read, while Drafts or Scheduled is shown; nothing is read
+    // The drafts of the accounts listed, kept read, while Drafts or Scheduled is shown; nothing is read
     // for any other place.
     let held = mail_ui_kit::live::use_live(move || {
-        let listing = shell.read().listing(PAGE);
-        mail_core::client::query::DraftsOf(match listing {
-            Listing::Drafts => every
-                .read()
-                .value()
-                .map(|accounts| accounts.iter().map(|account| account.id.clone()).collect())
-                .unwrap_or_default(),
-            Listing::Scheduled => {
-                let sending: Vec<(String, mail_domain::AccountId)> = every
-                    .read()
-                    .value()
-                    .map(|accounts| {
-                        accounts
-                            .iter()
-                            .filter(|account| !account.local)
-                            .map(|account| (account.address.clone(), account.id.clone()))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                crate::compose::composer::sending_in(&sending, &shell.read().scope)
-            }
+        let accounts = every.read();
+        // None read yet: nothing to ask about.
+        let accounts = accounts.value().map_or(&[][..], |read| read.as_slice());
+        mail_core::client::query::DraftsOf(match shell.read().listing(PAGE) {
+            Listing::Drafts { scope } => scope.kept(accounts.iter().map(|account| &account.id)),
+            Listing::Scheduled { scope } => crate::compose::composer::sending_in(accounts, &scope),
             _ => Vec::new(),
         })
     });
@@ -578,8 +563,8 @@ fn Opened(boot: Booted) -> Element {
             .map(|drafts| drafts.to_vec())
             .unwrap_or_default();
         match shell.read().listing(PAGE) {
-            Listing::Drafts => found,
-            Listing::Scheduled => crate::compose::composer::scheduled_in(found),
+            Listing::Drafts { .. } => found,
+            Listing::Scheduled { .. } => crate::compose::composer::scheduled_in(found),
             _ => Vec::new(),
         }
     });

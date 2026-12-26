@@ -67,7 +67,7 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
     });
     let line = use_status(shell);
     // Local folders are never synced: with only them in view there is no Sync, and no word of one.
-    if syncs_nothing(&rows(), &shell.read().scope) {
+    if syncs_nothing(&rows(), &shell.read().space_scope) {
         return rsx! {};
     }
     let links: Vec<Link> = try_consume_context::<Fetching>()

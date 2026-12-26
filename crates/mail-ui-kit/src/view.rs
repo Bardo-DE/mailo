@@ -713,9 +713,9 @@ pub struct Shell {
     /// whose name a row and the reader mark.
     pub vips: mail_core::client::vip::Vips,
     /// Accounts the current Space shows.
-    pub scope: crate::space::Scope,
+    pub space_scope: crate::space::Scope,
     /// The account tile that is pressed: the list shows that account's mail alone. `None` is
-    /// every account in [`Self::scope`].
+    /// every account in [`Self::space_scope`].
     pub account: Option<AccountId>,
     /// How this page's rows are grouped. Not a client query.
     pub group: GroupByDate,
@@ -873,7 +873,7 @@ impl Default for Shell {
             accounts: Vec::new(),
             labels: Vec::new(),
             vips: mail_core::client::vip::Vips::default(),
-            scope: crate::space::Scope::All,
+            space_scope: crate::space::Scope::All,
             account: None,
             group: GroupByDate::Off,
             sorts: std::collections::BTreeMap::new(),
@@ -1139,8 +1139,12 @@ impl Shell {
             return Listing::Messages(self.query(limit));
         }
         match self.places.get(self.selected).map(|p| &p.source) {
-            Some(Source::Drafts) => Listing::Drafts,
-            Some(Source::Scheduled) => Listing::Scheduled,
+            Some(Source::Drafts) => Listing::Drafts {
+                scope: self.listed_scope(),
+            },
+            Some(Source::Scheduled) => Listing::Scheduled {
+                scope: self.listed_scope(),
+            },
             Some(Source::Waiting) => Listing::Waiting {
                 scope: self.account_filter(),
             },
@@ -1168,10 +1172,10 @@ impl Shell {
     /// an account the Space no longer shows is not pressed.
     pub fn listed_scope(&self) -> crate::space::Scope {
         match &self.account {
-            Some(id) if self.scope.shows(id.clone()) => {
+            Some(id) if self.space_scope.shows(id.clone()) => {
                 crate::space::Scope::Accounts(vec![id.clone()])
             }
-            _ => self.scope.clone(),
+            _ => self.space_scope.clone(),
         }
     }
 
@@ -1381,7 +1385,7 @@ impl Shell {
     fn listed_now(&self) -> ListedNow {
         ListedNow {
             place: self.places.get(self.selected).map(|place| place.id.clone()),
-            scope: self.scope.clone(),
+            scope: self.space_scope.clone(),
             search: self.search.clone(),
             listing: self.listing(0),
         }
@@ -1439,7 +1443,7 @@ impl Shell {
             Some(PlaceId::Folder(folder)) => Some(folder.account.clone()),
             _ => None,
         };
-        let space = match &self.scope {
+        let space = match &self.space_scope {
             crate::space::Scope::All => Vec::new(),
             crate::space::Scope::Accounts(accounts) => accounts.clone(),
         };
@@ -1815,10 +1819,14 @@ pub enum Listing {
         query: Query,
         scope: Option<Filter>,
     },
-    /// The drafts table, which no `Query` can express.
-    Drafts,
-    /// The drafts held to leave at a time, soonest first, on the Space's accounts.
-    Scheduled,
+    /// The drafts of the accounts `scope` shows, which no `Query` can express.
+    Drafts {
+        scope: crate::space::Scope,
+    },
+    /// The drafts held to leave at a time, soonest first, on the accounts `scope` shows.
+    Scheduled {
+        scope: crate::space::Scope,
+    },
     /// The conversations waiting on a reply, on the accounts `scope` narrows to.
     Waiting {
         scope: Option<Filter>,
@@ -1948,7 +1956,7 @@ mod listing_tests {
             shell.select(index);
             shell.search = search.to_owned();
             match (want, shell.listing(50)) {
-                (Want::Drafts, Listing::Drafts) => {}
+                (Want::Drafts, Listing::Drafts { .. }) => {}
                 (Want::Threads(filter), Listing::Threads(query)) => {
                     assert_eq!(query.filter, filter, "{name}")
                 }
@@ -2746,7 +2754,7 @@ mod card_find_tests {
         assert_eq!(wanted(|_| {}), Some(Whole::SelectAll));
         assert_eq!(wanted(|shell| shell.search = "is:unread".to_owned()), None);
         assert_eq!(
-            wanted(|shell| shell.scope = crate::space::Scope::Accounts(Vec::new())),
+            wanted(|shell| shell.space_scope = crate::space::Scope::Accounts(Vec::new())),
             None
         );
         assert_eq!(

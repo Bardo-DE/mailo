@@ -437,6 +437,16 @@ pub fn draft(
 }
 
 /// The smallest valid template of `account` from `identity`, called `name`.
+/// Writes and commits a [`draft`] from `account`'s default identity.
+pub async fn put_draft(store: &Store, account: &AccountId, subject: &str) {
+    let mut write = store.write().await.unwrap();
+    let identities = account::identities(&mut write, account).await.unwrap();
+    let from = identities.first().expect("the account has an identity").id;
+    let draft = draft(account, from, subject, 0);
+    crate::draft::put(&mut write, &draft).await.unwrap();
+    write.commit().await.unwrap();
+}
+
 pub fn template(
     account: &AccountId,
     identity: IdentityId,

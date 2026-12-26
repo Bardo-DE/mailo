@@ -12,16 +12,12 @@ pub(super) fn in_scope(
     with_links: &BTreeSet<AccountId>,
     scope: &crate::space::Scope,
 ) -> Vec<AccountId> {
-    with_links
-        .iter()
-        .filter(|&id| scope.shows(id.clone()))
-        .cloned()
-        .collect()
+    scope.kept(with_links.iter())
 }
 
 /// [`in_scope`] for what the window is showing.
 pub(super) fn in_view(with_links: &BTreeSet<AccountId>, shell: &Shell) -> Vec<AccountId> {
-    in_scope(with_links, &shell.scope)
+    in_scope(with_links, &shell.space_scope)
 }
 
 #[cfg(test)]

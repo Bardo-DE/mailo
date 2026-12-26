@@ -63,8 +63,8 @@ impl Request {
             Listing::Threads(query) | Listing::Messages(query) | Listing::Inbox { query, .. } => {
                 Some(query)
             }
-            Listing::Drafts
-            | Listing::Scheduled
+            Listing::Drafts { .. }
+            | Listing::Scheduled { .. }
             | Listing::Waiting { .. }
             | Listing::History { .. } => None,
         };
@@ -153,7 +153,7 @@ impl Request {
                 Listing::Waiting { scope } => Conversations::Waiting { scope },
                 Listing::History { scope } => Conversations::Opened { scope },
                 // Not conversations: the list draws them from elsewhere.
-                Listing::Drafts | Listing::Scheduled => Conversations::None,
+                Listing::Drafts { .. } | Listing::Scheduled { .. } => Conversations::None,
             },
             Request::Search(search) => Conversations::Searched(mail_core::client::query::Search {
                 input: search.input.clone(),

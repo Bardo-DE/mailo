@@ -318,7 +318,7 @@ pub fn ThreadList(
         .map(|(name, id)| (*id, name.clone()))
         .collect();
     // Local folders are never synced: with only them in view the ⋯ has no Sync Now.
-    let quiet = syncs_nothing(&rows(), &shell.read().scope);
+    let quiet = syncs_nothing(&rows(), &shell.read().space_scope);
     // Said by the links of the accounts in view, and said of nothing when they have none.
     let fetching = try_consume_context::<Fetching>();
     let links: Vec<Link> = fetching
@@ -334,10 +334,11 @@ pub fn ThreadList(
     let accounts = rows();
     let highlight = marking.read().highlight.clone();
     let attached = marking.read().attached.clone();
+    let listed = shell.read().listed_scope();
     // A row names its account only while the list shows more than one.
     let several = accounts
         .iter()
-        .filter(|row| shell.read().scope.shows(row.id.clone()))
+        .filter(|row| listed.shows(row.id.clone()))
         .count()
         > 1;
     // While a search is shown, each account in view with a server offers to search it from the
@@ -349,7 +350,7 @@ pub fn ThreadList(
     } else {
         accounts
             .iter()
-            .filter(|row| shell.read().scope.shows(row.id.clone()))
+            .filter(|row| listed.shows(row.id.clone()))
             .filter(|row| row.plan.incoming.caps().searchable)
             .map(|row| (row.id.clone(), row.shown()))
             .collect()
@@ -375,7 +376,6 @@ pub fn ThreadList(
                 })
             }
             crate::list::bar::Affordance::Searching(_) => {
-                let listed = shell.read().listed_scope();
                 let looked: Vec<String> = accounts
                     .iter()
                     .filter(|row| listed.shows(row.id.clone()))
@@ -867,16 +867,16 @@ fn reason(why: &str) -> String {
         .to_owned()
 }
 
-/// Over Drafts, how many drafts are only on a server, when any are.
+/// Over Drafts, how many drafts of the accounts listed are only on a server, when any are.
 #[component]
 fn ServerOnly(shell: Signal<Shell>) -> Element {
     let every = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
     let held = mail_ui_kit::live::use_live(move || {
         let accounts = match shell.read().listing(PAGE) {
-            Listing::Drafts => every
+            Listing::Drafts { scope } => every
                 .read()
                 .value()
-                .map(|accounts| accounts.iter().map(|account| account.id.clone()).collect())
+                .map(|accounts| scope.kept(accounts.iter().map(|account| &account.id)))
                 .unwrap_or_default(), // none read yet: nothing to count
             _ => Vec::new(),
         };

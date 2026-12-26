@@ -169,7 +169,7 @@ impl Reads {
             },
             Wanted::Search => Self {
                 recent: super::recent::held(client, today, space).await,
-                scheduled: !crate::compose::composer::scheduled(client, &shell.scope)
+                scheduled: !crate::compose::composer::scheduled(client, &shell.listed_scope())
                     .await
                     .is_empty(),
                 found: found(client, looks, shell).await,
@@ -310,7 +310,7 @@ pub(super) fn Fetch(
             Bar::Closed => None,
         })
     });
-    let scope = use_memo(move || shell.read().scope.clone());
+    let scope = use_memo(move || shell.read().listed_scope());
     let open = use_memo(move || shell.read().open);
     let looks = use_looks();
     let _read = use_resource(move || {

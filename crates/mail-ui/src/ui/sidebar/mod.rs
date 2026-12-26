@@ -133,18 +133,10 @@ pub(super) fn Places(
     let desk = try_use_context::<crate::compose::composer::Desk>();
     let held = use_live(move || {
         let accounts = accounts.read();
-        let sending: Vec<(String, mail_domain::AccountId)> = accounts
-            .value()
-            .map(|accounts| {
-                accounts
-                    .iter()
-                    .filter(|account| !account.local)
-                    .map(|account| (account.address.clone(), account.id.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
+        // None read yet: nothing to ask about.
+        let accounts = accounts.value().map_or(&[][..], |read| read.as_slice());
         mail_core::client::query::DraftsOf(crate::compose::composer::sending_in(
-            &sending,
+            accounts,
             &in_scope(),
         ))
     });

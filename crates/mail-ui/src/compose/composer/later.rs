@@ -16,6 +16,7 @@ use ui_components::root::pass_through::ExtraClass;
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_core::client::Client;
+use mail_core::client::query::Account;
 use mail_domain::{ChangeId, Draft, DraftId, Patch, SendState};
 use mail_logic::undo::{Resend, Undo};
 use mail_logic::when::HourCycle;
@@ -179,16 +180,10 @@ pub async fn scheduled(client: &Client, scope: &Scope) -> Vec<Draft> {
     scheduled_in(held)
 }
 
-/// The accounts of `shell` that send, among those `scope` shows: whose drafts Scheduled lists.
-pub fn sending_in(
-    sending: &[(String, mail_domain::AccountId)],
-    scope: &Scope,
-) -> Vec<mail_domain::AccountId> {
-    sending
-        .iter()
-        .filter(|(_, account)| scope.shows(account.clone()))
-        .map(|(_, account)| account.clone())
-        .collect()
+/// Those of `accounts` that send, among those `scope` shows: whose drafts Scheduled lists.
+pub fn sending_in(accounts: &[Account], scope: &Scope) -> Vec<mail_domain::AccountId> {
+    let sending = accounts.iter().filter(|account| !account.local);
+    scope.kept(sending.map(|account| &account.id))
 }
 
 /// The drafts among `drafts` held for later, soonest first.

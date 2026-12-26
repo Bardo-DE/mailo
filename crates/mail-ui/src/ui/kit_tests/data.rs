@@ -127,7 +127,7 @@ mod badge_tests {
                 .map(|id| mail_ui_kit::space::Scope::Accounts(vec![id])),
         );
         for scope in scopes {
-            shell.scope = scope.clone();
+            shell.space_scope = scope.clone();
             for (index, place) in default_places().iter().enumerate() {
                 if matches!(
                     place.source,

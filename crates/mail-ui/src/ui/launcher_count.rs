@@ -20,7 +20,7 @@ pub(super) fn use_launcher_count(shell: Signal<Shell>) {
             .map(mail_ui_kit::prefs::file_in)
     });
     // A memo, so a keystroke (a shell change) does not recount; only a new scope does.
-    let scope = use_memo(move || shell.read().scope.clone());
+    let scope = use_memo(move || shell.read().space_scope.clone());
     let counted: Resource<Option<Unread>> = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(
             mail_core::client::Watch::THREADS | mail_core::client::Watch::FOLDERS,

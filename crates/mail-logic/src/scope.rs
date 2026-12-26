@@ -29,6 +29,14 @@ impl Scope {
         }
     }
 
+    /// Those of `accounts` whose mail is in it.
+    pub fn kept<'a>(&self, accounts: impl Iterator<Item = &'a AccountId>) -> Vec<AccountId> {
+        accounts
+            .filter(|&account| self.shows(account.clone()))
+            .cloned()
+            .collect()
+    }
+
     /// As a store filter. `None` is every account, and no accounts is [`Filter::Nothing`].
     pub fn filter(&self) -> Option<Filter> {
         match self {
@@ -66,6 +74,9 @@ mod tests {
         assert!(some.shows(account(2)));
         assert!(!some.shows(account(3)));
         assert!(!Scope::Accounts(Vec::new()).shows(account(1)));
+        let asked = [account(1), account(3)];
+        assert_eq!(some.kept(asked.iter()), [account(1)]);
+        assert_eq!(Scope::All.kept(asked.iter()), asked);
     }
 
     #[test]

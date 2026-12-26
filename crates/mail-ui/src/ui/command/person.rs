@@ -52,7 +52,7 @@ fn with(shell: &Shell, person: &Person) -> Filter {
     if let Ok(email) = person.address.parse() {
         any.insert(0, Filter::FromAddress(email));
     }
-    shell.scope.over(Filter::Or(any))
+    shell.space_scope.over(Filter::Or(any))
 }
 
 /// The panel's rows for `person` opened: their acts under their name (the card's row says Show

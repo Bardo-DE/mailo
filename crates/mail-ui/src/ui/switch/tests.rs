@@ -91,7 +91,7 @@ fn a_space_left_on_an_account_tile_comes_back_whole() {
     let recall: space::Recall =
         serde_json::from_str(&stored).unwrap_or_else(|e| panic!("an old recall failed: {e}"));
     let mut shell = Shell {
-        scope: scope.clone(),
+        space_scope: scope.clone(),
         ..Shell::default()
     };
     restore(&mut shell, &recall);

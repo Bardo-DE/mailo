@@ -376,7 +376,7 @@ mod tests {
         ];
         for (pressed, want) in cases {
             let shell = mail_ui_kit::view::Shell {
-                scope: space.clone(),
+                space_scope: space.clone(),
                 account: pressed.clone(),
                 ..mail_ui_kit::view::Shell::default()
             };

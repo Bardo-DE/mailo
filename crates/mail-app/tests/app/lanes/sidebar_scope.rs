@@ -6,7 +6,8 @@
 //! - every account taken out of the Space, one by one, from its tile's menu;
 //! - every account removed from the app, from a terminal;
 //! - each tile pressed, then another Space;
-//! - every message read, then every message deleted.
+//! - every message read, then every message deleted;
+//! - Drafts opened, over each of those scopes.
 
 use mail_core::client::Client;
 use mail_core::fixtures::seed;
@@ -437,6 +438,42 @@ fn pressing_a_tile_or_another_space_draws_that_scope_alone() {
         draws_for(&mut window, "the Space of the first account", &[account()]).await;
         window.click(".ds-spaces-dot-hold:nth-child(1)");
         draws_for(&mut window, "both again", &[account(), other()]).await;
+    });
+}
+
+#[test]
+fn drafts_and_what_is_left_on_the_server_are_the_accounts_shown() {
+    crate::lane(async move {
+        let mut window = opened().await;
+        let store = terminal(&window).await;
+        for (of, count) in [(account(), 2), (other(), 1)] {
+            let copies: Vec<RemoteRef> = (0..count)
+                .map(|n| RemoteRef::Graph {
+                    mailbox: "Drafts".to_owned(),
+                    id: format!("draft-{n}"),
+                })
+                .collect();
+            seed::left_on_the_server(&store, &of, &copies, &seed::Waits::Nothing).await;
+            seed::put_draft(&store, &of, "unsent").await;
+        }
+        window.click("[data-place=\"Drafts\"]");
+        let shows = |window: &mut Window, what: &str, drafts: usize, left: u64| {
+            let note = copy::status::drafts_on_server_only(left);
+            window.until(&format!("the drafts of {what}"), |h| {
+                h.count(".list .ds-list-item") == drafts
+                    && h.text_of(".list-note").as_deref() == Some(note.as_str())
+            });
+        };
+        shows(&mut window, "both", 2, 3);
+        window.click(&tile(ME));
+        shows(&mut window, "the first account", 1, 2);
+        window.click(&tile(YOU));
+        shows(&mut window, "the second account", 1, 1);
+
+        window.click(".ds-spaces-dot-hold:nth-child(2)");
+        window.harness.advance(ms(100));
+        window.click("[data-place=\"Drafts\"]");
+        shows(&mut window, "the Space of the first alone", 1, 2);
     });
 }
 
