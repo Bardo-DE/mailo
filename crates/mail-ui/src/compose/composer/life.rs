@@ -363,7 +363,7 @@ async fn put(client: &Client, page: &Page, now: Timestamp) -> Result<Draft, Stri
 pub enum Aside {
     /// Its words are kept in this draft, to be listed where drafts put aside are.
     Kept(DraftId),
-    /// Nothing was put in it ([`Draft::untouched`]): closing a composer opened by mistake leaves
+    /// Nothing was put in it ([`Draft::untouched_by`]): closing a composer opened by mistake leaves
     /// no draft behind.
     Thrown,
     /// It was queued, sent or removed while its view was going: nothing is put aside.
@@ -383,26 +383,21 @@ pub async fn set_aside(
         Ok(stored) => !matches!(stored.state, SendState::Editing | SendState::Failed { .. }),
         Err(why) => *why.fault() == mail_core::client::Fault::NoDraft,
     };
-    let saved = match page.saved {
-        Saved::Dirty => match save_stamped(client, page, stamp, now).await {
-            Ok(saved) => saved,
-            Err(_) if gone_or_sent().await => return Ok(Aside::Left),
-            Err(why) => return Err(why),
-        },
+    match page.saved {
+        Saved::Dirty => {
+            if let Err(why) = save_stamped(client, page, stamp, now).await {
+                return if gone_or_sent().await {
+                    Ok(Aside::Left)
+                } else {
+                    Err(why)
+                };
+            }
+        }
         Saved::Opened | Saved::Clean if gone_or_sent().await => return Ok(Aside::Left),
-        Saved::Opened | Saved::Clean => None,
-    };
+        Saved::Opened | Saved::Clean => {}
+    }
     let draft = moved(client, page.draft);
-    let stored = match saved {
-        Some(saved) => saved,
-        None => client
-            .stored()
-            .draft(draft)
-            .await
-            .map_err(|e| e.to_string())?,
-    };
-    // An empty draft another device began is that device's to throw away.
-    if stored.untouched() && !client.compose().fetched(draft).await {
+    if client.compose().abandoned(draft).await {
         discard(client, draft).await.map_err(|e| e.to_string())?;
         return Ok(Aside::Thrown);
     }

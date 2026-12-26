@@ -225,9 +225,7 @@ pub async fn draft_forward_in(
         zone,
     ));
     draft.attachments = carried(write, &original).await;
-    copied_to_sender(&mut draft, &identity, writing);
-    start(write, &draft, body).await?;
-    Ok(draft)
+    start(write, draft, &identity, body, writing).await
 }
 
 /// The files a forward passes on: `original`'s attachments that are held here, in order, while
@@ -383,9 +381,7 @@ async fn begun(
     let (text, html) = signed_new(write, identity, body).await?;
     draft.text = plain_to_flowed(&text);
     draft.html = html;
-    copied_to_sender(&mut draft, identity, writing);
-    start(write, &draft, words).await?;
-    Ok(draft)
+    start(write, draft, identity, words, writing).await
 }
 
 /// Create and persist the message a `mailto:` link asks for (RFC 6068), returning the draft.
@@ -548,7 +544,7 @@ pub async fn move_draft_to_identity(
 
 /// Put the address `draft` leaves from, `identity`'s, on its Cc or Bcc when the person asked for a
 /// copy of what they write. Nothing changes when the address is on it already.
-pub(crate) fn copied_to_sender(draft: &mut Draft, identity: &Identity, writing: &Writing) {
+fn copied_to_sender(draft: &mut Draft, identity: &Identity, writing: &Writing) {
     let already = draft
         .to
         .iter()
@@ -1053,14 +1049,39 @@ pub async fn save(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
 /// Store a draft just started to be written in, with `words` of the person's in it. With none yet,
 /// and nobody but whom it answers to send it to, it stays here until it is saved: a reply that was
 /// only opened is not something to find in Drafts on another device.
-pub(crate) async fn start(write: &mut Write, draft: &Draft, words: &str) -> Result<(), CoreError> {
-    put(write, draft).await?;
+///
+/// `writing` puts the sender on it, `identity`, when they asked for a copy; that is nobody to send
+/// it to. The draft as it is stored.
+pub(crate) async fn start(
+    write: &mut Write,
+    mut draft: Draft,
+    identity: &Identity,
+    words: &str,
+    writing: &Writing,
+) -> Result<Draft, CoreError> {
     let to_nobody = draft.to.is_empty() && draft.cc.is_empty() && draft.bcc.is_empty();
     let addressed = draft.in_reply_to.is_none() && !to_nobody;
-    if words.trim().is_empty() && !addressed {
-        return Ok(());
+    copied_to_sender(&mut draft, identity, writing);
+    put(write, &draft).await?;
+    if !words.trim().is_empty() || addressed {
+        follow_on_server(write, &draft, draft.updated).await?;
     }
-    follow_on_server(write, draft, draft.updated).await
+    Ok(draft)
+}
+
+/// Whether `draft` is one to throw away when it is closed: nothing was put in it but the copy to
+/// its sender that Settings asks for, and it did not come from a server's Drafts folder, where
+/// another device began it.
+pub async fn abandoned(reads: &mut impl Reads, draft: DraftId) -> Result<bool, CoreError> {
+    let Some(stored) = crate::read::draft(reads, draft).await? else {
+        return Ok(false);
+    };
+    let identity = identity_of(reads, stored.account.clone(), Some(stored.identity)).await?;
+    Ok(stored.untouched_by(&identity.from.email)
+        && mail_store::draft::links_of(reads, draft)
+            .await?
+            .iter()
+            .all(|(_, link)| link.put.is_some()))
 }
 
 async fn put(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
@@ -1880,33 +1901,39 @@ mod server_copy_tests {
     #[tokio::test]
     async fn a_draft_that_was_only_opened_is_put_on_the_server_once_it_is_saved() {
         let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
-        mail_store::testing::clear_outbox(&store).await;
-        let opened = Draft {
-            id: DraftId::generate(),
-            to: Vec::new(),
-            ..draft
+        let to_myself = Writing {
+            copy_myself: Some(Myself::Bcc),
+            ..Writing::PLAIN
         };
-        let mut write = store.write().await.unwrap();
-        start(&mut write, &opened, " ").await.unwrap();
-        write.commit().await.unwrap();
-        assert!(queued(&store).await.is_empty());
-        saved(&store, &opened).await;
-        assert_eq!(queued(&store).await.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_draft_started_to_somebody_is_put_on_the_server_before_it_says_anything() {
-        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
-        mail_store::testing::clear_outbox(&store).await;
-        let started = Draft {
-            id: DraftId::generate(),
-            to: Address::all_in(&["ada@example.test"]),
-            ..draft
-        };
-        let mut write = store.write().await.unwrap();
-        start(&mut write, &started, "").await.unwrap();
-        write.commit().await.unwrap();
-        assert_eq!(queued(&store).await.len(), 1);
+        let ada = Address::all_in(&["ada@example.test"]);
+        // (whom it is begun to, how it is written, copies queued for it)
+        for (to, writing, copies) in [
+            (vec![], Writing::PLAIN, 0),
+            (vec![], to_myself, 0),
+            (ada, Writing::PLAIN, 1),
+        ] {
+            mail_store::testing::clear_outbox(&store).await;
+            let mut write = store.write().await.unwrap();
+            let account = draft.account.clone();
+            let begun = draft_new(&mut write, account, &to, "", "", at(1), &writing)
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
+            assert_eq!(queued(&store).await.len(), copies, "{to:?} {writing:?}");
+            let mut read = store.read().await.unwrap();
+            let thrown_away = abandoned(&mut read, begun.id).await.unwrap();
+            drop(read);
+            assert_eq!(thrown_away, copies == 0, "{to:?} {writing:?}");
+            saved(
+                &store,
+                &Draft {
+                    subject: "Plans".to_owned(),
+                    ..begun
+                },
+            )
+            .await;
+            assert_eq!(queued(&store).await.len(), 1);
+        }
     }
 
     #[tokio::test]

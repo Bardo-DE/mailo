@@ -115,9 +115,7 @@ pub async fn draft_answer_in(
         Placement::AboveQuote => quote_under(&signed(body, signature.as_ref())),
         Placement::BelowQuote => signed(&quote_under(body), signature.as_ref()),
     });
-    super::copied_to_sender(&mut draft, &identity, writing);
-    super::start(write, &draft, body).await?;
-    Ok(draft)
+    super::start(write, draft, &identity, body, writing).await
 }
 
 /// Where a message to `message`'s list goes: its `List-Post` address, or
@@ -181,9 +179,7 @@ pub async fn draft_again(
         draft.text = plain_to_flowed(text);
     }
     draft.attachments = carried(write, &original).await;
-    super::copied_to_sender(&mut draft, &identity, writing);
-    super::start(write, &draft, "").await?;
-    Ok(draft)
+    super::start(write, draft, &identity, "", writing).await
 }
 
 /// Redirect `message` to `to`: queue the original, unchanged, beneath a `Resent-` block

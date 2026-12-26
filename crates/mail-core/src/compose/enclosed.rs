@@ -75,9 +75,7 @@ pub async fn draft_forward_attached(
         blob: raw,
         cid: None,
     });
-    super::copied_to_sender(&mut draft, &identity, writing);
-    super::start(write, &draft, body).await?;
-    Ok(draft)
+    super::start(write, draft, &identity, body, writing).await
 }
 
 /// The blob holding `message` as it was sent, or why there is none.

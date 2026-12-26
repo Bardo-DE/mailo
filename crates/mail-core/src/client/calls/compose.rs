@@ -163,18 +163,17 @@ impl Compose<'_> {
             .await
     }
 
-    /// Whether `draft` came from a server's Drafts folder, where its copy still is. Read as so
-    /// when that cannot be told.
-    pub async fn fetched(&self, draft: DraftId) -> bool {
+    /// `crate::compose::abandoned`; one that cannot be told is kept.
+    pub async fn abandoned(&self, draft: DraftId) -> bool {
         self.0
             .on_runtime(async move |client| {
                 let Some(mut read) = snapshot(&client).await else {
-                    return true;
+                    return false;
                 };
-                mail_store::draft::links_of(&mut read, draft)
+                crate::compose::abandoned(&mut read, draft)
                     .await
-                    .or_log("a draft's copies could not be read")
-                    .is_none_or(|links| links.iter().any(|(_, link)| link.put.is_none()))
+                    .or_log("whether anything was put in a draft could not be read")
+                    .unwrap_or(false) // kept, not thrown away
             })
             .await
     }

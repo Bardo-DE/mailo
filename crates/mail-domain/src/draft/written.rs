@@ -4,6 +4,7 @@
 //! 3676 §4.3 names. So "nothing written" is read above that line.
 
 use super::Draft;
+use crate::{Address, EmailAddress};
 
 impl Draft {
     /// The body above the signature, trimmed: what was written. Empty for a new draft that
@@ -32,6 +33,21 @@ impl Draft {
             && self.attachments.is_empty()
             && self.in_reply_to.is_none()
             && self.forward_of.is_none()
+    }
+
+    /// Whether it is [`untouched`](Self::untouched) but for a copy to its sender, at `mine`, which
+    /// Settings puts on every draft when it is made.
+    pub fn untouched_by(&self, mine: &EmailAddress) -> bool {
+        let without = |copies: &[Address]| {
+            let others = copies.iter().filter(|copy| copy.email != *mine);
+            others.cloned().collect()
+        };
+        Draft {
+            cc: without(&self.cc),
+            bcc: without(&self.bcc),
+            ..self.clone()
+        }
+        .untouched()
     }
 }
 
