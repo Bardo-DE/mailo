@@ -25,10 +25,11 @@ extended-description = """\
 mailo reads and sends mail over IMAP, POP3, JMAP and SMTP, keeps it in a local SQLite store, \
 and draws its window with Blitz and wgpu. Passwords and tokens are kept in the desktop's \
 keyring (the Secret Service)."""
-# fontconfig and the C library, found from the binary by dpkg-shlibdeps. Wayland, X11,
-# xkbcommon and the GPU drivers are opened at run time and are the desktop's.
+# fontconfig and the C library, found from the binary by dpkg-shlibdeps. What the window opens at
+# run time (X11 or Wayland, xkbcommon, Vulkan or EGL) is only recommended: the command line works
+# without it, and apt installs what is recommended unless told not to.
 depends = "$auto"
-recommends = "xdg-desktop-portal"
+recommends = "xdg-desktop-portal, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, libegl1"
 assets = [
     ["target/release/mailo", "usr/bin/", "755"],
     ["../../packaging/io.github.PoHsuanLai.mailo.desktop", "usr/share/applications/", "644"],
@@ -60,8 +61,18 @@ assets = [
     { source = "../../README.md", dest = "/usr/share/doc/mailo/README.md", mode = "644", doc = true },
 ]
 
+# As the .deb's: what the window opens at run time.
 [package.metadata.generate-rpm.recommends]
 xdg-desktop-portal = "*"
+libwayland-client = "*"
+libX11 = "*"
+libX11-xcb = "*"
+libXcursor = "*"
+libXi = "*"
+libxkbcommon = "*"
+libxkbcommon-x11 = "*"
+vulkan-loader = "*"
+libglvnd-egl = "*"
 
 [lib]
 name = "mail_app"
