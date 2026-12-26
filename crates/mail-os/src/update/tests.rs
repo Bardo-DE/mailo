@@ -14,7 +14,7 @@ fn signed(key: &SigningKey, json: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(key.sign(json).to_bytes())
 }
 
-const MANIFEST: &str = r#"{"build":42,"version":"0.1.0-daily.42","channel":"daily","tag":"daily-42","commit":"abc","files":{"macos_arm64":{"name":"mailo-0.1.0-daily.42-macos-arm64.zip","sha256":"AB01","size":2},"deb_amd64":{"name":"x.deb","sha256":"00","size":1}}}"#;
+const MANIFEST: &str = r#"{"build":42,"version":"0.1.0-preview.42","channel":"preview","tag":"preview-42","commit":"abc","files":{"macos_arm64":{"name":"mailo-0.1.0-preview.42-macos-arm64.zip","sha256":"AB01","size":2},"deb_amd64":{"name":"x.deb","sha256":"00","size":1}}}"#;
 
 /// The key built in is the one `packaging/update-key.pub` holds.
 #[test]
@@ -33,7 +33,7 @@ fn a_signed_manifest_under_its_tag_is_read() {
         MANIFEST.as_bytes(),
         &signed(&key, MANIFEST.as_bytes()),
         &key.verifying_key(),
-        "daily-42",
+        "preview-42",
     )
     .expect("it verifies");
     assert_eq!(read.build, 42);
@@ -54,7 +54,7 @@ fn a_manifest_not_signed_as_found_is_refused() {
     let public = key.verifying_key();
     let changed = MANIFEST.replace("\"build\":42", "\"build\":43");
     assert_eq!(
-        manifest::verify(changed.as_bytes(), &good, &public, "daily-42"),
+        manifest::verify(changed.as_bytes(), &good, &public, "preview-42"),
         Err(Failure::Signature)
     );
     assert_eq!(
@@ -62,16 +62,16 @@ fn a_manifest_not_signed_as_found_is_refused() {
             MANIFEST.as_bytes(),
             &signed(&other, MANIFEST.as_bytes()),
             &public,
-            "daily-42"
+            "preview-42"
         ),
         Err(Failure::Signature)
     );
     assert_eq!(
-        manifest::verify(MANIFEST.as_bytes(), "not base64!", &public, "daily-42"),
+        manifest::verify(MANIFEST.as_bytes(), "not base64!", &public, "preview-42"),
         Err(Failure::Signature)
     );
     assert!(matches!(
-        manifest::verify(MANIFEST.as_bytes(), &good, &public, "daily-41"),
+        manifest::verify(MANIFEST.as_bytes(), &good, &public, "preview-41"),
         Err(Failure::Manifest(_))
     ));
 }
@@ -84,18 +84,18 @@ fn release(tag: &str, draft: bool, prerelease: bool) -> Release {
     }
 }
 
-/// A daily mailo takes the newest daily, a stable one the newest stable release, even when a
-/// stable release is listed above the daily; a draft neither.
+/// A preview mailo takes the newest preview, a stable one the newest stable release, even when a
+/// stable release is listed above the preview; a draft neither.
 #[test]
 fn each_channel_takes_its_newest_published_release() {
     let listed = [
         release("v0.2.0", true, false),
         release("v0.1.0", false, false),
-        release("daily-9", false, true),
-        release("daily-8", false, true),
+        release("preview-9", false, true),
+        release("preview-8", false, true),
     ];
     let tag = |channel| manifest::pick(&listed, channel).map(|r| r.tag_name.as_str());
-    assert_eq!(tag(Channel::Daily), Some("daily-9"));
+    assert_eq!(tag(Channel::Preview), Some("preview-9"));
     assert_eq!(tag(Channel::Stable), Some("v0.1.0"));
     assert_eq!(manifest::pick(&listed[..1], Channel::Stable), None);
 }
@@ -147,7 +147,7 @@ fn serve(answer: impl Fn(&str) -> (String, Vec<u8>) + Send + 'static) -> String 
     format!("http://{at}")
 }
 
-/// What the updater's own client finds on the daily channel at `root`, for a mailo of build 0.
+/// What the updater's own client finds on the preview channel at `root`, for a mailo of build 0.
 fn looked(root: &str) -> Result<Option<fetch::Offer>, Failure> {
     let source = fetch::Source {
         api: root.to_owned(),
@@ -161,7 +161,7 @@ fn looked(root: &str) -> Result<Option<fetch::Offer>, Failure> {
         .block_on(fetch::look(
             &http,
             &source,
-            Channel::Daily,
+            Channel::Preview,
             0,
             &test_key().verifying_key(),
         ))
@@ -171,7 +171,7 @@ fn looked(root: &str) -> Result<Option<fetch::Offer>, Failure> {
 /// read as a good one.
 #[test]
 fn release_metadata_past_its_limit_is_refused() {
-    const LIST: &str = r#"[{"tag_name":"daily-42","draft":false,"prerelease":true}]"#;
+    const LIST: &str = r#"[{"tag_name":"preview-42","draft":false,"prerelease":true}]"#;
     // Padded with what each reader passes over, so only its length is wrong.
     let padded = |text: &str, by: usize| format!("{text}{}", " ".repeat(by)).into_bytes();
     let found = |list: usize, manifest: usize, signature: usize| {

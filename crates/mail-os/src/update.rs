@@ -26,11 +26,11 @@ pub mod manifest;
 use std::fmt;
 use std::path::PathBuf;
 
-/// Which releases a mailo follows: the daily a push to master publishes, or only the stable
+/// Which releases a mailo follows: the preview a push to master publishes, or only the stable
 /// releases a person publishes from a `v` tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
-    Daily,
+    Preview,
     Stable,
 }
 

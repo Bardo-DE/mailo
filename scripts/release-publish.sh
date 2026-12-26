@@ -2,9 +2,9 @@
 # Publish a release from a folder of packages, update.json and update.json.sig. This is the one
 # step that writes to GitHub.
 #
-#   CHANNEL=daily TAG=daily-80 BUILD=80 VERSION=… ./scripts/release-publish.sh out notes.md
+#   CHANNEL=preview TAG=preview-80 BUILD=80 VERSION=… ./scripts/release-publish.sh out notes.md
 #
-# A daily is published at once, and the dailies past the newest five go with their tags; a stable
+# A preview is published at once, and the previews past the newest five go with their tags; a stable
 # release is a draft, and is never removed here. Needs gh, signed in (GH_TOKEN, GH_REPO).
 set -euo pipefail
 
@@ -14,24 +14,24 @@ notes="${2:?the notes file}"
 commit="${GITHUB_SHA:-$(git rev-parse HEAD)}"
 test -s "$dir/update.json.sig"
 
-# The dailies' build numbers, newest first.
-dailies() {
+# The previews' build numbers, newest first.
+previews() {
     gh release list --limit 100 --json tagName \
-        --jq '[.[].tagName | select(startswith("daily-")) | ltrimstr("daily-") | tonumber] | sort | reverse | .[]'
+        --jq '[.[].tagName | select(startswith("preview-")) | ltrimstr("preview-") | tonumber] | sort | reverse | .[]'
 }
 
 case "$CHANNEL" in
-    daily)
+    preview)
         # A run that finished late does not publish over a newer one.
-        newest=$(dailies | sed -n 1p)
+        newest=$(previews | sed -n 1p)
         if [ -n "$newest" ] && [ "$newest" -gt "$BUILD" ]; then
-            echo "daily $newest is already out; daily $BUILD is not published" >&2
+            echo "preview $newest is already out; preview $BUILD is not published" >&2
             exit 0
         fi
-        gh release create "$TAG" --target "$commit" --prerelease --title "Daily $BUILD" \
+        gh release create "$TAG" --target "$commit" --prerelease --title "Preview $BUILD" \
             --notes-file "$notes" "$dir"/*
-        dailies | tail -n +6 | while read -r old; do
-            gh release delete "daily-$old" --cleanup-tag --yes
+        previews | tail -n +6 | while read -r old; do
+            gh release delete "preview-$old" --cleanup-tag --yes
         done
         ;;
     stable)

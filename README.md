@@ -69,8 +69,8 @@ the least exercised.
 ## Install
 
 Take mailo from [the releases](https://github.com/Bardo-DE/mailo/releases)
-(`.github/workflows/release.yml`). A push to master publishes a **daily**, a pre-release tagged
-`daily-<build>` (the newest five are kept), whose notes list the commits since the daily before. A
+(`.github/workflows/release.yml`). A push to master publishes a **preview**, a pre-release tagged
+`preview-<build>` (the newest five are kept), whose notes list the commits since the one before. A
 tag `vX.Y.Z` drafts a **stable** release with that version's section of `CHANGELOG.md`, published
 by hand. Nothing is released unless the checks (`.github/workflows/ci.yml`) pass on that commit
 and every package installs, starts and uninstalls on a clean machine. Each release holds:
@@ -85,7 +85,7 @@ and every package installs, starts and uninstalls on a clean machine. Each relea
 
 and `update.json`, the signed manifest the app's updater reads (the SHA-256 of the files it
 names, signed with the Ed25519 key whose public half is `packaging/update-key.pub`). Only
-`mailo.app` updates itself. A daily's `.deb` and `.rpm` are versioned `<version>~daily.<build>`,
+`mailo.app` updates itself. A preview's `.deb` and `.rpm` are versioned `<version>~preview.<build>`,
 so a package manager orders it before the release it leads to.
 
 ```sh

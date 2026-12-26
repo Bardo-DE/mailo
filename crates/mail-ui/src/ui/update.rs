@@ -64,7 +64,7 @@ fn updater() -> std::sync::MutexGuard<'static, Option<Updater>> {
 
 fn channel_of(channel: UpdateChannel) -> Channel {
     match channel {
-        UpdateChannel::Daily => Channel::Daily,
+        UpdateChannel::Preview => Channel::Preview,
         UpdateChannel::Stable => Channel::Stable,
     }
 }
@@ -287,11 +287,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_change_of_channel_ends_the_wait_and_the_same_channel_does_not() {
         let channel = watch::Sender::new(None);
-        choose(&channel, Channel::Daily);
+        choose(&channel, Channel::Preview);
         let mut chosen = channel.subscribe();
 
         let from = Instant::now();
-        choose(&channel, Channel::Daily);
+        choose(&channel, Channel::Preview);
         wait(&mut chosen, EVERY).await;
         assert!(from.elapsed() >= EVERY, "the same channel wakes nothing");
 

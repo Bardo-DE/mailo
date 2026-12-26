@@ -682,21 +682,23 @@ impl From<DeleteMeans> for mail_core::client::erase::Delete {
     }
 }
 
-/// `updates.channel`: which releases mailo updates itself to. `Daily` is the build each change
+/// `updates.channel`: which releases mailo updates itself to. `Preview` is the build each change
 /// to mailo makes; `Stable` only the releases published as such. A new setting starts on the
-/// channel this mailo was built for (`MAILO_CHANNEL`), so a daily keeps following the dailies.
+/// channel this mailo was built for (`MAILO_CHANNEL`), so a preview keeps following the previews.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Word)]
 #[serde(rename_all = "snake_case")]
 #[word(case = snake)]
 pub enum UpdateChannel {
-    Daily,
+    /// `daily` in a settings file means it too.
+    #[serde(alias = "daily")]
+    Preview,
     Stable,
 }
 
 impl Default for UpdateChannel {
     fn default() -> Self {
         match option_env!("MAILO_CHANNEL") {
-            Some("daily") => Self::Daily,
+            Some("preview") => Self::Preview,
             _ => Self::Stable,
         }
     }

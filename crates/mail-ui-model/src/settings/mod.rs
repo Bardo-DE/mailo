@@ -698,7 +698,7 @@ pub struct CalendarSettings {
 pub struct UpdateSettings {
     #[settings(
         label = "Update channel",
-        help = "Daily gets each new build of mailo; Stable only the releases. A new mailo is downloaded in the background and put in place when mailo restarts.",
+        help = "Preview gets each new build of mailo; Stable only the releases. A new mailo is downloaded in the background and put in place when mailo restarts.",
         section = "Updates"
     )]
     pub channel: UpdateChannel,

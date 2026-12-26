@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Write <dir>/update.json over a release's packages in <dir>, once all of them are there.
 #
-#   VERSION=… CHANNEL=daily TAG=daily-80 BUILD=80 ./scripts/release-manifest.sh out
+#   VERSION=… CHANNEL=preview TAG=preview-80 BUILD=80 ./scripts/release-manifest.sh out
 #
 # The manifest names the files a mailo's updater knows (crates/mail-os/src/update/manifest.rs)
 # and, for Linux, the x86_64 packages. GITHUB_SHA, or the checkout's HEAD, is its commit.

@@ -93,14 +93,14 @@ pub struct Release {
     pub prerelease: bool,
 }
 
-/// The release `channel` takes from `releases`, newest first as GitHub lists them: a daily
-/// mailo the newest daily, a stable one the newest stable release. A draft is no one's yet. A
-/// daily does not take a stable release: one tagged on an older commit than the newest daily has
-/// a higher build all the same, and would take the daily back.
+/// The release `channel` takes from `releases`, newest first as GitHub lists them: a preview
+/// mailo the newest preview, a stable one the newest stable release. A draft is no one's yet. A
+/// preview does not take a stable release: one tagged on an older commit than the newest preview has
+/// a higher build all the same, and would take the preview back.
 pub fn pick(releases: &[Release], channel: Channel) -> Option<&Release> {
     releases
         .iter()
-        .find(|release| !release.draft && release.prerelease == (channel == Channel::Daily))
+        .find(|release| !release.draft && release.prerelease == (channel == Channel::Preview))
 }
 
 /// Whether `bytes` are the file `file` names.

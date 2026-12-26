@@ -35,18 +35,18 @@ if [ "$ref_type" = tag ]; then
     # Said now rather than after every package is built.
     ./scripts/release-notes.sh stable "$version" >/dev/null
 else
-    # A daily that is published is master's, whoever starts the run.
+    # A preview that is published is master's, whoever starts the run.
     if [ "$publish" = true ] && [ "$ref" != refs/heads/master ]; then
-        echo "a daily is published from master, not $ref" >&2
+        echo "a preview is published from master, not $ref" >&2
         exit 1
     fi
-    channel=daily version=$base-daily.$build tag=daily-$build
+    channel=preview version=$base-preview.$build tag=preview-$build
 fi
 
-# A package manager orders a daily before the release it leads to (`0.1.0~daily.N`), and after
-# the one already out when Cargo.toml was not moved on since (`0.1.0+daily.N`).
-if [ "$channel" = daily ] && git ls-remote --exit-code --tags origin "refs/tags/v$base" >/dev/null; then
-    package=$base+daily.$build
+# A package manager orders a preview before the release it leads to (`0.1.0~preview.N`), and after
+# the one already out when Cargo.toml was not moved on since (`0.1.0+preview.N`).
+if [ "$channel" = preview ] && git ls-remote --exit-code --tags origin "refs/tags/v$base" >/dev/null; then
+    package=$base+preview.$build
 else
     # tr, not ${version//-/~}: bash 5.2 expands a ~ in the replacement to $HOME.
     package=$(printf %s "$version" | tr - "~")

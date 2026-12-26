@@ -17,7 +17,7 @@
 # The .deb and .rpm need a release build (`cargo build --release -p mail-app`), which this
 # script makes once. The packages land in target/debian/, target/generate-rpm/ and
 # target/flatpak/. MAILO_PACKAGE_VERSION, when set, is the .deb's and the .rpm's version in place
-# of mail-app's (the release workflow's `0.1.0~daily.N`). The Flatpak is built with no
+# of mail-app's (the release workflow's `0.1.0~preview.N`). The Flatpak is built with no
 # MAILO_BUILD: its updates are not mailo's own to make.
 set -euo pipefail
 

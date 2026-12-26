@@ -4,7 +4,7 @@ use super::{
     AttachmentSettings, BrandLogos, KeepCalendar, ListOrder, LoadRemoteImages, MailSettings,
     MarkRead, MarkReadDelay, NewMail, NotifyFor, PreferPlainText, Protect, ReadReceipts,
     ReadingSettings, RelayKind, RemoveUnedited, RouteProblem, ServerSearch, SettingsFile, Spelling,
-    TextZoom, ZoomStep, change, load, schema,
+    TextZoom, UpdateChannel, ZoomStep, change, load, schema,
 };
 use mail_logic::place_id::{OwnPlace, PlaceId};
 use settings_types::schema::{KeyKind, Page, Schema};
@@ -183,7 +183,7 @@ fn the_schema_names_every_key_on_mailo_s_page_in_mailo_s_file() {
         ("junk.order", pair("after", "before")),
         ("calendar.keep_in_step", pair("on", "off")),
         ("calendar.default", KeyKind::Text),
-        ("updates.channel", pair("daily", "stable")),
+        ("updates.channel", pair("preview", "stable")),
         (
             "appearance.theme",
             KeyKind::Segmented {
@@ -302,6 +302,18 @@ fn read_receipts_are_never_sent_until_the_file_says_always() {
         "[reading]\nread_receipts = \"always\"\n",
     );
     assert_eq!(load(&root).reading.read_receipts, ReadReceipts::Always);
+}
+
+/// A settings file that says `daily` follows the previews.
+#[test]
+fn a_file_that_follows_the_dailies_follows_the_previews() {
+    let (dir, root) = scratch();
+    write(
+        &mailo_dir(&dir),
+        "settings.toml",
+        "[updates]\nchannel = \"daily\"\n",
+    );
+    assert_eq!(load(&root).updates.channel, UpdateChannel::Preview);
 }
 
 #[test]

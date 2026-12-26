@@ -43,7 +43,7 @@
             SummaryCodepage="1252" />
 
         <!--
-          Same-version upgrades: every daily has Cargo.toml's version, and without this each
+          Same-version upgrades: every preview has Cargo.toml's version, and without this each
           would install beside the one before (Windows Installer compares three fields only).
         -->
         <MajorUpgrade

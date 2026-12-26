@@ -2,12 +2,12 @@
 # A release's notes, on stdout.
 #
 #   ./scripts/release-notes.sh stable [version]   CHANGELOG.md's section for the version
-#   ./scripts/release-notes.sh daily              the commits since the daily before
+#   ./scripts/release-notes.sh preview            the commits since the preview before
 #
 # `stable` takes the version from the argument, or VERSION; it fails when CHANGELOG.md has no
 # section `## [version]`, the section is empty, or it is still headed Unreleased.
-# `daily` reads BUILD, needs the history and the `daily-N` tags, and lists what HEAD has that the
-# newest daily below BUILD has not.
+# `preview` reads BUILD, needs the history and the `preview-N` tags, and lists what HEAD has that the
+# newest preview below BUILD has not.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -38,13 +38,13 @@ case "${1:-}" in
         fi
         printf '%s\n\n%s\n' "$body" "$unsigned"
         ;;
-    daily)
+    preview)
         build="${BUILD:?the build number}"
-        before=$(git tag --merged HEAD --list 'daily-*' | sed 's/^daily-//' |
+        before=$(git tag --merged HEAD --list 'preview-*' | sed 's/^preview-//' |
             awk -v build="$build" '/^[0-9]+$/ && $1 + 0 < build + 0' | sort -n | tail -n 1)
         if [ -n "$before" ]; then
-            printf 'Changes since daily %s:\n\n' "$before"
-            range="daily-$before..HEAD"
+            printf 'Changes since preview %s:\n\n' "$before"
+            range="preview-$before..HEAD"
         else
             printf 'The newest changes:\n\n'
             range=HEAD
@@ -56,7 +56,7 @@ case "${1:-}" in
         printf '\nBuilt from %s on master. %s\n' "$(git rev-parse HEAD)" "$unsigned"
         ;;
     *)
-        echo "release-notes.sh: stable or daily" >&2
+        echo "release-notes.sh: stable or preview" >&2
         exit 2
         ;;
 esac

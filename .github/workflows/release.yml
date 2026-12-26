@@ -1,13 +1,13 @@
 name: release
 
-# Every push to master publishes a daily: a pre-release tagged `daily-<build>`. A tag `vX.Y.Z`
+# Every push to master publishes a preview: a pre-release tagged `preview-<build>`. A tag `vX.Y.Z`
 # drafts a stable release, which a person reads and publishes; the updater sees it once published.
 # A release holds the macOS app (.dmg and the updater's zip), .deb and .rpm for x86_64 and ARM,
 # the Windows MSI (x64) and the Flatpak bundle (x86_64).
 #
 # By hand (workflow_dispatch) it is a dry run on any branch: checks, builds, installs and the
 # manifest, with nothing signed or published. With `publish` ticked, on master, it publishes a
-# daily.
+# preview.
 #
 # A run goes: `plan`; then `checks` (all of ci.yml) beside the builds; each package installed,
 # started and uninstalled on a runner that did not build it (`smoke-*`); `assemble`, which needs
@@ -19,7 +19,7 @@ name: release
 # names the build, the release's tag and files with their SHA-256, so a file is taken only from
 # the release the signed manifest names and only with the hash it names.
 #
-# The build number is this workflow's run number: it only goes up, across dailies and tags alike,
+# The build number is this workflow's run number: it only goes up, across previews and tags alike,
 # so it orders every release the updater compares. Dry runs use numbers up too.
 #
 # Nothing is signed for Apple or Microsoft.
@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish a daily (master only). Unticked: a dry run."
+        description: "Publish a preview (master only). Unticked: a dry run."
         type: boolean
         default: false
 
@@ -100,7 +100,7 @@ jobs:
           path: out/*
           if-no-files-found: error
 
-  # The .deb and the .rpm for each architecture, versioned so a package manager orders a daily
+  # The .deb and the .rpm for each architecture, versioned so a package manager orders a preview
   # among the releases (`plan`). Built on the oldest Ubuntu the packages are meant for: they ask
   # for the C library of the system that built them, or a newer one.
   linux:
@@ -306,7 +306,7 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       BUILD: ${{ needs.plan.outputs.build }}
     steps:
-      # The whole history and its tags: a daily's notes are the commits since the daily before.
+      # The whole history and its tags: a preview's notes are the commits since the preview before.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -329,7 +329,7 @@ jobs:
           path: manifest/*
           if-no-files-found: error
 
-  # The signature and the release: a daily is published at once (and the dailies past the newest
+  # The signature and the release: a preview is published at once (and the previews past the newest
   # five go); a stable one is a draft for a person to publish.
   publish:
     needs: [plan, checks, assemble]
@@ -339,7 +339,7 @@ jobs:
     permissions:
       contents: write
     # One release of a channel at a time, none cancelled once running. A newer run waiting
-    # replaces an older one waiting: that daily is skipped, and the next carries its commits.
+    # replaces an older one waiting: that preview is skipped, and the next carries its commits.
     concurrency:
       group: release-publish-${{ needs.plan.outputs.channel }}
       cancel-in-progress: false
