@@ -10,7 +10,7 @@
 use super::enclosed::sent_bytes_of;
 use super::{
     answering, carried, committed, identity_addressed, identity_of, message_of, quotable, quoted,
-    quoting, save, signed,
+    quoting, signed,
 };
 use crate::compose::DraftError;
 use crate::error::{CoreError, Logged};
@@ -114,7 +114,7 @@ pub async fn draft_answer_in(
         Placement::AboveQuote => quote_under(&signed(body, signature.as_ref())),
         Placement::BelowQuote => signed(&quote_under(body), signature.as_ref()),
     });
-    save(write, &draft).await?;
+    super::start(write, &draft, body).await?;
     Ok(draft)
 }
 
@@ -178,7 +178,7 @@ pub async fn draft_again(
         draft.text = plain_to_flowed(text);
     }
     draft.attachments = carried(write, &original).await;
-    save(write, &draft).await?;
+    super::start(write, &draft, "").await?;
     Ok(draft)
 }
 

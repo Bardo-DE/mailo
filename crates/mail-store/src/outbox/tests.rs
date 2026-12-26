@@ -814,6 +814,60 @@ async fn a_new_upload_of_a_draft_takes_the_place_of_the_one_before_and_its_backo
 }
 
 #[tokio::test]
+async fn an_upload_that_waits_is_hastened_and_goes_with_its_draft_s_sending() {
+    let (_dir, store, ada, identity) = setup().await;
+    let draft = fixture::draft(&ada, identity, "d", 1);
+    committed!(store, w => draft::put(&mut w, &draft).await.unwrap());
+    let keep = enqueue_keep(&store, &ada, draft.id, 5_000).await;
+    let mut read = store.read().await.unwrap();
+    let waits = async |read: &mut crate::Read, now| {
+        upload_waits(read, &ada, draft.id, at(now)).await.unwrap()
+    };
+    assert!(waits(&mut read, 4_999).await);
+    assert!(!waits(&mut read, 5_000).await, "it is due");
+    drop(read);
+
+    let ((), topics) =
+        committed!(store, w => hasten_uploads(&mut w, &ada, at(2_000)).await.unwrap());
+    assert!(topics.areas.contains(Areas::OUTBOX));
+    let mut read = store.read().await.unwrap();
+    let entry = get(&mut read, keep).await.unwrap().unwrap();
+    assert_eq!(entry.next_attempt, at(2_000));
+    drop(read);
+
+    let submit = enqueue_submit(&store, &ada, draft.id).await;
+    let mut read = store.read().await.unwrap();
+    let ids: Vec<OutboxId> = due(&mut read, &ada, at(100_000))
+        .await
+        .unwrap()
+        .iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(ids, vec![submit], "what is sent is no draft to put up");
+}
+
+#[tokio::test]
+async fn an_upload_a_server_refused_waits_out_its_time_however_it_is_hastened() {
+    let (_dir, store, ada, identity) = setup().await;
+    let draft = fixture::draft(&ada, identity, "d", 1);
+    committed!(store, w => draft::put(&mut w, &draft).await.unwrap());
+    let keep = enqueue_keep(&store, &ada, draft.id, 1_000).await;
+    let how = Settle::Failed {
+        retry: Retry::Now,
+        reason: "no".to_owned(),
+    };
+    settle_as(&store, keep, how, 1_000).await;
+    let next = async || {
+        let mut read = store.read().await.unwrap();
+        get(&mut read, keep).await.unwrap().unwrap().next_attempt
+    };
+    let owed = next().await;
+    assert!(owed > at(1_000));
+    committed!(store, w => hasten_uploads(&mut w, &ada, at(1_001)).await.unwrap());
+    assert_eq!(next().await, owed);
+}
+
+#[tokio::test]
 async fn a_superseded_entry_nobody_is_running_is_dropped() {
     let (_dir, store, ada, identity) = setup().await;
     let draft = fixture::draft(&ada, identity, "d", 1);

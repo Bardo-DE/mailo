@@ -1,1 +1,1 @@
-SELECT message FROM unjudged WHERE account = ? ORDER BY id
+SELECT message, since, told FROM unjudged WHERE account = ? ORDER BY id

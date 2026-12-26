@@ -18,7 +18,7 @@ use mail_domain::*;
 use mail_logic::editor::plain_to_flowed;
 use mail_store::{Reads, Write};
 
-use super::{ATTACHMENT_BUDGET, identity_of, message_of, save, signed};
+use super::{ATTACHMENT_BUDGET, identity_of, message_of, signed};
 
 /// How a forward carries the message it passes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +74,7 @@ pub async fn draft_forward_attached(
         blob: raw,
         cid: None,
     });
-    save(write, &draft).await?;
+    super::start(write, &draft, body).await?;
     Ok(draft)
 }
 

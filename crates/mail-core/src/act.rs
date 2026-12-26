@@ -84,6 +84,12 @@ pub async fn take_back_in(write: &mut Write, entry: &Undo) -> Result<(), CoreErr
     crate::write::commit(write, &commit)
         .await
         .map_err(refused)?;
+    // A draft put back is one written: its copy on the server went with it, and comes back too.
+    for change in &entry.inverse.changes {
+        if let Change::DraftUpsert(draft) = change {
+            crate::compose::follow_on_server(write, draft, Timestamp::now()).await?;
+        }
+    }
     Ok(())
 }
 

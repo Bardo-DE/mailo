@@ -1,1 +1,1 @@
-DELETE FROM unjudged WHERE account = ?
+DELETE FROM unjudged WHERE message = ?

@@ -61,7 +61,7 @@ pub async fn message_id(
 /// holds no bytes for it and an upload that waited sends the latest.
 ///
 /// `None` when there is nothing to put there any more: the draft is gone, or on its way out
-/// (its copy goes when it is sent), or now asks to be signed or encrypted ([`protected`]), or
+/// (its copy goes when it is sent), or is a rule's own, or now asks to be signed or encrypted ([`protected`]), or
 /// its identity is gone.
 pub async fn copy(
     reads: &mut impl Reads,
@@ -71,7 +71,7 @@ pub async fn copy(
     let Some(draft) = crate::read::draft(reads, draft).await? else {
         return Ok(None);
     };
-    if draft.state != SendState::Editing || protected(&draft) {
+    if draft.state != SendState::Editing || draft.automatic || protected(&draft) {
         return Ok(None);
     }
     let Some(identity) = mail_store::account::identity(reads, draft.identity).await? else {

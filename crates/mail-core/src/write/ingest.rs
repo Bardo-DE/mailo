@@ -270,7 +270,7 @@ async fn arrive(
         })
         .collect();
     match came {
-        Came::Arrived => unjudged::mark(write, account, &new).await?,
+        Came::Arrived => unjudged::mark(write, account, &new, now).await?,
         Came::Found => message::mark_found(write, account, &new, now).await?,
         Came::Kept => {}
     }

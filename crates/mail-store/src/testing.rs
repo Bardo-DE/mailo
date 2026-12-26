@@ -721,6 +721,17 @@ pub async fn clear_outbox(store: &Store) {
     });
 }
 
+/// Leaves every stored rule unreadable, as a newer version's could be.
+pub async fn unreadable_rules(store: &Store) {
+    use crate::transaction::sealed::Sealed;
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/unreadable_rules.sql"))
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+}
+
 /// Removes every identity of `account`, which the program never leaves an account without.
 pub async fn delete_identities(store: &Store, account: &AccountId) {
     use crate::transaction::sealed::Sealed;

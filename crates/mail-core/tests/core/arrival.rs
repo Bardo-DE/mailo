@@ -1142,15 +1142,20 @@ async fn only_new_mail_is_marked_as_arrived_and_it_is_taken_once() {
             .await
             .unwrap();
     };
+    let (new, found, kept) = (one(1), one(2), one(3));
     let take = async || {
         in_write!(store, |write| mail_store::unjudged::take(
             &mut write,
-            &account()
+            &account(),
+            &[new.message.id, found.message.id],
+            at(9)
         )
         .await
         .unwrap())
+        .into_iter()
+        .map(|taken| taken.message)
+        .collect::<Vec<_>>()
     };
-    let (new, found, kept) = (one(1), one(2), one(3));
     store_as(new.clone(), Came::Arrived).await;
     store_as(new.clone(), Came::Arrived).await;
     store_as(found.clone(), Came::Found).await;
@@ -1165,4 +1170,39 @@ async fn only_new_mail_is_marked_as_arrived_and_it_is_taken_once() {
     .await
     .unwrap());
     assert_eq!(listed, [found.message.thread]);
+}
+
+/// Two passes can be at work on an account at once. One stored a message and is still fetching its
+/// body: the other leaves it alone, until it has waited longer than a pass takes.
+#[tokio::test]
+async fn what_another_pass_has_just_stored_is_left_to_it() {
+    use mail_core::write::{Came, ingest_as};
+    use mail_store::unjudged::{LEFT_BEHIND, Unjudged, take, told};
+    let (_dir, store, raw) = fixture().await;
+    let new = arriving(1, "ada@example.test", MailboxRole::Inbox, raw);
+    let id = new.message.id;
+    ingest_as(
+        &store,
+        &account(),
+        ingest(vec![new]),
+        &[],
+        Came::Arrived,
+        at(9),
+    )
+    .await
+    .unwrap();
+    let by_another = async |now| {
+        in_write!(store, |write| take(&mut write, &account(), &[], now)
+            .await
+            .unwrap())
+    };
+    let left = at(9) + LEFT_BEHIND;
+    let before = left - jiff::SignedDuration::from_secs(1);
+    assert_eq!(by_another(before).await, []);
+    in_write!(store, |write| told(&mut write, &[id]).await.unwrap());
+    let taken = Unjudged {
+        message: id,
+        told: true,
+    };
+    assert_eq!(by_another(left).await, [taken]);
 }

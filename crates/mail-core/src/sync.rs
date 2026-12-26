@@ -923,18 +923,25 @@ async fn pass_on<E: Driven>(
     }
 
     say(emit, Progress::Sending);
-    let drained = engine
-        .drain(cancel, now)
-        .await
-        .map_err(|e| PassFailure::of("", e))?;
-    done.counts.outbox_settled += drained.outbox_settled;
-    done.counts.submitted += drained.submitted;
-    done.counts.appended += drained.appended;
-    done.counts.still_queued = drained.still_queued;
-    // The drain classified its own failures and they were dropped here, so a credential the
-    // outbox found rejected did not stop the poll loop the way one found by a fetch does.
-    done.flags(&drained);
-    done.notes(None, drained.needs_attention);
+    match engine.drain(cancel, now).await {
+        Ok(drained) => {
+            done.counts.outbox_settled += drained.outbox_settled;
+            done.counts.submitted += drained.submitted;
+            done.counts.appended += drained.appended;
+            done.counts.still_queued = drained.still_queued;
+            // The drain classified its own failures, so a credential the outbox found rejected
+            // stops the poll loop the way one found by a fetch does.
+            done.flags(&drained);
+            done.notes(None, drained.needs_attention);
+        }
+        // The pass's trouble and not its failure: what arrived was judged and is no longer
+        // marked, so this pass is the one that announces it.
+        Err(e) => {
+            done.trouble(None, e.retry(), e.to_string());
+            done.counts.still_queued =
+                crate::runtime::courier::still_queued(engine.store(), &account.id, now).await;
+        }
+    }
 
     // The folder list, on an account that has never had one: otherwise it arrives with the
     // daily capability refresh, and an account added this morning could not list, rename or
@@ -986,9 +993,9 @@ fn said(folder: Option<&str>, e: &RuntimeError) -> String {
 /// conversations they muted, then what the rules asked of the client (forwards, replies, a
 /// notification). One step for every protocol, between the last fetch and the outbox drain.
 ///
-/// What it acts on is what the store has marked as arrived and not judged
-/// ([`mail_store::unjudged`]), whichever fetch brought it, and that is what is then announced. A
-/// failure of it says so and the pass goes on; the mail stays marked for the next.
+/// What it acts on is what this pass stored and what one that ended early left behind
+/// ([`mail_store::unjudged`]), and that is what is then announced. A failure of it says so and
+/// the pass goes on: what it stored is announced all the same, and stays marked to be judged.
 async fn arrival(
     store: &Store,
     account: &Configured,
@@ -997,9 +1004,11 @@ async fn arrival(
     done: &mut Done,
 ) {
     let has_server = account.plan.incoming.caps().has_server;
+    let own = std::mem::take(&mut done.counts.arrived);
     let ran = async {
         let mut write = store.write().await?;
-        let arrived = mail_store::unjudged::take(&mut write, &account.id).await?;
+        let taken = mail_store::unjudged::take(&mut write, &account.id, &own, now).await?;
+        let arrived: Vec<MessageId> = taken.iter().map(|one| one.message).collect();
         let ran = crate::arrival::arrive(
             &mut write,
             &account.id,
@@ -1011,7 +1020,8 @@ async fn arrival(
         )
         .await?;
         write.commit().await?;
-        Ok::<_, StoreError>((arrived, ran))
+        let untold = taken.iter().filter(|one| !one.told);
+        Ok::<_, StoreError>((untold.map(|one| one.message).collect(), ran))
     }
     .await;
     match ran {
@@ -1028,11 +1038,21 @@ async fn arrival(
             .await;
             done.counts.noted.extend(noted);
         }
-        Err(e) => done.trouble(
-            None,
-            mail_domain::Retry::Now,
-            format!("rules and the junk filter: {e}"),
-        ),
+        Err(e) => {
+            done.trouble(
+                None,
+                mail_domain::Retry::Now,
+                format!("rules and the junk filter: {e}"),
+            );
+            let told = async {
+                let mut write = store.write().await?;
+                mail_store::unjudged::told(&mut write, &own).await?;
+                write.commit().await
+            };
+            told.await
+                .or_log("new mail may be announced again once it is judged");
+            done.counts.arrived = own;
+        }
     }
 }
 
@@ -1081,6 +1101,7 @@ async fn one_mailbox<E: Driven>(
         .headers(mailbox, cancel, now, HEADERS_PER_PASS, &mut one)
         .await;
     done.counts.headers_fetched += one.headers_fetched;
+    done.counts.arrived.extend(one.arrived);
     done.notes(folder, one.needs_attention);
     say(emit, headers(done_count(one.headers_fetched)));
     // Named, because "cannot select" on a folder the server listed is worth seeing and is not a

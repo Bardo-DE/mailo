@@ -218,7 +218,7 @@ pub async fn draft_forward_in(
         zone,
     ));
     draft.attachments = carried(write, &original).await;
-    save(write, &draft).await?;
+    start(write, &draft, body).await?;
     Ok(draft)
 }
 
@@ -347,7 +347,7 @@ pub async fn draft_new(
     let (text, html) = signed_new(write, &identity, body).await?;
     draft.text = plain_to_flowed(&text);
     draft.html = html;
-    save(write, &draft).await?;
+    start(write, &draft, &[subject, body].concat()).await?;
     Ok(draft)
 }
 
@@ -372,7 +372,7 @@ pub async fn draft_mailto(
     let (text, html) = signed_new(write, &identity, &link.body).await?;
     draft.text = plain_to_flowed(&text);
     draft.html = html;
-    save(write, &draft).await?;
+    start(write, &draft, "").await?;
     Ok(draft)
 }
 
@@ -1000,6 +1000,22 @@ pub async fn forward(
 ///
 /// Its copy in the server's Drafts follows it ([`follow_on_server`]), whoever saves.
 pub async fn save(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
+    put(write, draft).await?;
+    follow_on_server(write, draft, draft.updated).await
+}
+
+/// Store a draft just started to be written in, with `words` of the person's in it. With none yet
+/// it stays here until it is saved: a reply that was only opened is not something to find in
+/// Drafts on another device.
+pub(crate) async fn start(write: &mut Write, draft: &Draft, words: &str) -> Result<(), CoreError> {
+    put(write, draft).await?;
+    if words.trim().is_empty() {
+        return Ok(());
+    }
+    follow_on_server(write, draft, draft.updated).await
+}
+
+async fn put(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
     if let Some(stored) = crate::read::draft(write, draft.id).await? {
         if matches!(stored.state, SendState::Sent { .. }) {
             return Err(CoreError::from(DraftError::AlreadySent));
@@ -1019,7 +1035,7 @@ pub async fn save(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
         draft.updated,
     )
     .await?;
-    follow_on_server(write, draft, draft.updated).await
+    Ok(())
 }
 
 /// Delete a draft.
@@ -1075,7 +1091,7 @@ pub const COPY_AFTER: jiff::SignedDuration = jiff::SignedDuration::from_secs(30)
 ///
 /// The copy names every addressee, `Bcc` included, as only the sender reads it, and carries the
 /// draft's own `Message-ID`.
-async fn follow_on_server(
+pub(crate) async fn follow_on_server(
     write: &mut Write,
     draft: &Draft,
     now: Timestamp,
@@ -1803,6 +1819,43 @@ mod server_copy_tests {
         let before = first - jiff::SignedDuration::from_secs(1);
         assert!(!due(&store, before).await, "sooner than it is to go");
         assert!(due(&store, first).await, "put off by the writing");
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_was_only_opened_is_put_on_the_server_once_it_is_written_in() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        mail_store::testing::clear_outbox(&store).await;
+        let opened = Draft {
+            id: DraftId::generate(),
+            ..draft
+        };
+        let mut write = store.write().await.unwrap();
+        start(&mut write, &opened, " ").await.unwrap();
+        write.commit().await.unwrap();
+        assert!(queued(&store).await.is_empty());
+        saved(&store, &opened).await;
+        assert_eq!(queued(&store).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_deleted_draft_put_back_is_put_back_on_the_server_too() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        linked(&store, &draft).await;
+        discarded(&store, draft.id).await;
+        let patch = |change| Patch {
+            id: ChangeId::generate(),
+            changes: vec![change],
+        };
+        let undo = mail_logic::undo::Undo {
+            thread: None,
+            account: draft.account.clone(),
+            forward: patch(Change::DraftDelete(draft.id)),
+            inverse: patch(Change::DraftUpsert(Box::new(draft.clone()))),
+            remote: None,
+            resend: None,
+        };
+        crate::act::take_back(&store, &undo).await.unwrap();
+        assert_eq!(queued(&store).await.len(), 1);
     }
 
     #[tokio::test]

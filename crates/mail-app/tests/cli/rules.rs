@@ -608,7 +608,7 @@ async fn mail_a_pass_stored_and_never_judged_is_judged_by_the_next() {
     };
     let cancel = CancellationToken::new();
     let stored = engine(port, store.clone())
-        .sync(&inbox, &cancel, Timestamp::now(), 10)
+        .sync(&inbox, &cancel, some_time_ago(), 10)
         .await
         .unwrap();
     assert_eq!(stored.arrived.len(), 1);
@@ -618,4 +618,32 @@ async fn mail_a_pass_stored_and_never_judged_is_judged_by_the_next() {
     assert_eq!(report.counts.arrived, stored.arrived);
     let report = one_pass(port, &store).await;
     assert!(report.counts.ruled.is_empty() && report.counts.arrived.is_empty());
+}
+
+/// Longer ago than a pass takes, so what was stored then was left behind.
+fn some_time_ago() -> Timestamp {
+    Timestamp::now() - jiff::SignedDuration::from_mins(11)
+}
+
+/// Rules that cannot be read stop no mail from being announced, and it is announced once: when
+/// they can be again, it is judged and nothing more is said.
+#[tokio::test]
+async fn mail_that_could_not_be_judged_is_announced_once_and_judged_later() {
+    let drop: Maildrop = Arc::new(Mutex::new(vec![(
+        1,
+        raw(1, "News <news@lists.example>", "this week"),
+    )]));
+    let port = serve(drop, Arc::default()).await;
+    let (_dir, store) = mail_core::fixtures::seed::open().await;
+    let store = Arc::new(store);
+    configure(&store, acct_account(), &plan(port), &caps()).await;
+    let add = ["rules", "add", "News", "from:lists.example", "--archive"];
+    run(&store, &add).await.unwrap();
+    mail_core::fixtures::seed::unreadable_rules(&store).await;
+
+    let report = one_pass(port, &store).await;
+    assert_eq!(report.counts.arrived.len(), 1, "{:?}", report.trouble);
+    assert_eq!(report.trouble.len(), 1, "{:?}", report.trouble);
+    let report = one_pass(port, &store).await;
+    assert!(report.counts.arrived.is_empty(), "announced again");
 }
