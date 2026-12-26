@@ -31,9 +31,19 @@ pub struct Band<T = ThreadSummary> {
     pub threads: Vec<T>,
 }
 
+/// A row the list can band by date: the date that orders its list.
+pub trait Dated: Borrow<ThreadSummary> {
+    /// When the latest message arrived, unless the list is ordered by another time.
+    fn date(&self) -> jiff::Timestamp {
+        self.borrow().last_date
+    }
+}
+
+impl Dated for ThreadSummary {}
+
 /// Group `threads` the way the page menu says. The input order is the list order, by date
 /// `dates`.
-pub fn group_page<T: Borrow<ThreadSummary>>(
+pub fn group_page<T: Dated>(
     threads: Vec<T>,
     by: GroupByDate,
     dates: SortDir,
@@ -72,7 +82,7 @@ pub fn by_key<T: Borrow<ThreadSummary>>(
 }
 
 /// `threads` by day, the newest days first, or the oldest where the list is that way round.
-pub fn date_bands<T: Borrow<ThreadSummary>>(
+pub fn date_bands<T: Dated>(
     threads: Vec<T>,
     dates: SortDir,
     now: jiff::Timestamp,
@@ -84,8 +94,7 @@ pub fn date_bands<T: Borrow<ThreadSummary>>(
     let mut older = Vec::new();
     let today_date = now.to_zoned(zone.clone()).date();
     for thread in threads {
-        let days =
-            (today_date - thread.borrow().last_date.to_zoned(zone.clone()).date()).get_days();
+        let days = (today_date - thread.date().to_zoned(zone.clone()).date()).get_days();
         if days <= 0 {
             today.push(thread);
         } else if days == 1 {
@@ -180,13 +189,14 @@ fn sort_items(sort: Sort) -> Vec<MenuItem<More>> {
 }
 
 /// The ⋯'s rows: Sort By where the list can be sorted (`sort` is `None` where it cannot), Group
-/// by Date with a check while the page is banded, Organise by Conversation with a check while the
+/// by Date with a check while the page is banded (`group` is `None` where the place offers no
+/// choice), Organise by Conversation with a check while the
 /// place lists conversations (`organise` is `None` where the place offers no choice), then the
 /// snippets' and the labels' Show or Hide (a pick switches it and leaves the menu up, so both can
 /// be), then Sync Now with what the sync mark says under it. `sync` is `None` while the sidebar,
 /// which holds the mark, is shown, and with only local folders in view.
 pub fn more_items(
-    group: GroupByDate,
+    group: Option<GroupByDate>,
     sort: Option<Sort>,
     organise: Option<Threading>,
     snippets: Snippets,
@@ -210,19 +220,23 @@ pub fn more_items(
         Some(sort) if sort.property != Property::Date => Availability::Disabled,
         _ => Availability::Enabled,
     };
-    rows.push(
-        MenuItem::new(More::GroupByDate, copy::menus::GROUP_BY_DATE)
-            .with_check(check(group.is_on()))
-            .with_availability(dated),
-    );
+    if let Some(group) = group {
+        rows.push(
+            MenuItem::new(More::GroupByDate, copy::menus::GROUP_BY_DATE)
+                .with_check(check(group.is_on()))
+                .with_availability(dated),
+        );
+    }
     if let Some(threading) = organise {
         rows.push(
             MenuItem::new(More::Conversations, copy::menus::ORGANISE_BY_CONVERSATION)
                 .with_check(check(threading == Threading::Threaded)),
         );
     }
+    if !rows.is_empty() {
+        rows.push(MenuItem::Separator);
+    }
     rows.extend([
-        MenuItem::Separator,
         toggle(
             More::Snippets,
             snippets.is_on(),
@@ -305,8 +319,9 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side: mail_ui_kit::side::Side
         let organise = shell.read().organises().then(|| shell.read().threading());
         let shown = shell.read();
         let sort = shown.sortable().then(|| shown.sort());
+        let group = (!shown.lists_history()).then(|| shown.page_group());
         more_items(
-            shown.page_group(),
+            group,
             sort,
             organise,
             shown.snippets,
@@ -508,7 +523,7 @@ mod tests {
         ];
         for (group, sync, want) in cases {
             let rows = read(&more_items(
-                group,
+                Some(group),
                 None,
                 None,
                 snippets,
@@ -527,7 +542,7 @@ mod tests {
             ),
         ] {
             let rows = read(&more_items(
-                GroupByDate::Off,
+                Some(GroupByDate::Off),
                 None,
                 Some(threading),
                 snippets,
@@ -542,7 +557,7 @@ mod tests {
         }
         // A part hidden is offered back, and each part's pick leaves the menu up.
         let rows = more_items(
-            GroupByDate::Off,
+            Some(GroupByDate::Off),
             None,
             None,
             Snippets::Off,
@@ -563,6 +578,27 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    /// History is ordered by when each was opened and always banded so: its ⋯ offers neither
+    /// Sort By nor Group by Date.
+    #[test]
+    fn a_place_with_no_choice_of_grouping_offers_none() {
+        let rows = more_items(
+            None,
+            None,
+            None,
+            Snippets::default(),
+            LabelChips::default(),
+            None,
+        );
+        assert_eq!(
+            read(&rows),
+            [
+                mail_ui_model::copy::menus::HIDE_SNIPPETS,
+                mail_ui_model::copy::menus::HIDE_LABELS
+            ]
+        );
     }
 
     /// Where the list can be sorted the ⋯ opens on Sort By: the keys, the one sorted by checked,
@@ -593,7 +629,7 @@ mod tests {
         ];
         for (sort, want) in cases {
             let items = more_items(
-                GroupByDate::Off,
+                Some(GroupByDate::Off),
                 Some(sort),
                 None,
                 snippets,

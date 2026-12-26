@@ -19,6 +19,8 @@ use mail_core::client::{Generation, Snapshot};
 use mail_domain::{
     Filter, MessageId, On, Op, OpPreview, PageReq, ReadState, ThreadId, ThreadSummary,
 };
+use mail_logic::history::Opened;
+use std::sync::Arc;
 
 /// The list's answer, split into what each part of the pane reads.
 #[derive(Debug, Clone, Copy)]
@@ -28,6 +30,8 @@ pub struct ListView {
     /// Which message each row is, row for row, while the place lists a message to a row; empty
     /// while it lists conversations.
     pub messages: Memo<Vec<MessageId>>,
+    /// In History, the listing the rows are of, with when each was opened; `None` elsewhere.
+    pub opened: Memo<Option<Arc<[Opened]>>>,
     /// How many rows were read, those a write on its way has taken out of [`Self::threads`]
     /// included: what says whether the list may go on past what was asked for.
     pub read: Memo<usize>,
@@ -56,10 +60,13 @@ pub struct ListView {
 ///
 /// The pane shows what it last drew until the answer for a new question lands, never a blank.
 ///
+/// History's first answer is also handed to the shell to hold ([`Shell::history`]), so the
+/// readings after it keep its order.
+///
 /// Under a filter that lists unread mail, the open conversation's row stays while it is open,
 /// read though opening made it, and only so long as it would still be listed were it unread:
 /// archived or deleted, from here or anywhere else, it goes.
-pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
+pub fn use_list(mut shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
     let debounced = use_debounced(shell, |shell| shell.search.clone());
     let settled = debounced.settled;
     // A memo, so a shell change the list does not depend on — a letter typed into ⌘F, a
@@ -186,6 +193,14 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
             drawn.set(done);
         }
         reached.set(depth);
+        if let Request::Place(Listing {
+            rows: Rows::History(None),
+            ..
+        }) = &asking
+            && let Some(taken) = &value.opened
+        {
+            shell.write().history = Some(Arc::clone(taken));
+        }
     });
     // What a write of the window's own took out of the list and the rows do not show yet is not
     // drawn: the row leaves on the press, not when the store has it.
@@ -224,6 +239,7 @@ pub fn use_list(shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
                 .cloned()
                 .collect()
         }),
+        opened: use_memo(move || drawn.read().opened.clone()),
         read: use_memo(move || drawn.read().threads.len()),
         marking: use_memo(move || drawn.read().marking.clone()),
         paging: use_memo(move || pages() > reached()),
@@ -470,6 +486,7 @@ mod tests {
         Listed {
             threads: threads.to_vec(),
             messages: Vec::new(),
+            opened: None,
             top: top.to_vec(),
             marking: Default::default(),
         }

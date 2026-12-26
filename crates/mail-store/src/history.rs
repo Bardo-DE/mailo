@@ -2,6 +2,7 @@
 
 use jiff::Timestamp;
 use mail_domain::ThreadId;
+use mail_logic::history::Opened;
 use sqlx::Row;
 
 use crate::codec::{self, unreadable};
@@ -14,13 +15,6 @@ mod tests;
 const RECORD: &str = include_str!("../sql/history/record.sql");
 const FORGET_BEFORE: &str = include_str!("../sql/history/forget_before.sql");
 const RECENT: &str = include_str!("../sql/history/recent.sql");
-
-/// A conversation in History and when it was last opened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Opened {
-    pub thread: ThreadId,
-    pub at: Timestamp,
-}
 
 /// Notes that `thread` was opened at `at`: it moves to the newest, unless it was opened later
 /// already, and everything last opened before `mail_logic::history::cutoff(at)` is forgotten. A

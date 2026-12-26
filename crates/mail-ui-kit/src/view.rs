@@ -13,6 +13,7 @@ use mail_logic::reader::SanitizePolicy;
 use mail_ui_model::copy;
 use mail_ui_model::selection::{Click, Picked, Toward};
 use mail_ui_model::settings::{GroupByDate, LabelChips, Snippets};
+use std::sync::Arc;
 use ui_components::prelude::*;
 use ui_components::style::appearance::peek::PeekMode;
 
@@ -692,6 +693,11 @@ impl Reading {
 pub struct Shell {
     pub places: Vec<Place>,
     pub selected: usize,
+    /// The History listing as it was when History was entered, newest open first: the order the
+    /// place keeps while it is listed. `None` until the first reading of it, and dropped with
+    /// the list ([`Self::select`], [`Self::choose_account`], [`Self::show_space`]), so entering
+    /// again takes a new one.
+    pub history: Option<Arc<[mail_logic::history::Opened]>>,
     /// What the user typed in the search box.
     pub search: String,
     /// Whether the quick filter's row of toggles is drawn. The toggles themselves are in
@@ -887,6 +893,7 @@ impl Default for Shell {
         Self {
             places: default_places(),
             selected: 0,
+            history: None,
             search: String::new(),
             filter_row: crate::quick::Row::default(),
             reading: None,
@@ -1104,10 +1111,22 @@ impl Shell {
         self.places.get(self.selected).and_then(saved_of)
     }
 
-    /// The page menu's grouping as it applies: bands of dates are bands of the date order, so a
+    /// Whether the list is History's: the place, with no search replacing it.
+    pub fn lists_history(&self) -> bool {
+        !self.replaces_place()
+            && matches!(
+                self.places.get(self.selected).map(|place| &place.source),
+                Some(Source::History)
+            )
+    }
+
+    /// The page menu's grouping as it applies: History is always banded, by the day each was
+    /// opened, and offers no choice. Bands of dates are otherwise bands of the date order, so a
     /// list sorted by anything else is not banded, whatever the menu says.
     pub fn page_group(&self) -> GroupByDate {
-        if self.group == GroupByDate::On
+        if self.lists_history() {
+            GroupByDate::On
+        } else if self.group == GroupByDate::On
             && self.sortable()
             && self.sort().property != Property::Date
         {
@@ -1176,7 +1195,7 @@ impl Shell {
             Some(Source::Drafts) => Rows::Drafts,
             Some(Source::Scheduled) => Rows::Scheduled,
             Some(Source::Waiting) => Rows::Waiting,
-            Some(Source::History) => Rows::History,
+            Some(Source::History) => Rows::History(self.history.clone()),
             // The conversations put on top are narrowed as the rows under them are.
             Some(Source::Mail(filter)) if *filter == for_role(MailboxRole::Inbox) => Rows::Inbox {
                 query: self.query(limit),
@@ -1229,6 +1248,10 @@ impl Shell {
     /// Show the Space whose accounts are `space`. The pressed account stays pressed while the
     /// Space holds it, unless the Space is `another` one.
     pub fn show_space(&mut self, space: crate::space::Scope, another: bool) {
+        // Another Space, or other accounts, is another list: History is taken again for it.
+        if another || *self.shown.space() != space {
+            self.history = None;
+        }
         let stays = |id: &AccountId| !another && space.shows(id.clone());
         self.shown = Shown {
             pressed: self.shown.pressed.take().filter(stays),
@@ -1282,6 +1305,7 @@ impl Shell {
 
     /// Drop what belonged to the list left.
     fn leave_list(&mut self) {
+        self.history = None;
         self.reading = None;
         self.rested = None;
         // What was picked was picked in the old list.
@@ -2029,7 +2053,7 @@ pub enum Rows {
     /// The conversations waiting on a reply.
     Waiting,
     /// Every conversation opened, newest first.
-    History,
+    History(Option<Arc<[mail_logic::history::Opened]>>),
 }
 
 #[cfg(test)]
@@ -2183,9 +2207,63 @@ mod listing_tests {
             .position(|p| p.source == Source::History)
             .expect("there is a History place");
         shell.select(history);
-        assert_eq!(shell.listing(50).rows, Rows::History);
+        assert_eq!(shell.listing(50).rows, Rows::History(None));
         shell.search = "invoice".to_owned();
         assert!(matches!(shell.listing(50).rows, Rows::Threads(_)));
+    }
+
+    /// The History listing held stays while the place does, through opening rows and a search,
+    /// and goes with the list: the place again or another, another account, another Space.
+    #[test]
+    fn the_history_listing_held_goes_with_the_list() {
+        use crate::space::Scope;
+        let account = mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(1));
+        let held: Arc<[mail_logic::history::Opened]> = Arc::from([mail_logic::history::Opened {
+            thread: ThreadId::generate(),
+            at: jiff::Timestamp::UNIX_EPOCH,
+        }]);
+        let mut shell = Shell::default();
+        let history = shell
+            .places
+            .iter()
+            .position(|p| p.source == Source::History)
+            .expect("there is a History place");
+        let entered = || {
+            let mut shell = Shell::default();
+            shell.select(history);
+            assert_eq!(shell.listing(50).rows, Rows::History(None));
+            shell.history = Some(held.clone());
+            shell
+        };
+
+        shell = entered();
+        shell.open(held[0].thread);
+        shell.close();
+        shell.search = "invoice".to_owned();
+        assert!(!shell.lists_history());
+        shell.search.clear();
+        shell.show_space(Scope::All, false);
+        assert_eq!(shell.listing(50).rows, Rows::History(Some(held.clone())));
+        assert_eq!(shell.page_group(), GroupByDate::On, "History is banded");
+        assert!(!shell.sortable());
+
+        type Leave<'a> = (&'a str, &'a dyn Fn(&mut Shell));
+        let leaves: [Leave; 4] = [
+            ("the place again", &|shell| shell.select(history)),
+            ("another place", &|shell| shell.select(0)),
+            ("another account", &|shell| {
+                shell.choose_account(Some(account.clone()))
+            }),
+            ("another Space", &|shell| shell.show_space(Scope::All, true)),
+        ];
+        for (name, leave) in leaves {
+            let mut shell = entered();
+            leave(&mut shell);
+            assert_eq!(shell.history, None, "{name}");
+        }
+        let mut shell = entered();
+        shell.show_space(Scope::Accounts(vec![account.clone()]), false);
+        assert_eq!(shell.history, None, "the Space's accounts changed");
     }
 
     /// A place kept a message to a row lists its messages, the inbox without its returned

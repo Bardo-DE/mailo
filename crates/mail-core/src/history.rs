@@ -9,7 +9,9 @@ use crate::error::Logged;
 use jiff::Timestamp;
 use mail_domain::{Filter, ThreadId, ThreadSummary};
 use mail_logic::follow_up::in_scope;
+use mail_logic::history::Opened;
 use mail_store::{Reads, Store, StoreError};
+use std::sync::Arc;
 
 /// How long a conversation stays in History after it was last opened.
 pub const KEPT: jiff::SignedDuration = mail_logic::history::KEPT;
@@ -27,23 +29,37 @@ pub async fn record(store: &Store, thread: ThreadId, now: Timestamp) {
         .or_log("the open could not be added to History");
 }
 
-/// Every conversation opened, newest first, each once, narrowed to `within`: the History place.
-/// What cannot be read is logged and lists nothing.
-pub async fn listed(reads: &mut impl Reads, within: &Filter, now: Timestamp) -> Vec<ThreadSummary> {
-    let opened = async {
-        let ids: Vec<ThreadId> = mail_store::history::recent(reads)
-            .await?
-            .into_iter()
-            .map(|opened| opened.thread)
-            .collect();
-        crate::read::summaries_of(reads, &ids).await
+/// The History place's rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    /// The listing the rows were read from, newest open first, whole: what a caller holds to
+    /// have the same order again.
+    pub taken: Arc<[Opened]>,
+    /// The conversations of [`Self::taken`] that are still there and within what was asked,
+    /// in its order, each as it is now.
+    pub threads: Vec<ThreadSummary>,
+}
+
+/// The History place, narrowed to `within`. With nothing `held` it lists every conversation
+/// opened, newest first, each once, as the store has it now. With a listing `held` it keeps that
+/// order: nothing opened since moves or appears, and each conversation is read again.
+pub async fn listed(
+    reads: &mut impl Reads,
+    held: Option<&Arc<[Opened]>>,
+    within: &Filter,
+    now: Timestamp,
+) -> Result<Listing, StoreError> {
+    let taken = match held {
+        Some(held) => Arc::clone(held),
+        None => mail_store::history::recent(reads).await?.into(),
     };
-    let opened: Result<Vec<ThreadSummary>, StoreError> = opened.await;
-    opened
-        .or_log_default("History could not be read")
+    let ids: Vec<ThreadId> = taken.iter().map(|opened| opened.thread).collect();
+    let threads = crate::read::summaries_of(reads, &ids)
+        .await?
         .into_iter()
         .filter(|summary| in_scope(summary, within, now))
-        .collect()
+        .collect();
+    Ok(Listing { taken, threads })
 }
 
 #[cfg(test)]
@@ -73,10 +89,30 @@ mod tests {
             + jiff::SignedDuration::from_hours(24 * n)
     }
 
+    fn message(n: u128) -> MessageId {
+        MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n))
+    }
+
+    async fn apply(store: &Store, owner: AccountId, changes: Vec<Change>) {
+        let mut write = store.write().await.unwrap();
+        crate::write::apply(
+            &mut write,
+            &owner,
+            &Patch {
+                id: ChangeId::generate(),
+                changes,
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
+    }
+
     /// One conversation of one message in `owner`'s account.
     async fn put(store: &Store, n: u128, owner: AccountId) {
         let message = Message {
-            id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
+            id: self::message(n),
             thread: thread(n),
             account: owner.clone(),
             key: MessageKey::Rfc(
@@ -104,19 +140,7 @@ mod tests {
             body: Body::Absent,
             attachments: vec![],
         };
-        let mut write = store.write().await.unwrap();
-        crate::write::apply(
-            &mut write,
-            &owner,
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageUpsert(Box::new(message))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .await
-        .unwrap();
-        write.commit().await.unwrap();
+        apply(store, owner, vec![Change::MessageUpsert(Box::new(message))]).await;
     }
 
     fn numbers(list: &[ThreadSummary]) -> Vec<u128> {
@@ -139,11 +163,62 @@ mod tests {
         record(&store, thread(1), day(4)).await;
 
         let mut read = store.read().await.unwrap();
-        assert_eq!(
-            numbers(&listed(&mut read, &Filter::All, day(5)).await),
-            [1, 3, 2]
-        );
+        let every = listed(&mut read, None, &Filter::All, day(5)).await.unwrap();
+        assert_eq!(numbers(&every.threads), [1, 3, 2]);
         let first = Filter::Account(account(1));
-        assert_eq!(numbers(&listed(&mut read, &first, day(5)).await), [1, 3]);
+        let narrowed = listed(&mut read, None, &first, day(5)).await.unwrap();
+        assert_eq!(numbers(&narrowed.threads), [1, 3]);
+    }
+
+    /// A listing held keeps its order whatever is opened after it, shows each conversation as it
+    /// is now, and drops the ones gone; a listing taken afresh has the newest open first.
+    #[tokio::test]
+    async fn a_held_listing_is_refreshed_in_place_and_never_reordered_or_added_to() {
+        let (_dir, store) = mail_store::testing::open().await;
+        mail_store::testing::add(&store, &account(1), "one@example.test").await;
+        for n in 1..=4 {
+            put(&store, n, account(1)).await;
+        }
+        record(&store, thread(1), day(1)).await;
+        record(&store, thread(2), day(2)).await;
+        record(&store, thread(3), day(3)).await;
+        let held = {
+            let mut read = store.read().await.unwrap();
+            listed(&mut read, None, &Filter::All, day(3))
+                .await
+                .unwrap()
+                .taken
+        };
+
+        record(&store, thread(1), day(4)).await;
+        record(&store, thread(4), day(4)).await;
+        apply(
+            &store,
+            account(1),
+            vec![
+                Change::MessageRead(message(2), ReadState::Unread),
+                Change::MessageDelete(message(3)),
+            ],
+        )
+        .await;
+
+        let mut read = store.read().await.unwrap();
+        let again = listed(&mut read, Some(&held), &Filter::All, day(4))
+            .await
+            .unwrap();
+        assert_eq!(numbers(&again.threads), [2, 1]);
+        assert_eq!(again.threads[0].read, ReadState::Unread);
+        assert_eq!(again.taken, held);
+        let elsewhere = Filter::Account(account(2));
+        let none = listed(&mut read, Some(&held), &elsewhere, day(4))
+            .await
+            .unwrap();
+        assert!(none.threads.is_empty());
+
+        let fresh = listed(&mut read, None, &Filter::All, day(4)).await.unwrap();
+        assert_eq!(numbers(&fresh.threads)[2..], [2]);
+        let mut newest = numbers(&fresh.threads)[..2].to_vec();
+        newest.sort_unstable();
+        assert_eq!(newest, [1, 4]);
     }
 }

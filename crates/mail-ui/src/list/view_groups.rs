@@ -4,7 +4,7 @@
 //! can (starred, a label's yes and no, where a conversation is), so it has its own here, built
 //! from the same pieces. Like the menu's, the bands are over the rows loaded, in list order.
 
-use crate::list::page::{Band, by_key, date_bands, group_page, titled};
+use crate::list::page::{Band, Dated, by_key, date_bands, group_page, titled};
 use mail_domain::{
     Attachments, GroupKey, LabelId, MailboxRole, Pin, Property, ReadState, SortDir, Star,
     ThreadSummary,
@@ -14,7 +14,7 @@ use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 /// Group `threads` the way the list is grouped now ([`mail_ui_kit::view::Shell::grouping`]).
-pub fn group_list<T: Borrow<ThreadSummary>>(
+pub fn group_list<T: Dated>(
     threads: Vec<T>,
     by: &Grouping,
     dates: SortDir,
@@ -28,7 +28,7 @@ pub fn group_list<T: Borrow<ThreadSummary>>(
     }
 }
 
-fn saved_bands<T: Borrow<ThreadSummary>>(
+fn saved_bands<T: Dated>(
     threads: Vec<T>,
     key: &GroupKey,
     dates: SortDir,

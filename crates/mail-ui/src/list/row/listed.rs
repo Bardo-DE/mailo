@@ -29,6 +29,9 @@ pub enum Listed {
     /// (`mail_core::client::testing::core::single::alone`), under its conversation's id, and which message it is. Its
     /// menu is what that message is offered, and acts on it alone.
     Message(ThreadSummary, MessageId),
+    /// A conversation as History lists it: a conversation's row whose time is when it was
+    /// opened.
+    Opened(ThreadSummary, jiff::Timestamp),
     Draft(Draft),
 }
 
@@ -82,7 +85,7 @@ impl Listed {
     /// The row's key in the list.
     pub fn key(&self) -> String {
         match self {
-            Listed::Thread(summary) => summary.id.to_string(),
+            Listed::Thread(summary) | Listed::Opened(summary, _) => summary.id.to_string(),
             Listed::Message(_, message) => message.to_string(),
             Listed::Draft(draft) => draft.id.to_string(),
         }
@@ -91,7 +94,9 @@ impl Listed {
     /// The subject, or what stands for one.
     pub fn subject(&self) -> String {
         let subject = match self {
-            Listed::Thread(summary) | Listed::Message(summary, _) => &summary.subject,
+            Listed::Thread(summary) | Listed::Message(summary, _) | Listed::Opened(summary, _) => {
+                &summary.subject
+            }
             Listed::Draft(draft) => &draft.subject,
         };
         mail_domain::subject_or_none(subject).into_owned()
@@ -112,7 +117,7 @@ impl Listed {
     /// computed from, known without working out the row (`row` agrees with it).
     pub fn lines(&self, snippets: bool) -> ThreadLines {
         match self {
-            Listed::Thread(summary) | Listed::Message(summary, _) => {
+            Listed::Thread(summary) | Listed::Message(summary, _) | Listed::Opened(summary, _) => {
                 lines(snippets && !summary.snippet.is_empty())
             }
             // A draft's row is one height whatever it says: the line is kept when it is empty.
@@ -132,7 +137,7 @@ impl Listed {
     ) -> RowModel {
         let subject = self.subject();
         match self {
-            Listed::Thread(summary) | Listed::Message(summary, _) => {
+            Listed::Thread(summary) | Listed::Message(summary, _) | Listed::Opened(summary, _) => {
                 // While a search is active the snippet is cut around its first match, and both
                 // lines mark.
                 let (subject_marks, snippet, snippet_marks) = match hit {
@@ -142,7 +147,11 @@ impl Listed {
                 let snippet =
                     (snippets && !snippet.is_empty()).then(|| runs(snippet, snippet_marks));
                 let name = sender(summary);
-                let time = mail_logic::when::listed(summary.last_date, now, zone, clock);
+                let at = match self {
+                    Listed::Opened(_, opened) => *opened,
+                    _ => summary.last_date,
+                };
+                let time = mail_logic::when::listed(at, now, zone, clock);
                 let unread = summary.read == ReadState::Unread;
                 let starred = summary.star == Star::Starred;
                 RowModel {
@@ -216,7 +225,7 @@ impl Listed {
     /// a draft's Delete Draft, or a held one's Cancel Sending.
     pub fn menu(&self, now: jiff::Timestamp) -> Vec<MenuItem<Pick>> {
         match self {
-            Listed::Thread(summary) | Listed::Message(summary, _) => {
+            Listed::Thread(summary) | Listed::Message(summary, _) | Listed::Opened(summary, _) => {
                 menu::rows(&menu::groups(summary), summary, now)
             }
             Listed::Draft(_) => menu::draft_rows(self.held().is_some()),
@@ -228,7 +237,9 @@ impl Listed {
     /// action on the selection reaches, and Shift picks the rows to it.
     pub fn open(&self, click: Click) -> Opens {
         match self {
-            Listed::Thread(summary) => Opens::Thread(summary.id, click),
+            Listed::Thread(summary) | Listed::Opened(summary, _) => {
+                Opens::Thread(summary.id, click)
+            }
             Listed::Message(summary, message) => match click {
                 Click::Plain => Opens::Message(summary.id, *message),
                 Click::Toggle => Opens::Thread(summary.id, click),

@@ -16,8 +16,10 @@ use mail_core::client::query::{Conversations, Found, How, Which};
 use mail_core::client::search::{self, Highlight};
 use mail_domain::AccountId;
 use mail_domain::{Filter, LabelId, MessageId, On, Query, Sort, ThreadId, ThreadSummary};
+use mail_logic::history::Opened;
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// What the list pane was asked for, taken out of the shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +63,7 @@ impl Request {
         }
         let page = match place.listing(limit).rows {
             Rows::Threads(query) | Rows::Messages(query) | Rows::Inbox { query, .. } => Some(query),
-            Rows::Drafts | Rows::Scheduled | Rows::Waiting | Rows::History => None,
+            Rows::Drafts | Rows::Scheduled | Rows::Waiting | Rows::History(_) => None,
         };
         Self::Search(Search {
             input: text.to_owned(),
@@ -112,6 +114,9 @@ pub struct Listed {
     /// Which message each of [`Self::threads`] is, in the same order, when the place lists a
     /// message to a row (`Rows::Messages`). Empty when it lists conversations.
     pub messages: Vec<MessageId>,
+    /// In History, the listing the rows were read from, with when each was opened: what its
+    /// headings and times are of. `None` in every other list.
+    pub opened: Option<Arc<[Opened]>>,
     pub marking: Marking,
 }
 
@@ -161,7 +166,7 @@ impl Request {
                     Rows::Messages(query) => Which::Singles(query),
                     Rows::Inbox { query, returned } => Which::WithReturned { query, returned },
                     Rows::Waiting => Which::Waiting,
-                    Rows::History => Which::Opened,
+                    Rows::History(held) => Which::Opened(held),
                     // Not conversations: the list draws them from elsewhere.
                     Rows::Drafts | Rows::Scheduled => Which::None,
                 },
@@ -193,6 +198,7 @@ impl From<&Found> for Listed {
             threads: found.threads.clone(),
             top: found.top.clone(),
             messages: found.messages.clone(),
+            opened: found.opened.clone(),
             marking: Marking {
                 highlight: found.highlight.clone(),
                 attached: found.attached.clone(),

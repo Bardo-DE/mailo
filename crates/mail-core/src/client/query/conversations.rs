@@ -13,10 +13,12 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::Term;
 use mail_domain::{Filter, LabelId, MessageId, PageReq, Query, ThreadId, ThreadSummary};
+use mail_logic::history::Opened;
 use mail_logic::scope::Scope;
 use mail_logic::search::{self, Highlight, Source};
 use mail_store::Read;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Some conversations of the accounts in `scope`, and of no other.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,8 +40,9 @@ pub enum Which {
     WithReturned { query: Query, returned: Filter },
     /// The ones waiting on a reply.
     Waiting,
-    /// Every one opened, newest first.
-    Opened,
+    /// Every one opened, newest first: the listing held, in its order ([`Found::opened`] of an
+    /// earlier answer), or with none held, the store's as it stands.
+    Opened(Option<Arc<[Opened]>>),
     /// The ones a search line finds.
     Searched(Search),
     /// None: what no query can list (drafts are not conversations).
@@ -66,6 +69,9 @@ pub struct Found {
     /// Which message each of [`Self::threads`] is, in the same order, when the rows are
     /// messages ([`Which::Singles`]). Empty when they are conversations.
     pub messages: Vec<MessageId>,
+    /// For [`Which::Opened`]: the listing the rows were read from, with when each was opened.
+    /// `None` for every other list.
+    pub opened: Option<Arc<[Opened]>>,
     /// For a search: the few best matches among the newest. Empty when nothing was searched
     /// for, when only operators were given, and when it would repeat the first conversations.
     pub top: Vec<ThreadSummary>,
@@ -135,9 +141,14 @@ impl Asked for Conversations {
                 let every = scope.over(Filter::All);
                 listed(crate::follow_up::waiting(read, &every, now).await)
             }
-            Which::Opened => {
+            Which::Opened(held) => {
                 let every = scope.over(Filter::All);
-                listed(crate::history::listed(read, &every, now).await)
+                let listing = crate::history::listed(read, held.as_ref(), &every, now).await?;
+                Found {
+                    threads: listing.threads,
+                    opened: Some(listing.taken),
+                    ..Found::default()
+                }
             }
             Which::Searched(search) => searched(read, scope, search, now).await?,
             Which::None => Found::default(),
@@ -194,6 +205,7 @@ async fn searched(
         return Ok(Found {
             threads,
             messages: Vec::new(),
+            opened: None,
             top: Vec::new(),
             highlight,
             attached: BTreeMap::new(),
@@ -225,6 +237,7 @@ async fn searched(
         top: searched.top_results(),
         threads: searched.rows,
         messages: Vec::new(),
+        opened: None,
         highlight,
         how: How::Searched {
             line: search.input.clone(),

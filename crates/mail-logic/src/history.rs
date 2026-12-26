@@ -1,6 +1,14 @@
-//! How long History keeps what was opened.
+//! What History holds, and how long it keeps what was opened.
 
 use jiff::{SignedDuration, Timestamp};
+use mail_domain::ThreadId;
+
+/// A conversation in History and when it was last opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opened {
+    pub thread: ThreadId,
+    pub at: Timestamp,
+}
 
 /// How long a conversation stays in History after it was last opened. Recording an open forgets
 /// whatever is older, so nothing else has to sweep.

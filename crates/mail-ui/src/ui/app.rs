@@ -484,6 +484,7 @@ fn Opened(boot: Booted) -> Element {
     let ListView {
         threads,
         messages,
+        opened,
         read,
         top,
         marking,
@@ -992,7 +993,7 @@ fn Opened(boot: Booted) -> Element {
                 least_rest: if single { Px(0.0) } else { READER_LEAST },
                 panes: vec![SplitPane::new(LIST, rsx! {
                     ThreadList {
-                        shell, pages, threads, messages, drafts, nothing, more,
+                        shell, pages, threads, messages, opened, drafts, nothing, more,
                         marking, top, paging, current, side, question: asked, failed,
                     }
                 })],

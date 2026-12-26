@@ -5,7 +5,7 @@
 //! `App`; this reads the memos it is handed rather than cloning their answers in the parent.
 
 use crate::list::css;
-use crate::list::page::ListMore;
+use crate::list::page::{Dated, ListMore};
 use crate::list::row::listed::Listed;
 use crate::list::row::{AccountMark, ListRow};
 use crate::list::server_search::{Asked, found_threads};
@@ -15,6 +15,7 @@ use mail_core::client::fetch::Link;
 use mail_core::client::provider::provider;
 use mail_domain::AccountId;
 use mail_domain::*;
+use mail_logic::history::Opened;
 use mail_ui_kit::common::classed;
 use mail_ui_kit::data::{AccountRow, PAGE, syncs_nothing};
 use mail_ui_kit::fetching::{Fetching, HasRows, ListFace, list_face};
@@ -29,7 +30,8 @@ use mail_ui_kit::style as shared;
 use mail_ui_kit::view::{Nothing, OwnPlace, PlaceId, Rows, Shell, Whole};
 use mail_ui_kit::widgets::thread_height::{ThreadLines, thread_card_gap, thread_card_height};
 use mail_ui_model::copy;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use ui_components::components::chrome::toolbar::view::Toolbar;
 use ui_components::components::content::label::LabelRole;
 use ui_components::components::content::label::{Label, LabelStyle};
@@ -137,6 +139,8 @@ impl Held {
 struct Row {
     summary: ThreadSummary,
     message: Option<MessageId>,
+    /// In History, when the conversation was opened: what it is banded by and what its row says.
+    opened: Option<jiff::Timestamp>,
 }
 
 impl std::borrow::Borrow<ThreadSummary> for Row {
@@ -145,13 +149,23 @@ impl std::borrow::Borrow<ThreadSummary> for Row {
     }
 }
 
-/// `threads` as rows, each with its message when `messages` names one for every row.
-fn rows_of(threads: Vec<ThreadSummary>, messages: &[MessageId]) -> Vec<Row> {
+impl Dated for Row {
+    fn date(&self) -> jiff::Timestamp {
+        self.opened.unwrap_or(self.summary.last_date)
+    }
+}
+
+/// `threads` as rows, each with its message when `messages` names one for every row, and with
+/// when it was opened where `opened`, History's listing, holds it.
+fn rows_of(threads: Vec<ThreadSummary>, messages: &[MessageId], opened: &[Opened]) -> Vec<Row> {
+    let opened: HashMap<ThreadId, jiff::Timestamp> =
+        opened.iter().map(|one| (one.thread, one.at)).collect();
     let singles = !messages.is_empty() && messages.len() == threads.len();
     threads
         .into_iter()
         .enumerate()
         .map(|(at, summary)| Row {
+            opened: opened.get(&summary.id).copied(),
             summary,
             message: singles.then(|| messages[at]),
         })
@@ -232,6 +246,8 @@ pub fn ThreadList(
     threads: Memo<Vec<ThreadSummary>>,
     /// Which message each of `threads` is, while the place lists a message to a row.
     messages: Memo<Vec<MessageId>>,
+    /// In History, the listing `threads` are of, with when each was opened.
+    opened: Memo<Option<Arc<[Opened]>>>,
     drafts: Memo<Vec<Draft>>,
     nothing: Memo<Nothing>,
     more: Memo<bool>,
@@ -362,7 +378,11 @@ pub fn ThreadList(
     crate::list::server_search::use_server_search(&line, &automatic, asked);
     let server_rows = found();
     let state = use_hook(mail_ui_kit::motion::motion);
-    let shown = rows_of(threads(), &messages.read());
+    let shown = rows_of(
+        threads(),
+        &messages.read(),
+        opened.read().as_deref().unwrap_or_default(), // No listing outside History.
+    );
     let keys: Vec<ThreadId> = shown.iter().map(|row| row.summary.id).collect();
     let picking = !shell.read().picked.chosen(&keys).is_empty();
     // What the header is: the selection's while anything is picked, else the search's while one
@@ -440,15 +460,17 @@ pub fn ThreadList(
     }
     let mut mail_row = |slot: Slot, row: Row, order: &mut Vec<Slot>| {
         let selection = selection_of(row.summary.id, row.message);
-        let listed = match row.message {
-            Some(message) => Listed::Message(row.summary, message),
-            None => Listed::Thread(row.summary),
+        let listed = match (row.message, row.opened) {
+            (Some(message), _) => Listed::Message(row.summary, message),
+            (None, Some(at)) => Listed::Opened(row.summary, at),
+            (None, None) => Listed::Thread(row.summary),
         };
         push_row(slot, listed, selection, order);
     };
     let conversation = |summary: ThreadSummary| Row {
         summary,
         message: None,
+        opened: None,
     };
     let strip = top();
     if !strip.is_empty() {
@@ -591,7 +613,9 @@ pub fn ThreadList(
     let row = Callback::new(move |slot: Slot| {
         held.draw(&slot, |listed, selection| {
             let Dress { via, chips, hit } = match &listed {
-                Listed::Thread(summary) | Listed::Message(summary, _) => {
+                Listed::Thread(summary)
+                | Listed::Message(summary, _)
+                | Listed::Opened(summary, _) => {
                     let mut dress = dress(summary, &accounts, several, &names, &highlight);
                     if let Some(name) = attached.get(&summary.id) {
                         dress.hit = dress.hit.map(|hit| attached_hit(hit, name));

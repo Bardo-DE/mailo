@@ -83,19 +83,21 @@ pub fn ListRow(
     // The row's menu, and the point it was asked for at.
     let mut row_menu = use_signal(|| None::<Rect>);
     let thread = match &listed {
-        Listed::Thread(summary) | Listed::Message(summary, _) => Some(summary.clone()),
+        Listed::Thread(summary) | Listed::Message(summary, _) | Listed::Opened(summary, _) => {
+            Some(summary.clone())
+        }
         Listed::Draft(_) => None,
     };
     // What the row stands for, which everything pressed on it is on.
     let on = match &listed {
-        Listed::Thread(summary) => Some(On::Conversation(summary.id)),
+        Listed::Thread(summary) | Listed::Opened(summary, _) => Some(On::Conversation(summary.id)),
         Listed::Message(summary, message) => Some(On::Message(summary.id, *message)),
         Listed::Draft(_) => None,
     };
     let draft_acts = try_consume_context::<DraftActs>();
     let draft = match &listed {
         Listed::Draft(draft) => Some(draft.id),
-        Listed::Thread(_) | Listed::Message(..) => None,
+        Listed::Thread(_) | Listed::Message(..) | Listed::Opened(..) => None,
     };
     let subject = listed.subject();
     // A conversation's sender, and whether they are a VIP: the mark beside the name, and the
