@@ -391,7 +391,9 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     // machine may run after the dom has been quiet a while: so what is waited for is named.
     let (quiet, bound) = (Duration::from_millis(20), Duration::from_secs(10));
     settle_until(&mut dom, &mut Seen::default(), quiet, bound, |dom| {
+        // The link says so a moment before the pass's own task has begun.
         matches!(link_of(dom, acct_later()), Some(Link::Syncing { .. }))
+            && script.runs.load(Ordering::SeqCst) > 0
     })
     .await;
     let added = link_of(&dom, acct_later());
