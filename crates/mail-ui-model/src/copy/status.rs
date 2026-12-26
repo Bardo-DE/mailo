@@ -583,12 +583,6 @@ pub const WAITING_TO_LEAVE: &str = "Waiting in the outbox. Cancel sending to cha
 pub const BEING_SENT: &str = "This message is being sent.";
 
 /// On a draft's row, ahead of its words.
-pub const QUEUED: &str = "Waiting to send";
-/// On a draft's row, ahead of its words.
-pub const SENDING: &str = "Sending";
-/// On a draft's row, ahead of its words.
-pub const NOT_SENT: &str = "Not sent";
-/// On a draft's row, ahead of its words.
 pub const SENT: &str = "Sent";
 
 // Contact sync.

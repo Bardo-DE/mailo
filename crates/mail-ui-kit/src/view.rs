@@ -519,6 +519,8 @@ pub enum SideList {
 pub enum Further {
     /// Snooze's times.
     Snooze,
+    /// The times to be reminded at if nobody answers.
+    Remind,
     /// Label's labels.
     Label,
     /// Move To's folders.

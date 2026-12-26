@@ -274,6 +274,7 @@ fn ScheduledRows(shell: Signal<Shell>) -> Element {
                 key: "{listed.key()}",
                 model: listed.row(
                     None,
+                    None,
                     false,
                     jiff::Timestamp::now(),
                     &jiff::tz::TimeZone::system(),

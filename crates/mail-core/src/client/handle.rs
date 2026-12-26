@@ -397,7 +397,8 @@ impl Client {
         self.0.shared.invalidate(Changed::clock());
     }
 
-    /// The next moment what reads the clock reads differently: a snooze ending. The client marks
+    /// The next moment what reads the clock reads differently: a snooze ending, or a vacation
+    /// reply starting or ending. The client marks
     /// it stale then, at its clock's time; a caller whose time moves otherwise (a test's virtual
     /// clock) waits for it and says so ([`Client::set_clock`], [`Client::invalidate`]).
     pub async fn next_clock(&self) -> Option<Timestamp> {

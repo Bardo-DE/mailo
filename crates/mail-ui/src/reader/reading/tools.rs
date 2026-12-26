@@ -278,7 +278,8 @@ pub(super) fn ReaderMore(
                 onpick: move |pick: Pick| {
                     menu.set(More::Shut);
                     match pick {
-                        // Unsnooze acts at once; Snooze, Label and Move open their menus here.
+                        // Unsnooze and Stop Reminding act at once; Snooze, Remind, Label and Move open
+                        // their menus here.
                         Pick::Press(pressed) => {
                             let on = shell.peek().shown_of(id);
                             press(shell, on, pressed, Opened::Reader);

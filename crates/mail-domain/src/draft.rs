@@ -79,6 +79,123 @@ impl SendState {
             SendState::Sent { .. } => "sent",
         }
     }
+
+    /// A send that failed and needs the person: it is not tried again by itself
+    /// ([`Retry::tries_again`]). A failure that is tried again is still waiting to leave.
+    pub fn not_sent(&self) -> bool {
+        matches!(self, SendState::Failed { retry, .. } if !retry.tries_again())
+    }
+}
+
+/// How a reply that has not left stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplyStands {
+    /// Its send failed and needs the person ([`SendState::not_sent`]).
+    Failed,
+    /// Still being written.
+    Written,
+    /// On its way: queued, being sent, or failed and to be tried again.
+    Leaving,
+    /// Held to leave at `at`.
+    Scheduled { at: Timestamp },
+}
+
+impl ReplyStands {
+    /// How a reply in `state` stands; `None` once it is sent.
+    pub fn of(state: &SendState) -> Option<ReplyStands> {
+        match state {
+            SendState::Editing => Some(ReplyStands::Written),
+            SendState::Queued | SendState::Sending => Some(ReplyStands::Leaving),
+            SendState::Scheduled { at } => Some(ReplyStands::Scheduled { at: *at }),
+            SendState::Failed { .. } if state.not_sent() => Some(ReplyStands::Failed),
+            SendState::Failed { .. } => Some(ReplyStands::Leaving),
+            SendState::Sent { .. } => None,
+        }
+    }
+
+    /// Of two replies to one conversation, the one that says more: the failed, then the one
+    /// being written, then the one on its way, then the one held, the soonest first.
+    pub fn foremost(self, other: ReplyStands) -> ReplyStands {
+        let rank = |stands: ReplyStands| match stands {
+            ReplyStands::Failed => 3,
+            ReplyStands::Written => 2,
+            ReplyStands::Leaving => 1,
+            ReplyStands::Scheduled { .. } => 0,
+        };
+        match (self, other) {
+            (ReplyStands::Scheduled { at }, ReplyStands::Scheduled { at: other }) => {
+                ReplyStands::Scheduled { at: at.min(other) }
+            }
+            _ if rank(other) > rank(self) => other,
+            _ => self,
+        }
+    }
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+
+    fn at(seconds: i64) -> Timestamp {
+        Timestamp::from_second(seconds).unwrap()
+    }
+
+    fn failed(retry: Retry) -> SendState {
+        SendState::Failed {
+            reason: "refused".to_owned(),
+            retry,
+        }
+    }
+
+    #[test]
+    fn a_reply_stands_by_its_state_until_it_is_sent() {
+        let later = Retry::After(std::time::Duration::from_secs(5));
+        let cases = [
+            (SendState::Editing, Some(ReplyStands::Written)),
+            (SendState::Queued, Some(ReplyStands::Leaving)),
+            (SendState::Sending, Some(ReplyStands::Leaving)),
+            (
+                SendState::Scheduled { at: at(9) },
+                Some(ReplyStands::Scheduled { at: at(9) }),
+            ),
+            (failed(Retry::Now), Some(ReplyStands::Leaving)),
+            (failed(later), Some(ReplyStands::Leaving)),
+            (failed(Retry::NeedsReauth), Some(ReplyStands::Failed)),
+            (failed(Retry::NeedsGrant), Some(ReplyStands::Failed)),
+            (failed(Retry::Fatal), Some(ReplyStands::Failed)),
+            (
+                SendState::Sent {
+                    at: at(1),
+                    message: None,
+                },
+                None,
+            ),
+        ];
+        for (state, want) in cases {
+            assert_eq!(ReplyStands::of(&state), want, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn the_reply_needing_the_person_most_wins() {
+        use ReplyStands::{Failed, Leaving, Scheduled, Written};
+        let soon = Scheduled { at: at(1) };
+        let late = Scheduled { at: at(2) };
+        let cases = [
+            (Failed, Written, Failed),
+            (Failed, Leaving, Failed),
+            (Failed, soon, Failed),
+            (Written, Leaving, Written),
+            (Written, soon, Written),
+            (Leaving, soon, Leaving),
+            (soon, late, soon),
+            (Written, Written, Written),
+        ];
+        for (one, other, want) in cases {
+            assert_eq!(one.foremost(other), want, "{one:?}, {other:?}");
+            assert_eq!(other.foremost(one), want, "{other:?}, {one:?}");
+        }
+    }
 }
 
 /// A message being composed.

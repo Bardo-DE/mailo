@@ -224,6 +224,59 @@ impl Vacation {
     pub fn active_at(&self, now: Timestamp) -> bool {
         self.during.from.is_none_or(|from| now >= from) && self.during.to.is_none_or(|to| now < to)
     }
+
+    /// The next moment after `now` at which [`Vacation::active_at`] answers differently: its
+    /// start, or its end. `None` once neither is ahead.
+    pub fn next_turn(&self, now: Timestamp) -> Option<Timestamp> {
+        [self.during.from, self.during.to]
+            .into_iter()
+            .flatten()
+            .filter(|at| *at > now)
+            .min()
+    }
+}
+
+#[cfg(test)]
+mod vacation_tests {
+    use super::{DateRange, Vacation};
+    use crate::id::AccountId;
+    use jiff::Timestamp;
+
+    #[test]
+    fn a_vacation_reply_is_on_from_its_start_up_to_its_end() {
+        let at = |seconds: i64| Timestamp::from_second(seconds).unwrap();
+        // (from, to, now, on, the next moment that changes it)
+        let cases = [
+            (None, None, 5, true, None),
+            (Some(10), None, 9, false, Some(10)),
+            (Some(10), None, 10, true, None),
+            (None, Some(20), 19, true, Some(20)),
+            (None, Some(20), 20, false, None),
+            (Some(10), Some(20), 9, false, Some(10)),
+            (Some(10), Some(20), 10, true, Some(20)),
+            (Some(10), Some(20), 20, false, None),
+        ];
+        for (from, to, now, on, turn) in cases {
+            let reply = Vacation {
+                account: AccountId::parse("ada").unwrap(),
+                subject: String::new(),
+                body: String::new(),
+                days: Vacation::DEFAULT_DAYS,
+                addresses: Vec::new(),
+                from: None,
+                during: DateRange {
+                    from: from.map(at),
+                    to: to.map(at),
+                },
+            };
+            assert_eq!(reply.active_at(at(now)), on, "{from:?}..{to:?} at {now}");
+            assert_eq!(
+                reply.next_turn(at(now)),
+                turn.map(at),
+                "{from:?}..{to:?} at {now}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

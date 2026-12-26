@@ -85,6 +85,7 @@ async fn a_right_click_on_a_row_lists_every_action_it_has() {
             menus::FLAG,
             menus::PIN,
             menus::SNOOZE,
+            menus::REMIND,
             menus::LABEL,
             menus::MOVE_TO,
             menus::COPY_TO,
@@ -276,35 +277,7 @@ async fn a_stored_reply_draft_marks_its_conversations_row_until_it_is_deleted() 
     } = window().await;
     assert!(!dioxus_ssr::render(&dom).contains("data-reply-draft"));
 
-    let thread = client.stored().thread(dana).await.unwrap();
-    let answered = thread.messages[0];
-    crate::ui::fixtures::identify(&store, thread.summary.account.clone(), "me@example.test").await;
-    let reply = mail_core::client::testing::in_write!(store, |write| {
-        let mut draft = mail_core::client::testing::core::compose::draft_new(
-            &mut write,
-            thread.summary.account.clone(),
-            &[],
-            "",
-            "",
-            jiff::Timestamp::now(),
-            &mail_logic::compose::Writing::PLAIN,
-        )
-        .await
-        .unwrap();
-        draft.in_reply_to = Some(answered);
-        mail_core::client::testing::core::write::apply(
-            &mut write,
-            &draft.account,
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-            },
-            draft.updated,
-        )
-        .await
-        .unwrap();
-        draft.id
-    });
+    let reply = reply_in(&store, &client, dana, SendState::Editing).await;
     let marked = |dom: &VirtualDom| dioxus_ssr::render(dom).contains("data-reply-draft");
     settle_until(&mut dom, &mut seen, STEP, SETTLE_BOUND, marked).await;
     let page = dioxus_ssr::render(&dom);
@@ -317,4 +290,234 @@ async fn a_stored_reply_draft_marks_its_conversations_row_until_it_is_deleted() 
     client.compose().discard(reply).await.unwrap();
     settle_until(&mut dom, &mut seen, STEP, SETTLE_BOUND, |dom| !marked(dom)).await;
     assert!(!marked(&dom), "the mark stayed after its draft went");
+}
+
+/// Stores a reply to `thread`'s first message, standing as `state`.
+async fn reply_in(
+    store: &Arc<Store>,
+    client: &Client,
+    thread: ThreadId,
+    state: SendState,
+) -> DraftId {
+    let thread = client.stored().thread(thread).await.unwrap();
+    let answered = thread.messages[0];
+    crate::ui::fixtures::identify(store, thread.summary.account.clone(), "me@example.test").await;
+    mail_core::client::testing::in_write!(store, |write| {
+        let mut draft = mail_core::client::testing::core::compose::draft_new(
+            &mut write,
+            thread.summary.account.clone(),
+            &[],
+            "",
+            "",
+            jiff::Timestamp::now(),
+            &mail_logic::compose::Writing::PLAIN,
+        )
+        .await
+        .unwrap();
+        draft.in_reply_to = Some(answered);
+        draft.state = state.clone();
+        mail_core::client::testing::core::write::apply(
+            &mut write,
+            &draft.account,
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+            },
+            draft.updated,
+        )
+        .await
+        .unwrap();
+        draft.id
+    })
+}
+
+/// Applies `change` to the store as a commit of `account`'s.
+async fn change(store: &Arc<Store>, account: AccountId, change: Change) {
+    mail_core::client::testing::in_write!(store, |write| {
+        mail_core::client::testing::core::write::apply(
+            &mut write,
+            &account,
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![change.clone()],
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
+    });
+}
+
+/// Waits for the window to draw what `drawn` looks for, and returns the page.
+async fn until(dom: &mut VirtualDom, seen: &mut Seen, drawn: impl Fn(&str) -> bool) -> String {
+    settle_until(dom, seen, STEP, SETTLE_BOUND, |dom| {
+        drawn(&dioxus_ssr::render(dom))
+    })
+    .await;
+    let page = dioxus_ssr::render(dom);
+    assert!(drawn(&page), "not drawn:\n{page}");
+    page
+}
+
+#[tokio::test]
+async fn a_reply_waiting_to_leave_marks_its_conversations_row_with_a_clock() {
+    let Window {
+        mut dom,
+        mut seen,
+        store,
+        client,
+        dana,
+        _root,
+        ..
+    } = window().await;
+    assert!(!dioxus_ssr::render(&dom).contains("data-waiting"));
+
+    reply_in(&store, &client, dana, SendState::Queued).await;
+    let page = until(&mut dom, &mut seen, |page| page.contains("data-waiting")).await;
+    assert!(
+        page.contains(mail_ui_model::copy::aria::REPLY_WAITING),
+        "{page}"
+    );
+    assert!(!page.contains("data-reply-draft"), "{page}");
+}
+
+#[tokio::test]
+async fn a_send_that_failed_marks_its_conversation_the_drafts_place_and_its_draft() {
+    let Window {
+        mut dom,
+        mut seen,
+        store,
+        client,
+        dana,
+        _root,
+        ..
+    } = window().await;
+    assert!(!dioxus_ssr::render(&dom).contains("data-not-sent"));
+
+    let failed = SendState::Failed {
+        reason: "refused".to_owned(),
+        retry: Retry::Fatal,
+    };
+    reply_in(&store, &client, dana, failed).await;
+    // The conversation's row and the sidebar's Drafts.
+    let twice = |page: &str| page.matches("data-not-sent").count() == 2;
+    let page = until(&mut dom, &mut seen, twice).await;
+    assert!(page.contains(mail_ui_model::copy::aria::NOT_SENT), "{page}");
+
+    let drafts = seen.one("data-place", mail_ui_model::copy::titles::DRAFTS);
+    let mut seen = seen.merge(click(&mut dom, drafts));
+    // The draft's row and the sidebar's Drafts.
+    until(&mut dom, &mut seen, |page| {
+        page.contains(mail_ui_model::copy::empty::NO_SUBJECT) && twice(page)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_vacation_reply_that_is_on_shows_a_moon_at_the_sidebars_foot() {
+    let Window {
+        mut dom,
+        mut seen,
+        client,
+        dana,
+        _root,
+        ..
+    } = window().await;
+    assert!(!dioxus_ssr::render(&dom).contains("data-vacation-on"));
+
+    let account = client.stored().thread(dana).await.unwrap().summary.account;
+    let reply = Vacation {
+        account: account.clone(),
+        subject: "Away".to_owned(),
+        body: "Back on Monday.".to_owned(),
+        days: Vacation::DEFAULT_DAYS,
+        addresses: Vec::new(),
+        from: None,
+        during: DateRange::default(),
+    };
+    client
+        .stored()
+        .put_vacation(account.clone(), Some(&reply), jiff::Timestamp::now())
+        .await
+        .unwrap();
+    let page = until(&mut dom, &mut seen, |page| {
+        page.contains("data-vacation-on")
+    })
+    .await;
+    assert!(
+        page.contains(mail_ui_model::copy::aria::VACATION_ON),
+        "{page}"
+    );
+
+    client
+        .stored()
+        .put_vacation(account, None, jiff::Timestamp::now())
+        .await
+        .unwrap();
+    until(&mut dom, &mut seen, |page| {
+        !page.contains("data-vacation-on")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn snoozed_and_waiting_rows_are_marked_with_when_they_come_back() {
+    let now = jiff::Timestamp::now();
+    let at = now + jiff::SignedDuration::from_hours(72);
+    let cases = [
+        (
+            mail_ui_model::copy::titles::SNOOZED,
+            "data-due=\"snoozed\"",
+            "Snoozed until",
+        ),
+        (
+            mail_ui_model::copy::titles::WAITING,
+            "data-due=\"reminder\"",
+            "Reminds you",
+        ),
+    ];
+    for (place, mark, words) in cases {
+        let Window {
+            mut dom,
+            seen,
+            store,
+            client,
+            dana,
+            _root,
+            ..
+        } = window().await;
+        let account = client.stored().thread(dana).await.unwrap().summary.account;
+        let put_off = if place == mail_ui_model::copy::titles::SNOOZED {
+            Change::ThreadSnooze(dana, Snooze::Until(at))
+        } else {
+            Change::ThreadFollowUp(dana, FollowUp::Until { at, set: now })
+        };
+        change(&store, account, put_off).await;
+        assert!(!dioxus_ssr::render(&dom).contains("data-due"));
+
+        let listed = seen.one("data-place", place);
+        let mut seen = seen.merge(click(&mut dom, listed));
+        let page = until(&mut dom, &mut seen, |page| page.contains(mark)).await;
+        assert!(page.contains(words), "{place}: {page}");
+    }
+}
+
+/// A reminder that is set is stopped from the row's menu; one that is not opens its times.
+#[tokio::test]
+async fn the_menus_reminder_item_opens_the_times() {
+    let Window {
+        mut dom,
+        seen,
+        store,
+        subject,
+        ..
+    } = window().await;
+    let changed = changes(&store);
+    row_action(&mut dom, &seen, &subject, menus::REMIND).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(
+        page.contains(menus::CHOOSE_TIME),
+        "Remind did not open its times:\n{page}"
+    );
+    assert_eq!(changes(&store), changed, "opening the times set a reminder");
 }

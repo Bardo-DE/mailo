@@ -30,6 +30,11 @@ impl Retry {
     pub fn needs_person(&self) -> bool {
         matches!(self, Retry::NeedsReauth | Retry::NeedsGrant)
     }
+
+    /// Whether it is tried again by itself. What is not stays as it is until the person acts.
+    pub fn tries_again(&self) -> bool {
+        matches!(self, Retry::Now | Retry::After(_))
+    }
 }
 
 /// How long to wait after `failures` failures in a row: `first`, doubled after each further
@@ -53,11 +58,25 @@ pub trait Retryable {
 
 #[cfg(test)]
 mod tests {
-    use super::backoff;
+    use super::{Retry, backoff};
     use std::time::Duration;
 
     const fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
+    }
+
+    #[test]
+    fn only_a_passing_failure_is_tried_again_by_itself() {
+        let cases = [
+            (Retry::Now, true),
+            (Retry::After(secs(5)), true),
+            (Retry::NeedsReauth, false),
+            (Retry::NeedsGrant, false),
+            (Retry::Fatal, false),
+        ];
+        for (retry, want) in cases {
+            assert_eq!(retry.tries_again(), want, "{retry:?}");
+        }
     }
 
     #[test]

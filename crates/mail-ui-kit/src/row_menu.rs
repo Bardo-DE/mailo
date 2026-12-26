@@ -8,7 +8,7 @@
 //! A conversation's menu is fixed: about ten rows, built from the conversation's own state and
 //! nothing else, so it is the same in every place and every search that lists the conversation.
 //! The quieter actions (Mute, Mark as Spam, a window of its own, Print, Download) are the reader's
-//! ⋯ alone, and Remind is Send ▾'s. A draft's holds Delete Draft, or for one held to leave at a
+//! ⋯ alone. A draft's holds Delete Draft, or for one held to leave at a
 //! time, Cancel Sending ([`draft_rows`]).
 //!
 //! The rows are data ([`groups`], [`rows`]) and pure, so what the menu lists is a table test;
@@ -88,7 +88,7 @@ fn op(kind: OpKind) -> Pick {
 }
 
 /// The menu for `summary`, a rule between each group, in the Mac's order: answer it; mark it;
-/// put it off, file it away or copy it elsewhere; take it out of the list.
+/// put it off, be reminded of it, file it away or copy it elsewhere; take it out of the list.
 ///
 /// Each pair is on the side the conversation needs: Mark as Read or Unread, Star or Unstar, Pin
 /// or Unpin. Flag ▸ beside them picks the flag's colour. Archive is Move to Inbox (Not Spam in
@@ -117,6 +117,7 @@ pub fn groups(summary: &ThreadSummary) -> Vec<Vec<Pick>> {
         vec![op(read), op(star), Pick::Flags, op(OpKind::Pin)],
         vec![
             op(OpKind::Snooze),
+            op(OpKind::FollowUp),
             op(OpKind::AddLabel),
             Pick::Press(Pressed::MoveTo),
             Pick::Press(Pressed::CopyTo),
@@ -455,6 +456,7 @@ mod tests {
                     m::PIN,
                     "-",
                     m::SNOOZE,
+                    m::REMIND,
                     m::LABEL,
                     m::MOVE_TO,
                     m::COPY_TO,
@@ -477,6 +479,7 @@ mod tests {
                     m::PIN,
                     "-",
                     m::SNOOZE,
+                    m::REMIND,
                     m::LABEL,
                     m::MOVE_TO,
                     m::COPY_TO,
@@ -499,6 +502,7 @@ mod tests {
                     m::PIN,
                     "-",
                     m::SNOOZE,
+                    m::REMIND,
                     m::LABEL,
                     m::MOVE_TO,
                     m::COPY_TO,
@@ -521,6 +525,7 @@ mod tests {
                     m::PIN,
                     "-",
                     m::SNOOZE,
+                    m::REMIND,
                     m::LABEL,
                     m::MOVE_TO,
                     m::COPY_TO,
@@ -579,6 +584,7 @@ mod tests {
                 m::MUTE,
                 "-",
                 m::SNOOZE,
+                m::REMIND,
                 m::LABEL,
                 m::MOVE_TO,
                 m::COPY_TO,

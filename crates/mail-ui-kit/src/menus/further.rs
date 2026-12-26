@@ -3,7 +3,7 @@
 //! conversation, is [`Shell::further`]; every way out of a menu clears it.
 
 use super::redirect::RedirectMenu;
-use super::{LabelMenu, SnoozeMenu};
+use super::{LabelMenu, RemindMenu, SnoozeMenu};
 use crate::move_to::{Gesture, MoveMenu};
 use crate::view::{Further, Opened, Shell};
 use dioxus::prelude::*;
@@ -34,6 +34,9 @@ pub fn FurtherMenus(
     match menu.further {
         Further::Snooze => rsx! {
             SnoozeMenu { on, shell, anchor, placed }
+        },
+        Further::Remind => rsx! {
+            RemindMenu { on, shell, anchor, placed }
         },
         Further::Label => rsx! {
             LabelMenu { on, summary, shell, anchor, placed }

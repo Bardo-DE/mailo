@@ -1,6 +1,6 @@
 use mail_domain::{
-    ContentId, DeliveryReport, DraftId, IsDefault, Mode, Priority, ReceiptRequest, Retry,
-    SendState, TemplateId, ThreadId,
+    ContentId, DeliveryReport, DraftId, IsDefault, Mode, Priority, ReceiptRequest, ReplyStands,
+    Retry, SendState, TemplateId, ThreadId,
 };
 use sqlx::AssertSqlSafe;
 
@@ -319,7 +319,7 @@ async fn the_message_a_draft_answers_going_leaves_the_draft() {
 }
 
 #[tokio::test]
-async fn a_conversation_has_a_reply_waiting_while_a_draft_answering_it_is_being_written() {
+async fn a_conversation_says_how_the_reply_answering_it_stands_until_it_has_left() {
     let (_dir, store, ada, identity) = composer().await;
     let (answered, forwarded) = (ThreadId::generate(), ThreadId::generate());
     let original = fixture::record(&ada, answered, 1);
@@ -341,22 +341,64 @@ async fn a_conversation_has_a_reply_waiting_while_a_draft_answering_it_is_being_
         forward_of: Some(other.id),
         ..fixture::draft(&ada, identity, "Fwd: Subject 2", 4)
     };
+    let ruled = Record {
+        id: DraftId::generate(),
+        in_reply_to: Some(other.id),
+        automatic: true,
+        ..reply.clone()
+    };
     committed!(store, w => {
         put(&mut w, &reply).await.unwrap();
         put(&mut w, &second).await.unwrap();
         put(&mut w, &forward).await.unwrap();
+        put(&mut w, &ruled).await.unwrap();
     });
-    let waiting = async || {
+    let stands = async || {
         let mut read = store.read().await.unwrap();
-        reply_threads(&mut read, &ada).await.unwrap()
+        unsent_replies(&mut read, &ada).await.unwrap()
     };
-    assert_eq!(waiting().await, [answered].into(), "once, and no forward");
+    assert_eq!(
+        stands().await,
+        [(answered, ReplyStands::Failed)].into(),
+        "the failed one over the one being written; no forward, and none a rule made"
+    );
 
-    committed!(store, w => {
-        set_state(&mut w, reply.id, &SendState::Queued, at(5)).await.unwrap();
-        remove(&mut w, second.id).await.unwrap();
-    });
-    assert!(waiting().await.is_empty(), "one on its way, one gone");
+    committed!(store, w => remove(&mut w, second.id).await.unwrap());
+    let held = at(60);
+    let cases = [
+        (SendState::Editing, Some(ReplyStands::Written)),
+        (SendState::Queued, Some(ReplyStands::Leaving)),
+        (SendState::Sending, Some(ReplyStands::Leaving)),
+        (
+            SendState::Scheduled { at: held },
+            Some(ReplyStands::Scheduled { at: held }),
+        ),
+        (
+            SendState::Failed {
+                reason: "no network".to_owned(),
+                retry: Retry::Now,
+            },
+            Some(ReplyStands::Leaving),
+        ),
+        (
+            SendState::Failed {
+                reason: "refused".to_owned(),
+                retry: Retry::Fatal,
+            },
+            Some(ReplyStands::Failed),
+        ),
+        (
+            SendState::Sent {
+                at: at(61),
+                message: None,
+            },
+            None,
+        ),
+    ];
+    for (state, want) in cases {
+        committed!(store, w => set_state(&mut w, reply.id, &state, at(5)).await.unwrap());
+        assert_eq!(stands().await.get(&answered).copied(), want, "{state:?}");
+    }
 }
 
 #[tokio::test]

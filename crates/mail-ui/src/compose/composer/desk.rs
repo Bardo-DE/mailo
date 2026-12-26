@@ -523,12 +523,9 @@ pub async fn take_back(
     draft: DraftId,
 ) -> Result<(), String> {
     let client = mail_ui_kit::live::client();
+    // Read before the send is taken back: the pill lets go of one that is (`pill::over`).
+    let held = desk.outbox.peek().clone().filter(|out| out.draft == draft);
     let draft = life::unsend(&client, draft, Timestamp::now()).await?;
-    let held = desk
-        .outbox
-        .peek()
-        .clone()
-        .filter(|out| out.draft == draft.id);
     let mut page = match held {
         Some(out) => {
             desk.outbox.set(None);

@@ -1,7 +1,9 @@
 //! What a row says, its menu and what a click on it opens, for each kind of row.
 
-use super::listed::{Listed, Opens};
+use super::listed::{Drafted, DuePlace, Listed, Opens};
+use mail_core::client::compose::Kept;
 use mail_domain::*;
+use mail_ui_kit::comes_back::Due;
 use mail_ui_kit::list_search::RowHit;
 use mail_ui_kit::row_menu::{self as menu, Pick};
 use mail_ui_kit::widgets::thread_height::ThreadLines;
@@ -113,6 +115,7 @@ fn each_row_draws_the_lines_it_has() {
     for (listed, snippets, lines, name) in cases {
         let row = listed.row(
             None,
+            None,
             *snippets,
             now(),
             &jiff::tz::TimeZone::UTC,
@@ -131,6 +134,7 @@ fn each_row_draws_the_lines_it_has() {
     }
     let held = Listed::Draft(draft("", &[], SendState::Scheduled { at }));
     let row = held.row(
+        None,
         None,
         true,
         now(),
@@ -170,6 +174,7 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
         unread
             .row(
                 None,
+                None,
                 true,
                 now(),
                 &jiff::tz::TimeZone::UTC,
@@ -182,6 +187,7 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
         !read
             .row(
                 None,
+                None,
                 true,
                 now(),
                 &jiff::tz::TimeZone::UTC,
@@ -193,6 +199,7 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
     assert!(
         !drafted
             .row(
+                None,
                 None,
                 true,
                 now(),
@@ -209,6 +216,7 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
     };
     let row = read.row(
         Some(&hit),
+        None,
         true,
         now(),
         &jiff::tz::TimeZone::UTC,
@@ -283,6 +291,7 @@ fn a_rows_lines_are_known_before_it_is_drawn() {
         for snippets in [true, false] {
             let model = row.row(
                 None,
+                None,
                 snippets,
                 now(),
                 &jiff::tz::TimeZone::UTC,
@@ -290,5 +299,95 @@ fn a_rows_lines_are_known_before_it_is_drawn() {
             );
             assert_eq!(model.lines, row.lines(snippets), "{row:?} {snippets}");
         }
+    }
+}
+
+/// A row's time is when it comes back in Snoozed, for a snooze still ahead, and in Waiting, for a
+/// reminder still waiting; everywhere else it is the newest message's.
+#[test]
+fn a_rows_time_is_when_it_comes_back_only_in_snoozed_and_waiting() {
+    let zone = jiff::tz::TimeZone::UTC;
+    let clock = mail_logic::when::HourCycle::H23;
+    let day = jiff::SignedDuration::from_hours(24);
+    let (ahead, passed) = (now() + day, now() - day);
+    let snoozed = |at| ThreadSummary {
+        snooze: Snooze::Until(at),
+        ..summary("", ReadState::Read)
+    };
+    let reminding = |follow_up| ThreadSummary {
+        follow_up,
+        ..summary("", ReadState::Read)
+    };
+    let waiting = FollowUp::Until {
+        at: ahead,
+        set: passed,
+    };
+    let returned = FollowUp::Returned {
+        at: passed,
+        set: passed,
+    };
+    let cases = [
+        (
+            Some(DuePlace::Snoozed),
+            snoozed(ahead),
+            Some(Due::Snoozed(ahead)),
+        ),
+        (Some(DuePlace::Snoozed), snoozed(passed), None),
+        (Some(DuePlace::Snoozed), reminding(waiting), None),
+        (
+            Some(DuePlace::Waiting),
+            reminding(waiting),
+            Some(Due::Reminder(ahead)),
+        ),
+        (Some(DuePlace::Waiting), reminding(returned), None),
+        (Some(DuePlace::Waiting), snoozed(ahead), None),
+        (None, snoozed(ahead), None),
+        (None, reminding(waiting), None),
+    ];
+    for (place, summary, due) in cases {
+        let row = Listed::Thread(summary.clone()).row(None, place, false, now(), &zone, clock);
+        assert_eq!(
+            row.due.as_ref().map(|(due, _)| *due),
+            due,
+            "{place:?} {summary:?}"
+        );
+        let time = match due {
+            Some(due) => mail_ui_kit::menus::when_words(due.at(), now(), &zone, clock),
+            None => mail_logic::when::listed(summary.last_date, now(), &zone, clock),
+        };
+        assert_eq!(row.time, time, "{place:?} {summary:?}");
+        let name = due.map(|due| {
+            due.name(&mail_ui_kit::menus::when_in_sentence(
+                due.at(),
+                now(),
+                &zone,
+                clock,
+            ))
+        });
+        assert_eq!(row.due.map(|(_, name)| name), name);
+    }
+}
+
+/// A draft's row says by its mark how it stands in its sending, whatever its words show; a
+/// failure that needs the person wins over being only on this computer.
+#[test]
+fn a_drafts_mark_says_how_it_stands_in_its_sending() {
+    let failed = |retry| SendState::Failed {
+        reason: "refused".to_owned(),
+        retry,
+    };
+    let here = Some(Kept::Here);
+    let cases = [
+        (SendState::Editing, None, Drafted::Nothing),
+        (SendState::Editing, here, Drafted::OnlyHere),
+        (SendState::Queued, here, Drafted::Leaving),
+        (SendState::Sending, None, Drafted::Leaving),
+        (failed(Retry::Now), None, Drafted::Leaving),
+        (failed(Retry::Fatal), here, Drafted::NotSent),
+        (failed(Retry::NeedsReauth), None, Drafted::NotSent),
+        (SendState::Scheduled { at: now() }, None, Drafted::Nothing),
+    ];
+    for (state, kept, want) in cases {
+        assert_eq!(Drafted::of_draft(&state, kept), want, "{state:?} {kept:?}");
     }
 }

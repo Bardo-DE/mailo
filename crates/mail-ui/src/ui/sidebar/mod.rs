@@ -147,6 +147,12 @@ pub(super) fn Places(
             !crate::compose::composer::scheduled_in(drafts.to_vec()).is_empty()
         })
     });
+    // Whether a send in scope failed and needs the person, which the Drafts place says.
+    let not_sent = use_memo(move || {
+        held.read()
+            .value()
+            .is_some_and(|drafts| drafts.iter().any(|draft| draft.state.not_sent()))
+    });
     // Which profile this window is of, said only where there are several.
     let profiles = mail_ui_kit::profiles::use_profiles();
     let profile = mail_ui_kit::profiles::named_apart(&profiles.read());
@@ -239,7 +245,7 @@ pub(super) fn Places(
                 style: carried,
                 AccountTiles { shell, pages, handle, rows: tiled() }
                 Favourites { shell, pages, space: space.clone(), counted: counts_now }
-                PlaceList { shell, pages, badges, folded, drawn: drawn(), scheduled: scheduled() }
+                PlaceList { shell, pages, badges, folded, drawn: drawn(), scheduled: scheduled(), not_sent: not_sent() }
                 if let Some(section) = folders() {
                     FolderList { shell, pages, badges, section, show }
                 }
@@ -247,7 +253,8 @@ pub(super) fn Places(
             // Sync on the left, the Space dots once there are several, and one chevron on the
             // right that opens Tidy Up…, Settings and the sidebar's toggle (`foot::MoreMenu`). The foot's
             // own `+` is left out: the Space's menu holds New Space. Sync's mark says how fresh
-            // the mail is, and warns when it is not (`sync`). Each end is a hold of mailo's own,
+            // the mail is, and warns when it is not (`sync`); beside it, a moon while a vacation
+            // reply is on. Each end is a hold of mailo's own,
             // as wide as the other (`style/shell.css`), so the dots stand at the foot's centre
             // whatever either end holds.
             // A newer mailo ready to put in place, over the foot (`update`).
@@ -258,6 +265,7 @@ pub(super) fn Places(
                     leading: rsx! {
                         div { class: css::foot_lead,
                             sync::SyncMark { shell }
+                            mail_ui_kit::vacation_mark::VacationMark { shell }
                         }
                     },
                     trailing: rsx! {

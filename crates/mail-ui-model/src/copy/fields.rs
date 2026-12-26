@@ -56,6 +56,14 @@ pub const A_TIME: &str = "tomorrow 9";
 /// Under the field while nothing is typed.
 pub const TYPE_A_TIME: &str = "Type a time, like tomorrow 9.";
 
+/// The reminder's Pick a Time… field.
+pub const REMIND_AT: &str = "Remind me at";
+pub const A_REMINDER_TIME: &str = "tomorrow 9, fri 17:00, +3d";
+/// Under that field, the time a typed phrase reads as.
+pub fn back_if_unanswered(when: &str) -> String {
+    format!("Back {when} if nobody answers")
+}
+
 /// Under the field, the time a typed phrase reads as: "Back tomorrow 09:00".
 pub fn back_at(when: &str) -> String {
     format!("Back {when}")

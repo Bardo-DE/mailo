@@ -19,7 +19,8 @@ use keymap::Platform;
 use listed::{Drafted, Listed, Opens, RowModel};
 use mail_core::client::provider::Provider;
 use mail_domain::*;
-use mail_ui_kit::kept::{OnlyHereMark, ReplyDraftMark};
+use mail_ui_kit::comes_back::DueMark;
+use mail_ui_kit::kept::{NotSentMark, OnlyHereMark, ReplyDraftMark, WaitingMark};
 use mail_ui_kit::menus::FurtherMenus;
 use mail_ui_kit::motion::drawn_order;
 use mail_ui_kit::motion::{act_kind, drag, motion};
@@ -146,7 +147,10 @@ pub fn ListRow(
     };
     // Where a test, and a hover card, find a message held for its time: by its subject.
     let common = Common {
-        aria_label: Some(drafted.named(&model.label)),
+        aria_label: Some(match &model.due {
+            Some((_, name)) => copy::aria::with_mark(&drafted.named(&model.label), name),
+            None => drafted.named(&model.label),
+        }),
         data: listed
             .held()
             .and_then(|_| DataName::parse("scheduled").ok())
@@ -155,10 +159,21 @@ pub fn ListRow(
         ..Common::default()
     };
     let via = via.map(|via| rsx! { ViaChip { via } });
-    let mark = match drafted {
+    let mark = match &drafted {
         Drafted::Nothing => None,
         Drafted::ReplyWaits => Some(rsx! { ReplyDraftMark {} }),
+        Drafted::ReplyLeaving | Drafted::ReplyHeld(_) | Drafted::Leaving => drafted
+            .name()
+            .map(|name| rsx! { WaitingMark { name: name.to_owned() } }),
+        Drafted::NotSent => Some(rsx! { NotSentMark {} }),
         Drafted::OnlyHere => Some(rsx! { OnlyHereMark {} }),
+    };
+    let mark = match &model.due {
+        Some((due, name)) => Some(rsx! {
+            DueMark { due: *due, name: name.clone() }
+            {mark}
+        }),
+        None => mark,
     };
     let via = match (vip, via) {
         (false, via) => via,

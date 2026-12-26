@@ -110,7 +110,7 @@
    right inset under it. */
 .ds-thread-tail {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--s-5);
   flex: none;
   margin-left: auto;

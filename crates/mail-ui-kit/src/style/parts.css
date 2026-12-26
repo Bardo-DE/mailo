@@ -205,6 +205,18 @@
   flex: none;
   color: var(--ink-faint);
 }
+/* A mark of what waits for the person, in the warning's ink. A flagged row's `--warn` is its
+   flag's colour, so there the mark takes the danger ink, which no flag changes. */
+.draft-mark.needs-you {
+  color: var(--warn);
+}
+[data-hue] .draft-mark.needs-you {
+  color: var(--danger);
+}
+/* The sidebar foot's moon: a box of the button's own height, so it stands level with Sync. */
+.vacation-mark {
+  display: flex;
+}
 /* The composer's saved mark: one box whatever it says, so nothing beside it moves. */
 .kept-mark {
   display: inline-flex;

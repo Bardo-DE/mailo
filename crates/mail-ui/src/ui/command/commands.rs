@@ -42,6 +42,10 @@ pub(in crate::ui) enum Needs {
     Chosen,
     /// An open conversation whose newest message names its list's address.
     ListAddress,
+    /// An open conversation with no reminder, to set one.
+    Unreminded,
+    /// An open conversation with a reminder set or come back, to stop it.
+    Reminded,
     /// A place that offers Organise by Conversation.
     Organised,
     /// Mail in the bin.
@@ -53,6 +57,8 @@ pub(in crate::ui) enum Needs {
 pub(in crate::ui) struct Found {
     /// The open conversation, when its newest message names its list's address.
     pub list_address: Option<ThreadId>,
+    /// The open conversation, when it has a reminder set or come back.
+    pub reminded: Option<ThreadId>,
     /// The bins with mail in them.
     pub filled: Vec<Bin>,
 }
@@ -64,6 +70,8 @@ pub(in crate::ui) fn applies(command: &dyn Command, shell: &Shell, found: &Found
         Needs::Open => shell.opened().is_some(),
         Needs::Chosen => !chosen(shell).is_empty(),
         Needs::ListAddress => shell.opened().is_some() && found.list_address == shell.opened(),
+        Needs::Unreminded => shell.opened().is_some() && found.reminded != shell.opened(),
+        Needs::Reminded => shell.opened().is_some() && found.reminded == shell.opened(),
         Needs::Organised => organised(shell),
         Needs::Mail(bin) => found.filled.contains(&bin),
     }
@@ -141,6 +149,8 @@ pub(in crate::ui) const COMMANDS: &[&dyn Command] = &[
     &Redirect,
     &EditAsNew,
     &ReportPhishing,
+    &RemindMe,
+    &StopReminding,
     &ApplyRules,
     &Print,
     &SyncNow,
@@ -441,6 +451,71 @@ impl Command for ReportPhishing {
         on_open(acts.shell, |open| shell.write().reporting = Some(open));
         close(acts.shell);
     }
+}
+
+/// Be reminded of the open conversation if nobody answers: its times, under the reader's ⋯.
+#[derive(Debug)]
+pub(in crate::ui) struct RemindMe;
+
+impl Command for RemindMe {
+    fn key(&self) -> &'static str {
+        "remind"
+    }
+
+    fn label(&self) -> &'static str {
+        menus::REMIND
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Bell
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::Unreminded
+    }
+
+    fn run(&self, acts: Acts) {
+        press_reminder(acts.shell);
+    }
+}
+
+/// Let the open conversation's reminder go.
+#[derive(Debug)]
+pub(in crate::ui) struct StopReminding;
+
+impl Command for StopReminding {
+    fn key(&self) -> &'static str {
+        "stop-reminding"
+    }
+
+    fn label(&self) -> &'static str {
+        menus::STOP_REMINDING
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Bell
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::Reminded
+    }
+
+    fn run(&self, acts: Acts) {
+        press_reminder(acts.shell);
+    }
+}
+
+/// The reader's reminder item pressed on the open conversation: it stops one, or opens the times.
+fn press_reminder(shell: Signal<Shell>) {
+    on_open(shell, |open| {
+        let on = shell.peek().shown_of(open);
+        mail_ui_kit::row_act::press(
+            shell,
+            on,
+            mail_ui_kit::row_act::Pressed::Op(mail_domain::OpKind::FollowUp),
+            mail_ui_kit::view::Opened::Reader,
+        );
+    });
 }
 
 /// Run the rules over the conversations picked, or the open one.

@@ -119,12 +119,14 @@ pub fn face(
 }
 
 /// Whether the pill has no more to say of a send that stands at `state`: "Sent" has been up its
-/// while, or the draft that did not go is `open`, and its page says why.
+/// while, it was taken back, or the draft that did not go and is not tried again is `open`, and its
+/// page says why.
 fn over(state: &SendState, open: bool, now: Timestamp) -> bool {
     match state {
         SendState::Sent { at, .. } => now.duration_since(*at) >= SENT_STAYS,
-        SendState::Failed { retry, reason } => open && not_sent(retry, reason).is_some(),
-        _ => false,
+        SendState::Failed { .. } => open && state.not_sent(),
+        SendState::Editing => true,
+        SendState::Queued | SendState::Scheduled { .. } | SendState::Sending => false,
     }
 }
 
@@ -292,6 +294,46 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
                     });
                 },
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pill_lets_go_of_a_send_only_when_it_has_no_more_to_say() {
+        let now = Timestamp::from_second(1_000).unwrap();
+        let sent = |ago: i64| SendState::Sent {
+            at: now - jiff::SignedDuration::from_secs(ago),
+            message: None,
+        };
+        let failed = |retry: Retry| SendState::Failed {
+            reason: "refused".to_owned(),
+            retry,
+        };
+        let later = Retry::After(std::time::Duration::from_secs(5));
+        // (state, over with its draft closed, and with it open)
+        let cases = [
+            (SendState::Queued, false, false),
+            (SendState::Scheduled { at: now }, false, false),
+            (SendState::Sending, false, false),
+            (sent(1), false, false),
+            (sent(2), true, true),
+            // Taken back, here or in another window.
+            (SendState::Editing, true, true),
+            // Still to leave by itself.
+            (failed(Retry::Now), false, false),
+            (failed(later), false, false),
+            // The person's to mend: said here until its page says it.
+            (failed(Retry::NeedsReauth), false, true),
+            (failed(Retry::NeedsGrant), false, true),
+            (failed(Retry::Fatal), false, true),
+        ];
+        for (state, closed, open) in cases {
+            assert_eq!(over(&state, false, now), closed, "{state:?}, closed");
+            assert_eq!(over(&state, true, now), open, "{state:?}, open");
         }
     }
 }

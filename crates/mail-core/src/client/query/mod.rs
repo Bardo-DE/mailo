@@ -10,11 +10,11 @@ pub use unread::unread;
 use crate::client::{Changed, ClientError, Query, Watch};
 use crate::compose::Kept;
 use jiff::Timestamp;
-use mail_domain::{AccountId, DraftId, ThreadId};
+use mail_domain::{AccountId, DraftId, ReplyStands, ThreadId};
 use mail_domain::{AccountPlan, Filter, Folder, Label, ServerLabels, View};
 use mail_logic::scope::Scope;
 use mail_store::{Read, StoreError};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Every account, oldest first, with its mailboxes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -274,17 +274,17 @@ impl Query for DraftsOf {
     }
 }
 
-/// The conversations of the accounts in a scope with a reply still being written
-/// ([`mail_store::draft::reply_threads`]).
+/// The conversations of the accounts in a scope with a reply that has not left, and how it stands
+/// ([`mail_store::draft::unsent_replies`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReplyDrafts(pub Scope);
+pub struct UnsentReplies(pub Scope);
 
-impl Query for ReplyDrafts {
+impl Query for UnsentReplies {
     fn bucket(&self) -> u64 {
         crate::client::live::bucket_of(&self.0)
     }
 
-    type Output = BTreeSet<ThreadId>;
+    type Output = BTreeMap<ThreadId, ReplyStands>;
 
     /// Threads too: the message a draft answers may move to another conversation.
     fn reads(&self, changed: &Changed) -> bool {
@@ -292,11 +292,46 @@ impl Query for ReplyDrafts {
     }
 
     async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
-        let mut threads = BTreeSet::new();
+        let mut replies = BTreeMap::new();
         for account in accounts_in(read, &self.0).await? {
-            threads.extend(mail_store::draft::reply_threads(read, &account).await?);
+            replies.extend(mail_store::draft::unsent_replies(read, &account).await?);
         }
-        Ok(threads)
+        Ok(replies)
+    }
+}
+
+/// Whether an account in a scope has a vacation reply on now: `None` with none, else when the
+/// last of them ends, itself `None` when one has no end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VacationOn(pub Scope);
+
+impl Query for VacationOn {
+    fn bucket(&self) -> u64 {
+        crate::client::live::bucket_of(&self.0)
+    }
+
+    type Output = Option<Option<Timestamp>>;
+
+    /// The clock too: a reply starts and ends at its times.
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::RULES | Watch::ACCOUNTS | Watch::CLOCK)
+    }
+
+    async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Self::Output, ClientError> {
+        let mut on: Option<Option<Timestamp>> = None;
+        for account in accounts_in(read, &self.0).await? {
+            let Some(reply) = mail_store::rule::vacation(read, &account).await? else {
+                continue;
+            };
+            if reply.active_at(now) {
+                let until = reply.during.to;
+                on = Some(match on {
+                    Some(other) => other.zip(until).map(|(one, two)| one.max(two)),
+                    None => until,
+                });
+            }
+        }
+        Ok(on)
     }
 }
 

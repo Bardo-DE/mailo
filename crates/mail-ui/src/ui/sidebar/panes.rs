@@ -166,6 +166,8 @@ pub(super) fn PlaceList(
     drawn: Vec<LabelId>,
     /// Whether a message is waiting for its time in this Space, which is when Scheduled is drawn.
     scheduled: bool,
+    /// Whether a send in scope failed and needs the person, which Drafts says.
+    not_sent: bool,
 ) -> Element {
     let places = shell.read().places.clone();
     // Labels, folders and then saved views follow the default places; folders are drawn under
@@ -223,6 +225,7 @@ pub(super) fn PlaceList(
             shell,
             pages,
             badges,
+            not_sent && place.source == Source::Drafts,
         ));
     }
     if !labels.is_empty() {
@@ -231,7 +234,15 @@ pub(super) fn PlaceList(
             rsx! { SectionHeader { title: copy::headers::LABELS } },
         ));
         for (index, name) in &labels {
-            items.push(place_item(*index, name, Icon::Tag, shell, pages, badges));
+            items.push(place_item(
+                *index,
+                name,
+                Icon::Tag,
+                shell,
+                pages,
+                badges,
+                false,
+            ));
         }
     }
     if !views.is_empty() {
@@ -240,7 +251,15 @@ pub(super) fn PlaceList(
             rsx! { SectionHeader { title: copy::headers::VIEWS } },
         ));
         for (index, name) in &views {
-            items.push(place_item(*index, name, Icon::Search, shell, pages, badges));
+            items.push(place_item(
+                *index,
+                name,
+                Icon::Search,
+                shell,
+                pages,
+                badges,
+                false,
+            ));
         }
     }
     rsx! {
@@ -274,9 +293,10 @@ fn place_item(
     shell: Signal<Shell>,
     pages: Signal<u32>,
     badges: Memo<Vec<Option<u64>>>,
+    not_sent: bool,
 ) -> ListItem<PlaceKey> {
     let content = rsx! {
-        PlaceRow { index, name: name.to_owned(), icon, shell, pages, badges }
+        PlaceRow { index, name: name.to_owned(), icon, shell, pages, badges, not_sent }
     };
     ListItem::row(PlaceKey::Place(index), name, content)
 }
@@ -289,6 +309,7 @@ fn PlaceRow(
     shell: Signal<Shell>,
     pages: Signal<u32>,
     badges: Memo<Vec<Option<u64>>>,
+    not_sent: bool,
 ) -> Element {
     let on = shell.read().place_selected(index);
     let count = badges().get(index).copied().flatten();
@@ -335,6 +356,13 @@ fn PlaceRow(
         None => RowLeading::Icon(icon),
     };
     let accessory = match (&label, count) {
+        // The triangle of a send that failed, before the count.
+        _ if not_sent => Accessory::Slot(rsx! {
+            mail_ui_kit::kept::NotSentMark {}
+            if let Some(count) = count {
+                Badge { content: BadgeContent::Number(count_of(count)), tone: BadgeTone::Quiet, size: ControlSize::Small }
+            }
+        }),
         (Some(_), Some(count)) => Accessory::Slot(rsx! {
             Badge { content: BadgeContent::Number(count_of(count)), tone: BadgeTone::Quiet, size: ControlSize::Small }
         }),
@@ -361,6 +389,13 @@ fn PlaceRow(
         _ => rsx! {},
     };
     let labelled = label.is_some();
+    let said = count.map(|count| copy::aria::with_unread(&name, count));
+    let said = if not_sent {
+        let row = said.unwrap_or_else(|| name.clone());
+        Some(copy::aria::with_mark(&row, copy::aria::NOT_SENT))
+    } else {
+        said
+    };
     let editor = match (&label, editing()) {
         (Some(label), true) => rsx! {
             super::label_editor::LabelEditor {
@@ -377,7 +412,7 @@ fn PlaceRow(
             leading,
             title: name.clone(),
             common: Common {
-                aria_label: count.map(|count| copy::aria::with_unread(&name, count)),
+                aria_label: said,
                 ..tagged("place", name.clone())
             },
             accessory,

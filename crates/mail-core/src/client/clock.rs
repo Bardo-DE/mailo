@@ -1,9 +1,10 @@
-//! When what is read by the clock changes on its own: a snoozed conversation coming back.
+//! When what is read by the clock changes on its own: a snoozed conversation coming back, and a
+//! vacation reply starting or ending.
 //!
 //! The client marks stale what reads the clock ([`Changed::clock`]) at that moment, in a task
 //! of its own, so a list holding snoozed mail shows it come back on time with
 //! no caller keeping a timer. The moment is found again whenever a commit touches the
-//! conversations or the clock is moved.
+//! conversations or the rules, or the clock is moved.
 
 use crate::client::handle::{Shared, survive};
 use crate::client::{Changed, Watch};
@@ -19,15 +20,22 @@ use std::time::Duration;
 const LONGEST: Duration = Duration::from_secs(300);
 
 /// What has to move for the next moment to be found again: a commit that touched the
-/// conversations, or the clock.
-pub(crate) const MOVES: Watch = Watch::THREADS.union(Watch::CLOCK);
+/// conversations or the rules, or the clock.
+pub(crate) const MOVES: Watch = Watch::THREADS.union(Watch::CLOCK).union(Watch::RULES);
 
 /// The next moment, after `now`, that what reads the clock reads differently: the earliest
-/// snooze still ahead. None, with the reason logged, when the store cannot say.
+/// snooze still ahead, or start or end of a vacation reply. None, with the reason logged, when
+/// the store cannot say.
 pub(crate) async fn next(store: &Store, now: Timestamp) -> Option<Timestamp> {
     let found = async {
         let mut read = store.read().await?;
-        crate::snooze::next_wake(&mut read, now).await
+        let mut next = crate::snooze::next_wake(&mut read, now).await?;
+        for account in mail_store::account::list(&mut read).await? {
+            if let Some(reply) = mail_store::rule::vacation(&mut read, &account.id).await? {
+                next = next.into_iter().chain(reply.next_turn(now)).min();
+            }
+        }
+        Ok::<_, mail_store::StoreError>(next)
     }
     .await;
     found.or_log("the next moment on the clock could not be found")?

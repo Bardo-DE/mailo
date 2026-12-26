@@ -28,12 +28,13 @@ pub fn further(pressed: Pressed) -> Option<Further> {
         Pressed::CopyTo => Some(Further::Copy),
         Pressed::Op(OpKind::AddLabel) => Some(Further::Label),
         Pressed::Op(OpKind::Snooze) => Some(Further::Snooze),
+        Pressed::Op(OpKind::FollowUp) => Some(Further::Remind),
         Pressed::Op(_) | Pressed::Flag(_) => None,
     }
 }
 
 /// One of a conversation's actions picked, from its row (`opened`) or the reader: the op it
-/// names, at once. Label, snooze, move and copy open their menus where they were asked for (picked
+/// names, at once. Label, snooze, remind, move and copy open their menus where they were asked for (picked
 /// while open, they close); a reply opens the composer on its draft.
 pub fn press(shell: Signal<Shell>, on: On, pressed: Pressed, opened: Opened) {
     let client = crate::live::client();

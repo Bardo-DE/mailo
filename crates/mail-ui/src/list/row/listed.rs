@@ -7,14 +7,18 @@
 //! leaves — and each has its menu on a right click, built here from its own state.
 
 use super::runs;
+use mail_core::client::compose::Kept;
 use mail_domain::{
-    Attachments, Draft, DraftId, MessageId, Mute, ReadState, ReplyMarks, SendState, Star, ThreadId,
-    ThreadSummary,
+    Attachments, Draft, DraftId, FollowUp, MessageId, Mute, ReadState, ReplyMarks, ReplyStands,
+    SendState, Snooze, Star, ThreadId, ThreadSummary,
 };
+use mail_logic::mailbox_filter::pending_snooze;
+use mail_ui_kit::comes_back::Due;
 use mail_ui_kit::list_search::RowHit;
-use mail_ui_kit::menus::when_words;
+use mail_ui_kit::menus::{when_in_sentence, when_words};
 use mail_ui_kit::row_menu::{self as menu, Pick};
 use mail_ui_kit::text::sender;
+use mail_ui_kit::view::Source;
 use mail_ui_kit::widgets::thread_height::ThreadLines;
 use mail_ui_model::copy;
 use mail_ui_model::selection::Click;
@@ -47,27 +51,110 @@ pub struct RowModel {
     pub label: String,
     /// How many lines of text it draws, which is what its height is computed from.
     pub lines: ThreadLines,
+    /// Where the row's time is when it comes back: why, and what its mark says.
+    pub due: Option<(Due, String)>,
 }
 
 /// What a row's mark says of a draft.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Drafted {
     #[default]
     Nothing,
     /// A conversation with a reply still being written.
     ReplyWaits,
+    /// A conversation whose reply is on its way.
+    ReplyLeaving,
+    /// A conversation whose reply is held for its time, with what the mark says of it.
+    ReplyHeld(String),
+    /// A send that failed and needs the person: the draft's row, or the conversation it answers.
+    NotSent,
+    /// A draft on its way.
+    Leaving,
     /// A draft that is only on this computer, though its account keeps drafts on its server.
     OnlyHere,
 }
 
 impl Drafted {
-    /// The row's name, `label`, with what the mark says.
-    pub fn named(self, label: &str) -> String {
-        match self {
-            Drafted::Nothing => label.to_owned(),
-            Drafted::ReplyWaits => copy::aria::with_mark(label, copy::aria::UNSENT_REPLY),
-            Drafted::OnlyHere => copy::aria::with_mark(label, copy::aria::ONLY_HERE),
+    /// What the row of a conversation says of the reply that stands as `stands`.
+    pub fn of_reply(
+        stands: ReplyStands,
+        now: jiff::Timestamp,
+        zone: &jiff::tz::TimeZone,
+        clock: mail_logic::when::HourCycle,
+    ) -> Drafted {
+        match stands {
+            ReplyStands::Failed => Drafted::NotSent,
+            ReplyStands::Written => Drafted::ReplyWaits,
+            ReplyStands::Leaving => Drafted::ReplyLeaving,
+            ReplyStands::Scheduled { at } => Drafted::ReplyHeld(copy::aria::reply_leaves(
+                &when_in_sentence(at, now, zone, clock),
+            )),
         }
+    }
+
+    /// What a draft's own row says, the draft in `state` and kept as `kept` says. A held one says
+    /// when it leaves where its time is, so it has no clock.
+    pub fn of_draft(state: &SendState, kept: Option<Kept>) -> Drafted {
+        match ReplyStands::of(state) {
+            Some(ReplyStands::Failed) => Drafted::NotSent,
+            Some(ReplyStands::Leaving) => Drafted::Leaving,
+            _ if kept == Some(Kept::Here) => Drafted::OnlyHere,
+            _ => Drafted::Nothing,
+        }
+    }
+
+    /// The mark's words.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Drafted::Nothing => None,
+            Drafted::ReplyWaits => Some(copy::aria::UNSENT_REPLY),
+            Drafted::ReplyLeaving => Some(copy::aria::REPLY_WAITING),
+            Drafted::ReplyHeld(words) => Some(words),
+            Drafted::NotSent => Some(copy::aria::NOT_SENT),
+            Drafted::Leaving => Some(copy::aria::WAITING_TO_SEND),
+            Drafted::OnlyHere => Some(copy::aria::ONLY_HERE),
+        }
+    }
+
+    /// The row's name, `label`, with what the mark says.
+    pub fn named(&self, label: &str) -> String {
+        match self.name() {
+            None => label.to_owned(),
+            Some(mark) => copy::aria::with_mark(label, mark),
+        }
+    }
+}
+
+/// A place whose rows' time is when each comes back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DuePlace {
+    Snoozed,
+    Waiting,
+}
+
+/// Which of those places the list shows: its place lists `source`, unless a search `replaced` it.
+pub fn due_place(source: Option<&Source>, replaced: bool) -> Option<DuePlace> {
+    match source {
+        _ if replaced => None,
+        Some(Source::Waiting) => Some(DuePlace::Waiting),
+        Some(Source::Mail(filter)) if *filter == pending_snooze() => Some(DuePlace::Snoozed),
+        _ => None,
+    }
+}
+
+/// When `summary` comes back, as its row in `place` says it: a snooze still ahead of `now` in
+/// Snoozed, a reminder still waiting in Waiting. Anywhere else, and for a reminder that has come
+/// back, `None`.
+pub fn due(place: Option<DuePlace>, summary: &ThreadSummary, now: jiff::Timestamp) -> Option<Due> {
+    match place? {
+        DuePlace::Snoozed => match summary.snooze {
+            Snooze::Until(at) if at > now => Some(Due::Snoozed(at)),
+            _ => None,
+        },
+        DuePlace::Waiting => match summary.follow_up {
+            FollowUp::Until { at, .. } => Some(Due::Reminder(at)),
+            FollowUp::Inactive | FollowUp::Returned { .. } => None,
+        },
     }
 }
 
@@ -85,21 +172,17 @@ pub enum Opens {
     Draft(DraftId),
 }
 
-/// A draft's line under its subject: its first words, after where it stands in its sending when
-/// it is not just a draft.
+/// A draft's line under its subject: its first words, after "Sent" once it has left. Where else it
+/// stands in its sending is its mark's to say ([`Drafted::of_draft`]).
 fn preview(draft: &Draft) -> String {
     let words = mail_domain::message::snippet_of(Some(&draft.text));
-    let stands = match draft.state {
-        SendState::Editing | SendState::Scheduled { .. } => return words,
-        SendState::Queued => copy::status::QUEUED,
-        SendState::Sending => copy::status::SENDING,
-        SendState::Failed { .. } => copy::status::NOT_SENT,
-        SendState::Sent { .. } => copy::status::SENT,
+    let SendState::Sent { .. } = draft.state else {
+        return words;
     };
     if words.is_empty() {
-        stands.to_owned()
+        copy::status::SENT.to_owned()
     } else {
-        format!("{stands} · {words}")
+        format!("{} · {words}", copy::status::SENT)
     }
 }
 
@@ -148,10 +231,12 @@ impl Listed {
     }
 
     /// The row as drawn at `now` in `zone`, its hours by `clock`: with a search's marks (`hit`), and a line of
-    /// snippet when `snippets` are shown.
+    /// snippet when `snippets` are shown. In a place whose rows say when they come back, a
+    /// conversation that comes back says that (`place`).
     pub fn row(
         &self,
         hit: Option<&RowHit>,
+        place: Option<DuePlace>,
         snippets: bool,
         now: jiff::Timestamp,
         zone: &jiff::tz::TimeZone,
@@ -173,7 +258,15 @@ impl Listed {
                     Listed::Opened(_, opened) => *opened,
                     _ => summary.last_date,
                 };
-                let time = mail_logic::when::listed(at, now, zone, clock);
+                let due = due(place, summary, now);
+                let time = match due {
+                    Some(due) => when_words(due.at(), now, zone, clock),
+                    None => mail_logic::when::listed(at, now, zone, clock),
+                };
+                let due = due.map(|due| {
+                    let when = when_in_sentence(due.at(), now, zone, clock);
+                    (due, due.name(&when))
+                });
                 let unread = summary.read == ReadState::Unread;
                 let starred = summary.star == Star::Starred;
                 RowModel {
@@ -197,6 +290,7 @@ impl Listed {
                     snippet,
                     time,
                     emphasis: unread,
+                    due,
                 }
             }
             Listed::Draft(draft) => {
@@ -238,6 +332,7 @@ impl Listed {
                     snippet,
                     time,
                     emphasis: false,
+                    due: None,
                 }
             }
         }

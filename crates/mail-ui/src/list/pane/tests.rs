@@ -177,7 +177,14 @@ fn history_bands_and_times_rows_by_when_they_were_opened() {
     );
     let time = |listed: Listed| {
         listed
-            .row(None, false, now, &zone, mail_logic::when::HourCycle::H12)
+            .row(
+                None,
+                None,
+                false,
+                now,
+                &zone,
+                mail_logic::when::HourCycle::H12,
+            )
             .time
     };
     assert_eq!(time(Listed::Opened(threads[0].clone(), after)), "12:05 AM");

@@ -1,6 +1,7 @@
-//! The marks that say what is drafted and where it is kept: the pencil on a conversation with an
-//! unsent reply, the composer's mark of whether its page is saved, and the mark on a draft that
-//! is only on this computer. Each is a glyph, named by its tooltip.
+//! The marks that say what is drafted, where it is kept and how it stands in its sending: the
+//! pencil on a conversation with an unsent reply, the clock of one waiting to leave, the triangle
+//! of a send that failed, the composer's mark of whether its page is saved, and the mark on a
+//! draft that is only on this computer. Each is a glyph, named by its tooltip.
 
 use crate::style::css;
 use dioxus::prelude::*;
@@ -81,6 +82,30 @@ pub fn OnlyHereMark() -> Element {
         Tooltip { text: copy::aria::ONLY_HERE.to_owned(),
             span { class: css::draft_mark, role: "img", aria_label: copy::aria::ONLY_HERE, "data-only-here": "true",
                 Glyph { icon: Icon::Monitor, size: IconSize::Compact }
+            }
+        }
+    }
+}
+
+/// The triangle of a send that failed and needs the person, in the warning's ink.
+#[component]
+pub fn NotSentMark() -> Element {
+    rsx! {
+        Tooltip { text: copy::aria::NOT_SENT.to_owned(),
+            span { class: format!("{} {}", css::draft_mark, css::needs_you), role: "img", aria_label: copy::aria::NOT_SENT, "data-not-sent": "true",
+                Glyph { icon: Icon::TriangleAlert, size: IconSize::Compact }
+            }
+        }
+    }
+}
+
+/// The clock of a message waiting to leave, named `name`: which message, and when if it is held.
+#[component]
+pub fn WaitingMark(name: String) -> Element {
+    rsx! {
+        Tooltip { text: name.clone(),
+            span { class: css::draft_mark, role: "img", aria_label: name.clone(), "data-waiting": "true",
+                Glyph { icon: Icon::Clock, size: IconSize::Compact }
             }
         }
     }

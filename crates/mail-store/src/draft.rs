@@ -12,11 +12,11 @@ use jiff::Timestamp;
 use mail_domain::BlobHash;
 use mail_domain::{
     AccountId, Address, ContentId, DeliveryReport, DraftId, IdentityId, MessageId, Mode, Priority,
-    ReceiptRequest, SendState, ThreadId,
+    ReceiptRequest, ReplyStands, SendState, ThreadId,
 };
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use crate::codec::{self, AddressKind, Word, unreadable};
 use crate::transaction::sealed::Sealed;
@@ -54,7 +54,7 @@ const ATTACHMENT_INSERT: &str = include_str!("../sql/draft/attachment_insert.sql
 const REMOVE: &str = include_str!("../sql/draft/remove.sql");
 const WITHDRAW: &str = include_str!("../sql/draft/withdraw.sql");
 const SET_STATE: &str = include_str!("../sql/draft/set_state.sql");
-const REPLY_THREADS: &str = include_str!("../sql/draft/reply_threads.sql");
+const UNSENT_REPLIES: &str = include_str!("../sql/draft/unsent_replies.sql");
 
 /// A file attached to a draft or a template: bytes in the blob store, named by their hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,20 +130,37 @@ pub async fn list(reads: &mut impl Reads, account: &AccountId) -> Result<Vec<Rec
     Ok(drafts)
 }
 
-/// The conversations of `account` with a reply still being written, from whichever account: a
-/// person's draft, not on its way or sent,
-/// that answers a message of theirs. A forward answers none.
-pub async fn reply_threads(
+/// The conversations of `account` with a reply that has not left, from whichever account, and how
+/// it stands: a person's draft, not yet sent, that answers a message of theirs. A forward answers
+/// none. Of several on one conversation, the foremost ([`ReplyStands::foremost`]).
+pub async fn unsent_replies(
     reads: &mut impl Reads,
     account: &AccountId,
-) -> Result<BTreeSet<ThreadId>, StoreError> {
-    let rows = sqlx::query(REPLY_THREADS)
+) -> Result<BTreeMap<ThreadId, ReplyStands>, StoreError> {
+    let rows = sqlx::query(UNSENT_REPLIES)
         .bind(account.as_str())
         .fetch_all(reads.connection())
         .await?;
-    rows.iter()
-        .map(|row| id_of(row, "thread", ThreadId::from_uuid, "draft"))
-        .collect()
+    let mut replies = BTreeMap::new();
+    for row in &rows {
+        let thread = id_of(row, "thread", ThreadId::from_uuid, "draft")?;
+        let state = codec::state_from(
+            &row.try_get::<String, _>("state")?,
+            row.try_get("state_at")?,
+            row.try_get("failed_reason")?,
+            row.try_get::<Option<String>, _>("failed_retry")?.as_deref(),
+            row.try_get::<Option<Vec<u8>>, _>("sent_message")?
+                .as_deref(),
+        )?;
+        let Some(stands) = ReplyStands::of(&state) else {
+            continue;
+        };
+        replies
+            .entry(thread)
+            .and_modify(|held: &mut ReplyStands| *held = held.foremost(stands))
+            .or_insert(stands);
+    }
+    Ok(replies)
 }
 
 /// Stores the bytes of a file and says how a draft or a template attaches it.

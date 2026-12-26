@@ -96,10 +96,14 @@ impl Wanted {
 }
 
 /// What the commands need of the client: whether `open`'s newest message names a list's
-/// address, and which bins hold mail.
+/// address, whether it has a reminder, and which bins hold mail.
 async fn found(client: &Client, looks: &Looks, shell: Shell) -> Found {
     let list_address = match shell.opened() {
         Some(open) => names_list(client, looks, open).await.then_some(open),
+        None => None,
+    };
+    let reminded = match shell.opened() {
+        Some(open) => reminds(client, open).await.then_some(open),
         None => None,
     };
     let mut filled = Vec::new();
@@ -116,7 +120,19 @@ async fn found(client: &Client, looks: &Looks, shell: Shell) -> Found {
     }
     Found {
         list_address,
+        reminded,
         filled,
+    }
+}
+
+/// Whether `thread` has a reminder set or come back.
+async fn reminds(client: &Client, thread: ThreadId) -> bool {
+    match client.stored().thread(thread).await {
+        Ok(loaded) => loaded.summary.follow_up != mail_domain::FollowUp::Inactive,
+        Err(why) => {
+            log::warn!("search panel: the open conversation could not be read: {why}");
+            false
+        }
     }
 }
 

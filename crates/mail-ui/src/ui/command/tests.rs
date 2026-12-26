@@ -249,6 +249,8 @@ const EVERY_COMMAND: &[&str] = &[
     "action:redirect",
     "action:edit-as-new",
     "action:report-phishing",
+    "action:remind",
+    "action:stop-reminding",
     "action:apply-rules",
     "action:print",
     "action:sync",

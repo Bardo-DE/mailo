@@ -114,6 +114,31 @@ pub const SAVED_ON_SERVER: &str = "Saved on the server";
 /// The mark on a draft's row whose account keeps drafts on its server, when it is not there.
 pub const ONLY_HERE: &str = "Only on this computer";
 
+/// The mark of a send that failed and is not tried again by itself: on the draft's row, on the
+/// conversation it answers, and on the sidebar's Drafts.
+pub const NOT_SENT: &str = "Not sent";
+/// The mark on the row of a draft on its way.
+pub const WAITING_TO_SEND: &str = "Waiting to send";
+/// The mark on the row of a conversation whose reply is on its way.
+pub const REPLY_WAITING: &str = "Reply waiting to send";
+/// The same mark while the reply is held for its time.
+pub fn reply_leaves(when: &str) -> String {
+    format!("Reply leaves {when}")
+}
+/// The sidebar's foot, while a vacation reply is on with no end.
+pub const VACATION_ON: &str = "Vacation reply on";
+pub fn vacation_on_until(when: &str) -> String {
+    format!("Vacation reply on until {when}")
+}
+/// The mark on a row of Snoozed: when it comes back.
+pub fn snoozed_until(when: &str) -> String {
+    format!("Snoozed until {when}")
+}
+/// The mark on a row of Waiting: when its reminder comes due.
+pub fn reminds_you(when: &str) -> String {
+    format!("Reminds you {when}")
+}
+
 /// A row's name with what one of its marks says: "Sam, Lunch, 10:02, Unsent reply".
 pub fn with_mark(row: &str, mark: &str) -> String {
     format!("{row}, {mark}")

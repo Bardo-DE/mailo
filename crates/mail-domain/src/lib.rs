@@ -74,7 +74,7 @@ pub use blob_hash::BlobHash;
 pub use commit::{Commit, Expect, Queue, Resolve, Row, Taught, UndoId, Unplaced};
 pub use content::{Attachment, Body, Inline, Label, PartContent, embeddable};
 pub use content_id::ContentId;
-pub use draft::{Draft, PendingAttachment, ReplyScope, SendState};
+pub use draft::{Draft, PendingAttachment, ReplyScope, ReplyStands, SendState};
 pub use error::{FolderError, ParseAddressError, ParseFingerprintError, ParseSectionError};
 pub use filter::{
     Category, DateRange, FileNameMatch, Filed, Filter, Leaving, MatchCtx, Placed, Placing,

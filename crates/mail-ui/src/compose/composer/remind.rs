@@ -201,9 +201,8 @@ pub fn PickRemind(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
     let (validity, says) = match &reading {
         Ok(at) => (
             Validity::Valid,
-            Some(format!(
-                "Back {} if nobody answers",
-                when_in_sentence(*at, now, &jiff::tz::TimeZone::system(), hours)
+            Some(mail_ui_model::copy::fields::back_if_unanswered(
+                &when_in_sentence(*at, now, &jiff::tz::TimeZone::system(), hours),
             )),
         ),
         Err(why) if typed.trim().is_empty() => (Validity::Valid, Some(why.to_string())),
@@ -244,9 +243,9 @@ pub fn PickRemind(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
                     }
                 },
                 TextField {
-                    label: "Remind me at".to_owned(),
+                    label: mail_ui_model::copy::fields::REMIND_AT.to_owned(),
                     value: typed.clone(),
-                    placeholder: "tomorrow 9, fri 17:00, +3d".to_owned(),
+                    placeholder: mail_ui_model::copy::fields::A_REMINDER_TIME.to_owned(),
                     validity,
                     help: says.map(TextLine::from),
                     focus: FieldFocus::OnMount,

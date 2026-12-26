@@ -6,7 +6,7 @@
 
 use dioxus::prelude::*;
 use mail_core::client::Client;
-use mail_domain::AccountId;
+use mail_domain::{AccountId, DateRange};
 use mail_logic::when::HourCycle;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -150,10 +150,13 @@ async fn status(
         Err(_) => return words::UNAVAILABLE.to_owned(),
     };
     let at = |t| when_words(t, now, &jiff::tz::TimeZone::system(), clock);
-    match (kept.during.from, kept.during.to) {
-        (_, Some(end)) if end <= now => words::ENDED.to_owned(),
-        (Some(start), _) if now < start => words::from(&at(start)),
-        (_, Some(end)) => words::until(&at(end)),
-        _ => words::ON.to_owned(),
+    let DateRange { from, to } = kept.during;
+    if kept.active_at(now) {
+        return to.map_or_else(|| words::ON.to_owned(), |end| words::until(&at(end)));
+    }
+    // Not on: it has ended, or has not started.
+    match from {
+        Some(start) if to.is_none_or(|end| end > now) => words::from(&at(start)),
+        _ => words::ENDED.to_owned(),
     }
 }

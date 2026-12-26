@@ -6,12 +6,11 @@
 
 use crate::list::css;
 use crate::list::page::{Dated, ListMore};
-use crate::list::row::listed::{Drafted, Listed};
+use crate::list::row::listed::{Drafted, Listed, due_place};
 use crate::list::row::{AccountMark, ListRow};
 use crate::list::server_search::{Asked, found_threads};
 use crate::list::view_groups::group_list;
 use dioxus::prelude::*;
-use mail_core::client::compose::Kept;
 use mail_core::client::fetch::Link;
 use mail_core::client::provider::provider;
 use mail_domain::AccountId;
@@ -378,10 +377,10 @@ pub fn ThreadList(
     let automatic: Vec<(AccountId, String)> = if more() { Vec::new() } else { servers.clone() };
     crate::list::server_search::use_server_search(&line, &automatic, asked);
     let server_rows = found();
-    // What is drafted, each read once for every row listed: the conversations with a reply being
-    // written, and in Drafts, where each draft is kept.
+    // What is drafted, each read once for every row listed: the conversations with a reply that
+    // has not left, and in Drafts, where each draft is kept.
     let replies = mail_ui_kit::live::use_live(move || {
-        mail_core::client::query::ReplyDrafts(shell.read().listing(PAGE).scope)
+        mail_core::client::query::UnsentReplies(shell.read().listing(PAGE).scope)
     });
     let kept = mail_ui_kit::live::use_live(move || {
         let listing = shell.read().listing(PAGE);
@@ -626,6 +625,14 @@ pub fn ThreadList(
     let keys = order;
     let replies = replies.read().value().cloned();
     let kept = kept.read().value().cloned();
+    // In Snoozed and Waiting a row's time is when it comes back.
+    let due_in = {
+        let shell = shell.read();
+        due_place(
+            shell.places.get(shell.selected).map(|place| &place.source),
+            shell.replaces_place(),
+        )
+    };
     let row = Callback::new(move |slot: Slot| {
         held.draw(&slot, |listed, selection| {
             let Dress { via, chips, hit } = match &listed {
@@ -642,6 +649,7 @@ pub fn ThreadList(
             };
             let model = listed.row(
                 hit.as_ref(),
+                due_in,
                 snippets,
                 now,
                 &jiff::tz::TimeZone::system(),
@@ -650,21 +658,17 @@ pub fn ThreadList(
             debug_assert_eq!(model.lines, listed.lines(snippets));
             let drafted = match &listed {
                 // A message's own row stands for that message alone.
-                Listed::Thread(summary) | Listed::Opened(summary, _)
-                    if replies
-                        .as_ref()
-                        .is_some_and(|waiting| waiting.contains(&summary.id)) =>
-                {
-                    Drafted::ReplyWaits
-                }
-                Listed::Draft(draft)
-                    if kept
-                        .as_ref()
-                        .is_some_and(|kept| kept.get(&draft.id) == Some(&Kept::Here)) =>
-                {
-                    Drafted::OnlyHere
-                }
-                _ => Drafted::Nothing,
+                Listed::Thread(summary) | Listed::Opened(summary, _) => replies
+                    .as_ref()
+                    .and_then(|replies| replies.get(&summary.id))
+                    .map_or(Drafted::Nothing, |stands| {
+                        Drafted::of_reply(*stands, now, &jiff::tz::TimeZone::system(), hours)
+                    }),
+                Listed::Message(..) => Drafted::Nothing,
+                Listed::Draft(draft) => Drafted::of_draft(
+                    &draft.state,
+                    kept.as_ref().and_then(|kept| kept.get(&draft.id).copied()),
+                ),
             };
             rsx! { ListRow { listed, model, shell, chips, via, selection, drafted } }
         })
