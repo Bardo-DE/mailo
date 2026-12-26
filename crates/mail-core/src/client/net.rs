@@ -9,7 +9,7 @@
 
 use crate::account::{Added, Credentials, Removed};
 use crate::client::{CallError, Client};
-use crate::mail::Clock;
+use crate::mail::{Background, Clock};
 use crate::sync::report::PassEnd;
 use crate::{Environment, Mail, Pushed, Searched};
 use jiff::Timestamp;
@@ -114,7 +114,8 @@ impl crate::client::handle::Shared {
         // A client not yet told how to reach servers makes one each time, so it keeps nothing
         // that a later `Client::reach` would have to replace.
         if self.reach.get().is_none() {
-            return mail_over(None, self.store_arc(), self.clock(), &self.runtime);
+            return mail_over(None, self.store_arc(), self.clock(), &self.runtime)
+                .with_background(self.background());
         }
         let mut kept = self.mail.lock();
         let now = self.now();
@@ -128,9 +129,19 @@ impl crate::client::handle::Shared {
             self.store_arc(),
             self.clock(),
             &self.runtime,
-        );
+        )
+        .with_background(self.background());
         *kept = Some((now, mail.clone()));
         mail
+    }
+
+    /// What is left going behind an operation of this client's is one of its tasks: a stop ends it
+    /// and waits for it.
+    pub(crate) fn background(&self) -> Background {
+        Background {
+            tracker: self.tracker.clone(),
+            stop: self.stop.clone(),
+        }
     }
 
     /// Where the person's syncing choices are kept: the config directory of the [`Mail`] the
@@ -266,6 +277,10 @@ impl Net<'_> {
         let runtime = self.runtime();
         Arc::new(move |store, _now, account, hooks| {
             let mail = mail_over(reach.as_ref(), store, clock_of(&client), &runtime);
+            let mail = match client.upgrade() {
+                Some(client) => mail.with_background(client.background()),
+                None => mail,
+            };
             Box::pin(async move {
                 mail.sync()
                     .run_due(std::slice::from_ref(&account), hooks)

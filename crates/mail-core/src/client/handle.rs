@@ -456,6 +456,10 @@ impl Client {
             .unwrap_or_else(|_| unreachable!("a value is kept under its own type"))
     }
 
+    pub(crate) fn background(&self) -> crate::mail::Background {
+        self.0.shared.background()
+    }
+
     pub(crate) fn shared_mail(&self) -> crate::Mail {
         self.0.shared.mail()
     }

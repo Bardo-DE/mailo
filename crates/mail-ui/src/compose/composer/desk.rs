@@ -215,19 +215,7 @@ async fn autosave(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
             let client = mail_ui_kit::live::client();
             let (taken, stamp) = (page.peek().clone(), life::stamp(&client));
             let now = Timestamp::now();
-            let saved = async {
-                let saved = life::save_stamped(&client, &taken, stamp, now).await?;
-                // And a copy for the server's Drafts, at most every `KEEP_EVERY`. The save
-                // stands whatever becomes of it.
-                if let Some(written) = &saved
-                    && let Err(why) =
-                        life::keep_on_server(&client, written.id, now, life::Keeping::WhenDue).await
-                {
-                    log::warn!("the draft's copy on the server was not queued: {why}");
-                }
-                Ok::<_, String>(saved)
-            }
-            .await;
+            let saved = life::save_stamped(&client, &taken, stamp, now).await;
             match saved {
                 // Clean only when nothing was typed while it was written.
                 Ok(Some(_)) if page.peek().edits == edits => page.write().saved = Saved::Clean,

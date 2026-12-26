@@ -44,6 +44,8 @@ const BLOB_INSERT: &str = include_str!("../sql/outbox/blob_insert.sql");
 const BLOBS: &str = include_str!("../sql/outbox/blobs.sql");
 const PENDING_INSERT: &str = include_str!("../sql/outbox/pending_insert.sql");
 const STALE_UPLOADS: &str = include_str!("../sql/outbox/stale_uploads.sql");
+const UPLOAD_WAITS: &str = include_str!("../sql/outbox/upload_waits.sql");
+const HASTEN_UPLOADS: &str = include_str!("../sql/outbox/hasten_uploads.sql");
 const SUPERSEDE: &str = include_str!("../sql/outbox/supersede.sql");
 const THREADS: &str = include_str!("../sql/outbox/threads.sql");
 const FOLDER_WORK: &str = include_str!("../sql/outbox/folder_work.sql");
@@ -95,11 +97,16 @@ pub struct Queued<'a> {
 
 /// Queues an entry, due at once, with the messages it acts on and the changes it makes pending on
 /// them. A new upload of a draft takes the place of those of it still queued, and inherits their
-/// backoff, so a server that refuses uploads is not asked again at every autosave.
+/// backoff, so a server that refuses uploads is not asked again at every autosave. Its sending
+/// takes their place too: what is sent is no draft.
 /// [`StoreError::Conflict`] when a draft, message, blob or account it names is not stored.
 pub async fn enqueue(write: &mut Write, new: &Queued<'_>) -> Result<OutboxId, StoreError> {
     let (mut attempts, mut next_attempt) = (0_u32, new.now);
-    if let Some(draft) = dispatch::draft_copy_of(new.intent) {
+    let sent = match new.intent {
+        RemoteIntent::Send { draft, .. } => Some(*draft),
+        _ => None,
+    };
+    if let Some(draft) = dispatch::draft_copy_of(new.intent).or(sent) {
         let stale = sqlx::query(STALE_UPLOADS)
             .bind(new.account.as_str())
             .bind(codec::id_blob(draft.as_uuid()))
@@ -309,6 +316,39 @@ pub async fn due(
         entries.push(entry_of(reads, row).await?);
     }
     Ok(entries)
+}
+
+/// Whether an upload of `draft` waits in the outbox for a time after `now`. It is made from the draft
+/// as it stands when it runs, so one that waits says whatever is written until then.
+pub async fn upload_waits(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    draft: DraftId,
+    now: Timestamp,
+) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar(UPLOAD_WAITS)
+        .bind(account.as_str())
+        .bind(codec::id_blob(draft.as_uuid()))
+        .bind(codec::millis(now))
+        .fetch_one(reads.connection())
+        .await?)
+}
+
+/// Has every draft upload of `account` that waits its turn go at `now`.
+pub async fn hasten_uploads(
+    write: &mut Write,
+    account: &AccountId,
+    now: Timestamp,
+) -> Result<(), StoreError> {
+    let done = sqlx::query(HASTEN_UPLOADS)
+        .bind(account.as_str())
+        .bind(codec::millis(now))
+        .execute(write.connection())
+        .await?;
+    if done.rows_affected() > 0 {
+        write.touch(Areas::OUTBOX);
+    }
+    Ok(())
 }
 
 /// When the next entry never yet tried is due after `after`, for a watch to wake at.

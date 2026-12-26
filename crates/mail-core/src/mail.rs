@@ -26,6 +26,8 @@ use mail_domain::providers::Providers;
 use mail_store::Store;
 use std::sync::Arc;
 use tokio::runtime::Handle;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 /// Where a [`Mail`]'s OAuth clients come from: chosen by the front-end at its edge, never by this
 /// crate.
@@ -95,6 +97,29 @@ impl OAuthClients {
     }
 }
 
+/// The work an operation leaves going behind it: whose it is, and when it is to end.
+///
+/// Every task this crate starts beside what its caller waits for is started here, so the program
+/// that stops, a window's client, tells each to end and waits for it. A command's process ends with
+/// what it was asked, and with this.
+#[derive(Debug, Clone, Default)]
+pub struct Background {
+    /// The tasks still going.
+    pub tracker: TaskTracker,
+    /// Tells them to end.
+    pub stop: CancellationToken,
+}
+
+impl Background {
+    /// Start `work` on `runtime`, handing it the token that tells it to end.
+    pub(crate) fn start<F>(&self, runtime: &Handle, work: impl FnOnce(CancellationToken) -> F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        self.tracker.spawn_on(work(self.stop.clone()), runtime);
+    }
+}
+
 /// The store, the secrets, the environment, the OAuth clients, the clock and the runtime handle
 /// that mailo's operations run over. See the module documentation.
 #[derive(Clone)]
@@ -106,6 +131,7 @@ pub struct Mail {
     providers: Arc<Providers>,
     clock: Clock,
     runtime: Handle,
+    background: Background,
     junk: mail_logic::junk::Policy,
     /// Where the person's syncing choices are kept ([`crate::offline`]); none, in a test, means
     /// every account at the defaults.
@@ -132,6 +158,7 @@ impl Mail {
             providers: Arc::default(),
             clock: Clock::system(),
             runtime,
+            background: Background::default(),
             junk: mail_logic::junk::Policy::default(),
             config: None,
         }
@@ -198,6 +225,18 @@ impl Mail {
     pub fn with_providers(mut self, providers: Arc<Providers>) -> Self {
         self.providers = providers;
         self
+    }
+
+    /// With what is left going behind an operation belonging to `background`: a client's own.
+    #[must_use]
+    pub fn with_background(mut self, background: Background) -> Self {
+        self.background = background;
+        self
+    }
+
+    /// What is left going behind an operation.
+    pub(crate) fn background(&self) -> &Background {
+        &self.background
     }
 
     /// With another clock.

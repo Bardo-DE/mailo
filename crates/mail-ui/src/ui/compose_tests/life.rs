@@ -52,42 +52,11 @@ async fn two_clients_keep_their_own_record_of_the_drafts_they_wrote() {
     assert_eq!(life::stamp(&other), 1, "its own count");
 }
 
-/// Autosave asks for a copy on the server at most once every [`life::KEEP_EVERY`]; closing or
-/// parking the page asks for one whenever.
-#[test]
-fn a_copy_for_the_server_is_due_at_most_every_thirty_seconds_unless_the_page_is_going() {
-    use crate::compose::composer::life::{KEEP_EVERY, Keeping, Kept};
-    let mut kept = Kept::default();
-    let (draft, other) = (DraftId::generate(), DraftId::generate());
-    let start = jiff::Timestamp::now();
-    let soon = start + jiff::SignedDuration::from_secs(5);
-    assert!(kept.due(draft, start, Keeping::WhenDue), "the first save");
-    assert!(!kept.due(draft, soon, Keeping::WhenDue), "five seconds on");
-    assert!(
-        kept.due(other, soon, Keeping::WhenDue),
-        "each draft keeps its own time"
-    );
-    assert!(kept.due(draft, soon, Keeping::Now), "the page is closing");
-    let after = soon + KEEP_EVERY;
-    assert!(
-        !kept.due(
-            draft,
-            after - jiff::SignedDuration::from_secs(1),
-            Keeping::WhenDue
-        ),
-        "counted from the copy the closing page kept"
-    );
-    assert!(
-        kept.due(draft, after, Keeping::WhenDue),
-        "thirty seconds on"
-    );
-}
-
-/// An autosave on an account whose server names a Drafts folder queues the draft's copy for it,
-/// and one made a moment later does not queue another.
+/// An autosave on an account whose server names a Drafts folder queues the draft's copy for it, one
+/// made a moment later goes with that, and closing the page has it go at once.
 #[tokio::test]
 async fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
-    use crate::compose::composer::life::{self, Keeping};
+    use crate::compose::composer::life;
     let (store, _dir) = seeded().await;
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
@@ -134,30 +103,27 @@ async fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
     let now = jiff::Timestamp::now();
     life::save(&client, &mut page, now).await.unwrap();
 
-    let keeps = async || {
-        mail_core::client::testing::seed::outbox_ops(&store, &acct_account())
+    let due = async |at: jiff::Timestamp| {
+        mail_core::client::testing::seed::outbox_due(&store, &acct_account(), at)
             .await
             .into_iter()
-            .filter(|op| matches!(op, ProtoOp::KeepDraft { draft: d, .. } if *d == draft.id))
+            .filter(
+                |entry| matches!(entry.op, ProtoOp::KeepDraft { draft: d, .. } if d == draft.id),
+            )
             .count()
     };
-    assert_eq!(
-        life::keep_on_server(&client, draft.id, now, Keeping::WhenDue).await,
-        Ok(true)
-    );
-    assert_eq!(keeps().await, 1);
-    let soon = now + jiff::SignedDuration::from_secs(5);
-    assert_eq!(
-        life::keep_on_server(&client, draft.id, soon, Keeping::WhenDue).await,
-        Ok(false),
-        "a second copy five seconds later"
-    );
-    // Closing the page keeps one now, in place of the one still waiting.
-    assert_eq!(
-        life::keep_on_server(&client, draft.id, soon, Keeping::Now).await,
-        Ok(true)
-    );
-    assert_eq!(keeps().await, 1);
+    let later = |seconds| now + jiff::SignedDuration::from_secs(seconds);
+    page.subject = "half a thought more".to_owned();
+    life::save(&client, &mut page, later(5)).await.unwrap();
+    assert_eq!(due(later(10)).await, 0, "an upload for each autosave");
+    assert_eq!(due(later(40)).await, 1);
+    page.subject = "a whole thought".to_owned();
+    page.saved = crate::compose::composer::page::Saved::Dirty;
+    let stamp = life::stamp(&client);
+    life::set_aside(&client, &page, stamp, later(11))
+        .await
+        .unwrap();
+    assert_eq!(due(later(11)).await, 1, "the page is put away");
 }
 
 #[tokio::test]

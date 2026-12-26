@@ -59,19 +59,10 @@ impl crate::mail::SyncOps<'_> {
         let mail = self.0;
         let registry = mail.clients()?;
         let accounts = super::pick(&mail.roster().await?, &|account| due.contains(&account));
-        let ends = super::pass_over(
-            mail.store(),
-            mail.vault(),
-            &registry,
-            mail.now(),
-            super::Mode::Once,
-            accounts,
-            hooks,
-        )
-        .await?;
+        let ends = super::pass_over(mail, &registry, super::Mode::Once, accounts, hooks).await?;
         // What the pass brought is read for search behind it. Only here: the callers of this
         // one go on running, where a command's run over every account ends with the process.
-        crate::attachment_words::read_later(mail.store());
+        crate::attachment_words::read_later(mail);
         Ok(ends)
     }
 }

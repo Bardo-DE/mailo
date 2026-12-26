@@ -217,6 +217,7 @@ pub async fn execute(
             mail.store(),
             &Default::default(),
             ATTACHMENTS_A_SYNC,
+            &Default::default(),
         )
         .await
         {

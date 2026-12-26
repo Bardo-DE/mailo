@@ -185,8 +185,6 @@ async fn rewrite(
         }
         None => changed,
     };
-    // Its copy in the server's Drafts, where one is kept, follows it.
-    mail_core::compose::keep_on_server(&mut write, changed.id, now).await?;
     let said = whole(&changed, &every(&mut write).await?);
     write.commit().await?;
     Ok(said)
@@ -207,7 +205,6 @@ pub(super) async fn again(
 ) -> Result<String, CoreError> {
     let mut write = store.write().await?;
     let draft = mail_core::compose::draft_again(&mut write, message, now).await?;
-    mail_core::compose::keep_on_server(&mut write, draft.id, now).await?;
     let said = whole(&draft, &every(&mut write).await?);
     write.commit().await?;
     Ok(said)

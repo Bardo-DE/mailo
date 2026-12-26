@@ -13,7 +13,9 @@ use mail_logic::attachment_text::{self, Kind, Limits};
 use mail_store::message::Content;
 use mail_store::search::attachments::{self, Unread};
 use mail_store::{Reads, Store, StoreError};
+use tokio_util::sync::CancellationToken;
 
+use crate::mail::Mail;
 use crate::runtime::Logged;
 
 /// How many parts are asked for at once.
@@ -47,22 +49,28 @@ pub async fn found_in(
         .collect())
 }
 
-/// Reads what has not been read, in a task of its own that nothing waits for.
-pub(crate) fn read_later(store: &Arc<Store>) {
-    let store = Arc::clone(store);
-    tokio::spawn(async move {
-        read_held(&store, &Limits::default(), usize::MAX)
+/// Reads what has not been read behind the operation that brought it.
+pub(crate) fn read_later(mail: &Mail) {
+    let store = Arc::clone(mail.store());
+    mail.background().start(mail.runtime(), async move |stop| {
+        read_held(&store, &Limits::default(), usize::MAX, &stop)
             .await
             .or_log("the words of attached files could not be read");
     });
 }
 
-/// Reads the words of at most `most` parts not yet read, and says how many it dealt with. Zero
+/// Reads the words of at most `most` parts not yet read, ending after the one it is at when told to
+/// `stop`, and says how many it dealt with. Zero
 /// when there are none left, or while another caller of this process is at it.
 ///
 /// A file whose words cannot be had, for its kind, its limits or its state, is recorded as dealt
 /// with and not asked for again.
-pub async fn read_held(store: &Store, limits: &Limits, most: usize) -> Result<usize, StoreError> {
+pub async fn read_held(
+    store: &Store,
+    limits: &Limits,
+    most: usize,
+    stop: &CancellationToken,
+) -> Result<usize, StoreError> {
     let Some(_turn) = store.attachment_turn() else {
         return Ok(0);
     };
@@ -77,9 +85,12 @@ pub async fn read_held(store: &Store, limits: &Limits, most: usize) -> Result<us
         if batch.is_empty() {
             break;
         }
-        dealt += batch.len();
         let mut unreadable = Vec::new();
         for part in batch {
+            if stop.is_cancelled() {
+                return Ok(dealt);
+            }
+            dealt += 1;
             let kind = attachment_text::kind_of(part.name.as_deref().unwrap_or(""), &part.mime) // no name: the type alone says
                 .filter(|_| part.size <= limits.input);
             match kind {

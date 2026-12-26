@@ -42,8 +42,6 @@ struct Ledger {
     /// ([`pictures_queued`]) asks here rather than send at full size. Held as long as the client
     /// is, as a page is: after a restart a draft sends its pictures as attached, as it always has.
     queued: Mutex<BTreeMap<DraftId, PictureSize>>,
-    /// When each draft's copy was last queued for the server ([`keep_on_server`]).
-    kept: Mutex<Kept>,
     words: Mutex<Words>,
 }
 
@@ -336,70 +334,6 @@ pub async fn discard(
     Ok(done)
 }
 
-/// How long a draft being written goes between copies kept on the server, at most one each: a
-/// copy is an upload of the whole message, attachments and all, and the server copy is for
-/// finishing the draft elsewhere, not a keystroke log. Closing or parking the page keeps one at
-/// once, whenever the last was.
-pub const KEEP_EVERY: jiff::SignedDuration = jiff::SignedDuration::from_secs(30);
-
-/// When each draft's copy was last queued for the server, so autosave asks for one no more often
-/// than [`KEEP_EVERY`].
-#[derive(Debug, Default)]
-pub struct Kept(BTreeMap<DraftId, Timestamp>);
-
-/// Whether an autosave asks for a copy, or the page is going and one is kept regardless.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Keeping {
-    /// Autosave's: at most one per [`KEEP_EVERY`].
-    WhenDue,
-    /// Closing or parking the page: now.
-    Now,
-}
-
-impl Kept {
-    /// Whether a copy of `draft` is to be queued at `now`, noting that it is when it is.
-    pub fn due(&mut self, draft: DraftId, now: Timestamp, keeping: Keeping) -> bool {
-        let due = keeping == Keeping::Now
-            || self
-                .0
-                .get(&draft)
-                .is_none_or(|last| now.duration_since(*last) >= KEEP_EVERY);
-        if due {
-            self.0.insert(draft, now);
-        }
-        due
-    }
-}
-
-/// Queue the draft's copy for the server's Drafts mailbox, as `keeping` says
-/// ([`mail_core::client::testing::core::compose::keep_on_server`]), in place of one still waiting. Whether one was.
-///
-/// Under the lock the writes hold, so a copy is made of the draft as the last save left it, and
-/// never of one a discard has just taken away.
-pub async fn keep_on_server(
-    client: &Client,
-    draft: DraftId,
-    now: Timestamp,
-    keeping: Keeping,
-) -> Result<bool, String> {
-    let ledger = ledger(client);
-    let _written = ledger.written().await;
-    let due = ledger
-        .kept
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .due(draft, now, keeping);
-    if !due {
-        return Ok(false);
-    }
-    match client.compose().keep_on_server(draft, now).await {
-        Ok(queued) => Ok(queued),
-        // Discarded or sent from somewhere else meanwhile: there is nothing to keep.
-        Err(why) if *why.fault() == mail_core::client::Fault::NoDraft => Ok(false),
-        Err(why) => Err(why.to_string()),
-    }
-}
-
 /// Write `page` over its stored draft in one transaction, which refuses one on its way or sent.
 /// Unsaved words whose draft is gone become a draft of their own, which is what is returned;
 /// a draft discarded here, or a page with nothing unsaved, is not written back.
@@ -472,11 +406,11 @@ pub async fn set_aside(
         discard(client, draft).await.map_err(|e| e.to_string())?;
         return Ok(Aside::Thrown);
     }
-    // Leaving the page keeps a copy on the server now, however recently autosave kept one.
+    // What was written goes up now that the page is put away, for finishing it elsewhere.
     if page.saved != Saved::Opened
-        && let Err(why) = keep_on_server(client, draft, now, Keeping::Now).await
+        && let Err(why) = client.compose().copies_now(draft, now).await
     {
-        log::warn!("the draft's copy on the server was not queued: {why}");
+        log::warn!("the draft's copy did not go up at once: {why}");
     }
     Ok(Aside::Kept(draft))
 }

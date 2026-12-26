@@ -997,6 +997,8 @@ pub async fn forward(
 /// Refused when the stored draft is on its way or sent: what goes out was frozen when it was
 /// queued, and a write over that row would show something else, or make it editable while it
 /// still leaves. The state is read in `write`, so nothing can queue the draft in between.
+///
+/// Its copy in the server's Drafts follows it ([`follow_on_server`]), whoever saves.
 pub async fn save(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
     if let Some(stored) = crate::read::draft(write, draft.id).await? {
         if matches!(stored.state, SendState::Sent { .. }) {
@@ -1017,7 +1019,7 @@ pub async fn save(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
         draft.updated,
     )
     .await?;
-    Ok(())
+    follow_on_server(write, draft, draft.updated).await
 }
 
 /// Delete a draft.
@@ -1047,33 +1049,39 @@ pub async fn discard(write: &mut Write, draft: DraftId) -> Result<String, CoreEr
         draft.updated,
     )
     .await?;
-    // And off the server, where its copy was kept ([`keep_on_server`]): each copy linked is
+    // And off the server, where its copy was kept ([`follow_on_server`]): each copy linked is
     // marked to be removed at the next drain. Discarded whatever becomes of that: the draft is
     // gone here, and a copy left there is only a copy.
     mail_store::draft::unwant(write, draft.id, None).await?;
     Ok(draft.subject)
 }
 
-/// Keep the draft's latest in the server's Drafts mailbox, in place of the copy kept there
+/// How long after a draft is written its copy goes up. A copy is the whole message, attachments
+/// and all, and is for finishing the draft elsewhere, not a keystroke log: what is written until
+/// then goes with it.
+pub const COPY_AFTER: jiff::SignedDuration = jiff::SignedDuration::from_secs(30);
+
+/// Have the draft's latest put in the server's Drafts mailbox, in place of the copy kept there
 /// before, as Apple Mail and Thunderbird do: so a draft begun here can be finished on another
-/// device. Queued, like everything sent to a server ([`crate::runtime::server_drafts`]); an upload
-/// of it still waiting is replaced. Whether anything was queued.
+/// device. Queued, like everything sent to a server ([`crate::runtime::server_drafts`]), to go
+/// [`COPY_AFTER`] from `now` or with an upload of it that already waits, and sooner when asked
+/// ([`copies_now`]).
 ///
 /// Nothing, and no error, for a draft with nowhere to go
-/// ([`crate::runtime::server_drafts::folder`]), for a draft on its way out, whose copy goes when
-/// it is sent, and for one whose copy already says what it says. And nothing for a draft to be
+/// ([`crate::runtime::server_drafts::folder`]), for one nothing was put in, for a rule's own, for
+/// a draft on its way out, whose copy goes when it is sent, and for one whose copy already says
+/// what it says. And nothing for a draft to be
 /// signed or encrypted, which no server holds; a copy kept before it asked is removed.
 ///
 /// The copy names every addressee, `Bcc` included, as only the sender reads it, and carries the
 /// draft's own `Message-ID`.
-pub async fn keep_on_server(
+async fn follow_on_server(
     write: &mut Write,
-    draft: DraftId,
+    draft: &Draft,
     now: Timestamp,
-) -> Result<bool, CoreError> {
-    let draft = draft_of(write, draft).await?;
-    if draft.state != SendState::Editing {
-        return Ok(false);
+) -> Result<(), CoreError> {
+    if draft.state != SendState::Editing || draft.automatic {
+        return Ok(());
     }
     // Moved to another account since a copy was made: that copy goes.
     let links = mail_store::draft::links_of(write, draft.id).await?;
@@ -1083,13 +1091,16 @@ pub async fn keep_on_server(
         }
     }
     let Some(mailbox) = drafts_on_server(write, &draft.account).await else {
-        return Ok(false);
+        return Ok(());
     };
-    if crate::runtime::server_drafts::protected(&draft) {
+    if crate::runtime::server_drafts::protected(draft) {
         // Asked to be signed or encrypted after a copy was kept: the copy in the clear goes, and
         // the upload still waiting finds nothing to put there.
         mail_store::draft::unwant(write, draft.id, None).await?;
-        return Ok(false);
+        return Ok(());
+    }
+    if links.is_empty() && draft.untouched() {
+        return Ok(());
     }
     let agreed = draft.fingerprint();
     if links.iter().any(|(_, link)| {
@@ -1097,10 +1108,25 @@ pub async fn keep_on_server(
             && link.wanted == Wanted::Kept
             && link.place.is_some()
             && link.agreed == agreed
-    }) {
-        return Ok(false);
+    }) || mail_store::outbox::upload_waits(write, &draft.account, draft.id, now).await?
+    {
+        return Ok(());
     }
-    Ok(crate::runtime::server_drafts::queue_keep(write, &draft, mailbox, now).await?)
+    let due = now + COPY_AFTER;
+    crate::runtime::server_drafts::queue_keep(write, draft, mailbox, due).await?;
+    Ok(())
+}
+
+/// Have the copies that wait to go up on the account of `draft` go now: its page was put away, and
+/// the person may be on their way to another device.
+pub async fn copies_now(
+    write: &mut Write,
+    draft: DraftId,
+    now: Timestamp,
+) -> Result<(), CoreError> {
+    let draft = draft_of(write, draft).await?;
+    mail_store::outbox::hasten_uploads(write, &draft.account, now).await?;
+    Ok(())
 }
 
 /// The Drafts mailbox `account` keeps copies of drafts in on its server
@@ -1534,6 +1560,7 @@ pub async fn unsend(write: &mut Write, draft: DraftId, now: Timestamp) -> Result
     crate::write::commit(write, &commit)
         .await
         .map_err(committed)?;
+    follow_on_server(write, &back, now).await?;
     Ok(back)
 }
 
@@ -1656,12 +1683,18 @@ mod server_copy_tests {
         })
     }
 
-    /// Whether anything was queued by keeping the draft on the server at `now`.
+    /// Whether an upload is due once the draft's page is put away at `now`.
     async fn kept(store: &Store, draft: DraftId, now: i64) -> bool {
         let mut write = store.write().await.unwrap();
-        let kept = keep_on_server(&mut write, draft, at(now)).await.unwrap();
+        copies_now(&mut write, draft, at(now)).await.unwrap();
         write.commit().await.unwrap();
-        kept
+        due(store, at(now)).await
+    }
+
+    async fn due(store: &Store, now: Timestamp) -> bool {
+        !mail_store::testing::outbox_due(store, &id("acct-a"), now)
+            .await
+            .is_empty()
     }
 
     async fn discarded(store: &Store, draft: DraftId) {
@@ -1744,9 +1777,47 @@ mod server_copy_tests {
         );
         drop(read);
 
-        // A second copy takes the first one's place in the outbox.
-        assert!(kept(&store, draft.id, 4).await);
+        // Written on while that one is due, the new copy takes its place in the outbox.
+        let more = Draft {
+            subject: "more".to_owned(),
+            updated: at(4),
+            ..draft.clone()
+        };
+        saved(&store, &more).await;
         assert_eq!(queued(&store).await.len(), 1, "{:?}", queued(&store).await);
+    }
+
+    #[tokio::test]
+    async fn what_is_written_while_an_upload_waits_goes_with_it_and_does_not_put_it_off() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        let first = at(2) + COPY_AFTER;
+        for seconds in 3..10 {
+            let more = Draft {
+                subject: format!("more {seconds}"),
+                updated: at(seconds),
+                ..draft.clone()
+            };
+            saved(&store, &more).await;
+        }
+        assert_eq!(queued(&store).await.len(), 1);
+        let before = first - jiff::SignedDuration::from_secs(1);
+        assert!(!due(&store, before).await, "sooner than it is to go");
+        assert!(due(&store, first).await, "put off by the writing");
+    }
+
+    #[tokio::test]
+    async fn a_draft_nothing_was_put_in_is_not_put_on_the_server() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        mail_store::testing::clear_outbox(&store).await;
+        let blank = Draft {
+            to: Vec::new(),
+            subject: String::new(),
+            updated: at(3),
+            ..draft
+        };
+        assert!(blank.untouched());
+        saved(&store, &blank).await;
+        assert!(queued(&store).await.is_empty());
     }
 
     /// A link to a copy of `draft` the server holds, as an upload leaves one.
@@ -1774,6 +1845,7 @@ mod server_copy_tests {
         .await
         .unwrap();
         write.commit().await.unwrap();
+        mail_store::testing::clear_outbox(store).await;
     }
 
     /// Whether each linked copy of `draft` is still wanted.
@@ -1813,7 +1885,8 @@ mod server_copy_tests {
     async fn a_draft_its_copy_already_says_is_not_queued_again() {
         let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
         linked(&store, &draft).await;
-        assert!(!kept(&store, draft.id, 3).await);
+        saved(&store, &draft).await;
+        assert!(queued(&store).await.is_empty());
     }
 
     #[tokio::test]

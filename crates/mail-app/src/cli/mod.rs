@@ -253,9 +253,6 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             let draft = mail_core::compose::draft_reply(&mut write, *message, *scope, body, now)
                 .await
                 .map_err(remedy::error)?;
-            mail_core::compose::keep_on_server(&mut write, draft.id, now)
-                .await
-                .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::replied(&draft))
         }
@@ -288,9 +285,6 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             let back = mail_core::compose::unsend(&mut write, *draft, now)
                 .await
                 .map_err(remedy::error)?;
-            mail_core::compose::keep_on_server(&mut write, back.id, now)
-                .await
-                .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::unsent(&back))
         }
@@ -314,9 +308,6 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 let to = groups::everyone(store, to).await?;
                 let mut write = store.write().await.map_err(remedy::error)?;
                 let draft = mail_core::template::start(&mut write, *template, &to, now)
-                    .await
-                    .map_err(remedy::error)?;
-                mail_core::compose::keep_on_server(&mut write, draft.id, now)
                     .await
                     .map_err(remedy::error)?;
                 write.commit().await.map_err(remedy::error)?;
@@ -420,18 +411,12 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             let draft = mail_core::compose::forward(&mut write, *message, &to, body, *carry, now)
                 .await
                 .map_err(remedy::error)?;
-            mail_core::compose::keep_on_server(&mut write, draft.id, now)
-                .await
-                .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::forwarded(&draft))
         }
         Command::Attach { draft, path } => {
             let mut write = store.write().await.map_err(remedy::error)?;
             let draft = mail_core::compose::attach_file(&mut write, *draft, path, now)
-                .await
-                .map_err(remedy::error)?;
-            mail_core::compose::keep_on_server(&mut write, draft.id, now)
                 .await
                 .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
@@ -445,9 +430,6 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         Command::Detach { draft, index } => {
             let mut write = store.write().await.map_err(remedy::error)?;
             let draft = mail_core::compose::detach(&mut write, *draft, *index, now)
-                .await
-                .map_err(remedy::error)?;
-            mail_core::compose::keep_on_server(&mut write, draft.id, now)
                 .await
                 .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
@@ -499,9 +481,6 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                     .await
                     .map_err(remedy::error)?;
             }
-            mail_core::compose::keep_on_server(&mut write, made.draft.id, now)
-                .await
-                .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::composed(&made))
         }

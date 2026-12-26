@@ -9,6 +9,7 @@ use mail_domain::{Filter, Inline, MessageId, PageReq, TextMatch, ThreadId};
 use mail_logic::attachment_text::Limits;
 use mail_store::message::{self, Content, Part, Record};
 use mail_store::thread::{Place, Scope};
+use tokio_util::sync::CancellationToken;
 
 /// A message with one text file saying `words`, held.
 async fn saying(store: &Store, n: u32, words: &str) -> Record {
@@ -63,8 +64,20 @@ async fn reading_goes_on_after_a_restart_and_erasing_a_message_erases_its_files_
     let newer = saying(&first, 2, "persimmon harvest").await;
     assert_eq!(found(&first, "harvest").await, []);
 
+    // Told to stop before it begins, it reads nothing.
+    let stopped = CancellationToken::new();
+    stopped.cancel();
+    let none = read_held(&first, &Limits::default(), usize::MAX, &stopped)
+        .await
+        .unwrap();
+    assert_eq!(none, 0);
     // One file, the newest message's; then the process ends.
-    assert_eq!(read_held(&first, &Limits::default(), 1).await.unwrap(), 1);
+    assert_eq!(
+        read_held(&first, &Limits::default(), 1, &CancellationToken::new())
+            .await
+            .unwrap(),
+        1
+    );
     let path = first.path().to_owned();
     first.close().await;
     let again = Store::open(&path).await.unwrap();
@@ -73,9 +86,14 @@ async fn reading_goes_on_after_a_restart_and_erasing_a_message_erases_its_files_
         [(newer.thread, "notes2.txt".to_owned())]
     );
     assert_eq!(
-        read_held(&again, &Limits::default(), usize::MAX)
-            .await
-            .unwrap(),
+        read_held(
+            &again,
+            &Limits::default(),
+            usize::MAX,
+            &CancellationToken::new()
+        )
+        .await
+        .unwrap(),
         1,
         "only what was left"
     );

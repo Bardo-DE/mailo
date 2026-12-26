@@ -27,6 +27,7 @@ mod run;
 mod search;
 
 use crate::error::{CoreError, Logged};
+use crate::mail::Mail;
 use crate::runtime::ImapEngine;
 use crate::runtime::RuntimeError;
 use crate::runtime::SyncReport;
@@ -167,16 +168,7 @@ impl crate::mail::SyncOps<'_> {
         // not a behaviour worth having.
         let registry = mail.clients()?;
         let accounts = pick(&mail.roster().await?, &|_| true);
-        pass_over(
-            mail.store(),
-            mail.vault(),
-            &registry,
-            mail.now(),
-            Mode::Once,
-            accounts,
-            hooks,
-        )
-        .await
+        pass_over(mail, &registry, Mode::Once, accounts, hooks).await
     }
 
     /// Download one attachment a sync left on the server, and record it as held.
@@ -309,18 +301,30 @@ pub(crate) fn pick(accounts: &Accounts, due: &dyn Fn(AccountId) -> bool) -> Vec<
 
 /// One pass over `accounts`, concurrently, each ended as a [`PassEnd`].
 async fn pass_over(
-    store: &Arc<Store>,
-    secrets: mail_auth::Vault,
+    mail: &Mail,
     registry: &ClientRegistry,
-    now: jiff::Timestamp,
     mode: Mode,
     accounts: Vec<Configured>,
     hooks: Hooks,
 ) -> Result<Vec<PassEnd>, CoreError> {
     // What time it was when the pass was asked for, which the sweep below is judged by.
-    let asked_at = now;
+    let asked_at = mail.now();
+    let (store, secrets) = (mail.store(), mail.vault());
     // The pass's own start, when its caller counted one: a window's pass is the window's time.
-    let now = hooks.now.unwrap_or(now);
+    let now = hooks.now.unwrap_or(asked_at);
+    // Asked for by a person, a pass takes up what they are still writing, as it is.
+    if hooks.look == crate::runtime::pass::Look::Everything {
+        let hastened = async {
+            let mut write = store.write().await?;
+            for account in &accounts {
+                mail_store::outbox::hasten_uploads(&mut write, &account.id, now).await?;
+            }
+            write.commit().await
+        };
+        hastened
+            .await
+            .or_log("the drafts waiting to go up could not be sent now");
+    }
     // All the accounts at once.
     //
     // Accounts are independent by construction: `AccountId` partitions every table, and two
@@ -363,7 +367,7 @@ async fn pass_over(
         .checkpoint(mail_store::Checkpoint::Passive)
         .await
         .or_log("the log could not be folded back after a pass");
-    sweep_blobs_later(store, asked_at);
+    sweep_blobs_later(mail, asked_at);
     Ok(ends)
 }
 
@@ -375,12 +379,16 @@ async fn pass_over(
 /// later for it, and a sweep that did not finish is found again by the next. The time is the
 /// one the pass was asked at, not the pass's own start, because the rows it judges by are stamped
 /// by the clock.
-fn sweep_blobs_later(store: &Arc<Store>, now: jiff::Timestamp) {
-    let store = Arc::clone(store);
-    tokio::spawn(async move {
-        mail_store::blob::sweep_daily(&store, now)
+fn sweep_blobs_later(mail: &Mail, now: jiff::Timestamp) {
+    let store = Arc::clone(mail.store());
+    mail.background().start(mail.runtime(), async move |stop| {
+        // Told to end, it is dropped where it is: the next pass sweeps what is left.
+        if let Some(swept) = stop
+            .run_until_cancelled(mail_store::blob::sweep_daily(&store, now))
             .await
-            .or_log("the stored bytes nothing names could not be swept");
+        {
+            swept.or_log("the stored bytes nothing names could not be swept");
+        }
     });
 }
 

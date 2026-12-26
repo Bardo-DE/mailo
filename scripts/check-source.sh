@@ -124,6 +124,15 @@ if library_code crates/mail-core/src "${BELOW[@]}" crates/mail-store/src \
   echo "a library builds a tokio runtime: make the function async and let mail_os::process (crates/mail-os/src/process.rs) wait on it"
   fail=1
 fi
+# A task nobody holds is one no stop ends and no stop waits for: what is left going behind an
+# operation is started through `mail::Background`, whose the client is. The notification's wait for
+# its click ends with the notification, and the store's ear for other processes with the store.
+if library_code crates/mail-core/src "${BELOW[@]}" crates/mail-store/src \
+  | grep -vE '^crates/(mail-core/src/agent/notify/click|mail-store/src/others)\.rs:' \
+  | grep -E '\btokio::spawn\('; then
+  echo "a library starts a task nobody holds: start it with mail_core::mail::Background, or on a tracker of the client's"
+  fail=1
+fi
 if library_code "${CORE_OWN[@]}" | grep -E '\bblock_on\('; then
   echo "a library blocks on a future: make the function async and let mail_os::process wait on it"
   fail=1

@@ -417,14 +417,14 @@ impl Compose<'_> {
             .await
     }
 
-    /// `crate::compose::keep_on_server`.
-    pub async fn keep_on_server(&self, draft: DraftId, now: Timestamp) -> Result<bool, CallError> {
+    /// `crate::compose::copies_now`.
+    pub async fn copies_now(&self, draft: DraftId, now: Timestamp) -> Result<(), CallError> {
         self.0
             .on_runtime(async move |client| {
                 let mut write = client.store().write().await?;
-                let done = crate::compose::keep_on_server(&mut write, draft, now).await?;
+                crate::compose::copies_now(&mut write, draft, now).await?;
                 write.commit().await?;
-                Ok(done)
+                Ok(())
             })
             .await
     }
