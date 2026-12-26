@@ -388,9 +388,15 @@ async fn file(store: &Arc<Store>, thread: ThreadId, path: &str) -> mail_logic::u
     let label = folder_label(&crate::ui::fixtures::client(store), acct_imap(), path)
         .await
         .unwrap();
-    mail_core::client::testing::core::act::perform(store, thread, Op::File(label))
-        .await
-        .expect("the move was not made")
+    mail_core::client::testing::core::act::perform(
+        store,
+        mail_domain::On::Conversation(thread),
+        Op::File(label),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the move was not made")
 }
 
 #[tokio::test]

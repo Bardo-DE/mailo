@@ -43,6 +43,7 @@ async fn asking(store: &Store, openpgp: Option<Mode>, smime: Option<Mode>) -> Dr
             "Plans",
             "see you there",
             jiff::Timestamp::now(),
+            &mail_logic::compose::Writing::PLAIN,
         )
         .await
         .unwrap();

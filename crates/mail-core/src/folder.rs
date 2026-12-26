@@ -5,8 +5,8 @@
 //! the outbox, so a folder made on a train is there immediately and on the server after the
 //! next sync — or put back, if the server refuses it for good.
 
-/// The folders an account's server lists, and which of them plays a role.
-pub use mail_store::folder::{list as listed, pick_role};
+/// The folders an account's server lists.
+pub use mail_store::folder::list as listed;
 
 use crate::account::AccountError;
 use crate::error::CoreError;
@@ -16,10 +16,34 @@ use mail_domain::folder::Refusal;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::{
     Applied, Change, ChangeId, Folder, FolderWork, Holds, Incoming, Label, LabelId, LabelOrigin,
-    MailboxRef, Patch,
+    MailboxRef, MailboxRole, Patch,
 };
 use mail_logic::accounts::Accounts;
 use mail_store::{Reads, Store, StoreError, Write, folder, label, remote};
+
+/// Make the folder at `path` the one that plays `role` on `account`, or leave that to its server
+/// with `None`. Only a folder the server lists, and never the inbox: another would be given the
+/// role and hold nothing.
+pub async fn pick_role(
+    write: &mut Write,
+    account: &AccountId,
+    role: MailboxRole,
+    path: Option<&str>,
+) -> Result<(), CoreError> {
+    if let Some(path) = path {
+        let there = folder::list(write, account)
+            .await?
+            .iter()
+            .any(|stored| stored.listed && stored.folder.path == path);
+        if !there || path.eq_ignore_ascii_case("INBOX") {
+            return Err(CoreError::from(AccountError::NotAFolder {
+                path: path.to_owned(),
+                role,
+            }));
+        }
+    }
+    Ok(folder::pick_role(write, account, role, path).await?)
+}
 
 /// The account's own folders that hold mail, by path: never the inbox or a special-use folder,
 /// which are places with ops of their own, never a label that is only a label, and never a

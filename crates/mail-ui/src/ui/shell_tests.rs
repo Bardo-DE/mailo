@@ -254,7 +254,14 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
     let client = crate::ui::fixtures::client(&store);
     let draft = client
         .compose()
-        .draft_new(mine.clone(), &[], "Friday", "", now)
+        .draft_new(
+            mine.clone(),
+            &[],
+            "Friday",
+            "",
+            now,
+            &mail_logic::compose::Writing::PLAIN,
+        )
         .await
         .unwrap_or_else(|why| panic!("{why}"));
     client

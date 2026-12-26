@@ -163,7 +163,8 @@ async fn a_reply_to_mail_for_an_alias_is_drafted_from_the_alias() {
         to_alias,
         ReplyScope::All,
         "",
-        now()
+        now(),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());
@@ -187,7 +188,8 @@ async fn a_reply_to_mail_for_an_alias_is_drafted_from_the_alias() {
         to_alias,
         &[],
         "",
-        now()
+        now(),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());
@@ -203,7 +205,8 @@ async fn a_reply_to_mail_for_an_alias_is_drafted_from_the_alias() {
         to_me,
         ReplyScope::Sender,
         "",
-        now()
+        now(),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());
@@ -216,7 +219,8 @@ async fn a_reply_to_mail_for_an_alias_is_drafted_from_the_alias() {
         to_alias,
         ReplyScope::Sender,
         "",
-        now()
+        now(),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());
@@ -289,36 +293,30 @@ async fn the_plan_keeps_a_copy_of_every_alias_and_the_own_address_stays() {
 #[tokio::test]
 async fn a_copy_to_myself_is_added_once_and_follows_the_draft_to_another_address() {
     let (_dir, store, alias) = store().await;
-    let draft = in_write!(store, |write| compose::draft_new(
-        &mut write,
-        account(),
-        &[],
-        "",
-        "",
-        now()
-    )
-    .await
-    .unwrap());
-
-    let copied = in_write!(store, |write| compose::copy_myself(
-        &mut write,
-        draft.id,
-        mail_logic::compose::Myself::Bcc
-    )
-    .await
-    .unwrap());
-    let bcc: Vec<&str> = copied.bcc.iter().map(|a| a.email.as_str()).collect();
+    let copying = |to| mail_logic::compose::Writing {
+        copy_myself: Some(to),
+        ..mail_logic::compose::Writing::PLAIN
+    };
+    let started = async |to: &[Address], copy| {
+        in_write!(store, |write| compose::draft_new(
+            &mut write,
+            account(),
+            to,
+            "",
+            "",
+            now(),
+            &copying(copy)
+        )
+        .await
+        .unwrap())
+    };
+    let draft = started(&[], mail_logic::compose::Myself::Bcc).await;
+    let bcc: Vec<&str> = draft.bcc.iter().map(|a| a.email.as_str()).collect();
     assert_eq!(bcc, [ME]);
-    let again = in_write!(store, |write| compose::copy_myself(
-        &mut write,
-        draft.id,
-        mail_logic::compose::Myself::Cc
-    )
-    .await
-    .unwrap());
+    let to_myself = started(&draft.bcc, mail_logic::compose::Myself::Cc).await;
     assert!(
-        again.cc.is_empty(),
-        "the address is already on it: {again:?}"
+        to_myself.cc.is_empty(),
+        "the address is already on it: {to_myself:?}"
     );
 
     let moved = in_write!(store, |write| compose::move_draft_to_identity(
@@ -351,7 +349,8 @@ async fn a_message_with_html_alone_is_answered_and_forwarded_with_its_words() {
         original,
         ReplyScope::Sender,
         "",
-        now()
+        now(),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());
@@ -361,7 +360,8 @@ async fn a_message_with_html_alone_is_answered_and_forwarded_with_its_words() {
         original,
         &[],
         "",
-        now()
+        now(),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());

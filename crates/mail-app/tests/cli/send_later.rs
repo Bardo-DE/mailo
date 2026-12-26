@@ -65,6 +65,7 @@ async fn a_draft(store: &Store) -> Draft {
         "the plan",
         "see you there",
         now(),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap())

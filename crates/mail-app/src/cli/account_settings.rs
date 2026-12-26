@@ -170,7 +170,7 @@ pub(super) async fn relay(mail: &Mail, address: &str, url: Option<&str>) -> Resu
     use mail_core::sync::graph_push;
     let store = mail.store();
     let account = account_named(store, address).await?;
-    if incoming(mail, &account).await? != Incoming::Graph {
+    if !incoming(mail, &account).await?.caps().relayed {
         return Err(format!(
             "{address} does not read through Microsoft Graph, which is all a relay is for"
         ));
@@ -235,14 +235,14 @@ pub(super) async fn check(mail: &Mail, check: &Check) -> Result<String, String> 
         return Err("no config directory to keep the setting in: set HOME".to_owned());
     };
     if let Some(remove) = check.remove {
-        if !matches!(incoming(mail, &account).await?, Incoming::Pop3 { .. }) {
+        if !incoming(mail, &account).await?.caps().removes_from_server {
             return Err(format!(
                 "{} is not a POP3 account: its server keeps its mail",
                 check.address
             ));
         }
         let kept = mail_core::offline::load(config).remove_of(&account);
-        if remove != Remove::Never && remove != kept && check.consent == Consent::Ask {
+        if remove.asks_first(kept) && check.consent == Consent::Ask {
             return Err(
                 "this deletes mail from the server, which cannot be taken back; run it again with \
                  --yes"

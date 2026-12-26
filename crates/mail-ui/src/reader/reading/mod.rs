@@ -81,7 +81,7 @@ fn is_unread(read: &Snapshot<Option<Messages>>, thread: ThreadId, only: Option<M
 fn mark_read(on: On) {
     let ticket = mail_ui_kit::live::client().act(mail_core::client::Perform {
         ops: vec![(on, Op::SetRead(ReadState::Read))],
-        then_erase: false,
+        delete: mail_ui_kit::motion::delete_means(),
     });
     // Nothing waits on it: what it commits draws the list and the reader again.
     mail_ui_kit::motion::when_done(ticket, |_| ());

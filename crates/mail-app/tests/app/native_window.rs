@@ -525,9 +525,15 @@ fn delete_forever_asks_in_a_window_of_its_own() {
         let store = seeded(dir.path()).await;
         let lunch = thread(&store, INBOX[2].1).await.id;
         assert!(
-            mail_core::act::perform(&store, lunch, mail_domain::Op::Trash)
-                .await
-                .is_ok()
+            mail_core::act::perform(
+                &store,
+                mail_domain::On::Conversation(lunch),
+                mail_domain::Op::Trash,
+                mail_logic::erase::Delete::ToTrash,
+                jiff::Timestamp::now()
+            )
+            .await
+            .is_ok()
         );
         let mut window = message_window(&store, lunch);
         let more = centre(&mut window, ".reader-head [aria-label=\"More\"]");

@@ -67,9 +67,15 @@ fn empty_trash_asks_about_the_trash_while_the_list_shows_a_search() {
     crate::lane(async move {
         let mut window = Window::open(async |store| {
             let trashed = super::look::conversation(store, INBOX[1].1).await.id;
-            mail_core::act::perform(store, trashed, mail_domain::Op::Trash)
-                .await
-                .expect("filed in Trash");
+            mail_core::act::perform(
+                store,
+                mail_domain::On::Conversation(trashed),
+                mail_domain::Op::Trash,
+                mail_logic::erase::Delete::ToTrash,
+                jiff::Timestamp::now(),
+            )
+            .await
+            .expect("filed in Trash");
         })
         .await;
         typed(&mut window, "lunch");

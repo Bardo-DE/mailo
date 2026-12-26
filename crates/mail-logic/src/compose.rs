@@ -10,11 +10,34 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{DraftId, ReplyScope};
 
-/// Where [`copy_myself`] puts the sender's own address.
+/// Where a message puts the address it leaves from, for a copy to come back to its sender.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Myself {
     Cc,
     Bcc,
+}
+
+/// What the person chose about the messages they start, which every way of starting one is given.
+///
+/// There is no default: a caller has read the person's settings, or says that what it starts is
+/// nobody's ([`Writing::PLAIN`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Writing {
+    /// The address a new message leaves from when nothing about it says; `None` for no choice.
+    pub from: Option<String>,
+    /// Whether, and where, a message starts with the address it leaves from.
+    pub copy_myself: Option<Myself>,
+    /// Where a reply's signature goes.
+    pub signature: crate::signature::Placement,
+}
+
+impl Writing {
+    /// A message a program starts, by a rule say: no choice of the person's applies.
+    pub const PLAIN: Writing = Writing {
+        from: None,
+        copy_myself: None,
+        signature: crate::signature::Placement::BelowQuote,
+    };
 }
 
 /// The most a single message may carry, before base64 expands it.

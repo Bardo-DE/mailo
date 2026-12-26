@@ -12,10 +12,10 @@ use crate::undo::{Undo, reverse_intent};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, ArchiveMeans, Change, Commit, Condstore, ExpungeMeans, FolderRoles, Judged, Label,
-    LabelId, MailboxRole, MailboxSet, Membership, Message, MessageId, MoveExt, Op, OpKind,
-    OutboxId, Patch, ProtoOp, Queue, RemoteIntent, Resolve, Row, ServerLabels, ServerThreads,
-    Supported, Target, Thread, ThreadSummary, Unplaced, WatchMode,
+    AccountCaps, ArchiveMeans, Change, Commit, Condstore, ExpungeMeans, Filing, FolderRoles,
+    Judged, Label, LabelId, LabelOrigin, MailboxRole, MailboxSet, Membership, Message, MessageId,
+    MoveExt, Op, OpKind, OutboxId, Patch, ProtoOp, Queue, RemoteIntent, Resolve, Row, ServerLabels,
+    ServerThreads, Supported, Target, Thread, ThreadSummary, Unplaced, WatchMode,
 };
 
 /// What the server was last seen to support, or, before the first sync, nothing: a change is then
@@ -165,6 +165,10 @@ pub enum Refused {
     NotOffered(OpKind),
     #[error("that label belongs to another account")]
     LabelElsewhere,
+    /// Mail is moved and copied into folders where the server has them, and a label made here is
+    /// none there.
+    #[error("its server has no folder of that name; mail can only be labelled with it")]
+    NoFolder,
     /// Only what is in Trash or Spam is deleted for good.
     #[error("nothing in it is in Trash or Spam")]
     NothingToDelete,
@@ -210,9 +214,7 @@ pub fn act(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Result<Acte
         .first()
         .map(|m| m.account.clone())
         .ok_or(Refused::Gone)?;
-    if accounts.get(&account).is_none() {
-        return Err(Refused::UnknownAccount);
-    }
+    let on = accounts.get(&account).ok_or(Refused::UnknownAccount)?;
     admits(view, act, labels)?;
     // What the server actually supports, which is the only thing that decides whether an
     // operation gets a `RemoteIntent` at all: `Op::remote_intent` is the sole consumer of `caps`,
@@ -220,6 +222,14 @@ pub fn act(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Result<Acte
     // place of the stored capabilities would change nothing on the server, and the conversation
     // would come back on the next full sync.
     let caps = caps_here(accounts, &account, now);
+    if let Op::File(label) | Op::Copy(label) = &act.op
+        && Filing::of(&on.plan.incoming, &caps) == Filing::Folders
+        && labels
+            .iter()
+            .any(|known| known.id == *label && known.origin == LabelOrigin::User)
+    {
+        return Err(Refused::NoFolder);
+    }
     let mut acted =
         applied(view, act, &caps, accounts.has_server(&account), now).ok_or(Refused::Gone)?;
     if acted.commit.forward.changes.is_empty() {
@@ -658,6 +668,14 @@ mod tests {
         }
     }
 
+    /// The label a folder of the server's is.
+    fn folder(id: LabelId, path: &str) -> Label {
+        Label {
+            origin: LabelOrigin::Provider,
+            ..label(id, path)
+        }
+    }
+
     /// `op` on the conversation in `view`, whose account has `labels`.
     fn decide(
         accounts: &Accounts,
@@ -736,7 +754,7 @@ mod tests {
     fn a_label_of_another_account_is_refused() {
         let accounts = accounts_with_server();
         let (ours, theirs) = (LabelId::generate(), LabelId::generate());
-        let labels = [label(ours, "Travel")];
+        let labels = [folder(ours, "Travel")];
         for op in [
             |id| Op::Label(id, Membership::In),
             |id| Op::Label(id, Membership::Out),
@@ -749,6 +767,21 @@ mod tests {
             );
         }
         assert!(decide(&accounts, &view(1), &labels, Op::File(ours)).is_ok());
+    }
+
+    #[test]
+    fn mail_is_filed_in_a_folder_of_its_server_and_only_labelled_with_a_label_made_here() {
+        let accounts = accounts_with_server();
+        let made_here = LabelId::generate();
+        let labels = [label(made_here, "Someday")];
+        for op in [Op::File, Op::Copy] {
+            assert_eq!(
+                decide(&accounts, &view(1), &labels, op(made_here)).err(),
+                Some(Refused::NoFolder)
+            );
+        }
+        let labelled = Op::Label(made_here, Membership::In);
+        assert!(decide(&accounts, &view(1), &labels, labelled).is_ok());
     }
 
     #[test]
@@ -916,7 +949,7 @@ mod tests {
         let moved = decide(
             &accounts,
             &view,
-            &[label(filed, "Projects")],
+            &[folder(filed, "Projects")],
             Op::File(filed),
         )
         .unwrap();
@@ -946,7 +979,7 @@ mod tests {
         let other = decide(
             &accounts,
             &view,
-            &[label(filed, "Projects")],
+            &[folder(filed, "Projects")],
             Op::File(filed),
         )
         .unwrap();
@@ -962,7 +995,7 @@ mod tests {
         let moved = decide(
             &accounts,
             &view,
-            &[label(filed, "Projects")],
+            &[folder(filed, "Projects")],
             Op::File(filed),
         )
         .unwrap();
@@ -1001,7 +1034,7 @@ mod tests {
         let copied = decide(
             &accounts,
             &view,
-            &[label(filed, "Projects")],
+            &[folder(filed, "Projects")],
             Op::Copy(filed),
         )
         .unwrap();

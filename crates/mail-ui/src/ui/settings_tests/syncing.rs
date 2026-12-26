@@ -1,7 +1,7 @@
 //! How an account is synced, on its page in Settings: each menu opens on what is kept, against a
 //! temporary config directory only, and Remove from Server is a POP3 account's alone.
 
-use crate::settings::window::syncing::{asked, asks_first};
+use crate::settings::window::syncing::asked;
 use crate::ui::fixtures::{Work, work};
 use mail_core::client::testing::core::offline;
 use mail_core::client::testing::seed;
@@ -81,15 +81,15 @@ fn any_removal_from_the_server_but_never_is_confirmed_first() {
         Remove::AfterDays(30),
         Remove::WhenDeleted,
     ] {
-        assert!(asks_first(Remove::Never, chosen), "{chosen:?}");
-        assert!(!asks_first(chosen, chosen), "{chosen:?} is already kept");
+        assert!(chosen.asks_first(Remove::Never), "{chosen:?}");
+        assert!(!chosen.asks_first(chosen), "{chosen:?} is already kept");
         assert!(!asked(chosen).is_empty());
     }
     assert!(
-        !asks_first(Remove::WhenDeleted, Remove::Never),
+        !Remove::Never.asks_first(Remove::WhenDeleted),
         "Never deletes nothing"
     );
-    assert!(asks_first(Remove::AfterDays(7), Remove::WhenDeleted));
+    assert!(Remove::WhenDeleted.asks_first(Remove::AfterDays(7)));
     assert!(asked(Remove::AfterDays(1)).contains("1 day old"));
     assert!(asked(Remove::AfterDays(7)).contains("7 days old"));
 }

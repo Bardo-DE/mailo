@@ -41,7 +41,9 @@ mod weight;
 pub use enclosed::{Carry, draft_forward_attached, eml_name, rebuilt};
 pub use error::DraftError;
 pub use format::written_as;
-use mail_logic::compose::{ATTACHMENT_BUDGET, Answer, Leaves, Myself, Quote, media_type_of};
+use mail_logic::compose::{
+    ATTACHMENT_BUDGET, Answer, Leaves, Myself, Quote, Writing, media_type_of,
+};
 pub use modes::{
     Saying, draft_again, draft_answer, draft_answer_in, list_post, redirect, withdraw_redirect,
 };
@@ -49,7 +51,6 @@ pub use pictures::sized;
 pub use weight::{can_ask_delivery_report, send_limit, weigh};
 
 use crate::signature;
-use mail_logic::signature::Placement;
 
 /// The message `id`, or the [`StoreError::NotFound`] that says there is none.
 pub(crate) async fn message_of(
@@ -133,6 +134,7 @@ pub async fn draft_reply(
     scope: ReplyScope,
     body: &str,
     now: Timestamp,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
     draft_reply_in(
         write,
@@ -141,6 +143,7 @@ pub async fn draft_reply(
         body,
         now,
         &jiff::tz::TimeZone::system(),
+        writing,
     )
     .await
 }
@@ -157,6 +160,7 @@ pub async fn draft_reply_in(
     body: &str,
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
     draft_answer_in(
         write,
@@ -168,7 +172,7 @@ pub async fn draft_reply_in(
         },
         now,
         zone,
-        Placement::default(),
+        writing,
     )
     .await
 }
@@ -187,8 +191,10 @@ pub async fn draft_forward(
     to: &[Address],
     body: &str,
     now: Timestamp,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
-    draft_forward_in(write, message, to, body, now, &jiff::tz::TimeZone::system()).await
+    let zone = jiff::tz::TimeZone::system();
+    draft_forward_in(write, message, to, body, now, &zone, writing).await
 }
 
 /// The same, with the zone the forwarded header block is written in named.
@@ -202,6 +208,7 @@ pub async fn draft_forward_in(
     body: &str,
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
     let original = quotable(write, message).await?;
     let answered = answering(write, &original).await;
@@ -218,6 +225,7 @@ pub async fn draft_forward_in(
         zone,
     ));
     draft.attachments = carried(write, &original).await;
+    copied_to_sender(&mut draft, &identity, writing);
     start(write, &draft, body).await?;
     Ok(draft)
 }
@@ -291,7 +299,8 @@ pub async fn sending_accounts(reads: &mut impl Reads) -> Vec<(String, AccountId)
 /// Which account a new message leaves from.
 ///
 /// `wanted` is what the user said, matched on the address. With nothing said and one account
-/// configured the answer is obvious; with nothing said and several, this refuses and lists them.
+/// configured the answer is obvious; with several it is the one their settings choose, and with
+/// none chosen, or none at that address, this refuses and lists them.
 ///
 /// Refusing is the point. A reply inherits its account from the message it answers, so this is
 /// the only place in the application where the sending address is a free choice — and a silent
@@ -300,26 +309,31 @@ pub async fn sending_accounts(reads: &mut impl Reads) -> Vec<(String, AccountId)
 pub async fn account_for(
     reads: &mut impl Reads,
     wanted: Option<&str>,
+    writing: &Writing,
 ) -> Result<AccountId, CoreError> {
     let accounts = sending_accounts(reads).await;
     if accounts.is_empty() {
         return Err(CoreError::from(AccountError::NoAccounts));
     }
-    match wanted {
-        Some(address) => accounts
+    let at = |address: &str| {
+        accounts
             .iter()
-            .find(|(had, _)| had.eq_ignore_ascii_case(address))
+            .find(|(had, _)| had.eq_ignore_ascii_case(address.trim()))
             .map(|(_, id)| id.clone())
-            .ok_or_else(|| {
-                CoreError::from(AccountError::Unknown {
-                    address: address.to_owned(),
-                    known: accounts.iter().map(|(a, _)| a.clone()).collect(),
-                })
-            }),
+    };
+    match wanted {
+        Some(address) => at(address).ok_or_else(|| {
+            CoreError::from(AccountError::Unknown {
+                address: address.to_owned(),
+                known: accounts.iter().map(|(a, _)| a.clone()).collect(),
+            })
+        }),
         None if accounts.len() == 1 => Ok(accounts[0].1.clone()),
-        None => Err(CoreError::from(AccountError::Ambiguous {
-            known: accounts.iter().map(|(a, _)| a.clone()).collect(),
-        })),
+        None => writing.from.as_deref().and_then(at).ok_or_else(|| {
+            CoreError::from(AccountError::Ambiguous {
+                known: accounts.iter().map(|(a, _)| a.clone()).collect(),
+            })
+        }),
     }
 }
 
@@ -337,17 +351,40 @@ pub async fn draft_new(
     subject: &str,
     body: &str,
     now: Timestamp,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
     let identity = identity_of(write, account, None).await?;
     let mut draft = Draft::blank(&identity, now);
     draft.to = to.to_vec();
     draft.subject = subject.to_owned();
-    // The signature, and nothing else. There is no original to quote and no header block to
-    // write, which is the whole difference between this and the other two.
-    let (text, html) = signed_new(write, &identity, body).await?;
+    begun(
+        write,
+        draft,
+        &identity,
+        body,
+        &[subject, body].concat(),
+        writing,
+    )
+    .await
+}
+
+/// `draft`, a new message from `identity` with its recipients and subject on it, given its words
+/// and saved: `body`, the signature, and nothing else. There is no original to quote and no
+/// header block to write, which is the whole difference between this and an answer or a forward.
+/// `words` is what of it the person wrote ([`start`]).
+async fn begun(
+    write: &mut Write,
+    mut draft: Draft,
+    identity: &Identity,
+    body: &str,
+    words: &str,
+    writing: &Writing,
+) -> Result<Draft, CoreError> {
+    let (text, html) = signed_new(write, identity, body).await?;
     draft.text = plain_to_flowed(&text);
     draft.html = html;
-    start(write, &draft, &[subject, body].concat()).await?;
+    copied_to_sender(&mut draft, identity, writing);
+    start(write, &draft, words).await?;
     Ok(draft)
 }
 
@@ -362,6 +399,7 @@ pub async fn draft_mailto(
     account: AccountId,
     link: &email_headers::MailtoUri,
     now: Timestamp,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
     let identity = identity_of(write, account, None).await?;
     let mut draft = Draft::blank(&identity, now);
@@ -369,11 +407,7 @@ pub async fn draft_mailto(
     draft.cc = Address::all_in(&link.cc);
     draft.bcc = Address::all_in(&link.bcc);
     draft.subject = link.subject.clone();
-    let (text, html) = signed_new(write, &identity, &link.body).await?;
-    draft.text = plain_to_flowed(&text);
-    draft.html = html;
-    start(write, &draft, "").await?;
-    Ok(draft)
+    begun(write, draft, &identity, &link.body, "", writing).await
 }
 
 /// Create and persist a message whose every word is given, returning the draft.
@@ -494,7 +528,7 @@ pub async fn move_draft_to_identity(
     let Some(chosen) = mail_store::account::identity(write, identity).await? else {
         return Err(CoreError::from(DraftError::IdentityGone { id: identity }));
     };
-    // A copy to the address it was from ([`copy_myself`]) follows it to the new one: the person
+    // A copy to the address it was from ([`copied_to_sender`]) follows it to the new one: the person
     // wanted a copy, not a copy at the address they moved away from.
     if let Some(was) = mail_store::account::identity(write, draft.identity).await? {
         for list in [&mut draft.cc, &mut draft.bcc] {
@@ -512,30 +546,20 @@ pub async fn move_draft_to_identity(
     Ok(draft)
 }
 
-/// Put the address `draft` leaves from on its Cc or Bcc, so a copy of the message comes back to
-/// the person who sent it, and save it. Nothing changes when the address is already on it.
-pub async fn copy_myself(
-    write: &mut Write,
-    draft: DraftId,
-    to: Myself,
-) -> Result<Draft, CoreError> {
-    let mut draft = draft_of(write, draft).await?;
-    let identity = identity_of(write, draft.account.clone(), Some(draft.identity)).await?;
+/// Put the address `draft` leaves from, `identity`'s, on its Cc or Bcc when the person asked for a
+/// copy of what they write. Nothing changes when the address is on it already.
+pub(crate) fn copied_to_sender(draft: &mut Draft, identity: &Identity, writing: &Writing) {
     let already = draft
         .to
         .iter()
         .chain(&draft.cc)
         .chain(&draft.bcc)
         .any(|a| a.email == identity.from.email);
-    if already {
-        return Ok(draft);
+    match writing.copy_myself {
+        Some(Myself::Cc) if !already => draft.cc.push(identity.from.clone()),
+        Some(Myself::Bcc) if !already => draft.bcc.push(identity.from.clone()),
+        Some(_) | None => {}
     }
-    match to {
-        Myself::Cc => draft.cc.push(identity.from),
-        Myself::Bcc => draft.bcc.push(identity.from),
-    }
-    save(write, &draft).await?;
-    Ok(draft)
 }
 
 /// Attach `bytes` to a draft under `name`.
@@ -874,7 +898,24 @@ pub async fn move_draft_to(
     crate::signature::send_as(write, draft.id, account, None, now).await
 }
 
-/// A message just started with [`new_sealed_message`]: the draft, and what would stop it going.
+/// A message to start with [`new_message`]: whom it goes to, what it says and how it is to go.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NewMessage<'a> {
+    pub to: &'a [Address],
+    pub cc: &'a [Address],
+    pub bcc: &'a [Address],
+    pub subject: &'a str,
+    pub body: &'a str,
+    /// Whether it asks its recipients for a read receipt.
+    pub receipt: ReceiptRequest,
+    /// What OpenPGP is asked to do when it is sent, and S/MIME.
+    pub openpgp: Option<Mode>,
+    pub smime: Option<Mode>,
+    pub priority: Priority,
+    pub delivery: DeliveryReport,
+}
+
+/// A message just started with [`new_message`]: the draft, and what would stop it going.
 #[derive(Debug)]
 pub struct Composed {
     pub draft: Draft,
@@ -884,38 +925,42 @@ pub struct Composed {
     pub refused: Option<CoreError>,
 }
 
-/// Start a new message to `[to, cc, bcc]`, asking OpenPGP or S/MIME to sign, encrypt, or both when
-/// it is sent. `receipt` is whether it asks its recipients for a read receipt.
+/// Start `message` from the account at `from`, or else the one [`account_for`] picks.
 ///
 /// Says straight away what would stop an OpenPGP or S/MIME send, in [`Composed::refused`],
 /// rather than leaving it to be found at Send.
-pub async fn new_sealed_message(
+pub async fn new_message(
     write: &mut Write,
     from: Option<&str>,
-    [to, cc, bcc]: [&[Address]; 3],
-    subject: &str,
-    body: &str,
-    (receipt, openpgp, smime): (ReceiptRequest, Option<Mode>, Option<Mode>),
+    message: &NewMessage<'_>,
     now: Timestamp,
+    writing: &Writing,
 ) -> Result<Composed, CoreError> {
-    let account = account_for(write, from).await?;
-    let mut draft = draft_new(write, account, to, subject, body, now).await?;
-    if !cc.is_empty()
-        || !bcc.is_empty()
-        || receipt != draft.receipt
-        || openpgp != draft.openpgp
-        || smime != draft.smime
-    {
-        draft.cc = cc.to_vec();
-        draft.bcc = bcc.to_vec();
-        draft.receipt = receipt;
-        draft.openpgp = openpgp;
-        draft.smime = smime;
-        save(write, &draft).await?;
-    }
+    let account = account_for(write, from, writing).await?;
+    let identity = identity_of(write, account, None).await?;
+    let draft = Draft {
+        to: message.to.to_vec(),
+        cc: message.cc.to_vec(),
+        bcc: message.bcc.to_vec(),
+        subject: message.subject.to_owned(),
+        receipt: message.receipt,
+        openpgp: message.openpgp,
+        smime: message.smime,
+        priority: message.priority,
+        delivery: message.delivery,
+        ..Draft::blank(&identity, now)
+    };
+    let draft = begun(
+        write,
+        draft,
+        &identity,
+        message.body,
+        &[message.subject, message.body].concat(),
+        writing,
+    )
+    .await?;
     let mut refused = None;
     if draft.openpgp.is_some() || draft.smime.is_some() {
-        let identity = identity_of(write, draft.account.clone(), Some(draft.identity)).await?;
         refused = crate::protect::check_both(write, &draft, &identity, now)
             .await
             .err();
@@ -982,10 +1027,11 @@ pub async fn forward(
     body: &str,
     carry: Carry,
     now: Timestamp,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
     match carry {
-        Carry::Inline => draft_forward(write, message, to, body, now).await,
-        Carry::Attached => draft_forward_attached(write, message, to, body, now).await,
+        Carry::Inline => draft_forward(write, message, to, body, now, writing).await,
+        Carry::Attached => draft_forward_attached(write, message, to, body, now, writing).await,
     }
 }
 
@@ -1686,9 +1732,17 @@ mod server_copy_tests {
             name: None,
             email: "bea@example.test".parse().unwrap(),
         }];
-        let draft = draft_new(&mut write, account, &to, "half a thought", "", at(2))
-            .await
-            .unwrap();
+        let draft = draft_new(
+            &mut write,
+            account,
+            &to,
+            "half a thought",
+            "",
+            at(2),
+            &mail_logic::compose::Writing::PLAIN,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
         (dir, store, draft)
     }

@@ -324,7 +324,7 @@ pub(crate) fn act_saying(
     }
     let hours = crate::clock::hours();
     let hiding = crate::list_query::hide(&ops);
-    let then_erase = deletes_now();
+    let delete = delete_means();
     let motion = motion();
     let filed: Vec<On> = ops
         .iter()
@@ -333,7 +333,7 @@ pub(crate) fn act_saying(
         .collect();
     let onward = onward::Onward::after(motion, shell, &filed);
     let gesture = begin(motion);
-    let ticket = crate::live::client().act(Perform { ops, then_erase });
+    let ticket = crate::live::client().act(Perform { ops, delete });
     if let Some(mut motion) = motion {
         motion.dest.set(None);
     }
@@ -436,12 +436,12 @@ fn with_refused<T>(said: String, refused: &[(T, CallError)]) -> String {
     }
 }
 
-/// Whether Delete means "deletes now" in this window's settings. A window with none (a test's)
-/// moves to Trash and no more.
-fn deletes_now() -> bool {
-    try_consume_context::<Signal<mail_ui_model::settings::MailSettings>>().is_some_and(|settings| {
-        settings.peek().mailboxes.delete == mail_ui_model::settings::DeleteMeans::Now
-    })
+/// What Delete means in this window's settings.
+pub fn delete_means() -> mail_core::client::erase::Delete {
+    try_consume_context::<Signal<mail_ui_model::settings::MailSettings>>()
+        .map(|settings| settings.peek().mailboxes.delete)
+        .unwrap_or_default()
+        .into()
 }
 
 /// Hand what `ticket` says to `then` once it is done: here and now when it already is (a client
@@ -724,7 +724,7 @@ pub async fn spam_and_offer_unblock(
     let acted = client
         .act(Perform {
             ops: vec![(On::Conversation(thread), Op::Spam)],
-            then_erase: false,
+            delete: delete_means(),
         })
         .await;
     // A client that has stopped moved nothing.

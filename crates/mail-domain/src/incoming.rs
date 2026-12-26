@@ -5,6 +5,7 @@
 //! used, are answered here once, in [`Incoming::caps`], so no caller lists protocols to ask.
 
 use crate::account::{Endpoint, Incoming};
+use crate::{AccountCaps, ArchiveMeans};
 
 /// What an incoming protocol can do. A plain table: one row per protocol, built by
 /// [`Incoming::caps`].
@@ -37,6 +38,35 @@ pub struct Caps {
     pub writes_mailboxes: bool,
     /// The server keeps the copies of drafts the client uploads to it.
     pub server_drafts: bool,
+    /// The server keeps a message only until a client that holds it removes it, so when that is
+    /// done is the person's to choose.
+    pub removes_from_server: bool,
+    /// New mail is told of through a relay the person names, having no connection to wait on.
+    pub relayed: bool,
+}
+
+/// Where a server keeps a message that is filed, which says what may be filed under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filing {
+    /// The server has no notion of it: a message is filed on this computer alone.
+    Here,
+    /// Gmail over IMAP: a folder there is a label, and naming a new one makes it.
+    GmailLabels,
+    /// Folders the server lists, and no other.
+    Folders,
+}
+
+impl Filing {
+    /// How the server of an account on `incoming`, last seen able to do `caps`, files. A JMAP server
+    /// that names no archive is seen with Gmail's capabilities and is not Gmail, which is why this
+    /// asks both.
+    pub fn of(incoming: &Incoming, caps: &AccountCaps) -> Filing {
+        match (&caps.archive, incoming) {
+            (ArchiveMeans::LocalOnly, _) => Filing::Here,
+            (ArchiveMeans::DropInbox, Incoming::Imap(_)) => Filing::GmailLabels,
+            (ArchiveMeans::DropInbox | ArchiveMeans::MoveToFolder(_), _) => Filing::Folders,
+        }
+    }
 }
 
 impl Incoming {
@@ -54,6 +84,8 @@ impl Incoming {
                 folder_tree: true,
                 writes_mailboxes: true,
                 server_drafts: true,
+                removes_from_server: false,
+                relayed: false,
             },
             Self::Pop3 { .. } => Caps {
                 name: "POP3",
@@ -66,6 +98,8 @@ impl Incoming {
                 folder_tree: false,
                 writes_mailboxes: false,
                 server_drafts: false,
+                removes_from_server: true,
+                relayed: false,
             },
             Self::Local => Caps {
                 name: "local mail",
@@ -78,6 +112,8 @@ impl Incoming {
                 folder_tree: false,
                 writes_mailboxes: false,
                 server_drafts: false,
+                removes_from_server: false,
+                relayed: false,
             },
             Self::Graph => Caps {
                 name: "Microsoft Graph",
@@ -90,6 +126,8 @@ impl Incoming {
                 folder_tree: true,
                 writes_mailboxes: false,
                 server_drafts: true,
+                removes_from_server: false,
+                relayed: true,
             },
             Self::Jmap { .. } => Caps {
                 name: "JMAP",
@@ -102,6 +140,8 @@ impl Incoming {
                 folder_tree: false,
                 writes_mailboxes: false,
                 server_drafts: true,
+                removes_from_server: false,
+                relayed: false,
             },
         }
     }

@@ -111,6 +111,13 @@ impl Remove {
         Remove::AfterDays(30),
         Remove::WhenDeleted,
     ];
+
+    /// Whether choosing this in place of `kept` must be confirmed first: it deletes mail from the
+    /// server, which nothing here can bring back, so any choice but Never, other than the one
+    /// already kept, asks.
+    pub fn asks_first(self, kept: Remove) -> bool {
+        self != Remove::Never && self != kept
+    }
 }
 
 /// The stored setting: the accounts kept offline in full, and each account's other choices where

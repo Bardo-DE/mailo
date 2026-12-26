@@ -11,6 +11,7 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::act::{Act, ActSnapshot, Acted, Refused, TakeBackSnapshot, Waiting, junk_label};
+use mail_logic::erase::Delete;
 use mail_logic::undo::Undo;
 use mail_store::{Reads, Store, StoreError, Write};
 
@@ -113,19 +114,31 @@ pub async fn caps_here(
         .unwrap_or_else(|| mail_logic::act::local_caps(now)))
 }
 
-/// Apply one resolved operation to a conversation: locally, and to the server when it has a server
-/// half.
+/// Apply one resolved operation the person asked for to a conversation, or to one message of it:
+/// locally, and to the server when it has a server half. `delete` is what they chose Delete to mean:
+/// what [`Op::Trash`] moves is marked with the move to be erased once the server holds it
+/// ([`crate::erase::mark_deleted`]) when that is at once.
 ///
 /// Returns what it takes to undo it, which the caller keeps to take it back, or why it was refused
 /// ([`Refused`]).
-pub async fn perform(store: &Store, thread: ThreadId, op: Op) -> Result<Undo, CoreError> {
+pub async fn perform(
+    store: &Store,
+    on: On,
+    op: Op,
+    delete: Delete,
+    now: Timestamp,
+) -> Result<Undo, CoreError> {
+    let erased = op == Op::Trash && delete == Delete::Now;
     let mut write = store.write().await?;
-    let undo = perform_in(&mut write, On::Conversation(thread), op, Timestamp::now()).await?;
+    let undo = perform_in(&mut write, on, op, now).await?;
+    if erased {
+        crate::erase::mark_deleted(&mut write, std::slice::from_ref(&undo), now).await?;
+    }
     write.commit().await?;
     Ok(undo)
 }
 
-/// [`perform`], on one message as well as on a conversation whole, in the transaction the caller
+/// What [`perform`] does before what the person chose comes into it, in the transaction the caller
 /// holds. The caller commits it, or drops it to write nothing.
 ///
 /// The conversation is read, the operation decided ([`mail_logic::act::act`]) and written in one

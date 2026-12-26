@@ -13,7 +13,6 @@ use mail_core::compose::{self, Saying};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_domain::*;
 use mail_logic::compose::{Answer, Quote};
-use mail_logic::signature::Placement;
 use mail_store::account::{self, NewAccount};
 use mail_store::message as stored_message;
 use tempfile::TempDir;
@@ -236,7 +235,7 @@ async fn a_reply_to_a_selection_quotes_only_what_was_selected() {
         },
         at(10),
         &jiff::tz::TimeZone::UTC,
-        Placement::default(),
+        &mail_logic::compose::Writing::PLAIN,
     )
     .await
     .unwrap());
@@ -260,7 +259,7 @@ async fn a_reply_to_a_selection_quotes_only_what_was_selected() {
         },
         at(10),
         &jiff::tz::TimeZone::UTC,
-        Placement::default(),
+        &mail_logic::compose::Writing::PLAIN,
     )
     .await
     .unwrap());
@@ -292,7 +291,7 @@ async fn a_reply_to_the_list_goes_to_its_list_post_address_and_nobody_else() {
         Answer::List,
         Quote::Whole,
         at(10),
-        Placement::default(),
+        &mail_logic::compose::Writing::PLAIN,
     )
     .await
     .unwrap());
@@ -331,7 +330,7 @@ async fn a_reply_to_the_list_goes_to_its_list_post_address_and_nobody_else() {
             Answer::List,
             Quote::Whole,
             at(10),
-            Placement::default(),
+            &mail_logic::compose::Writing::PLAIN,
         )
         .await;
         assert!(
@@ -361,7 +360,8 @@ async fn edit_as_new_copies_recipients_subject_text_and_files_and_answers_nothin
     let draft = in_write!(store, |write| compose::draft_again(
         &mut write,
         sent,
-        at(10)
+        at(10),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());
@@ -403,7 +403,8 @@ async fn edit_as_new_copies_recipients_subject_text_and_files_and_answers_nothin
         in_write!(store, |write| compose::draft_again(
             &mut write,
             received,
-            at(10)
+            at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await
         .unwrap())

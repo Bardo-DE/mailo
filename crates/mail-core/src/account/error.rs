@@ -64,6 +64,15 @@ pub enum AccountError {
     /// The account is not an IMAP account, so it has no mailboxes to upload into.
     #[error("{address} is not an IMAP account, so it has no mailboxes to upload into")]
     NotImap { address: String },
+    /// A push relay is for an account whose server has nothing to wait on.
+    #[error("{address} does not read through Microsoft Graph, which is all a relay is for")]
+    NotRelayed { address: String },
+    /// The folder picked for a use is not one its server lists, or is the inbox.
+    #[error("{path:?} is not a folder of the account that can be {role}")]
+    NotAFolder {
+        path: String,
+        role: mail_domain::MailboxRole,
+    },
     /// Only IMAP leaves attachments on the server.
     #[error("only IMAP leaves attachments on the server")]
     OnlyImapLeavesAttachments,

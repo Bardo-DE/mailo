@@ -90,7 +90,8 @@ async fn a_new_message_is_signed_with_the_default_and_signed_again_when_from_cha
         &[],
         "Plans",
         "See you at noon",
-        at(1)
+        at(1),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());
@@ -160,7 +161,8 @@ async fn an_edited_signature_is_replaced_whole_and_no_default_leaves_none() {
         &[],
         "",
         "Hi",
-        at(1)
+        at(1),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());
@@ -212,7 +214,10 @@ async fn a_reply_takes_the_default_for_replies_where_it_is_placed() {
             },
             at(1),
             &jiff::tz::TimeZone::system(),
-            placement,
+            &mail_logic::compose::Writing {
+                signature: placement,
+                ..mail_logic::compose::Writing::PLAIN
+            },
         )
         .await
         .unwrap());

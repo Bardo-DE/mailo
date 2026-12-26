@@ -18,6 +18,7 @@ use crate::message::MessageError;
 use crate::signature;
 use jiff::Timestamp;
 use mail_domain::*;
+use mail_logic::compose::Writing;
 use mail_logic::compose::{Answer, Quote, Redirected};
 use mail_logic::editor::plain_to_flowed;
 use mail_logic::signature::Placement;
@@ -39,7 +40,7 @@ pub async fn draft_answer(
     to: Answer,
     quote: Quote<'_>,
     now: Timestamp,
-    placement: Placement,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
     let saying = Saying {
         to,
@@ -52,14 +53,14 @@ pub async fn draft_answer(
         saying,
         now,
         &jiff::tz::TimeZone::system(),
-        placement,
+        writing,
     )
     .await
 }
 
 /// Create and persist an answer to `message`: addressed `to`, `body` above the quote, `quote` of
 /// the original beneath its attribution line, and the identity's default signature for replies
-/// where `placement` puts it, above the quote or at the end.
+/// where `writing` puts it, above the quote or at the end.
 ///
 /// It leaves from the address the original reached ([`super::answering`]), and none of the
 /// account's own addresses is copied on it.
@@ -73,7 +74,7 @@ pub async fn draft_answer_in(
     saying: Saying<'_>,
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
-    placement: Placement,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
     let Saying { to, quote, body } = saying;
     let original = quotable(write, message).await?;
@@ -110,10 +111,11 @@ pub async fn draft_answer_in(
         }
         Quote::Whole | Quote::Selection(_) => quoted(above, &original, zone),
     };
-    draft.text = plain_to_flowed(&match placement {
+    draft.text = plain_to_flowed(&match writing.signature {
         Placement::AboveQuote => quote_under(&signed(body, signature.as_ref())),
         Placement::BelowQuote => signed(&quote_under(body), signature.as_ref()),
     });
+    super::copied_to_sender(&mut draft, &identity, writing);
     super::start(write, &draft, body).await?;
     Ok(draft)
 }
@@ -155,6 +157,7 @@ pub async fn draft_again(
     write: &mut Write,
     message: MessageId,
     now: Timestamp,
+    writing: &Writing,
 ) -> Result<Draft, CoreError> {
     let original = quotable(write, message).await?;
     let account = original.account.clone();
@@ -178,6 +181,7 @@ pub async fn draft_again(
         draft.text = plain_to_flowed(text);
     }
     draft.attachments = carried(write, &original).await;
+    super::copied_to_sender(&mut draft, &identity, writing);
     super::start(write, &draft, "").await?;
     Ok(draft)
 }

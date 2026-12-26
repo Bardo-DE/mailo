@@ -10,7 +10,7 @@ use crate::runtime::Logged;
 use crate::runtime::RuntimeError;
 use jiff::Timestamp;
 use mail_domain::{
-    AccountCaps, ArchiveMeans, ChangeId, Draft, DraftId, Incoming, MailboxRef, MoveExt, Patch,
+    AccountCaps, ChangeId, Draft, DraftId, Filing, Incoming, MailboxRef, MoveExt, Patch,
     RemoteIntent, SendState,
 };
 use mail_store::{Reads, Write};
@@ -26,10 +26,9 @@ use mail_store::{Reads, Write};
 /// Gmail over IMAP (an archive that drops the inbox label) takes `MOVE` too: an `EXPUNGE` in
 /// `[Gmail]/Drafts` may only take the Drafts label off an old copy and leave it in All Mail, so a
 /// copy is moved to Trash and destroyed there. A JMAP server that names no archive has the same
-/// capabilities as Gmail, and needs no `MOVE`.
+/// capabilities as Gmail, and needs no `MOVE` ([`Filing`]).
 pub fn folder(incoming: &Incoming, caps: &AccountCaps) -> Option<String> {
-    let gmail =
-        matches!(incoming, Incoming::Imap(_)) && matches!(caps.archive, ArchiveMeans::DropInbox);
+    let gmail = Filing::of(incoming, caps) == Filing::GmailLabels;
     let kept = incoming.caps().server_drafts && (!gmail || caps.move_ext == MoveExt::Supported);
     if !kept {
         return None;
@@ -157,8 +156,8 @@ async fn queue(
 mod tests {
     use super::*;
     use mail_domain::{
-        Condstore, ConnectionBudget, Endpoint, ExpungeMeans, FolderRoles, MailboxRole,
-        ServerLabels, ServerThreads, Supported, Tls, WatchMode,
+        ArchiveMeans, Condstore, ConnectionBudget, Endpoint, ExpungeMeans, FolderRoles,
+        MailboxRole, ServerLabels, ServerThreads, Supported, Tls, WatchMode,
     };
 
     fn caps(archive: ArchiveMeans) -> AccountCaps {

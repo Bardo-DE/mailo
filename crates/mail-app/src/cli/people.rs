@@ -3,6 +3,7 @@
 use super::remedy;
 use mail_core::Store;
 use mail_domain::ThreadId;
+use mail_logic::compose::Writing;
 use mail_logic::rules::block::Blocked;
 use mail_logic::vip::Mark;
 
@@ -102,7 +103,7 @@ pub(super) async fn block(
     let mut read = store.read().await.map_err(remedy::error)?;
     let (account, address) = match sender {
         Sender::Address(address) => (
-            mail_core::compose::account_for(&mut read, account)
+            mail_core::compose::account_for(&mut read, account, &Writing::PLAIN)
                 .await
                 .map_err(remedy::error)?,
             address.clone(),

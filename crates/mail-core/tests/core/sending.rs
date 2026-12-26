@@ -90,6 +90,7 @@ async fn written(store: &Store) -> Draft {
             "lunch on friday",
             "Shall we say one o'clock?",
             at(1),
+            &mail_logic::compose::Writing::PLAIN,
         )
         .await
         .unwrap();

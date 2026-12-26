@@ -94,7 +94,8 @@ pub mod compose {
     pub use mail_logic::compose::doc::doc_of;
     pub use mail_logic::compose::weight::{Fit, Said, SendLimit, Weight, fit};
     pub use mail_logic::compose::{
-        ATTACHMENT_BUDGET, Answer, Leaves, Myself, Quote, Redirected, Written, shows_inline,
+        ATTACHMENT_BUDGET, Answer, Leaves, Myself, Quote, Redirected, Writing, Written,
+        shows_inline,
     };
 }
 pub mod config {

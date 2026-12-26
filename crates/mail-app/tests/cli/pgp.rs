@@ -828,18 +828,18 @@ mod sending {
     async fn a_draft_that_cannot_be_sent_as_it_asks_says_so_when_it_is_made() {
         let (store, _dir) = seeded().await;
         let composed = mail_core::fixtures::in_write!(store, |write| {
-            compose::new_sealed_message(
+            compose::new_message(
                 &mut write,
                 None,
-                [&to(&[BEA]), &[], &[]],
-                "hi",
-                "body",
-                (
-                    ReceiptRequest::Unrequested,
-                    Some(Mode::SignAndEncrypt),
-                    None,
-                ),
+                &compose::NewMessage {
+                    to: &to(&[BEA]),
+                    subject: "hi",
+                    body: "body",
+                    openpgp: Some(Mode::SignAndEncrypt),
+                    ..Default::default()
+                },
                 now(),
+                &mail_logic::compose::Writing::PLAIN,
             )
             .await
             .unwrap()

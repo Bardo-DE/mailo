@@ -173,7 +173,7 @@ pub async fn archive_list(client: &Client, shell: Signal<Shell>, sender: &str, l
     let gesture = mail_ui_kit::motion::begin(motion);
     let ticket = mail_ui_kit::live::client().act(Perform {
         ops,
-        then_erase: false,
+        delete: mail_ui_kit::motion::delete_means(),
     });
     let list = list.to_owned();
     mail_ui_kit::motion::when_done(ticket, move |acted| {

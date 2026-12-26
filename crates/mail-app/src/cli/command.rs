@@ -238,7 +238,7 @@ pub enum Command {
 
     /// File conversations in Archive
     Archive(Threads),
-    /// Move conversations to Trash
+    /// Move conversations to Trash, to be deleted by the window when Delete means that in Settings
     Trash(Threads),
     /// Move conversations back to the inbox; out of Spam, this says they are not spam
     Restore(Threads),
@@ -368,7 +368,8 @@ pub enum Command {
               value_parser = flag(ReceiptAnswer::Sent, ReceiptAnswer::Declined))]
         answer: ReceiptAnswer,
     },
-    /// The calendar invitation a message carries: show it, answer it, or save it
+    /// The calendar invitation a message carries: show it, answer it, or save it. The calendar file
+    /// kept in step is the window's to write
     Invite(invite::InviteCommand),
 
     /// The people whose mail matters most

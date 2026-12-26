@@ -497,7 +497,7 @@ fn a_command_is_done_off_the_callers_thread_and_says_its_generation() {
             mail_domain::On::Conversation(mail_domain::ThreadId::generate()),
             mail_domain::Op::Archive,
         )],
-        then_erase: false,
+        delete: mail_logic::erase::Delete::ToTrash,
     }))
     .expect("done");
 
@@ -533,7 +533,7 @@ fn what_one_action_did_is_taken_back_in_one_commit() {
                     )
                 })
                 .to_vec(),
-            then_erase: false,
+            delete: mail_logic::erase::Delete::ToTrash,
         }),
     )
     .expect("done");
@@ -564,7 +564,7 @@ fn performed(
                 .iter()
                 .map(|thread| (mail_domain::On::Conversation(*thread), op.clone()))
                 .collect(),
-            then_erase: false,
+            delete: mail_logic::erase::Delete::ToTrash,
         }),
     )
     .expect("done")
@@ -1105,8 +1105,10 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
         .unwrap();
     run(mail_core::act::perform(
         &store,
-        thread,
+        mail_domain::On::Conversation(thread),
         mail_domain::Op::SetSnooze(mail_domain::Snooze::Until(ends)),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
     ))
     .expect("snoozed");
     assert_eq!(run(client.next_clock()), Some(ends));

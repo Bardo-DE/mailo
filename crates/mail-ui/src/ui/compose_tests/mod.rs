@@ -57,6 +57,7 @@ async fn fresh_draft(store: &Store) -> Draft {
             "",
             "",
             jiff::Timestamp::now(),
+            &mail_logic::compose::Writing::PLAIN,
         )
         .await
         .unwrap_or_else(|why| panic!("a new draft: {why}"))

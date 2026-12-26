@@ -13,6 +13,7 @@ use jiff::Timestamp;
 use mail_domain::{Address, EmailAddress, Message, MessageId, ReplyScope, RuleAction};
 use mail_logic::arrival::{ArrivalEffect, DraftRequest};
 use mail_logic::compose::Leaves;
+use mail_logic::compose::Writing;
 use mail_logic::own::Own;
 use mail_logic::rules::guard::Occasion;
 use mail_store::{Store, StoreError};
@@ -145,9 +146,15 @@ async fn forward(
         return Ok(());
     }
     let mut write = store.write().await?;
-    let draft =
-        crate::compose::draft_forward(&mut write, one.message, &[Address::new(to)], "", now)
-            .await?;
+    let draft = crate::compose::draft_forward(
+        &mut write,
+        one.message,
+        &[Address::new(to)],
+        "",
+        now,
+        &Writing::PLAIN,
+    )
+    .await?;
     write.commit().await?;
     send(store, draft, now).await
 }
@@ -177,9 +184,15 @@ async fn reply(
         return Ok(());
     }
     let mut write = store.write().await?;
-    let draft =
-        crate::compose::draft_reply(&mut write, one.message, ReplyScope::Sender, &kept.text, now)
-            .await?;
+    let draft = crate::compose::draft_reply(
+        &mut write,
+        one.message,
+        ReplyScope::Sender,
+        &kept.text,
+        now,
+        &Writing::PLAIN,
+    )
+    .await?;
     write.commit().await?;
     send(store, draft, now).await
 }
@@ -262,7 +275,8 @@ mod tests {
             &[],
             "",
             "Back soon.",
-            now
+            now,
+            &Writing::PLAIN
         )
         .await
         .unwrap());

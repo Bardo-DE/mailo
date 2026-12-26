@@ -252,7 +252,7 @@ fn the_open_row_held_under_the_unread_filter_goes_once_it_is_archived_elsewhere(
             .client
             .act(Perform {
                 ops: vec![(On::Conversation(thread), Op::Archive)],
-                then_erase: false,
+                delete: mail_logic::erase::Delete::ToTrash,
             })
             .await
             .expect("the archive is made");

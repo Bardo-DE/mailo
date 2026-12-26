@@ -151,12 +151,18 @@ fn ask(question: &str) -> Option<String> {
 }
 
 /// Whether `command` reads `settings.toml` or `offline.json`: a sync keeps what `offline.json`
-/// says, `watch` and `notify` read the notifications, and adding or removing an account writes
+/// says, `watch` and `notify` read the notifications, what a message starts with and what Delete
+/// means are the person's choices, and adding or removing an account writes
 /// `offline.json`.
 fn reads_settings(command: &Command) -> bool {
     matches!(
         command,
         Command::Sync { .. }
+            | Command::Trash(_)
+            | Command::Reply { .. }
+            | Command::Forward { .. }
+            | Command::Compose(_)
+            | Command::Again { .. }
             | Command::Watch { .. }
             | Command::Notify { .. }
             | Command::Settings { .. }

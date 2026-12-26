@@ -331,17 +331,18 @@ impl Mailto {
         client: &Client,
         account: Option<AccountId>,
         now: jiff::Timestamp,
+        writing: &mail_core::client::compose::Writing,
     ) -> Result<DraftId, String> {
         let account = match account {
             Some(account) => account,
             None => match client.compose().sending_accounts().await.into_iter().next() {
                 Some((_, id)) => id,
-                None => client.compose().account_for(None).await?,
+                None => client.compose().account_for(None, writing).await?,
             },
         };
         client
             .compose()
-            .draft_mailto(account, &self.link, now)
+            .draft_mailto(account, &self.link, now, writing)
             .await
             .map(|draft| draft.id)
             .map_err(String::from)

@@ -385,9 +385,15 @@ async fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
     let draft = threads[0];
 
     // Starring changes nothing about where the server holds it.
-    mail_core::client::testing::core::act::perform(&store, draft, Op::SetStar(Star::Starred))
-        .await
-        .unwrap();
+    mail_core::client::testing::core::act::perform(
+        &store,
+        mail_domain::On::Conversation(draft),
+        Op::SetStar(Star::Starred),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     assert!(
         belongs(
             &crate::ui::fixtures::client(&store),
@@ -402,9 +408,15 @@ async fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
     // Trashed here, it leaves the folder's list at once (10.11): `InFolder` is held there *and*
     // filed as held, and a trashed message is filed as none of its folders. The server still
     // holds it in the folder until the move is made and seen, and its address stays.
-    let trashed = mail_core::client::testing::core::act::perform(&store, draft, Op::Trash)
-        .await
-        .unwrap();
+    let trashed = mail_core::client::testing::core::act::perform(
+        &store,
+        mail_domain::On::Conversation(draft),
+        Op::Trash,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     assert!(
         !belongs(
             &crate::ui::fixtures::client(&store),

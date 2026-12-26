@@ -202,9 +202,10 @@ pub(super) async fn again(
     store: &Store,
     message: MessageId,
     now: Timestamp,
+    writing: &mail_logic::compose::Writing,
 ) -> Result<String, CoreError> {
     let mut write = store.write().await?;
-    let draft = mail_core::compose::draft_again(&mut write, message, now).await?;
+    let draft = mail_core::compose::draft_again(&mut write, message, now, writing).await?;
     let said = whole(&draft, &every(&mut write).await?);
     write.commit().await?;
     Ok(said)

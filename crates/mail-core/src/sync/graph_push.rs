@@ -9,10 +9,10 @@
 //! connect is lost, and the scheduler polls while it reconnects with its backoff.
 
 use super::Configured;
+use crate::account::AccountError;
 use crate::error::{CoreError, Logged};
 use mail_backends::graph::relay::Relay;
 use mail_domain::AccountId;
-use mail_domain::Incoming;
 use mail_store::{Reads, Store};
 
 /// The relay `account` is pushed through, as it was set. `None` when it is polled.
@@ -35,6 +35,14 @@ pub async fn set_relay(
     let text = text.trim();
     let relay = (!text.is_empty()).then(|| Relay::parse(text)).transpose()?;
     let mut write = store.write().await?;
+    let stored = mail_store::account::get(&mut write, &account)
+        .await?
+        .ok_or(AccountError::Gone)?;
+    if relay.is_some() && !stored.plan.incoming.caps().relayed {
+        return Err(CoreError::from(AccountError::NotRelayed {
+            address: stored.plan.address,
+        }));
+    }
     mail_store::account::set_push_relay(&mut write, &account, relay.as_ref().map(Relay::as_str))
         .await?;
     write.commit().await?;
@@ -43,5 +51,5 @@ pub async fn set_relay(
 
 /// Whether `account` reads through Graph and names a relay to be pushed through.
 pub async fn relayed(reads: &mut impl Reads, account: &Configured) -> bool {
-    account.plan.incoming == Incoming::Graph && relay(reads, &account.id).await.is_some()
+    account.plan.incoming.caps().relayed && relay(reads, &account.id).await.is_some()
 }

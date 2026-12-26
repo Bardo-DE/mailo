@@ -811,3 +811,12 @@ pub async fn listed(
     )
     .await
 }
+
+/// Whether `message` is in Trash to be erased as soon as its server holds it there.
+pub async fn erased_soon(reads: &mut impl crate::Reads, message: mail_domain::MessageId) -> bool {
+    crate::message::binned(reads)
+        .await
+        .unwrap()
+        .iter()
+        .any(|binned| binned.message == message && binned.soon)
+}

@@ -118,7 +118,14 @@ async fn parked(
 ) -> Draft {
     let draft = client
         .compose()
-        .draft_new(acct_account(), to, subject, body, time(minute))
+        .draft_new(
+            acct_account(),
+            to,
+            subject,
+            body,
+            time(minute),
+            &mail_logic::compose::Writing::PLAIN,
+        )
         .await
         .unwrap_or_else(|why| panic!("a draft: {why}"));
     today.park(SpaceId(0), draft.id, "Draft", at(time(minute)));

@@ -56,6 +56,7 @@ pub async fn draft_forward_attached(
     to: &[Address],
     body: &str,
     now: Timestamp,
+    writing: &mail_logic::compose::Writing,
 ) -> Result<Draft, CoreError> {
     let original = message_of(write, message).await?;
     let raw = sent_bytes(write, &original).await?;
@@ -74,6 +75,7 @@ pub async fn draft_forward_attached(
         blob: raw,
         cid: None,
     });
+    super::copied_to_sender(&mut draft, &identity, writing);
     super::start(write, &draft, body).await?;
     Ok(draft)
 }

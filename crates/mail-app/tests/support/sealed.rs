@@ -39,6 +39,7 @@ pub async fn draft(
             "Secret plans",
             "meet at the usual place",
             now,
+            &mail_logic::compose::Writing::PLAIN,
         )
         .await
         .unwrap();

@@ -53,16 +53,17 @@ pub async fn start_new(
     account: Option<AccountId>,
     to: &[Address],
 ) -> Result<Draft, String> {
+    let writing = crate::prefs::current().compose.writing();
     let account = match account {
         Some(id) => id,
-        None => client.compose().account_for(None).await?,
+        None => client.compose().account_for(None, &writing).await?,
     };
     // No subject, and no recipients but the ones asked for: there is no original to take either
     // from, and a guess is something the sender has to notice and undo. Saved anyway, so closing
     // the window keeps it.
     client
         .compose()
-        .draft_new(account, to, "", "", jiff::Timestamp::now())
+        .draft_new(account, to, "", "", jiff::Timestamp::now(), &writing)
         .await
         .map_err(String::from)
 }
@@ -125,7 +126,6 @@ pub async fn open_composer(
             .and_then(|loaded| crate::frame_selection::selected(&loaded.messages));
             match start_composing_on(client, on, composes, selected).await {
                 Ok(draft) => {
-                    let draft = copied(client, draft).await;
                     shell.write().compose(draft.id);
                     Ok(())
                 }
@@ -160,7 +160,6 @@ pub async fn write_to(
     }
     let opened = match started {
         Ok(draft) => {
-            let draft = copied(client, draft).await;
             shell.write().compose(draft.id);
             Ok(())
         }
@@ -170,25 +169,6 @@ pub async fn write_to(
         log::warn!("compose: {why}");
     }
     opened
-}
-
-/// `draft` with the person's own address on its Cc or Bcc, as `compose.copy_myself` asks; as it
-/// was when the setting is off, or when the copy could not be written (the message is still
-/// worth writing without it, and the composer shows its Cc and Bcc).
-async fn copied(client: &Client, draft: Draft) -> Draft {
-    use mail_ui_model::settings::CopyMyself;
-    let to = match crate::prefs::current().compose.copy_myself {
-        CopyMyself::Off => return draft,
-        CopyMyself::Cc => mail_core::client::compose::Myself::Cc,
-        CopyMyself::Bcc => mail_core::client::compose::Myself::Bcc,
-    };
-    match client.compose().copy_myself(draft.id, to).await {
-        Ok(copied) => copied,
-        Err(why) => {
-            log::warn!("compose: the copy to myself was not added: {why}");
-            draft
-        }
-    }
 }
 
 /// Create the draft `what` opens on `thread`. `selected` is the text selected in one of its
@@ -202,6 +182,7 @@ pub(crate) async fn start_composing_on(
     selected: Option<(MessageId, String)>,
 ) -> Result<Draft, String> {
     let (thread, only) = (on.thread(), on.message());
+    let writing = crate::prefs::current().compose.writing();
     match what {
         Composes::Reply(scope) => {
             start_reply(client, thread, only, Answer::Scope(scope), selected).await
@@ -214,7 +195,7 @@ pub(crate) async fn start_composing_on(
             };
             client
                 .compose()
-                .draft_again(target, jiff::Timestamp::now())
+                .draft_again(target, jiff::Timestamp::now(), &writing)
                 .await
                 .map_err(String::from)
         }
@@ -239,13 +220,13 @@ pub(crate) async fn start_composing_on(
                 Composes::ForwardAttached => {
                     client
                         .compose()
-                        .draft_forward_attached(target, &[], "", jiff::Timestamp::now())
+                        .draft_forward_attached(target, &[], "", jiff::Timestamp::now(), &writing)
                         .await
                 }
                 _ => {
                     client
                         .compose()
-                        .draft_forward(target, &[], "", jiff::Timestamp::now())
+                        .draft_forward(target, &[], "", jiff::Timestamp::now(), &writing)
                         .await
                 }
             };
@@ -291,14 +272,10 @@ async fn start_reply(
         (None, Some(message)) => (message, Quote::Whole),
         (None, None) => (newest(client, thread).await?, Quote::Whole),
     };
-    // Where the signature goes is the person's setting: under the quoted original unless asked.
-    let placement = crate::prefs::current()
-        .compose
-        .signature_above_quote
-        .placement();
+    let writing = crate::prefs::current().compose.writing();
     client
         .compose()
-        .draft_answer(target, to, quote, jiff::Timestamp::now(), placement)
+        .draft_answer(target, to, quote, jiff::Timestamp::now(), &writing)
         .await
         .map_err(String::from)
 }
@@ -373,7 +350,7 @@ async fn apply(client: &Client, thread: ThreadId, op: Op) -> bool {
     client
         .act(mail_core::client::Perform {
             ops: vec![(On::Conversation(thread), op)],
-            then_erase: false,
+            delete: mail_core::client::erase::Delete::ToTrash,
         })
         .await
         .is_some_and(|acted| !acted.done.done.is_empty())

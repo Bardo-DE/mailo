@@ -287,6 +287,7 @@ async fn new_from_template_lists_the_templates_in_the_panel_and_starts_one() {
             "Weekly notes",
             "Here is what moved this week.",
             jiff::Timestamp::now(),
+            &mail_logic::compose::Writing::PLAIN,
         )
         .await
         .unwrap_or_else(|why| panic!("a draft: {why}"));

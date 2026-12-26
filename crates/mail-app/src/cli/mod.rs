@@ -9,6 +9,7 @@ use mail_core::{Mail, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::when::Stamp;
+use mail_ui_model::settings::SettingsFile;
 
 // Appends formatted text to a `String`, as `write!` would. A `String` takes every write, so
 // there is no error to carry.
@@ -82,6 +83,17 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
     let clock = env.hours;
     // The Profile's own keys: the handle was built over its keyring service.
     let signing = mail.vault();
+    // What the person chose, which decides the same here as in the window.
+    let chosen = mail
+        .config_dir()
+        .map(|dir| mail_ui_model::settings::load(&SettingsFile::in_dir(dir)))
+        .unwrap_or_default();
+    let writing = chosen.compose.writing();
+    let doing = conversation::Doing {
+        store,
+        delete: chosen.mailboxes.delete.into(),
+        now,
+    };
     match command {
         Command::List { place, limit } => {
             // `mailbox_filter::for_role`, not `Filter::InMailbox`: the shell and the command list the
@@ -250,9 +262,10 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             body,
         } => {
             let mut write = store.write().await.map_err(remedy::error)?;
-            let draft = mail_core::compose::draft_reply(&mut write, *message, *scope, body, now)
-                .await
-                .map_err(remedy::error)?;
+            let draft =
+                mail_core::compose::draft_reply(&mut write, *message, *scope, body, now, &writing)
+                    .await
+                    .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::replied(&draft))
         }
@@ -322,7 +335,7 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 Ok(format!("deleted template {:?}\n", had.template.name))
             }
         },
-        Command::Again { message } => edit::again(store, *message, now)
+        Command::Again { message } => edit::again(store, *message, now, &writing)
             .await
             .map_err(remedy::error),
         Command::Redirect { message, to } => edit::redirect(store, *message, to, now).await,
@@ -347,26 +360,26 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 .map(|at| snooze::snoozed(at, clock))
                 .map_err(remedy::error)
         }
-        Command::Archive(on) => conversation::plain(store, Plain::Archive, on).await,
-        Command::Trash(on) => conversation::plain(store, Plain::Trash, on).await,
-        Command::Restore(on) => conversation::plain(store, Plain::Restore, on).await,
-        Command::Spam(on) => conversation::plain(store, Plain::Spam, on).await,
-        Command::Read(on) => conversation::plain(store, Plain::Read, on).await,
-        Command::Unread(on) => conversation::plain(store, Plain::Unread, on).await,
-        Command::Star(on) => conversation::plain(store, Plain::Star, on).await,
-        Command::Unstar(on) => conversation::plain(store, Plain::Unstar, on).await,
-        Command::Mute(on) => conversation::plain(store, Plain::Mute, on).await,
-        Command::Unmute(on) => conversation::plain(store, Plain::Unmute, on).await,
+        Command::Archive(on) => conversation::plain(doing, Plain::Archive, on).await,
+        Command::Trash(on) => conversation::plain(doing, Plain::Trash, on).await,
+        Command::Restore(on) => conversation::plain(doing, Plain::Restore, on).await,
+        Command::Spam(on) => conversation::plain(doing, Plain::Spam, on).await,
+        Command::Read(on) => conversation::plain(doing, Plain::Read, on).await,
+        Command::Unread(on) => conversation::plain(doing, Plain::Unread, on).await,
+        Command::Star(on) => conversation::plain(doing, Plain::Star, on).await,
+        Command::Unstar(on) => conversation::plain(doing, Plain::Unstar, on).await,
+        Command::Mute(on) => conversation::plain(doing, Plain::Mute, on).await,
+        Command::Unmute(on) => conversation::plain(doing, Plain::Unmute, on).await,
         Command::Erase { on, consent } => conversation::erase(store, on, *consent).await,
-        Command::Flag { colour, on } => conversation::flag(store, *colour, on).await,
+        Command::Flag { colour, on } => conversation::flag(doing, *colour, on).await,
         Command::Label { verb } => {
             let verb = verb.as_ref().unwrap_or(&conversation::LabelCommand::List);
-            conversation::labels(store, verb).await
+            conversation::labels(doing, verb).await
         }
-        Command::Move { folder, on } => conversation::move_to(store, folder, on).await,
-        Command::Copy { folder, on } => conversation::copy_to(store, folder, on).await,
+        Command::Move { folder, on } => conversation::move_to(doing, folder, on).await,
+        Command::Copy { folder, on } => conversation::copy_to(doing, folder, on).await,
         Command::Remind { thread, when } => {
-            conversation::remind(store, *thread, &when.join(" "), now, clock).await
+            conversation::remind(doing, *thread, &when.join(" "), clock).await
         }
         Command::View { verb } => {
             let verb = verb.as_ref().unwrap_or(&view::ViewCommand::List);
@@ -408,9 +421,10 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         } => {
             let to = groups::everyone(store, to).await?;
             let mut write = store.write().await.map_err(remedy::error)?;
-            let draft = mail_core::compose::forward(&mut write, *message, &to, body, *carry, now)
-                .await
-                .map_err(remedy::error)?;
+            let draft =
+                mail_core::compose::forward(&mut write, *message, &to, body, *carry, now, &writing)
+                    .await
+                    .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::forwarded(&draft))
         }
@@ -463,24 +477,26 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             let cc = groups::everyone(store, cc).await?;
             let bcc = groups::everyone(store, bcc).await?;
             let mut write = store.write().await.map_err(remedy::error)?;
-            let mut made = mail_core::compose::new_sealed_message(
+            let made = mail_core::compose::new_message(
                 &mut write,
                 from.as_deref(),
-                [&to, &cc, &bcc],
-                subject,
-                body,
-                (*receipt, *openpgp, *smime),
+                &mail_core::compose::NewMessage {
+                    to: &to,
+                    cc: &cc,
+                    bcc: &bcc,
+                    subject,
+                    body,
+                    receipt: *receipt,
+                    openpgp: *openpgp,
+                    smime: *smime,
+                    priority: *priority,
+                    delivery: *delivery,
+                },
                 now,
+                &writing,
             )
             .await
             .map_err(remedy::error)?;
-            if *priority != Priority::Normal || *delivery != DeliveryReport::Unrequested {
-                made.draft.priority = *priority;
-                made.draft.delivery = *delivery;
-                mail_core::compose::save(&mut write, &made.draft)
-                    .await
-                    .map_err(remedy::error)?;
-            }
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::composed(&made))
         }
@@ -785,23 +801,6 @@ async fn folder_use(
 ) -> Result<String, String> {
     let account = account_named(store, address).await?;
     let mut write = store.write().await.map_err(remedy::error)?;
-    // Only a folder the server lists, and never the inbox: another would be given the role and
-    // hold nothing.
-    if let Some(path) = path {
-        let listed = mail_core::folder::listed(&mut write, &account)
-            .await
-            .map_err(remedy::error)?;
-        if path.eq_ignore_ascii_case("INBOX")
-            || !listed
-                .iter()
-                .any(|had| had.listed && had.folder.path == path)
-        {
-            return Err(format!(
-                "{path:?} is no folder of {address} that can be {role}; `mailo folder list \
-                 {address}` shows them"
-            ));
-        }
-    }
     mail_core::folder::pick_role(&mut write, &account, role, path)
         .await
         .map_err(remedy::error)?;

@@ -276,7 +276,10 @@ async fn local_folders_send_nothing_and_tell_no_server() {
     assert!(
         client
             .compose()
-            .account_for(Some(presets::LOCAL_FOLDERS))
+            .account_for(
+                Some(presets::LOCAL_FOLDERS),
+                &mail_logic::compose::Writing::PLAIN
+            )
             .await
             .is_err(),
         "local folders were offered as a From"

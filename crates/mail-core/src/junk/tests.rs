@@ -353,20 +353,38 @@ async fn undoing_spam_and_not_spam_leaves_the_counts_as_they_were() {
         b"",
     )
     .await;
-    let spam = crate::act::perform(&store, arriving.thread, Op::Spam)
-        .await
-        .unwrap();
+    let spam = crate::act::perform(
+        &store,
+        mail_domain::On::Conversation(arriving.thread),
+        Op::Spam,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     assert_eq!(counts(&store).await, (before.0 + 1, before.1));
     assert!(crate::act::take_back(&store, &spam).await.is_ok());
     assert_eq!(counts(&store).await, before, "Spam, undone");
 
     // Not Spam: from the Spam folder back out.
-    crate::act::perform(&store, arriving.thread, Op::Spam)
-        .await
-        .unwrap();
-    let restored = crate::act::perform(&store, arriving.thread, Op::Restore)
-        .await
-        .unwrap();
+    crate::act::perform(
+        &store,
+        mail_domain::On::Conversation(arriving.thread),
+        Op::Spam,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    let restored = crate::act::perform(
+        &store,
+        mail_domain::On::Conversation(arriving.thread),
+        Op::Restore,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     // Spam taught spam, then Not Spam turned it to ham.
     assert_eq!(counts(&store).await, (before.0, before.1 + 1));
     assert!(crate::act::take_back(&store, &restored).await.is_ok());
@@ -408,13 +426,25 @@ async fn taking_the_junk_label_off_teaches_not_spam() {
     .unwrap();
     write.commit().await.unwrap();
     let label = label.id;
-    crate::act::perform(&store, arriving.thread, Op::Label(label, Membership::In))
-        .await
-        .unwrap();
+    crate::act::perform(
+        &store,
+        mail_domain::On::Conversation(arriving.thread),
+        Op::Label(label, Membership::In),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     let before = ham().await;
-    let off = crate::act::perform(&store, arriving.thread, Op::Label(label, Membership::Out))
-        .await
-        .unwrap();
+    let off = crate::act::perform(
+        &store,
+        mail_domain::On::Conversation(arriving.thread),
+        Op::Label(label, Membership::Out),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
     assert_eq!(ham().await, before + 1);
     assert!(crate::act::take_back(&store, &off).await.is_ok());
     assert_eq!(ham().await, before);

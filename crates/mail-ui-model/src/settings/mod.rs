@@ -562,6 +562,24 @@ pub struct MailboxSettings {
     pub erase_spam: EraseAfter,
 }
 
+impl ComposeSettings {
+    /// What these settings say of a message as it is started.
+    pub fn writing(&self) -> mail_core::client::compose::Writing {
+        use mail_core::client::compose::{Myself, Writing};
+        Writing {
+            from: Some(self.send_from.trim())
+                .filter(|address| !address.is_empty())
+                .map(str::to_owned),
+            copy_myself: match self.copy_myself {
+                CopyMyself::Off => None,
+                CopyMyself::Cc => Some(Myself::Cc),
+                CopyMyself::Bcc => Some(Myself::Bcc),
+            },
+            signature: self.signature_above_quote.placement(),
+        }
+    }
+}
+
 impl MailboxSettings {
     /// What erasing Trash and Spam does under these settings.
     pub fn erasing(&self) -> mail_core::client::erase::Policy {

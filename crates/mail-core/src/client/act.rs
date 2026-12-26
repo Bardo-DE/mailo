@@ -10,12 +10,12 @@
 
 use crate::client::CallError;
 use crate::error::CoreError;
-use crate::runtime::Logged;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
     Filter, LabelId, MatchCtx, MessageId, On, Op, OpPreview, ThreadSummary, View, ViewId,
 };
+use mail_logic::erase::Delete;
 use mail_logic::undo::Undo;
 use mail_store::not_done::NotDoneId;
 use mail_store::{Generation, Store, StoreError};
@@ -39,9 +39,8 @@ pub trait Act: Send + 'static {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Perform {
     pub ops: Vec<(On, Op)>,
-    /// Whether what an op moved to Trash is erased from there once the server holds it
-    /// ([`crate::erase::mark_deleted`]), for a Delete that means "deletes now".
-    pub then_erase: bool,
+    /// What the person chose Delete to mean, for those of `ops` that are it.
+    pub delete: Delete,
 }
 
 /// What was applied, each with what takes it back, and what was refused, each with why, in the
@@ -57,29 +56,13 @@ impl Act for Perform {
     type Done = Performed;
 
     async fn run(self, store: &Store, now: Timestamp) -> Performed {
-        let Perform { ops, then_erase } = self;
+        let Perform { ops, delete } = self;
         let (mut done, mut refused) = (Vec::new(), Vec::new());
         for (on, op) in ops {
-            let undo = async {
-                let mut write = store.write().await?;
-                let undo = crate::act::perform_in(&mut write, on, op.clone(), now).await?;
-                write.commit().await?;
-                Ok::<_, CoreError>(undo)
-            };
-            match undo.await {
+            match crate::act::perform(store, on, op.clone(), delete, now).await {
                 Ok(undo) => done.push((on, op, undo)),
                 Err(why) => refused.push((on, CallError::from(why))),
             }
-        }
-        if then_erase && done.iter().any(|(_, op, _)| *op == Op::Trash) {
-            let undos: Vec<Undo> = done.iter().map(|(_, _, undo)| undo.clone()).collect();
-            async {
-                let mut write = store.write().await?;
-                crate::erase::mark_deleted(&mut write, &undos, now).await?;
-                write.commit().await
-            }
-            .await
-            .or_log("what was trashed could not be marked");
         }
         Performed { done, refused }
     }

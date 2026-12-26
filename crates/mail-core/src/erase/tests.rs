@@ -325,9 +325,15 @@ async fn deleting_now_erases_once_the_move_has_landed() {
             .await
             .is_empty()
     );
-    let undo = crate::act::perform(&store, thread(3), mail_domain::Op::Trash)
-        .await
-        .expect("moved to Trash");
+    let undo = crate::act::perform(
+        &store,
+        mail_domain::On::Conversation(thread(3)),
+        mail_domain::Op::Trash,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("moved to Trash");
     let mut write = store.write().await.unwrap();
     mark_deleted(&mut write, &[undo], later(0)).await.unwrap();
     write.commit().await.unwrap();

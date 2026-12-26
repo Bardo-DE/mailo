@@ -230,6 +230,7 @@ fn replying_creates_a_draft_addressed_to_the_sender() {
                 ReplyScope::Sender,
                 "one o'clock suits",
                 at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .expect("reply succeeds"),
@@ -257,7 +258,8 @@ fn replying_to_all_keeps_everyone_but_us() {
             ORIGINAL,
             ReplyScope::All,
             "sounds good",
-            at(10)
+            at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap();
@@ -293,6 +295,7 @@ fn the_reply_body_quotes_the_original_beneath_what_was_written() {
             ReplyScope::Sender,
             "one o'clock suits",
             at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap();
@@ -331,7 +334,8 @@ fn a_reply_with_nobody_to_send_it_to_says_so_rather_than_offering_to_send_it() {
                 own,
                 ReplyScope::Sender,
                 "to myself",
-                at(10)
+                at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap(),
@@ -363,6 +367,7 @@ fn the_attribution_line_is_in_the_senders_zone_not_utc() {
             "one o'clock suits",
             at(10),
             &taipei,
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap();
@@ -383,6 +388,7 @@ fn the_attribution_line_is_in_the_senders_zone_not_utc() {
             "one o'clock suits",
             at(10),
             &jiff::tz::TimeZone::UTC,
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap();
@@ -548,7 +554,8 @@ fn a_reply_to_a_message_with_no_body_quotes_nothing_rather_than_the_word_none() 
             id,
             ReplyScope::Sender,
             "later",
-            at(10)
+            at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap();
@@ -574,6 +581,7 @@ fn sending_queues_the_draft_without_touching_the_network() {
             ReplyScope::Sender,
             "one o'clock suits",
             at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap();
@@ -623,6 +631,7 @@ fn the_queued_bytes_are_frozen_against_a_later_edit() {
             ReplyScope::Sender,
             "one o'clock suits",
             at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap();
@@ -665,7 +674,8 @@ fn sending_the_same_draft_twice_is_refused() {
             ORIGINAL,
             ReplyScope::Sender,
             "yes",
-            at(10)
+            at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap();
@@ -713,7 +723,8 @@ fn an_account_with_no_identity_says_so_instead_of_inventing_a_sender() {
             ORIGINAL,
             ReplyScope::Sender,
             "hi",
-            at(10)
+            at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .expect_err("no identity to send as")
@@ -744,7 +755,8 @@ fn drafts_reports_what_is_waiting() {
             ORIGINAL,
             ReplyScope::Sender,
             "yes",
-            at(10)
+            at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap();
@@ -788,7 +800,8 @@ mod discarding {
             ORIGINAL,
             ReplyScope::Sender,
             "never mind",
-            at(10)
+            at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap()
@@ -936,6 +949,7 @@ mod forwarding {
                 "thought you should see this",
                 at(10),
                 &taipei(),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -993,6 +1007,7 @@ mod forwarding {
                     "fyi",
                     compose::Carry::Inline,
                     at(10),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .unwrap(),
@@ -1026,7 +1041,8 @@ mod forwarding {
                 &[],
                 "",
                 at(10),
-                &taipei()
+                &taipei(),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1052,7 +1068,8 @@ mod forwarding {
                 &to(),
                 "",
                 at(10),
-                &taipei()
+                &taipei(),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1190,7 +1207,8 @@ mod forwarding_as_an_attachment {
                 id,
                 &bea(),
                 "see below",
-                at(10)
+                at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1254,7 +1272,8 @@ mod forwarding_as_an_attachment {
                     &bea(),
                     "",
                     compose::Carry::Attached,
-                    at(10)
+                    at(10),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .unwrap(),
@@ -1273,7 +1292,8 @@ mod forwarding_as_an_attachment {
                 id,
                 &bea(),
                 "",
-                at(10)
+                at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap_err()
@@ -1325,7 +1345,8 @@ mod forwarding_as_an_attachment {
                     id,
                     &bea(),
                     "",
-                    at(10)
+                    at(10),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .expect_err(name)
@@ -1371,6 +1392,7 @@ mod signatures {
                 ReplyScope::Sender,
                 "one o'clock suits",
                 at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1402,6 +1424,7 @@ mod signatures {
                 }],
                 "passing this on",
                 at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1456,7 +1479,8 @@ mod signatures {
                     ORIGINAL,
                     ReplyScope::Sender,
                     "hi",
-                    at(10)
+                    at(10),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .unwrap();
@@ -1494,6 +1518,7 @@ mod writing_to_someone_new {
                 "dinner on saturday",
                 "are you free?",
                 at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .expect("a new message needs no original");
@@ -1534,7 +1559,8 @@ mod writing_to_someone_new {
                 &stranger(),
                 "hello",
                 "",
-                at(10)
+                at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1585,14 +1611,17 @@ mod writing_to_someone_new {
             // A command that leaves a draft behind has to say what will finish it.
             let (store, _dir) = seeded().await;
             let out = words::composed(
-                &writing!(store, |write| compose::new_sealed_message(
+                &writing!(store, |write| compose::new_message(
                     &mut write,
                     None,
-                    [&stranger(), &[], &[]],
-                    "dinner on saturday",
-                    "are you free?",
-                    (ReceiptRequest::Unrequested, None, None),
+                    &compose::NewMessage {
+                        to: &stranger(),
+                        subject: "dinner on saturday",
+                        body: "are you free?",
+                        ..Default::default()
+                    },
                     at(10),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .expect("one account needs no --from"),
@@ -1614,14 +1643,17 @@ mod writing_to_someone_new {
                 email: "lee@elsewhere.test".parse().unwrap(),
             }];
             let out = words::composed(
-                &writing!(store, |write| compose::new_sealed_message(
+                &writing!(store, |write| compose::new_message(
                     &mut write,
                     None,
-                    [&stranger(), &[], &blind],
-                    "s",
-                    "",
-                    (ReceiptRequest::Unrequested, None, None),
+                    &compose::NewMessage {
+                        to: &stranger(),
+                        bcc: &blind,
+                        subject: "s",
+                        ..Default::default()
+                    },
                     at(10),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .unwrap(),
@@ -1636,14 +1668,17 @@ mod writing_to_someone_new {
         crate::lane(async move {
             let (store, _dir) = seeded().await;
             let out = words::composed(
-                &writing!(store, |write| compose::new_sealed_message(
+                &writing!(store, |write| compose::new_message(
                     &mut write,
                     None,
-                    [&stranger(), &[], &[]],
-                    "figures",
-                    "",
-                    (ReceiptRequest::Requested, None, None),
+                    &compose::NewMessage {
+                        to: &stranger(),
+                        subject: "figures",
+                        receipt: ReceiptRequest::Requested,
+                        ..Default::default()
+                    },
                     at(10),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .unwrap(),
@@ -1666,7 +1701,8 @@ mod writing_to_someone_new {
                 &stranger(),
                 "Re: lunch",
                 "",
-                at(10)
+                at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1692,6 +1728,7 @@ mod writing_to_someone_new {
                 "hello",
                 "hi there",
                 at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1750,9 +1787,14 @@ mod choosing_the_sender {
             // looks fine to the sender and wrong to everyone who receives it.
             let (store, _dir) = seeded().await;
             also(&store).await;
-            let refused = in_read!(store, |read| compose::account_for(&mut read, None).await)
-                .expect_err("a guess is not an answer")
-                .to_string();
+            let refused = in_read!(store, |read| compose::account_for(
+                &mut read,
+                None,
+                &mail_logic::compose::Writing::PLAIN
+            )
+            .await)
+            .expect_err("a guess is not an answer")
+            .to_string();
             assert!(refused.contains("me@example.test"), "{refused}");
             assert!(refused.contains("work@example.test"), "{refused}");
         });
@@ -1766,7 +1808,8 @@ mod choosing_the_sender {
             assert_eq!(
                 in_read!(store, |read| compose::account_for(
                     &mut read,
-                    Some("work@example.test")
+                    Some("work@example.test"),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .unwrap(),
@@ -1776,7 +1819,8 @@ mod choosing_the_sender {
             assert_eq!(
                 in_read!(store, |read| compose::account_for(
                     &mut read,
-                    Some("WORK@example.test")
+                    Some("WORK@example.test"),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .unwrap(),
@@ -1792,7 +1836,8 @@ mod choosing_the_sender {
             also(&store).await;
             let refused = in_read!(store, |read| compose::account_for(
                 &mut read,
-                Some("nobody@example.test")
+                Some("nobody@example.test"),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .expect_err("that is not an account")
@@ -1815,7 +1860,8 @@ mod choosing_the_sender {
                 &[],
                 "",
                 "",
-                at(10)
+                at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1854,7 +1900,8 @@ mod choosing_the_sender {
                 &[],
                 "",
                 "",
-                at(10)
+                at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -1892,6 +1939,7 @@ mod carrying_a_file {
             "the report",
             "here it is",
             at(10),
+            &mail_logic::compose::Writing::PLAIN
         )
         .await)
         .unwrap()
@@ -2365,7 +2413,8 @@ mod inline_images {
                     ORIGINAL,
                     ReplyScope::Sender,
                     "",
-                    at(10)
+                    at(10),
+                    &mail_logic::compose::Writing::PLAIN
                 )
                 .await)
                 .unwrap();
@@ -2404,7 +2453,8 @@ mod inline_images {
                 ORIGINAL,
                 ReplyScope::Sender,
                 "",
-                at(10)
+                at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();
@@ -2439,7 +2489,8 @@ mod inline_images {
                 ORIGINAL,
                 ReplyScope::Sender,
                 "",
-                at(10)
+                at(10),
+                &mail_logic::compose::Writing::PLAIN
             )
             .await)
             .unwrap();

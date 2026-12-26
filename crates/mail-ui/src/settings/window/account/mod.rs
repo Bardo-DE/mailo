@@ -383,7 +383,7 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
             if !row.is_local() {
                 edit::FolderRoles { row: row.clone() }
             }
-            if matches!(row.plan.incoming, mail_domain::Incoming::Graph) {
+            if row.plan.incoming.caps().relayed {
                 FormSection {
                     super::push_relay::PushRelay { row: row.clone() }
                 }

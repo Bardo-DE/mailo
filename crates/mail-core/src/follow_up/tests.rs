@@ -270,7 +270,8 @@ async fn queued(store: &Store, in_reply_to: Option<MessageId>) -> Draft {
         &[],
         "Checking in",
         "Any news?",
-        day(0)
+        day(0),
+        &mail_logic::compose::Writing::PLAIN
     )
     .await
     .unwrap());

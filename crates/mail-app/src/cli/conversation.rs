@@ -8,10 +8,11 @@ use jiff::tz::TimeZone;
 use mail_core::Store;
 use mail_core::error::CoreError;
 use mail_domain::{
-    AccountId, FollowUp, Hue, LabelId, Membership, Mute, Op, ReadState, Star, ThreadId,
+    AccountId, FollowUp, Hue, LabelId, Membership, Mute, On, Op, ReadState, Star, ThreadId,
     ThreadSummary,
 };
 use mail_logic::act::Refused;
+use mail_logic::erase::Delete;
 use mail_logic::when::{HourCycle, Stamp, stamp};
 
 /// The conversations a command is given, one or more.
@@ -123,15 +124,23 @@ impl Plain {
     }
 }
 
+/// What an act is done with: the store, what the person chose Delete to mean, and when.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Doing<'a> {
+    pub store: &'a Store,
+    pub delete: Delete,
+    pub now: Timestamp,
+}
+
 /// Do `act` to each of `on`, in order: one that is so already is left alone, and one it is not for
 /// is refused.
-pub(super) async fn plain(store: &Store, act: Plain, on: &Threads) -> Result<String, String> {
-    each(store, on, act.done(), async |_| Ok(act.op())).await
+pub(super) async fn plain(doing: Doing<'_>, act: Plain, on: &Threads) -> Result<String, String> {
+    each(doing, on, act.done(), async |_| Ok(act.op())).await
 }
 
 /// `mailo flag`.
 pub(super) async fn flag(
-    store: &Store,
+    doing: Doing<'_>,
     colour: FlagColour,
     on: &Threads,
 ) -> Result<String, String> {
@@ -139,29 +148,30 @@ pub(super) async fn flag(
         FlagColour::None => "flag taken off",
         _ => "flagged",
     };
-    each(store, on, done, async |_| Ok(colour.op())).await
+    each(doing, on, done, async |_| Ok(colour.op())).await
 }
 
 /// `mailo move`: out of the inbox and into the folder, or label, called `name`.
-pub(super) async fn move_to(store: &Store, name: &str, on: &Threads) -> Result<String, String> {
-    each(store, on, &format!("moved to {name}"), async |summary| {
-        let label = place_named(store, &summary.account, name).await?;
+pub(super) async fn move_to(doing: Doing<'_>, name: &str, on: &Threads) -> Result<String, String> {
+    each(doing, on, &format!("moved to {name}"), async |summary| {
+        let label = place_named(doing.store, &summary.account, name).await?;
         Ok(Op::File(label))
     })
     .await
 }
 
 /// `mailo copy`: into the folder, or label, called `name`, and where it was too.
-pub(super) async fn copy_to(store: &Store, name: &str, on: &Threads) -> Result<String, String> {
-    each(store, on, &format!("copied to {name}"), async |summary| {
-        let label = place_named(store, &summary.account, name).await?;
+pub(super) async fn copy_to(doing: Doing<'_>, name: &str, on: &Threads) -> Result<String, String> {
+    each(doing, on, &format!("copied to {name}"), async |summary| {
+        let label = place_named(doing.store, &summary.account, name).await?;
         Ok(Op::Copy(label))
     })
     .await
 }
 
 /// `mailo label …`.
-pub(super) async fn labels(store: &Store, command: &LabelCommand) -> Result<String, String> {
+pub(super) async fn labels(doing: Doing<'_>, command: &LabelCommand) -> Result<String, String> {
+    let store = doing.store;
     match command {
         LabelCommand::List => {
             let mut read = store.read().await.map_err(remedy::error)?;
@@ -193,19 +203,19 @@ pub(super) async fn labels(store: &Store, command: &LabelCommand) -> Result<Stri
             Ok(format!("made label {name:?} on {account}\n"))
         }
         LabelCommand::Add { name, on } => {
-            each(store, on, &format!("labelled {name}"), async |summary| {
-                let label = label_named(store, &summary.account, name).await?;
+            each(doing, on, &format!("labelled {name}"), async |summary| {
+                let label = label_named(doing.store, &summary.account, name).await?;
                 Ok(Op::Label(label, Membership::In))
             })
             .await
         }
         LabelCommand::Remove { name, on } => {
             each(
-                store,
+                doing,
                 on,
                 &format!("label {name} taken off"),
                 async |summary| {
-                    let label = label_named(store, &summary.account, name).await?;
+                    let label = label_named(doing.store, &summary.account, name).await?;
                     Ok(Op::Label(label, Membership::Out))
                 },
             )
@@ -216,12 +226,12 @@ pub(super) async fn labels(store: &Store, command: &LabelCommand) -> Result<Stri
 
 /// `mailo remind`: come back at the time `when` names unless somebody answers, or `off`.
 pub(super) async fn remind(
-    store: &Store,
+    doing: Doing<'_>,
     thread: ThreadId,
     when: &str,
-    now: Timestamp,
     clock: HourCycle,
 ) -> Result<String, String> {
+    let now = doing.now;
     let zone = TimeZone::system();
     let (op, done) = if when.eq_ignore_ascii_case("off") {
         (
@@ -248,7 +258,7 @@ pub(super) async fn remind(
     let on = Threads {
         threads: vec![thread],
     };
-    each(store, &on, &done, async |_| Ok(op.clone())).await
+    each(doing, &on, &done, async |_| Ok(op.clone())).await
 }
 
 /// `mailo erase`: delete for good what the conversations hold in Trash or Spam.
@@ -269,7 +279,7 @@ pub(super) async fn erase(
         let gone = async {
             let summary = summary_of(store, *thread).await?;
             let mut write = store.write().await.map_err(remedy::error)?;
-            let gone = mail_core::act::destroy(&mut write, mail_domain::On::Conversation(*thread))
+            let gone = mail_core::act::destroy(&mut write, On::Conversation(*thread))
                 .await
                 .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
@@ -290,7 +300,7 @@ pub(super) async fn erase(
 /// it was so already. It stops at the first that cannot be done; the ones before it are
 /// done, and said.
 async fn each(
-    store: &Store,
+    doing: Doing<'_>,
     on: &Threads,
     done: &str,
     op: impl AsyncFn(&ThreadSummary) -> Result<Op, String>,
@@ -298,8 +308,10 @@ async fn each(
     let mut out = String::new();
     for thread in &on.threads {
         let changed = async {
+            let Doing { store, delete, now } = doing;
             let summary = summary_of(store, *thread).await?;
-            match mail_core::act::perform(store, *thread, op(&summary).await?).await {
+            let on = On::Conversation(*thread);
+            match mail_core::act::perform(store, on, op(&summary).await?, delete, now).await {
                 Ok(_) => Ok::<_, String>((summary, true)),
                 Err(CoreError::Act(Refused::Already)) => Ok((summary, false)),
                 Err(why) => Err(remedy::error(why)),

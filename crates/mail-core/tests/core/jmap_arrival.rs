@@ -222,9 +222,15 @@ async fn a_muted_conversations_reply_arrives_read_and_archived_on_a_jmap_account
     s.pass().await;
     let thread = s.held(1).await.thread;
     assert!(
-        mail_core::act::perform(&s.store, thread, Op::SetMute(Mute::Muted))
-            .await
-            .is_ok()
+        mail_core::act::perform(
+            &s.store,
+            mail_domain::On::Conversation(thread),
+            Op::SetMute(Mute::Muted),
+            mail_logic::erase::Delete::ToTrash,
+            jiff::Timestamp::now()
+        )
+        .await
+        .is_ok()
     );
 
     let reply = s.fake.state.lock().unwrap().deliver(
@@ -252,10 +258,17 @@ async fn a_muted_conversations_reply_arrives_read_and_archived_on_a_jmap_account
 async fn a_rules_reply_is_sent_by_a_jmap_account_in_the_pass_that_brought_the_mail() {
     let s = setup().await;
     in_write!(s.store, |write| {
-        let kept =
-            mail_core::compose::draft_new(&mut write, account(), &[], "", "Back soon.", now())
-                .await
-                .unwrap();
+        let kept = mail_core::compose::draft_new(
+            &mut write,
+            account(),
+            &[],
+            "",
+            "Back soon.",
+            now(),
+            &mail_logic::compose::Writing::PLAIN,
+        )
+        .await
+        .unwrap();
         mail_core::template::save(&mut write, kept.id, "Away", now())
             .await
             .unwrap()

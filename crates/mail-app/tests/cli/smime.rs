@@ -678,14 +678,18 @@ mod sending {
         let _serial = serial().await;
         let (store, _dir) = seeded().await;
         let composed = mail_core::fixtures::in_write!(store, |write| {
-            compose::new_sealed_message(
+            compose::new_message(
                 &mut write,
                 None,
-                [&to(&[BEA]), &[], &[]],
-                "hi",
-                "body",
-                (ReceiptRequest::Unrequested, None, Some(Mode::Encrypt)),
+                &compose::NewMessage {
+                    to: &to(&[BEA]),
+                    subject: "hi",
+                    body: "body",
+                    smime: Some(Mode::Encrypt),
+                    ..Default::default()
+                },
                 now(),
+                &mail_logic::compose::Writing::PLAIN,
             )
             .await
             .unwrap()

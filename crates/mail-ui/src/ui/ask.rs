@@ -124,7 +124,11 @@ async fn archive(thread: ThreadId, window: Window) {
 async fn compose(link: &mail_ui_model::ask::Mailto, window: Window) {
     let client = mail_ui_kit::live::client();
     let from = mail_ui_kit::ops::writes_from(&client, window.shell).await;
-    match link.draft(&client, from, jiff::Timestamp::now()).await {
+    let writing = mail_ui_kit::prefs::current().compose.writing();
+    match link
+        .draft(&client, from, jiff::Timestamp::now(), &writing)
+        .await
+    {
         Ok(id) => match client.stored().draft(id).await {
             Ok(draft) => {
                 let mut shell = window.shell;

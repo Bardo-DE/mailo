@@ -1,9 +1,7 @@
 use super::*;
 use crate::support_tests::{account, at, caps, message, remember};
 use mail_store::outbox::Settle;
-use mail_store::testing::{
-    add, clear_outbox, folders, label, open, outbox_ops, refuse_outbox_writes,
-};
+use mail_store::testing::{add, clear_outbox, folders, open, outbox_ops, refuse_outbox_writes};
 use tempfile::TempDir;
 
 /// The messages of the conversation `thread`.
@@ -54,7 +52,12 @@ async fn store_with_a_copy_target() -> (TempDir, Store, ThreadId, LabelId) {
     // there has nothing to tell the server about.
     folders(&store, &account(), &["INBOX"]).await;
     addressed(&store, 1, 1).await;
-    let projects = label(&store, &account(), "Projects").await;
+    folders(&store, &account(), &["Projects"]).await;
+    let mut write = store.write().await.unwrap();
+    let projects = crate::folder::label_of(&mut write, &account(), "Projects", at(1))
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
     let thread = message(1, "", "", 0, ReadState::Read, Star::Unstarred).thread;
     (dir, store, thread, projects)
 }
@@ -88,9 +91,15 @@ async fn a_copy_is_taken_back_only_while_it_is_still_waiting_for_the_server() {
             .all(|m| m.labels.contains(&projects))
     };
 
-    let waiting = perform(&store, thread, Op::Copy(projects))
-        .await
-        .expect("copied");
+    let waiting = perform(
+        &store,
+        mail_domain::On::Conversation(thread),
+        Op::Copy(projects),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("copied");
     assert_eq!(copies_queued(&store).await, 1);
     assert!(in_projects(&store).await);
     assert!(
@@ -104,9 +113,15 @@ async fn a_copy_is_taken_back_only_while_it_is_still_waiting_for_the_server() {
         "still queued after its undo"
     );
 
-    let sent = perform(&store, thread, Op::Copy(projects))
-        .await
-        .expect("copied again");
+    let sent = perform(
+        &store,
+        mail_domain::On::Conversation(thread),
+        Op::Copy(projects),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("copied again");
     // The server took it: nothing waits.
     clear_outbox(&store).await;
     assert!(
@@ -149,15 +164,27 @@ async fn queued(store: &Store) -> usize {
 #[tokio::test]
 async fn an_act_on_an_account_with_a_server_queues_its_half_and_one_without_queues_none() {
     let (_dir, server, thread, _) = store_with_a_copy_target().await;
-    perform(&server, thread, Op::Archive)
-        .await
-        .expect("archived");
+    perform(
+        &server,
+        mail_domain::On::Conversation(thread),
+        Op::Archive,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("archived");
     assert_eq!(queued(&server).await, 1);
 
     let (_dir, local, thread) = local_store().await;
-    let undo = perform(&local, thread, Op::Archive)
-        .await
-        .expect("archived");
+    let undo = perform(
+        &local,
+        mail_domain::On::Conversation(thread),
+        Op::Archive,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("archived");
     assert_eq!(
         queued(&local).await,
         0,
@@ -170,7 +197,15 @@ async fn an_act_on_an_account_with_a_server_queues_its_half_and_one_without_queu
 #[tokio::test]
 async fn a_deletion_on_an_account_without_a_server_tells_no_one() {
     let (_dir, store, thread) = local_store().await;
-    let trashed = perform(&store, thread, Op::Trash).await.expect("trashed");
+    let trashed = perform(
+        &store,
+        mail_domain::On::Conversation(thread),
+        Op::Trash,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("trashed");
     assert!(trashed.remote.is_none() || queued(&store).await == 0);
     let gone = destroyed(&store, thread).await.expect("deleted");
     assert_eq!(gone.len(), 1);
@@ -187,7 +222,15 @@ async fn a_deletion_on_an_account_without_a_server_tells_no_one() {
 #[tokio::test]
 async fn a_deletion_is_queued_with_the_addresses_it_removes() {
     let (_dir, store, thread, _) = store_with_a_copy_target().await;
-    perform(&store, thread, Op::Trash).await.expect("trashed");
+    perform(
+        &store,
+        mail_domain::On::Conversation(thread),
+        Op::Trash,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("trashed");
     clear_outbox(&store).await;
     let gone = destroyed(&store, thread).await.expect("deleted");
     assert_eq!(gone.len(), 1);
@@ -232,12 +275,24 @@ async fn taking_back_a_move_withdraws_its_own_entry_and_no_other() {
     remember(&store, 2, "Other", "Body", 1).await;
     addressed(&store, 2, 2).await;
     let other = message(2, "", "", 0, ReadState::Read, Star::Unstarred).thread;
-    let first = perform(&store, thread, Op::File(projects))
-        .await
-        .expect("filed");
-    perform(&store, other, Op::File(projects))
-        .await
-        .expect("filed");
+    let first = perform(
+        &store,
+        mail_domain::On::Conversation(thread),
+        Op::File(projects),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("filed");
+    perform(
+        &store,
+        mail_domain::On::Conversation(other),
+        Op::File(projects),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("filed");
     assert_eq!(queued(&store).await, 2);
     assert!(take_back(&store, &first).await.is_ok());
     let left = outbox_ops(&store, &account()).await;
@@ -257,12 +312,24 @@ async fn taking_back_a_move_withdraws_its_own_entry_and_no_other() {
 #[tokio::test]
 async fn a_move_stays_queued_when_a_later_operation_acts_on_the_same_message() {
     let (_dir, store, thread, projects) = store_with_a_copy_target().await;
-    let filed = perform(&store, thread, Op::File(projects))
-        .await
-        .expect("filed");
-    perform(&store, thread, Op::SetRead(ReadState::Unread))
-        .await
-        .expect("marked");
+    let filed = perform(
+        &store,
+        mail_domain::On::Conversation(thread),
+        Op::File(projects),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("filed");
+    perform(
+        &store,
+        mail_domain::On::Conversation(thread),
+        Op::SetRead(ReadState::Unread),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("marked");
     assert_eq!(queued(&store).await, 2);
     assert!(take_back(&store, &filed).await.is_ok());
     let ops = outbox_ops(&store, &account()).await;
@@ -276,9 +343,15 @@ async fn a_move_stays_queued_when_a_later_operation_acts_on_the_same_message() {
 #[tokio::test]
 async fn a_move_the_server_has_been_tried_with_is_not_withdrawn() {
     let (_dir, store, thread, projects) = store_with_a_copy_target().await;
-    let filed = perform(&store, thread, Op::File(projects))
-        .await
-        .expect("filed");
+    let filed = perform(
+        &store,
+        mail_domain::On::Conversation(thread),
+        Op::File(projects),
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("filed");
     let mut write = store.write().await.unwrap();
     let entry = mail_store::outbox::due(&mut write, &account(), queue_horizon())
         .await
@@ -311,9 +384,15 @@ async fn an_act_or_an_undo_the_server_cannot_be_told_is_not_done_here_either() {
     let (_dir, store, thread, _) = store_with_a_copy_target().await;
     let role = async |store: &Store| messages_of(store, thread).await[0].mailbox;
 
-    let archived = perform(&store, thread, Op::Archive)
-        .await
-        .expect("archived");
+    let archived = perform(
+        &store,
+        mail_domain::On::Conversation(thread),
+        Op::Archive,
+        mail_logic::erase::Delete::ToTrash,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("archived");
     // The server took it, so its undo has to be queued too.
     clear_outbox(&store).await;
     let there = role(&store).await;
@@ -328,7 +407,15 @@ async fn an_act_or_an_undo_the_server_cannot_be_told_is_not_done_here_either() {
     let (_dir, store, thread, _) = store_with_a_copy_target().await;
     refuse_outbox_writes(&store).await;
     assert!(
-        perform(&store, thread, Op::Archive).await.is_err(),
+        perform(
+            &store,
+            mail_domain::On::Conversation(thread),
+            Op::Archive,
+            mail_logic::erase::Delete::ToTrash,
+            jiff::Timestamp::now()
+        )
+        .await
+        .is_err(),
         "said to be done"
     );
     assert_eq!(

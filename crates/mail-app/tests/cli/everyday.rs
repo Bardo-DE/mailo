@@ -516,3 +516,48 @@ async fn a_rule_moves_in_the_order() {
     let said = at.says("rules").await;
     assert!(said.find("second") < said.find("first"), "{said}");
 }
+
+/// What the person chose in Settings holds for a message begun here and for Delete, as it does in
+/// the window.
+#[tokio::test]
+async fn a_command_does_as_the_settings_say() {
+    let at = Terminal::open().await;
+    let blind = async || {
+        let mut read = at.store.read().await.unwrap();
+        let drafts = mail_core::read::drafts(&mut read, &acct_account())
+            .await
+            .unwrap();
+        drafts.iter().map(|draft| draft.bcc.len()).sum::<usize>()
+    };
+    let erased_soon = async || {
+        let mut read = at.store.read().await.unwrap();
+        mail_core::fixtures::seed::erased_soon(&mut read, ASKING).await
+    };
+    at.says("reply MESSAGE").await;
+    assert_eq!(blind().await, 0);
+    at.says("trash THREAD").await;
+    assert!(!erased_soon().await, "Delete moves to Trash");
+    at.says("restore THREAD").await;
+
+    std::fs::write(
+        at.dir.path().join("settings.toml"),
+        "[compose]\ncopy_myself = \"bcc\"\n[mailboxes]\ndelete = \"now\"\n",
+    )
+    .unwrap();
+    at.says("reply MESSAGE").await;
+    assert_eq!(blind().await, 1, "a copy to myself");
+    at.says("trash THREAD").await;
+    assert!(erased_soon().await, "Delete deletes now");
+}
+
+#[tokio::test]
+async fn a_folder_the_server_does_not_list_is_given_no_role() {
+    let at = Terminal::open().await;
+    at.says("folder use me@example.test archive Trips").await;
+    for path in ["INBOX", "Nowhere"] {
+        let why = at
+            .refuses(&format!("folder use me@example.test archive {path}"))
+            .await;
+        assert!(why.contains(path), "{why}");
+    }
+}

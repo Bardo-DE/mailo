@@ -295,7 +295,7 @@ fn Opened(boot: Booted) -> Element {
     // Whom to ask to sign in again, once the links have all said how they stand.
     super::reauth::use_reauth();
     // The unread count on the dock or the Dash, when the window was launched with one.
-    super::launcher_count::use_launcher_count(shell);
+    super::launcher_count::use_launcher_count();
     // Trash and Spam erased after the time Settings gives them, and Delete's under "deletes now".
     super::erase::use_eraser(shell);
     // A newer mailo, looked for and downloaded in the background, ready for the next restart.

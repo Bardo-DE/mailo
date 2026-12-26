@@ -435,7 +435,7 @@ impl Stored<'_> {
         self.0
             .on_runtime(async move |client| {
                 let mut write = client.store().write().await?;
-                mail_store::folder::pick_role(&mut write, &account, role, path.as_deref()).await?;
+                crate::folder::pick_role(&mut write, &account, role, path.as_deref()).await?;
                 write.commit().await?;
                 Ok(())
             })

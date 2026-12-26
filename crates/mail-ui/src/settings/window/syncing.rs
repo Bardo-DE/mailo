@@ -8,7 +8,6 @@
 
 use dioxus::prelude::*;
 use mail_core::client::offline::{self, Every, Kept, Remove, Window};
-use mail_domain::Incoming;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::AccountRow;
@@ -60,13 +59,6 @@ fn items<T: Copy + PartialEq + 'static>(
     all.into_iter()
         .map(|one| MenuItem::new(one, label(one)))
         .collect()
-}
-
-/// Whether picking `chosen` for Remove from Server must be confirmed first: it deletes mail from
-/// the server, which nothing here can bring back, so any choice but Never, other than the one
-/// already kept, asks.
-pub fn asks_first(kept: Remove, chosen: Remove) -> bool {
-    chosen != Remove::Never && chosen != kept
 }
 
 /// What the confirmation of `chosen` says.
@@ -129,7 +121,7 @@ pub fn Syncing(row: AccountRow) -> Element {
         let kept = kept.read();
         (kept.every_of(&id), kept.window_of(&id), kept.remove_of(&id))
     };
-    let pop3 = matches!(row.plan.incoming, Incoming::Pop3 { .. });
+    let removes = row.plan.incoming.caps().removes_from_server;
     let (on_every, on_window, on_remove) = (id.clone(), id.clone(), id);
     let (dirs_every, dirs_window, dirs_remove) = (dirs.clone(), dirs.clone(), dirs.clone());
     let (confirm_remove, confirm_dirs) = (on_remove.clone(), dirs);
@@ -154,14 +146,14 @@ pub fn Syncing(row: AccountRow) -> Element {
                 },
             }
         }
-        if pop3 {
+        if removes {
             FieldRow { label: copy::fields::REMOVE_FROM_SERVER,
                 PopUpButton::<Remove> {
                     items: items(&Remove::CHOICES, remove, remove_label),
                     value: Some(remove),
                     common: Common { aria_label: Some(copy::fields::REMOVE_FROM_SERVER.to_owned()), ..Common::default() },
                     onpick: move |one: Remove| {
-                        if asks_first(remove, one) {
+                        if one.asks_first(remove) {
                             asking.set(Some(one));
                         } else {
                             save(dirs_remove.as_ref(), held, |kept: Kept| kept.with_remove(on_remove.clone(), one));

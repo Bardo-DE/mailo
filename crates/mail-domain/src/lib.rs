@@ -88,7 +88,7 @@ pub use id::{
     AccountId, AccountIdError, ChangeId, DraftId, IdentityId, LabelId, MessageId, OutboxId, RuleId,
     SignatureId, TemplateId, ThreadId, ViewId,
 };
-pub use incoming::Caps;
+pub use incoming::{Caps, Filing};
 pub use ingest::{Fetched, Import, Ingest, Kept};
 pub use invite::{Attendance, InviteAnswer};
 pub use jmap_id::{
