@@ -93,6 +93,17 @@ impl Unkept {
     }
 }
 
+/// Say whether `change`, which answers whether it was kept, was refused; it answers nothing when
+/// a later change has taken its place. The task is the window's and not the page's, so a refusal
+/// is said even when the page is drawn again, or the signature has gone, before it comes.
+fn keep(unkept: Unkept, change: impl Future<Output = Option<bool>> + 'static) {
+    dioxus::core::spawn_forever(async move {
+        if let Some(kept) = change.await {
+            unkept.set(!kept);
+        }
+    });
+}
+
 /// The signature New Signature just made, whose page puts the keyboard in its name once.
 #[derive(Clone, Copy)]
 struct Fresh(Signal<Option<SignatureId>>);
@@ -120,7 +131,8 @@ fn sending(rows: Vec<AccountRow>, sending: &[(String, AccountId)]) -> Vec<Accoun
 /// signature's page over those.
 #[component]
 pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
-    use_context_provider(|| Refusals(Signal::new(Vec::new())));
+    // The window's, as the tasks that write it are (see `keep`).
+    use_context_provider(|| Refusals(Signal::new_in_scope(Vec::new(), ScopeId::ROOT)));
     use_context_provider(|| Fresh(Signal::new(None)));
     let path = shell.read().signatures_pane.clone();
     let rows = use_account_rows();
@@ -434,6 +446,7 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
     // turns, in the order of the edits, and one whose edit is no longer the latest leaves the
     // keeping to the latest: so the words kept are the last typed, however the writes are timed.
     let mut kept_at = use_signal(|| 0u64);
+    let latest = use_hook(|| std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)));
     let turns = use_hook(|| std::sync::Arc::new(tokio::sync::Mutex::new(())));
     use_effect(move || {
         let edits = page.read().edits;
@@ -441,21 +454,23 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
             return;
         }
         kept_at.set(edits);
+        latest.store(edits, std::sync::atomic::Ordering::SeqCst);
+        let latest = std::sync::Arc::clone(&latest);
+        let doc = page.peek().session.doc.clone();
+        let client = mail_ui_kit::live::client();
         let turns = std::sync::Arc::clone(&turns);
-        spawn(async move {
+        keep(unkept, async move {
             let _turn = turns.lock().await;
-            if page.peek().edits != edits {
-                return;
+            if latest.load(std::sync::atomic::Ordering::SeqCst) != edits {
+                return None;
             }
-            let doc = page.peek().session.doc.clone();
-            let client = mail_ui_kit::live::client();
             // Kept, or not: the words stay on the page either way, and the next edit tries again.
             let kept = client
                 .signing()
                 .write(id, &doc)
                 .await
                 .or_log("the signature's words were not kept");
-            unkept.set(kept.is_none());
+            Some(kept.is_some())
         });
     });
     let default_row = |purpose: SignatureUse, label: &'static str| {
@@ -471,14 +486,14 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                         value: if on { Check::On } else { Check::Off },
                         on_toggle: EventHandler::new(move |_| {
                             let next = if on { IsDefault::Alternate } else { IsDefault::Default };
-                            spawn(async move {
-                                let client = mail_ui_kit::live::client();
+                            let client = mail_ui_kit::live::client();
+                            keep(unkept, async move {
                                 let made = client
                                     .signing()
                                     .make_default(id, purpose, next)
                                     .await
                                     .or_log("the signature's default was not kept");
-                                unkept.set(made.is_none());
+                                Some(made.is_some())
                             });
                         }),
                     },
@@ -507,14 +522,14 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                         oninput: move |now: String| {
                             typed.set(now.clone());
                             // As above: the name stays as typed, and the next key tries again.
-                            spawn(async move {
-                                let client = mail_ui_kit::live::client();
+                            let client = mail_ui_kit::live::client();
+                            keep(unkept, async move {
                                 let kept = client
                                     .signing()
                                     .rename(id, &now)
                                     .await
                                     .or_log("the signature's name was not kept");
-                                unkept.set(kept.is_none());
+                                Some(kept.is_some())
                             });
                         },
                     }

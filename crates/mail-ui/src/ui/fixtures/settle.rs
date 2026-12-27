@@ -13,7 +13,7 @@
 
 use super::dom::{Seen, rebuild_into};
 use base_machine::time::clock::VirtualClock;
-use dioxus::core::{NoOpMutations, VirtualDom};
+use dioxus::core::VirtualDom;
 use std::time::Duration;
 
 /// Render whatever the dom has pending until it has been quiet for 80 ms, for at most twelve
@@ -37,8 +37,9 @@ pub(in crate::ui) async fn settle_quiet_seen(dom: &mut VirtualDom) -> Seen {
             left -= 1;
         }
     }
-    dom.render_immediate(&mut NoOpMutations);
-    seen
+    let mut last = Seen::default();
+    dom.render_immediate(&mut last);
+    seen.merge(last)
 }
 
 /// How long the dom is quiet before it is settled, once its store is.

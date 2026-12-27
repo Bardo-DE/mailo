@@ -385,7 +385,7 @@ async fn a_rule_can_match_any_of_its_conditions_and_notify() {
         added.one("aria-label", copy::fields::SUBJECT),
         "urgent",
     );
-    let joined = landed(&mut dom, Seen::default()).await.merge(added);
+    let joined = landed(&mut dom, Seen::default()).await.onto(added);
     // Any: the second segment of the Match control.
     click(
         &mut dom,

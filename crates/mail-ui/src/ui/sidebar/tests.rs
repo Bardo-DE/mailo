@@ -243,17 +243,15 @@ fn attributes(raw: &str) -> Vec<(String, String)> {
 #[tokio::test]
 async fn a_label_row_offers_edit_label_on_a_right_click_and_has_no_overflow_button() {
     use crate::ui::fixtures::{
-        dispatching, menu_names, rebuild_into, right_click, settle_until, work,
+        WAIT_BOUND, dispatching, menu_names, rebuild_into, right_click, settle_quiet_seen,
+        settle_until, work,
     };
     dispatching();
     let built = work().await;
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
-    let (quiet, bound) = (
-        std::time::Duration::from_millis(80),
-        std::time::Duration::from_secs(20),
-    );
+    let (quiet, bound) = (std::time::Duration::from_millis(80), WAIT_BOUND);
     let mut seen = rebuild_into(&mut dom);
     // Every render is kept, as a row drawn again has another element to press.
     settle_until(&mut dom, &mut seen, quiet, bound, |dom| {
@@ -270,6 +268,8 @@ async fn a_label_row_offers_edit_label_on_a_right_click_and_has_no_overflow_butt
         "a menu open before any right click"
     );
 
+    // The row is a label's, with a menu, once its label is read.
+    let seen = seen.merge(settle_quiet_seen(&mut dom).await);
     let row = seen.one("data-place", "spec");
     let mut menu = right_click(&mut dom, row);
     settle_until(&mut dom, &mut menu, quiet, bound, |dom| {

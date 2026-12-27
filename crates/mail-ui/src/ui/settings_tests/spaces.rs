@@ -63,7 +63,7 @@ async fn a_colour_and_a_theme_picked_are_written() {
         PRESETS[2].dots,
         "the colour was not kept"
     );
-    let seen = settled(&mut dom).await.merge(seen);
+    let seen = settled(&mut dom).await.onto(seen);
     // System, Light, Dark.
     click(
         &mut dom,
@@ -109,7 +109,7 @@ async fn a_new_space_is_added_only_by_create_space() {
         seen.one("aria-label", copy::fields::SPACE_NAME),
         "Travel",
     )
-    .merge(seen);
+    .onto(seen);
     click(
         &mut dom,
         seen.one("aria-label", copy::controls::CREATE_SPACE),
@@ -144,7 +144,7 @@ async fn a_new_space_left_or_unnamed_is_not_added() {
         seen.one("aria-label", copy::fields::SPACE_NAME),
         " ",
     )
-    .merge(seen);
+    .onto(seen);
     let page = dioxus_ssr::render(&dom);
     assert!(
         page.contains(copy::errors::SPACE_NEEDS_A_NAME),
@@ -187,7 +187,7 @@ async fn a_new_space_can_be_deleted_after_asking() {
         seen.one("aria-label", copy::controls::CREATE_SPACE),
     )
     .merge(settled(&mut dom).await)
-    .merge(seen);
+    .onto(seen);
     let name = format!("Space {}", before + 1);
     let mut opened = click(
         &mut dom,
@@ -203,7 +203,7 @@ async fn a_new_space_can_be_deleted_after_asking() {
         |dom| dioxus_ssr::render(dom).contains(&ask),
     )
     .await;
-    let seen = opened.merge(seen);
+    let seen = opened.onto(seen);
     let delete = seen.one("aria-label", &ask);
     let seen = click(&mut dom, delete).merge(settled(&mut dom).await);
     assert_eq!(on_disk(&built).count(), before + 1, "deleted before asking");

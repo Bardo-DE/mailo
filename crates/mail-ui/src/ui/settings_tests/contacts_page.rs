@@ -125,13 +125,13 @@ async fn a_group_is_made_and_given_members_from_its_page() {
         .find(|group| group.members.is_empty())
         .expect("the new group")
         .clone();
-    let seen = type_into(&mut dom, seen.one("id", "group-name"), "Team").merge(seen);
+    let seen = type_into(&mut dom, seen.one("id", "group-name"), "Team").onto(seen);
     let seen = type_into(
         &mut dom,
         seen.one("id", "group-add"),
         "ada@example.test, bob@example.test",
     )
-    .merge(seen);
+    .onto(seen);
     let mut seen = click(&mut dom, seen.one("id", "group-add-button"));
     until(&mut dom, &mut seen, async || {
         let group = client.stored().group(&made.id).await.unwrap().unwrap();

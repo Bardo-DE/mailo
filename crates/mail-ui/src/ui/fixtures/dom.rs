@@ -428,14 +428,42 @@ impl Seen {
 
     /// This render's attributes and then `later`'s: what several renders set between them, for
     /// a list that lands a frame or two after the click that asked for it.
+    ///
+    /// `later`'s nodes are numbered on from this one's, so what is drawn into the whole afterwards
+    /// changes the nodes it means and no others.
     pub(in crate::ui) fn merge(mut self, later: Seen) -> Seen {
         self.attrs.retain(|attr| !later.renewed.contains(&attr.id));
         self.statics
             .retain(|attr| !later.renewed.contains(&attr.id));
-        self.attrs.extend(later.attrs);
-        self.statics.extend(later.statics);
+        self.by_id.retain(|id, _| !later.renewed.contains(id));
+        let base = self.nodes.len();
+        self.nodes.extend(later.nodes.into_iter().map(|mut node| {
+            node.parent = node.parent.map(|parent| parent + base);
+            for child in &mut node.children {
+                *child += base;
+            }
+            node
+        }));
+        // An element `later` only changed is still the node that drew it.
+        for (id, node) in later.by_id {
+            self.by_id.entry(id).or_insert(node + base);
+        }
+        let by_id = &self.by_id;
+        let renumbered = |mut attr: Attr| {
+            attr.node = by_id.get(&attr.id).copied().unwrap_or(attr.node + base);
+            attr
+        };
+        self.attrs.extend(later.attrs.into_iter().map(renumbered));
+        self.statics
+            .extend(later.statics.into_iter().map(renumbered));
         self.renewed.extend(later.renewed);
         self
+    }
+
+    /// What was drawn before this and then this: [`Seen::merge`] for a draw made from what
+    /// `earlier` had, in the order the two happened.
+    pub(in crate::ui) fn onto(self, earlier: Seen) -> Seen {
+        earlier.merge(self)
     }
 
     /// The elements carrying a dynamic `then` attribute that were drawn after the element whose
@@ -942,4 +970,45 @@ pub(in crate::ui) async fn later(dom: &mut VirtualDom) -> Seen {
         }
     }
     seen
+}
+
+#[cfg(test)]
+mod recorded {
+    use super::Seen;
+    use dioxus::core::{BorrowedAttributeValue, ElementId, WriteMutations};
+
+    /// Draw an element with `id` that says `label`.
+    fn made(seen: &mut Seen, id: usize, label: &str) {
+        seen.create_element("div", None);
+        seen.set_id(ElementId::from_raw(id));
+        seen.set_attribute("aria-label", None, BorrowedAttributeValue::Text(label));
+        seen.pop();
+    }
+
+    #[test]
+    fn a_removal_after_two_draws_were_joined_takes_only_what_it_names() {
+        let (mut first, mut second) = (Seen::default(), Seen::default());
+        made(&mut first, 1, "one");
+        made(&mut second, 2, "two");
+        let mut both = first.merge(second);
+        both.push_id(ElementId::from_raw(1));
+        both.remove();
+        assert!(both.all("aria-label", "one").is_empty());
+        assert_eq!(both.all("aria-label", "two"), [ElementId::from_raw(2)]);
+    }
+
+    #[test]
+    fn an_id_drawn_again_is_the_later_draw_s_whichever_is_joined_to_which() {
+        let draws = || {
+            let (mut was, mut now) = (Seen::default(), Seen::default());
+            made(&mut was, 1, "was");
+            made(&mut now, 1, "now");
+            (was, now)
+        };
+        let ((was, now), (before, after)) = (draws(), draws());
+        for seen in [was.merge(now), after.onto(before)] {
+            assert!(seen.all("aria-label", "was").is_empty());
+            assert_eq!(seen.all("aria-label", "now"), [ElementId::from_raw(1)]);
+        }
+    }
 }

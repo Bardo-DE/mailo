@@ -3,12 +3,17 @@
 //! Delete Signature said in a toast whose Undo puts it back, and a change the store refuses said
 //! under the words.
 
-use crate::ui::fixtures::{Seen, Work, click, drain_seen, identify, settle_quiet, type_into, work};
+use crate::ui::fixtures::{
+    Seen, Work, click, dispatching, drain_seen, identify, rebuild_into, settle_quiet, type_into,
+    work,
+};
+use crate::ui::settings::settings_root;
 use crate::ui::settings_tests::window::{opened_on, settled};
 use crate::ui::signatures::row_id;
 use dioxus::core::VirtualDom;
 use mail_core::client::testing::core::signature;
 use mail_domain::Signature;
+use mail_ui_kit::settings_at::{SettingsAsked, SettingsAt};
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
 
@@ -39,7 +44,16 @@ async fn work_signature(built: &Work) -> Signature {
 /// The Settings window on Signatures, with `made`'s account pushed from its row in the list and
 /// then its page from its row.
 async fn pushed(built: &Work, made: &Signature) -> (VirtualDom, Seen) {
-    let (mut dom, seen) = opened_on(built, PageId::SIGNATURES).await;
+    let opened = opened_on(built, PageId::SIGNATURES).await;
+    pushed_in(opened, built, made).await
+}
+
+/// [`pushed`], in a window already on Signatures.
+async fn pushed_in(
+    (mut dom, seen): (VirtualDom, Seen),
+    built: &Work,
+    made: &Signature,
+) -> (VirtualDom, Seen) {
     let account = crate::ui::fixtures::client(&built.store)
         .stored()
         .identity(made.identity)
@@ -58,6 +72,34 @@ async fn pushed(built: &Work, made: &Signature) -> (VirtualDom, Seen) {
     let seen = seen.merge(picked).merge(settled(&mut dom).await);
     let seen = click(&mut dom, seen.one("id", &row_id(made.id))).merge(settled(&mut dom).await);
     (dom, seen)
+}
+
+/// A name typed is kept even when the page is left before it could have been written.
+#[tokio::test]
+async fn a_name_typed_as_the_page_is_left_is_kept() {
+    let built = work().await;
+    let made = work_signature(&built).await;
+    let asked = SettingsAsked::default();
+    asked.ask(SettingsAt::Page(PageId::SIGNATURES));
+    dispatching();
+    let mut dom = VirtualDom::new(settings_root)
+        .with_root_context(crate::ui::fixtures::client(&built.store))
+        .with_root_context(built.dirs.clone())
+        .with_root_context(asked.clone());
+    let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
+    let (mut dom, seen) = pushed_in((dom, seen), &built, &made).await;
+
+    let name = seen.one("aria-placeholder", mail_domain::UNNAMED_SIGNATURE);
+    type_into(&mut dom, name, "Home");
+    asked.ask(SettingsAt::Page(PageId::VIEWING));
+    settle_quiet(&mut dom).await;
+    assert!(
+        dioxus_ssr::render(&dom).contains("data-page=\"Viewing\""),
+        "still on Signatures"
+    );
+    let client = crate::ui::fixtures::client(&built.store);
+    let kept = client.stored().signature(made.id).await.unwrap();
+    assert_eq!(kept.name, "Home");
 }
 
 /// Delete Signature deletes at once and says so in a toast that offers Undo, which puts the
@@ -123,7 +165,7 @@ async fn a_name_the_store_refuses_is_said_on_the_page() {
         &mut dom,
         &mut Seen::default(),
         std::time::Duration::from_millis(50),
-        std::time::Duration::from_secs(10),
+        crate::ui::fixtures::WAIT_BOUND,
         |dom| dioxus_ssr::render(dom).contains(copy::errors::NOT_KEPT_HERE),
     )
     .await;

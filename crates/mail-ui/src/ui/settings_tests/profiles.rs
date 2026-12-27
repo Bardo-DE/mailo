@@ -68,7 +68,7 @@ async fn a_profile_is_added_renamed_and_removed_from_the_page() {
         seen.one("aria-label", copy::fields::PROFILE_NAME),
         "Work",
     )
-    .merge(seen);
+    .onto(seen);
     let seen = click(
         &mut dom,
         seen.one("aria-label", copy::controls::CREATE_PROFILE),
@@ -91,7 +91,7 @@ async fn a_profile_is_added_renamed_and_removed_from_the_page() {
         seen.one("aria-label", copy::fields::PROFILE_NAME),
         "Office",
     )
-    .merge(seen);
+    .onto(seen);
     let rename = seen.one("aria-label", copy::controls::RENAME);
     let seen = seen
         .merge(click(&mut dom, rename))
