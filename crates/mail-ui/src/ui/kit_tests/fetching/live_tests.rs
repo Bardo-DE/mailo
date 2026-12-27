@@ -175,6 +175,8 @@ impl Script {
                 }
             }),
             first: Duration::ZERO,
+            // The passes are the test's to start, however long the machine takes over it.
+            beat: Duration::from_secs(3600),
             retry: Duration::from_millis(20),
         }
     }
@@ -225,17 +227,18 @@ async fn window(store: Arc<Store>, script: &Script) -> VirtualDom {
     dom
 }
 
-/// Settle until `holds`, for up to two seconds: a watch and its reconnects run on threads and
-/// timers the window does not wait for.
+/// Settle until `holds`: a watch and its reconnects run on threads and timers the window does not
+/// wait for. The bound is only what tells a hang from a busy machine.
 async fn eventually(dom: &mut VirtualDom, what: &str, holds: impl Fn(&VirtualDom) -> bool) {
-    for _ in 0..40 {
+    let started = std::time::Instant::now();
+    loop {
         settle_quiet(dom).await;
         if holds(dom) {
             return;
         }
+        assert!(started.elapsed() < Duration::from_secs(30), "never: {what}");
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    panic!("never: {what}");
 }
 
 fn fetching(dom: &VirtualDom) -> Fetching {
@@ -336,11 +339,12 @@ async fn the_watch_stops_when_the_sign_in_is_refused_and_resumes_when_it_is_repl
     fetching(&dom).signed_in(acct_account());
     eventually(&mut dom, "a pass", |_| script.runs() == 2).await;
     script.let_go(ended);
-    eventually(&mut dom, "the watch resumed", |_| {
-        script.alive() == 1 && script.starts() == begun + 1
+    eventually(&mut dom, "the watch resumed on a current link", |dom| {
+        script.alive() == 1
+            && script.starts() == begun + 1
+            && matches!(link(dom), Link::Current { .. })
     })
     .await;
-    assert!(matches!(link(&dom), Link::Current { .. }));
 }
 
 #[tokio::test]

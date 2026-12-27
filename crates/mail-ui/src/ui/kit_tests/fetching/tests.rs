@@ -4,7 +4,8 @@
 
 use crate::ui::app::App;
 use crate::ui::fixtures::{
-    Seen, click, dispatching, empty, fetched_inbox, rebuild_settled, settle_quiet, settle_until,
+    Seen, WAIT_BOUND, click, dispatching, empty, fetched_inbox, rebuild_settled, settle_quiet,
+    settle_until,
 };
 use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
@@ -148,12 +149,22 @@ impl crate::ui::add_account::OpenAddAccount for Asked {
     }
 }
 
+/// No watch, and no first fetch of the window's own: on a busy machine it would come in the middle
+/// of a test, which starts each pass it means to have.
+pub(super) fn left_alone() -> mail_ui_kit::fetching::live::Listener {
+    mail_ui_kit::fetching::live::Listener {
+        beat: Duration::from_secs(3600),
+        ..Default::default()
+    }
+}
+
 pub(super) async fn window(store: Arc<Store>, passer: Passer) -> (VirtualDom, Seen) {
     dispatching();
     let asked = Asked::default();
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(passer)
+        .with_root_context(left_alone())
         .with_root_context(crate::ui::add_account::AddAccountWindows(Arc::new(
             asked.clone(),
         )))
@@ -510,6 +521,7 @@ async fn new_mail_the_window_fetched_is_announced_while_notifications_are_on() {
         let mut dom = VirtualDom::new(App)
             .with_root_context(crate::ui::fixtures::client(&store))
             .with_root_context(arriving(arrived(&store).await))
+            .with_root_context(left_alone())
             .with_root_context(mail_ui_kit::notices::Notices(recorder.clone()));
         let seen = rebuild_settled(&mut dom).await;
         if !on {
@@ -527,6 +539,17 @@ async fn new_mail_the_window_fetched_is_announced_while_notifications_are_on() {
             seen.one("aria-label", mail_ui_model::copy::aria::SYNC_NOW),
         );
         settle_quiet(&mut dom).await;
+        if on {
+            // The pass runs on a task of its own, which a quiet window may still be ahead of.
+            settle_until(
+                &mut dom,
+                &mut Seen::default(),
+                std::time::Duration::from_millis(20),
+                WAIT_BOUND,
+                |_| !recorder.0.lock().unwrap().is_empty(),
+            )
+            .await;
+        }
         let said = recorder.0.lock().unwrap().clone();
         if on {
             assert_eq!(said.len(), 1, "{said:?}");

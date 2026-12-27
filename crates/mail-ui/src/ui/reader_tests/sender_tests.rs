@@ -95,7 +95,7 @@ async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
         &mut dom,
         &mut Seen::default(),
         std::time::Duration::from_millis(20),
-        ui_harness::harness::SETTLE_BOUND,
+        crate::ui::fixtures::WAIT_BOUND,
         |dom| !dioxus_ssr::render(dom).contains("data-ask=\"contact\""),
     )
     .await;

@@ -17,7 +17,7 @@ use dioxus::core::{NoOpMutations, VirtualDom};
 use std::time::Duration;
 
 /// Render whatever the dom has pending until it has been quiet for 80 ms, for at most twelve
-/// renders. What a test calls after an event whose work is a task or two.
+/// renders once its store is read. What a test calls after an event whose work is a task or two.
 pub(in crate::ui) async fn settle_quiet(dom: &mut VirtualDom) {
     settle_quiet_seen(dom).await;
 }
@@ -25,40 +25,46 @@ pub(in crate::ui) async fn settle_quiet(dom: &mut VirtualDom) {
 /// [`settle_quiet`], handing back what the renders drew.
 pub(in crate::ui) async fn settle_quiet_seen(dom: &mut VirtualDom) -> Seen {
     let mut seen = Seen::default();
-    for _ in 0..12 {
-        if !work_within(dom, QUIET).await {
-            break;
-        }
+    let bound = std::time::Instant::now() + STORE_BOUND;
+    let mut left = 12;
+    while left > 0 && work_within(dom, QUIET).await {
         let mut more = Seen::default();
         dom.render_immediate(&mut more);
         seen = seen.merge(more);
+        // What the client is still reading is drawn piece by piece, in more pieces the busier the
+        // machine: only a dom that keeps working with nothing left to read is one to give up on.
+        if !reading(dom) || std::time::Instant::now() >= bound {
+            left -= 1;
+        }
     }
     dom.render_immediate(&mut NoOpMutations);
     seen
 }
 
-/// How long the dom is quiet before it is settled, in the machine's time, once its store is.
+/// How long the dom is quiet before it is settled, once its store is.
 const QUIET: Duration = Duration::from_millis(80);
 
 /// How long a settle waits on a store still reading or writing, in the machine's time.
 const STORE_BOUND: Duration = Duration::from_secs(10);
 
-/// Whether the dom has work within `span` of the machine's time, not counting the time
-/// its client is reading or writing: that is answered from SQLite's own threads, later on a loaded
-/// machine, and a quiet spell is only one once nothing is. The dom's tasks are polled without
-/// parking the runtime, which on a paused clock would move the clock on: a settle waits for what
-/// was asked, and leaves the test's time where it was.
-pub(in crate::ui) async fn work_within(dom: &mut VirtualDom, span: Duration) -> bool {
-    let client = dom.in_scope(dioxus::core::ScopeId::ROOT, || {
+/// Whether the dom's client is reading or writing its store.
+fn reading(dom: &VirtualDom) -> bool {
+    dom.in_scope(dioxus::core::ScopeId::ROOT, || {
         dioxus::prelude::try_consume_context::<mail_core::client::Client>()
-    });
-    let reading = || {
-        client
-            .as_ref()
-            .is_some_and(|client| !client.source().quiet())
-    };
+    })
+    .is_some_and(|client| !client.source().quiet())
+}
+
+/// Whether the dom has work within `span` of looking a millisecond at a time, not counting the
+/// time its client is reading or writing: that is answered from SQLite's own threads, later on a
+/// loaded machine, and a quiet spell is only one once nothing is. The spell is counted in looks,
+/// not read off the machine's clock: a process kept off its cores for the whole span has looked
+/// once, and what was read last has not been handed to the dom yet. The dom's tasks are polled
+/// without parking the runtime, which on a paused clock would move the clock on: a settle waits
+/// for what was asked, and leaves the test's time where it was.
+pub(in crate::ui) async fn work_within(dom: &mut VirtualDom, span: Duration) -> bool {
     let bound = std::time::Instant::now() + STORE_BOUND;
-    let mut until = std::time::Instant::now() + span;
+    let mut looked = Duration::ZERO;
     loop {
         if tokio::time::timeout(Duration::ZERO, dom.wait_for_work())
             .await
@@ -66,17 +72,24 @@ pub(in crate::ui) async fn work_within(dom: &mut VirtualDom, span: Duration) -> 
         {
             return true;
         }
-        let now = std::time::Instant::now();
-        if reading() && now < bound {
-            until = now + span;
-        } else if now >= until {
+        if reading(dom) && std::time::Instant::now() < bound {
+            looked = Duration::ZERO;
+        } else if looked >= span {
             return false;
         }
         // The client's tasks run on this thread when it yields; SQLite answers from its own.
-        std::thread::sleep(Duration::from_millis(1));
+        std::thread::sleep(LOOK);
+        looked += LOOK;
         tokio::task::yield_now().await;
     }
 }
+
+/// How long a test waits for what must come, in the machine's time: far longer than it takes, as
+/// it only tells a hang from a busy machine.
+pub(in crate::ui) const WAIT_BOUND: Duration = Duration::from_secs(30);
+
+/// How long is left between two looks at whether the dom has work.
+const LOOK: Duration = Duration::from_millis(1);
 
 /// [`rebuild_into`], then the renders until the dom is quiet, what both drew: the first paint shows
 /// what the client has not read yet as empty, and the elements of what it reads are in the second.

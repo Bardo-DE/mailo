@@ -120,7 +120,7 @@ fn rows(page: &str) -> usize {
 /// Render `dom` as work lands until `done` holds of the page, for at most the UI kit's settle bound
 /// of wall clock; the page `done` last saw.
 async fn drawn_when(dom: &mut VirtualDom, done: impl Fn(&str) -> bool) -> String {
-    let until = tokio::time::Instant::now() + ui_harness::harness::SETTLE_BOUND;
+    let until = tokio::time::Instant::now() + crate::ui::fixtures::WAIT_BOUND;
     loop {
         dom.render_immediate(&mut dioxus::core::NoOpMutations);
         let page = dioxus_ssr::render(dom);

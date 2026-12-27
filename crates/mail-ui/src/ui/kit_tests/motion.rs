@@ -304,7 +304,7 @@ async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_c
         &mut dom,
         &mut Seen::default(),
         std::time::Duration::from_millis(5),
-        ui_harness::harness::SETTLE_BOUND,
+        crate::ui::fixtures::WAIT_BOUND,
         |dom| recent_of(&dioxus_ssr::render(dom)).contains(RELEASE),
     )
     .await;

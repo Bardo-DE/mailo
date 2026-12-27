@@ -2,8 +2,8 @@
 
 use super::super::app::App;
 use crate::ui::fixtures::{
-    INSIDE_THE_SHELL, Seen, click, dispatching, listed_subjects, press, rebuild_settled, row_named,
-    settle_quiet, settle_quiet_seen, work,
+    INSIDE_THE_SHELL, Seen, WAIT_BOUND, click, dispatching, listed_subjects, press,
+    rebuild_settled, row_named, settle_quiet, settle_quiet_seen, settle_until_read, work,
 };
 use dioxus::core::VirtualDom;
 use mail_core::client::Client;
@@ -83,16 +83,28 @@ async fn history_stays_in_order_until_it_is_entered_again() {
 
     let row = row_named(&seen, &subjects[1]);
     click(&mut dom, row);
-    settle_quiet(&mut dom).await;
-    assert_eq!(last_opened(&client).await, Some(threads[1].0));
+    settle_until_read(
+        &mut dom,
+        &mut Seen::default(),
+        std::time::Duration::from_millis(20),
+        WAIT_BOUND,
+        async |_| last_opened(&client).await == Some(threads[1].0),
+    )
+    .await;
     assert_eq!(listed_subjects(&dioxus_ssr::render(&dom)), subjects);
 
     // Each key, and the conversation it opens: the neighbour of the one open, in the order
     // still shown.
     for (key, opens) in [("j", 2), ("k", 1), ("k", 0), ("j", 1), ("j", 2)] {
         press(&mut dom, key, INSIDE_THE_SHELL);
-        settle_quiet(&mut dom).await;
-        assert_eq!(last_opened(&client).await, Some(threads[opens].0), "{key}");
+        settle_until_read(
+            &mut dom,
+            &mut Seen::default(),
+            std::time::Duration::from_millis(20),
+            WAIT_BOUND,
+            async |_| last_opened(&client).await == Some(threads[opens].0),
+        )
+        .await;
     }
     assert_eq!(listed_subjects(&dioxus_ssr::render(&dom)), subjects);
 

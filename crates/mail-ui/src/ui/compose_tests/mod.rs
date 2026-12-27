@@ -368,7 +368,7 @@ impl Window {
             &mut self.dom,
             seen,
             std::time::Duration::from_millis(5),
-            ui_harness::harness::SETTLE_BOUND,
+            crate::ui::fixtures::WAIT_BOUND,
             |dom| done(&dioxus_ssr::render(dom)),
         )
         .await;

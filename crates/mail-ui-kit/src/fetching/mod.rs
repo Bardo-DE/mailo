@@ -312,9 +312,9 @@ fn seams(client: &Client, speaking: Arc<std::sync::Mutex<Speaking>>) -> Seams {
             speaking,
         }),
         timing: Timing {
+            beat: listener.beat,
             first: listener.first,
             retry: listener.retry,
-            ..Timing::default()
         },
     }
 }

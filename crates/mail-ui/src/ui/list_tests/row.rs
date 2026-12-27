@@ -3,6 +3,7 @@
 //! further menu open it.
 
 use crate::ui::app::App;
+use crate::ui::fixtures::WAIT_BOUND;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Seen, chord, click, dispatching, listed_subjects, menu_names, open_row_menu,
     rebuild_settled, row_action, settle, settle_quiet, settle_until, work,
@@ -13,7 +14,6 @@ use mail_core::client::testing::Store;
 use mail_domain::*;
 use mail_ui_model::copy::menus;
 use std::sync::Arc;
-use ui_harness::harness::SETTLE_BOUND;
 
 /// How long a step of waiting for a value to land is.
 const STEP: std::time::Duration = std::time::Duration::from_millis(5);
@@ -165,7 +165,7 @@ async fn the_readers_move_menu_holds_the_keys_and_opens_once() {
         &mut dom,
         &mut menu,
         std::time::Duration::from_millis(5),
-        ui_harness::harness::SETTLE_BOUND,
+        crate::ui::fixtures::WAIT_BOUND,
         |dom| dioxus_ssr::render(dom).contains("ds-menu-item"),
     )
     .await;
@@ -279,7 +279,7 @@ async fn a_stored_reply_draft_marks_its_conversations_row_until_it_is_deleted() 
 
     let reply = reply_in(&store, &client, dana, SendState::Editing).await;
     let marked = |dom: &VirtualDom| dioxus_ssr::render(dom).contains("data-reply-draft");
-    settle_until(&mut dom, &mut seen, STEP, SETTLE_BOUND, marked).await;
+    settle_until(&mut dom, &mut seen, STEP, WAIT_BOUND, marked).await;
     let page = dioxus_ssr::render(&dom);
     assert!(marked(&dom), "no mark for a stored reply draft:\n{page}");
     assert!(
@@ -288,7 +288,7 @@ async fn a_stored_reply_draft_marks_its_conversations_row_until_it_is_deleted() 
     );
 
     client.compose().discard(reply).await.unwrap();
-    settle_until(&mut dom, &mut seen, STEP, SETTLE_BOUND, |dom| !marked(dom)).await;
+    settle_until(&mut dom, &mut seen, STEP, WAIT_BOUND, |dom| !marked(dom)).await;
     assert!(!marked(&dom), "the mark stayed after its draft went");
 }
 
@@ -350,7 +350,7 @@ async fn change(store: &Arc<Store>, account: AccountId, change: Change) {
 
 /// Waits for the window to draw what `drawn` looks for, and returns the page.
 async fn until(dom: &mut VirtualDom, seen: &mut Seen, drawn: impl Fn(&str) -> bool) -> String {
-    settle_until(dom, seen, STEP, SETTLE_BOUND, |dom| {
+    settle_until(dom, seen, STEP, WAIT_BOUND, |dom| {
         drawn(&dioxus_ssr::render(dom))
     })
     .await;

@@ -26,6 +26,8 @@ pub struct Listener {
     /// How long after being wanted a watch connects, so that opening a window is not also a
     /// second connection racing the first pass.
     pub first: Duration,
+    /// How soon after the window opens the accounts already known are first fetched.
+    pub beat: Duration,
     /// The floor under the wait between one lost connection and the next attempt.
     pub retry: Duration,
 }
@@ -49,6 +51,7 @@ impl Listener {
                 }
             }),
             first: Duration::from_secs(4),
+            beat: mail_logic::schedule::BEAT,
             retry: RETRY_NOW,
         }
     }
@@ -69,6 +72,7 @@ impl Default for Listener {
             pushers: Arc::new(|_, _| Box::pin(std::future::ready(Vec::new()))),
             daemon: Arc::new(|| Daemon::Absent),
             first: Duration::ZERO,
+            beat: mail_logic::schedule::BEAT,
             retry: RETRY_NOW,
         }
     }

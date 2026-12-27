@@ -1537,7 +1537,7 @@ mod tests {
         use crate::ui::fixtures::{Seen, click, menu_names, pick_named, settle_until};
         async fn offering(dom: &mut VirtualDom, seen: &mut Seen, item: &str) {
             let quiet = std::time::Duration::from_millis(20);
-            settle_until(dom, seen, quiet, ui_harness::harness::SETTLE_BOUND, |dom| {
+            settle_until(dom, seen, quiet, crate::ui::fixtures::WAIT_BOUND, |dom| {
                 menu_names(&dioxus_ssr::render(dom))
                     .iter()
                     .any(|name| name == item)
@@ -1573,7 +1573,7 @@ mod tests {
             &mut dom,
             &mut seen,
             std::time::Duration::from_millis(20),
-            ui_harness::harness::SETTLE_BOUND,
+            crate::ui::fixtures::WAIT_BOUND,
             |dom| dioxus_ssr::render(dom).contains("class=\"ds-list-item"),
         )
         .await;

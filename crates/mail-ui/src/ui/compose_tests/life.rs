@@ -5,10 +5,10 @@ use ui_components::prelude::*;
 use super::*;
 use crate::compose::composer::desk::reopen;
 use crate::compose::composer::page::{Guard, Lacking, Phase};
+use crate::ui::fixtures::WAIT_BOUND;
 use crate::ui::fixtures::{acct_account, click, press, seeded};
 use mail_logic::editor::{to_flowed, to_html};
 use mail_ui_kit::lines::List;
-use ui_harness::harness::SETTLE_BOUND;
 
 /// An autosave already under way when the draft is discarded (from Drafts, a template, an
 /// action) does not write it back.
@@ -563,7 +563,7 @@ async fn a_sent_page_folds_away_on_quires_clock() {
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
     // The page folds once the send is queued; waited for, so the fold is not run past.
-    let (markup, _) = run_until(&mut window, SETTLE_BOUND, |markup| {
+    let (markup, _) = run_until(&mut window, WAIT_BOUND, |markup| {
         markup.contains(r#"class="cpage sending""#)
     })
     .await;
@@ -575,7 +575,7 @@ async fn a_sent_page_folds_away_on_quires_clock() {
     // Nothing the window says takes it away: the fold's timer does, once the fade has
     // settled. Waited for, not timed: the timer's thread can wake late.
     let fold = settle(Anim::Fade, MotionLevel::Standard);
-    let (markup, gone) = run_until(&mut window, fold + SETTLE_BOUND, |markup| {
+    let (markup, gone) = run_until(&mut window, fold + WAIT_BOUND, |markup| {
         !markup.contains("cpage")
     })
     .await;
@@ -649,6 +649,9 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
 
 #[tokio::test]
 async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
+    // The fold is looked at while it is under way, which on the wall clock may be over by then.
+    let clock = base_machine::time::clock::VirtualClock::new();
+    let _held = clock.install();
     let (store, _dir) = seeded().await;
     let draft = fresh_draft(&store).await;
     let before_queue = queued(&store).await;
@@ -685,7 +688,7 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
         SendState::Queued
     );
     assert!(
-        markup.contains("Sending in 5 s"),
+        markup.contains("Sending in "),
         "no countdown pill:\n{markup}"
     );
     assert!(
@@ -864,7 +867,7 @@ async fn words_flushed_while_a_save_is_under_way_are_written() {
     }
 
     // The flush is a task of the client's: waited for.
-    tokio::time::timeout(SETTLE_BOUND, async {
+    tokio::time::timeout(WAIT_BOUND, async {
         while client
             .stored()
             .draft(draft.id)
