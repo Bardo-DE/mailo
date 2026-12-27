@@ -717,11 +717,16 @@ fn a_removed_chip_leaves_the_keyboard_on_the_next_else_the_field() {
         let mut window = Window::open(async |_| {}).await;
         window.press(&[], Key::Char('c'), 1);
         window.until("c opens a composer with To ready", |h| h.is_focused(TO));
-        window.type_text("a1@example.test\na2@example.test\n");
-        window.until("both are in To", |h| {
-            h.count(".c-props [data-row=to] .ds-chip") == 2
+        window.type_text("a1@example.test\na2@example.test\na3@example.test\n");
+        window.until("all three are in To", |h| {
+            h.count(".c-props [data-row=to] .ds-chip") == 3
         });
-        let first = ".c-props [data-row=to] span.ds-chip:nth-of-type(1) .ds-chip-remove";
+        let first = ".c-props [data-row=to] .ds-hover-target:nth-of-type(1) .ds-chip-remove";
+        let second = ".c-props [data-row=to] .ds-hover-target:nth-of-type(2) .ds-chip-remove";
+        window.click(second);
+        window.until("the third's cross has the keyboard", |h| {
+            h.count(".c-props [data-row=to] .ds-chip") == 2 && h.is_focused(second)
+        });
         window.click(first);
         window.until("the next cross has the keyboard", |h| {
             h.count(".c-props [data-row=to] .ds-chip") == 1 && h.is_focused(first)

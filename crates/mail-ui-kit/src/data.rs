@@ -19,6 +19,21 @@ pub fn named(account: &mail_core::client::query::Account) -> String {
     }
 }
 
+/// Which account a mark that draws no words stands for: its address, after the name the person
+/// gave it if they gave one.
+pub fn told(account: &mail_core::client::query::Account) -> String {
+    with_address(named(account), account.local, &account.address)
+}
+
+/// `name`, and the address after it when it is neither the address nor an account with none.
+fn with_address(name: String, local: bool, address: &str) -> String {
+    if local || name == address {
+        name
+    } else {
+        format!("{name} · {address}")
+    }
+}
+
 /// One account as the sidebar draws it: the id, the address, and the plan the provider comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountRow {
@@ -106,6 +121,11 @@ impl AccountRow {
             self.address.clone()
         }
     }
+
+    /// [`told`], of this row.
+    pub fn told(&self) -> String {
+        with_address(self.shown(), self.is_local(), &self.address)
+    }
 }
 
 /// Whether nothing the list shows has a server, so there is nothing for a sync to do: every
@@ -149,4 +169,22 @@ pub fn account_names(rows: &[AccountRow]) -> Vec<(AccountId, String)> {
     rows.iter()
         .map(|row| (row.id.clone(), row.shown()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_address;
+
+    #[test]
+    fn an_account_is_told_by_its_address_after_the_name_it_was_given() {
+        // (its name in the window, whether it is local folders, its address, what a mark says)
+        let cases = [
+            ("a@example.test", false, "a@example.test", "a@example.test"),
+            ("Work", false, "a@example.test", "Work · a@example.test"),
+            ("Local folders", true, "local", "Local folders"),
+        ];
+        for (name, local, address, told) in cases {
+            assert_eq!(with_address(name.to_owned(), local, address), told);
+        }
+    }
 }

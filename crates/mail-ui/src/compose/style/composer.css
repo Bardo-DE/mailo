@@ -97,6 +97,11 @@
   gap: var(--s-8);
   min-width: 0;
 }
+/* A person's tooltip target, which holds their chip, gives way as the chip does. */
+.c-to > span {
+  min-width: 0;
+  max-width: 100%;
+}
 /* the document: one surface, like writing a letter, set as the reader sets a message (its frame's
    14 px, 1.5 and paragraph gap in `reading::html_sheet`), so what is written is what is read */
 .c-main {

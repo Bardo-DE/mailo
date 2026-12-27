@@ -236,6 +236,7 @@ pub fn ListRow(
                 subject: model.subject,
                 snippet: model.snippet,
                 time: model.time,
+                stamp: model.stamp,
                 tags,
                 star,
                 star_shortcut: mail_ui_kit::actions::tip(mail_ui_kit::view::Shortcut::ToggleStar),
@@ -340,13 +341,20 @@ fn Tags(
 ) -> Element {
     let no_reply = mail_logic::follow_up::returned_words(&summary.follow_up);
     let muted = summary.mute == Mute::Muted;
-    let files = matches!(summary.attachments, Attachments::Present { .. });
+    let files = match summary.attachments {
+        Attachments::Present { count } => Some(count),
+        Attachments::None => None,
+    };
     let (drawn, folded) = fold(chips);
     rsx! {
         if shown {
             for (name, text) in drawn {
                 span { key: "{name}", "data-chip": "{name}",
-                    Chip { variant: ChipVariant::Neutral, text }
+                    if text == name {
+                        Chip { variant: ChipVariant::Neutral, text }
+                    } else {
+                        Tooltip { text: name.clone(), Chip { variant: ChipVariant::Neutral, text } }
+                    }
                 }
             }
             if !folded.is_empty() {
@@ -372,9 +380,11 @@ fn Tags(
         }
         {mark}
         mail_ui_kit::reply_marks::ReplyMarkGlyphs { marks: summary.marks }
-        if files {
-            span { class: css::clip, aria_label: copy::aria::HAS_ATTACHMENTS,
-                Glyph { icon: Icon::Paperclip, size: IconSize::Compact }
+        if let Some(count) = files {
+            Tooltip { text: copy::tooltips::attachments(count),
+                span { class: css::clip, aria_label: copy::aria::HAS_ATTACHMENTS,
+                    Glyph { icon: Icon::Paperclip, size: IconSize::Compact }
+                }
             }
         }
     }
@@ -432,7 +442,7 @@ fn click_of(press: Press, platform: Platform) -> Option<Click> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccountMark {
     pub provider: Provider,
-    /// The account as the window names it: its address, or the name it was given.
+    /// Which account it is: its address, after the name it was given if it has one.
     pub name: String,
 }
 

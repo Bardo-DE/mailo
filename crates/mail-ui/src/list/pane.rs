@@ -33,7 +33,6 @@ use mail_ui_model::copy;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use ui_components::components::chrome::toolbar::view::Toolbar;
-use ui_components::components::content::label::LabelRole;
 use ui_components::components::content::label::{Label, LabelStyle};
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::components::lists::virtual_list::{RowHeight, VirtualList};
@@ -804,7 +803,6 @@ pub fn ThreadList(
             }
             // Unread, Starred and Has Attachments, while the Filter button shows them.
             QuickRow { shell, pages }
-            ServerOnly { shell }
             NotDone { shell }
             // Only while the first mail comes: after it, how a sync goes is the sync mark's.
             if face == ListFace::FirstSync {
@@ -933,7 +931,7 @@ fn reason(why: &str) -> String {
         .to_owned()
 }
 
-/// Over Drafts, how many drafts of the accounts listed are only on a server, when any are.
+/// Beside Drafts, how many drafts of the accounts listed are only on a server, when any are.
 #[component]
 fn ServerOnly(shell: Signal<Shell>) -> Element {
     let held = mail_ui_kit::live::use_live(move || {
@@ -948,13 +946,7 @@ fn ServerOnly(shell: Signal<Shell>) -> Element {
         return rsx! {};
     }
     rsx! {
-        div { class: css::list_note,
-            Label {
-                text: copy::status::drafts_on_server_only(count),
-                style: LabelStyle::Footnote,
-                role: LabelRole::Secondary,
-            }
-        }
+        mail_ui_kit::kept::ServerOnlyMark { count }
     }
 }
 
@@ -1007,6 +999,7 @@ fn PlaceTools(
         div { class: css::list_title,
             Label { text: place, style: LabelStyle::Title, common: classed(shared::truncate) }
         }
+        ServerOnly { shell }
         div { class: css::bar_tools,
             // Trash and Spam alone: everything in them, deleted forever, once asked.
             mail_ui_kit::destroy::EmptyButton { shell }
@@ -1095,7 +1088,7 @@ fn dress(
         .flatten()
         .map(|row| AccountMark {
             provider: provider(&row.plan),
-            name: row.shown(),
+            name: row.told(),
         });
     Dress {
         via,

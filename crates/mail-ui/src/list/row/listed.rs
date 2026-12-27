@@ -46,6 +46,8 @@ pub struct RowModel {
     pub subject: TextLine,
     pub snippet: Option<TextLine>,
     pub time: String,
+    /// That time in full, which resting on it says.
+    pub stamp: String,
     pub emphasis: bool,
     /// What a press on the row reads as: "Open Offsite plans".
     pub label: String,
@@ -263,6 +265,12 @@ impl Listed {
                     Some(due) => when_words(due.at(), now, zone, clock),
                     None => mail_logic::when::listed(at, now, zone, clock),
                 };
+                let stamp = mail_logic::when::stamp(
+                    due.map_or(at, |due| due.at()),
+                    zone,
+                    mail_logic::when::Stamp::Full,
+                    clock,
+                );
                 let due = due.map(|due| {
                     let when = when_in_sentence(due.at(), now, zone, clock);
                     (due, due.name(&when))
@@ -289,6 +297,7 @@ impl Listed {
                     lines: lines(snippet.is_some()),
                     snippet,
                     time,
+                    stamp,
                     emphasis: unread,
                     due,
                 }
@@ -331,6 +340,12 @@ impl Listed {
                     lines: lines(snippet.is_some()),
                     snippet,
                     time,
+                    stamp: mail_logic::when::stamp(
+                        self.held().unwrap_or(draft.updated),
+                        zone,
+                        mail_logic::when::Stamp::Full,
+                        clock,
+                    ),
                     emphasis: false,
                     due: None,
                 }

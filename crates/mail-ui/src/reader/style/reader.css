@@ -90,6 +90,9 @@
   min-width: 0;
   cursor: default;
 }
+.person-name > * {
+  min-width: 0;
+}
 .people {
   display: flex;
   flex-wrap: wrap;

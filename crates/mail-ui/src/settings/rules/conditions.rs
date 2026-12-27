@@ -253,6 +253,7 @@ fn ConditionRow(
                     image: ImagePosition::Only,
                     icon: Icon::Minus,
                     label: copy::aria::REMOVE_CONDITION,
+                    title: copy::aria::REMOVE_CONDITION.to_owned(),
                     common: Common { aria_label: Some(copy::aria::REMOVE_CONDITION.to_owned()), ..classed(css::rules_end) },
                     onclick: on_primary(move || on_change.call(None)),
                 }

@@ -13,6 +13,7 @@ use mail_ui_kit::style as shared;
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::controls::button_model::Bezel;
+use ui_components::components::overlays::tooltip::Tooltip;
 use ui_components::focus::soon::focus_soon;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
@@ -250,7 +251,14 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
                 asked.set(Asked::Menu(mail_ui_kit::menu::point_rect(event.client_coordinates())));
             },
             onmounted: move |event: MountedEvent| at.set(Some(MountedRef(event.data()))),
-            Label { text: shown, style, common: mail_ui_kit::common::classed(shared::truncate) }
+            // The address behind the name; one named by their address says all a tip would.
+            if shown == person.address {
+                Label { text: shown, style, common: mail_ui_kit::common::classed(shared::truncate) }
+            } else {
+                Tooltip { text: person.address.clone(),
+                    Label { text: shown, style, common: mail_ui_kit::common::classed(shared::truncate) }
+                }
+            }
         }
         if vip {
             mail_ui_kit::vip::VipMark {}
@@ -375,6 +383,7 @@ pub fn People(people: Vec<Address>) -> Element {
                 Button {
                     label: copy::controls::more_people(more),
                     bezel: Bezel::Inline,
+                    title: people.iter().skip(NAMED).map(Address::shown).collect::<Vec<_>>().join(copy::status::LIST_SEPARATOR),
                     common: Common { aria_label: Some(copy::aria::show_all_people(people.len())), ..Common::default() },
                     onclick: on_primary(move || all.set(true)),
                 }

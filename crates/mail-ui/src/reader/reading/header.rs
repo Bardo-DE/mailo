@@ -72,13 +72,19 @@ pub fn MessageHead(
     let (short, full) = when;
     let date = when_label(short.clone(), full.clone());
     let face = sender_face(&message);
-    let (name, _) = named(&message);
+    let (name, behind) = named(&message);
     match detail {
         Detail::Compact => rsx! {
             header { class: css::msg_head, "data-detail": "compact",
                 Avatar { initial: face.initial, size: AvatarSize::Size22, tone: face.tone }
                 div { class: css::msg_line,
-                    Label { text: name, style: LabelStyle::Headline, common: mail_ui_kit::common::classed(shared::truncate) }
+                    if behind.is_empty() {
+                        Label { text: name, style: LabelStyle::Headline, common: mail_ui_kit::common::classed(shared::truncate) }
+                    } else {
+                        Tooltip { text: behind,
+                            Label { text: name, style: LabelStyle::Headline, common: mail_ui_kit::common::classed(shared::truncate) }
+                        }
+                    }
                     crate::reader::receipt::ReceiptMark { message: message.id }
                     mail_ui_kit::reply_marks::ReplyMarkGlyphs { marks: message.marks }
                     {date}

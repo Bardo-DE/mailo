@@ -38,6 +38,9 @@ pub(super) struct TileRow {
     pub id: AccountId,
     /// What the tile is called: the address, or "Local folders".
     pub name: String,
+    /// What rests over it: the address its letter stands for, after the name the
+    /// person gave the account if they gave one.
+    pub hint: String,
     pub unread: u64,
     /// Its provider; none for local folders, which are on no provider.
     pub via: Option<Provider>,
@@ -68,6 +71,7 @@ pub(super) fn tile_rows(
         .map(|account| TileRow {
             id: account.id.clone(),
             name: mail_ui_kit::data::named(account),
+            hint: mail_ui_kit::data::told(account),
             unread: counted
                 .and_then(|counted| Counts::of(counted, &tile_counts(account.id.clone())))
                 .unwrap_or(0),
@@ -173,6 +177,7 @@ pub(super) fn AccountTiles(
             colour: mail_ui_kit::common::hex_colour(&colour_of(&row.name)),
             provider,
             address: row.name.clone(),
+            hint: row.hint.clone(),
         };
         items.push(
             PinItem::new(Some(row.id.clone()), face)

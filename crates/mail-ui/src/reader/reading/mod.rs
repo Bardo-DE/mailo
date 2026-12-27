@@ -54,6 +54,7 @@ use ui_components::components::content::avatar::{
 };
 use ui_components::components::content::label::LabelStyle;
 use ui_components::components::overlays::empty_state::EmptyForm;
+use ui_components::components::overlays::tooltip::Tooltip;
 use ui_components::prelude::*;
 
 /// Whether what is shown is unread now, as the client has the conversation read: `message` when
@@ -758,9 +759,11 @@ pub fn Reader(
             }
             h2 { dir: dir_of(&subject),
                 if loaded.summary.star == Star::Starred {
-                    span { class: css::flag_mark, "data-hue": loaded.summary.flag.as_str(),
-                        role: "img", aria_label: mail_ui_model::copy::aria::flagged(loaded.summary.flag),
-                        ui_components::style::icon::render::Glyph { icon: Icon::Star, size: IconSize::Compact }
+                    Tooltip { text: mail_ui_model::copy::aria::flagged(loaded.summary.flag),
+                        span { class: css::flag_mark, "data-hue": loaded.summary.flag.as_str(),
+                            role: "img", aria_label: mail_ui_model::copy::aria::flagged(loaded.summary.flag),
+                            ui_components::style::icon::render::Glyph { icon: Icon::Star, size: IconSize::Compact }
+                        }
                     }
                 }
                 Label { text: subject.clone(), style: LabelStyle::Title, common: mail_ui_kit::common::classed(css::reader_subject) }

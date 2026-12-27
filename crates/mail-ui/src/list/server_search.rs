@@ -26,6 +26,7 @@ use mail_ui_kit::space::Scope;
 use mail_ui_model::copy;
 use std::sync::Arc;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::overlays::tooltip::Tooltip;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -309,18 +310,21 @@ pub fn ServerStrip(
                     let said = said(&address, &answer).unwrap_or_default();
                     if matches!(answer, Answer::Running) {
                         rsx! {
-                            span { class: css::search_server_said, title: "{said}",
-                                mail_ui_kit::pending::Pending { label: said.clone() }
+                            Tooltip { text: said.clone(),
+                                span { class: css::search_server_said,
+                                    mail_ui_kit::pending::Pending { label: said }
+                                }
                             }
                         }
                     } else {
                         let bad = matches!(answer, Answer::Failed(_));
                         rsx! {
-                            span {
-                                class: if bad { format!("{} {}", css::search_server_said, css::bad) } else { css::search_server_said.to_owned() },
-                                role: "status",
-                                title: "{said}",
-                                "{said}"
+                            Tooltip { text: said.clone(),
+                                span {
+                                    class: if bad { format!("{} {}", css::search_server_said, css::bad) } else { css::search_server_said.to_owned() },
+                                    role: "status",
+                                    "{said}"
+                                }
                             }
                         }
                     }

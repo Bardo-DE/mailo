@@ -20,6 +20,7 @@ use ui_components::components::controls::chip::{Chip, ChipVariant};
 use ui_components::components::controls::segmented::Tracking;
 use ui_components::components::fields::fact_list::{Fact, FactList};
 use ui_components::components::overlays::inline_banner::InlineBanner;
+use ui_components::components::overlays::tooltip::Tooltip;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::root::pass_through::ExtraClass;
@@ -283,7 +284,8 @@ pub fn InviteCard(
                     if !card.attendees.is_empty() {
                         ul { class: css::inv_people, aria_label: "Attendees",
                             for chip in card.attendees.iter().take(shown) {
-                                li { class: "{css::att} {chip.class}", title: "{chip.name}: {chip.said}",
+                                li { class: "{css::att} {chip.class}",
+                                    Tooltip { text: "{chip.name}: {chip.said}",
                                     Chip {
                                         variant: ChipVariant::Person(AvatarFace {
                                             initial: chip.name.chars().next().unwrap_or('?'),
@@ -292,6 +294,7 @@ pub fn InviteCard(
                                             shape: AvatarShape::Round,
                                         }),
                                         text: chip.name.clone(),
+                                    }
                                     }
                                 }
                             }

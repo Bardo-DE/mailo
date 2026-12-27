@@ -23,7 +23,7 @@ const _: &[&str] = &[
 ];
 
 use dioxus::prelude::*;
-use mail_ui_model::copy::aria;
+use mail_ui_model::copy::{aria, tooltips};
 use ui_components::base::press::Press;
 use ui_components::base::vocab::{DropState, aria_word};
 use ui_components::components::content::avatar::{Avatar, AvatarSize, AvatarTone};
@@ -57,6 +57,8 @@ pub enum PinFace {
         provider: MarkProvider,
         /// Its address, which names the tile to assistive technology.
         address: String,
+        /// The hover hint: which account the letter stands for.
+        hint: String,
     },
     /// The tile after the accounts that adds one: a plus in a dashed ring, quiet until hovered.
     /// It is an action, not a filter: never selected, no count.
@@ -184,7 +186,8 @@ pub fn PinTile(
     };
     let hint = match &face {
         PinFace::Add { hint, .. } => hint.clone(),
-        PinFace::All | PinFace::Account { .. } => None,
+        PinFace::All => Some(tooltips::ALL_ACCOUNTS.to_owned()),
+        PinFace::Account { hint, .. } => Some(hint.clone()),
     };
     let tip = use_tip(hint.map(TipText::new));
     let picture = match face {

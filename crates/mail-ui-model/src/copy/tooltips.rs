@@ -16,6 +16,9 @@ pub const SIGN_IN_AGAIN: &str = "Sign In Again";
 /// The "+" after the account tiles.
 pub const ADD_ACCOUNT: &str = "Add Account";
 
+/// The tile before the accounts', which lists them all.
+pub const ALL_ACCOUNTS: &str = "All Accounts";
+
 pub const MORE: &str = "More";
 pub const SHOW_SIDEBAR: &str = "Show Sidebar";
 pub const SAVE_AS_VIEW: &str = "Save as View";
@@ -23,6 +26,15 @@ pub const EDIT_VIEW: &str = "Edit View";
 pub const NEW_MESSAGE: &str = "New Message";
 /// The list toolbar's button that shows the quick filter's row: what it filters by.
 pub const FILTER: &str = "Filter by Unread, Starred or Attachments";
+
+/// The paperclip on a conversation's row: how many files it carries.
+pub fn attachments(count: u32) -> String {
+    if count == 1 {
+        "1 Attachment".to_owned()
+    } else {
+        format!("{count} Attachments")
+    }
+}
 
 /// The selection bar's last button: unpick every row.
 pub const CLEAR_SELECTION: &str = "Clear Selection";

@@ -7,6 +7,7 @@ use mail_ui_model::copy;
 use ui_components::base::geometry::placement::{Align, Placement, Side};
 use ui_components::base::geometry::units::Px;
 use ui_components::components::overlays::popover::Popover;
+use ui_components::components::overlays::tooltip::Tooltip;
 use ui_components::host::measure::{Anchor, MountedRef};
 use ui_components::root::common::Common;
 use ui_components::style::scope::use_scope;
@@ -63,14 +64,13 @@ pub fn PresetSwatches(
             "aria-label": "{label}",
             onmounted: move |event| common.mounted(event),
             for (index, (one, paint)) in PRESETS.iter().zip(&paints).enumerate() {
+                Tooltip { key: "{index}", text: one.name,
                 button {
-                    key: "{index}",
                     r#type: "button",
                     class: css::ds_preset,
                     role: "radio",
                     "aria-checked": if preset == Some(index) { "true" } else { "false" },
                     "aria-label": one.name,
-                    title: one.name,
                     "data-stops": paint.count(),
                     style: paint.style_attr(),
                     onclick: {
@@ -81,7 +81,9 @@ pub fn PresetSwatches(
                         }
                     },
                 }
+                }
             }
+            Tooltip { text: copy::controls::CUSTOM_COLOUR,
             button {
                 r#type: "button",
                 class: "{css::ds_preset} {css::ds_preset_custom}",
@@ -90,11 +92,11 @@ pub fn PresetSwatches(
                 "aria-haspopup": "dialog",
                 "aria-expanded": if shown() { "true" } else { "false" },
                 "aria-label": copy::controls::CUSTOM_COLOUR,
-                title: copy::controls::CUSTOM_COLOUR,
                 "data-stops": preset.is_none().then(|| own.count()),
                 style: preset.is_none().then(|| own.style_attr()),
                 onmounted: move |event| custom.set(Some(MountedRef(event.data()))),
                 onclick: move |_| shown.set(!shown()),
+            }
             }
         }
         if shown() && let Some(anchor) = custom() {

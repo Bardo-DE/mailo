@@ -26,6 +26,7 @@ use ui_components::root::common::Common;
 use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
+use ui_components::components::overlays::tooltip::Tooltip;
 
 use super::foot::{DeliveryRow, PriorityRow};
 use super::later::{PICK_KEY, PICK_LABEL};
@@ -167,7 +168,7 @@ fn use_landing(
         landing.set(None);
         if place < now {
             mail_ui_kit::host::Host::focus_built(format!(
-                "[data-row={row}] span.ds-chip:nth-of-type({}) .ds-chip-remove",
+                "[data-row={row}] .ds-hover-target:nth-of-type({}) .ds-chip-remove",
                 place + 1
             ));
         } else {
@@ -591,14 +592,16 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                     shape: AvatarShape::Round,
                 };
                 rsx! {
-                    Chip {
-                        key: "{address}",
-                        variant: ChipVariant::Person(avatar),
-                        text: person.name.clone(),
-                        onremove: move |()| {
-                            taking(landing, index, page.peek().list(list).len());
-                            remove(&mut page.write(), list, &address);
-                        },
+                    // Who a name stands for, before anything is sent to them.
+                    Tooltip { key: "{address}", text: address.clone(),
+                        Chip {
+                            variant: ChipVariant::Person(avatar),
+                            text: person.name.clone(),
+                            onremove: move |()| {
+                                taking(landing, index, page.peek().list(list).len());
+                                remove(&mut page.write(), list, &address);
+                            },
+                        }
                     }
                 }
             }

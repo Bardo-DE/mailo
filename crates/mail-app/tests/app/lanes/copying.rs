@@ -5,7 +5,6 @@
 //! the window itself writes, on its panes and in Settings, is copied the same way.
 
 use mail_core::Store;
-use mail_core::fixtures::seed;
 use mail_ui_model::copy;
 use ui_components::base::press::PointerButton;
 use ui_components::prelude::{Point, Px};
@@ -13,7 +12,7 @@ use ui_harness::Harness;
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::look::row;
-use super::window::{Window, account, deliver, ms};
+use super::window::{Window, deliver, ms};
 
 /// A security notice laid out as a bulk sender's tool lays one out: `multipart/alternative`, its
 /// HTML a `<body style="margin:0;padding:0">` holding flush paragraphs and no centring table.
@@ -329,11 +328,6 @@ fn every_line_that_is_read_and_not_pressed_can_be_copied() {
     crate::lane(async move {
         let mut window = Window::open(async |store: &Store| {
             letters(store).await;
-            let copies = [1, 2].map(|n| mail_domain::RemoteRef::Graph {
-                mailbox: "Drafts".to_owned(),
-                id: format!("draft-{n}"),
-            });
-            seed::left_on_the_server(store, &account(), &copies, &seed::Waits::Nothing).await;
         })
         .await;
         window.open_subject(NOTICE_SUBJECT);
@@ -346,20 +340,6 @@ fn every_line_that_is_read_and_not_pressed_can_be_copied() {
         failed.extend(uncopied(&mut window.harness, "its headers"));
         window.press(&[], Key::Escape, 1);
         window.until("Escape closes them", |h| h.count(".text-sheet") == 0);
-
-        window.click("[data-place=\"Drafts\"]");
-        let note = copy::status::drafts_on_server_only(2);
-        window.until("the note over Drafts", |h| {
-            h.text_of(".list-note").as_deref() == Some(note.as_str())
-        });
-        window.harness.advance(ms(400));
-        let left = |selector: &str| window.harness.rect(selector).expect("drawn").origin.x.0;
-        let (note, title) = (left(".list-note .ds-label"), left(".list-title"));
-        assert!(
-            (note - title).abs() < 1.0,
-            "{note} under a title at {title}"
-        );
-        failed.extend(uncopied(&mut window.harness, "Drafts"));
 
         for page in [
             copy::titles::GENERAL,

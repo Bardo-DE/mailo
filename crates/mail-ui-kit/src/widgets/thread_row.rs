@@ -23,6 +23,7 @@ use ui_components::base::vocab::{Check, RowState, Shortcut};
 use ui_components::components::content::text_runs::{TextLine, text};
 use ui_components::components::lists::row::row::{Row, relay};
 use ui_components::components::lists::row::size::RowSize;
+use ui_components::components::overlays::tooltip::Tooltip;
 use ui_components::root::common::Common;
 
 /// One mail row: a [`Row`] whose `content` is the thread's own layout.
@@ -52,6 +53,8 @@ pub fn ThreadRow(
     #[props(into)] subject: TextLine,
     snippet: Option<TextLine>,
     time: String,
+    /// The time in full: its tooltip.
+    stamp: String,
     tags: Element,
     star: Option<(Check, EventHandler<Check>)>,
     #[props(default)] star_shortcut: Option<Shortcut>,
@@ -89,7 +92,7 @@ pub fn ThreadRow(
                             class: css::ds_thread_time,
                             onpointerenter: back.part_enter(on_time),
                             onpointerleave: back.part_leave(on_time),
-                            "{time}"
+                            Tooltip { text: stamp, "{time}" }
                         }
                         span { class: css::ds_thread_tags,
                             {tags}

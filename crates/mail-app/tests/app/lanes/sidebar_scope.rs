@@ -465,13 +465,28 @@ fn drafts_and_what_is_left_on_the_server_are_the_accounts_shown() {
         }
         window.click("[data-place=\"Drafts\"]");
         let shows = |window: &mut Window, what: &str, drafts: usize, left: u64| {
-            let note = copy::status::drafts_on_server_only(left);
+            let mark = format!("[data-server-only=\"{left}\"]");
             window.until(&format!("the drafts of {what}"), |h| {
-                h.count(".list .ds-list-item") == drafts
-                    && h.text_of(".list-note").as_deref() == Some(note.as_str())
+                h.count(".list .ds-list-item") == drafts && h.count(&mark) == 1
             });
         };
         shows(&mut window, "both", 2, 3);
+        // Neither the mark nor a tile writes what it stands for: resting on it says it.
+        for (on, tip) in [
+            (
+                "[data-server-only]".to_owned(),
+                copy::status::drafts_on_server_only(3),
+            ),
+            (tile(YOU), YOU.to_owned()),
+            (tile(ME), ME.to_owned()),
+        ] {
+            use super::drive::Drive as _;
+            let at = window.centre(&on);
+            window.harness.pointer_move(at);
+            window.until(&format!("the tooltip of {on}"), |h| {
+                h.text_of(".ds-tooltip").as_deref() == Some(tip.as_str())
+            });
+        }
         window.click(&tile(ME));
         shows(&mut window, "the first account", 1, 2);
         window.click(&tile(YOU));

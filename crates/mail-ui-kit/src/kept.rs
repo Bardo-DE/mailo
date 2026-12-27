@@ -110,3 +110,16 @@ pub fn WaitingMark(name: String) -> Element {
         }
     }
 }
+
+/// The cloud beside Drafts while `count` drafts are only on a server, and cannot be opened here.
+#[component]
+pub fn ServerOnlyMark(count: u64) -> Element {
+    let name = copy::status::drafts_on_server_only(count);
+    rsx! {
+        Tooltip { text: name.clone(),
+            span { class: css::draft_mark, role: "img", aria_label: name, "data-server-only": "{count}",
+                Glyph { icon: Icon::Cloud, size: IconSize::Compact }
+            }
+        }
+    }
+}

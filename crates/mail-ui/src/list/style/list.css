@@ -157,6 +157,10 @@
 .search-server-said.bad {
   color: var(--danger);
 }
+/* An answer's tooltip target gives way with it. */
+.search-server > :not(button) {
+  min-width: 0;
+}
 .search-server .pending {
   min-width: 0;
 }
@@ -230,11 +234,6 @@
   align-items: center;
   gap: var(--s-4) var(--s-6);
   padding: 0 var(--s-10) var(--s-8);
-}
-/* A line about the place over its rows, starting where the title and the rows' words do. */
-.list-note {
-  flex: none;
-  padding: 0 var(--s-10) var(--s-8) calc(var(--s-4) + var(--hair) + var(--s-11) + 2 * var(--s-10));
 }
 /* What a server refused, over the rows and in from the list's edges as they are. */
 .list-said {
