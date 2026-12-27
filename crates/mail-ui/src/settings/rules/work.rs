@@ -109,7 +109,7 @@ fn refusal(why: &ConditionError) -> String {
         }
         ConditionError::NoLabel { value } => format!("No label “{value}” on this account."),
         ConditionError::BadIs => {
-            "is: takes unread, read, starred, unstarred, pinned or snoozed.".to_owned()
+            "is: takes unread, read, starred, unstarred, pinned, snoozed or list.".to_owned()
         }
         ConditionError::BadIn => {
             "in: takes inbox, archive, sent, drafts, spam or trash.".to_owned()

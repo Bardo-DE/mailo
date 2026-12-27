@@ -32,6 +32,7 @@ pub mod invite;
 pub mod jmap_id;
 pub mod junk;
 pub mod keyword;
+pub mod mailing_list;
 pub mod media_type;
 pub mod message;
 pub mod message_id;
@@ -96,6 +97,7 @@ pub use jmap_id::{
 };
 pub use junk::{Judged, JunkCounts};
 pub use keyword::{THUNDERBIRD_TAGS, keyword_label, label_keyword};
+pub use mailing_list::Via;
 pub use message::{Message, MessageKey, SortFacts, Thread, ThreadSummary};
 pub use message_id::RfcMessageId;
 pub use op::{

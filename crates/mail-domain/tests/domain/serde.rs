@@ -1483,6 +1483,11 @@ fixtures! {
         ..ingest()
     },
     "filter_category.json" => Vec<Filter> = Category::ALL.into_iter().map(Filter::Category).collect(),
+    // Mail that came through a mailing list, added after the files above were frozen.
+    "filters_mailing_list.json" => Vec<Filter> = vec![
+        Filter::MailingList,
+        Filter::Not(Box::new(Filter::MailingList)),
+    ],
     // Who wrote, who is a VIP now, and who was copied, added after the files above were frozen.
     "filters_people.json" => Vec<Filter> = vec![
         Filter::FromAddress("ada@example.test".parse().unwrap()),

@@ -25,7 +25,7 @@ use mail_domain::rule::{self, one_message};
 use mail_domain::{
     AccountCaps, AfterMatch, Body, Change, ChangeId, Commit, Judged, JunkCounts, Label, LabelId,
     LabelOrigin, MailboxRef, MailboxRole, Membership, Message, MessageId, Mute, Op, Patch, Placing,
-    Queue, ReadState, RemoteIntent, Rule, RuleAction, RuleId, Star, Target,
+    Queue, ReadState, RemoteIntent, Rule, RuleAction, RuleId, Star, Target, Via,
 };
 
 /// The fresh identifiers a decision needs, handed in so that none is drawn inside it.
@@ -55,6 +55,8 @@ pub struct Evidence {
     /// Where the server holds the message and what is queued to move it, which is what a rule
     /// about a folder asks.
     pub places: Placing,
+    /// Whether it came through a mailing list, which is what a rule asking `is:list` reads.
+    pub via: Via,
 }
 
 /// What an arrival is decided over.
@@ -394,6 +396,16 @@ impl<'a> Fold<'a> {
         places.placed(message.mailbox, &self.snapshot.caps.folders)
     }
 
+    /// How `message` arrived: unknown for one the snapshot holds no evidence of.
+    fn via(&self, message: MessageId) -> Via {
+        self.snapshot
+            .evidence
+            .iter()
+            .find(|e| e.message == message)
+            // No evidence of it says nothing about a list.
+            .map_or(Via::Unknown, |e| e.via)
+    }
+
     /// Run `rules`, already in order, over one message.
     ///
     /// Each rule is tested against the message as the rules before it left it, as a Sieve script
@@ -420,6 +432,7 @@ impl<'a> Fold<'a> {
                     corpus,
                     folders: &folders,
                     sizes: &sizes,
+                    via: &[self.via(message.id)],
                     cc: &message.cc,
                     vips: self.snapshot.vips,
                     attachments: &message.attachments,
@@ -752,6 +765,65 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_on_list_mail_acts_on_it_and_leaves_alone_what_is_direct_or_unknown() {
+        let listed = arriving(1, "news@example.test");
+        let direct = arriving(2, "ada@example.test");
+        let unknown = arriving(3, "bob@example.test");
+        let ids = [listed.id, direct.id, unknown.id];
+        let world = World::new(
+            vec![
+                view(vec![listed], Mute::Unmuted),
+                view(vec![direct], Mute::Unmuted),
+                view(vec![unknown], Mute::Unmuted),
+            ],
+            vec![
+                rule(
+                    "newsletters",
+                    1,
+                    mail_domain::Filter::MailingList,
+                    vec![RuleAction::Archive],
+                ),
+                rule(
+                    "from people",
+                    2,
+                    mail_domain::Filter::Not(Box::new(mail_domain::Filter::MailingList)),
+                    vec![RuleAction::Star],
+                ),
+            ],
+        );
+        let evidence = [Via::List, Via::Direct, Via::Unknown]
+            .into_iter()
+            .zip(ids)
+            .map(|(via, message)| Evidence {
+                message,
+                standing: Standing::default(),
+                places: Placing::default(),
+                via,
+            })
+            .collect::<Vec<_>>();
+        let snapshot = ArrivalSnapshot {
+            account: &world.account,
+            has_server: true,
+            caps: &world.caps,
+            rules: &world.rules,
+            labels: &[],
+            vips: &[],
+            names: &[],
+            policy: world.policy,
+            threads: &world.threads,
+            evidence: &evidence,
+        };
+        let arrival = on_arrival(&snapshot, &ids, at(10), &mut Counted::default());
+        assert_eq!(
+            arrival.acted,
+            vec![
+                (ids[0], vec!["newsletters".to_owned()]),
+                (ids[1], vec!["from people".to_owned()]),
+            ]
+        );
+    }
+
+    #[test]
     fn a_later_rule_sees_what_an_earlier_one_did() {
         let m = arriving(1, "ada@example.test");
         let id = m.id;
@@ -970,6 +1042,7 @@ mod tests {
                 ..Standing::default()
             },
             places: Placing::default(),
+            via: Via::Unknown,
         }];
         let run = |order| {
             let snapshot = ArrivalSnapshot {

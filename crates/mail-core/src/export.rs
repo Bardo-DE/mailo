@@ -205,6 +205,11 @@ async fn fits_alone(
         Body::Absent => None,
     };
     let sizes = [mail_domain::filter::message_size(message)];
+    let via = mail_store::message::via_of(reads, message.id)
+        .await
+        .or_log("how a message arrived could not be read")
+        // Unread, it matches neither `is:list` nor its negation.
+        .unwrap_or(mail_domain::Via::Unknown);
     let vips: Vec<mail_domain::EmailAddress> = contact::vips(reads)
         .await
         .or_log_default("the VIPs could not be read")
@@ -217,6 +222,7 @@ async fn fits_alone(
         corpus,
         folders: &folders,
         sizes: &sizes,
+        via: &[via],
         cc: &message.cc,
         vips: &vips,
         attachments: &message.attachments,

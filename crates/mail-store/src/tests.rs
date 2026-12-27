@@ -1,6 +1,6 @@
 //! The skeleton's promises: the schema it migrates to, and how transactions and topics behave.
 
-use mail_domain::{AccountId, ThreadId};
+use mail_domain::{AccountId, ThreadId, Via};
 use tempfile::TempDir;
 
 use crate::testing;
@@ -52,6 +52,44 @@ async fn an_empty_file_is_brought_to_the_latest_schema_and_reopening_changes_not
     drop(store);
     let store = Store::open(&path).await.unwrap();
     assert_eq!(accounts(&mut store.read().await.unwrap()).await, 1);
+}
+
+#[tokio::test]
+async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("mail.db");
+    let ada = testing::id("ada");
+    let thread = ThreadId::generate();
+    let record = testing::record(&ada, thread, 1);
+    let store = Store::open(&path).await.unwrap();
+    testing::add(&store, &ada, "ada@example.test").await;
+    testing::put(&store, std::slice::from_ref(&record)).await;
+    // Put back to how the version before left it.
+    let mut write = store.write().await.unwrap();
+    sqlx::raw_sql(
+        "DROP INDEX message_via_list; DROP INDEX message_via_unread; \
+         ALTER TABLE message DROP COLUMN via_list; PRAGMA user_version = 13",
+    )
+    .execute(write.connection())
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
+    drop(store);
+    assert_eq!(migrate::MIGRATIONS.len(), 14);
+
+    let store = Store::open(&path).await.unwrap();
+    let mut read = store.read().await.unwrap();
+    assert_eq!(
+        crate::message::via_of(&mut read, record.id).await.unwrap(),
+        Via::Unknown
+    );
+    // Held by its headers only: there are no bytes to read it from.
+    assert_eq!(
+        crate::message::via_unread(&mut read, None, 10)
+            .await
+            .unwrap(),
+        []
+    );
 }
 
 #[tokio::test]

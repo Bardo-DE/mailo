@@ -195,6 +195,7 @@ pub async fn arrival_input(
             message: message.id,
             standing,
             places: mail_store::remote::placing(reads, message.id).await?,
+            via: mail_store::message::via_of(reads, message.id).await?,
         });
     }
     Ok(ArrivalInput {

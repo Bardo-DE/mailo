@@ -1097,6 +1097,7 @@ pub async fn belongs(
         corpus: None,
         folders: &folders,
         sizes: &[],
+        via: &[],
         cc: &[],
         vips: shell.vips.addresses(),
         attachments: &[],

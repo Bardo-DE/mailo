@@ -242,6 +242,34 @@ pub mod vacation {
     }
 }
 
+/// Under a kept vacation reply's switch: how it stands now.
+pub mod replying {
+    pub const UNTIL_OFF: &str = "Replying until you turn it off";
+    pub fn until(when: &str) -> String {
+        format!("Replying until {when}")
+    }
+    pub fn starts(when: &str) -> String {
+        format!("Starts {when}")
+    }
+    pub fn ended(when: &str) -> String {
+        format!("Ended {when}")
+    }
+}
+
+/// Under a rule's conditions: how many conversations here match them now.
+pub fn rule_matches(count: usize) -> String {
+    match count {
+        0 => "Matches nothing here yet".to_owned(),
+        1 => "Matches 1 conversation here".to_owned(),
+        many => format!("Matches {many} conversations here"),
+    }
+}
+
+/// A rule on one line: when it acts, and what it does.
+pub fn rule_line(when: &str, does: &str) -> String {
+    format!("{when} → {does}")
+}
+
 /// How many accounts a Space shows, beside its name in Settings › Spaces.
 pub fn accounts_shown(count: usize) -> String {
     match count {
@@ -456,14 +484,6 @@ pub mod account {
     pub fn storage_nearly_full(used: &str, limit: &str) -> String {
         format!("{used} of {limit} used, nearly full")
     }
-}
-
-/// What a signature's row in Settings says of it: which default it is.
-pub mod signature {
-    /// The default for new messages and for replies.
-    pub const DEFAULT: &str = "New messages and replies";
-    pub const NEW_MESSAGES: &str = "New messages";
-    pub const REPLIES: &str = "Replies";
 }
 
 /// The composer's attachment strip: what the message comes to, as it would be sent.

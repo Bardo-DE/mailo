@@ -61,6 +61,7 @@ pub fn in_scope(summary: &ThreadSummary, within: &Filter, now: Timestamp) -> boo
         corpus: None,
         folders: &[],
         sizes: &[],
+        via: &[],
         cc: &[],
         vips: &[],
         attachments: &[],

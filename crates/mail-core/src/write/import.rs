@@ -8,7 +8,7 @@ use mail_domain::{
 };
 use mail_store::{StoreError, Write, message};
 
-use super::ingest::{Done, label_named, learn_message, put_messages};
+use super::ingest::{Done, label_named, learn_message, note_via, put_messages};
 
 /// Keeps `import`'s messages, each once: a message the account already holds, by its key, is not
 /// written again, so the same file imported twice adds nothing.
@@ -32,6 +32,7 @@ pub async fn import(
     for (kept, put) in import.messages.iter().zip(puts) {
         let id = put.id();
         learn_message(write, account, id, &kept.message, kept.raw).await?;
+        note_via(write, id, &kept.message.body, kept.raw).await?;
         let changes = labelled(write, account, id, &kept.labels).await?;
         let thread = message::thread_of(write, id).await?;
         done.record(thread.filter(|_| !changes.is_empty()), changes);

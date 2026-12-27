@@ -338,6 +338,23 @@ pub async fn head(
     }
 }
 
+/// The first bytes of the blob, if there is one, at most `limit` and none past its first cut: a
+/// raw message's header section, which every attachment cut out of it follows, without putting
+/// the message together.
+pub async fn before_cuts(
+    reads: &mut impl Reads,
+    hash: &BlobHash,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    let first: Option<i64> = sqlx::query_scalar(FIRST_CUT)
+        .bind(codec::hash_blob(hash))
+        .fetch_one(reads.connection())
+        .await?;
+    // A cut that fits no usize is past the limit.
+    let cut = first.map_or(limit, |at| usize::try_from(at).unwrap_or(limit));
+    head(reads, hash, limit.min(cut)).await
+}
+
 /// How many bytes the blob is, without reading them.
 pub async fn size(reads: &mut impl Reads, hash: &BlobHash) -> Result<Option<u64>, StoreError> {
     let size: Option<i64> = sqlx::query_scalar(SIZE)

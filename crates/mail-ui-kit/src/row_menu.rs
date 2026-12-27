@@ -57,6 +57,8 @@ pub enum Pick {
     /// Block Sender: a rule that files the sender's mail in Spam, and this conversation there
     /// now. The reader's ⋯ only, beside Mark as Spam.
     BlockSender,
+    /// A new rule about the sender's mail, in Settings.
+    MakeRule,
     /// Show All Headers: the newest message's header lines as they came, in a sheet. The reader's
     /// ⋯ only.
     Headers,
@@ -154,6 +156,10 @@ pub fn reader_groups(
             picks[3].push(Pick::BlockSender);
         }
     }
+    // Whoever can be blocked can have a rule: with what else sorts the conversation.
+    if block {
+        picks[2].push(Pick::MakeRule);
+    }
     if leave {
         picks[3].push(Pick::Unsubscribe);
     }
@@ -216,6 +222,7 @@ pub fn name(pick: Pick, summary: &ThreadSummary, now: Timestamp) -> &'static str
         Pick::Unsubscribe => menus::UNSUBSCRIBE,
         Pick::ReportPhishing => menus::REPORT_PHISHING,
         Pick::BlockSender => menus::BLOCK_SENDER,
+        Pick::MakeRule => menus::MAKE_A_RULE,
         Pick::Headers => menus::SHOW_ALL_HEADERS,
         Pick::Source => menus::VIEW_SOURCE,
         Pick::DeleteDraft => menus::DELETE_DRAFT,
@@ -257,6 +264,7 @@ fn icon(pick: Pick) -> Icon {
         Pick::Unsubscribe => Icon::LogOut,
         Pick::ReportPhishing => Icon::TriangleAlert,
         Pick::BlockSender => Icon::Hand,
+        Pick::MakeRule => Icon::Switches,
         Pick::Headers => Icon::ListTree,
         Pick::Source => Icon::FileCode,
         Pick::DeleteDraft => Icon::Trash,
@@ -588,6 +596,7 @@ mod tests {
                 m::LABEL,
                 m::MOVE_TO,
                 m::COPY_TO,
+                m::MAKE_A_RULE,
                 "-",
                 m::MARK_AS_SPAM,
                 m::REPORT_PHISHING,
@@ -665,10 +674,14 @@ mod tests {
     fn block_sender_needs_someone_to_block_and_names_them() {
         let inbox = summary(|_| {});
         let has = |block: bool| {
-            reader_groups(&inbox, &[], false, (false, false, block))
-                .iter()
-                .flatten()
-                .any(|pick| *pick == Pick::BlockSender)
+            let groups = reader_groups(&inbox, &[], false, (false, false, block));
+            let offers = |wanted| groups.iter().flatten().any(|pick| *pick == wanted);
+            assert_eq!(
+                offers(Pick::BlockSender),
+                offers(Pick::MakeRule),
+                "a rule is about the same sender"
+            );
+            offers(Pick::BlockSender)
         };
         assert!(has(true));
         assert!(

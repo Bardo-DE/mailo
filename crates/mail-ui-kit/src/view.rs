@@ -258,11 +258,34 @@ pub enum FileSheet {
 }
 
 /// A page of Settings' Rules pane, of the account Settings is on ([`Shell::settings_account`]):
-/// its rules, and a rule's own page (`None` is a new rule) pushed over them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// its rules, and a rule's own page, or a new one's, pushed over them.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RulesAt {
     List,
-    Rule(Option<RuleId>),
+    Rule(RuleId),
+    New(RuleStart),
+}
+
+/// What a new rule's page holds as it opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleStart {
+    Blank,
+    /// About mail from this address: a conversation's Make a Rule….
+    From(String),
+    Suggested(Suggestion),
+}
+
+/// The rules the page suggests while an account has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Suggestion {
+    /// Mailing lists' mail under a label, out of the inbox.
+    Newsletters,
+    /// One person's mail starred.
+    Person,
+    /// Receipts and invoices under a label.
+    Receipts,
+    /// Mail from addresses that take no answer marked as read.
+    Notices,
 }
 
 /// A page of Settings' Signatures pane, of the account Settings is on

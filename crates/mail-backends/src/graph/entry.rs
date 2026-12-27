@@ -4,7 +4,7 @@
 use crate::{Bytes, Message, Seen};
 use base64::Engine as _;
 use jiff::Timestamp;
-use mail_domain::{ReadState, RemoteRef, Star};
+use mail_domain::{ReadState, RemoteRef, Star, mailing_list};
 use serde_json::Value;
 
 /// What a delta asks for about each message.
@@ -101,6 +101,8 @@ fn describe(item: &Value) -> Described {
     if let Some(references) = property(REFERENCES_TAG) {
         header(&mut h, "References", references);
     }
+    // The message's own headers are not asked for: what the block lacks says nothing.
+    header(&mut h, mailing_list::PARTIAL_HEADERS, "yes");
     h.push_str("\r\n");
 
     let (read, star) = flags(item);
@@ -301,6 +303,15 @@ mod tests {
         let item = json!({ "id": "x", "subject": "hi\r\nBcc: eve@example.test" });
         let text = String::from_utf8(describe(&item).headers).unwrap();
         assert!(!text.contains("\r\nBcc:"), "{text}");
+    }
+
+    #[test]
+    fn an_entry_does_not_say_whether_it_came_through_a_list() {
+        let block = describe(&json!({ "id": "x" })).headers;
+        assert_eq!(
+            mail_domain::Via::of_headers(&block),
+            mail_domain::Via::Unknown
+        );
     }
 
     #[test]

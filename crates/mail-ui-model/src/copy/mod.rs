@@ -29,6 +29,7 @@ pub mod headers;
 pub mod help;
 pub mod menus;
 pub mod status;
+pub mod suggest;
 pub mod titles;
 pub mod toasts;
 pub mod tooltips;

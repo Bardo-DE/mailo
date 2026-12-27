@@ -392,3 +392,8 @@ pub const SEARCH_TIPS: &str = "Search Tips";
 pub const FILTER_SHORTCUTS: &str = "Search Shortcuts";
 /// The text a problem report would share.
 pub const REPORT_TEXT: &str = "What Would Be Shared";
+
+/// A field of one of an account's addresses, where it has several.
+pub fn for_address(field: &str, address: &str) -> String {
+    format!("{field}, {address}")
+}

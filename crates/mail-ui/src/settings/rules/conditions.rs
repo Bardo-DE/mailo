@@ -214,7 +214,7 @@ fn ConditionRow(
                 }
             }
             match row.field {
-                Field::Attachment => rsx! {},
+                Field::Attachment | Field::List => rsx! {},
                 Field::Status => rsx! {
                     PopUpButton::<String> {
                         items: STATES.iter().map(|(state, words)| Choice::new((*state).to_owned(), *words)).collect::<Vec<_>>(),

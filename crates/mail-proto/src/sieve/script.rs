@@ -302,6 +302,12 @@ fn test(filter: &Filter, account: AccountId) -> Result<String, Unmappable> {
             return Err(Unmappable::Clause("newer_than: / older_than:"));
         }
         Filter::HasAttachment => return Err(Unmappable::Clause("has:attachment")),
+        // `exists` of a list asks for all of them (RFC 5228 §5.5), so each is asked alone.
+        Filter::MailingList => format!(
+            "anyof (exists {}, exists {})",
+            quoted("List-Id"),
+            quoted("List-Unsubscribe")
+        ),
         Filter::FileName(_) => return Err(Unmappable::Clause("filename:")),
         Filter::Snoozed | Filter::SnoozeDue => return Err(Unmappable::Clause("is:snoozed")),
         Filter::Pinned => return Err(Unmappable::Clause("is:pinned")),

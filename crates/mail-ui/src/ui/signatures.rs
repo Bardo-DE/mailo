@@ -5,9 +5,9 @@
 //! `Shell` (`signatures_pane`).
 //!
 //! A signature's page is its name, its words, written in the composer's own body (`compose::Body`
-//! over a page of its own that is never a draft), whether it is the default for new messages and
-//! for replies, and Delete Signature. Everything is kept as it is changed: a name as it is typed,
-//! the words with every edit, a switch when it is pressed; a change the client would not take is
+//! over a page of its own that is never a draft), and Delete Signature. Which one a new message and
+//! a reply start with is chosen once for each address, under its signatures. Everything is kept as it is changed: a name as it is typed,
+//! the words with every edit; a change the client would not take is
 //! said under the words, and the next one tries again. Delete Signature says so in a toast whose
 //! Undo puts the signature back. The composer reads the client when it opens a message, so the
 //! next one is signed with what was kept here.
@@ -27,8 +27,9 @@ use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::view::{Shell, SignaturesAt};
 use mail_ui_model::copy;
 use ui_components::components::fields::field_row::FieldRow;
-use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::components::menus::pop_up_button::PopUpButton;
 use ui_components::focus::request::use_focus_request;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -173,14 +174,77 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
     }
 }
 
-/// What a signature's row says after its name: which default it is, if either.
-fn defaults_of(signature: &Signature) -> Option<&'static str> {
-    match (signature.new_mail, signature.replies) {
-        (IsDefault::Default, IsDefault::Default) => Some(copy::status::signature::DEFAULT),
-        (IsDefault::Default, IsDefault::Alternate) => Some(copy::status::signature::NEW_MESSAGES),
-        (IsDefault::Alternate, IsDefault::Default) => Some(copy::status::signature::REPLIES),
-        (IsDefault::Alternate, IsDefault::Alternate) => None,
+/// The first words of a signature, under its name in the list.
+fn opening(signature: &Signature) -> Option<TextLine> {
+    signature
+        .text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(TextLine::from)
+}
+
+/// Which of `signatures` a message from `identity` starts with: one for new messages, one for
+/// replies. Greyed while there is none to choose. `of` is the identity, named to a screen reader
+/// where the account has another.
+#[component]
+fn Starts(signatures: Vec<Signature>, of: Option<String>) -> Element {
+    let row = |purpose: SignatureUse, label: &'static str| {
+        let chosen = signatures
+            .iter()
+            .find(|kept| kept.default_for(purpose) == IsDefault::Default)
+            .map(|kept| kept.id);
+        let items: Vec<MenuItem<Option<SignatureId>>> =
+            std::iter::once(MenuItem::new(None, copy::fields::NO_SIGNATURE))
+                .chain(
+                    signatures
+                        .iter()
+                        .map(|kept| MenuItem::new(Some(kept.id), kept.name.clone())),
+                )
+                .collect();
+        let spoken = of
+            .as_ref()
+            .map_or_else(|| label.to_owned(), |of| copy::aria::for_address(label, of));
+        rsx! {
+            FieldRow { label,
+                PopUpButton::<Option<SignatureId>> {
+                    items,
+                    value: Some(chosen),
+                    title: Some(label.to_owned()),
+                    availability: mail_ui_kit::press::available(!signatures.is_empty()),
+                    common: Common { aria_label: Some(spoken), ..Common::default() },
+                    onpick: move |next: Option<SignatureId>| start_with(purpose, chosen, next),
+                }
+            }
+        }
+    };
+    rsx! {
+        {row(SignatureUse::NewMail, copy::fields::SIGN_NEW_MESSAGES)}
+        {row(SignatureUse::Replies, copy::fields::SIGN_REPLIES)}
     }
+}
+
+/// Start messages for `purpose` with `next` and no longer with `chosen`. Choosing one takes the
+/// place of the other, so only None has one to take away.
+fn start_with(purpose: SignatureUse, chosen: Option<SignatureId>, next: Option<SignatureId>) {
+    let Some((id, default)) = (match (chosen, next) {
+        (_, Some(next)) => Some((next, IsDefault::Default)),
+        (Some(chosen), None) => Some((chosen, IsDefault::Alternate)),
+        (None, None) => None,
+    }) else {
+        return;
+    };
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        let kept = client
+            .signing()
+            .make_default(id, purpose, default)
+            .await
+            .or_log("the signature's default was not kept");
+        if kept.is_none() {
+            tell(copy::errors::NOT_KEPT_HERE.to_owned(), Follow::Nothing);
+        }
+    });
 }
 
 /// The root: the account's identities, each with its signatures and New Signature, in a group of
@@ -203,7 +267,6 @@ fn SignatureList(shell: Signal<Shell>, account: AccountId) -> Element {
         .collect();
     let none = listed.read().is_some() && every.is_empty();
     let aliased = every.len() > 1;
-    let fresh = use_context::<Fresh>();
     rsx! {
         Form {
             if none {
@@ -212,14 +275,32 @@ fn SignatureList(shell: Signal<Shell>, account: AccountId) -> Element {
                 }
             }
             for (identity, signatures) in every {
-                FormSection { key: "{identity.id}", title: aliased.then(|| heading(&identity)),
-                    KeyList {
-                        label: heading(&identity),
-                        items: rows(&identity, &signatures, shell, fresh),
-                        onpick: picked(&identity, &signatures, shell, fresh),
-                    }
-                }
+                OfIdentity { key: "{identity.id}", shell, identity, signatures, aliased }
             }
+        }
+    }
+}
+
+/// One identity's signatures and New Signature, then which its messages start with; headed by the
+/// address when the account has another (`aliased`).
+#[component]
+fn OfIdentity(
+    shell: Signal<Shell>,
+    identity: Identity,
+    signatures: Vec<Signature>,
+    aliased: bool,
+) -> Element {
+    let fresh = use_context::<Fresh>();
+    rsx! {
+        FormSection { title: aliased.then(|| heading(&identity)),
+            KeyList {
+                label: heading(&identity),
+                items: rows(&identity, &signatures, shell, fresh),
+                onpick: picked(&identity, &signatures, shell, fresh),
+            }
+        }
+        FormSection { title: Some(copy::titles::SIGNATURE_USED.to_owned()),
+            Starts { signatures, of: aliased.then(|| heading(&identity)) }
         }
     }
 }
@@ -273,7 +354,7 @@ fn rows(
                 rsx! {
                     Row {
                         title: name.clone(),
-                        detail: defaults_of(kept).map(TextLine::from),
+                        detail: opening(kept),
                         accessory: Accessory::Chevron,
                         size: RowSize::Settings,
                         onclick: move |_| push(shell, SignaturesAt::Signature(id)),
@@ -321,10 +402,10 @@ fn editing(kept: &Signature, identity: &Identity) -> Page {
     page
 }
 
-/// A signature's page: its name, its words, its defaults, and Delete Signature.
+/// A signature's page: its name, its words, and Delete Signature.
 #[component]
 fn SignaturePage(shell: Signal<Shell>, id: SignatureId) -> Element {
-    // Read again with each change, so the switches say what was kept.
+    // Read again with each change, so the page says what was kept.
     let read = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
         let client = mail_ui_kit::live::client();
@@ -422,41 +503,6 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
             Some(kept.is_some())
         });
     });
-    let default_row = |purpose: SignatureUse, label: &'static str| {
-        let on = kept.default_for(purpose) == IsDefault::Default;
-        ListItem::row(
-            label.to_owned(),
-            label.to_owned(),
-            rsx! {
-                Row {
-                    title: label,
-                    size: RowSize::Settings,
-                    accessory: Accessory::Toggle {
-                        value: if on { Check::On } else { Check::Off },
-                        on_toggle: EventHandler::new(move |_| {
-                            let next = if on { IsDefault::Alternate } else { IsDefault::Default };
-                            let client = mail_ui_kit::live::client();
-                            keep(unkept, async move {
-                                let made = client
-                                    .signing()
-                                    .make_default(id, purpose, next)
-                                    .await
-                                    .or_log("the signature's default was not kept");
-                                Some(made.is_some())
-                            });
-                        }),
-                    },
-                }
-            },
-        )
-    };
-    let defaults = vec![
-        default_row(
-            SignatureUse::NewMail,
-            copy::fields::DEFAULT_FOR_NEW_MESSAGES,
-        ),
-        default_row(SignatureUse::Replies, copy::fields::DEFAULT_FOR_REPLIES),
-    ];
     let name = kept.name.clone();
     rsx! {
         Form {
@@ -490,13 +536,6 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                 div { class: crate::settings::css::sig_edit,
                     onkeydown: leave_field,
                     Body { page, shell, on_attach: move |()| {} }
-                }
-            }
-            FormSection {
-                List::<String> {
-                    label: copy::fields::SIGNATURE,
-                    items: defaults,
-                    style: ListStyle::Grouped,
                 }
             }
             div { class: crate::settings::css::acct_actions,

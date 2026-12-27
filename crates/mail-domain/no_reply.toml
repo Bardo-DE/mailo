@@ -7,6 +7,9 @@ prefixes = [
   ["no", "reply"],
   ["donotreply"],
   ["do", "not", "reply"],
-  # The sender of a bounce.
+]
+
+# The sender of a bounce: nobody reads that either, but what it sends is news.
+bounces = [
   ["mailer", "daemon"],
 ]

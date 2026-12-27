@@ -226,6 +226,44 @@ async fn a_message_held_by_its_headers_gets_its_body_and_keeps_its_flags() {
 }
 
 #[tokio::test]
+async fn whether_a_message_came_through_a_list_is_kept_from_its_headers_then_its_body() {
+    let (_dir, store, ada) = ada().await;
+    let whole = arrival(&store, &ada, 1, imap("INBOX", 1)).await;
+    let mut write = store.write().await.unwrap();
+    // A server's description of the message, which did not say its headers.
+    let partial = blob::put(&mut write, b"X-Mailo-Partial-Headers: yes\r\n\r\n")
+        .await
+        .unwrap();
+    let listed = blob::put(&mut write, b"List-Id: <l.example.test>\r\n\r\nbody")
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+    let via = async || {
+        let mut read = store.read().await.unwrap();
+        message::via_of(&mut read, whole.message.id).await.unwrap()
+    };
+
+    let mut headers = nothing(&ada, "INBOX");
+    headers.messages = vec![headers_only(&whole)];
+    headers.messages[0].raw = partial;
+    run(&store, &ada, headers).await;
+    assert_eq!(via().await, mail_domain::Via::Unknown);
+
+    let mut body = nothing(&ada, "INBOX");
+    let mut arrived = whole.clone();
+    arrived.raw = listed;
+    body.messages = vec![arrived];
+    run(&store, &ada, body).await;
+    assert_eq!(via().await, mail_domain::Via::List);
+
+    // Another copy with no list header takes nothing away.
+    let mut again = nothing(&ada, "INBOX");
+    again.messages = vec![headers_only(&whole)];
+    run(&store, &ada, again).await;
+    assert_eq!(via().await, mail_domain::Via::List);
+}
+
+#[tokio::test]
 async fn a_message_found_in_a_folder_and_then_in_the_inbox_moves_to_the_inbox() {
     let (_dir, store, ada) = ada().await;
     let mut filed = arrival(&store, &ada, 1, imap("Archive", 1)).await;

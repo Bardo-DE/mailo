@@ -122,3 +122,5 @@ pub const PROFILE_NOT_OPENED: &str = "The Profile Wasn’t Opened";
 pub const KEYBOARD_SHORTCUTS: &str = "Keyboard Shortcuts";
 /// The sheet that shows what a problem report would share.
 pub const REPORT_PROBLEM: &str = "Report a Problem";
+/// Over which signature an address's messages start with.
+pub const SIGNATURE_USED: &str = "Start messages with";

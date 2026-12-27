@@ -221,6 +221,14 @@ fn generic_rows() -> Vec<ImapRow> {
             Ok((inbox_archive.clone(), "a1 UID SEARCH FROM \"ada\"\r\n")),
         ),
         (
+            "is:list is either list header",
+            not(Filter::MailingList),
+            Ok((
+                inbox_archive.clone(),
+                "a1 UID SEARCH NOT OR HEADER List-Id \"\" HEADER List-Unsubscribe \"\"\r\n",
+            )),
+        ),
+        (
             "is:pinned is this client's own",
             and(vec![Filter::Pinned, text("budget")]),
             Err(vec!["is:pinned (kept on this computer)"]),
@@ -619,6 +627,13 @@ fn jmap_carries_the_query_whole_as_a_filter_tree() {
             Ok(json!({ "operator": "NOT", "conditions": [{ "inMailbox": "mbI" }] })),
         ),
         (
+            "is:list is either header being there",
+            Filter::MailingList,
+            Ok(json!({ "operator": "OR", "conditions": [
+                { "header": ["List-Id"] }, { "header": ["List-Unsubscribe"] },
+            ] })),
+        ),
+        (
             "label: is its mailbox",
             Filter::HasLabel(TRAVEL),
             Ok(json!({ "inMailbox": "mbT" })),
@@ -751,6 +766,11 @@ fn graph_uses_filter_for_state_and_search_for_words_never_both() {
         ),
         ("is:pinned", and(vec![Filter::Pinned, text("x")]), Err(vec!["is:pinned (kept on this computer)"])),
         (
+            "is:list has no KQL",
+            and(vec![Filter::MailingList, text("x")]),
+            Err(vec!["is:list (Graph cannot search for it)"]),
+        ),
+        (
             "larger: and smaller: are KQL size",
             and(vec![Filter::Larger(5000), Filter::Smaller(100_000)]),
             Ok(everywhere(GraphQuery::Search("(size:>5000 AND size:<100000)".to_owned()))),
@@ -778,6 +798,23 @@ fn graph_uses_filter_for_state_and_search_for_words_never_both() {
             (got, expected) => panic!("{name}: got {got:?}, expected {expected:?}"),
         }
     }
+}
+
+#[test]
+fn gmail_is_not_asked_for_a_mailing_list() {
+    let folders = [folder("[Gmail]/All Mail", Some(SpecialUse::All))];
+    let roles = roles(&[("[Gmail]/All Mail", MailboxRole::Archive)]);
+    let ctx = ImapCtx {
+        account: account(),
+        folders: &folders,
+        roles: &roles,
+        labels: ServerLabels::Supported,
+        labels_named: &[],
+    };
+    assert_eq!(
+        imap::translate(&Filter::MailingList, &ctx).err(),
+        Some(unsaid(&["is:list (Gmail cannot search for it)"]))
+    );
 }
 
 #[test]

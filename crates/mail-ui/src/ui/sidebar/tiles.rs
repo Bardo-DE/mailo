@@ -391,6 +391,7 @@ mod tests {
                 corpus: None,
                 folders: &[],
                 sizes: &[],
+                via: &[],
                 cc: &[],
                 vips: &[],
                 attachments: &[],

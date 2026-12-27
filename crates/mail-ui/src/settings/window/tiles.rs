@@ -73,14 +73,17 @@ pub fn AccountTiles(shell: Signal<Shell>) -> Element {
 }
 
 /// Close the rule's or signature's page open when the account Settings is on goes, removed here or
-/// elsewhere: what was open was its, and the pages turn to another account's.
+/// elsewhere: what was open was its, and the pages turn to another account's. Turning to another account
+/// closes them itself ([`turn_to`]), before it opens a page of that one's.
 fn use_settled(mut shell: Signal<Shell>, rows: Memo<Vec<AccountRow>>) {
     let mut last = use_hook(|| CopyValue::new(None::<AccountId>));
     use_effect(move || {
         let on =
             picked(&rows.read(), shell.read().settings_account.as_ref()).map(|row| row.id.clone());
-        let before = last.replace(on.clone());
-        if before.is_some() && before != on {
+        let gone = last
+            .replace(on)
+            .is_some_and(|before| !rows.read().iter().any(|row| row.id == before));
+        if gone {
             let mut write = shell.write();
             write.rules_pane = PanePath::new(RulesAt::List);
             write.signatures_pane = PanePath::new(SignaturesAt::List);

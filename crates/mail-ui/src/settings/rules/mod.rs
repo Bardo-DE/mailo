@@ -21,6 +21,7 @@ pub mod conditions;
 pub mod editor;
 pub mod list;
 pub mod server;
+pub mod suggest;
 pub mod vacation;
 pub mod when;
 pub mod work;
@@ -39,7 +40,7 @@ use mail_domain::Rule;
 use mail_ui_kit::common::Told;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::files::{Phase, run};
-use mail_ui_kit::view::{RulesAt, Shell};
+use mail_ui_kit::view::{RuleStart, RulesAt, Shell};
 use mail_ui_model::copy;
 use server::{AwaySetter, Pusher, put, reach, reach_away, set_away};
 pub use vacation::VacationPage;
@@ -54,8 +55,9 @@ const STACK: &str = "rules-pane";
 pub fn row_id(at: RulesAt) -> Option<String> {
     match at {
         RulesAt::List => None,
-        RulesAt::Rule(Some(id)) => Some(format!("rules-pane-open-{id}")),
-        RulesAt::Rule(None) => Some("rules-pane-new".to_owned()),
+        RulesAt::Rule(id) => Some(format!("rules-pane-open-{id}")),
+        RulesAt::New(RuleStart::Suggested(rule)) => Some(suggest::row_id(rule)),
+        RulesAt::New(_) => Some("rules-pane-new".to_owned()),
     }
 }
 
@@ -113,8 +115,8 @@ pub fn RulesPage(shell: Signal<Shell>) -> Element {
     });
     let title = use_callback(move |at: RulesAt| match at {
         RulesAt::List => copy::titles::RULES.to_owned(),
-        RulesAt::Rule(None) => copy::titles::NEW_RULE.to_owned(),
-        RulesAt::Rule(Some(id)) => names
+        RulesAt::New(_) => copy::titles::NEW_RULE.to_owned(),
+        RulesAt::Rule(id) => names
             .read()
             .as_ref()
             .and_then(|names| names.get(&id).cloned())
@@ -125,7 +127,7 @@ pub fn RulesPage(shell: Signal<Shell>) -> Element {
     });
     let page = use_callback(move |at: RulesAt| match at {
         RulesAt::List => rsx! { OfAccount { shell, draw: list } },
-        RulesAt::Rule(id) => rsx! { OneRule { key: "{id:?}", shell, id, said, pushed, applied } },
+        at => rsx! { OneRule { key: "{at:?}", shell, at, said, pushed, applied } },
     });
     let opener = use_callback(row_id);
     rsx! {
@@ -146,13 +148,13 @@ pub fn RulesPage(shell: Signal<Shell>) -> Element {
 #[component]
 fn OneRule(
     shell: Signal<Shell>,
-    id: Option<mail_domain::RuleId>,
+    at: RulesAt,
     said: Said,
     pushed: Callback<AccountRow>,
     applied: Callback<Rule>,
 ) -> Element {
     let draw = use_callback(move |row: AccountRow| {
-        rsx! { RulePage { shell, row, id, said, pushed, applied } }
+        rsx! { RulePage { shell, row, at: at.clone(), said, pushed, applied } }
     });
     rsx! { OfAccount { shell, draw } }
 }

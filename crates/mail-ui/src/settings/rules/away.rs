@@ -25,7 +25,7 @@ use mail_ui_kit::common::Problem;
 use mail_ui_kit::common::classed;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::menus::when_words;
-use mail_ui_kit::press::on_primary;
+use mail_ui_kit::press::{available, on_primary};
 use mail_ui_kit::remedy::plainly;
 use mail_ui_kit::widgets::when_picker::{Picks, WhenButton};
 use mail_ui_model::copy;
@@ -193,7 +193,8 @@ fn span(
     copy::status::vacation::runs(during.from.map(at).as_deref(), during.to.map(at).as_deref())
 }
 
-/// The vacation reply's page: a switch, and while it is on, the reply's fields and Keep Reply.
+/// The vacation reply's page: a switch, which says how a kept reply stands, over the reply's
+/// fields and Keep Reply, greyed while it is off.
 /// Turned off, it is kept off at once; turned on, it is kept when Keep Reply is pressed, since a
 /// reply needs its words first. Either is put on the server.
 /// One that could not be kept is said in a dialog.
@@ -314,6 +315,8 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
     let form = away();
     let on = form.reply == Reply::On;
     let said = move |at: jiff::Timestamp| when_words(at, now, &jiff::tz::TimeZone::system(), hours);
+    // Off, the reply is there to be read, greyed.
+    let fields = available(on);
     let DateRange { from, to } = form.during.clone();
     let kept_row = row.clone();
     let off = row.clone();
@@ -322,6 +325,7 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
         FormSection {
             FieldRow {
                 label: copy::fields::VACATION_REPLY,
+                help: stands(&kept(), now, said).map(TextLine::from),
                 Toggle {
                     label: copy::fields::VACATION_REPLY.to_owned(),
                     value: if on { Check::On } else { Check::Off },
@@ -337,7 +341,6 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
                 }
             }
         }
-        if on {
             FormSection {
                 if asks_subject {
                     FieldRow { label: copy::fields::SUBJECT,
@@ -345,6 +348,7 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
                             label: copy::fields::SUBJECT.to_owned(),
                             value: form.subject.clone(),
                             placeholder: copy::fields::AWAY_SUBJECT_EXAMPLE.to_owned(),
+                            availability: fields,
                             common: classed(css::rules_field),
                             onkey: leave_field,
                             oninput: move |value: String| away.write().subject = value,
@@ -358,6 +362,7 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
                         rows: FieldRows::Four,
                         value: form.body.clone(),
                         placeholder: copy::fields::REPLY_TEXT.to_owned(),
+                        availability: fields,
                         common: classed(css::rules_field),
                         onkey: leave_field,
                             oninput: move |value: String| away.write().body = value,
@@ -369,6 +374,7 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
                             label: copy::fields::ANSWERS_MAIL_TO.to_owned(),
                             value: form.addresses.clone(),
                             placeholder: "you@example.com".to_owned(),
+                            availability: fields,
                             common: classed(css::rules_field),
                             onkey: leave_field,
                             oninput: move |value: String| away.write().addresses = value,
@@ -382,6 +388,7 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
                         label: copy::fields::FROM,
                         value: from,
                         shown: from.map_or_else(|| copy::fields::FROM_NOW.to_owned(), said),
+                        availability: fields,
                         picks: Picks::Any,
                         on_chosen: move |at| away.write().during.from = Some(at),
                         on_clear: move |()| away.write().during.from = None,
@@ -391,6 +398,7 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
                     WhenButton {
                         label: copy::fields::UNTIL,
                         value: to,
+                        availability: fields,
                         shown: to.map_or_else(|| copy::fields::UNTIL_OFF.to_owned(), said),
                         on_chosen: move |at| away.write().during.to = Some(at),
                         on_clear: move |()| away.write().during.to = None,
@@ -402,15 +410,33 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
             div { class: css::acct_actions,
                     Button {
                         label: copy::controls::KEEP_REPLY.to_owned(),
+                        availability: fields,
                         onclick: on_primary(move || keep_form.call(kept_row.clone())),
                     }
                 }
             }
-        }
         if let Some(why) = refused() {
             Problem { title: copy::titles::NOT_SAVED, why, onclose: move |()| refused.set(None) }
         }
     }
+}
+
+/// How `kept` stands at `now`, as its switch says it; nothing for a reply that is off.
+fn stands(
+    kept: &Away,
+    now: jiff::Timestamp,
+    said: impl Fn(jiff::Timestamp) -> String,
+) -> Option<String> {
+    use copy::status::replying;
+    if kept.reply == Reply::Off {
+        return None;
+    }
+    Some(match (kept.during.from, kept.during.to) {
+        (_, Some(to)) if to <= now => replying::ended(&said(to)),
+        (Some(from), _) if from > now => replying::starts(&said(from)),
+        (_, Some(to)) => replying::until(&said(to)),
+        (_, None) => replying::UNTIL_OFF.to_owned(),
+    })
 }
 
 /// Which fields a server uses of the reply: its Subject and the addresses it answers for. A

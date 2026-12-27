@@ -58,8 +58,8 @@ use crate::settings::unsaved::leave;
 use dioxus::prelude::*;
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAsked, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::{
-    AccountStep, ContactsPage, PageId, ProfileStep, ProfilesPane, RulesAt, Shell, SignaturesAt,
-    SpacesPage,
+    AccountStep, ContactsPage, PageId, ProfileStep, ProfilesPane, RuleStart, RulesAt, Shell,
+    SignaturesAt, SpacesPage,
 };
 use mail_ui_model::copy;
 use std::cell::RefCell;
@@ -150,6 +150,10 @@ pub fn go_to(shell: Signal<Shell>, at: SettingsAt) {
     leave(move || match at.clone() {
         SettingsAt::Page(page) => turn(shell, page),
         SettingsAt::Account(account, page) => tiles::turn_to(shell, account, page),
+        SettingsAt::NewRule(account, from) => {
+            tiles::turn_to(shell, account, PageId::RULES);
+            crate::settings::rules::open(shell, RulesAt::New(RuleStart::From(from)));
+        }
         SettingsAt::Space(space) => {
             turn(shell, PageId::SPACES);
             spaces::push(shell, space);

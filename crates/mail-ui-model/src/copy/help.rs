@@ -26,6 +26,7 @@ pub fn search_tip(about: About) -> &'static str {
         About::Snoozed => "Snoozed",
         About::Kept => "Starred or pinned",
         About::Vip => "Written by a VIP",
+        About::MailingList => "From a mailing list",
         About::In => "In a mailbox: inbox, archive, sent, spam, trash",
         About::Category => "A Gmail tab, when the server is searched",
         About::Label => "With this label",

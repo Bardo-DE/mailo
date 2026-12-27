@@ -868,3 +868,27 @@ async fn a_settings_list_opens_its_row_from_the_keyboard() {
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(copy::empty::NO_TRUSTED_SENDERS), "{page}");
 }
+
+/// Make a Rule… on a message turns Settings, open on another account, to a new rule of that
+/// message's account's, with the sender in its From row.
+#[tokio::test]
+async fn a_rule_made_from_a_message_opens_with_its_sender() {
+    let built = work().await;
+    let rows = mail_ui_kit::data::account_rows(&crate::ui::fixtures::client(&built.store)).await;
+    let (first, last) = (rows[0].id.clone(), rows[rows.len() - 1].id.clone());
+    assert_ne!(first, last, "the fixture has two accounts");
+    dispatching();
+    let asked = mail_ui_kit::settings_at::SettingsAsked::default();
+    asked.ask(SettingsAt::Account(first, PageId::RULES));
+    let mut dom = VirtualDom::new(settings_root)
+        .with_root_context(crate::ui::fixtures::client(&built.store))
+        .with_root_context(built.dirs.clone())
+        .with_root_context(asked.clone());
+    rebuild_into(&mut dom);
+    settled(&mut dom).await;
+    asked.ask(SettingsAt::NewRule(last, "ada@example.test".to_owned()));
+    settled(&mut dom).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(page.contains("data-page=\"Rules\""), "{page}");
+    assert!(page.contains("value=\"ada@example.test\""), "{page}");
+}

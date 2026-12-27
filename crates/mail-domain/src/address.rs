@@ -399,17 +399,30 @@ pub fn normalise(address: &str) -> Option<String> {
 #[serde(deny_unknown_fields)]
 struct NoReply {
     prefixes: Vec<Vec<String>>,
+    bounces: Vec<Vec<String>>,
 }
 
 /// The file, parsed on first use. It is compiled in and a test reads it, so a failure here is a bug
 /// in the file that no build ships.
-fn no_reply_prefixes() -> &'static [Vec<String>] {
-    static PREFIXES: std::sync::OnceLock<Vec<Vec<String>>> = std::sync::OnceLock::new();
-    PREFIXES.get_or_init(|| {
-        let file: NoReply =
-            toml::from_str(include_str!("../no_reply.toml")).expect("no_reply.toml parses");
-        file.prefixes
+fn no_reply_file() -> &'static NoReply {
+    static FILE: std::sync::OnceLock<NoReply> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| {
+        toml::from_str(include_str!("../no_reply.toml")).expect("no_reply.toml parses")
     })
+}
+
+/// How the addresses automatic notices come from are written up to their domain, bounces left
+/// out: `noreply@`, `no-reply@`, `no_reply@`. With the `@`, as a domain can say it of people:
+/// `ada@users.noreply.example`.
+pub fn no_reply_spellings() -> Vec<String> {
+    let mut spellings: Vec<String> = no_reply_file()
+        .prefixes
+        .iter()
+        .flat_map(|words| ["-", "_"].map(|between| format!("{}@", words.join(between))))
+        .collect();
+    // A single word is written one way.
+    spellings.dedup();
+    spellings
 }
 
 /// Whether an address's local part says nobody reads what is sent to it: `noreply`,
@@ -423,7 +436,8 @@ pub fn no_reply(address: &str) -> bool {
         .split(['-', '_', '.', '+'])
         .filter(|w| !w.is_empty())
         .collect();
-    no_reply_prefixes().iter().any(|prefix| {
+    let NoReply { prefixes, bounces } = no_reply_file();
+    prefixes.iter().chain(bounces).any(|prefix| {
         prefix.len() <= words.len() && prefix.iter().zip(&words).all(|(want, word)| want == word)
     })
 }
@@ -554,12 +568,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_notice_s_address_is_spelled_up_to_its_domain() {
+        let spellings = no_reply_spellings();
+        for spelling in ["noreply@", "no-reply@", "no_reply@", "do_not_reply@"] {
+            assert!(spellings.iter().any(|held| held == spelling), "{spelling}");
+        }
+        assert!(!spellings.iter().any(|held| held.starts_with("mailer")));
+        assert!(spellings.iter().all(|held| no_reply(held)));
+    }
+
     /// Every spelling in the file is recognised, written with each separator, in capitals, and
     /// followed by more words, and is not recognised inside a longer word.
     #[test]
     fn every_no_reply_spelling_in_the_file_is_recognised() {
-        assert!(!no_reply_prefixes().is_empty());
-        for prefix in no_reply_prefixes() {
+        let NoReply { prefixes, bounces } = no_reply_file();
+        assert!(!prefixes.is_empty() && !bounces.is_empty());
+        for prefix in prefixes.iter().chain(bounces) {
             assert!(
                 !prefix.is_empty()
                     && prefix.iter().all(|w| !w.is_empty()

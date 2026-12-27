@@ -80,6 +80,10 @@ First public release.
 - Find in the open conversation on ⌘F: matches marked in each message, plain or HTML, counted,
   and stepped through with Enter and ⌘G.
 - Rules run in mailo; where the server has ManageSieve, rules and an away reply can be pushed to it.
+- A rule can be started from a message (⋯ › Make a Rule…) or from a suggestion, says how many
+  conversations it matches as it is written, and says in the list what it does.
+- `is:list` finds, and rules act on, mail that came through a mailing list (a `List-Id` or
+  `List-Unsubscribe` header).
 - Tidy Up for the inbox.
 
 ### Encryption

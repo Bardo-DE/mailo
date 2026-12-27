@@ -1,0 +1,11 @@
+[
+  {
+    "kind": "mailing_list"
+  },
+  {
+    "kind": "not",
+    "v": {
+      "kind": "mailing_list"
+    }
+  }
+]

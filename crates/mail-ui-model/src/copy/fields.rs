@@ -81,6 +81,10 @@ pub const DATE: &str = "Date";
 pub const SUBJECT: &str = "Subject";
 pub const MESSAGE_TEXT: &str = "Message text";
 pub const LABEL: &str = "Label";
+/// Whether it came through a mailing list, and the two answers.
+pub const MAILING_LIST: &str = "Mailing list";
+pub const CAME_THROUGH: &str = "yes";
+pub const CAME_DIRECT: &str = "no";
 pub const ATTACHMENT: &str = "Attachment";
 pub const ATTACHMENT_NAME: &str = "Attachment name";
 pub const STATUS: &str = "Status";
@@ -103,6 +107,14 @@ pub const A_DATE: &str = "Choose a Date";
 pub const A_NEW_TIME: &str = "Choose a Time";
 /// The row a rule's conditions sit in: every one has to match.
 pub const WHEN_ALL_MATCH: &str = "When all of these match";
+/// A rule's condition that there is no `what`.
+pub fn without(what: &str) -> String {
+    format!("No {}", what.to_lowercase())
+}
+/// A rule's conditions on one line, when any one of them is enough.
+pub fn any_of(each: &[String]) -> String {
+    each.join(" or ")
+}
 /// The same row, when any one of them is enough.
 pub const WHEN_ANY_MATCH: &str = "When any of these match";
 /// The choice between the two, and its words.
@@ -123,14 +135,8 @@ pub const SIZE_COUNTED_HERE: &str =
 pub const A_SIZE: &str = "5M";
 /// An age condition's field, while it is empty.
 pub const AN_AGE: &str = "30d";
-/// The checkbox under a rule's actions, with how many conversations it would act on now.
-pub fn apply_to_existing(count: Option<usize>) -> String {
-    match count {
-        None => "Also apply to mail already here".to_owned(),
-        Some(1) => "Also apply to the 1 conversation that matches now".to_owned(),
-        Some(n) => format!("Also apply to the {n} conversations that match now"),
-    }
-}
+/// The switch under a rule's actions that runs it over the mail already here.
+pub const APPLY_TO_EXISTING: &str = "Also apply to mail already here";
 /// A rule's condition written as text: the field's name and its example.
 pub const CONDITION: &str = "Condition";
 pub const CONDITION_EXAMPLE: &str = "from:bank.example subject:statement";
@@ -208,10 +214,11 @@ pub mod account {
 // A signature's page in Settings.
 /// Its name's field, as a screen reader hears it.
 pub const SIGNATURE_NAME: &str = "Signature name";
-/// The switch that starts every new message with it.
-pub const DEFAULT_FOR_NEW_MESSAGES: &str = "Default for new messages";
-/// The switch that starts every reply and forward with it.
-pub const DEFAULT_FOR_REPLIES: &str = "Default for replies";
+/// Which signature a new message starts with, and which a reply or a forward does.
+pub const SIGN_NEW_MESSAGES: &str = "New messages";
+pub const SIGN_REPLIES: &str = "Replies and forwards";
+/// The choice of starting with no signature.
+pub const NO_SIGNATURE: &str = "None";
 // A person's card in Settings › Contacts, and a group's page.
 pub const SEARCH_CONTACTS: &str = "Search contacts";
 pub const ANOTHER_EMAIL: &str = "Add an address";

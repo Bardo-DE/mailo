@@ -42,6 +42,8 @@ pub enum SearchKey {
     Cc(String),
     Subject(String),
     Body(String),
+    /// `HEADER name ""`: the message has a header field by this name, whatever it says.
+    Header(&'static str),
     /// `SENTSINCE`: the `Date` header's day is this one or later.
     SentSince(Date),
     /// `SENTBEFORE`: the `Date` header's day is before this one.
@@ -252,6 +254,19 @@ fn key(filter: &Filter, ctx: &ImapCtx<'_>) -> Result<SearchKey, Unsaid> {
                 )));
             }
         },
+        Filter::MailingList => match ctx.labels {
+            // Gmail's search has no word for a list, only one list's address.
+            ServerLabels::Supported => {
+                return Err(Unsaid::one(format!(
+                    "{} (Gmail cannot search for it)",
+                    describe(filter)
+                )));
+            }
+            ServerLabels::LocalOnly | ServerLabels::Keywords => SearchKey::Or(
+                Box::new(SearchKey::Header("List-Id")),
+                Box::new(SearchKey::Header("List-Unsubscribe")),
+            ),
+        },
         Filter::HasAttachment => {
             return Err(Unsaid::one(
                 "has:attachment (IMAP has no search for it)".to_owned(),
@@ -389,6 +404,7 @@ fn render(key: &SearchKey, out: &mut Vec<Piece>) -> Result<(), ProtoError> {
         SearchKey::Cc(v) => field(out, "CC", v)?,
         SearchKey::Subject(v) => field(out, "SUBJECT", v)?,
         SearchKey::Body(v) => field(out, "BODY", v)?,
+        SearchKey::Header(name) => field(out, &format!("HEADER {name}"), "")?,
         SearchKey::GmailLabel(v) => field(out, "X-GM-LABELS", v)?,
         SearchKey::GmailRaw(v) => field(out, "X-GM-RAW", v)?,
         SearchKey::SentSince(d) => word(out, &format!("SENTSINCE {}", imap_date(*d))),

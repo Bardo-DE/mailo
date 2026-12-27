@@ -125,6 +125,12 @@ fn kql(filter: &Filter) -> Result<String, Unsaid> {
         ),
         Filter::Text(TextMatch::Exact(phrase)) => anywhere(phrase)?,
         Filter::HasAttachment => "hasAttachments:true".to_owned(),
+        Filter::MailingList => {
+            return Err(Unsaid::one(format!(
+                "{} (Graph cannot search for it)",
+                describe(filter)
+            )));
+        }
         // KQL's `attachment:` is the names of the files attached; an extension is a word of one.
         Filter::FileName(name) => {
             let (FileNameMatch::Contains(text) | FileNameMatch::Extension(text)) = name;

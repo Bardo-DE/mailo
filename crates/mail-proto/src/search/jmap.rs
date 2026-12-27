@@ -101,6 +101,14 @@ fn condition(filter: &Filter, ctx: &JmapCtx<'_>) -> Result<Value, Unsaid> {
         ),
         Filter::Text(TextMatch::Exact(phrase)) => json!({ "text": phrase }),
         Filter::HasAttachment => json!({ "hasAttachment": true }),
+        // `header` with a name alone asks that the field be there (RFC 8621 §4.4.1).
+        Filter::MailingList => operator(
+            "OR",
+            vec![
+                json!({ "header": ["List-Id"] }),
+                json!({ "header": ["List-Unsubscribe"] }),
+            ],
+        ),
         // Not in RFC 8621: Cyrus's extension, which Fastmail serves. The server matches the
         // words of a name, so an extension is asked as the word it is.
         Filter::FileName(name) => match ctx.attachment_names {

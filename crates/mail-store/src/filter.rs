@@ -2,7 +2,9 @@
 //!
 //! The predicate is over the relational columns: the thread's own (`t`) and its newest message
 //! (`n`), which is what the list statement already joins. It reads no JSON and probes no count,
-//! and every clause is true or false, never NULL, so a `Not` of one is the other.
+//! and every clause is true or false, never NULL, so a `Not` of one is the other. The mailing
+//! list is the exception, which a message may say nothing of: a `Not` is pushed down to the
+//! clauses ([`push_not`]) so that such a thread matches neither way.
 //!
 //! The pure [`Filter::fit`] says what each clause means; the parity test of this module holds the
 //! SQL to it over random filters and messages.
@@ -90,12 +92,11 @@ pub(crate) fn push(builder: &mut QueryBuilder<Sqlite>, filter: &Filter, now: Tim
             // Nothing held says which tab Gmail put a message in.
             builder.push("(1 = 0)");
         }
-        Filter::And(children) => group(builder, children, " AND ", "(1 = 1)", now),
-        Filter::Or(children) => group(builder, children, " OR ", "(1 = 0)", now),
-        Filter::Not(inner) => {
-            builder.push("(NOT ");
-            push(builder, inner, now);
-            builder.push(")");
+        Filter::And(children) => group(builder, children, " AND ", "(1 = 1)", now, push),
+        Filter::Or(children) => group(builder, children, " OR ", "(1 = 0)", now, push),
+        Filter::Not(inner) => push_not(builder, inner, now),
+        Filter::MailingList => {
+            builder.push("(t.id IN (SELECT thread FROM message WHERE via_list = 1))");
         }
         Filter::Account(account) => {
             builder
@@ -240,12 +241,35 @@ pub(crate) fn push(builder: &mut QueryBuilder<Sqlite>, filter: &Filter, now: Tim
     }
 }
 
+/// Pushes the condition that a thread is known not to match `filter`, as [`Filter::fit`] answers
+/// its `Not`: every clause's opposite but the mailing list's, which also leaves out a thread with
+/// a message of unknown origin.
+fn push_not(builder: &mut QueryBuilder<Sqlite>, filter: &Filter, now: Timestamp) {
+    match filter {
+        Filter::And(children) => group(builder, children, " OR ", "(1 = 0)", now, push_not),
+        Filter::Or(children) => group(builder, children, " AND ", "(1 = 1)", now, push_not),
+        Filter::Not(inner) => push(builder, inner, now),
+        Filter::MailingList => {
+            builder.push(
+                "(NOT EXISTS (SELECT 1 FROM message x WHERE x.thread = t.id \
+                 AND (x.via_list IS NULL OR x.via_list = 1)))",
+            );
+        }
+        other => {
+            builder.push("(NOT ");
+            push(builder, other, now);
+            builder.push(")");
+        }
+    }
+}
+
 fn group(
     builder: &mut QueryBuilder<Sqlite>,
     children: &[Filter],
     operator: &str,
     empty: &str,
     now: Timestamp,
+    each: fn(&mut QueryBuilder<Sqlite>, &Filter, Timestamp),
 ) {
     if children.is_empty() {
         builder.push(empty);
@@ -256,7 +280,7 @@ fn group(
         if at > 0 {
             builder.push(operator);
         }
-        push(builder, child, now);
+        each(builder, child, now);
     }
     builder.push(")");
 }

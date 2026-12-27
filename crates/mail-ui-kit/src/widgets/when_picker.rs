@@ -311,6 +311,7 @@ pub fn WhenButton(
     #[props(default)] picks: Picks,
     on_chosen: EventHandler<Timestamp>,
     #[props(default)] on_clear: Option<EventHandler<()>>,
+    #[props(default)] availability: Availability,
 ) -> Element {
     let mut open = use_signal(|| false);
     let mut button = use_signal(|| None::<MountedRef>);
@@ -319,6 +320,7 @@ pub fn WhenButton(
             label: shown.clone(),
             icon: Icon::Clock,
             popup: HasPopup::Dialog,
+            availability,
             common: Common {
                 aria_label: Some(copy::aria::holding(&label, &shown)),
                 mounted: Some(EventHandler::new(move |event: MountedEvent| {
@@ -332,6 +334,7 @@ pub fn WhenButton(
             Button {
                 bezel: Bezel::Toolbar,
                 image: ImagePosition::Only,
+                availability,
                 icon: Icon::X,
                 label: copy::aria::clear(&label),
                 title: copy::aria::clear(&label),

@@ -20,17 +20,16 @@ use ui_components::style::icon::render::Glyph;
 use super::conditions::{self, ConditionRows};
 use super::when::Joined;
 use super::work::{self, Draft};
-use super::{Said, popped};
+use super::{Said, popped, suggest};
 use crate::settings::field::leave_field;
 use crate::settings::unsaved::{Edits, use_unsaved};
-use mail_domain::RuleId;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::common::classed;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::menu::{Floating, MenuItem, anchor_at, narrowed, palette_groups};
 use mail_ui_kit::move_to::destinations;
 use mail_ui_kit::press::{available, on_primary};
-use mail_ui_kit::view::Shell;
+use mail_ui_kit::view::{RulesAt, Shell};
 use mail_ui_kit::widgets::pick_list::PickList;
 use mail_ui_model::copy;
 
@@ -226,12 +225,12 @@ pub fn forward_items(typed: &str) -> Vec<MenuItem> {
     }
 }
 
-/// The page of the rule `id` on `row`'s account, or of a new one for `None`.
+/// The page `at` of `row`'s account: a rule kept, or a new one as it starts.
 #[component]
 pub fn RulePage(
     shell: Signal<Shell>,
     row: AccountRow,
-    id: Option<RuleId>,
+    at: RulesAt,
     said: Said,
     pushed: Callback<AccountRow>,
     applied: Callback<Rule>,
@@ -239,17 +238,20 @@ pub fn RulePage(
     // The rule as kept, read once: the draft starts as it is.
     let first = use_resource({
         let account = row.id.clone();
+        let at = at.clone();
         move || {
             let account = account.clone();
+            let at = at.clone();
             let client = mail_ui_kit::live::client();
             async move {
-                let kept = match id {
+                let kept = match at {
+                    RulesAt::New(start) => return suggest::draft(&start),
                     // A rule that cannot be listed is not found: the page is a blank one.
-                    Some(id) => work::listed(&client, account)
+                    RulesAt::Rule(id) => work::listed(&client, account)
                         .await
                         .ok()
                         .and_then(|rules| rules.into_iter().find(|listed| listed.rule.id == id)),
-                    None => None,
+                    RulesAt::List => None,
                 };
                 kept.map_or_else(Draft::blank, |listed| {
                     Draft::of(&mail_core::client::rules::ListedRule {
@@ -285,7 +287,7 @@ pub fn RulePage(
                 RuleEditor {
                     account,
                     editing,
-                    focus: if id.is_none() { FieldFocus::OnMount } else { FieldFocus::Manual },
+                    focus: if matches!(at, RulesAt::New(_)) { FieldFocus::OnMount } else { FieldFocus::Manual },
                     on_saved: move |(rule, apply): (Rule, Check)| {
                         kept.set(editing.peek().clone());
                         pushed.call(row.clone());
@@ -425,7 +427,7 @@ fn RuleEditor(
                 Joined::All => copy::fields::WHEN_ALL_MATCH,
                 Joined::Any => copy::fields::WHEN_ANY_MATCH,
             }.to_owned()),
-            footer: sized.then(|| copy::fields::SIZE_COUNTED_HERE.to_owned()),
+            footer: under_conditions(matching, sized),
             ConditionRows {
                 writing,
                 joined,
@@ -563,9 +565,9 @@ fn RuleEditor(
                 }
             }
             FieldRow {
-                label: copy::fields::apply_to_existing(matching),
+                label: copy::fields::APPLY_TO_EXISTING,
                 Toggle {
-                    label: copy::fields::apply_to_existing(matching),
+                    label: copy::fields::APPLY_TO_EXISTING.to_owned(),
                     value: apply(),
                     onchange: move |next: Check| apply.set(next),
                 }
@@ -598,6 +600,17 @@ fn RuleEditor(
             Problem { title: copy::titles::NOT_SAVED, why, onclose: move |()| refused.set(None) }
         }
     }
+}
+
+/// What is said under the conditions: how many conversations match them, once they can be read,
+/// and that a server may count a size otherwise.
+fn under_conditions(matching: Option<usize>, sized: bool) -> Option<String> {
+    let said: Vec<String> = matching
+        .map(copy::status::rule_matches)
+        .into_iter()
+        .chain(sized.then(|| copy::fields::SIZE_COUNTED_HERE.to_owned()))
+        .collect();
+    (!said.is_empty()).then(|| said.join(". "))
 }
 
 /// Which label or folder an action names: the UI kit's `PickList` under the Add button, the rows

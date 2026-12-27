@@ -172,6 +172,8 @@ pub const VIEW: &str = "View";
 pub const UNSUBSCRIBE: &str = "Unsubscribe…";
 /// The reader's ⋯: the sender's mail goes to Spam from now on, and this conversation with it.
 pub const BLOCK_SENDER: &str = "Block Sender";
+/// The ⋯'s way to a new rule about the sender's mail.
+pub const MAKE_A_RULE: &str = "Make a Rule…";
 pub const REPORT_PHISHING: &str = "Report Phishing";
 /// The same, naming whose mail it is: the newest sender who is not the user.
 pub fn block_sender(email: &str) -> String {

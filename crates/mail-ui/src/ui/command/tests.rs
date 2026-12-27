@@ -138,6 +138,7 @@ fn the_chips_offer_the_syntax_until_a_search_holds_operators() {
                 "is:snoozed",
                 "is:kept",
                 "is:vip",
+                "is:list",
             ],
         ),
         ("lunch is:unr", &["is:unread"]),

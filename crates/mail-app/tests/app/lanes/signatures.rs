@@ -66,6 +66,33 @@ fn a_signature_made_in_settings_signs_a_new_message() {
                     .flat_map(|(_, kept)| kept.iter())
                     .any(|kept| kept.text == "Ada Lovelace")
             });
+
+            // Back at the list, its row says how it begins, and replies are set to start with none.
+            click(settings, "#signatures-pane-back-detail");
+            let replies = format!(".ds-popup [aria-label=\"{}\"]", copy::fields::SIGN_REPLIES);
+            until(settings, "the list says how the signature begins", |h| {
+                h.count(&replies) == 1
+                    && h.text_of(".settings-page")
+                        .is_some_and(|page| page.contains("Ada Lovelace"))
+            });
+            let starts = || {
+                signatures()
+                    .iter()
+                    .flat_map(|(_, kept)| kept.iter())
+                    .map(|kept| (kept.new_mail, kept.replies))
+                    .collect::<Vec<_>>()
+            };
+            use mail_domain::IsDefault::{Alternate, Default};
+            assert_eq!(
+                starts(),
+                [(Default, Default)],
+                "an address's first signature is its default"
+            );
+            click(settings, &replies);
+            super::hands::menu_item(settings, copy::fields::NO_SIGNATURE);
+            until(settings, "replies start with none", |_| {
+                starts() == [(Default, Alternate)]
+            });
         });
 
         let made = kept(&store)
@@ -74,14 +101,6 @@ fn a_signature_made_in_settings_signs_a_new_message() {
             .flat_map(|(_, kept)| kept)
             .collect::<Vec<_>>();
         assert_eq!(made.len(), 1, "{made:?}");
-        assert_eq!(
-            (made[0].new_mail, made[0].replies),
-            (
-                mail_domain::IsDefault::Default,
-                mail_domain::IsDefault::Default
-            ),
-            "an address's first signature is its default"
-        );
         assert!(
             made[0].html.is_some(),
             "written in the editor, kept as its HTML too"

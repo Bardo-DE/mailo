@@ -111,7 +111,7 @@ pub enum Command {
     },
     /// Search every account
     ///
-    /// The words may be: from:ada to:bob subject:lunch is:unread is:starred in:archive
+    /// The words may be: from:ada to:bob subject:lunch is:unread is:starred is:list in:archive
     /// has:attachment before:2026-01-01 after:2025-12-25 -from:newsletter filename:*.pdf, or a
     /// quoted phrase. Words in attached files held here are found too. The best few come first,
     /// marked top, then the newest first.

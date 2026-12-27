@@ -297,6 +297,11 @@ pub(super) fn ReaderMore(
                                 block_sender(shell, id, account, &email);
                             }
                         }
+                        Pick::MakeRule => {
+                            if let Some((account, email)) = sender.clone() {
+                                mail_ui_kit::settings_at::open_new_rule(account, email);
+                            }
+                        }
                         Pick::ReplyList => compose_on(shell, id, Composes::ReplyList),
                         Pick::Again => compose_on(shell, id, Composes::Again),
                         Pick::Redirect => {

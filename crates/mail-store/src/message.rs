@@ -30,6 +30,7 @@ mod convert;
 mod convert_tests;
 mod list;
 mod lookup;
+mod mailing_list;
 mod report;
 #[cfg(test)]
 mod tests;
@@ -41,6 +42,7 @@ pub use lookup::{
     ids_of_thread, offline, remote_parts_in, senders, thread_by_rfc_id, threads_known, unfetched,
     unfetched_in_threads,
 };
+pub use mailing_list::{set_via, via_of, via_unread};
 pub use report::{reported, set_report};
 pub use write::{
     answer_invite, answer_receipt, change_labels, delete, erase_soon, hold_part, hold_server_sizes,

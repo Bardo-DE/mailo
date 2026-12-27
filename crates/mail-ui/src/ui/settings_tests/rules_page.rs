@@ -23,7 +23,7 @@ use crate::ui::fixtures::{
 use crate::ui::settings_tests::rules_away::{answering, own_server};
 use mail_ui_kit::data::{AccountRow, account_rows};
 use mail_ui_kit::files::Phase;
-use mail_ui_kit::view::{RulesAt, Shell};
+use mail_ui_kit::view::{RuleStart, RulesAt, Shell};
 use mail_ui_model::copy;
 
 /// The first render, then the ones after it, keeping every attribute they set: what floats in
@@ -61,7 +61,7 @@ fn Page(account: Option<AccountId>, at: RulesAt, #[props(default)] vacation: boo
         Shell {
             rules_pane: match at {
                 RulesAt::List => rules,
-                RulesAt::Rule(_) => rules.pushed(at),
+                at => rules.pushed(at),
             },
             settings_account: account,
             ..Shell::default()
@@ -279,7 +279,7 @@ async fn saving_a_rule_puts_the_rules_on_the_server_and_goes_back_to_the_list() 
     let (store, _dir) = crate::ui::fixtures::empty().await;
     let row = own_server(&store).await;
     let (push, calls) = counting();
-    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(None));
+    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::New(RuleStart::Blank));
     let seen = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await
@@ -330,7 +330,7 @@ async fn a_rule_can_match_any_of_its_conditions_and_notify() {
     let (store, _dir) = crate::ui::fixtures::empty().await;
     let row = own_server(&store).await;
     let (push, _) = counting();
-    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(None));
+    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::New(RuleStart::Blank));
     let seen = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await
@@ -444,13 +444,13 @@ async fn the_list_names_each_rule_with_its_switch_and_its_menu_moves_it() {
     // Right-click Bills: Move Down, and the order on the page is the order in the store.
     let bills_row = seen.one(
         "id",
-        &crate::settings::rules::row_id(RulesAt::Rule(Some(
+        &crate::settings::rules::row_id(RulesAt::Rule(
             work::listed(&crate::ui::fixtures::client(&store), row.id.clone())
                 .await
                 .unwrap()[0]
                 .rule
                 .id,
-        )))
+        ))
         .unwrap(),
     );
     let opened = right_click(&mut dom, bills_row);
@@ -762,7 +762,7 @@ async fn deleted_then(undo: impl FnOnce(&mut VirtualDom, mail_ui_kit::motion::Mo
         .id;
     let news_row = seen.one(
         "id",
-        &crate::settings::rules::row_id(RulesAt::Rule(Some(news))).unwrap(),
+        &crate::settings::rules::row_id(RulesAt::Rule(news)).unwrap(),
     );
     let opened = right_click(&mut dom, news_row);
     let opened = landed(&mut dom, opened).await;
@@ -838,7 +838,7 @@ async fn a_replying_rule_has_the_days_between_answers() {
     );
 
     let (push, _) = counting();
-    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(Some(ids[0])));
+    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(ids[0]));
     let seen = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await
@@ -863,7 +863,7 @@ async fn a_replying_rule_has_the_days_between_answers() {
     assert_eq!(days_of(&client).await, Some(9), "the days were not kept");
 
     let (push, _) = counting();
-    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(Some(ids[1])));
+    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(ids[1]));
     let page = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await;
@@ -873,4 +873,71 @@ async fn a_replying_rule_has_the_days_between_answers() {
         !page.contains(copy::fields::REPLY_AGAIN_AFTER),
         "an archive rule has no days"
     );
+}
+
+/// With no rules yet some are suggested; one opens filled in, is kept as it stands, and the list
+/// then says what it does and suggests nothing more.
+#[tokio::test]
+async fn a_suggested_rule_opens_filled_in_and_is_kept_as_it_stands() {
+    use mail_ui_kit::view::Suggestion;
+    dispatching();
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
+    let mut dom = sheet(&store, row.id.clone(), counting().0);
+    let first = rebuild_into(&mut dom);
+    let seen = landed(&mut dom, first).await;
+    let open = seen.one(
+        "id",
+        &crate::settings::rules::suggest::row_id(Suggestion::Newsletters),
+    );
+    click(&mut dom, open);
+    let seen = landed(&mut dom, Seen::default()).await;
+    let save = *seen
+        .all("aria-label", copy::aria::SAVE_RULE)
+        .last()
+        .expect("Save Rule");
+    click(&mut dom, save);
+    saved(&mut dom).await;
+    let kept = work::listed(&crate::ui::fixtures::client(&store), row.id)
+        .await
+        .unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].rule.name, copy::suggest::NEWSLETTERS_LABEL);
+    assert_eq!(
+        kept[0].rule.actions,
+        [
+            RuleAction::Label(copy::suggest::NEWSLETTERS_LABEL.to_owned()),
+            RuleAction::Archive
+        ]
+    );
+    let page = dioxus_ssr::render(&dom);
+    assert!(page.contains(copy::fields::MAILING_LIST), "{page}");
+    assert!(!page.contains(copy::suggest::NEWSLETTERS), "{page}");
+}
+
+/// A vacation reply that is off shows its fields, greyed, and turning it on frees them.
+#[tokio::test]
+async fn a_vacation_reply_that_is_off_shows_its_fields_greyed() {
+    dispatching();
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
+    let mut dom = vacation_sheet(&store, row.id, counting().0);
+    let first = rebuild_into(&mut dom);
+    let seen = landed(&mut dom, first).await;
+    // Subject, reply and addresses, each drawn, and how many take no typing.
+    let fields = |dom: &VirtualDom| {
+        let page = dioxus_ssr::render(dom);
+        let drawn: Vec<bool> = page
+            .split('<')
+            .filter(|tag| {
+                tag.contains("class=\"ds-text-field ") || tag.contains("class=\"ds-text-field\"")
+            })
+            .map(|tag| tag.contains("aria-disabled=\"true\""))
+            .collect();
+        drawn
+    };
+    assert_eq!(fields(&dom), [true; 3]);
+    click(&mut dom, seen.fixed("role", "switch")[0]);
+    landed(&mut dom, Seen::default()).await;
+    assert_eq!(fields(&dom), [false; 3]);
 }

@@ -16,6 +16,8 @@ pub enum Field {
     /// Anywhere in the message.
     Text,
     Label,
+    /// Whether it came through a mailing list.
+    List,
     Attachment,
     /// An attachment's name.
     FileName,
@@ -64,12 +66,13 @@ pub const STATES: [(&str, &str); 6] = [
 
 impl Field {
     /// Every field, in the order its menu lists them.
-    pub const ALL: [Field; 12] = [
+    pub const ALL: [Field; 13] = [
         Field::From,
         Field::To,
         Field::Subject,
         Field::Text,
         Field::Label,
+        Field::List,
         Field::Attachment,
         Field::FileName,
         Field::Status,
@@ -86,6 +89,7 @@ impl Field {
             Field::Subject => fields::SUBJECT,
             Field::Text => fields::MESSAGE_TEXT,
             Field::Label => fields::LABEL,
+            Field::List => fields::MAILING_LIST,
             Field::Attachment => fields::ATTACHMENT,
             Field::FileName => fields::ATTACHMENT_NAME,
             Field::Status => fields::STATUS,
@@ -102,6 +106,10 @@ impl Field {
             Field::From | Field::To | Field::Subject | Field::Text | Field::FileName => {
                 vec![(Test::Is, fields::CONTAINS), (Test::IsNot, fields::LACKS)]
             }
+            Field::List => vec![
+                (Test::Is, fields::CAME_THROUGH),
+                (Test::IsNot, fields::CAME_DIRECT),
+            ],
             Field::Label => vec![(Test::Is, fields::IS), (Test::IsNot, fields::IS_NOT)],
             Field::Attachment => vec![(Test::Is, fields::HAS_ONE), (Test::IsNot, fields::HAS_NONE)],
             Field::Size => vec![
@@ -118,7 +126,7 @@ impl Field {
 
     /// Whether a row of it needs a value.
     pub fn takes_value(self) -> bool {
-        self != Field::Attachment
+        !matches!(self, Field::Attachment | Field::List)
     }
 
     /// A row of it as it starts: the first test, and the first state for Status.
@@ -158,7 +166,7 @@ impl Field {
             Field::Label => "label",
             Field::Attachment => "has",
             Field::FileName => "filename",
-            Field::Status => "is",
+            Field::Status | Field::List => "is",
             Field::Before => "before",
             Field::After => "after",
             Field::Size => "larger",
@@ -240,6 +248,7 @@ fn row_of(token: &mail_logic::query::Token) -> Option<Condition> {
         "label" => (Field::Label, test),
         "has" if value.eq_ignore_ascii_case("attachment") => (Field::Attachment, test),
         "filename" => (Field::FileName, test),
+        "is" if value == "list" => (Field::List, test),
         "is" if !token.negated && STATES.iter().any(|(state, _)| *state == value) => {
             (Field::Status, test)
         }
@@ -257,10 +266,9 @@ fn row_of(token: &mail_logic::query::Token) -> Option<Condition> {
     Some(Condition {
         field,
         test,
-        value: if field == Field::Attachment {
-            String::new()
-        } else {
-            value.to_owned()
+        value: match field.takes_value() {
+            true => value.to_owned(),
+            false => String::new(),
         },
     })
 }
@@ -276,6 +284,70 @@ pub fn query_of(rows: &[Condition], joined: Joined) -> String {
             .collect::<Vec<_>>()
             .join(" OR "),
     }
+}
+
+/// `query` in words, for a rule's row: "From bank.example, Subject statement". A condition the
+/// rows cannot hold is said as it is written.
+pub fn said(query: &str) -> String {
+    let Some((joined, rows)) = rows_of(query) else {
+        return query.to_owned();
+    };
+    match joined {
+        Joined::All => rows.iter().map(row_said).collect::<Vec<_>>().join(", "),
+        Joined::Any => {
+            // A field looked at again is not named again: "Subject receipt or invoice".
+            let before = std::iter::once(None).chain(rows.iter().map(Some));
+            let each: Vec<String> = rows
+                .iter()
+                .zip(before)
+                .map(|(row, before)| match before {
+                    Some(before) if plain(row) && plain(before) && before.field == row.field => {
+                        row.value.clone()
+                    }
+                    _ => row_said(row),
+                })
+                .collect();
+            fields::any_of(&each)
+        }
+    }
+}
+
+/// Whether a row says no more than that its field has its value, which goes without saying.
+fn plain(row: &Condition) -> bool {
+    row.test == Test::Is
+        && row.field.takes_value()
+        && !row.field.compares()
+        && row.field != Field::Status
+}
+
+/// One row in words.
+fn row_said(row: &Condition) -> String {
+    let name = row.field.name();
+    if row.field == Field::Status {
+        // A state is said by its name.
+        return STATES
+            .iter()
+            .find(|(state, _)| *state == row.value)
+            .map_or(row.value.as_str(), |(_, name)| name)
+            .to_owned();
+    }
+    if !row.field.takes_value() {
+        return match row.test {
+            Test::Is => name.to_owned(),
+            Test::IsNot => fields::without(name),
+        };
+    }
+    let test = row
+        .field
+        .tests()
+        .into_iter()
+        .find(|(test, _)| *test == row.test && !plain(row))
+        .map(|(_, words)| words);
+    [Some(name), test, Some(row.value.as_str())]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Whether every row has what it needs, and there is at least one.
@@ -296,6 +368,7 @@ pub fn term(row: &Condition) -> Option<String> {
     };
     match row.field {
         Field::Attachment => Some(format!("{not}has:attachment")),
+        Field::List => Some(format!("{not}is:list")),
         _ if value.is_empty() => None,
         Field::Text => {
             let raw = row.value.trim();
@@ -355,7 +428,7 @@ fn phrases(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Condition, Field, Joined, Test, complete, query_of, rows_of};
+    use super::{Condition, Field, Joined, Test, complete, query_of, rows_of, said};
 
     fn row(field: Field, test: Test, value: &str) -> Condition {
         Condition {
@@ -390,9 +463,10 @@ mod tests {
             ),
             ("-spam", vec![row(Field::Text, Test::IsNot, "spam")]),
             (
-                "has:attachment -label:work is:unread after:2026-01-01",
+                "has:attachment -is:list -label:work is:unread after:2026-01-01",
                 vec![
                     row(Field::Attachment, Test::Is, ""),
+                    row(Field::List, Test::IsNot, ""),
                     row(Field::Label, Test::IsNot, "work"),
                     row(Field::Status, Test::Is, "unread"),
                     row(Field::After, Test::Is, "2026-01-01"),
@@ -471,6 +545,28 @@ mod tests {
         for (query, rows) in cases {
             assert_eq!(rows_of(query), Some((Joined::Any, rows.clone())), "{query}");
             assert_eq!(query_of(rows, Joined::Any), *query, "{query}");
+        }
+    }
+
+    #[test]
+    fn a_condition_is_said_in_words() {
+        for (query, words) in [
+            (
+                "from:bank.example subject:statement",
+                "From bank.example, Subject statement",
+            ),
+            (
+                "from:ada OR from:bob OR is:unread",
+                "From ada or bob or Unread",
+            ),
+            (
+                "-from:news larger:5M",
+                "From doesn’t contain news, Size is larger than 5M",
+            ),
+            ("-is:list has:attachment", "No mailing list, Attachment"),
+            ("in:sent", "in:sent"),
+        ] {
+            assert_eq!(said(query), words, "{query}");
         }
     }
 

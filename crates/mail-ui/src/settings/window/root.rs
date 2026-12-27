@@ -59,6 +59,7 @@ fn SettingsShell(slots: Slots) -> Element {
             settings_account: first.account(),
             spaces_pane: first.spaces_pane(),
             contacts_pane: first.contacts_pane(),
+            rules_pane: first.rules_pane(),
             keymap: dirs
                 .as_ref()
                 .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))

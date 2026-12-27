@@ -11,9 +11,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use jiff::Timestamp;
 use mail_domain::{
-    AccountId, BlobHash, Change, ChangeId, Fetched, Label, LabelId, LabelOrigin, MailboxRole,
+    AccountId, BlobHash, Body, Change, ChangeId, Fetched, Label, LabelId, LabelOrigin, MailboxRole,
     Membership, Message, MessageId, Patch, ReadState, RemoteRef, ReplyMark, Row, ServerLabels,
-    Star, ThreadId, UidValidity,
+    Star, ThreadId, UidValidity, Via, mailing_list,
 };
 use mail_domain::{Ingest, label_keyword};
 use mail_logic::contact::learn::{self, Seen};
@@ -277,6 +277,7 @@ async fn arrive(
     for (fetched, put) in messages.iter().zip(puts) {
         remote::put(write, account, &fetched.remote, put.id()).await?;
         learn_message(write, account, put.id(), &fetched.message, fetched.raw).await?;
+        note_via(write, put.id(), &fetched.message.body, fetched.raw).await?;
     }
     Ok(())
 }
@@ -347,6 +348,29 @@ async fn inbox_arrivals(
         .collect())
 }
 
+/// Keeps whether the message `id` came through a mailing list, as `raw` says: the message's
+/// bytes, or its header block alone while `body` is absent.
+pub(super) async fn note_via(
+    write: &mut Write,
+    id: MessageId,
+    body: &Body,
+    raw: BlobHash,
+) -> Result<(), StoreError> {
+    let head = blob::before_cuts(write, &raw, mailing_list::HEAD)
+        .await
+        // Bytes that cannot be read leave the question open, rather than stopping an ingest.
+        .ok()
+        .flatten();
+    let Some(head) = head else {
+        return Ok(());
+    };
+    let via = match body {
+        Body::Absent => Via::of_headers(&head),
+        Body::Present { .. } => Via::of_message(&head),
+    };
+    message::set_via(write, id, via).await
+}
+
 /// What one ingested message teaches the address book, once per message. `raw` is its bytes, for
 /// whether it came through a list.
 pub(super) async fn learn_message(
@@ -367,7 +391,7 @@ pub(super) async fn learn_message(
         return Ok(());
     };
     let head = if learn::received(arrived.mailbox) {
-        blob::head(write, &raw, HEAD)
+        blob::before_cuts(write, &raw, HEAD)
             .await
             // Bytes that cannot be read say nothing, rather than stopping an ingest over a hint.
             .ok()

@@ -27,6 +27,7 @@ pub enum About {
     Snoozed,
     Kept,
     Vip,
+    MailingList,
     In,
     Category,
     Label,
@@ -214,6 +215,13 @@ pub const OPERATORS: &[Operator] = &[
         || Filter::Vip,
         "is:vip",
         About::Vip,
+    ),
+    word(
+        &["is"],
+        &["list"],
+        || Filter::MailingList,
+        "is:list",
+        About::MailingList,
     ),
     value(
         &["in"],

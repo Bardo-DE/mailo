@@ -104,6 +104,7 @@ async fn pinned(
                 corpus: None,
                 folders: &[],
                 sizes: &[],
+                via: &[],
                 cc: &[],
                 vips: &[],
                 attachments: &[],

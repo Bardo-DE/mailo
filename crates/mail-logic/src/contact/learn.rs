@@ -42,33 +42,17 @@ pub fn clean_name(name: Option<&str>) -> Option<String> {
 
 /// Whether a message's header section says it came through a list: a `List-Id` (RFC 2919), or
 /// `Precedence: bulk` or `list`. `head` is the start of the raw message; only its header section
-/// is read, and header names are compared whole.
+/// is read, and header names are compared whole. This is how the address book tells a bulk
+/// sender; whether a message came through a mailing list, as `is:list` asks, is
+/// [`mail_domain::Via`].
 pub fn listed(head: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(head);
-    for line in text.split('\n') {
-        let line = line.trim_end_matches('\r');
-        if line.is_empty() {
-            break;
-        }
-        if line.starts_with([' ', '\t']) {
-            continue;
-        }
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        let name = name.trim();
-        if name.eq_ignore_ascii_case("List-Id") {
-            return true;
-        }
-        if name.eq_ignore_ascii_case("Precedence")
-            && ["bulk", "list"]
-                .iter()
-                .any(|p| value.trim().eq_ignore_ascii_case(p))
-        {
-            return true;
-        }
-    }
-    false
+    mail_domain::mailing_list::header_fields(&String::from_utf8_lossy(head)).any(|(name, value)| {
+        name.eq_ignore_ascii_case("List-Id")
+            || (name.eq_ignore_ascii_case("Precedence")
+                && ["bulk", "list"]
+                    .iter()
+                    .any(|p| value.eq_ignore_ascii_case(p)))
+    })
 }
 
 /// The parts of a message the book learns from.

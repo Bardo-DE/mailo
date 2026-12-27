@@ -195,6 +195,8 @@ fn a_filter_written_back_reads_as_the_same_filter() {
         Filter::Cc(TextMatch::Contains("bob".to_owned())),
         Filter::Cc(TextMatch::Contains("bob smith".to_owned())),
         Filter::Vip,
+        Filter::MailingList,
+        Filter::Not(Box::new(Filter::MailingList)),
         Filter::Or(vec![from("ada"), from("bob")]),
         Filter::Or(vec![
             Filter::Larger(5 * 1024 * 1024),

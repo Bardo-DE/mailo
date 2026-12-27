@@ -271,6 +271,7 @@ pub fn leaves(filter: &Filter, summary: &ThreadSummary, op: &Op, now: Timestamp)
             corpus: None,
             folders: &[],
             sizes: &[],
+            via: &[],
             cc: &[],
             vips: &[],
             attachments: &[],

@@ -36,7 +36,7 @@ pub const ATTACH: &str = "Attach";
 /// A sheet's way out that does nothing.
 pub const CANCEL: &str = "Cancel";
 /// The two answers to [`super::confirm::DISCARD_CHANGES`].
-pub const DISCARD_CHANGES: &str = "Discard Changes";
+pub const DISCARD_CHANGES: &str = "Discard";
 pub const KEEP_EDITING: &str = "Keep Editing";
 /// A dialog's one button, which closes it.
 pub const OK: &str = "OK";

@@ -113,7 +113,7 @@ pub const APPLY_RULES_SENDS_BODY: &str = "Some of your rules reply to or forward
 pub const DISCARD_CHANGES: &str = "Discard Changes?";
 
 /// What leaving that page without saving does.
-pub const CHANGES_NOT_SAVED: &str = "The changes made on this page haven’t been saved.";
+pub const CHANGES_NOT_SAVED: &str = "They haven’t been saved.";
 
 pub fn remove_book(name: &str) -> String {
     format!("Remove “{name}”?")

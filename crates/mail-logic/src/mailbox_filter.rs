@@ -125,6 +125,7 @@ mod bins_tests {
             corpus: None,
             folders: &[],
             sizes: &[],
+            via: &[],
             cc: &[],
             vips: &[],
             attachments: &[],

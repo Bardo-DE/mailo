@@ -784,6 +784,44 @@ fn cases() -> Vec<Case> {
     ]
 }
 
+/// `is:list` and its negation over each thread's messages: unknown is neither, at any depth.
+#[test]
+fn a_mailing_list_clause_and_its_negation_leave_the_unknown_out() {
+    use mail_domain::Via::{Direct, List, Unknown};
+    let not = |f: Filter| Filter::Not(Box::new(f));
+    let s = summary(|_| {});
+    // (the messages, is:list, -is:list)
+    let cases: [(&[mail_domain::Via], bool, bool); 6] = [
+        (&[List], true, false),
+        (&[Direct, Direct], false, true),
+        (&[Direct, List], true, false),
+        (&[Unknown], false, false),
+        (&[Direct, Unknown], false, false),
+        (&[], false, false),
+    ];
+    for (via, yes, no) in cases {
+        let ctx = MatchCtx {
+            summary: &s,
+            corpus: None,
+            folders: &[],
+            sizes: &[],
+            via,
+            cc: &[],
+            vips: &[],
+            attachments: &[],
+            now: now(),
+        };
+        let listed = Filter::MailingList;
+        assert_eq!(listed.fit(&ctx), yes, "{via:?}");
+        assert_eq!(not(listed.clone()).fit(&ctx), no, "{via:?}");
+        assert_eq!(not(not(listed.clone())).fit(&ctx), yes, "{via:?}");
+        let either = Filter::Or(vec![listed.clone(), Filter::Nothing]);
+        assert_eq!(not(either).fit(&ctx), no, "{via:?}");
+        let both = Filter::And(vec![listed, Filter::All]);
+        assert_eq!(not(both).fit(&ctx), no, "{via:?}");
+    }
+}
+
 #[test]
 fn fit_decides_every_case() {
     for case in cases() {
@@ -792,6 +830,7 @@ fn fit_decides_every_case() {
             corpus: case.body,
             folders: &[],
             sizes: &[],
+            via: &[],
             cc: &[],
             vips: &[],
             attachments: &[],
@@ -829,6 +868,7 @@ fn to_matches_thread_recipients() {
             corpus: None,
             folders: &[],
             sizes: &[],
+            via: &[],
             cc: &[],
             vips: &[],
             attachments: &[],
@@ -864,6 +904,7 @@ fn text_matches_thread_recipients() {
         corpus: None,
         folders: &[],
         sizes: &[],
+        via: &[],
         cc: &[],
         vips: &[],
         attachments: &[],
@@ -1037,6 +1078,7 @@ fn in_folder_matches_a_message_held_there_and_filed_as_held() {
             corpus: None,
             folders: &folders,
             sizes: &[],
+            via: &[],
             cc: &[],
             vips: &[],
             attachments: &[],
@@ -1095,6 +1137,7 @@ fn a_queued_copy_lists_the_message_in_its_folder() {
                 corpus: None,
                 folders,
                 sizes: &[],
+                via: &[],
                 cc: &[],
                 vips: &[],
                 attachments: &[],
@@ -1134,6 +1177,7 @@ fn from_address_is_an_address_of_any_sender_and_never_a_name() {
             corpus: None,
             folders: &[],
             sizes: &[],
+            via: &[],
             cc: &[],
             vips: &[],
             attachments: &[],
@@ -1172,6 +1216,7 @@ fn vip_follows_the_list_it_is_asked_with() {
             corpus: None,
             folders: &[],
             sizes: &[],
+            via: &[],
             cc: &[],
             vips,
             attachments: &[],
@@ -1203,6 +1248,7 @@ fn cc_matches_the_copied_addresses_and_not_the_recipients() {
             corpus: None,
             folders: &[],
             sizes: &[],
+            via: &[],
             cc,
             vips: &[],
             attachments: &[],

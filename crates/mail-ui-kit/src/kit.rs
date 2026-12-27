@@ -13,6 +13,11 @@ pub static KIT: Kit = Kit {
     sections: &[],
     sheets: &[
         Sheet {
+            name: "mail_alert",
+            css: include_str!("widgets/alert.css"),
+            after: "alert",
+        },
+        Sheet {
             name: "link_pill",
             css: include_str!("widgets/link_pill.css"),
             after: "level_indicator",

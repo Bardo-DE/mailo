@@ -4,14 +4,14 @@
 //! gives, the UI kit's event loop or a test's recorder). The window itself is `mail-ui`'s.
 
 use crate::space::SpaceId;
-use crate::view::{ContactsPage, PageId, SpacesPage};
+use crate::view::{ContactsPage, PageId, RuleStart, RulesAt, SpacesPage};
 use dioxus::prelude::*;
 use mail_domain::AccountId;
 use std::sync::Arc;
 use tokio::sync::watch;
 use ui_components::prelude::*;
 
-/// Where the Settings window is asked to be: a page, a page of one account's, one Space's pushed over Spaces, or one person's card pushed over Contacts.
+/// Where the Settings window is asked to be: a page, a page of one account's, one Space's pushed over Spaces, one person's card pushed over Contacts, or a new rule's page over Rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsAt {
     Page(PageId),
@@ -19,6 +19,8 @@ pub enum SettingsAt {
     Account(AccountId, PageId),
     Space(SpaceId),
     Card(mail_core::client::contacts::CardId),
+    /// A new rule of the account's, about mail from the address.
+    NewRule(AccountId, String),
 }
 
 impl SettingsAt {
@@ -29,13 +31,16 @@ impl SettingsAt {
             SettingsAt::Account(_, page) => *page,
             SettingsAt::Space(_) => PageId::SPACES,
             SettingsAt::Card(_) => PageId::CONTACTS,
+            SettingsAt::NewRule(..) => PageId::RULES,
         }
     }
 
     /// The account it is of, for a page of one account's.
     pub fn account(&self) -> Option<AccountId> {
         match self {
-            SettingsAt::Account(account, _) => Some(account.clone()),
+            SettingsAt::Account(account, _) | SettingsAt::NewRule(account, _) => {
+                Some(account.clone())
+            }
             SettingsAt::Page(_) | SettingsAt::Space(_) | SettingsAt::Card(_) => None,
         }
     }
@@ -47,7 +52,24 @@ impl SettingsAt {
         let list = PanePath::new(SpacesPage::List);
         match self {
             SettingsAt::Space(space) => list.pushed(SpacesPage::Space(*space)),
-            SettingsAt::Page(_) | SettingsAt::Account(..) | SettingsAt::Card(_) => list,
+            SettingsAt::Page(_)
+            | SettingsAt::Account(..)
+            | SettingsAt::Card(_)
+            | SettingsAt::NewRule(..) => list,
+        }
+    }
+
+    /// The Rules pane as it stands there: the rules, or a new one's page over them.
+    pub fn rules_pane(&self) -> PanePath<RulesAt> {
+        let list = PanePath::new(RulesAt::List);
+        match self {
+            SettingsAt::NewRule(_, from) => {
+                list.pushed(RulesAt::New(RuleStart::From(from.clone())))
+            }
+            SettingsAt::Page(_)
+            | SettingsAt::Account(..)
+            | SettingsAt::Space(_)
+            | SettingsAt::Card(_) => list,
         }
     }
 
@@ -56,7 +78,10 @@ impl SettingsAt {
         let list = PanePath::new(ContactsPage::List);
         match self {
             SettingsAt::Card(card) => list.pushed(ContactsPage::Person(card.clone())),
-            SettingsAt::Page(_) | SettingsAt::Account(..) | SettingsAt::Space(_) => list,
+            SettingsAt::Page(_)
+            | SettingsAt::Account(..)
+            | SettingsAt::Space(_)
+            | SettingsAt::NewRule(..) => list,
         }
     }
 }
@@ -153,6 +178,12 @@ pub fn open_space(space: SpaceId) {
 /// sender's Show Contact Card.
 pub fn open_card(card: mail_core::client::contacts::CardId) {
     ask(Some(SettingsAt::Card(card)));
+}
+
+/// Open Settings on a new rule of `account`'s about mail from `email`, or raise it and turn it
+/// there: a conversation's Make a Rule….
+pub fn open_new_rule(account: AccountId, email: String) {
+    ask(Some(SettingsAt::NewRule(account, email)));
 }
 
 fn ask(at: Option<SettingsAt>) {

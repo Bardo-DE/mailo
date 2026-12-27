@@ -5,6 +5,7 @@ use crate::address::EmailAddress;
 use crate::content::{Address, Attachment};
 use crate::id::AccountId;
 use crate::id::LabelId;
+use crate::mailing_list::Via;
 use crate::message::ThreadSummary;
 use crate::remote::MailboxRef;
 use crate::state::{Attachments, MailboxRole, Pin, ReadState, Snooze, Star};
@@ -157,6 +158,10 @@ pub enum Filter {
     Text(TextMatch),
     Date(DateRange),
     HasAttachment,
+    /// One of the thread's messages came through a mailing list ([`crate::Via`]). Its negation
+    /// is every message known not to have: a thread with a message of unknown origin, and none
+    /// known to be a list's, matches neither.
+    MailingList,
     /// One of the thread's messages carries a part whose name fits, inline parts included.
     FileName(FileNameMatch),
     /// Snoozed to some future instant.
@@ -287,6 +292,10 @@ impl Category {
 /// `sizes` is each of the thread's messages' [`message_size`], for [`Filter::Larger`] and
 /// [`Filter::Smaller`]; a caller without them passes `&[]`, and then neither matches.
 ///
+/// `via` is what is known of how each of the thread's messages arrived, for
+/// [`Filter::MailingList`]; a caller without it passes `&[]`, and then neither that clause nor its
+/// negation matches.
+///
 /// `cc` is every address on the `Cc` line of any of the thread's messages, for [`Filter::Cc`];
 /// a caller without them passes `&[]`, and then it does not match. `vips` is the VIP list's
 /// addresses, for [`Filter::Vip`], handed in by whoever holds the list; with none, it does not
@@ -298,6 +307,7 @@ pub struct MatchCtx<'a> {
     pub corpus: Option<&'a str>,
     pub folders: &'a [Placed],
     pub sizes: &'a [u64],
+    pub via: &'a [Via],
     pub cc: &'a [Address],
     pub vips: &'a [EmailAddress],
     pub attachments: &'a [Attachment],
@@ -454,7 +464,7 @@ impl Filter {
             Filter::Nothing => false,
             Filter::And(fs) => fs.iter().all(|f| f.fit(ctx)),
             Filter::Or(fs) => fs.iter().any(|f| f.fit(ctx)),
-            Filter::Not(f) => !f.fit(ctx),
+            Filter::Not(f) => f.fails(ctx),
             Filter::Account(id) => s.account == *id,
             Filter::InMailbox(role) => s.mailboxes.contains(*role),
             Filter::Read(state) => s.read == *state,
@@ -476,6 +486,7 @@ impl Filter {
                     && range.to.is_none_or(|to| s.last_date < to)
             }
             Filter::HasAttachment => matches!(s.attachments, Attachments::Present { .. }),
+            Filter::MailingList => ctx.via.contains(&Via::List),
             Filter::FileName(m) => ctx.attachments.iter().any(|a| name_fits(m, &a.name)),
             Filter::Snoozed => matches!(s.snooze, Snooze::Until(_)),
             // Implies `Snoozed`: a due thread is still a snoozed thread.
@@ -487,6 +498,20 @@ impl Filter {
             Filter::OlderThan(days) => s.last_date < days_before(ctx.now, *days),
             // Nothing held says which tab Gmail put a message in.
             Filter::Category(_) => false,
+        }
+    }
+
+    /// Whether this thread is known not to match: what a `Not` of this filter fits. It differs
+    /// from `!fit` only where a message's mailing list is unknown, which is neither.
+    fn fails(&self, ctx: &MatchCtx<'_>) -> bool {
+        match self {
+            Filter::And(fs) => fs.iter().any(|f| f.fails(ctx)),
+            Filter::Or(fs) => fs.iter().all(|f| f.fails(ctx)),
+            Filter::Not(f) => f.fit(ctx),
+            Filter::MailingList => {
+                !ctx.via.is_empty() && ctx.via.iter().all(|via| *via == Via::Direct)
+            }
+            other => !other.fit(ctx),
         }
     }
 }

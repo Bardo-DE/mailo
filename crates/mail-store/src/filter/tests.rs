@@ -8,13 +8,13 @@ use mail_domain::{
     AccountId, Address, Attachment, Category, DateRange, EmailAddress, FileNameMatch, Filter,
     FolderRoles, Inline, LabelId, MailboxRef, MailboxRole, MatchCtx, MessageId, PageReq,
     PartContent, Pin, Placing, ReadState, Section, Snooze, Star, TextMatch, ThreadId,
-    ThreadSummary,
+    ThreadSummary, Via,
 };
 use sqlx::{QueryBuilder, Row, Sqlite};
 
 use super::*;
 use crate::fixture::{self, at, committed, hash, id, listed, open, record};
-use crate::message::{Body, Content, Part, Record};
+use crate::message::{self, Body, Content, Part, Record};
 use crate::thread::{self, Place};
 use crate::transaction::sealed::Sealed;
 use crate::{Store, folder};
@@ -155,6 +155,7 @@ struct Facts {
     corpus: String,
     folders: Vec<mail_domain::Placed>,
     sizes: Vec<u64>,
+    via: Vec<Via>,
     cc: Vec<Address>,
     attachments: Vec<Attachment>,
 }
@@ -215,6 +216,13 @@ async fn build(seed: u64) -> World {
         ));
     }
     fixture::put(&store, &records).await;
+    // Through a list, not, or not known: most of the last, as a message is first written.
+    let mut vias: HashMap<MessageId, Via> = HashMap::new();
+    for r in &records {
+        let via = rng.pick(&[Via::List, Via::Direct, Via::Direct, Via::Unknown]);
+        committed!(store, w => message::set_via(&mut w, r.id, via).await.unwrap());
+        vias.insert(r.id, via);
+    }
 
     // Server addresses, and the moves and copies queued and not yet confirmed.
     let mut placing: HashMap<MessageId, Placing> = HashMap::new();
@@ -361,6 +369,7 @@ async fn build(seed: u64) -> World {
                 .into_iter()
                 .map(|s| u64::try_from(s).unwrap())
                 .collect(),
+            via: of_thread.iter().map(|r| vias[&r.id]).collect(),
             cc: of_thread.iter().flat_map(|r| r.cc.clone()).collect(),
             attachments: of_thread
                 .iter()
@@ -404,6 +413,7 @@ impl World {
                     corpus: Some(&f.corpus),
                     folders: &f.folders,
                     sizes: &f.sizes,
+                    via: &f.via,
                     cc: &f.cc,
                     vips: &self.vips,
                     attachments: &f.attachments,
@@ -541,6 +551,7 @@ fn leaf(rng: &mut Rng, world: &World) -> Filter {
         }),
         28 => Filter::Category(Category::Promotions),
         29 => Filter::FileName(file_name(rng)),
+        30 => Filter::MailingList,
         _ => Filter::Text(full_text(rng)),
     }
 }
@@ -704,6 +715,8 @@ async fn a_filter_of_the_relational_columns_reads_no_table_whole_but_the_list_it
         Filter::Cc(TextMatch::Contains("bob".to_owned())),
         Filter::Larger(100),
         Filter::Smaller(100),
+        Filter::MailingList,
+        Filter::Not(Box::new(Filter::MailingList)),
         Filter::And(vec![
             Filter::Account(ada),
             Filter::Read(ReadState::Unread),

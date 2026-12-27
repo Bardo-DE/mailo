@@ -348,6 +348,12 @@ async fn a_long_part_is_kept_once_however_many_messages_carry_it() {
         Some(first[..past].to_vec()),
         "a head that reaches the part has it put back"
     );
+    let before = before_cuts(&mut r, &one, past).await.unwrap().unwrap();
+    assert!(
+        !before.is_empty() && before.len() < past && first.starts_with(&before),
+        "what stands before the part, and no more: {} bytes",
+        before.len()
+    );
 }
 
 #[tokio::test]

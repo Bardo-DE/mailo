@@ -664,6 +664,25 @@ fn the_server_is_the_incoming_host_on_4190_with_starttls_required() {
     }
 }
 
+/// `is:list` asks that either list header be there, each alone, since `exists` of several asks
+/// for all of them; it needs no extension.
+#[test]
+fn a_mailing_list_is_either_list_header() {
+    let rule = rule(
+        1,
+        "Newsletters",
+        Filter::Not(Box::new(Filter::MailingList)),
+        vec![RuleAction::Trash],
+    );
+    let out = compiled(&[rule], None);
+    assert!(
+        out.script
+            .contains("if not anyof (exists \"List-Id\", exists \"List-Unsubscribe\") {\r\n"),
+        "{}",
+        out.script
+    );
+}
+
 /// Any of several conditions is `anyof`, and a size is the server's own test; marking unread is
 /// `removeflag`, written in its turn among the flags.
 #[test]

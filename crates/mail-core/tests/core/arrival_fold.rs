@@ -103,11 +103,17 @@ async fn rules_over(
             .await
             .unwrap());
         let sizes = [mail_domain::filter::message_size(&message)];
+        let via = in_read!(store, |read| mail_store::message::via_of(
+            &mut read, message.id
+        )
+        .await
+        .unwrap());
         let ctx = MatchCtx {
             summary: &summary,
             corpus,
             folders: &folders,
             sizes: &sizes,
+            via: &[via],
             cc: &message.cc,
             vips: &vips,
             attachments: &message.attachments,

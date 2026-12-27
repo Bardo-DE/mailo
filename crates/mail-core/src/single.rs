@@ -17,7 +17,7 @@ use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::Property;
 use mail_domain::{
-    Filter, MatchCtx, Message, MessageId, Page, PageReq, Placed, Query, ThreadSummary,
+    Filter, MatchCtx, Message, MessageId, Page, PageReq, Placed, Query, ThreadSummary, Via,
 };
 use mail_store::message::{self, MessageOrder};
 use mail_store::thread::{Place, Scope};
@@ -48,12 +48,14 @@ pub fn alone(message: &Message, conversation: &ThreadSummary) -> ThreadSummary {
 
 /// Whether `filter` lists `message` on its own: [`Filter::fit`] asked of the message as a
 /// conversation of one (`summary`, from [`alone`]), with its own body for words and its own
-/// server addresses (`folders`) for a folder, and the VIPs' addresses (`vips`) for `is:vip`.
+/// server addresses (`folders`) for a folder, whether it came through a list (`via`) for
+/// `is:list`, and the VIPs' addresses (`vips`) for `is:vip`.
 pub fn fits(
     filter: &Filter,
     summary: &ThreadSummary,
     message: &Message,
     folders: &[Placed],
+    via: Via,
     vips: &[mail_domain::EmailAddress],
     now: Timestamp,
 ) -> bool {
@@ -62,6 +64,7 @@ pub fn fits(
         corpus: message.body.text(),
         folders,
         sizes: &[mail_domain::filter::message_size(message)],
+        via: &[via],
         cc: &message.cc,
         vips,
         attachments: &message.attachments,
@@ -129,7 +132,8 @@ pub async fn listed(
             } else {
                 Vec::new()
             };
-            if !fits(&query.filter, &summary, &message, &placed, &vips, now) {
+            let via = message::via_of(reads, message.id).await?;
+            if !fits(&query.filter, &summary, &message, &placed, via, &vips, now) {
                 after = Some(row.at);
                 continue;
             }

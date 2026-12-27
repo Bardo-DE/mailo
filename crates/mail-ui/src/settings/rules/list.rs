@@ -1,5 +1,6 @@
 //! The root of an account's rules: its rules in the order
-//! they run, a row each with its switch and its name, then New Rule…; and how a rule being applied
+//! they run, a row each with its switch, its name and what it does, then New Rule…, and while there
+//! are none a few suggestions ([`suggest`]); and how a rule being applied
 //! to the mail already here goes. On an account whose server cannot run rules, one line says they
 //! run only while mailo is open.
 //!
@@ -15,7 +16,7 @@ use ui_components::root::common::Common;
 
 use super::server::reach;
 use super::work::{self, Listed, Step};
-use super::{Said, open, row_id};
+use super::{Said, open, row_id, suggest, when};
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::common::add_mark;
 use mail_ui_kit::data::AccountRow;
@@ -23,7 +24,7 @@ use mail_ui_kit::files::Phase;
 use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::menu::{Floating, MenuItem};
 use mail_ui_kit::motion::{Follow, Restore, tell};
-use mail_ui_kit::view::{RulesAt, Shell};
+use mail_ui_kit::view::{RuleStart, RulesAt, Shell, Suggestion};
 use mail_ui_model::copy;
 
 /// The keys of the list's rows that are not a rule's.
@@ -72,7 +73,7 @@ pub fn RulesList(
     let listed_ids: Vec<_> = rules.iter().map(|listed| listed.rule.id).collect();
     let open_keyed = move |key: String| {
         if let Some(id) = listed_ids.iter().find(|id| id.to_string() == key) {
-            open(shell, RulesAt::Rule(Some(*id)));
+            open(shell, RulesAt::Rule(*id));
         }
     };
     let mut items: Vec<ListItem<String>> = Vec::new();
@@ -102,7 +103,7 @@ pub fn RulesList(
             },
         ));
     }
-    let new_id = row_id(RulesAt::Rule(None));
+    let new_id = row_id(RulesAt::New(RuleStart::Blank));
     // New Rule is a list of its own under the rules, as New Space is under the Spaces.
     let add = vec![ListItem::row(
         NEW.to_owned(),
@@ -112,7 +113,7 @@ pub fn RulesList(
                 leading: add_mark(),
                 title: copy::controls::NEW_RULE,
                 size: RowSize::Settings,
-                onclick: move |_| open(shell, RulesAt::Rule(None)),
+                onclick: move |_| open(shell, RulesAt::New(RuleStart::Blank)),
                 common: Common { id: new_id, aria_label: Some(copy::controls::NEW_RULE.to_owned()), ..Common::default() },
             }
         },
@@ -134,7 +135,20 @@ pub fn RulesList(
                 KeyList {
                     label: copy::aria::ADD_A_RULE,
                     items: add,
-                    onpick: move |_| open(shell, RulesAt::Rule(None)),
+                    onpick: move |_| open(shell, RulesAt::New(RuleStart::Blank)),
+                }
+            }
+            if empty {
+                FormSection { title: Some(copy::suggest::TITLE.to_owned()),
+                    KeyList {
+                        label: copy::suggest::TITLE,
+                        items: suggest::ALL.into_iter().map(|rule| suggested(shell, rule)).collect::<Vec<_>>(),
+                        onpick: move |key: String| {
+                            if let Some(rule) = suggest::ALL.into_iter().find(|rule| suggest::row_id(*rule) == key) {
+                                open(shell, RulesAt::New(RuleStart::Suggested(rule)));
+                            }
+                        },
+                    }
                 }
             }
             RunProgress { phase, name: running() }
@@ -145,7 +159,27 @@ pub fn RulesList(
     }
 }
 
-/// One rule: its name, and its switch. A press opens its page; a right click, its menu.
+/// A suggested rule's row, which opens a new rule's page filled in with it.
+fn suggested(shell: Signal<Shell>, rule: Suggestion) -> ListItem<String> {
+    let (title, icon) = suggest::face(rule);
+    let id = suggest::row_id(rule);
+    ListItem::row(
+        id.clone(),
+        title.to_owned(),
+        rsx! {
+            Row {
+                leading: RowLeading::Icon(icon),
+                title,
+                size: RowSize::Settings,
+                accessory: Accessory::Chevron,
+                onclick: move |_| open(shell, RulesAt::New(RuleStart::Suggested(rule))),
+                common: Common { id: Some(id), aria_label: Some(title.to_owned()), ..Common::default() },
+            }
+        },
+    )
+}
+
+/// One rule: its name over when it acts and what it does, and its switch. A press opens its page; a right click, its menu.
 #[component]
 fn RuleRow(
     listed: Listed,
@@ -158,12 +192,13 @@ fn RuleRow(
     let rule = listed.rule.clone();
     let on = rule.state == RuleState::Enabled;
     let id = rule.id;
-    let element = row_id(RulesAt::Rule(Some(id)));
+    let element = row_id(RulesAt::Rule(id));
     let toggled = rule.clone();
     let opened = listed.clone();
     rsx! {
         Row {
             title: rule.name.clone(),
+            detail: TextLine::from(copy::status::rule_line(&when::said(&listed.when), &listed.does)),
             size: RowSize::Settings,
             accessory: Accessory::Toggle {
                 value: if on { Check::On } else { Check::Off },
@@ -181,7 +216,7 @@ fn RuleRow(
                     let mut menu = menu;
                     menu.set(Some((opened.clone(), Rect { origin: press.at, size: Size::default() })));
                 } else {
-                    open(shell, RulesAt::Rule(Some(id)));
+                    open(shell, RulesAt::Rule(id));
                 }
             },
             common: Common { id: element, ..Common::default() },

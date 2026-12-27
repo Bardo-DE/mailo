@@ -229,6 +229,12 @@ pub async fn execute(
         {
             log::warn!("the words of attached files could not be read: {why}");
         }
+        // Reading headers is cheap beside a file's words, so all of them are read.
+        if let Err(why) =
+            mail_core::list_mail::read_held(mail.store(), usize::MAX, &Default::default()).await
+        {
+            log::warn!("which mail came through a list could not be read: {why}");
+        }
         return Ok(());
     }
     // Saving an attachment may have to download it first — a large IMAP message's attachments

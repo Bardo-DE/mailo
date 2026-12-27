@@ -78,6 +78,7 @@ impl Filter {
             Filter::Text(m) => text(m),
             Filter::Date(range) => dates(range, words.any_date),
             Filter::HasAttachment => "has:attachment".to_owned(),
+            Filter::MailingList => "is:list".to_owned(),
             Filter::FileName(FileNameMatch::Contains(s)) if s.contains(char::is_whitespace) => {
                 format!("filename:\"{s}\"")
             }
