@@ -148,32 +148,6 @@ fn the_snooze_menu_writes_its_hours_by_the_persons_clock() {
 }
 
 #[test]
-fn a_typed_time_is_read_as_snooze_reads_it_and_must_be_to_come() {
-    let now = jiff::civil::date(2026, 9, 23)
-        .at(15, 0, 0, 0)
-        .to_zoned(jiff::tz::TimeZone::UTC)
-        .unwrap()
-        .timestamp();
-    let zone = jiff::tz::TimeZone::UTC;
-    assert_eq!(
-        mail_ui_kit::menus::chosen_time("+2h", now, &zone, HourCycle::H23),
-        Ok(jiff::civil::date(2026, 9, 23)
-            .at(17, 0, 0, 0)
-            .to_zoned(jiff::tz::TimeZone::UTC)
-            .unwrap()
-            .timestamp())
-    );
-    assert_eq!(
-        mail_ui_kit::menus::chosen_time("  ", now, &zone, HourCycle::H23),
-        Err(mail_ui_model::copy::fields::TYPE_A_TIME.to_owned())
-    );
-    let gone =
-        mail_ui_kit::menus::chosen_time("today 09:00", now, &zone, HourCycle::H23).unwrap_err();
-    assert!(gone.contains("has passed"), "{gone}");
-    assert!(mail_ui_kit::menus::chosen_time("whenever", now, &zone, HourCycle::H23).is_err());
-}
-
-#[test]
 fn create_appears_only_for_a_new_name_and_checks_follow_the_thread() {
     let travel = LabelId::generate();
     let home = LabelId::generate();

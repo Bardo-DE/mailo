@@ -412,7 +412,7 @@ fn move_to(mut page: Signal<Page>, key: &str) {
 }
 
 /// The Sends row's menu: "Now" first, the way back to the default, then the two named times and
-/// "Pick a Time…". A named time's hint is the day it falls on, its name already saying the hour.
+/// Choose Time…. A named time's hint is the day it falls on, its name already saying the hour.
 pub fn sends_items(
     page: &Page,
     now: jiff::Timestamp,
@@ -481,14 +481,14 @@ fn SendsRow(page: Signal<Page>) -> Element {
     }
 }
 
-/// A choice from the Sends row's menu or Send ▾ › Send Later: when it goes. "Pick a Time…" opens
-/// the field by Send ▾; the choice is made when a time is entered there.
+/// A choice from the Sends row's menu or Send ▾ › Send Later: when it goes. Choose Time…
+/// opens the picker by Send ▾; the choice is made there.
 pub fn pick_sends(page: &mut Page, key: &str) {
     if let Some(choice) = When::from_key(key) {
         page.when = choice;
         page.touch();
     } else if key == PICK_KEY {
-        page.float = Float::PickTime(String::new());
+        page.float = Float::PickTime;
         return;
     }
     page.float = Float::Closed;

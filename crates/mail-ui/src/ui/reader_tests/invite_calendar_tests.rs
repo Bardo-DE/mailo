@@ -15,7 +15,7 @@ use mail_core::client::message::Looks;
 use mail_core::client::testing::Store;
 use mail_domain::calendar::When;
 use mail_domain::*;
-use mail_ui_model::copy::controls;
+use mail_ui_model::copy::{controls, fields};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -182,7 +182,7 @@ async fn a_proposed_time_queues_a_counter_and_records_no_answer() {
     let (store, _dir) = seeded().await;
     let (_, message) = put(&store, &request(0), "REQUEST").await;
     let before = submissions(&store).await.len();
-    let start = flow::local_time("2026-10-06 09:30").unwrap();
+    let start = "2026-10-06T09:30:00Z".parse::<jiff::Timestamp>().unwrap();
 
     let sent = client_over(&store)
         .invite()
@@ -252,20 +252,6 @@ async fn only_an_invitation_to_the_reader_can_be_countered() {
     assert_eq!(outbox(&store).await, queued);
 }
 
-#[test]
-fn a_typed_time_is_read_in_the_readers_zone_or_refused() {
-    assert!(flow::local_time(" 2026-11-02 14:30 ").is_some());
-    for bad in [
-        "",
-        "tomorrow",
-        "2026-11-02",
-        "2026-13-02 14:30",
-        "2026-11-02 25:00",
-    ] {
-        assert!(flow::local_time(bad).is_none(), "{bad:?}");
-    }
-}
-
 /// The reader on `thread` with `calendars` in its root context, once its lookups have landed.
 async fn reader_with(
     store: Arc<Store>,
@@ -310,4 +296,32 @@ async fn a_window_with_no_calendar_offers_none_and_one_with_a_calendar_adds_on_a
     );
     // Nothing was answered or sent by it.
     assert_eq!(outbox(&store).await, 0);
+}
+
+/// Propose New Time asks for a day and a time from the picker, and has nothing to send until one
+/// is chosen. The event's own time has gone by, so the picker opens on tomorrow morning.
+#[tokio::test]
+async fn a_new_time_is_picked_and_then_sent() {
+    let (store, dir) = seeded().await;
+    let (thread, _) = put(&store, &request(0), "REQUEST").await;
+    let (_, calendars) = desk();
+    let (mut dom, seen) = reader_with(store.clone(), thread, dir.path(), Some(calendars)).await;
+    let wait = Duration::from_millis(400);
+
+    let mut seen = click(&mut dom, seen.one("aria-label", controls::PROPOSE_NEW_TIME));
+    settle_for(&mut dom, &mut seen, wait).await;
+    let send = seen.one("data-invite", "send-proposal");
+    let mut unsent = click(&mut dom, send);
+    settle_for(&mut dom, &mut unsent, wait).await;
+    assert_eq!(outbox(&store).await, 0, "sent with no time chosen");
+
+    let unchosen = format!("{}, {}", fields::NEW_TIME, fields::A_NEW_TIME);
+    let mut picker = click(&mut dom, seen.one("aria-label", &unchosen));
+    settle_for(&mut dom, &mut picker, wait).await;
+    let mut chosen = click(&mut dom, picker.one("data-when", "take"));
+    settle_for(&mut dom, &mut chosen, wait).await;
+    assert!(markup(&dom).contains("New time, Tomorrow 09:00"));
+    let mut sent = click(&mut dom, send);
+    settle_for(&mut dom, &mut sent, wait).await;
+    assert_eq!(outbox(&store).await, 1);
 }

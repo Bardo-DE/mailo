@@ -538,8 +538,7 @@
   bottom: calc(var(--s-14) + (var(--ctl-h-l) + var(--s-14)) * 2);
 }
 /* stylelint-enable selector-class-pattern, selector-max-specificity */
-.tpl-name,
-.remind-field {
+.tpl-name {
   min-width: 0;
   width: 100%;
 }

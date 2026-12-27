@@ -60,13 +60,21 @@ fn now() -> jiff::Timestamp {
         .timestamp()
 }
 
-fn filled(until: &str) -> Away {
+/// `hour` on a day of 2026.
+fn on(month: i8, day: i8, hour: i8) -> Option<jiff::Timestamp> {
+    let at = jiff::civil::date(2026, month, day).at(hour, 0, 0, 0);
+    Some(at.to_zoned(jiff::tz::TimeZone::UTC).unwrap().timestamp())
+}
+
+fn filled(until: Option<jiff::Timestamp>) -> Away {
     Away {
         reply: Reply::On,
         subject: "Away until October".to_owned(),
         body: "Back on the 12th.\nFor anything urgent, call the office.".to_owned(),
-        from: "2026-09-28".to_owned(),
-        until: until.to_owned(),
+        during: DateRange {
+            from: on(9, 28, 0),
+            to: until,
+        },
         addresses: "me@nowhere.example, Me.Too@Nowhere.Example".to_owned(),
         days: Vacation::DEFAULT_DAYS,
     }
@@ -77,7 +85,7 @@ async fn a_reply_kept_from_the_sheet_reads_back_as_it_was_typed() {
     let (store, _dir) = crate::ui::fixtures::empty().await;
     let row = own_server(&store).await;
     let client = crate::ui::fixtures::client(&store);
-    let fresh = away::load(&client, &row, now(), &jiff::tz::TimeZone::UTC).await;
+    let fresh = away::load(&client, &row, now()).await;
     assert_eq!(fresh.reply, Reply::Off);
     assert_eq!(
         fresh.addresses, "me@nowhere.example",
@@ -88,7 +96,7 @@ async fn a_reply_kept_from_the_sheet_reads_back_as_it_was_typed() {
     let said = away::save(
         &client,
         &row,
-        &filled("2026-10-12 09:00"),
+        &filled(on(10, 12, 9)),
         now(),
         &jiff::tz::TimeZone::UTC,
         mail_logic::when::HourCycle::H23,
@@ -111,33 +119,13 @@ async fn a_reply_kept_from_the_sheet_reads_back_as_it_was_typed() {
         ["me@nowhere.example", "me.too@nowhere.example"],
         "addresses are compared lowercased"
     );
-    assert_eq!(
-        kept.during.from,
-        Some(
-            jiff::civil::date(2026, 9, 28)
-                .at(0, 0, 0, 0)
-                .to_zoned(jiff::tz::TimeZone::UTC)
-                .unwrap()
-                .timestamp()
-        )
-    );
-    assert_eq!(
-        kept.during.to,
-        Some(
-            jiff::civil::date(2026, 10, 12)
-                .at(9, 0, 0, 0)
-                .to_zoned(jiff::tz::TimeZone::UTC)
-                .unwrap()
-                .timestamp()
-        )
-    );
+    assert_eq!(kept.during, filled(on(10, 12, 9)).during);
 
-    let back = away::load(&client, &row, now(), &jiff::tz::TimeZone::UTC).await;
+    let back = away::load(&client, &row, now()).await;
     assert_eq!(back.reply, Reply::On);
     assert_eq!(back.subject, "Away until October");
-    assert_eq!(back.body, filled("").body);
-    assert_eq!(back.from, "2026-09-28 00:00");
-    assert_eq!(back.until, "2026-10-12 09:00");
+    assert_eq!(back.body, filled(None).body);
+    assert_eq!(back.during, kept.during);
     assert_eq!(back.addresses, "me@nowhere.example, me.too@nowhere.example");
 
     // Off takes it away.
@@ -166,7 +154,7 @@ async fn a_reply_that_has_already_ended_is_refused_in_words() {
     let past = away::save(
         &client,
         &row,
-        &filled("2026-09-01"),
+        &filled(on(9, 1, 0)),
         now(),
         &jiff::tz::TimeZone::UTC,
         mail_logic::when::HourCycle::H23,
@@ -180,47 +168,24 @@ async fn a_reply_that_has_already_ended_is_refused_in_words() {
         "a refused reply was kept"
     );
 
-    const CASES: &[(&str, &str, &str)] = &[
-        (
-            "2026-10-12",
-            "2026-10-01",
-            "“Until” has to be after “From”.",
-        ),
-        ("soon", "", "“soon” isn’t a time"),
-    ];
-    for (from, until, said) in CASES {
-        let form = Away {
-            from: (*from).to_owned(),
-            until: (*until).to_owned(),
-            ..filled("")
-        };
-        let why = away::save(
-            &client,
-            &row,
-            &form,
-            now(),
-            &jiff::tz::TimeZone::UTC,
-            mail_logic::when::HourCycle::H23,
-        )
-        .await
-        .unwrap_err();
-        assert!(why.contains(said), "{from}–{until}: {why}");
-    }
-    // A snooze's words are a time too.
-    assert_eq!(
-        away::when("tomorrow", now(), &jiff::tz::TimeZone::UTC).unwrap(),
-        Some(
-            jiff::civil::date(2026, 9, 25)
-                .at(9, 0, 0, 0)
-                .to_zoned(jiff::tz::TimeZone::UTC)
-                .unwrap()
-                .timestamp()
-        )
-    );
-    assert_eq!(
-        away::when("", now(), &jiff::tz::TimeZone::UTC).unwrap(),
-        None
-    );
+    let form = Away {
+        during: DateRange {
+            from: on(10, 12, 0),
+            to: on(10, 1, 0),
+        },
+        ..filled(None)
+    };
+    let why = away::save(
+        &client,
+        &row,
+        &form,
+        now(),
+        &jiff::tz::TimeZone::UTC,
+        mail_logic::when::HourCycle::H23,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(why, "“Until” has to be after “From”.");
 }
 
 /// A server that installs what it is sent: one rule it runs, one it cannot, and the reply.
@@ -289,7 +254,7 @@ async fn an_account_whose_provider_has_no_sieve_is_never_pushed() {
         let form = away::save(
             &crate::ui::fixtures::client(&built.store),
             row,
-            &filled("2026-10-12"),
+            &filled(on(10, 12, 0)),
             now(),
             &jiff::tz::TimeZone::UTC,
             mail_logic::when::HourCycle::H23,

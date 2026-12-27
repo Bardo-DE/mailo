@@ -107,11 +107,6 @@ pub fn not_on_server(why: &str) -> String {
     format!("Kept on this computer, but the server refused it: {why}")
 }
 
-/// Choose Time… refusing a time that has gone: snoozing until then would bring it straight back.
-pub fn time_passed(when: &str) -> String {
-    format!("{when} has passed. Pick a later time.")
-}
-
 /// Under [`super::titles::use_graph`]: why it is asked.
 pub const IMAP_REFUSED: &str = "Microsoft refused IMAP for this account, perhaps because its \
     organisation turned it off. Microsoft Graph still works.";
@@ -164,10 +159,6 @@ pub const FILE_NOT_OPENED: &str = "The file couldn’t be opened.";
 pub const FILE_NOT_SHOWN: &str = "The file couldn’t be shown in its folder.";
 
 // Settings › Vacation Reply, refusing what its fields say.
-/// A date field that does not read as a time.
-pub fn not_a_time(text: &str) -> String {
-    format!("“{text}” isn’t a time. Try 2026-10-08, 2026-10-08 09:00 or tomorrow.")
-}
 pub const REPLY_NEEDS_SUBJECT: &str = "The reply needs a subject.";
 pub const REPLY_NEEDS_BODY: &str = "The reply needs something to say.";
 /// “Until” already gone: `when` is it, in the clock's words.
@@ -264,8 +255,6 @@ pub const RELAY_KEY_NOT_KEPT: &str = "The relay key couldn’t be kept in the ke
 pub const NO_SETTINGS_TO_CHANGE: &str = "The window has no settings to change.";
 // A calendar invitation and the calendar.
 pub const NO_CALENDAR_TO_ADD_TO: &str = "There is no calendar that takes events.";
-pub const NEW_TIME_NOT_READ: &str =
-    "Write the new time as year-month-day and hour:minute, like 2026-11-02 14:30.";
 
 pub fn calendar_failed(why: &str) -> String {
     format!("Couldn’t reach your calendar: {why}")

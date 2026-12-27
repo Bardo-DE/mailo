@@ -284,7 +284,7 @@
 .on-page .ds-text-field {
   --tf-ground: var(--grp);
 }
-/* What a popover asks: a time, a name, an address. One column the popover's width, so the field and
+/* What a popover asks: a name, an address. One column the popover's width, so the field and
    the line under it fill it rather than shrinking to their longest word. */
 .popover-form {
   display: grid;

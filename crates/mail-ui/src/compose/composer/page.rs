@@ -54,7 +54,7 @@ pub enum When {
     Now,
     Tomorrow,
     Monday,
-    /// A time typed into "Pick a time…".
+    /// A time picked in Choose Time….
     At(Timestamp),
 }
 
@@ -80,7 +80,7 @@ impl When {
         }
     }
 
-    /// What the Sends row says: the choice's name, or for a typed time, that time.
+    /// What the Sends row says: the choice's name, or for a picked time, that time.
     pub fn shown(self, now: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
         match self {
             When::At(at) => mail_ui_kit::menus::when_words(at, now, zone, clock),
@@ -167,12 +167,12 @@ pub enum Float {
     Sends,
     /// The Security row's menu: how it is signed or encrypted, "None" first.
     Protection,
-    /// "Pick a Time…" for the send, from Send ▾ or the Sends row, with what has been typed.
-    PickTime(String),
+    /// Choose Time… for the send, from Send ▾ or the Sends row.
+    PickTime,
     /// The Remind row's menu: whether to be reminded if nobody answers, "Off" first.
     Remind,
-    /// "Pick a Time…" for the reminder, from Send ▾ or the Remind row, with what has been typed.
-    PickRemind(String),
+    /// Choose Time… for the reminder, from Send ▾ or the Remind row.
+    PickRemind,
     /// The Receipt row's menu: "Requested" or "Off".
     Receipt,
     /// The Priority row's menu.

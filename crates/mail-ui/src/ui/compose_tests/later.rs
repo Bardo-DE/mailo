@@ -2,7 +2,7 @@
 //! pill and in the Scheduled place, and Cancel, against a real store.
 
 use super::*;
-use crate::compose::composer::later::{choose_time, leaves, pick_time, scheduled};
+use crate::compose::composer::later::{choose_time, leaves, scheduled};
 use crate::compose::composer::page::{Float, Phase, When};
 use crate::compose::composer::props::pick_sends;
 use crate::ui::fixtures::{click, pick_named, right_click, seeded, settle};
@@ -45,12 +45,12 @@ fn the_sends_choice_is_when_the_outbox_lets_it_leave() {
         ("tomorrow", When::Tomorrow, Ok(Leaves::At(day(24, 8, 0)))),
         ("monday", When::Monday, Ok(Leaves::At(day(28, 9, 0)))),
         (
-            "a typed time",
+            "a picked time",
             When::At(day(25, 17, 0)),
             Ok(Leaves::At(day(25, 17, 0))),
         ),
         (
-            "a typed time now gone",
+            "a picked time now gone",
             When::At(day(23, 9, 0)),
             Err("Today 09:00 has passed"),
         ),
@@ -76,74 +76,22 @@ fn the_sends_choice_is_when_the_outbox_lets_it_leave() {
 }
 
 #[test]
-fn a_typed_phrase_is_read_the_way_snooze_reads_it_and_a_past_one_is_refused() {
-    let now = wednesday(10, 0);
-    // The phrases themselves are core's `snooze` tests; here is what the field adds to them.
-    let cases: &[(&str, Result<jiff::Timestamp, &str>)] = &[
-        ("tomorrow 9", Ok(day(24, 9, 0))),
-        ("2026-09-01 10:00", Err("Tue 1 Sep 10:00 has passed")),
-        ("today 8", Err("Today 08:00 has passed")),
-        ("", Err("Type a time")),
-    ];
-    for (typed, want) in cases {
-        let got = pick_time(
-            typed,
-            now,
-            &jiff::tz::TimeZone::UTC,
-            mail_logic::when::HourCycle::H23,
-        );
-        match (want, &got) {
-            (Ok(want), Ok(got)) => assert_eq!(got, want, "{typed:?}"),
-            (Err(words), Err(said)) => assert!(said.starts_with(words), "{typed:?}: {said}"),
-            _ => panic!("{typed:?}: wanted {want:?}, got {got:?}"),
-        }
-    }
-}
-
-#[test]
-fn pick_a_time_opens_a_field_and_enter_makes_the_typed_time_the_choice() {
+fn choose_time_opens_the_picker_and_the_time_picked_is_the_choice() {
     let now = wednesday(10, 0);
     let mut page = page_of("hello");
     page.float = Float::SendMenu;
     crate::compose::composer::foot::pick_send(&mut page, "later:at");
     assert_eq!(
         page.float,
-        Float::PickTime(String::new()),
-        "Send ▾ › Send Later › Pick a Time… did not open the field"
+        Float::PickTime,
+        "Send ▾ › Send Later › Choose Time… did not open the picker"
     );
     page.float = Float::Sends;
     pick_sends(&mut page, crate::compose::composer::later::PICK_KEY);
-    assert_eq!(
-        page.float,
-        Float::PickTime(String::new()),
-        "the field did not open"
-    );
+    assert_eq!(page.float, Float::PickTime, "the picker did not open");
     assert_eq!(page.when, When::Now, "picking the row chose a time");
 
-    // A time that has gone leaves the field open and the choice alone.
-    page.float = Float::PickTime("today 8".to_owned());
-    assert!(
-        choose_time(
-            &mut page,
-            now,
-            &jiff::tz::TimeZone::UTC,
-            mail_logic::when::HourCycle::H23
-        )
-        .is_err()
-    );
-    assert_eq!(page.when, When::Now);
-    assert_eq!(page.float, Float::PickTime("today 8".to_owned()));
-
-    page.float = Float::PickTime("fri 17:00".to_owned());
-    assert_eq!(
-        choose_time(
-            &mut page,
-            now,
-            &jiff::tz::TimeZone::UTC,
-            mail_logic::when::HourCycle::H23
-        ),
-        Ok(day(25, 17, 0))
-    );
+    choose_time(&mut page, day(25, 17, 0));
     assert_eq!(page.when, When::At(day(25, 17, 0)));
     assert_eq!(page.float, Float::Closed);
     assert_eq!(

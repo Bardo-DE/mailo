@@ -131,14 +131,3 @@ pub async fn cancel(
         .map_err(String::from)?;
     Ok(Some(calendar.name))
 }
-
-/// A time the person typed, `2026-11-02 14:30`, in their own zone, as an instant. `None` for
-/// anything else, and for a clock reading their zone skips or the date does not have.
-pub fn local_time(text: &str) -> Option<jiff::Timestamp> {
-    let at = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", text.trim()).ok()?;
-    let at = jiff::tz::TimeZone::system().to_ambiguous_zoned(at);
-    if matches!(at.offset(), jiff::tz::AmbiguousOffset::Gap { .. }) {
-        return None;
-    }
-    at.earlier().ok().map(|at| at.timestamp())
-}

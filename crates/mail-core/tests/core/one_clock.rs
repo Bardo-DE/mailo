@@ -17,16 +17,8 @@ const ALLOWED: &[(&str, &str)] = &[
         "reads a typed `2026-10-08 09:00`",
     ),
     (
-        "mail-ui/src/reader/calendar/flow.rs",
-        "reads a typed `2026-11-02 14:30`, the new time Propose New Time takes",
-    ),
-    (
         "mail-logic/src/rules/server.rs",
         "reads a typed vacation instant",
-    ),
-    (
-        "mail-ui/src/settings/rules/away.rs",
-        "writes a kept instant back into a field that reads it again",
     ),
     (
         "mail-proto/src/automatic_replies.rs",

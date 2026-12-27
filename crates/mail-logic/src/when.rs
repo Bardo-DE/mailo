@@ -30,6 +30,17 @@ pub fn time_of_day(at: &Zoned, clock: HourCycle) -> String {
     hour_text(at.time(), clock)
 }
 
+/// An hour on the person's clock: `14`, or `2 PM`.
+pub fn hour_name(hour: i8, clock: HourCycle) -> String {
+    match clock {
+        HourCycle::H12 => {
+            let half = if hour < 12 { "AM" } else { "PM" };
+            format!("{} {half}", (hour + 11) % 12 + 1)
+        }
+        HourCycle::H23 => format!("{hour:02}"),
+    }
+}
+
 /// [`time_of_day`] for a time with no zone: a calendar's floating times.
 pub(crate) fn hour_text(at: Time, clock: HourCycle) -> String {
     let pattern = match clock {
@@ -164,6 +175,19 @@ mod stamps {
             .to_zoned(TimeZone::UTC)
             .unwrap()
             .timestamp()
+    }
+
+    #[test]
+    fn an_hour_is_named_on_the_persons_clock() {
+        for (hour, twelve, twenty_four) in [
+            (0, "12 AM", "00"),
+            (9, "9 AM", "09"),
+            (12, "12 PM", "12"),
+            (23, "11 PM", "23"),
+        ] {
+            assert_eq!(hour_name(hour, HourCycle::H12), twelve);
+            assert_eq!(hour_name(hour, HourCycle::H23), twenty_four);
+        }
     }
 
     #[test]

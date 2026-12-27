@@ -1,17 +1,9 @@
 //! Send later, in the window: what Send ▾ › Send Later and the Sends row choose means to the
-//! outbox, the "Pick a Time…" field, and the list of messages waiting for their time.
+//! outbox, Choose Time…'s picker, and the list of messages waiting for their time.
 //!
-//! The times are the snooze menu's: a typed phrase goes through [`mail_logic::snooze::snooze_until`],
-//! and every time is written by [`when_words`], so "Tomorrow 08:00" reads the same everywhere.
+//! The times are the snooze menu's, and every time is written by [`when_words`], so "Tomorrow 08:00" reads the same everywhere.
 
-use mail_ui_kit::style as shared;
-use ui_components::base::geometry::placement::{Align, Side};
-use ui_components::components::fields::text_field_model::Invalid;
 use ui_components::host::measure::MountedRef;
-use ui_components::motion::detail::stamp::EventStamp;
-use ui_components::prelude::*;
-use ui_components::root::common::Common;
-use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
@@ -23,20 +15,17 @@ use mail_logic::when::HourCycle;
 use super::desk::{Desk, refusal};
 use super::page::{Float, Page, When};
 use mail_core::client::compose::Leaves;
-use mail_ui_kit::menu::{MenuKey, menu_key};
-use mail_ui_kit::menus::{when_in_sentence, when_words};
+use mail_ui_kit::menus::when_words;
 use mail_ui_kit::motion::{Follow, record, tell};
 use mail_ui_kit::space::Scope;
 use mail_ui_kit::view::Shell;
+use mail_ui_kit::widgets::when_picker::WhenPopover;
 use mail_ui_model::copy;
 
-/// The Sends menu's key for "Pick a Time…".
+/// The Sends menu's key for Choose Time….
 pub const PICK_KEY: &str = "at";
 /// And what it says.
-pub(crate) const PICK_LABEL: &str = "Pick a Time…";
-
-/// What the example phrases are, where the field has nothing to go on.
-const TRY: &str = "Type a time, like tomorrow 9";
+pub(crate) const PICK_LABEL: &str = copy::menus::CHOOSE_TIME;
 
 /// What Send does with the Sends row's choice. A time that has already gone is refused, in
 /// words, rather than sent at once: the person asked for later, and "now" is not later.
@@ -53,23 +42,6 @@ pub fn leaves(
     }
 }
 
-/// The time a phrase typed into "Pick a time…" names, if it is one still to come.
-pub fn pick_time(
-    typed: &str,
-    now: Timestamp,
-    zone: &TimeZone,
-    clock: HourCycle,
-) -> Result<Timestamp, String> {
-    if typed.trim().is_empty() {
-        return Err(TRY.to_owned());
-    }
-    let at = mail_logic::snooze::snooze_until(typed, now, zone)?;
-    if at <= now {
-        return Err(passed(at, now, zone, clock));
-    }
-    Ok(at)
-}
-
 fn passed(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
     format!(
         "{} has passed. Pick a later time, or send it now.",
@@ -77,91 +49,28 @@ fn passed(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: HourCycle) -> S
     )
 }
 
-/// Enter in the field: the typed time becomes the Sends row's choice. Refused, the field stays
-/// open with its reason under it.
-pub fn choose_time(
-    page: &mut Page,
-    now: Timestamp,
-    zone: &TimeZone,
-    clock: HourCycle,
-) -> Result<Timestamp, String> {
-    let Float::PickTime(typed) = &page.float else {
-        return Err(TRY.to_owned());
-    };
-    let at = pick_time(typed, now, zone, clock)?;
+/// A time picked: the Sends row's choice.
+pub fn choose_time(page: &mut Page, at: Timestamp) {
     page.when = When::At(at);
     page.float = Float::Closed;
     page.touch();
-    Ok(at)
 }
 
-/// "Pick a Time…": a popover hung from `anchor` (Send ▾, or the Sends row's value) with the field,
-/// and under it the time it reads or why it reads none. Esc or a click away closes it and leaves
-/// the choice as it was.
+/// Choose Time…: the picker hung from `anchor` (Send ▾, or the Sends row's value). Closed without
+/// a choice, it leaves the row as it was.
 #[component]
 pub fn PickTime(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
-    let Float::PickTime(typed) = page.read().float.clone() else {
-        return rsx! {};
-    };
-    let now = Timestamp::now();
-    let hours = mail_ui_kit::clock::hours();
-    let reading = pick_time(&typed, now, &jiff::tz::TimeZone::system(), hours);
-    // What it reads is help under the field; a phrase it cannot read is the field's own refusal.
-    let (validity, says) = match &reading {
-        Ok(at) => (
-            Validity::Valid,
-            Some(format!(
-                "Leaves {}",
-                when_in_sentence(*at, now, &jiff::tz::TimeZone::system(), hours)
-            )),
-        ),
-        Err(why) if typed.trim().is_empty() => (Validity::Valid, Some(why.clone())),
-        Err(why) => (
-            Validity::Invalid(Invalid {
-                message: why.clone().into(),
-                stamp: EventStamp(u32::try_from(typed.len()).unwrap_or(0)),
-            }),
-            None,
-        ),
+    let start = match page.read().when {
+        When::At(at) => Some(at),
+        _ => None,
     };
     rsx! {
-        Popover {
+        WhenPopover {
             anchor: mail_ui_kit::menu::anchor_at(anchor),
-            placement: Placement::new(Side::Bottom, Align::Start),
-            gap: Px(4.0),
-            arrow: false,
-            onclose: move |()| page.write().float = Float::Closed,
-            div {
-                class: shared::popover_form,
-    "data-ask": "time",
-                onkeydown: move |event: KeyboardEvent| {
-                    match menu_key(&event.key().to_string()) {
-                        Some(MenuKey::Enter) => {
-                            event.prevent_default();
-                            #[expect(
-                                clippy::let_underscore_must_use,
-                                reason = "a refusal leaves the field open, which shows its reason"
-                            )]
-                            let _ = choose_time(&mut page.write(), Timestamp::now(), &jiff::tz::TimeZone::system(), hours);
-                        }
-                        Some(MenuKey::Escape) => {
-                            event.stop_propagation();
-                            page.write().float = Float::Closed;
-                        }
-                        _ => {}
-                    }
-                },
-                TextField {
-                    label: "Send at".to_owned(),
-                    placeholder: "tomorrow 9".to_owned(),
-                    value: typed.clone(),
-                    validity,
-                    help: says.map(TextLine::from),
-                    focus: FieldFocus::OnMount,
-                    oninput: move |value: String| page.write().float = Float::PickTime(value),
-                    common: Common { extra_class: ExtraClass::parse(shared::pick_field).ok(), ..Common::default() },
-                }
-            }
+            start,
+            take: copy::controls::SEND_LATER,
+            on_chosen: move |at: Timestamp| choose_time(&mut page.write(), at),
+            on_close: move |()| page.write().float = Float::Closed,
         }
     }
 }

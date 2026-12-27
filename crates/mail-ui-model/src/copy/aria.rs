@@ -202,6 +202,20 @@ pub fn preview(name: &str) -> String {
 /// A PDF's page buttons in Peek.
 pub const PREVIOUS_PAGE: &str = "Previous Page";
 pub const NEXT_PAGE: &str = "Next Page";
+// The day and time picker.
+/// A button that opens a choice, named with what it holds: "Hour, 14".
+pub fn holding(label: &str, value: &str) -> String {
+    format!("{label}, {value}")
+}
+/// The button that takes a chosen time away.
+pub fn clear(label: &str) -> String {
+    format!("Clear {label}")
+}
+pub const DAY: &str = "Day";
+pub const MONTH: &str = "Month";
+pub const YEAR: &str = "Year";
+pub const HOUR: &str = "Hour";
+pub const MINUTE: &str = "Minute";
 // ⌘F's find over the open conversation, in the search card.
 /// The card's field while it finds in the message.
 pub const FIND_IN_MESSAGE: &str = "Find in Message";

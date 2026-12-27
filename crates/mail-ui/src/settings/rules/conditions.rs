@@ -19,6 +19,7 @@ use super::when::{self, Condition, Field, Joined, STATES, Test};
 use super::work;
 use mail_ui_kit::common::classed;
 use mail_ui_kit::press::{available, on_primary};
+use mail_ui_kit::widgets::when_picker::{Picks, WhenButton, instant};
 use mail_ui_model::copy;
 
 /// How the condition is being written.
@@ -230,12 +231,38 @@ fn ConditionRow(
                         onpick: move |value: String| on_change.call(Some(Condition { value, ..chosen.clone() })),
                     }
                 },
+                field @ (Field::Before | Field::After) => {
+                    let zone = jiff::tz::TimeZone::system();
+                    // Read as the search language reads it. What it cannot read is shown as it is
+                    // written, with the row's refusal, until a day is picked over it.
+                    let day = jiff::civil::Date::strptime("%Y-%m-%d", &row.value).ok();
+                    let shown = match day {
+                        Some(day) => day.strftime("%-d %b %Y").to_string(),
+                        None if row.value.is_empty() => copy::fields::A_DATE.to_owned(),
+                        None => row.value.clone(),
+                    };
+                    rsx! {
+                        WhenButton {
+                            label: field.name(),
+                            value: day.and_then(|day| instant(day.into(), &zone)),
+                            shown,
+                            start: jiff::Timestamp::now(),
+                            picks: Picks::Day,
+                            on_chosen: move |at: jiff::Timestamp| {
+                                let value = at.to_zoned(jiff::tz::TimeZone::system()).date().to_string();
+                                on_change.call(Some(Condition { value, ..chosen.clone() }));
+                            },
+                        }
+                        if let Validity::Invalid(why) = &validity {
+                            Label { text: why.message.clone() }
+                        }
+                    }
+                }
                 field => rsx! {
                     TextField {
                         label: field.name().to_owned(),
                         value: row.value.clone(),
                         placeholder: match field {
-                            Field::Before | Field::After => copy::fields::A_DATE.to_owned(),
                             Field::Size => copy::fields::A_SIZE.to_owned(),
                             Field::Age => copy::fields::AN_AGE.to_owned(),
                             _ => String::new(),

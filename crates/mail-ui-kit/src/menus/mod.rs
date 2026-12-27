@@ -10,26 +10,21 @@ mod further;
 mod redirect;
 pub use further::FurtherMenus;
 
-use crate::menu::{Floating, MenuItem, MenuKey, Right, anchor_for, menu_key, palette_groups};
+use crate::menu::{Floating, MenuItem, Right, anchor_for, palette_groups};
 use crate::motion::act_all;
 use crate::motion::with_selection;
 use crate::picks::label_all;
-use crate::style::css;
 use crate::view::Shell;
 use crate::widgets::pick_list::PickList;
+use crate::widgets::when_picker::WhenPopover;
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_domain::*;
 use mail_logic::when::HourCycle;
 use mail_ui_model::copy;
-use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::content::avatar::AvatarSize;
-use ui_components::components::fields::text_field_model::Invalid;
 use ui_components::host::measure::{Anchor, MountedRef};
-use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::*;
-use ui_components::root::common::Common;
-use ui_components::root::pass_through::ExtraClass;
 
 /// The four times the snooze menu offers, as `(what it says, the phrase it means)`.
 const SNOOZE: &[(&str, &str)] = &[
@@ -103,24 +98,6 @@ pub fn snooze_items(now: Timestamp, zone: &TimeZone, clock: HourCycle) -> Vec<Me
         .collect()
 }
 
-/// The time a phrase typed into Choose Time… names, if it is one still to come. Read as
-/// `mailo snooze` reads it, so "fri 17:00" means the same in both.
-pub fn chosen_time(
-    typed: &str,
-    now: Timestamp,
-    zone: &TimeZone,
-    clock: HourCycle,
-) -> Result<Timestamp, String> {
-    if typed.trim().is_empty() {
-        return Err(copy::fields::TYPE_A_TIME.to_owned());
-    }
-    let at = mail_logic::snooze::snooze_until(typed, now, zone)?;
-    if at <= now {
-        return Err(copy::errors::time_passed(&when_words(at, now, zone, clock)));
-    }
-    Ok(at)
-}
-
 /// The reminder menu's rows: the named times ([`mail_logic::follow_up::CHOICES`]), each with
 /// [`snooze_hint`] of when it comes due at its end, then Choose Time….
 pub fn reminder_items(now: Timestamp, zone: &TimeZone, clock: HourCycle) -> Vec<MenuItem> {
@@ -140,19 +117,6 @@ pub fn reminder_items(now: Timestamp, zone: &TimeZone, clock: HourCycle) -> Vec<
         })
         .chain([row(CHOOSE, copy::menus::CHOOSE_TIME, Right::None)])
         .collect()
-}
-
-/// The time a phrase typed into the reminder's Choose Time… names, if it is one still to come.
-pub fn chosen_reminder(
-    typed: &str,
-    now: Timestamp,
-    zone: &TimeZone,
-    clock: HourCycle,
-) -> Result<Timestamp, String> {
-    if typed.trim().is_empty() {
-        return Err(copy::fields::TYPE_A_TIME.to_owned());
-    }
-    mail_logic::follow_up::due(typed, now, zone, clock).map_err(String::from)
 }
 
 /// The label menu's rows, including "Create “…”" when `typed` names nothing we have.
@@ -182,7 +146,7 @@ pub fn label_items(
 }
 
 /// When to bring a conversation back, anchored to the button that asked: four times, and
-/// Choose Time… for any other, typed where the menu stood.
+/// Choose Time… for any other, picked where the menu stood.
 #[component]
 pub(crate) fn SnoozeMenu(
     on: On,
@@ -193,7 +157,7 @@ pub(crate) fn SnoozeMenu(
     placed: Option<Rect>,
 ) -> Element {
     let mut done = move || shell.write().further = None;
-    // Choose Time… picked: the field stands where the menu stood.
+    // Choose Time… picked: the picker stands where the menu stood.
     let mut choosing = use_signal(|| false);
     // The whole selection when this row is picked, as one gesture, through the op `mailo snooze`
     // applies; only the undo, the curl and the toast are the window's.
@@ -242,7 +206,7 @@ pub(crate) fn SnoozeMenu(
                     Err(why) => log::warn!("snooze: {why}"),
                 }
             },
-            // A pick closes the menu after it is heard; Choose Time… leaves its field up.
+            // A pick closes the menu after it is heard; Choose Time… leaves the picker up.
             on_close: move |_| {
                 if !choosing() {
                     done();
@@ -253,7 +217,7 @@ pub(crate) fn SnoozeMenu(
 }
 
 /// When to bring a conversation back if nobody answers it, anchored to the button that asked: the
-/// named times, and Choose Time… for any other, typed where the menu stood.
+/// named times, and Choose Time… for any other, picked where the menu stood.
 #[component]
 pub(crate) fn RemindMenu(
     on: On,
@@ -264,7 +228,7 @@ pub(crate) fn RemindMenu(
     placed: Option<Rect>,
 ) -> Element {
     let mut done = move || shell.write().further = None;
-    // Choose Time… picked: the field stands where the menu stood.
+    // Choose Time… picked: the picker stands where the menu stood.
     let mut choosing = use_signal(|| false);
     // The whole selection when this row is picked, as one gesture.
     let remind = move |at: Timestamp| {
@@ -312,7 +276,7 @@ pub(crate) fn RemindMenu(
                     Err(why) => log::warn!("remind: {why}"),
                 }
             },
-            // A pick closes the menu after it is heard; Choose Time… leaves its field up.
+            // A pick closes the menu after it is heard; Choose Time… leaves the picker up.
             on_close: move |_| {
                 if !choosing() {
                     done();
@@ -322,30 +286,14 @@ pub(crate) fn RemindMenu(
     }
 }
 
-/// What a typed time is for.
+/// What a time is picked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asking {
     Snooze,
     Reminder,
 }
 
-impl Asking {
-    fn read(
-        self,
-        typed: &str,
-        now: Timestamp,
-        zone: &TimeZone,
-        clock: HourCycle,
-    ) -> Result<Timestamp, String> {
-        match self {
-            Asking::Snooze => chosen_time(typed, now, zone, clock),
-            Asking::Reminder => chosen_reminder(typed, now, zone, clock),
-        }
-    }
-}
-
-/// Choose Time…: a popover with one field taking a time in words, and under it the time it reads
-/// or why it reads none. Return takes it; Esc or a click away closes it, doing nothing.
+/// Choose Time…: the picker, standing where the menu stood, on tomorrow morning.
 #[component]
 fn ChooseTime(
     anchor: Anchor,
@@ -353,80 +301,16 @@ fn ChooseTime(
     on_chosen: EventHandler<Timestamp>,
     on_close: EventHandler<()>,
 ) -> Element {
-    let mut typed = use_signal(String::new);
-    let now = crate::clock::now();
-    let hours = crate::clock::hours();
-    let reading = asking.read(&typed(), now, &jiff::tz::TimeZone::system(), hours);
-    // What it reads is help under the field; a phrase it cannot read is the field's own refusal.
-    let (validity, says) = match &reading {
-        Ok(at) => {
-            let when = when_in_sentence(*at, now, &jiff::tz::TimeZone::system(), hours);
-            let says = match asking {
-                Asking::Snooze => copy::fields::back_at(&when),
-                Asking::Reminder => copy::fields::back_if_unanswered(&when),
-            };
-            (Validity::Valid, Some(says))
-        }
-        Err(why) if typed().trim().is_empty() => (Validity::Valid, Some(why.clone())),
-        Err(why) => (
-            Validity::Invalid(Invalid {
-                message: why.clone().into(),
-                stamp: EventStamp(u32::try_from(typed().len()).unwrap_or(0)),
-            }),
-            None,
-        ),
-    };
     rsx! {
-        Popover {
+        WhenPopover {
             anchor,
-            placement: Placement::new(Side::Bottom, Align::Start),
-            gap: Px(4.0),
-            arrow: false,
-            onclose: move |()| on_close.call(()),
-            div {
-                class: css::popover_form,
-    "data-ask": match asking {
-        Asking::Snooze => "time",
-        Asking::Reminder => "reminder",
-    },
-                onkeydown: move |event: KeyboardEvent| {
-                    // A key pressed while an input method composes is the input method's.
-                    if event.is_composing() {
-                        return;
-                    }
-                    match menu_key(&event.key().to_string()) {
-                        Some(MenuKey::Enter) => {
-                            event.prevent_default();
-                            if let Ok(at) = asking.read(&typed(), crate::clock::now(), &jiff::tz::TimeZone::system(), hours) {
-                                on_chosen.call(at);
-                            }
-                        }
-                        Some(MenuKey::Escape) => {
-                            event.stop_propagation();
-                            on_close.call(());
-                        }
-                        _ => {}
-                    }
-                },
-                TextField {
-                    label: match asking {
-                        Asking::Snooze => copy::fields::SNOOZE_UNTIL,
-                        Asking::Reminder => copy::fields::REMIND_AT,
-                    }
-                    .to_owned(),
-                    placeholder: match asking {
-                        Asking::Snooze => copy::fields::A_TIME,
-                        Asking::Reminder => copy::fields::A_REMINDER_TIME,
-                    }
-                    .to_owned(),
-                    value: typed(),
-                    validity,
-                    help: says.map(TextLine::from),
-                    focus: FieldFocus::OnMount,
-                    oninput: move |value: String| typed.set(value),
-                    common: Common { extra_class: ExtraClass::parse(css::pick_field).ok(), ..Common::default() },
-                }
-            }
+            start: None,
+            take: match asking {
+                Asking::Snooze => copy::controls::SNOOZE,
+                Asking::Reminder => copy::controls::REMIND_ME,
+            },
+            on_chosen,
+            on_close,
         }
     }
 }

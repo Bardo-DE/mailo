@@ -1,0 +1,82 @@
+/* WhenPicker: wheels side by side over the button that takes what they stand on, at the menus'
+   inset. The band is grey, the menu highlight's shape: the button is the one accent here. */
+.when-picker {
+  display: grid;
+  gap: var(--s-8);
+  padding: var(--s-8);
+}
+.when-picker .when-wheel:focus {
+  outline: none;
+}
+/* The band runs under every wheel; the one with the keyboard lays the same grey over its own part,
+   which is then a shade deeper. */
+.when-wheels {
+  position: relative;
+  display: flex;
+  height: 132px;
+  overflow: hidden;
+}
+.when-wheels::before,
+.when-wheel::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 14px);
+  left: 0;
+  right: 0;
+  height: 28px;
+  border-radius: var(--r-shell-highlight);
+}
+.when-wheels::before {
+  background: var(--fill);
+}
+.when-wheel {
+  position: relative;
+  user-select: none;
+  width: 52px;
+  cursor: default;
+}
+.when-wheel[data-wide] {
+  width: 104px;
+}
+.when-wheel:focus::before {
+  background: var(--fill);
+}
+/* A row stands `--at` rows from the band. The rows close up, narrow and fade towards the edges, as
+   those of a drum turning away do. */
+.when-notch {
+  --pitch: 28px;
+  --turn: 1;
+  position: absolute;
+  top: calc(50% - 14px);
+  left: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  font-size: var(--fs-control);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+  transform: translateY(calc(var(--at) * var(--pitch))) scaleY(var(--turn));
+  user-select: none;
+  transition:
+    transform var(--t-quick) var(--e-out),
+    opacity var(--t-quick) var(--e-out);
+}
+.when-wheel[data-held] .when-notch {
+  transition: none;
+}
+.when-notch[data-far="1"] {
+  --pitch: 27px;
+  --turn: 0.92;
+  opacity: 0.6;
+}
+.when-notch[data-far="2"] {
+  --pitch: 25px;
+  --turn: 0.74;
+  opacity: 0.28;
+}
+.when-notch[data-far="3"] {
+  --pitch: 24px;
+  opacity: 0;
+}

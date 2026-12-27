@@ -42,6 +42,11 @@ pub static KIT: Kit = Kit {
             css: include_str!("widgets/thread_row.css"),
             after: "text_runs",
         },
+        Sheet {
+            name: "when_picker",
+            css: include_str!("widgets/when_picker.css"),
+            after: "thread_row",
+        },
     ],
     vocabulary: Vocabulary::NONE,
 };

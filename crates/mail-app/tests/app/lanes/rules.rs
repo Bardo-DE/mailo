@@ -7,7 +7,7 @@ use mail_ui_model::copy;
 use tokio::runtime::Handle;
 use ui_harness::Harness;
 
-use super::drive::Drive;
+use super::drive::{Drive, Key};
 use super::hands::{click, scroll_to, type_text, until};
 use super::look::inbox_at;
 use super::window::{Window, hours_ago, row_of};
@@ -114,6 +114,57 @@ fn a_rule_made_in_settings_files_the_mail_it_matches() {
                 "Lunch on Thursday"
             ]
         );
+    });
+}
+
+/// A rule's date is picked on wheels: the keyboard stays on the day while a scroll turns the
+/// month, though the months it goes through are not of one length, and what is taken is what the
+/// wheels stand on.
+#[test]
+fn a_rule_s_date_keeps_the_keyboard_on_its_day_while_the_month_turns() {
+    crate::lane(async move {
+        use ui_components::prelude::Px;
+        let mut window = Window::open(async |_| {}).await;
+        window.in_settings(copy::titles::RULES, |settings| {
+            let row = format!("#rules-pane-open-{}", super::window::account());
+            until(settings, "the account is listed", |h| h.count(&row) == 1);
+            click(settings, &row);
+            let new = labelled(copy::controls::NEW_RULE);
+            until(settings, "its rules open", |h| h.count(&new) == 1);
+            click(settings, &new);
+            let field = labelled(copy::aria::CONDITION_FIELD);
+            until(settings, "the rule's page opens", |h| h.count(&field) == 1);
+            click(settings, &field);
+            super::hands::menu_item(settings, copy::fields::RECEIVED_BEFORE);
+            let ask = format!("[aria-label^=\"{},\"]", copy::fields::RECEIVED_BEFORE);
+            until(settings, "the date is asked for", |h| h.count(&ask) == 1);
+            click(settings, &ask);
+            let wheel = |name: &str| format!("[data-picked] [aria-label={name}]");
+            let (day, month) = (wheel(copy::aria::DAY), wheel(copy::aria::MONTH));
+            until(settings, "the day has the keyboard", |h| h.is_focused(&day));
+            for _ in 0..3 {
+                let at = super::hands::centre(settings, &month);
+                let before = settings.attr(&month, "aria-valuetext");
+                settings.wheel(at, Px(0.0), Px(-28.0));
+                until(settings, "the month turns", |h| {
+                    h.attr(&month, "aria-valuetext") != before
+                });
+                until(settings, "the day keeps the keyboard", |h| {
+                    h.is_focused(&day)
+                });
+                let stood = settings.attr(&day, "aria-valuetext");
+                super::hands::press(settings, &[], Key::Down, 1);
+                until(settings, "Down turns the day", |h| {
+                    h.attr(&day, "aria-valuetext") != stood
+                });
+            }
+            let picked = settings.attr("[data-picked]", "data-picked");
+            let says = settings.attr(&day, "aria-valuetext");
+            let of_month = picked
+                .as_deref()
+                .and_then(|at| at.get(8..10)?.parse::<u8>().ok());
+            assert_eq!(of_month.map(|day| day.to_string()), says, "{picked:?}");
+        });
     });
 }
 

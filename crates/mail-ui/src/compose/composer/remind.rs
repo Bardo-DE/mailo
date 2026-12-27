@@ -3,30 +3,24 @@
 //!
 //! The times are the thread menu's ([`mail_logic::follow_up::CHOICES`]), counted from when the message
 //! leaves rather than from when the row was set, so a message scheduled for Monday and "In 3 days"
-//! comes back on Thursday. A typed time goes through [`mail_logic::follow_up::due`], which reads it as
-//! snooze does. The reminder is held until the message has left (`mail_logic::follow_up`).
+//! comes back on Thursday. The reminder is held until the message has left (`mail_logic::follow_up`).
 
-use crate::compose::css;
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_logic::when::HourCycle;
-use mail_ui_kit::style as shared;
 
 use super::page::{Float, Page};
 use super::props::ChoiceRow;
-use mail_ui_kit::menu::{MenuItem, MenuKey, Right, menu_key};
-use mail_ui_kit::menus::{when_in_sentence, when_words};
-use ui_components::base::geometry::placement::{Align, Side};
-use ui_components::components::fields::text_field_model::Invalid;
+use mail_ui_kit::menu::{MenuItem, Right};
+use mail_ui_kit::menus::when_words;
+use mail_ui_kit::widgets::when_picker::WhenPopover;
+use mail_ui_model::copy;
 use ui_components::host::measure::MountedRef;
-use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::*;
-use ui_components::root::common::Common;
-use ui_components::root::pass_through::ExtraClass;
 
 /// The Remind menu's key for "Off".
 pub const OFF_KEY: &str = "off";
-/// And for "Pick a time…".
+/// And for Choose Time….
 pub const PICK_KEY: &str = "at";
 
 /// Whether, and when, Send asks to be reminded if nobody answers.
@@ -35,12 +29,12 @@ pub enum Remind {
     Off,
     /// One of [`mail_logic::follow_up::CHOICES`], by its key, counted from when the message leaves.
     After(&'static str),
-    /// A time typed into "Pick a time…".
+    /// A time picked in Choose Time….
     At(Timestamp),
 }
 
 impl Remind {
-    /// The reminder's time for a message leaving at `leaves`, or `None` for no reminder. A typed
+    /// The reminder's time for a message leaving at `leaves`, or `None` for no reminder. A picked
     /// time that is not after the message leaves is refused, in words.
     pub fn due(
         self,
@@ -76,7 +70,7 @@ impl Remind {
 }
 
 /// The reminder's choices: the named times, each with the date it means if the message left now,
-/// then "Pick a Time…", the current one checked. What Send ▾ › Remind Me If No Reply lists.
+/// then Choose Time…, the current one checked. What Send ▾ › Remind Me If No Reply lists.
 pub(crate) fn remind_choices(
     remind: Remind,
     now: Timestamp,
@@ -105,7 +99,13 @@ pub(crate) fn remind_choices(
         Remind::At(at) => (Some(when_words(at, now, zone, clock)), true),
         _ => (None, false),
     };
-    items.push(row(PICK_KEY, Icon::Clock, "Pick a Time…", help, on));
+    items.push(row(
+        PICK_KEY,
+        Icon::Clock,
+        copy::menus::CHOOSE_TIME,
+        help,
+        on,
+    ));
     items
 }
 
@@ -127,7 +127,7 @@ pub fn remind_items(
 /// A choice from the Remind menu or from Send ▾ › Remind Me If No Reply.
 pub fn pick_remind(page: &mut Page, key: &str) {
     if key == PICK_KEY {
-        page.float = Float::PickRemind(String::new());
+        page.float = Float::PickRemind;
         return;
     }
     if key == OFF_KEY {
@@ -142,22 +142,11 @@ pub fn pick_remind(page: &mut Page, key: &str) {
     page.float = Float::Closed;
 }
 
-/// Enter in the field: the typed time becomes the reminder. Refused, the field stays open with
-/// its reason under it.
-pub(crate) fn choose_remind(
-    page: &mut Page,
-    now: Timestamp,
-    zone: &TimeZone,
-    clock: HourCycle,
-) -> Result<Timestamp, String> {
-    let Float::PickRemind(typed) = &page.float else {
-        return Err("Type a time".to_owned());
-    };
-    let at = mail_logic::follow_up::due(typed, now, zone, clock)?;
+/// A time picked: the reminder.
+pub(crate) fn choose_remind(page: &mut Page, at: Timestamp) {
     page.remind = Remind::At(at);
     page.float = Float::Closed;
     page.touch();
-    Ok(at)
 }
 
 /// The Remind row, only while a reminder is set: when it comes, and the menu that turns it Off.
@@ -187,75 +176,21 @@ pub(crate) fn RemindRow(page: Signal<Page>) -> Element {
     }
 }
 
-/// "Pick a Time…" for the reminder: a popover hung from `anchor` with the field, and under it the
-/// time it reads or why not. Esc or a click away closes it and leaves the reminder as it was.
+/// Choose Time… for the reminder: the picker hung from `anchor`. Closed without a choice, it
+/// leaves the reminder as it was.
 #[component]
 pub fn PickRemind(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
-    let Float::PickRemind(typed) = page.read().float.clone() else {
-        return rsx! {};
-    };
-    let now = mail_ui_kit::clock::now();
-    let hours = mail_ui_kit::clock::hours();
-    let reading = mail_logic::follow_up::due(&typed, now, &jiff::tz::TimeZone::system(), hours);
-    // What it reads is help under the field; a phrase it cannot read is the field's own refusal.
-    let (validity, says) = match &reading {
-        Ok(at) => (
-            Validity::Valid,
-            Some(mail_ui_model::copy::fields::back_if_unanswered(
-                &when_in_sentence(*at, now, &jiff::tz::TimeZone::system(), hours),
-            )),
-        ),
-        Err(why) if typed.trim().is_empty() => (Validity::Valid, Some(why.to_string())),
-        Err(why) => (
-            Validity::Invalid(Invalid {
-                message: why.to_string().into(),
-                stamp: EventStamp(u32::try_from(typed.len()).unwrap_or(0)),
-            }),
-            None,
-        ),
+    let start = match page.read().remind {
+        Remind::At(at) => Some(at),
+        _ => None,
     };
     rsx! {
-        Popover {
+        WhenPopover {
             anchor: mail_ui_kit::menu::anchor_at(anchor),
-            placement: Placement::new(Side::Bottom, Align::Start),
-            gap: Px(4.0),
-            arrow: false,
-            onclose: move |()| page.write().float = Float::Closed,
-            div {
-                class: shared::popover_form,
-    "data-ask": "remind",
-                onkeydown: move |event: KeyboardEvent| {
-                    match menu_key(&event.key().to_string()) {
-                        Some(MenuKey::Enter) => {
-                            event.prevent_default();
-                            let now = mail_ui_kit::clock::now();
-                            #[expect(
-                                clippy::let_underscore_must_use,
-                                reason = "a refusal leaves the field open, which shows its reason"
-                            )]
-                            let _ = choose_remind(&mut page.write(), now, &jiff::tz::TimeZone::system(), hours);
-                        }
-                        Some(MenuKey::Escape) => {
-                            event.stop_propagation();
-                            page.write().float = Float::Closed;
-                        }
-                        _ => {}
-                    }
-                },
-                TextField {
-                    label: mail_ui_model::copy::fields::REMIND_AT.to_owned(),
-                    value: typed.clone(),
-                    placeholder: mail_ui_model::copy::fields::A_REMINDER_TIME.to_owned(),
-                    validity,
-                    help: says.map(TextLine::from),
-                    focus: FieldFocus::OnMount,
-                    common: Common {
-                        extra_class: ExtraClass::parse(css::remind_field).ok(),
-                        ..Common::default()
-                    },
-                    oninput: move |value: String| page.write().float = Float::PickRemind(value),
-                }
-            }
+            start,
+            take: copy::controls::REMIND_ME,
+            on_chosen: move |at: Timestamp| choose_remind(&mut page.write(), at),
+            on_close: move |()| page.write().float = Float::Closed,
         }
     }
 }

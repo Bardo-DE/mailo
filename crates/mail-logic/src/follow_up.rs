@@ -7,7 +7,7 @@ use crate::snooze::TimeError;
 use jiff::{Span, Timestamp};
 use mail_domain::{Filter, FollowUp, MatchCtx, Message, Op, ThreadId, ThreadSummary};
 
-/// The times a reminder offers by name, as `(key, what it says)`. A typed time is the rest.
+/// The times a reminder offers by name, as `(key, what it says)`. Any other is picked in the window or typed at the command line.
 pub const CHOICES: [(&str, &str); 3] = [
     ("tomorrow", "Tomorrow morning"),
     ("three-days", "In 3 days"),

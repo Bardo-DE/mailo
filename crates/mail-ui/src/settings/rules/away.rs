@@ -15,8 +15,7 @@ use mail_core::client::Client;
 use mail_domain::{DateRange, Vacation};
 use mail_logic::when::HourCycle;
 use ui_components::components::fields::field_row::FieldRow;
-use ui_components::components::fields::text_field_model::{FieldRows, Invalid};
-use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::components::fields::text_field_model::FieldRows;
 use ui_components::prelude::*;
 
 use super::server::{configured, reach_away};
@@ -24,8 +23,9 @@ use mail_ui_kit::common::Problem;
 use mail_ui_kit::common::classed;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::menus::when_words;
-use mail_ui_kit::press::{available, on_primary};
+use mail_ui_kit::press::on_primary;
 use mail_ui_kit::remedy::plainly;
+use mail_ui_kit::widgets::when_picker::{Picks, WhenButton};
 use mail_ui_model::copy;
 
 /// Whether the reply is wanted.
@@ -41,37 +41,16 @@ pub struct Away {
     pub reply: Reply,
     pub subject: String,
     pub body: String,
-    /// When it starts and stops, as typed: a date, a date and a time, or a snooze word.
-    pub from: String,
-    pub until: String,
+    /// When it starts and stops; without one, now and when it is turned off.
+    pub during: DateRange,
     /// The addresses it answers mail for, separated by commas or spaces.
     pub addresses: String,
     /// `:days`, kept from the reply already there.
     pub days: u16,
 }
 
-/// How a kept instant is written back into its field: what [`when`] reads.
-///
-/// Twenty-four hours whatever the person's clock: the field is typed into and read back
-/// (`rules::server::instant`), and this is the form its refusal asks for, so what it holds must be
-/// what it takes. Every time the page *says* follows the clock ([`span`]).
-fn typed(at: Option<jiff::Timestamp>, zone: &jiff::tz::TimeZone) -> String {
-    at.map(|t| {
-        t.to_zoned(zone.clone())
-            .strftime("%Y-%m-%d %H:%M")
-            .to_string()
-    })
-    // No instant is an empty field.
-    .unwrap_or_default()
-}
-
 /// The form for `row`: its reply as kept, or an empty one that answers for its addresses.
-pub async fn load(
-    client: &Client,
-    row: &AccountRow,
-    now: jiff::Timestamp,
-    zone: &jiff::tz::TimeZone,
-) -> Away {
+pub async fn load(client: &Client, row: &AccountRow, now: jiff::Timestamp) -> Away {
     // A reply that cannot be read is shown as none kept: the form starts empty.
     match client
         .stored()
@@ -84,8 +63,7 @@ pub async fn load(
             reply: Reply::On,
             subject: kept.subject,
             body: kept.body,
-            from: typed(kept.during.from, zone),
-            until: typed(kept.during.to, zone),
+            during: kept.during,
             addresses: kept.addresses.join(", "),
             days: kept.days,
         },
@@ -101,30 +79,12 @@ pub async fn load(
                 reply: Reply::Off,
                 subject: String::new(),
                 body: String::new(),
-                from: String::new(),
-                until: String::new(),
+                during: DateRange::default(),
                 addresses: fresh.addresses.join(", "),
                 days: fresh.days,
             }
         }
     }
-}
-
-/// An instant as typed in `zone`: `2026-10-08`, `2026-10-08 09:00`, or what a snooze takes
-/// (`tomorrow`, `monday`, `+3d`). Empty is no bound.
-pub fn when(
-    text: &str,
-    now: jiff::Timestamp,
-    zone: &jiff::tz::TimeZone,
-) -> Result<Option<jiff::Timestamp>, String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
-    mail_core::client::rules::server::instant(text, zone)
-        .or_else(|_| mail_logic::snooze::snooze_until(text, now, zone))
-        .map(Some)
-        .map_err(|_| copy::errors::not_a_time(text))
 }
 
 /// Whether a reply is kept here for `row`: the one that switching it off would switch off.
@@ -165,10 +125,7 @@ pub async fn save(
     if away.body.trim().is_empty() {
         return Err(copy::errors::REPLY_NEEDS_BODY.to_owned());
     }
-    let during = DateRange {
-        from: when(&away.from, now, zone)?,
-        to: when(&away.until, now, zone)?,
-    };
+    let during = away.during.clone();
     if let Some(end) = during.to {
         if end <= now {
             return Err(copy::errors::until_passed(&when_words(
@@ -237,8 +194,7 @@ fn span(
 /// The vacation reply's page: a switch, and while it is on, the reply's fields and Keep Reply.
 /// Turned off, it is kept off at once; turned on, it is kept when Keep Reply is pressed, since a
 /// reply needs its words first. Either is put on the server.
-/// A date that cannot be read is its field's error and Keep Reply waits; a reply that could not
-/// be kept is said in a dialog.
+/// One that could not be kept is said in a dialog.
 #[component]
 pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
     let loaded = use_resource({
@@ -246,15 +202,7 @@ pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
         move || {
             let row = row.clone();
             let client = mail_ui_kit::live::client();
-            async move {
-                load(
-                    &client,
-                    &row,
-                    jiff::Timestamp::now(),
-                    &jiff::tz::TimeZone::system(),
-                )
-                .await
-            }
+            async move { load(&client, &row, jiff::Timestamp::now()).await }
         }
     });
     // Nothing is drawn until the reply as kept is read.
@@ -302,18 +250,8 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
     let hours = mail_ui_kit::clock::hours();
     let form = away();
     let on = form.reply == Reply::On;
-    // A date that cannot be read is its field's error, and Keep Reply waits for both to read.
-    let validity = |text: &str| match when(text, now, &jiff::tz::TimeZone::system()) {
-        Ok(_) => Validity::Valid,
-        Err(why) => Validity::Invalid(Invalid {
-            message: why.clone().into(),
-            stamp: EventStamp(u32::try_from(why.len()).unwrap_or(0)),
-        }),
-    };
-    let from_validity = validity(&form.from);
-    let until_validity = validity(&form.until);
-    let readable =
-        matches!(from_validity, Validity::Valid) && matches!(until_validity, Validity::Valid);
+    let said = move |at: jiff::Timestamp| when_words(at, now, &jiff::tz::TimeZone::system(), hours);
+    let DateRange { from, to } = form.during.clone();
     let keep = row.clone();
     let off = row.clone();
     rsx! {
@@ -394,25 +332,22 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
             }
             FormSection {
                 FieldRow { label: copy::fields::FROM,
-                    TextField {
-                        label: copy::fields::FROM.to_owned(),
-                        value: form.from.clone(),
-                        placeholder: copy::fields::FROM_EXAMPLE.to_owned(),
-                        validity: from_validity,
-                        common: classed(css::rules_field),
-                        onkey: leave_field,
-                            oninput: move |value: String| away.write().from = value,
+                    WhenButton {
+                        label: copy::fields::FROM,
+                        value: from,
+                        shown: from.map_or_else(|| copy::fields::FROM_NOW.to_owned(), said),
+                        picks: Picks::Any,
+                        on_chosen: move |at| away.write().during.from = Some(at),
+                        on_clear: move |()| away.write().during.from = None,
                     }
                 }
                 FieldRow { label: copy::fields::UNTIL,
-                    TextField {
-                        label: copy::fields::UNTIL.to_owned(),
-                        value: form.until.clone(),
-                        placeholder: copy::fields::UNTIL_EXAMPLE.to_owned(),
-                        validity: until_validity,
-                        common: classed(css::rules_field),
-                        onkey: leave_field,
-                            oninput: move |value: String| away.write().until = value,
+                    WhenButton {
+                        label: copy::fields::UNTIL,
+                        value: to,
+                        shown: to.map_or_else(|| copy::fields::UNTIL_OFF.to_owned(), said),
+                        on_chosen: move |at| away.write().during.to = Some(at),
+                        on_clear: move |()| away.write().during.to = None,
                     }
                 }
             }
@@ -421,7 +356,6 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
             div { class: css::acct_actions,
                     Button {
                         label: copy::controls::KEEP_REPLY.to_owned(),
-                        availability: available(readable),
                         onclick: on_primary(move || {
                             let form = away.peek().clone();
                             let keep = keep.clone();

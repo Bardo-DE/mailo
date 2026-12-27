@@ -9,6 +9,7 @@ use mail_ui_kit::banner::BannerButton;
 use mail_ui_kit::menu::{MenuKey, menu_key};
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::press::{available, on_primary};
+use mail_ui_kit::widgets::when_picker::WhenButton;
 use mail_ui_model::copy::{aria, controls, errors, fields, toasts};
 use std::sync::Arc;
 use ui_components::components::content::avatar::{
@@ -41,8 +42,11 @@ pub enum Phase {
         attendance: Attendance,
         note: String,
     },
-    /// Propose New Time pressed: the time being written, and a note to go with it.
-    Proposing { start: String, note: String },
+    /// Propose New Time pressed: the time chosen, once there is one, and a note to go with it.
+    Proposing {
+        start: Option<jiff::Timestamp>,
+        note: String,
+    },
     /// The answer is being queued; every button stays disabled so a second press cannot send
     /// twice.
     Working,
@@ -161,8 +165,9 @@ pub fn InviteCard(
             keeping.clone(),
         )
     });
-    let propose_it =
-        use_callback(move |(start, note): (String, String)| propose(message, start, note, phase));
+    let propose_it = use_callback(move |(start, note): (jiff::Timestamp, String)| {
+        propose(message, start, note, phase)
+    });
     let open = disclosure() == Disclosure::Open;
     let details_name = match disclosure() {
         Disclosure::Closed => aria::SHOW_DETAILS,
@@ -239,7 +244,7 @@ pub fn InviteCard(
                             bezel: Bezel::Inline,
                             label: controls::PROPOSE_NEW_TIME,
                             availability: available(!working),
-                            onclick: on_primary(move || phase.set(Phase::Proposing { start: String::new(), note: String::new() })),
+                            onclick: on_primary(move || phase.set(Phase::Proposing { start: None, note: String::new() })),
                             common: Common { aria_label: Some(controls::PROPOSE_NEW_TIME.to_owned()), data: mail_ui_kit::common::tagged("invite", "propose").data, ..Common::default() },
                         }
                     }
@@ -270,7 +275,7 @@ pub fn InviteCard(
                 Noting { attendance, note, phase, on_send: send }
             }
             if let Phase::Proposing { start, note } = now.clone() {
-                Proposing { start, note, phase, on_send: propose_it }
+                Proposing { from: card.starts, start, note, phase, on_send: propose_it }
             }
             if working {
                 p { class: css::inv_before, mail_ui_kit::pending::Pending { label: "Sending\u{2026}".to_owned() } }
@@ -564,11 +569,7 @@ fn out_of_calendar(
 }
 
 /// Queue the proposed time for the organiser.
-fn propose(message: MessageId, start: String, note: String, mut phase: Signal<Phase>) {
-    let Some(start) = crate::reader::calendar::flow::local_time(&start) else {
-        phase.set(Phase::Failed(errors::NEW_TIME_NOT_READ.to_owned()));
-        return;
-    };
+fn propose(message: MessageId, start: jiff::Timestamp, note: String, mut phase: Signal<Phase>) {
     let client = mail_ui_kit::live::client();
     phase.set(Phase::Working);
     spawn(async move {
@@ -590,12 +591,22 @@ fn propose(message: MessageId, start: String, note: String, mut phase: Signal<Ph
 /// The new time and its note, and Send Proposal. Enter sends; Esc cancels.
 #[component]
 fn Proposing(
-    start: String,
+    /// When the event starts now, where the picker stands first.
+    from: Option<jiff::Timestamp>,
+    start: Option<jiff::Timestamp>,
     note: String,
     phase: Signal<Phase>,
-    on_send: Callback<(String, String)>,
+    on_send: Callback<(jiff::Timestamp, String)>,
 ) -> Element {
-    let (typed_start, typed_note) = (start.clone(), note.clone());
+    let typed_note = note.clone();
+    let said = |at: jiff::Timestamp| {
+        mail_ui_kit::menus::when_words(
+            at,
+            mail_ui_kit::clock::now(),
+            &jiff::tz::TimeZone::system(),
+            mail_ui_kit::clock::hours(),
+        )
+    };
     rsx! {
         div {
             class: css::inv_noting,
@@ -604,30 +615,29 @@ fn Proposing(
                 match menu_key(&event.key().to_string()) {
                     Some(MenuKey::Enter) => {
                         event.prevent_default();
-                        on_send.call((typed_start.clone(), typed_note.clone()));
+                        if let Some(start) = start {
+                            on_send.call((start, typed_note.clone()));
+                        }
                     }
                     Some(MenuKey::Escape) => phase.set(Phase::Resting),
                     _ => {}
                 }
             },
-            TextField {
-                label: fields::NEW_TIME.to_owned(),
-                value: start.clone(),
-                placeholder: fields::NEW_TIME_EXAMPLE.to_owned(),
-                oninput: {
+            WhenButton {
+                label: fields::NEW_TIME,
+                value: start,
+                start: from,
+                shown: start.map_or_else(|| fields::A_NEW_TIME.to_owned(), said),
+                on_chosen: {
                     let note = note.clone();
-                    move |value: String| phase.set(Phase::Proposing { start: value, note: note.clone() })
+                    move |at: jiff::Timestamp| phase.set(Phase::Proposing { start: Some(at), note: note.clone() })
                 },
-                common: Common { extra_class: ExtraClass::parse(css::inv_note_field).ok(), ..Common::default() },
             }
             TextField {
                 label: fields::NOTE.to_owned(),
                 value: note.clone(),
                 placeholder: fields::NOTE_PLACEHOLDER.to_owned(),
-                oninput: {
-                    let start = start.clone();
-                    move |value: String| phase.set(Phase::Proposing { start: start.clone(), note: value })
-                },
+                oninput: move |value: String| phase.set(Phase::Proposing { start, note: value }),
                 common: Common { extra_class: ExtraClass::parse(css::inv_note_field).ok(), ..Common::default() },
             }
             Button {
@@ -639,7 +649,12 @@ fn Proposing(
                 answers: Answers::Return,
                 label: controls::SEND_PROPOSAL.to_owned(),
                 common: Common { data: mail_ui_kit::common::tagged("invite", "send-proposal").data, ..Common::default() },
-                onclick: on_primary(move || on_send.call((start.clone(), note.clone()))),
+                availability: available(start.is_some()),
+                onclick: on_primary(move || {
+                    if let Some(start) = start {
+                        on_send.call((start, note.clone()));
+                    }
+                }),
             }
         }
     }

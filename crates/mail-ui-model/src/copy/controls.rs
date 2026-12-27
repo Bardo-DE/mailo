@@ -255,3 +255,9 @@ pub const OPEN_IN_NEW_WINDOW: &str = "Open in Its Window";
 pub const REMOVE_PROFILE: &str = "Remove Profile…";
 /// Report a Problem: open the project's new-issue page.
 pub const OPEN_ISSUE_PAGE: &str = "Open the Issue Page";
+
+// The day and time picker's button, by what the time is for.
+pub const SNOOZE: &str = "Snooze";
+pub const REMIND_ME: &str = "Remind Me";
+pub const SEND_LATER: &str = "Send Later";
+pub const CHOOSE: &str = "Choose";

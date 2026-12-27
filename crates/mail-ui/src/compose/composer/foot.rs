@@ -109,7 +109,7 @@ pub fn send_items(
     ]
 }
 
-/// A pick from Send ▾. "Pick a Time…" opens its field by Send ▾, where the time is typed.
+/// A pick from Send ▾. Choose Time… opens the picker by Send ▾.
 pub fn pick_send(page: &mut Page, key: &str) {
     if let Some(when) = key.strip_prefix(LATER) {
         super::props::pick_sends(page, when);
@@ -395,8 +395,8 @@ pub(super) fn SendButton(page: Signal<Page>, on_send: EventHandler<()>) -> Eleme
             }
         }
         match float {
-            Float::PickTime(_) => rsx! { PickTime { page, anchor: chevron() } },
-            Float::PickRemind(_) => rsx! { PickRemind { page, anchor: chevron() } },
+            Float::PickTime => rsx! { PickTime { page, anchor: chevron() } },
+            Float::PickRemind => rsx! { PickRemind { page, anchor: chevron() } },
             _ => rsx! {},
         }
     }

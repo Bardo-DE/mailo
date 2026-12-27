@@ -190,20 +190,16 @@ async fn every_state_of_the_composer_draws() {
             Box::new(|page: &mut Page| page.float = Float::More),
         ),
         (
-            "remind-field\"",
-            Box::new(|page: &mut Page| page.float = Float::PickRemind("fri 9".to_owned())),
+            "data-picked",
+            Box::new(|page: &mut Page| page.float = Float::PickRemind),
         ),
         (
             "em-picker\"",
             Box::new(|page: &mut Page| page.float = Float::EmojiPicker),
         ),
         (
-            "data-ask=\"time\"",
-            Box::new(|page: &mut Page| page.float = Float::PickTime("tomorrow 9".to_owned())),
-        ),
-        (
-            "data-ask=\"time\"",
-            Box::new(|page: &mut Page| page.float = Float::PickTime("2020-01-01 10:00".to_owned())),
+            "data-picked",
+            Box::new(|page: &mut Page| page.float = Float::PickTime),
         ),
         (
             "data-ask=\"template\"",

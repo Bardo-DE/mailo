@@ -5,7 +5,7 @@ use crate::reader::css;
 use jiff::tz::TimeZone;
 use mail_core::client::invite::{repeats_words, say_when};
 use mail_domain::pim::ical::{PartStat, Party};
-use mail_domain::pim::{Invite, Kind, Me, Revision};
+use mail_domain::pim::{Invite, Kind, Me, Revision, When};
 use mail_domain::{Attendance, InviteAnswer, MessageId};
 
 /// How many attendees the card names before folding the rest into "+N".
@@ -90,6 +90,8 @@ pub struct Card {
     pub tag: Tag,
     pub title: String,
     pub when: String,
+    /// When it starts, where that is one moment: what a new time is proposed from.
+    pub starts: Option<jiff::Timestamp>,
     /// The organiser's time, when it reads differently.
     pub theirs: Option<String>,
     /// Said when the message is about one occurrence of a repeating event.
@@ -156,6 +158,10 @@ pub fn card_of(
             .filter(|title| !title.trim().is_empty())
             .unwrap_or_else(|| "(no title)".to_owned()),
         when: when.yours,
+        starts: match &invite.when {
+            When::Timed { start, .. } => Some(*start),
+            _ => None,
+        },
         theirs: when.theirs,
         occurrence: invite
             .recurrence_id

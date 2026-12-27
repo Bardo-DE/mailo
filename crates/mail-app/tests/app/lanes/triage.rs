@@ -12,6 +12,7 @@ use mail_domain::{
 };
 use mail_ui_kit::bin::{Bin, Destroying, Reach, words};
 use mail_ui_model::copy;
+use ui_components::prelude::{Point, Px};
 use ui_harness::{Harness, Srgba};
 
 use super::drive::{Drive, Key, PRIMARY};
@@ -388,6 +389,77 @@ async fn snooze_until_tomorrow(window: &mut Window, subject: &str) -> jiff::Time
         panic!("{subject:?} is not snoozed");
     };
     at
+}
+
+/// Choose Time…: the wheels open on tomorrow morning with the keyboard on the day. The arrows, a
+/// scroll and a drag turn them, Snooze or Return takes what they stand on, and Escape closes them
+/// and snoozes nothing.
+#[test]
+fn a_time_picked_on_the_wheels_is_when_the_conversation_comes_back() {
+    crate::lane(async move {
+        let mut window = Window::open(async |_| {}).await;
+        let subject = INBOX[3].1;
+        let days = "[data-wheel=\"0\"]";
+        let choose = |window: &mut Window, subject: &str| {
+            let row = row_for(window, subject);
+            row_action(&mut window.harness, &row, copy::menus::SNOOZE);
+            window.menu_item(copy::menus::CHOOSE_TIME);
+            window.until("the day has the keyboard", |h| h.is_focused(days));
+        };
+        choose(&mut window, subject);
+        window.press(&[], Key::Escape, 1);
+        window.until("Escape closes the picker", |h| h.count(days) == 0);
+        assert!(row_of(&window.harness, subject).is_some());
+
+        choose(&mut window, subject);
+        window.press(&[], Key::Down, 1);
+        // The hour turns by the arrows and by a scroll, the minute by a drag.
+        let wheel = |name: &str| format!("[data-picked] [aria-label={name}]");
+        window.press(&[], Key::Right, 1);
+        window.until("Right moves to the hour", |h| {
+            h.is_focused(&wheel(copy::aria::HOUR))
+        });
+        window.press(&[], Key::Down, 3);
+        let hour = window.centre(&wheel(copy::aria::HOUR));
+        window.harness.wheel(hour, Px(0.0), Px(-56.0));
+        let from = window.centre(&wheel(copy::aria::MINUTE));
+        let to = Point {
+            x: from.x,
+            y: Px(from.y.0 - 56.0),
+        };
+        window.harness.drag(from, to, 12);
+        window.until("the wheels stand on ten past two", |h| {
+            h.attr("[data-picked]", "data-picked")
+                .is_some_and(|picked| picked.contains("T14:10"))
+        });
+        window.click("[data-when=take]");
+        window.until("the snoozed row leaves the inbox", |h| {
+            row_of(h, subject).is_none()
+        });
+        let zone = jiff::tz::TimeZone::system();
+        let want = mail_logic::snooze::snooze_until("+2d", jiff::Timestamp::now(), &zone)
+            .expect("a time")
+            .to_zoned(zone.clone())
+            .date();
+        window
+            .until_stored(
+                "the day after tomorrow, at ten past two, is stored",
+                async |client| match conversation(client.source(), subject).await.snooze {
+                    Snooze::Until(at) => {
+                        at.to_zoned(zone.clone()).datetime() == want.at(14, 10, 0, 0)
+                    }
+                    Snooze::Inactive => false,
+                },
+            )
+            .await;
+
+        // Return takes what the wheels stand on, from the wheel itself.
+        let other = INBOX[2].1;
+        choose(&mut window, other);
+        window.press(&[], Key::Down, 1);
+        window.press(&[], Key::Enter, 1);
+        window.until("Return snoozes it", |h| row_of(h, other).is_none());
+    });
 }
 
 #[test]

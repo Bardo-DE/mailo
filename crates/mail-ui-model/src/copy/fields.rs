@@ -45,29 +45,11 @@ pub const OPENPGP_KEY: &str = "OpenPGP Key";
 /// The keys Settings lists: the row that imports an S/MIME certificate or identity.
 pub const SMIME_CERTIFICATE: &str = "S/MIME Certificate";
 
-// Choose Time…, under Snooze…: a time typed in the words `mailo snooze` takes.
 /// Redirect…'s one field: whom the message goes to, as the To row takes them.
 pub const REDIRECT_TO: &str = "Redirect to";
 pub const SOMEONE: &str = "name@example.com";
 /// Under Redirect…'s field, before anything is typed.
 pub const REDIRECT_HELP: &str = "The message goes unchanged, from you. Gmail may show your address as its sender. Return sends it.";
-pub const SNOOZE_UNTIL: &str = "Snooze until";
-pub const A_TIME: &str = "tomorrow 9";
-/// Under the field while nothing is typed.
-pub const TYPE_A_TIME: &str = "Type a time, like tomorrow 9.";
-
-/// The reminder's Pick a Time… field.
-pub const REMIND_AT: &str = "Remind me at";
-pub const A_REMINDER_TIME: &str = "tomorrow 9, fri 17:00, +3d";
-/// Under that field, the time a typed phrase reads as.
-pub fn back_if_unanswered(when: &str) -> String {
-    format!("Back {when} if nobody answers")
-}
-
-/// Under the field, the time a typed phrase reads as: "Back tomorrow 09:00".
-pub fn back_at(when: &str) -> String {
-    format!("Back {when}")
-}
 
 /// The composer's body, while nothing is written in it.
 pub const WRITE_OR_SLASH: &str = "Write, or type / for more";
@@ -113,8 +95,9 @@ pub const STARRED: &str = "Starred";
 pub const NOT_STARRED: &str = "Not starred";
 pub const PINNED: &str = "Pinned";
 pub const SNOOZED: &str = "Snoozed";
-/// A date condition's field, while it is empty.
-pub const A_DATE: &str = "2026-10-08";
+/// A date or a time nobody has chosen yet.
+pub const A_DATE: &str = "Choose a Date";
+pub const A_NEW_TIME: &str = "Choose a Time";
 /// The row a rule's conditions sit in: every one has to match.
 pub const WHEN_ALL_MATCH: &str = "When all of these match";
 /// The same row, when any one of them is enough.
@@ -177,8 +160,9 @@ pub const ALIAS_EXAMPLE: &str = "ada@example.com";
 pub const REPLY_TO_EXAMPLE: &str = "The alias itself";
 /// When it starts and stops; `FROM` is the start's.
 pub const UNTIL: &str = "Until";
-pub const FROM_EXAMPLE: &str = "now, or 2026-10-08";
-pub const UNTIL_EXAMPLE: &str = "turned off, or monday";
+/// What a vacation reply with no start, and with no end, says of each.
+pub const FROM_NOW: &str = "Now";
+pub const UNTIL_OFF: &str = "Turned Off";
 
 /// The file dialog's filter for `/` › Image: the pictures a body can show.
 pub const PICTURES: &str = "Pictures";
@@ -287,9 +271,8 @@ pub const AUTOMATIC: &str = "Automatic";
 pub const FIRST_CALENDAR: &str = "First available";
 /// The one calendar a handed-over event goes to where nothing lists calendars.
 pub const DEFAULT_CALENDAR_APPLICATION: &str = "Default calendar application";
-/// The proposed time's field: its label and the shape it is written in.
+/// The proposed time's label.
 pub const NEW_TIME: &str = "New time";
-pub const NEW_TIME_EXAMPLE: &str = "2026-11-02 14:30";
 /// The card of an attendee's proposed time, and of a request for the latest version.
 pub const PROPOSAL_NOTE: &str = "Proposes another time.";
 pub const REFRESH_NOTE: &str = "Asks for the latest version.";
@@ -349,3 +332,11 @@ pub const BOOK_ADDRESS: &str = "Server address";
 pub const BOOK_ADDRESS_EXAMPLE: &str = "dav.example.org";
 
 pub const PROFILE_NAME: &str = "Profile Name";
+
+// The day and time picker.
+/// Why its button cannot be pressed, while the choice is a time gone by.
+pub const ALREADY_PASSED: &str = "Already passed";
+/// The days named rather than dated on the day's wheel.
+pub const YESTERDAY: &str = "Yesterday";
+pub const TODAY: &str = "Today";
+pub const TOMORROW: &str = "Tomorrow";
