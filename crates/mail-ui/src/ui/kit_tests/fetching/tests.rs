@@ -364,7 +364,8 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     dispatching();
     let mut dom = VirtualDom::new(Probe)
         .with_root_context(crate::ui::fixtures::client(&store))
-        .with_root_context(passer);
+        .with_root_context(passer)
+        .with_root_context(left_alone());
     crate::ui::fixtures::rebuild_settled(&mut dom).await;
     settle_quiet(&mut dom).await;
     // `Probe` is the root: it holds the fetching itself, there is no window under it.
@@ -400,7 +401,7 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     .await;
     // What the store announces reaches the window through the client's own task, which a loaded
     // machine may run after the dom has been quiet a while: so what is waited for is named.
-    let (quiet, bound) = (Duration::from_millis(20), Duration::from_secs(10));
+    let (quiet, bound) = (Duration::from_millis(20), WAIT_BOUND);
     settle_until(&mut dom, &mut Seen::default(), quiet, bound, |dom| {
         // The link says so a moment before the pass's own task has begun.
         matches!(link_of(dom, acct_later()), Some(Link::Syncing { .. }))

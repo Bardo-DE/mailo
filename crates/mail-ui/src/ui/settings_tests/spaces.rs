@@ -189,13 +189,22 @@ async fn a_new_space_can_be_deleted_after_asking() {
     .merge(settled(&mut dom).await)
     .merge(seen);
     let name = format!("Space {}", before + 1);
-    let seen = click(
+    let mut opened = click(
         &mut dom,
         seen.one("aria-label", &copy::aria::details_for(&name)),
+    );
+    // The page is pushed on the UI kit's clock, which a quiet window may still be ahead of.
+    let ask = copy::confirm::delete_space(&name);
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut opened,
+        std::time::Duration::from_millis(80),
+        crate::ui::fixtures::WAIT_BOUND,
+        |dom| dioxus_ssr::render(dom).contains(&ask),
     )
-    .merge(settled(&mut dom).await)
-    .merge(seen);
-    let delete = seen.one("aria-label", &copy::confirm::delete_space(&name));
+    .await;
+    let seen = opened.merge(seen);
+    let delete = seen.one("aria-label", &ask);
     let seen = click(&mut dom, delete).merge(settled(&mut dom).await);
     assert_eq!(on_disk(&built).count(), before + 1, "deleted before asking");
     assert!(
