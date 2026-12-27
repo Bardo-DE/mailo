@@ -21,6 +21,12 @@ ignore = [
     # mailo builds with the stable toolchain `rust-toolchain.toml` pins, so the serial or AVX2
     # backend runs. Gone with the crypto stack on pgp 0.22 (curve25519-dalek 5.1).
     { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly in 4.x; mailo builds on pinned stable" },
+    # zbus 5 stops reading from the bus at a message with a header field it does not know. This one
+    # does reach mailo, on Linux alone: a program running as the same person can cut mailo off the
+    # session bus, so notifications and the secret service fail until mailo is started again. It
+    # reads nothing. The fix is in zbus 6.9, and mundy 0.2 and opener 0.9 still need zbus 5. Goes
+    # when both have a release on zbus 6.
+    { id = "RUSTSEC-2026-0724", reason = "no way to zbus 6.9 through mundy and opener; Linux only, needs a program already running as the person, denial of service only" },
 ]
 
 [licenses]
