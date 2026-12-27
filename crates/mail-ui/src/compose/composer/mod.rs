@@ -696,7 +696,7 @@ fn seal_act(mut page: Signal<Page>, desk: Desk, act: BarAct) {
                 match client.stored().draft(draft).await {
                     Ok(stored) => mail_ui_kit::settings_at::open_account(stored.account),
                     Err(_) => {
-                        mail_ui_kit::settings_at::open_at(mail_ui_kit::view::PageId::ACCOUNTS);
+                        mail_ui_kit::settings_at::open_at(mail_ui_kit::view::PageId::ACCOUNT);
                     }
                 }
             });

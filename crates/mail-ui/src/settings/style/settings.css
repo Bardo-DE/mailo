@@ -49,6 +49,18 @@
   min-height: 0;
   background: var(--f-solid);
 }
+/* The name of the account whose tile is pressed, under the tiles: faint with them. */
+.account-picked {
+  padding: var(--s-6) var(--s-8) 0;
+  overflow: hidden;
+  font-size: var(--fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.account-picked[data-dimmed] {
+  color: var(--ink-faint);
+}
 .settings-scroll {
   height: 100%;
   min-height: 0;

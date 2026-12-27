@@ -1,5 +1,5 @@
 //! The keys and certificates Settings lists: an account's own on its page (its Encryption
-//! group), and every other on the Other Keys page under Accounts. OpenPGP keys come first, then
+//! group), and every other on the Other Keys page under Privacy. OpenPGP keys come first, then
 //! S/MIME certificates, each a row of the UI kit's list with its actions; under them, a list of its
 //! own of what adds to them, a key to make when the account has none and Import for each kind;
 //! and the questions asked before an act that cannot be undone (`key_row::Asking`).

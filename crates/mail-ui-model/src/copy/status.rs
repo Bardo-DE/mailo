@@ -229,26 +229,8 @@ pub fn receipt_goes_unchecked(to: &str) -> String {
     format!("It would go to {to}, which can’t be checked against where the message came from")
 }
 
-/// Whether an account's vacation reply is on, beside its address in Settings › Vacation Reply,
-/// and a kept one in words.
+/// An account's kept vacation reply, in words.
 pub mod vacation {
-    pub const OFF: &str = "Off";
-    pub const ON: &str = "On";
-    /// Its "Until" has passed: the server sends it no longer.
-    pub const ENDED: &str = "Ended";
-    /// The account's server runs no vacation reply.
-    pub const UNAVAILABLE: &str = "Not available";
-
-    /// On, starting at `when`.
-    pub fn from(when: &str) -> String {
-        format!("From {when}")
-    }
-
-    /// On, ending at `when`.
-    pub fn until(when: &str) -> String {
-        format!("Until {when}")
-    }
-
     /// When a kept reply runs: from `from` until `until`, each `None` when it is unbounded.
     pub fn runs(from: Option<&str>, until: Option<&str>) -> String {
         match (from, until) {
@@ -378,7 +360,7 @@ pub mod protection {
 
     // One thing wrong with the certificate behind a signature that matches.
     pub const UNTRUSTED: &str = "Untrusted: no authority you trust issued its certificate, so anyone could have made it. \
-                                 Trust it in Other Keys (Settings › Accounts) only after checking with its owner";
+                                 Trust it in Other Keys (Settings › Privacy) only after checking with its owner";
     /// `extension` is the extension's object identifier, dotted.
     pub fn critical_extension(extension: &str) -> String {
         format!(
@@ -588,8 +570,6 @@ pub const CONTACTS_OFF: &str = "Off.";
 pub const CONTACTS_WORKING: &str = "Working…";
 pub const CONTACTS_NOT_SYNCED: &str = "Not synced yet.";
 pub const CONTACTS_NOT_KEPT: &str = "No longer synced.";
-pub const CONTACTS_OTHER_ACCOUNTS: &str =
-    "For an account that isn’t listed, add its address book below.";
 
 /// Where the contacts of an account's provider are changed: they are only read here.
 pub fn contacts_read_only(provider: &str) -> String {

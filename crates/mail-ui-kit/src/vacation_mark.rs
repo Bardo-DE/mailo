@@ -1,10 +1,11 @@
 //! The sidebar foot's moon: a vacation reply is on for an account of the Space shown. A press
-//! opens Settings at Vacation Reply.
+//! opens Settings at that account's Vacation Reply.
 
 use crate::press::on_primary;
 use crate::style::css;
 use crate::view::{PageId, Shell};
 use dioxus::prelude::*;
+use mail_core::client::query::Replying;
 use mail_ui_model::copy;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::prelude::*;
@@ -16,7 +17,7 @@ pub fn VacationMark(shell: Signal<Shell>) -> Element {
     let on = crate::live::use_live(move || {
         mail_core::client::query::VacationOn(shell.read().shown.space().clone())
     });
-    let Some(until) = on.read().value().and_then(|on| **on) else {
+    let Some(Replying { account, until }) = on.read().value().and_then(|on| (**on).clone()) else {
         return rsx! {};
     };
     let name = match until {
@@ -41,7 +42,9 @@ pub fn VacationMark(shell: Signal<Shell>) -> Element {
                 label: name.clone(),
                 icon: Some(IconSource::Glyph(Icon::Moon)),
                 title: Some(name.clone()),
-                onclick: on_primary(move || crate::settings_at::open_at(PageId::VACATION)),
+                onclick: on_primary(move || {
+                    crate::settings_at::open_account_at(account.clone(), PageId::VACATION)
+                }),
             }
         }
     }

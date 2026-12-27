@@ -52,11 +52,8 @@ fn kept_there(rt: &Handle, client: &Client) -> (mail_domain::Identity, Vec<mail_
     rt.block_on(kept(client))
 }
 
-/// Push the account's page in Settings › Accounts.
+/// The account's page in Settings › Account.
 fn account_page(settings: &mut Harness) {
-    let row = format!("#accounts-pane-open-{}", account());
-    until(settings, "the account is listed", |h| h.count(&row) == 1);
-    click(settings, &row);
     let name = input(copy::fields::FULL_NAME);
     until(settings, "its page shows its name", |h| h.count(&name) == 1);
 }
@@ -78,7 +75,7 @@ fn an_alias_added_in_settings_is_offered_in_from_and_removed_again() {
         let rt = Handle::current();
 
         // The account's own address is given a name, and an alias is added beside it.
-        window.in_settings(copy::titles::ACCOUNTS, |settings| {
+        window.in_settings(copy::titles::ACCOUNT, |settings| {
             account_page(settings);
             fill(settings, copy::fields::FULL_NAME, "Ada Lovelace\n");
             until(settings, "the name is kept", |_| {
@@ -131,7 +128,7 @@ fn an_alias_added_in_settings_is_offered_in_from_and_removed_again() {
         });
 
         // The alias is removed on the account's page; the draft written as it is the account's own.
-        window.in_settings(copy::titles::ACCOUNTS, |settings| {
+        window.in_settings(copy::titles::ACCOUNT, |settings| {
             account_page(settings);
             let row = format!("#account-alias-{}", alias.id);
             scroll_to(settings, SCROLLER, &row);

@@ -8,7 +8,7 @@
 //! The accounts are the store's, a level above the Spaces, and apart from them: a Space names the
 //! ones it shows, and only those, so an account added later shows where it is put and nowhere
 //! else. A Space may show no account, and an account may be in no Space; it still syncs, and is
-//! in Settings › Accounts.
+//! in Settings, whose tiles are every account.
 //!
 //! Each Profile has Spaces of its own, over the accounts of its store.
 //!

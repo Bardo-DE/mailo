@@ -10,11 +10,6 @@ use mail_ui_model::copy;
 use super::hands::{click, menu_item, until};
 use super::window::{Window, account};
 
-/// The account's row on the Accounts page.
-fn account_row() -> String {
-    format!("#accounts-pane-open-{}", account())
-}
-
 /// The menu button named `label`.
 fn menu(label: &str) -> String {
     format!("button[aria-label=\"{label}\"]")
@@ -25,10 +20,7 @@ fn an_accounts_page_keeps_how_often_and_how_far_back_it_is_synced() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;
         let dirs = window.dirs();
-        window.in_settings(copy::titles::ACCOUNTS, |settings| {
-            let row = account_row();
-            until(settings, "the account is listed", |h| h.count(&row) == 1);
-            click(settings, &row);
+        window.in_settings(copy::titles::ACCOUNT, |settings| {
             let every = menu(copy::fields::CHECK_FOR_NEW_MAIL);
             until(settings, "its page offers Check for New Mail", |h| {
                 h.count(&every) == 1

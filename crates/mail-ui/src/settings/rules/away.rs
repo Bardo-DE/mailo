@@ -14,10 +14,12 @@ use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::{DateRange, Vacation};
 use mail_logic::when::HourCycle;
+use tokio::sync::oneshot;
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::fields::text_field_model::FieldRows;
 use ui_components::prelude::*;
 
+use super::Said;
 use super::server::{configured, reach_away};
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::common::classed;
@@ -196,7 +198,7 @@ fn span(
 /// reply needs its words first. Either is put on the server.
 /// One that could not be kept is said in a dialog.
 #[component]
-pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
+pub fn AwayPage(row: AccountRow, keep: Callback<Keeping>) -> Element {
     let loaded = use_resource({
         let row = row.clone();
         move || {
@@ -209,12 +211,52 @@ pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
     let Some(first) = loaded.read().clone() else {
         return rsx! {};
     };
-    rsx! { AwayForm { row, pushed, first } }
+    rsx! { AwayForm { row, keep, first } }
+}
+
+/// A form to keep, from [`AwayForm`] to the page that keeps it ([`keep`]).
+#[derive(Debug)]
+pub struct Keeping {
+    pub row: AccountRow,
+    form: Away,
+    hours: HourCycle,
+    /// Hears whether it was kept, if the form is still there.
+    heard: oneshot::Sender<Result<(), String>>,
+}
+
+/// Keep what a form says and put it on the server, in a task of the scope this is called in: the
+/// page's, so that turning to another account cuts neither short. The form hears how it went; a
+/// failure is `said` by the page when the form is gone.
+pub fn keep(keeping: Keeping, pushed: Callback<AccountRow>, mut said: Said) {
+    let Keeping {
+        row,
+        form,
+        hours,
+        heard,
+    } = keeping;
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        // Switching off says nothing to a server that was never told: a reply set elsewhere
+        // stays, as `mailo vacation off` leaves it.
+        let tells = form.reply == Reply::On
+            || mail_core::client::rules::server::off_reaches_server(
+                kept_here(&client, &row).await,
+                true,
+            );
+        let (now, zone) = (jiff::Timestamp::now(), jiff::tz::TimeZone::system());
+        let done = save(&client, &row, &form, now, &zone, hours).await;
+        if done.is_ok() && tells {
+            pushed.call(row);
+        }
+        if let Err(Err(why)) = heard.send(done.map(|_| ())) {
+            said.set(Some(Err(why)));
+        }
+    });
 }
 
 /// [`AwayPage`] once the reply as kept is read: the form starts as `first`.
 #[component]
-fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Element {
+fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
     let mut refused = use_signal(|| None::<String>);
     // The reply as last kept: what leaving would fall back to.
     let mut kept = use_signal({
@@ -225,6 +267,28 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
     use_unsaved(move || match *away.peek() == *kept.peek() {
         true => Edits::Kept,
         false => Edits::Unsaved,
+    });
+    let hours = mail_ui_kit::clock::hours();
+    let keep_form = use_callback(move |row: AccountRow| {
+        let form = away.peek().clone();
+        let (heard, hears) = oneshot::channel();
+        keep.call(Keeping {
+            row,
+            form: form.clone(),
+            hours,
+            heard,
+        });
+        spawn(async move {
+            match hears.await {
+                Ok(Ok(())) => {
+                    refused.set(None);
+                    kept.set(form);
+                }
+                Ok(Err(why)) => refused.set(Some(why)),
+                // The page went, and this form with it.
+                Err(_) => {}
+            }
+        });
     });
     // An account whose server takes no vacation reply has its switch, greyed: there is nothing
     // to turn on.
@@ -247,12 +311,11 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
     }
     let (asks_subject, asks_addresses) = server.as_ref().map_or((true, true), fields_for);
     let now = jiff::Timestamp::now();
-    let hours = mail_ui_kit::clock::hours();
     let form = away();
     let on = form.reply == Reply::On;
     let said = move |at: jiff::Timestamp| when_words(at, now, &jiff::tz::TimeZone::system(), hours);
     let DateRange { from, to } = form.during.clone();
-    let keep = row.clone();
+    let kept_row = row.clone();
     let off = row.clone();
     rsx! {
         Form {
@@ -265,24 +328,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
                     onchange: move |_| {
                         if on {
                             away.write().reply = Reply::Off;
-                            let form = away.peek().clone();
-                            let off = off.clone();
-                            spawn(async move {
-                                let client = mail_ui_kit::live::client();
-                                // Switching off says nothing to a server that was never told: a
-                                // reply set elsewhere stays, as `mailo vacation off` leaves it.
-                                let had = kept_here(&client, &off).await;
-                                match save(&client, &off, &form, jiff::Timestamp::now(), &jiff::tz::TimeZone::system(), hours).await {
-                                    Ok(_) => {
-                                        refused.set(None);
-                                        kept.set(form.clone());
-                                        if mail_core::client::rules::server::off_reaches_server(had, true) {
-                                            pushed.call(off.clone());
-                                        }
-                                    }
-                                    Err(why) => refused.set(Some(why)),
-                                }
-                            });
+                            keep_form.call(off.clone());
                         } else {
                             away.write().reply = Reply::On;
                             refused.set(None);
@@ -356,21 +402,7 @@ fn AwayForm(row: AccountRow, pushed: Callback<AccountRow>, first: Away) -> Eleme
             div { class: css::acct_actions,
                     Button {
                         label: copy::controls::KEEP_REPLY.to_owned(),
-                        onclick: on_primary(move || {
-                            let form = away.peek().clone();
-                            let keep = keep.clone();
-                            spawn(async move {
-                                let client = mail_ui_kit::live::client();
-                                match save(&client, &keep, &form, jiff::Timestamp::now(), &jiff::tz::TimeZone::system(), hours).await {
-                                    Ok(_) => {
-                                        refused.set(None);
-                                        kept.set(form.clone());
-                                        pushed.call(keep.clone());
-                                    }
-                                    Err(why) => refused.set(Some(why)),
-                                }
-                            });
-                        }),
+                        onclick: on_primary(move || keep_form.call(kept_row.clone())),
                     }
                 }
             }

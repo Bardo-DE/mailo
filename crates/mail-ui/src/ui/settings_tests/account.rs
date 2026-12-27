@@ -1,7 +1,6 @@
-//! An account's page in Settings' Accounts pane, over the reference fixture: its row pushes it
-//! under a back button to Accounts, the back button and Escape go back to the list, Remove
-//! Account… asks before it removes and then goes back, and the window opens on the page when the
-//! main window asks for it.
+//! Settings' Account page, over the reference fixture: an account's tile turns it to that account,
+//! Remove Account… asks before it removes and then the page is another's, and the window opens on
+//! the page when the main window asks for it.
 
 use crate::settings::window::account::Seams;
 use crate::ui::fixtures::{
@@ -30,24 +29,19 @@ async fn poh(built: &Work) -> AccountId {
         .unwrap_or_else(|| panic!("the fixture has no {ADDRESS}"))
 }
 
-/// The Settings window on Accounts with `ADDRESS`'s page pushed by its row.
+/// The Settings window on `ADDRESS`'s page, by its tile.
 pub(in crate::ui) async fn pushed(built: &Work) -> (VirtualDom, Seen) {
-    let (mut dom, seen) = opened_on(built, PageId::ACCOUNTS).await;
-    let row = seen.one("aria-label", &format!("Details for {ADDRESS}"));
+    let (mut dom, seen) = opened_on(built, PageId::ACCOUNT).await;
+    let row = seen.one("aria-label", ADDRESS);
     let seen = seen
         .merge(click(&mut dom, row))
         .merge(settled(&mut dom).await);
     (dom, seen)
 }
 
-/// Whether the pane shows an account's page, the page a slide arrives at: the stack's page that
-/// is not leaving holds the back button, which names the list. A leaving page stays drawn until
-/// its slide rests, which a test's VirtualDom never plays.
+/// Whether the page shown is `ADDRESS`'s, which its last button names.
 fn on_account_page(page: &str) -> bool {
-    page.split(r#"class="ds-pane-stack-page""#)
-        .skip(1)
-        .find(|drawn| !drawn[..drawn.find('>').unwrap_or(0)].contains(r#"data-presence="leaving""#))
-        .is_some_and(|drawn| drawn.contains(r#"aria-label="Back to Accounts""#))
+    page.contains(&format!(r#"aria-label="Remove {ADDRESS}""#))
 }
 
 /// Render until `done` holds of the page, bounded by the wall clock: the removal and the list's
@@ -81,46 +75,19 @@ fn alert_confirm(seen: &Seen) -> dioxus::core::ElementId {
 }
 
 #[tokio::test]
-async fn an_account_s_row_pushes_its_page_under_a_back_button_to_accounts() {
+async fn an_account_s_page_holds_its_settings_and_ends_in_its_removal() {
     let built = work().await;
-    let (dom, _) = opened_on(&built, PageId::ACCOUNTS).await;
-    let page = dioxus_ssr::render(&dom);
-    assert!(!on_account_page(&page), "pushed before a click: {page}");
-    assert!(
-        page.contains(mail_ui_model::copy::controls::ADD_ACCOUNT),
-        "{page}"
-    );
-    // The list names each account by its address and its provider's mark, never its protocol.
-    // The page's words: its text, not its stylesheets or attributes.
-    let words: String = page
-        .split("</style>")
-        .map(|part| part.split("<style").next().unwrap_or_default())
-        .collect::<String>()
-        .split('<')
-        .filter_map(|tag| tag.split_once('>').map(|(_, text)| text))
-        .collect::<Vec<_>>()
-        .join(" ");
-    for protocol in ["IMAP", "JMAP", "POP3", "SMTP", "Graph"] {
-        assert!(
-            !words.contains(protocol),
-            "the list says {protocol}: {words}"
-        );
-    }
-
     let (dom, _) = pushed(&built).await;
     let page = dioxus_ssr::render(&dom);
-    assert!(on_account_page(&page), "no back button: {page}");
-    assert!(
-        page.contains(&format!(r#"<h2 class="ds-page-title">{ADDRESS}</h2>"#)),
-        "the page is not titled with the account: {page}"
-    );
+    assert!(on_account_page(&page), "{page}");
     assert!(page.contains("Receiving"), "{page}");
     assert!(page.contains("Signs in"), "{page}");
-    assert!(page.contains("data-page=\"Accounts\""), "{page}");
+    assert!(page.contains("data-page=\"Account\""), "{page}");
     // Download All Mail, the servers, Encryption, and Remove Account… last, alone.
     let mut from = 0;
     for drawn in [
         mail_ui_model::copy::fields::DOWNLOAD_ALL_MAIL.to_owned(),
+        mail_ui_model::copy::fields::NOTIFY_OF_NEW_MAIL.to_owned(),
         "Receiving".to_owned(),
         mail_ui_model::copy::headers::ENCRYPTION.to_owned(),
         format!(r#"aria-label="Remove {ADDRESS}""#),
@@ -136,7 +103,7 @@ async fn an_account_s_row_pushes_its_page_under_a_back_button_to_accounts() {
 }
 
 #[tokio::test]
-async fn remove_asks_then_removes_the_account_and_goes_back_to_the_list() {
+async fn remove_asks_then_removes_the_account_and_the_page_is_another_s() {
     let built = work().await;
     let before = account_rows(&crate::ui::fixtures::client(&built.store))
         .await
@@ -161,7 +128,7 @@ async fn remove_asks_then_removes_the_account_and_goes_back_to_the_list() {
     assert!(on_account_page(&dioxus_ssr::render(&dom)));
 
     click(&mut dom, alert_confirm(&asked));
-    let gone = format!("Details for {ADDRESS}");
+    let gone = format!(r#"aria-label="{ADDRESS}""#);
     let (listed_without, page) = until(&mut dom, |page| {
         !on_account_page(page) && !page.contains(&gone)
     })
@@ -173,14 +140,14 @@ async fn remove_asks_then_removes_the_account_and_goes_back_to_the_list() {
         "{ADDRESS} is still stored"
     );
     assert!(!on_account_page(&page), "still on the page: {page}");
-    assert!(listed_without, "the list still has it: {page}");
+    assert!(listed_without, "a tile still has it: {page}");
 }
 
 #[tokio::test]
 async fn the_window_opens_on_the_account_s_page_the_main_window_asks_for() {
     let built = work().await;
     let asked = SettingsAsked::default();
-    asked.ask(SettingsAt::Account(poh(&built).await));
+    asked.ask(SettingsAt::Account(poh(&built).await, PageId::ACCOUNT));
     crate::ui::fixtures::dispatching();
     let mut dom = VirtualDom::new(settings_root)
         .with_root_context(crate::ui::fixtures::client(&built.store))
@@ -188,15 +155,15 @@ async fn the_window_opens_on_the_account_s_page_the_main_window_asks_for() {
         .with_root_context(asked.clone());
     let _ = crate::ui::fixtures::rebuild_into(&mut dom).merge(settled(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
-    assert!(page.contains("data-page=\"Accounts\""), "{page}");
-    assert!(on_account_page(&page), "not pushed: {page}");
+    assert!(page.contains("data-page=\"Account\""), "{page}");
+    assert!(on_account_page(&page), "not turned to: {page}");
     assert!(page.contains(ADDRESS), "{page}");
 
-    // Asked again while open, after going back.
-    press(&mut dom, "Escape", INSIDE_THE_SHELL);
-    let _ = settled(&mut dom).await;
-    assert!(!on_account_page(&dioxus_ssr::render(&dom)));
-    asked.ask(SettingsAt::Account(poh(&built).await));
+    // Asked again while open, after another page was.
+    asked.ask(SettingsAt::Page(PageId::GENERAL));
+    let (left, page) = until(&mut dom, |page| !on_account_page(page)).await;
+    assert!(left, "it did not turn: {page}");
+    asked.ask(SettingsAt::Account(poh(&built).await, PageId::ACCOUNT));
     let (turned, page) = until(&mut dom, on_account_page).await;
     assert!(turned, "it did not turn: {page}");
 }
@@ -225,14 +192,9 @@ async fn the_page_says_how_much_storage_the_server_counts_once_it_has_said() {
         .with_root_context(built.dirs.clone())
         .with_root_context(seams);
     let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
-    let seen = click(
-        &mut dom,
-        seen.one("aria-label", mail_ui_model::copy::titles::ACCOUNTS),
-    )
-    .merge(settled(&mut dom).await);
-    // The list asks no server: only an account's own page does.
+    // A page of mailo's asks no server: only an account's own page does.
     assert!(asked.lock().unwrap().is_empty());
-    let row = seen.one("aria-label", &format!("Details for {ADDRESS}"));
+    let row = seen.one("aria-label", ADDRESS);
     let _ = click(&mut dom, row).merge(settled(&mut dom).await);
     let storage = mail_ui_model::copy::fields::account::STORAGE;
     let (shown, page) = until(&mut dom, |page| page.contains(storage)).await;
@@ -273,12 +235,7 @@ async fn an_account_waiting_to_sign_in_is_not_asked_for_its_storage() {
         .with_root_context(seams)
         .with_root_context(needing);
     let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
-    let seen = click(
-        &mut dom,
-        seen.one("aria-label", mail_ui_model::copy::titles::ACCOUNTS),
-    )
-    .merge(settled(&mut dom).await);
-    let row = seen.one("aria-label", &format!("Details for {ADDRESS}"));
+    let row = seen.one("aria-label", ADDRESS);
     let _ = click(&mut dom, row).merge(settled(&mut dom).await);
     let _ = until(&mut dom, on_account_page).await;
     assert!(
@@ -313,12 +270,10 @@ async fn a_paused_account_is_not_asked_for_its_storage() {
         .with_root_context(built.dirs.clone())
         .with_root_context(seams);
     let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
-    let seen = click(
-        &mut dom,
-        seen.one("aria-label", mail_ui_model::copy::titles::ACCOUNTS),
-    )
-    .merge(settled(&mut dom).await);
-    let row = seen.one("aria-label", &format!("Details for {ADDRESS}"));
+    let row = seen.one(
+        "aria-label",
+        &mail_ui_model::copy::tooltips::paused_account(ADDRESS),
+    );
     let _ = click(&mut dom, row).merge(settled(&mut dom).await);
     let _ = until(&mut dom, on_account_page).await;
     assert!(
@@ -462,4 +417,27 @@ async fn keep_labels_on_the_server_moves_when_it_is_clicked() {
     click(&mut dom, seen.one("aria-label", KEEP_LABELS_ON_THE_SERVER));
     let (moved, page) = until(&mut dom, on).await;
     assert!(moved, "{page}");
+}
+
+/// An account's switch keeps its address among those whose new mail is not announced, and takes
+/// it out again; another account's is left as it was.
+#[tokio::test]
+async fn an_account_s_notices_are_switched_on_its_own_page() {
+    let built = work().await;
+    let (mut dom, seen) = pushed(&built).await;
+    let muted = || {
+        mail_ui_model::settings::load(&mail_ui_model::settings::SettingsFile::in_dir(
+            &built.dirs.config,
+        ))
+        .notifications
+        .muted_accounts
+    };
+    assert_eq!(muted(), Vec::<String>::new());
+    // The first account's page was drawn before this one's: the last is the one shown.
+    let notify = mail_ui_model::copy::fields::NOTIFY_OF_NEW_MAIL;
+    let switch = *seen.all("aria-label", notify).last().expect("the switch");
+    let _ = click(&mut dom, switch).merge(settled(&mut dom).await);
+    assert_eq!(muted(), [ADDRESS]);
+    let _ = click(&mut dom, switch).merge(settled(&mut dom).await);
+    assert_eq!(muted(), Vec::<String>::new());
 }

@@ -329,14 +329,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* An account's row in Settings › Accounts leads with its provider's mark at the size of a row's
-   tile, as Add Account…'s is: the UI kit's marks step from 14 to a 64 px avatar, with none between. */
-.acct-mark {
-  width: var(--row-icon-tile);
-  height: var(--row-icon-tile);
-  border-radius: var(--r-tiny);
-  font-size: var(--fs-control);
-}
 /* A row that adds something leads with a bare plus (`common::add_mark`), plain beside the colour
    of the rows it adds to, in a box a row's tile wide so its title starts where theirs do. */
 .add-mark {

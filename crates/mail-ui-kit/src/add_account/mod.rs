@@ -21,7 +21,7 @@ pub struct Ask {
 
 /// Which Space an account added joins. Accounts and Spaces are apart: an account is in a Space
 /// only because someone put it there, so one added from a Space (its menu, its sidebar, the
-/// window with nothing in it) joins that Space, and one added from Settings › Accounts, or signed
+/// window with nothing in it) joins that Space, and one added from Settings, or signed
 /// in again, joins none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Join {

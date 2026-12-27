@@ -23,7 +23,7 @@ use crate::ui::fixtures::{
 use crate::ui::settings_tests::rules_away::{answering, own_server};
 use mail_ui_kit::data::{AccountRow, account_rows};
 use mail_ui_kit::files::Phase;
-use mail_ui_kit::view::{RulesAt, Shell, VacationAt};
+use mail_ui_kit::view::{RulesAt, Shell};
 use mail_ui_model::copy;
 
 /// The first render, then the ones after it, keeping every attribute they set: what floats in
@@ -52,26 +52,18 @@ async fn saved(dom: &mut VirtualDom) {
     .await;
 }
 
-/// The page with its pane at `at`, a rule's page over its account's rules over the accounts;
-/// Settings' Vacation Reply page instead, for `vacation`, on `account`'s reply.
+/// The page on `account` with its pane at `at`, a rule's page over the rules; Settings' Vacation
+/// Reply page instead, for `vacation`.
 #[component]
 fn Page(account: Option<AccountId>, at: RulesAt, #[props(default)] vacation: bool) -> Element {
     let shell = use_signal(|| {
-        let accounts = PanePath::new(RulesAt::List);
+        let rules = PanePath::new(RulesAt::List);
         Shell {
-            rules_pane: match &at {
-                RulesAt::List => accounts,
-                RulesAt::Account(_) => accounts.pushed(at.clone()),
-                RulesAt::Rule(of, _) => accounts
-                    .pushed(RulesAt::Account(of.clone()))
-                    .pushed(at.clone()),
+            rules_pane: match at {
+                RulesAt::List => rules,
+                RulesAt::Rule(_) => rules.pushed(at),
             },
-            vacation_pane: match &account {
-                Some(account) if vacation => {
-                    PanePath::new(VacationAt::List).pushed(VacationAt::Account(account.clone()))
-                }
-                _ => PanePath::new(VacationAt::List),
-            },
+            settings_account: account,
             ..Shell::default()
         }
     });
@@ -95,7 +87,7 @@ fn Page(account: Option<AccountId>, at: RulesAt, #[props(default)] vacation: boo
 
 /// The page on `account`'s rules, its pushes through `push`.
 fn sheet(store: &Arc<Store>, account: AccountId, push: Pusher) -> VirtualDom {
-    sheet_at(store, account.clone(), push, RulesAt::Account(account))
+    sheet_at(store, account, push, RulesAt::List)
 }
 
 /// The page on `account`, its pane at `at`.
@@ -253,48 +245,32 @@ async fn a_condition_the_rules_cannot_read_says_why_and_save_is_refused() {
     );
 }
 
-/// Rules is nested: the accounts at its root, a row pushes that account's rules (no rule drawn
-/// at the root), New Rule pushes a rule's page over those, and back comes back a page at a time.
+/// Rules is nested: the account's rules at its root, New Rule pushes a rule's page over them, and
+/// back comes back.
 #[tokio::test]
-async fn rules_open_on_the_accounts_and_nest_an_account_s_rules_and_a_rule() {
+async fn rules_open_on_the_account_s_and_nest_a_rule() {
     dispatching();
     let (store, _dir) = crate::ui::fixtures::empty().await;
     let row = own_server(&store).await;
     two_rules(&store, row.id.clone()).await;
     let (push, _) = counting();
-    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::List);
-    let seen = {
+    let mut dom = sheet(&store, row.id, push);
+    let rules = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await
     };
-    let account = format!("rules-pane-open-{}", row.id);
-    let page = dioxus_ssr::render(&dom);
-    assert!(page.contains(&format!("id=\"{account}\"")), "{page}");
-    assert!(!page.contains("Bills"), "a rule at the root: {page}");
-
-    let pushed = click(&mut dom, seen.one("id", &account));
-    let rules = landed(&mut dom, pushed).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("Bills"), "{page}");
-    assert!(page.contains("rules-pane-new"), "{page}");
 
     let new = click(&mut dom, rules.one("id", "rules-pane-new"));
     let rule = landed(&mut dom, new).await;
     assert!(dioxus_ssr::render(&dom).contains(copy::aria::SAVE_RULE));
 
-    // The stack alternates its two back buttons: the rule's page has the root one, the
-    // account's rules the detail one.
-    let back = click(&mut dom, rule.one("id", "rules-pane-back-root"));
-    let rules = landed(&mut dom, back).await;
+    let back = click(&mut dom, rule.one("id", "rules-pane-back-detail"));
+    let _ = landed(&mut dom, back).await;
     let page = dioxus_ssr::render(&dom);
     assert!(!page.contains(copy::aria::SAVE_RULE), "{page}");
     assert!(page.contains("Bills"), "{page}");
-
-    let back = click(&mut dom, rules.one("id", "rules-pane-back-detail"));
-    let _ = landed(&mut dom, back).await;
-    let page = dioxus_ssr::render(&dom);
-    assert!(!page.contains("Bills"), "back left the rules: {page}");
-    assert!(page.contains(&format!("id=\"{account}\"")), "{page}");
 }
 
 #[tokio::test]
@@ -303,12 +279,7 @@ async fn saving_a_rule_puts_the_rules_on_the_server_and_goes_back_to_the_list() 
     let (store, _dir) = crate::ui::fixtures::empty().await;
     let row = own_server(&store).await;
     let (push, calls) = counting();
-    let mut dom = sheet_at(
-        &store,
-        row.id.clone(),
-        push,
-        RulesAt::Rule(row.id.clone(), None),
-    );
+    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(None));
     let seen = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await
@@ -359,12 +330,7 @@ async fn a_rule_can_match_any_of_its_conditions_and_notify() {
     let (store, _dir) = crate::ui::fixtures::empty().await;
     let row = own_server(&store).await;
     let (push, _) = counting();
-    let mut dom = sheet_at(
-        &store,
-        row.id.clone(),
-        push,
-        RulesAt::Rule(row.id.clone(), None),
-    );
+    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(None));
     let seen = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await
@@ -478,16 +444,13 @@ async fn the_list_names_each_rule_with_its_switch_and_its_menu_moves_it() {
     // Right-click Bills: Move Down, and the order on the page is the order in the store.
     let bills_row = seen.one(
         "id",
-        &crate::settings::rules::row_id(&RulesAt::Rule(
-            row.id.clone(),
-            Some(
-                work::listed(&crate::ui::fixtures::client(&store), row.id.clone())
-                    .await
-                    .unwrap()[0]
-                    .rule
-                    .id,
-            ),
-        ))
+        &crate::settings::rules::row_id(RulesAt::Rule(Some(
+            work::listed(&crate::ui::fixtures::client(&store), row.id.clone())
+                .await
+                .unwrap()[0]
+                .rule
+                .id,
+        )))
         .unwrap(),
     );
     let opened = right_click(&mut dom, bills_row);
@@ -625,6 +588,74 @@ async fn a_jmap_account_s_reply_is_set_on_its_server_and_no_script_is_pushed() {
     );
 }
 
+/// A reply switched off is taken off its server though another account's page is shown at once.
+#[tokio::test]
+async fn a_reply_switched_off_reaches_its_server_when_the_account_is_turned_from() {
+    #[component]
+    fn Turned(first: AccountId, then: AccountId) -> Element {
+        let mut shell = use_signal(|| Shell {
+            settings_account: Some(first),
+            ..Shell::default()
+        });
+        mail_ui_kit::motion::use_motion();
+        rsx! {
+            Ds {
+                appearance: Appearance::default(),
+                material: Material::Window,
+                stylesheet: ui_components::assembly::ds::Inject::Host,
+                button {
+                    id: "turn".to_owned(),
+                    onclick: move |_| shell.write().settings_account = Some(then.clone()),
+                }
+                crate::settings::rules::VacationPage { shell }
+            }
+        }
+    }
+    dispatching();
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = jmap_account(&store).await;
+    let other = own_server(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let configured =
+        crate::settings::rules::server::configured(&client, &row, jiff::Timestamp::now()).await;
+    let kept = mail_logic::rules::server::vacation_for(
+        &configured,
+        "Away",
+        "Back on Monday.",
+        7,
+        DateRange::default(),
+    );
+    client
+        .stored()
+        .put_vacation(row.id.clone(), Some(&kept), jiff::Timestamp::now())
+        .await
+        .unwrap();
+    let (pusher, _) = counting();
+    let set = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let setter = AwaySetter(Arc::new({
+        let set = set.clone();
+        move |_: mail_core::client::Client, account: mail_logic::accounts::Configured| {
+            set.lock().unwrap().push(account.id);
+            Box::pin(async { Ok(()) })
+        }
+    }));
+    let props = TurnedProps {
+        first: row.id.clone(),
+        then: other.id,
+    };
+    let mut dom = VirtualDom::new_with_props(Turned, props)
+        .with_root_context(client)
+        .with_root_context(pusher)
+        .with_root_context(setter);
+    let first = rebuild_into(&mut dom);
+    let seen = landed(&mut dom, first).await;
+    // Both presses come before anything they started has run.
+    click(&mut dom, seen.fixed("role", "switch")[0]);
+    click(&mut dom, seen.one("id", "turn"));
+    landed(&mut dom, Seen::default()).await;
+    assert_eq!(*set.lock().unwrap(), [row.id], "the server was not told");
+}
+
 /// Switching the reply off says nothing to a server that was never told of one: a reply set
 /// elsewhere stays, as `mailo vacation off` leaves it.
 #[tokio::test]
@@ -731,7 +762,7 @@ async fn deleted_then(undo: impl FnOnce(&mut VirtualDom, mail_ui_kit::motion::Mo
         .id;
     let news_row = seen.one(
         "id",
-        &crate::settings::rules::row_id(&RulesAt::Rule(row.id.clone(), Some(news))).unwrap(),
+        &crate::settings::rules::row_id(RulesAt::Rule(Some(news))).unwrap(),
     );
     let opened = right_click(&mut dom, news_row);
     let opened = landed(&mut dom, opened).await;
@@ -807,12 +838,7 @@ async fn a_replying_rule_has_the_days_between_answers() {
     );
 
     let (push, _) = counting();
-    let mut dom = sheet_at(
-        &store,
-        row.id.clone(),
-        push,
-        RulesAt::Rule(row.id.clone(), Some(ids[0])),
-    );
+    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(Some(ids[0])));
     let seen = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await
@@ -837,12 +863,7 @@ async fn a_replying_rule_has_the_days_between_answers() {
     assert_eq!(days_of(&client).await, Some(9), "the days were not kept");
 
     let (push, _) = counting();
-    let mut dom = sheet_at(
-        &store,
-        row.id.clone(),
-        push,
-        RulesAt::Rule(row.id, Some(ids[1])),
-    );
+    let mut dom = sheet_at(&store, row.id.clone(), push, RulesAt::Rule(Some(ids[1])));
     let page = {
         let first = rebuild_into(&mut dom);
         landed(&mut dom, first).await;

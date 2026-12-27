@@ -1,7 +1,7 @@
-//! The Rules page of Settings: a pane of three levels. Its root lists the accounts
-//! ([`crate::settings::window::account_list`]); an account pushes its rules, in the order they run; a
-//! rule, or a new one, pushes its page over those. And the Vacation Reply page, Settings' next:
-//! the accounts, each one's reply a page of its own pushed over them ([`vacation`]).
+//! The Rules page of Settings: a pane of two levels, of the account Settings is on
+//! ([`crate::settings::window::tiles`]). Its root is that account's rules, in the order they run; a
+//! rule, or a new one, pushes its page over them. And the Vacation Reply page, Settings' next
+//! ([`vacation`]).
 //!
 //! The search bar's "Rules Settings" opens Settings on it. Everything it writes goes through the
 //! same rows `mailo rules` and `mailo vacation` use — [`work`] and [`away`] are those questions
@@ -30,7 +30,7 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
 use crate::settings::unsaved::leave;
-use crate::settings::window::account_list::{self, AccountList};
+use crate::settings::window::tiles::OfAccount;
 use editor::RulePage;
 use list::RulesList;
 use mail_core::client::rules::server::AwayServer;
@@ -42,21 +42,20 @@ use mail_ui_kit::files::{Phase, run};
 use mail_ui_kit::view::{RulesAt, Shell};
 use mail_ui_model::copy;
 use server::{AwaySetter, Pusher, put, reach, reach_away, set_away};
-pub use vacation::{VacationPage, back as vacation_back};
+pub use vacation::VacationPage;
 
 /// What the last act on the page came to, when it failed: said in a dialog until it is closed.
 pub type Said = Signal<Option<Result<String, String>>>;
 
-/// The stack's element id: its back buttons are `rules-pane-back-root`, `-account` and `-detail`.
+/// The stack's element id: its back button is `rules-pane-back-detail`.
 const STACK: &str = "rules-pane";
 
 /// The element id of the row that opens `at`, where the keyboard goes back to.
-pub fn row_id(at: &RulesAt) -> Option<String> {
+pub fn row_id(at: RulesAt) -> Option<String> {
     match at {
         RulesAt::List => None,
-        RulesAt::Account(account) => Some(account_list::row_id(STACK, account)),
-        RulesAt::Rule(_, Some(id)) => Some(format!("rules-pane-open-{id}")),
-        RulesAt::Rule(_, None) => Some("rules-pane-new".to_owned()),
+        RulesAt::Rule(Some(id)) => Some(format!("rules-pane-open-{id}")),
+        RulesAt::Rule(None) => Some("rules-pane-new".to_owned()),
     }
 }
 
@@ -64,11 +63,6 @@ pub fn row_id(at: &RulesAt) -> Option<String> {
 pub fn open(mut shell: Signal<Shell>, at: RulesAt) {
     let pushed = shell.peek().rules_pane.pushed(at);
     shell.write().rules_pane = pushed;
-}
-
-/// Push `account`'s rules over the list of accounts, whatever was shown.
-pub fn open_account(mut shell: Signal<Shell>, account: AccountId) {
-    shell.write().rules_pane = PanePath::new(RulesAt::List).pushed(RulesAt::Account(account));
 }
 
 /// Back one page, as the back button, Escape and ⌘[ ask: a rule with unsaved changes asks first.
@@ -82,7 +76,7 @@ fn popped(mut shell: Signal<Shell>) {
     shell.write().rules_pane = back;
 }
 
-/// The page: the accounts at its root, an account's rules over them, a rule's page over those.
+/// The page: the account's rules at its root, a rule's page over them.
 #[component]
 pub fn RulesPage(shell: Signal<Shell>) -> Element {
     let rows = mail_ui_kit::data::use_account_rows();
@@ -117,43 +111,23 @@ pub fn RulesPage(shell: Signal<Shell>) -> Element {
             names
         }
     });
-    let title = use_callback(move |at: RulesAt| {
-        let named = |account: &AccountId| {
-            rows.read()
-                .iter()
-                .find(|row| row.id == *account)
-                .map_or_else(|| account.to_string(), AccountRow::shown)
-        };
-        match at {
-            RulesAt::List => copy::titles::RULES.to_owned(),
-            RulesAt::Account(account) => named(&account),
-            RulesAt::Rule(_, None) => copy::titles::NEW_RULE.to_owned(),
-            RulesAt::Rule(account, Some(id)) => names
-                .read()
-                .as_ref()
-                .and_then(|names| names.get(&id).cloned())
-                .unwrap_or_else(|| named(&account)),
-        }
+    let title = use_callback(move |at: RulesAt| match at {
+        RulesAt::List => copy::titles::RULES.to_owned(),
+        RulesAt::Rule(None) => copy::titles::NEW_RULE.to_owned(),
+        RulesAt::Rule(Some(id)) => names
+            .read()
+            .as_ref()
+            .and_then(|names| names.get(&id).cloned())
+            .unwrap_or_else(|| copy::titles::RULES.to_owned()),
     });
-    let page = use_callback(move |at: RulesAt| {
-        let of = |account: &AccountId| rows.read().iter().find(|row| row.id == *account).cloned();
-        match at {
-            RulesAt::List => rsx! { Accounts { shell } },
-            RulesAt::Account(account) => match of(&account) {
-                Some(row) => {
-                    rsx! { RulesList { key: "{account}", shell, row, said, pushed, phase, running } }
-                }
-                None => rsx! {},
-            },
-            RulesAt::Rule(account, id) => match of(&account) {
-                Some(row) => {
-                    rsx! { RulePage { key: "{id:?}", shell, row, id, said, pushed, applied } }
-                }
-                None => rsx! {},
-            },
-        }
+    let list = use_callback(move |row: AccountRow| {
+        rsx! { RulesList { shell, row, said, pushed, phase, running } }
     });
-    let opener = use_callback(|at: RulesAt| row_id(&at));
+    let page = use_callback(move |at: RulesAt| match at {
+        RulesAt::List => rsx! { OfAccount { shell, draw: list } },
+        RulesAt::Rule(id) => rsx! { OneRule { key: "{id:?}", shell, id, said, pushed, applied } },
+    });
+    let opener = use_callback(row_id);
     rsx! {
         PaneStack::<RulesAt> {
             path,
@@ -168,20 +142,19 @@ pub fn RulesPage(shell: Signal<Shell>) -> Element {
     }
 }
 
-/// The root: the accounts, each opening its rules.
+/// A rule's page, of the account Settings is on.
 #[component]
-fn Accounts(shell: Signal<Shell>) -> Element {
-    // Read again when an account comes or goes.
-    let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
-    let rows = mail_ui_kit::data::use_account_rows()();
-    rsx! {
-        AccountList {
-            pane: STACK,
-            label: copy::titles::RULES,
-            rows,
-            onopen: move |account: AccountId| open_account(shell, account),
-        }
-    }
+fn OneRule(
+    shell: Signal<Shell>,
+    id: Option<mail_domain::RuleId>,
+    said: Said,
+    pushed: Callback<AccountRow>,
+    applied: Callback<Rule>,
+) -> Element {
+    let draw = use_callback(move |row: AccountRow| {
+        rsx! { RulePage { shell, row, id, said, pushed, applied } }
+    });
+    rsx! { OfAccount { shell, draw } }
 }
 
 /// Apply `rule` to the mail already here, as `mailo rules run` does, its bar in `phase`; the

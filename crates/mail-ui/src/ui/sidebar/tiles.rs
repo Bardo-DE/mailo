@@ -17,17 +17,17 @@ use mail_core::client::query::{Account, Counted, Counts};
 use mail_domain::AccountId;
 use mail_domain::MailboxRole;
 use mail_logic::mailbox_filter::{for_role, unread_in};
+use mail_ui_kit::account_face::{account_face, colour_of};
 use mail_ui_kit::data::account_rows;
 use mail_ui_kit::fetching::Fetching;
 use mail_ui_kit::menu::Floating;
-use mail_ui_kit::provider_chip::{MarkAt, mark_of, mark_style};
 use mail_ui_kit::space::{Handle, Space};
 use mail_ui_kit::view::Shell;
 use mail_ui_kit::widgets::pin_tile::{PinFace, PinStatus};
 use mail_ui_kit::widgets::pin_tiles::{PinAdd, PinItem, PinMenu, PinTiles};
 use mail_ui_model::copy;
 use mail_ui_model::fetching::status::{StatusLine, Tone};
-use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
+use ui_components::components::content::provider_mark::MarkStyle;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::Point;
 use ui_components::root::common::Common;
@@ -98,15 +98,6 @@ pub(super) fn status_of(line: Option<&StatusLine>, paused: bool) -> PinStatus {
     }
 }
 
-/// A tile's words for its account, which say it too while the person has it paused.
-fn said_of(name: &str, paused: bool) -> String {
-    if paused {
-        copy::tooltips::paused_account(name)
-    } else {
-        name.to_owned()
-    }
-}
-
 /// What the "All" tile says: one account in trouble is that account's words; several are
 /// counted. A paused account is in no trouble.
 pub(super) fn all_status(statuses: &[PinStatus]) -> PinStatus {
@@ -131,11 +122,6 @@ pub(super) fn all_status(statuses: &[PinStatus]) -> PinStatus {
 /// An unread count as a tile's badge holds it.
 fn count_of(n: u64) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-/// An account's colour: the UI kit's person hue for its name, the one its avatar has everywhere.
-fn colour_of(name: &str) -> String {
-    mail_ui_kit::avatar::avatar_color(name)
 }
 
 #[component]
@@ -173,18 +159,7 @@ pub(super) fn AccountTiles(
         );
     }
     for (row, status) in rows.iter().zip(statuses) {
-        // Local folders are on no provider: the UI kit's neutral folder mark.
-        let (provider, mark) = match row.via {
-            Some(via) => (mark_of(via), mark_style(via, MarkAt::Tile)),
-            None => (MarkProvider::Local, MarkStyle::Letter),
-        };
-        let face = PinFace::Account {
-            initial: super::panes::initial(&row.name),
-            colour: mail_ui_kit::common::hex_colour(&colour_of(&row.name)),
-            provider,
-            address: said_of(&row.name, row.paused),
-            hint: said_of(&row.hint, row.paused),
-        };
+        let (face, mark) = account_face(&row.name, &row.hint, row.via, row.paused);
         items.push(
             PinItem::new(Some(row.id.clone()), face)
                 .unread(count_of(row.unread))
@@ -307,7 +282,7 @@ fn bring_in(handle: Handle, account: AccountId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{all_status, said_of, status_of, tile_counts};
+    use super::{all_status, status_of, tile_counts};
     use mail_domain::MailboxRole;
     use mail_ui_kit::widgets::pin_tile::PinStatus;
     use mail_ui_model::fetching::status::{StatusLine, Tone};
@@ -352,24 +327,6 @@ mod tests {
         for (line, want) in cases {
             assert_eq!(status_of(line.as_ref(), false), want, "{line:?}");
         }
-    }
-
-    #[test]
-    fn a_paused_tile_is_dimmed_and_says_so_unless_something_worse_is_wrong() {
-        assert_eq!(status_of(None, true), PinStatus::Paused);
-        assert_eq!(
-            status_of(Some(&line("Updated just now", Tone::Plain)), true),
-            PinStatus::Paused
-        );
-        assert_eq!(said_of("a@example.test", false), "a@example.test");
-        assert_eq!(
-            said_of("a@example.test", true),
-            "a@example.test \u{b7} Syncing is paused"
-        );
-        assert_eq!(
-            status_of(Some(&line("Sign in again.", Tone::Danger)), true),
-            attention("Sign in again.")
-        );
     }
 
     /// A pressed tile narrows the list to its account inside the Space; one whose account the
@@ -444,5 +401,18 @@ mod tests {
         for role in [MailboxRole::Trash, MailboxRole::Spam, MailboxRole::Sent] {
             assert!(!counts(&summary(role)), "{role:?}");
         }
+    }
+
+    #[test]
+    fn a_paused_tile_is_dimmed_unless_something_worse_is_wrong() {
+        assert_eq!(status_of(None, true), PinStatus::Paused);
+        assert_eq!(
+            status_of(Some(&line("Updated just now", Tone::Plain)), true),
+            PinStatus::Paused
+        );
+        assert_eq!(
+            status_of(Some(&line("Sign in again.", Tone::Danger)), true),
+            attention("Sign in again.")
+        );
     }
 }

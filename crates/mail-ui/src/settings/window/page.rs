@@ -10,6 +10,15 @@ use mail_ui_kit::view::{PageId, Shell};
 use mail_ui_model::copy;
 use ui_components::prelude::*;
 
+/// What a page's settings are of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Covers {
+    /// mailo as a whole, whichever account's tile is pressed.
+    Mailo,
+    /// The account whose tile is pressed.
+    Account,
+}
+
 /// A page of Settings.
 pub trait Page: Sync {
     /// The id it goes by in the window and in a deep link.
@@ -19,6 +28,11 @@ pub trait Page: Sync {
     fn name(&self) -> &'static str;
 
     fn icon(&self) -> Icon;
+
+    /// What its settings are of: mailo, unless it says an account.
+    fn covers(&self) -> Covers {
+        Covers::Mailo
+    }
 
     /// The groups of rows a page that draws the schema draws, and none for a page that draws its
     /// own.
@@ -32,12 +46,15 @@ pub trait Page: Sync {
     }
 }
 
-/// Every page, in the order the sidebar lists them.
+/// Every page, in the order the sidebar lists them: an account's under the accounts' tiles, then
+/// mailo's.
 pub const PAGES: &[&dyn Page] = &[
-    &General,
-    &Accounts,
-    &Contacts,
+    &Account,
     &Signatures,
+    &Rules,
+    &Vacation,
+    &General,
+    &Contacts,
     &Spaces,
     &Profiles,
     &Composing,
@@ -45,12 +62,10 @@ pub const PAGES: &[&dyn Page] = &[
     &Notifications,
     &Privacy,
     &JunkMail,
-    &Rules,
-    &Vacation,
     &Keyboard,
 ];
 
-struct General;
+pub(super) struct General;
 
 impl Page for General {
     fn id(&self) -> PageId {
@@ -106,23 +121,27 @@ impl Page for General {
     }
 }
 
-struct Accounts;
+struct Account;
 
-impl Page for Accounts {
+impl Page for Account {
     fn id(&self) -> PageId {
-        PageId::ACCOUNTS
+        PageId::ACCOUNT
     }
 
     fn name(&self) -> &'static str {
-        copy::titles::ACCOUNTS
+        copy::titles::ACCOUNT
     }
 
     fn icon(&self) -> Icon {
         Icon::Mail
     }
 
+    fn covers(&self) -> Covers {
+        Covers::Account
+    }
+
     fn body(&self, shell: Signal<Shell>) -> Element {
-        rsx! { super::accounts::Accounts { shell } }
+        rsx! { super::account::Account { shell } }
     }
 }
 
@@ -159,6 +178,10 @@ impl Page for Signatures {
 
     fn icon(&self) -> Icon {
         Icon::PenLine
+    }
+
+    fn covers(&self) -> Covers {
+        Covers::Account
     }
 
     fn body(&self, shell: Signal<Shell>) -> Element {
@@ -302,23 +325,17 @@ impl Page for Notifications {
     }
 
     fn sections(&self) -> &'static [Section] {
-        &[
-            Section {
-                title: None,
-                lines: &[
-                    Line::Key("notifications.new_mail"),
-                    Line::Key("notifications.notify_for"),
-                    Line::Vips,
-                    Line::Key("notifications.places"),
-                    Line::Key("notifications.sound"),
-                    Line::Key("notifications.badge"),
-                ],
-            },
-            Section {
-                title: Some(copy::headers::NOTIFY_FOR_ACCOUNTS),
-                lines: &[Line::MutedAccounts],
-            },
-        ]
+        &[Section {
+            title: None,
+            lines: &[
+                Line::Key("notifications.new_mail"),
+                Line::Key("notifications.notify_for"),
+                Line::Vips,
+                Line::Key("notifications.places"),
+                Line::Key("notifications.sound"),
+                Line::Key("notifications.badge"),
+            ],
+        }]
     }
 }
 
@@ -356,6 +373,10 @@ impl Page for Privacy {
                     Line::RelayKey,
                     Line::Address("privacy.proxy"),
                 ],
+            },
+            Section {
+                title: None,
+                lines: &[Line::OtherKeys],
             },
         ]
     }
@@ -413,6 +434,10 @@ impl Page for Rules {
         Icon::FolderInput
     }
 
+    fn covers(&self) -> Covers {
+        Covers::Account
+    }
+
     fn body(&self, shell: Signal<Shell>) -> Element {
         rsx! { crate::settings::rules::RulesPage { shell } }
     }
@@ -431,6 +456,10 @@ impl Page for Vacation {
 
     fn icon(&self) -> Icon {
         Icon::Sun
+    }
+
+    fn covers(&self) -> Covers {
+        Covers::Account
     }
 
     fn body(&self, shell: Signal<Shell>) -> Element {

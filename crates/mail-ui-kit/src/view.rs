@@ -257,29 +257,20 @@ pub enum FileSheet {
     },
 }
 
-/// A page of Settings' Rules pane: the accounts, one account's rules pushed over them, and a
-/// rule's own page (`None` is a new rule) pushed over those.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A page of Settings' Rules pane, of the account Settings is on ([`Shell::settings_account`]):
+/// its rules, and a rule's own page (`None` is a new rule) pushed over them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RulesAt {
     List,
-    Account(AccountId),
-    Rule(AccountId, Option<RuleId>),
+    Rule(Option<RuleId>),
 }
 
-/// A page of Settings' Vacation Reply pane: the accounts, or one account's reply pushed over them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VacationAt {
-    List,
-    Account(AccountId),
-}
-
-/// A page of Settings' Signatures pane: the accounts, one account's signatures pushed over them,
-/// and a signature's own page pushed over those.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A page of Settings' Signatures pane, of the account Settings is on
+/// ([`Shell::settings_account`]): its signatures, and one's own page pushed over them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignaturesAt {
     List,
-    Account(AccountId),
-    Signature(AccountId, SignatureId),
+    Signature(SignatureId),
 }
 
 /// A page of Settings' Spaces pane: the list of Spaces, or one Space's own page pushed over it.
@@ -300,35 +291,8 @@ pub enum ContactsPage {
     /// A new card, before there is one: it is added by its page's Add Contact.
     NewPerson,
     Group(mail_core::client::contacts::GroupId),
-    /// Which servers the book is kept in step with.
-    Sync,
-}
-
-/// A page of Settings' Accounts pane: the list of accounts, one account's own page pushed over
-/// it, or the keys and certificates no account here owns.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AccountsPage {
-    List,
-    Account(AccountId),
-    OtherKeys,
-}
-
-/// Settings' Accounts pane: the pages shown (the UI kit's `PanePath`, the list at its root), and how
-/// far a removal on an account's page has got. It keeps nothing of the account itself, which the
-/// page reads from the client.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AccountsPane {
-    pub path: PanePath<AccountsPage>,
-    pub step: AccountStep,
-}
-
-impl Default for AccountsPane {
-    fn default() -> Self {
-        AccountsPane {
-            path: PanePath::new(AccountsPage::List),
-            step: AccountStep::Showing,
-        }
-    }
+    /// The address books added on their own.
+    Books,
 }
 
 /// A page of Settings' Profiles pane: the list of profiles, or one profile's own page pushed over
@@ -380,14 +344,12 @@ pub struct PageId(pub &'static str);
 
 impl PageId {
     pub const GENERAL: PageId = PageId("general");
-    /// Every account, each with its own page: its mail, its encryption keys and its removal.
-    /// Nothing about a key is kept in the shell: the page reads the client, and a passphrase, a
+    /// An account's own page: its mail, its encryption keys and its removal. Nothing about a key is kept in the shell: the page reads the client, and a passphrase, a
     /// password or a secret key never passes through it.
-    pub const ACCOUNTS: PageId = PageId("accounts");
+    pub const ACCOUNT: PageId = PageId("account");
     /// The address book: every person's card and every group, each with its own page.
     pub const CONTACTS: PageId = PageId("contacts");
-    /// Every account that sends, each with its addresses' signatures, each with its own page: its
-    /// name, its words and its defaults. Read from the client, as the composer reads them.
+    /// The signatures of an account's addresses, each with its own page: its name, its words and its defaults. Read from the client, as the composer reads them.
     pub const SIGNATURES: PageId = PageId("signatures");
     /// Every Space, each with its own page: its name, colour, theme and accounts, and Delete.
     pub const SPACES: PageId = PageId("spaces");
@@ -416,17 +378,19 @@ impl Default for PageId {
     }
 }
 
-/// Where an account's page is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How far a removal on Settings' Account page has got. It names the account it is of, so it is
+/// never taken for the removal of another one the page has since turned to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AccountStep {
     /// The account's settings, and Remove Account.
+    #[default]
     Showing,
     /// Asking whether to remove it.
-    Asking,
+    Asking(AccountId),
     /// Removing it: the keyring and the database are being written.
-    Removing,
+    Removing(AccountId),
     /// It was not removed, and this is why.
-    Refused(String),
+    Refused(AccountId, String),
 }
 
 /// The Keyboard page of Settings: what the last change came to.
@@ -787,21 +751,21 @@ pub struct Shell {
     /// The Import or Export sheet while it is open, with the text its field holds. `None` is
     /// closed.
     pub files: Option<FileSheet>,
-    /// Settings' Rules pane: the accounts, an account's rules over them, a rule over those.
+    /// Settings' Rules pane: the account's rules, or a rule over them.
     pub rules_pane: PanePath<RulesAt>,
-    /// Settings' Accounts pane: the list, or an account's page over it.
-    pub accounts_pane: AccountsPane,
+    /// The account Settings' per-account pages are of, by the tile pressed. `None`, or an account
+    /// that has gone, is the first.
+    pub settings_account: Option<AccountId>,
+    /// How far a removal on Settings' Account page has got.
+    pub account_step: AccountStep,
     /// Settings' Spaces pane: the list, or a Space's page over it.
     pub spaces_pane: PanePath<SpacesPage>,
     /// Settings' Contacts pane: the people and groups, or a card or group over them.
     pub contacts_pane: PanePath<ContactsPage>,
     /// Settings' Profiles pane.
     pub profiles_pane: ProfilesPane,
-    /// Settings' Signatures pane: the accounts, an account's signatures over them, a signature
-    /// over those.
+    /// Settings' Signatures pane: the account's signatures, or a signature over them.
     pub signatures_pane: PanePath<SignaturesAt>,
-    /// Settings' Vacation Reply pane: the accounts, or one account's reply over them.
-    pub vacation_pane: PanePath<VacationAt>,
     /// Settings while it is open, on the page shown. `None` is closed.
     pub settings: Option<PageId>,
     /// The saved-view editor while it is open, with what its fields hold. `None` is closed.
@@ -926,12 +890,12 @@ impl Default for Shell {
             view_editor: None,
             keymap: crate::keymap::Keymap::default(),
             keyboard: KeyboardPage::default(),
-            accounts_pane: AccountsPane::default(),
+            settings_account: None,
+            account_step: AccountStep::Showing,
             spaces_pane: PanePath::new(SpacesPage::List),
             contacts_pane: PanePath::new(ContactsPage::List),
             profiles_pane: ProfilesPane::default(),
             signatures_pane: PanePath::new(SignaturesAt::List),
-            vacation_pane: PanePath::new(VacationAt::List),
             settings: None,
             destroying: None,
             link_question: None,

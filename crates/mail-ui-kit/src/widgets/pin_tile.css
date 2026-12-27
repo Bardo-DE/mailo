@@ -12,6 +12,16 @@
   gap: var(--s-6);
 }
 
+/* What is beside the tiles is of no one account: they stand back, and come forward under the
+   pointer, since each can still be pressed. */
+.ds-pin-tiles[data-dimmed] .ds-pin-tile {
+  opacity: 0.4;
+}
+.ds-pin-tiles[data-dimmed] .ds-pin-tile:hover,
+.ds-pin-tiles[data-dimmed] .ds-pin-tile[data-face="add"] {
+  opacity: 1;
+}
+
 .ds-pin-tile {
   position: relative;
   display: grid;
@@ -25,7 +35,9 @@
   color: var(--f-ink);
   font: inherit;
   cursor: default;
-  transition: background-color var(--t-quick) var(--e-out);
+  transition:
+    background-color var(--t-quick) var(--e-out),
+    opacity var(--t-quick) var(--e-out);
 }
 .ds-pin-tile:hover {
   background: var(--f-pill);

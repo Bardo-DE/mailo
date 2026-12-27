@@ -1,7 +1,7 @@
 //! The Settings window, over the reference fixture and a temporary config directory: ⌘, and the
 //! foot menu ask for it, ⌘K's entries ask for it on their page, each schema key is a row whose control
-//! writes `settings.toml`, and every page draws in the window. An account's page in the Accounts
-//! pane is `account`'s (`account/tests.rs`).
+//! writes `settings.toml`, and every page draws in the window. The Account page
+//! is `account`'s (`account/tests.rs`).
 
 use crate::ui::app::App;
 use crate::ui::fixtures::{
@@ -15,7 +15,6 @@ use mail_ui_kit::settings_at::{OpenSettings, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::PageId;
 use mail_ui_model::settings::{BrandLogos, LoadRemoteImages, MailSettings, Spelling};
 use std::sync::{Arc, Mutex};
-use ui_components::prelude::*;
 
 /// What the renders drew until the dom was quiet: the effects a render queued, then the reads and
 /// writes that landed from tasks. The pages fill from resources, so a test looks after this and
@@ -36,6 +35,27 @@ pub(in crate::ui) async fn opened_on(built: &Work, page: PageId) -> (VirtualDom,
     }
     let label = page_of(page).name();
     let seen = click(&mut dom, seen.one("aria-label", label)).merge(settled(&mut dom).await);
+    (dom, seen)
+}
+
+/// The last drawn of `account`'s tiles, over whatever page `seen` came to.
+pub(in crate::ui) fn tile(seen: &Seen, account: &str) -> dioxus::core::ElementId {
+    *seen
+        .all("aria-label", account)
+        .last()
+        .unwrap_or_else(|| panic!("no tile for {account}"))
+}
+
+/// The Settings window over `built`, asked onto `page`, with all it has drawn.
+async fn asked_onto(built: &Work, page: PageId) -> (VirtualDom, Seen) {
+    dispatching();
+    let asked = mail_ui_kit::settings_at::SettingsAsked::default();
+    asked.ask(SettingsAt::Page(page));
+    let mut dom = VirtualDom::new(settings_root)
+        .with_root_context(crate::ui::fixtures::client(&built.store))
+        .with_root_context(built.dirs.clone())
+        .with_root_context(asked);
+    let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
     (dom, seen)
 }
 
@@ -139,7 +159,7 @@ fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
             | crate::settings::window::pages::Line::DefaultMail
             | crate::settings::window::pages::Line::Vips
             | crate::settings::window::pages::Line::RelayKey
-            | crate::settings::window::pages::Line::MutedAccounts
+            | crate::settings::window::pages::Line::OtherKeys
             | crate::settings::window::pages::Line::SendFrom
             | crate::settings::window::pages::Line::Calendar => None,
         })
@@ -199,46 +219,6 @@ async fn page_controls_write_settings_toml() {
         stored(&built).compose.spelling,
         Spelling::Off,
         "the check spelling switch"
-    );
-}
-
-/// Each account has a switch in Notifications: off puts its address, in lowercase, on the muted
-/// list, and on takes it off again.
-#[tokio::test]
-async fn an_account_s_switch_in_notifications_mutes_and_unmutes_it() {
-    let built = work().await;
-    let client = crate::ui::fixtures::client(&built.store);
-    let address = mail_ui_kit::data::account_rows(&client)
-        .await
-        .first()
-        .map(|row| row.address.clone())
-        .expect("the fixture has an account");
-    let (mut dom, seen) = opened_on(&built, PageId::NOTIFICATIONS).await;
-    assert!(stored(&built).notifications.muted_accounts.is_empty());
-    // A row and its switch both carry the address: the switch is the checkable one in it.
-    let switch = seen.after("aria-label", &address, "aria-checked")[0];
-    // The switch sits in a settings row titled with the address, as every other switch does,
-    // so it lines up at the row's end rather than alone at the page's start.
-    let page = dioxus_ssr::render(&dom);
-    let title = page
-        .find(&format!("ds-field-row-title\">{address}<"))
-        .expect("a row titled with the address");
-    let rest = &page[title + 1..];
-    let next_row = rest.find("ds-field-row-title").unwrap_or(rest.len());
-    assert!(
-        rest.find("role=\"switch\"").is_some_and(|at| at < next_row),
-        "the row holds the switch"
-    );
-    click(&mut dom, switch);
-    assert_eq!(
-        stored(&built).notifications.muted_accounts,
-        [address.to_lowercase()],
-        "switched off, muted"
-    );
-    click(&mut dom, switch);
-    assert!(
-        stored(&built).notifications.muted_accounts.is_empty(),
-        "switched on again, heard"
     );
 }
 
@@ -350,10 +330,12 @@ async fn without_a_login_item_there_is_no_switch() {
 
 /// Each page, by the sidebar's row, and a line only that page draws.
 const PAGES: &[(PageId, &str)] = &[
-    (PageId::GENERAL, "Search server"),
-    (PageId::ACCOUNTS, mail_ui_model::copy::controls::ADD_ACCOUNT),
-    (PageId::CONTACTS, mail_ui_model::copy::controls::NEW_CONTACT),
+    (PageId::ACCOUNT, "Remove Account"),
     (PageId::SIGNATURES, "id=\"signatures-pane\""),
+    (PageId::RULES, "id=\"rules-pane-new\""),
+    (PageId::VACATION, "id=\"vacation-pane\""),
+    (PageId::GENERAL, "Search server"),
+    (PageId::CONTACTS, mail_ui_model::copy::controls::NEW_CONTACT),
     (PageId::SPACES, mail_ui_model::copy::controls::NEW_SPACE_ROW),
     (PageId::PROFILES, "id=\"profiles-pane\""),
     (PageId::COMPOSING, "Check spelling"),
@@ -361,8 +343,6 @@ const PAGES: &[(PageId, &str)] = &[
     (PageId::NOTIFICATIONS, "aria-label=\"Notifications\""),
     (PageId::PRIVACY, "Load remote images"),
     (PageId::JUNK_MAIL, "Filter junk mail"),
-    (PageId::RULES, "id=\"rules-pane-open-"),
-    (PageId::VACATION, "id=\"vacation-pane\""),
     (PageId::KEYBOARD, "Change the key for"),
 ];
 
@@ -400,127 +380,125 @@ async fn served(built: &Work) -> Vec<mail_ui_kit::data::AccountRow> {
         .collect()
 }
 
-/// The four pages of an account each, and the id their panes name their elements by.
-const PER_ACCOUNT: &[(PageId, &str)] = &[
-    (PageId::ACCOUNTS, "accounts-pane"),
-    (PageId::SIGNATURES, "signatures-pane"),
-    (PageId::RULES, "rules-pane"),
-    (PageId::VACATION, "vacation-pane"),
-];
-
-/// Accounts, Signatures, Rules and Vacation Reply are all nested: each opens on the list of
-/// accounts with a row for every one and nothing of any account's own, a row pushes that
-/// account's page under a back button, and the back button comes back to the list.
-#[tokio::test]
-async fn each_per_account_page_opens_on_its_accounts_and_a_row_pushes_the_account() {
-    let built = work().await;
-    let first = served(&built).await.remove(0);
-    for (page, pane) in PER_ACCOUNT {
-        let (mut dom, seen) = opened_on(&built, *page).await;
-        let row = format!("{pane}-open-{}", first.id);
-        let back = format!("{pane}-back-detail");
-        let list = dioxus_ssr::render(&dom);
-        assert!(
-            list.contains(&format!("id=\"{row}\"")),
-            "{page:?}: no row: {list}"
-        );
-        assert!(
-            !list.contains(&format!("id=\"{back}\"")),
-            "{page:?}: pushed before a click: {list}"
-        );
-        assert!(
-            !list.contains("role=\"switch\""),
-            "{page:?}: the list draws a setting: {list}"
-        );
-
-        let pushed = click(&mut dom, seen.one("id", &row)).merge(settled(&mut dom).await);
-        let drawn = dioxus_ssr::render(&dom);
-        assert!(
-            drawn.contains(&format!("id=\"{back}\"")),
-            "{page:?}: no back button: {drawn}"
-        );
-        assert!(
-            drawn.contains(&first.shown()),
-            "{page:?}: not titled by the account: {drawn}"
-        );
-
-        let _ = click(&mut dom, pushed.one("id", &back));
-        // The page slides away before it is gone: waited out until it is, however slow the
-        // machine, and not for a fixed second a loaded runner may not finish the slide in.
-        let gone = format!("id=\"{back}\"");
-        crate::ui::fixtures::settle_until(
-            &mut dom,
-            &mut Seen::default(),
-            std::time::Duration::from_millis(50),
-            std::time::Duration::from_secs(10),
-            |dom| !dioxus_ssr::render(dom).contains(&gone),
-        )
-        .await;
-        let list = dioxus_ssr::render(&dom);
-        assert!(
-            !list.contains(&format!("id=\"{back}\"")),
-            "{page:?}: back did not go back: {list}"
-        );
-        assert!(list.contains(&format!("id=\"{row}\"")), "{page:?}: {list}");
-    }
+/// The name under the tiles: the account the per-account pages are of.
+fn named(page: &str) -> &str {
+    page.split("class=\"account-picked\"")
+        .nth(1)
+        .and_then(|rest| rest.split_once('>'))
+        .and_then(|(_, rest)| rest.split_once('<'))
+        .map_or("", |(name, _)| name)
 }
 
-/// The list of accounts is a component of its own, and shows with one account as with several;
-/// with none it says so beside an Add Account…, as every page that needs an account does.
-#[component]
-fn Listed(rows: Vec<mail_ui_kit::data::AccountRow>) -> Element {
-    rsx! {
-        Ds {
-            appearance: Appearance::default(),
-            material: Material::Window,
-            stylesheet: ui_components::assembly::ds::Inject::Host,
-            crate::settings::window::account_list::AccountList {
-                pane: "solo-pane",
-                label: "Accounts",
-                rows,
-                onopen: move |_| {},
-            }
+/// Whether the tiles stand back, as they do on a page of mailo's as a whole.
+fn dimmed(page: &str) -> bool {
+    page.split("aria-label=\"Accounts\"")
+        .nth(1)
+        .and_then(|rest| rest.split_once('>'))
+        .is_some_and(|(tag, _)| tag.contains("data-dimmed"))
+}
+
+/// Every page is listed whatever is shown. A page of an account's opens on the first account,
+/// says which it is, and turns to another by its tile; the account pressed stays from page to page.
+/// On a page of mailo's the tiles stand back.
+#[tokio::test]
+async fn a_tile_turns_an_account_s_page_to_its_account_and_stands_back_on_mailo_s() {
+    use crate::settings::window::page::Covers;
+    let built = work().await;
+    let rows = served(&built).await;
+    let (first, other) = (rows[0].shown(), rows[1].shown());
+    for page in crate::settings::window::PAGES {
+        let (mut dom, seen) = asked_onto(&built, page.id()).await;
+        let markup = dioxus_ssr::render(&dom);
+        for listed in crate::settings::window::PAGES {
+            assert!(
+                markup.contains(&format!("aria-label=\"{}\"", listed.name())),
+                "{} is not listed on {}",
+                listed.name(),
+                page.name()
+            );
         }
+        let whole = page.covers() == Covers::Mailo;
+        assert_eq!(dimmed(&markup), whole, "{}: {markup}", page.name());
+        assert_eq!(named(&markup), first, "{}", page.name());
+
+        let _ = click(&mut dom, tile(&seen, &other)).merge(settled(&mut dom).await);
+        let markup = dioxus_ssr::render(&dom);
+        assert_eq!(named(&markup), other, "{}", page.name());
+        assert!(!dimmed(&markup), "{}: {markup}", page.name());
+        // From a page of mailo's, a tile opens its account's own page.
+        let turned = if whole { "Account" } else { page.name() };
+        assert!(
+            markup.contains(&format!("data-page=\"{turned}\"")),
+            "{}: not turned to {turned}: {markup}",
+            page.name()
+        );
+        let row = seen.one("aria-label", mail_ui_model::copy::titles::RULES);
+        let _ = click(&mut dom, row).merge(settled(&mut dom).await);
+        assert_eq!(named(&dioxus_ssr::render(&dom)), other, "{}", page.name());
     }
 }
 
+/// A rule's page being written stays through a press on its own account's tile, and is closed
+/// when that account goes: what was typed for one account is never kept on another.
 #[tokio::test]
-async fn the_list_shows_with_one_account_and_says_so_with_none() {
+async fn a_rule_s_page_stays_for_its_account_and_goes_with_it() {
     let built = work().await;
-    let first = served(&built).await.remove(0);
-    dispatching();
-    let one = VirtualDom::new_with_props(
-        Listed,
-        ListedProps {
-            rows: vec![first.clone()],
-        },
-    )
-    .with_root_context(crate::ui::fixtures::client(&built.store));
-    let mut one = one;
-    let _ = rebuild_into(&mut one).merge(settled(&mut one).await);
-    let page = dioxus_ssr::render(&one);
-    assert!(
-        page.contains(&format!("id=\"solo-pane-open-{}\"", first.id)),
-        "{page}"
-    );
-    assert!(
-        !page.contains(mail_ui_model::copy::empty::ADD_AN_ACCOUNT_FIRST),
-        "{page}"
-    );
+    let rows = served(&built).await;
+    let first = rows[0].shown();
+    let (mut dom, seen) = asked_onto(&built, PageId::RULES).await;
+    let new = seen.one("id", "rules-pane-new");
+    let seen = seen
+        .merge(click(&mut dom, new))
+        .merge(settled(&mut dom).await);
+    let open = |dom: &VirtualDom| dioxus_ssr::render(dom).contains("id=\"rules-pane-back-detail\"");
+    assert!(open(&dom), "{}", dioxus_ssr::render(&dom));
 
-    let none = VirtualDom::new_with_props(Listed, ListedProps { rows: Vec::new() })
-        .with_root_context(crate::ui::fixtures::client(&built.store));
-    let mut none = none;
-    let _ = rebuild_into(&mut none).merge(settled(&mut none).await);
-    let page = dioxus_ssr::render(&none);
-    assert!(
-        page.contains(mail_ui_model::copy::empty::ADD_AN_ACCOUNT_FIRST),
-        "{page}"
-    );
-    assert!(
-        page.contains(mail_ui_model::copy::controls::ADD_ACCOUNT),
-        "{page}"
-    );
+    let own = tile(&seen, &first);
+    let mut seen = seen
+        .merge(click(&mut dom, own))
+        .merge(settled(&mut dom).await);
+    assert!(open(&dom), "the tile of its own account closed it");
+
+    crate::ui::fixtures::client(&built.store)
+        .net()
+        .remove_account(rows[0].id.clone())
+        .await
+        .unwrap_or_else(|why| panic!("{why:?}"));
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut seen,
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        |dom| named(&dioxus_ssr::render(dom)) == rows[1].shown() && !open(dom),
+    )
+    .await;
+    let page = dioxus_ssr::render(&dom);
+    assert_eq!(named(&page), rows[1].shown());
+    assert!(!open(&dom), "a rule's page is left open: {page}");
+}
+
+/// With no account a page of an account's says so beside an Add Account….
+#[tokio::test]
+async fn a_per_account_page_with_no_account_offers_to_add_one() {
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    dispatching();
+    for page in crate::settings::window::PAGES {
+        if page.covers() == crate::settings::window::page::Covers::Mailo {
+            continue;
+        }
+        let asked = mail_ui_kit::settings_at::SettingsAsked::default();
+        asked.ask(mail_ui_kit::settings_at::SettingsAt::Page(page.id()));
+        let mut dom = VirtualDom::new(settings_root)
+            .with_root_context(crate::ui::fixtures::client(&store))
+            .with_root_context(asked);
+        let _ = rebuild_into(&mut dom).merge(settled(&mut dom).await);
+        let markup = dioxus_ssr::render(&dom);
+        assert!(
+            markup.contains(mail_ui_model::copy::empty::ADD_AN_ACCOUNT_FIRST),
+            "{}: {markup}",
+            page.name()
+        );
+    }
 }
 
 #[tokio::test]

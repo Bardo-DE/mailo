@@ -4,19 +4,19 @@
 //! gives, the UI kit's event loop or a test's recorder). The window itself is `mail-ui`'s.
 
 use crate::space::SpaceId;
-use crate::view::{AccountStep, AccountsPage, AccountsPane, ContactsPage, PageId, SpacesPage};
+use crate::view::{ContactsPage, PageId, SpacesPage};
 use dioxus::prelude::*;
 use mail_domain::AccountId;
 use std::sync::Arc;
 use tokio::sync::watch;
 use ui_components::prelude::*;
 
-/// Where the Settings window is asked to be: a page, one account's page pushed over Accounts,
-/// one Space's pushed over Spaces, or one person's card pushed over Contacts.
+/// Where the Settings window is asked to be: a page, a page of one account's, one Space's pushed over Spaces, or one person's card pushed over Contacts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsAt {
     Page(PageId),
-    Account(AccountId),
+    /// A page of one account's, on that account.
+    Account(AccountId, PageId),
     Space(SpaceId),
     Card(mail_core::client::contacts::CardId),
 }
@@ -26,23 +26,17 @@ impl SettingsAt {
     pub fn page(&self) -> PageId {
         match self {
             SettingsAt::Page(page) => *page,
-            SettingsAt::Account(_) => PageId::ACCOUNTS,
+            SettingsAt::Account(_, page) => *page,
             SettingsAt::Space(_) => PageId::SPACES,
             SettingsAt::Card(_) => PageId::CONTACTS,
         }
     }
 
-    /// The Accounts pane as it stands there: the list, or the account's page over it.
-    pub fn pane(&self) -> AccountsPane {
+    /// The account it is of, for a page of one account's.
+    pub fn account(&self) -> Option<AccountId> {
         match self {
-            SettingsAt::Page(_) | SettingsAt::Space(_) | SettingsAt::Card(_) => {
-                AccountsPane::default()
-            }
-            SettingsAt::Account(account) => AccountsPane {
-                path: PanePath::new(AccountsPage::List)
-                    .pushed(AccountsPage::Account(account.clone())),
-                step: AccountStep::Showing,
-            },
+            SettingsAt::Account(account, _) => Some(account.clone()),
+            SettingsAt::Page(_) | SettingsAt::Space(_) | SettingsAt::Card(_) => None,
         }
     }
 }
@@ -53,7 +47,7 @@ impl SettingsAt {
         let list = PanePath::new(SpacesPage::List);
         match self {
             SettingsAt::Space(space) => list.pushed(SpacesPage::Space(*space)),
-            SettingsAt::Page(_) | SettingsAt::Account(_) | SettingsAt::Card(_) => list,
+            SettingsAt::Page(_) | SettingsAt::Account(..) | SettingsAt::Card(_) => list,
         }
     }
 
@@ -62,7 +56,7 @@ impl SettingsAt {
         let list = PanePath::new(ContactsPage::List);
         match self {
             SettingsAt::Card(card) => list.pushed(ContactsPage::Person(card.clone())),
-            SettingsAt::Page(_) | SettingsAt::Account(_) | SettingsAt::Space(_) => list,
+            SettingsAt::Page(_) | SettingsAt::Account(..) | SettingsAt::Space(_) => list,
         }
     }
 }
@@ -139,9 +133,14 @@ pub fn open_at(page: PageId) {
     ask(Some(SettingsAt::Page(page)));
 }
 
-/// Open Settings on `account`'s page, pushed over Accounts, or raise it and turn it there.
+/// Open Settings on `account`'s own page, or raise it and turn it there.
 pub fn open_account(account: AccountId) {
-    ask(Some(SettingsAt::Account(account)));
+    open_account_at(account, PageId::ACCOUNT);
+}
+
+/// Open Settings on `page` of `account`, or raise it and turn it there.
+pub fn open_account_at(account: AccountId, page: PageId) {
+    ask(Some(SettingsAt::Account(account, page)));
 }
 
 /// Open Settings on `space`'s page, pushed over Spaces, or raise it and turn it there: the

@@ -225,7 +225,7 @@ These are the UI kit's colours. mailo adds nothing:
 
 - Title Case for controls, menu items, tips and window titles. Sentence case for sentences.
 - Short: a header is one or two words. A button is a verb or verb + noun.
-- Plain words, no jargon: "Scheduled", not "Waiting to be sent". Protocol names (IMAP, JMAP, Graph) appear only in Settings › Accounts › details.
+- Plain words, no jargon: "Scheduled", not "Waiting to be sent". Protocol names (IMAP, JMAP, Graph) appear only in Settings › Account.
 - All text lives in `crates/mail-ui-model/src/copy/`, by kind.
 
 ## 8. Motion

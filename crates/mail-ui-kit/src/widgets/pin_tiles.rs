@@ -116,12 +116,14 @@ fn drop_state<K: PartialEq>(phase: &DragPhase<K>, key: &K, index: usize) -> Drop
 /// the new order comes back as the keys in order. A drag never also picks. `onstatus` hears the
 /// key of a tile whose `Attention` mark was pressed; that press is not a pick and starts no drag.
 /// `onmenu` hears a secondary press on a tile, with where it was; only a primary press picks, so
-/// asking for a tile's menu never also changes the filter.
+/// asking for a tile's menu never also changes the filter. `dimmed` fades the items and not the Add
+/// tile, where what is beside them is of no one of them; a dimmed tile is still pressed.
 #[component]
 pub fn PinTiles<K: Clone + PartialEq + 'static>(
     label: String,
     items: Vec<PinItem<K>>,
     #[props(default)] selected: Option<K>,
+    #[props(default)] dimmed: bool,
     #[props(default)] add: Option<PinAdd>,
     onpick: EventHandler<K>,
     #[props(default)] onreorder: Option<EventHandler<Vec<K>>>,
@@ -224,6 +226,7 @@ pub fn PinTiles<K: Clone + PartialEq + 'static>(
             id: common.id.clone(),
             role: "group",
             "aria-label": name,
+            "data-dimmed": dimmed.then_some("true"),
             onmounted: move |event| common.mounted(event),
             onpointermove: move |event| drag.moved(point(&event)),
             onpointerup: move |_| finish(),

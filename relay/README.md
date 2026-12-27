@@ -27,7 +27,7 @@ npx wrangler deploy
 other path is answered `404`, as is every path while the secret is unset. A new one is put
 with the same two lines, and replaces the old. `wrangler deploy` prints the Worker's
 address, for example `https://mailo-relay.<your-subdomain>.workers.dev`. In mailo, open
-Settings › Accounts, choose the Microsoft 365 account and paste the address with the secret
+Settings › Account, press the Microsoft 365 account's tile and paste the address with the secret
 after it, `https://mailo-relay.<your-subdomain>.workers.dev/<PATH_SECRET>`, into **Push relay**.
 Leave the field empty to go back to polling.
 

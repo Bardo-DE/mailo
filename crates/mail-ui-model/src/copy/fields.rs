@@ -34,6 +34,9 @@ pub const SORT_BY: &str = "Sort by";
 // Settings › General's footnotes, each said only where a choice is unclear without it.
 /// An account's switch: keep every message and attachment on this computer.
 pub const DOWNLOAD_ALL_MAIL: &str = "Download all mail";
+/// An account's page: whether its new mail notifies, and whether its contacts are kept in step.
+pub const NOTIFY_OF_NEW_MAIL: &str = "Notify about new mail";
+pub const SYNC_CONTACTS: &str = "Sync contacts";
 /// An account's page: how often a timed pass checks it.
 pub const CHECK_FOR_NEW_MAIL: &str = "Check for new mail";
 /// An account's page: how far back its mail is downloaded.

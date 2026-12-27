@@ -343,7 +343,7 @@ fn every_line_that_is_read_and_not_pressed_can_be_copied() {
 
         for page in [
             copy::titles::GENERAL,
-            copy::titles::ACCOUNTS,
+            copy::titles::ACCOUNT,
             copy::titles::SPACES,
             copy::titles::COMPOSING,
             copy::titles::VIEWING,

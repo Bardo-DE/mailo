@@ -1,6 +1,7 @@
-//! Settings › Contacts › Contact Sync: a switch for each account whose provider has contacts, and
-//! the address books added on their own, each with when it last synced, what went wrong, and Sync
-//! Now. It only draws and says what `mail_core::client`'s contact sync answers.
+//! Contact sync, where it is set: an account's switch on its own page ([`AccountContacts`]), for one
+//! whose provider has contacts, and the address books added on their own, in Contacts › Address
+//! Books ([`BooksPage`]); each with when it last synced, what went wrong, and Sync Now. It only
+//! draws and says what `mail_core::client`'s contact sync answers.
 
 use crate::settings::field::leave_field;
 use dioxus::prelude::*;
@@ -29,10 +30,26 @@ pub fn switch_id(id: &AccountId) -> String {
 }
 
 /// What is being worked on, by account or source, and the count of changes made here.
-#[derive(Clone, Copy, PartialEq)]
-struct Work {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Work {
     busy: Signal<BTreeSet<String>>,
     edits: Signal<u64>,
+    start: Callback<Task>,
+}
+
+type Task = std::pin::Pin<Box<dyn Future<Output = ()>>>;
+
+/// The work of the page that calls this, counted in `edits`. Its tasks are that page's, so a
+/// sign-in in the browser is waited for when what started it is no longer drawn, as when the
+/// page turns to another account.
+pub fn use_work(edits: Signal<u64>) -> Work {
+    Work {
+        busy: use_signal(BTreeSet::new),
+        edits,
+        start: use_callback(|task: Task| {
+            spawn(task);
+        }),
+    }
 }
 
 impl Work {
@@ -43,14 +60,14 @@ impl Work {
     /// Run `work` on the pane, saying what it says went wrong.
     fn run(mut self, key: String, work: impl Future<Output = Result<(), String>> + 'static) {
         self.busy.write().insert(key.clone());
-        spawn(async move {
+        self.start.call(Box::pin(async move {
             let done = work.await;
             self.busy.write().remove(&key);
             *self.edits.write() += 1;
             if let Err(why) = done {
                 tell(why, Follow::Nothing);
             }
-        });
+        }));
     }
 
     fn turn_on(self, account: AccountId, ask: Ask) {
@@ -137,11 +154,10 @@ fn run_said(run: &Run) -> String {
     }
 }
 
-/// The Contact Sync page.
+/// The Address Books page.
 #[component]
-pub fn SyncPage(edits: Signal<u64>) -> Element {
-    let busy = use_signal(BTreeSet::new);
-    let work = Work { busy, edits };
+pub fn BooksPage(edits: Signal<u64>) -> Element {
+    let work = use_work(edits);
     let mut removing = use_signal(|| None::<(Target, String)>);
     let found = use_resource(move || {
         let _ = edits();
@@ -153,21 +169,17 @@ pub fn SyncPage(edits: Signal<u64>) -> Element {
         Some(Err(why)) => (SyncState::default(), Some(why.to_string())),
         None => (SyncState::default(), None),
     };
-    let SyncState { accounts, books } = state;
+    let SyncState { books, .. } = state;
     rsx! {
         Form {
             if let Some(why) = unread {
                 FieldRow { label: why }
             }
-            FormSection { title: Some(copy::headers::CONTACT_ACCOUNTS.to_owned()),
-                for account in accounts {
-                    AccountRows { key: "{account.id}", account, work }
-                }
-                FieldRow { label: copy::status::CONTACTS_OTHER_ACCOUNTS }
-            }
-            FormSection { title: Some(copy::headers::ADDRESS_BOOKS.to_owned()),
-                for book in books {
-                    BookRow { key: "{book.url}", book, work, removing }
+            if !books.is_empty() {
+                FormSection {
+                    for book in books {
+                        BookRow { key: "{book.url}", book, work, removing }
+                    }
                 }
             }
             AddBook { work }
@@ -187,6 +199,29 @@ pub fn SyncPage(edits: Signal<u64>) -> Element {
                     ),
                 ],
             }
+        }
+    }
+}
+
+/// The contacts of `account`, on its page: nothing for one whose provider has none.
+#[component]
+pub fn AccountContacts(account: AccountId, work: Work) -> Element {
+    let found = use_resource(move || {
+        let _ = (work.edits)();
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
+        async move { mail_ui_kit::live::client().contact_sync().state().await }
+    });
+    let synced = found.read().as_ref().and_then(|state| {
+        // A state that cannot be read offers no switch; Address Books says why.
+        let accounts = &state.as_ref().ok()?.accounts;
+        accounts.iter().find(|synced| synced.id == account).cloned()
+    });
+    let Some(synced) = synced else {
+        return rsx! {};
+    };
+    rsx! {
+        FormSection {
+            AccountRows { account: synced, work }
         }
     }
 }
@@ -239,7 +274,7 @@ fn AccountRows(account: SyncedAccount, work: Work) -> Element {
     let again = id.clone();
     rsx! {
         FieldRow {
-            label: TextLine::from(address.clone()),
+            label: copy::fields::SYNC_CONTACTS,
             help: Some(TextLine::from(status)),
             Toggle {
                 label: copy::aria::sync_contacts_of(&address),

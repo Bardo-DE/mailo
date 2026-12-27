@@ -24,10 +24,10 @@ pub const NO_RESULTS: &str = "No results";
 pub const TYPE_A_LABEL: &str = "Type a name to create a label.";
 pub const TYPE_AN_ADDRESS: &str = "Type an address to forward to.";
 pub const NO_VIPS: &str = "No VIPs yet";
-/// Settings › Accounts › Other Keys, with nothing on it.
+/// Settings › Privacy › Other Keys, with nothing on it.
 pub const NO_OTHER_KEYS: &str = "No other keys or certificates yet";
-/// Settings › Accounts, Signatures, Rules, Vacation Reply and Notifications with no account to
-/// show or switch, beside an Add Account….
+/// Settings › Account, Signatures, Rules and Vacation Reply with no account to show, beside an
+/// Add Account….
 pub const ADD_AN_ACCOUNT_FIRST: &str = "Add an account first.";
 
 /// The list with nothing left in it once the quick filter's toggles narrowed it.
@@ -104,3 +104,5 @@ pub const DRAFT_ELSEWHERE: &str = "That draft is open in another window.";
 /// Over a page whose draft was changed or removed under it while it had unsaved words.
 pub const DRAFT_KEPT_APART: &str =
     "This draft was changed or removed elsewhere. Yours is kept here.";
+/// The Signatures page of an account that sends no mail.
+pub const ACCOUNT_SENDS_NONE: &str = "This account doesn’t send mail.";

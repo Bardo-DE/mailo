@@ -1,6 +1,6 @@
 //! OpenPGP and S/MIME in the window: a protected message opened in the reader and said in plain
 //! words, the passphrase asked for inline, and the keys and certificates Settings lists: an
-//! account's own on its page, every other on Other Keys under Accounts.
+//! account's own on its page, every other on Other Keys under Privacy.
 //!
 //! What a message is — signed, encrypted, by whom — is [`mail_core::client::pgp`]'s and [`mail_core::client::smime`]'s,
 //! the modules `mailo show`, `mailo pgp` and `mailo smime` use, so the window and the command

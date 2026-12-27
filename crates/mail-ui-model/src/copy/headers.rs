@@ -30,7 +30,6 @@ pub const TOP_RESULTS: &str = "Top results";
 pub const FROM_SERVER: &str = "Server";
 
 // Settings › General's group, and Privacy's.
-pub const NOTIFY_FOR_ACCOUNTS: &str = "Notify for accounts";
 /// Settings › General: how the window looks.
 pub const APPEARANCE: &str = "Appearance";
 pub const MAIL: &str = "Mail";
@@ -95,7 +94,5 @@ pub const INCOMING: &str = "Incoming";
 pub const OUTGOING: &str = "Outgoing";
 pub const SIGN_IN: &str = "Sign in";
 
-// Settings › Contacts › Contact Sync.
-pub const CONTACT_ACCOUNTS: &str = "Accounts";
-pub const ADDRESS_BOOKS: &str = "Address books";
+// Settings › Contacts › Address Books.
 pub const ADD_ADDRESS_BOOK: &str = "Add address book";

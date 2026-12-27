@@ -27,6 +27,7 @@ pub const TIDY_UP: &str = "Tidy Up";
 pub const SETTINGS: &str = "Settings";
 pub const GENERAL: &str = "General";
 pub const ACCOUNTS: &str = "Accounts";
+pub const ACCOUNT: &str = "Account";
 pub const SPACES: &str = "Spaces";
 pub const COMPOSING: &str = "Composing";
 pub const VIEWING: &str = "Viewing";
@@ -42,7 +43,7 @@ pub const TRUSTED_SENDERS: &str = "Trusted Senders";
 pub const NOT_WARNED_ABOUT: &str = "Not Warned About";
 /// The page of the VIPs under Notifications, and the row that opens it.
 pub const VIPS: &str = "VIPs";
-/// The page of the keys and certificates no account here owns, under Accounts.
+/// The page of the keys and certificates no account here owns, under Privacy.
 pub const OTHER_KEYS: &str = "Other Keys";
 /// A rule's page before it is kept.
 pub const NEW_RULE: &str = "New Rule";
@@ -111,7 +112,7 @@ pub fn not_added(provider: &str) -> String {
 }
 
 /// The page of Settings › Contacts that says which servers the book is kept in step with.
-pub const CONTACT_SYNC: &str = "Contact Sync";
+pub const ADDRESS_BOOKS: &str = "Address Books";
 
 pub const PROFILES: &str = "Profiles";
 pub const NEW_PROFILE: &str = "New Profile";

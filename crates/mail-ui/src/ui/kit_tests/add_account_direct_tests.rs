@@ -453,7 +453,7 @@ async fn added_joining(join: Join) -> String {
 }
 
 /// Accounts and Spaces are apart: an account added from a Space joins it, and one added from
-/// Settings › Accounts joins no Space, though it is added all the same.
+/// Settings joins no Space, though it is added all the same.
 #[tokio::test]
 async fn an_account_added_joins_the_space_it_was_added_from_or_none() {
     let tile = "aria-label=\"you@example.test\"";

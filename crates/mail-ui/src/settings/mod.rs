@@ -1,6 +1,6 @@
-//! Settings: the window of pages (General, Accounts, Contacts, Spaces, Composing, Viewing,
-//! Notifications, Privacy, Junk Mail, Rules, Vacation Reply and Keyboard), and the parts only it
-//! draws: the rules and the vacation reply, the address book's page, the keyboard's page and the
+//! Settings: the window of pages (an account's: Account, Signatures, Rules and Vacation Reply; and
+//! mailo's: General, Contacts, Spaces, Profiles, Composing, Viewing, Notifications, Privacy, Junk
+//! Mail and Keyboard), and the parts only it draws: the rules and the vacation reply, the address book's page, the keyboard's page and the
 //! default mail program's row and question.
 //!
 //! It sits beside the window's other parts and below the window: it names `mail-ui-kit` and the

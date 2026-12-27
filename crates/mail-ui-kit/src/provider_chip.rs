@@ -7,8 +7,6 @@ use mail_core::client::provider::Provider;
 use mail_core::client::provider::icon::Loaded;
 use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
 use ui_components::prelude::*;
-use ui_components::root::common::Common;
-use ui_components::root::pass_through::ExtraClass;
 use ui_components::style::tokens::control_size::ControlSize;
 
 use crate::data::AccountRow;
@@ -155,27 +153,6 @@ pub fn ProvChip(provider: Provider) -> Element {
     rsx! {
         ProviderMark { provider: mark_of(provider), size: ControlSize::Small, style }
     }
-}
-
-/// What leads an account's row in Settings (Accounts, Vacation Reply): its provider's mark, or the
-/// mark of mail kept on this computer, a row's tile wide
-/// (`acct-mark`, `style/parts.css`).
-pub fn account_mark(row: &AccountRow) -> RowLeading {
-    let provider = mail_core::client::provider::provider(&row.plan);
-    let mark = if row.is_local() {
-        MarkProvider::Local
-    } else {
-        mark_of(provider)
-    };
-    let style = mark_style(provider, MarkAt::List);
-    RowLeading::Element(rsx! {
-        ProviderMark {
-            provider: mark,
-            size: ControlSize::Regular,
-            style,
-            common: Common { extra_class: ExtraClass::parse(css::acct_mark).ok(), ..Common::default() },
-        }
-    })
 }
 
 /// Which account a conversation is on: its provider's mark, and the account's name in its tip.

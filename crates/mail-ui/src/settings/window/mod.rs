@@ -3,21 +3,22 @@
 //! already open. Laid out as Settings lays out a program's page: a sidebar of pages, each a column
 //! of titled groups of rows.
 //!
-//! Pages: General, Accounts, Contacts, Signatures, Spaces, Profiles, Composing, Viewing, Notifications, Privacy, Junk Mail, Rules,
-//! Vacation Reply and Keyboard. General, Composing, Viewing, Notifications, Privacy and Junk Mail draw
-//! mailo's settings schema (`mail_ui_model::settings`) as groups of rows ([`pages`], each row a key's,
-//! drawn by [`keys`]), the same keys Settings draws on mailo's page and writes to the same
-//! `mailo/settings.toml`. Accounts lists each account, whose row pushes its own page into the
-//! pane ([`account`]): its mail kept here, its encryption keys, and its removal. Signatures lists
-//! every address's signatures, each written in the composer's body on a page of its own
-//! ([`signatures`]). Rules and Keyboard are drawn by their
-//! modules (`rules`, `keyboard`). A page that has pages of its own pushes them, as System
-//! Settings does, with the UI kit's `PaneStack`; a sheet is only for making something or asking
-//! before something goes. Spaces lists each Space, whose row pushes its page: its name, colour,
-//! theme and accounts, and its deletion ([`spaces`]); the Space's menu, a right click on the
-//! Space's name, is the quick way to the same, and its Edit Space… opens the Space's page here
-//! ([`open_space`]). Contacts is the address book: every person's card and every group, each
-//! on a page of its own. A person is edited from their name in mail.
+//! At the head of the sidebar are the accounts, as the tiles they are in the main window
+//! ([`tiles`]). Under them the pages of the account whose tile is pressed: Account ([`account`]: its
+//! mail kept here, its notices and contacts, its servers and keys, and its removal), Signatures,
+//! Rules and Vacation Reply. Then mailo's own: General, Contacts, Spaces, Profiles, Composing,
+//! Viewing, Notifications, Privacy, Junk Mail and Keyboard. All are always listed; on a page of
+//! mailo's the tiles stand back, so what a page changes is seen and not remembered.
+//!
+//! General, Composing, Viewing, Notifications, Privacy and Junk Mail draw mailo's settings schema
+//! (`mail_ui_model::settings`) as groups of rows ([`pages`], each row a key's, drawn by [`keys`]), the
+//! same keys Settings draws on mailo's page and writes to the same `mailo/settings.toml`. A page
+//! that has pages of its own pushes them, as System Settings does, with the UI kit's `PaneStack`; a
+//! sheet is only for making something or asking before something goes. Spaces lists each Space,
+//! whose row pushes its page: its name, colour, theme and accounts, and its deletion ([`spaces`]);
+//! the Space's menu, a right click on the Space's name, is the quick way to the same, and its Edit
+//! Space… opens the Space's page here ([`open_space`]). Contacts is the address book: every
+//! person's card and every group, each on a page of its own.
 //!
 //! Every way into one of those pages from the main window (⌘K, the composer's bar) opens the
 //! window on that page, or turns the open window to it ([`open_at`]), and the composer's way to
@@ -33,8 +34,7 @@
 //! open: the UI kit's harness has no event loop to open a window on.
 
 pub mod account;
-pub mod account_list;
-pub mod accounts;
+pub mod adding;
 pub mod calendar;
 pub mod keys;
 pub mod offline;
@@ -46,6 +46,7 @@ pub mod root;
 pub mod rows;
 pub mod spaces;
 pub mod syncing;
+pub mod tiles;
 pub mod vips;
 
 pub use account::Seams as AccountSeams;
@@ -57,8 +58,8 @@ use crate::settings::unsaved::leave;
 use dioxus::prelude::*;
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAsked, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::{
-    AccountStep, AccountsPane, ContactsPage, PageId, ProfileStep, ProfilesPane, RulesAt, Shell,
-    SignaturesAt, SpacesPage, VacationAt,
+    AccountStep, ContactsPage, PageId, ProfileStep, ProfilesPane, RulesAt, Shell, SignaturesAt,
+    SpacesPage,
 };
 use mail_ui_model::copy;
 use std::cell::RefCell;
@@ -129,12 +130,13 @@ pub fn go(shell: Signal<Shell>, page: PageId) {
 fn turn(mut shell: Signal<Shell>, page: PageId) {
     let mut write = shell.write();
     write.settings = Some(page);
-    if write.accounts_pane.step != AccountStep::Removing {
-        write.accounts_pane = AccountsPane::default();
+    // Only the question is taken back. A removal under way goes on, and one refused is said when
+    // its account's page is next shown, until its dialog is closed.
+    if matches!(write.account_step, AccountStep::Asking(_)) {
+        write.account_step = AccountStep::Showing;
     }
     write.rules_pane = PanePath::new(RulesAt::List);
     write.signatures_pane = PanePath::new(SignaturesAt::List);
-    write.vacation_pane = PanePath::new(VacationAt::List);
     write.spaces_pane = PanePath::new(SpacesPage::List);
     write.contacts_pane = PanePath::new(ContactsPage::List);
     if write.profiles_pane.step != ProfileStep::Removing {
@@ -142,15 +144,12 @@ fn turn(mut shell: Signal<Shell>, page: PageId) {
     }
 }
 
-/// Turn this Settings window to `at`: a page, an account's page over Accounts, or a Space's
-/// over Spaces.
+/// Turn this Settings window to `at`: a page, a page of one account's, or a Space's over
+/// Spaces.
 pub fn go_to(shell: Signal<Shell>, at: SettingsAt) {
     leave(move || match at.clone() {
         SettingsAt::Page(page) => turn(shell, page),
-        SettingsAt::Account(account) => {
-            turn(shell, PageId::ACCOUNTS);
-            accounts::push(shell, account);
-        }
+        SettingsAt::Account(account, page) => tiles::turn_to(shell, account, page),
         SettingsAt::Space(space) => {
             turn(shell, PageId::SPACES);
             spaces::push(shell, space);
@@ -191,51 +190,65 @@ fn open_window(root: fn() -> Element) {
     }
 }
 
-/// The window's content: the sidebar of pages beside the page shown, which scrolls.
-#[component]
-pub fn SettingsView(shell: Signal<Shell>) -> Element {
+/// The page `shell` shows: General until one is asked for, and for an id no page has.
+fn shown(shell: Signal<Shell>) -> &'static dyn page::Page {
     let current = shell.read().settings.unwrap_or_default();
-    let items: Vec<ListItem<PageId>> = PAGES
+    PAGES
         .iter()
         .copied()
-        .map(|each| {
-            let id = each.id();
-            let selection = id == current;
-            ListItem::row(
-                id,
-                each.name(),
-                rsx! {
-                    Row {
-                        title: TextLine::from(each.name()),
-                        leading: RowLeading::Icon(each.icon()),
-                        state: ui_components::base::vocab::RowState { selection, ..Default::default() },
-                        common: ui_components::root::common::Common {
-                            aria_label: Some(each.name().to_owned()),
-                            ..Default::default()
-                        },
-                        onclick: move |_| go(shell, id),
-                    }
-                },
-            )
-        })
-        .collect();
-    let shown = PAGES.iter().copied().find(|each| each.id() == current);
+        .find(|each| each.id() == current)
+        .unwrap_or(&page::General)
+}
+
+/// The window's content: the sidebar, the accounts' tiles over the pages, beside the page shown, which scrolls.
+#[component]
+pub fn SettingsView(shell: Signal<Shell>) -> Element {
+    let page = shown(shell);
+    let current = page.id();
+    let row = |each: &'static dyn page::Page| {
+        let id = each.id();
+        let selection = id == current;
+        ListItem::row(
+            id,
+            each.name(),
+            rsx! {
+                Row {
+                    title: TextLine::from(each.name()),
+                    leading: RowLeading::Icon(each.icon()),
+                    state: ui_components::base::vocab::RowState { selection, ..Default::default() },
+                    common: ui_components::root::common::Common {
+                        aria_label: Some(each.name().to_owned()),
+                        ..Default::default()
+                    },
+                    onclick: move |_| go(shell, id),
+                }
+            },
+        )
+    };
+    let of = |covers: page::Covers| {
+        let pages = PAGES.iter().copied();
+        SidebarSection::List(
+            pages
+                .filter(|each| each.covers() == covers)
+                .map(row)
+                .collect(),
+        )
+    };
     rsx! {
         div { class: css::settings,
             Sidebar::<PageId> {
                 label: TITLE,
                 // The window's flat tint, painted by `.settings`, shows through.
                 fill: ui_components::components::chrome::sidebar_model::SidebarFill::Clear,
-                sections: vec![SidebarSection::List(items)],
+                header: rsx! { tiles::AccountTiles { shell } },
+                sections: vec![of(page::Covers::Account), of(page::Covers::Mailo)],
                 cursor: Some(current),
                 onselect: move |next: PageId| go(shell, next),
             }
             div {
                 class: "{css::settings_scroll} {css::settings_page}",
-                "data-page": shown.map(|each| each.name()),
-                if let Some(page) = shown {
-                    {page.body(shell)}
-                }
+                "data-page": page.name(),
+                {page.body(shell)}
             }
         }
     }

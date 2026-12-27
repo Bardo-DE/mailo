@@ -7,7 +7,7 @@ use ui_harness::Harness;
 
 use super::drive::{Drive, Key};
 use super::hands::{click, ms, scroll_to, type_text, until};
-use super::window::{Window, account};
+use super::window::Window;
 
 /// What carries `label` as its accessible name.
 fn labelled(label: &str) -> String {
@@ -33,9 +33,6 @@ fn value(h: &Harness, field: &str) -> Option<String> {
 /// New Rule opens in its name; Escape leaves the name, then asks before the rule is dropped, as
 /// the sidebar does; Keep Editing keeps what was typed and Discard Changes lets it go.
 fn drop_a_new_rule(settings: &mut Harness) {
-    let row = format!("#rules-pane-open-{}", account());
-    until(settings, "the account is listed", |h| h.count(&row) == 1);
-    click(settings, &row);
     let new = labelled(copy::controls::NEW_RULE);
     until(settings, "the account's rules open", |h| h.count(&new) == 1);
     click(settings, &new);
@@ -97,10 +94,7 @@ fn new_pages_and_new_fields_take_the_keyboard() {
             type_text(settings, "Work stuff");
             assert_eq!(value(settings, &name).as_deref(), Some("Work stuff"));
         });
-        window.in_settings(copy::titles::ACCOUNTS, |settings| {
-            let row = format!("#accounts-pane-open-{}", account());
-            until(settings, "the account is listed", |h| h.count(&row) == 1);
-            click(settings, &row);
+        window.in_settings(copy::titles::ACCOUNT, |settings| {
             let add = "#account-add-alias";
             until(settings, "the account's page offers an alias", |h| {
                 h.count(add) == 1
@@ -116,7 +110,7 @@ fn new_pages_and_new_fields_take_the_keyboard() {
             until(settings, "Escape leaves the field", |h| {
                 !h.is_focused(&name)
             });
-            settings.key(Key::Escape);
+            click(settings, &labelled(copy::titles::RULES));
             until(settings, "leaving the account asks", asks);
         });
     });

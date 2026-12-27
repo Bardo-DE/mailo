@@ -1,6 +1,6 @@
-//! An account's own page in Settings' Accounts pane, pushed over the list as System Settings
-//! pushes an Internet Account: whether all its mail is downloaded ([`super::offline`]), how often
-//! it is checked and how far back ([`super::syncing`]), the name it sends as and its aliases
+//! Settings' Account page, of the account whose tile is pressed ([`super::tiles`]): whether all its
+//! mail is downloaded ([`super::offline`]), how often it is checked and how far back
+//! ([`super::syncing`]), whether its new mail is announced, its contacts' sync, the name it sends as and its aliases
 //! ([`sends_as`]), its servers and sign-in, its own keys and certificates (`pgp::keys`), and,
 //! last and alone, Remove Account….
 //!
@@ -15,7 +15,7 @@
 //! how much mail goes and whether the server still has it. Only the
 //! confirming button removes; Escape and Cancel leave the page as it was. A removal is waited for by
 //! a task of the window's, so turning to another page does not cut it short. When it is done the offline setting forgets the account, the store
-//! has moved and the pane goes back to the list: the links, the lists, the Spaces and the pressed
+//! has moved and the page is the first account's: the links, the lists, the Spaces and the pressed
 //! tile follow it, as they do for an account removed with `mailo account remove`. What the page
 //! says is [`words`]'s.
 
@@ -23,8 +23,8 @@ pub mod edit;
 pub mod sends_as;
 pub mod words;
 
+use crate::settings::contacts::sync::{AccountContacts, Work, use_work};
 use crate::settings::css;
-use crate::settings::unsaved::leave;
 use dioxus::prelude::*;
 use futures_util::future::BoxFuture;
 use mail_core::client::Storage;
@@ -36,7 +36,7 @@ use mail_ui_kit::need::{Need, Needing, use_needs};
 use mail_ui_kit::pgp::keys::Whose;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::SIGN_IN;
-use mail_ui_kit::view::{AccountStep, AccountsPage, Shell};
+use mail_ui_kit::view::{AccountStep, Shell};
 use mail_ui_model::copy;
 use std::sync::Arc;
 use ui_components::components::content::label::Label;
@@ -172,50 +172,23 @@ pub fn row_of(rows: &[AccountRow], account: &AccountId) -> Option<AccountRow> {
 
 /// Move the page to `step`.
 fn to(mut shell: Signal<Shell>, step: AccountStep) {
-    shell.write().accounts_pane.step = step;
+    shell.write().account_step = step;
 }
 
-/// Back one page, as the back button, Escape and ⌘[ ask: from an account's page to the list.
-/// Nothing while the question is up (the alert answers Escape itself) or a removal is under way.
-pub fn back(shell: Signal<Shell>) {
-    let step = shell.peek().accounts_pane.step.clone();
-    match step {
-        AccountStep::Asking | AccountStep::Removing => {}
-        AccountStep::Showing | AccountStep::Refused(_) => leave(move || {
-            let mut shell = shell;
-            let mut write = shell.write();
-            let popped = write.accounts_pane.path.popped();
-            write.accounts_pane.path = popped;
-            write.accounts_pane.step = AccountStep::Showing;
-        }),
-    }
-}
-
-/// Show the list: the account's page has nothing left to show. A removal under way goes back
-/// to it on its own.
-fn to_list(mut shell: Signal<Shell>) {
-    if shell.peek().accounts_pane.step == AccountStep::Removing {
-        return;
-    }
-    let mut write = shell.write();
-    write.accounts_pane.path = PanePath::new(AccountsPage::List);
-    write.accounts_pane.step = AccountStep::Showing;
-}
-
-/// The confirming button: remove the account, which takes how it was synced with it, and go back
-/// to the list.
+/// The confirming button: remove the account, which takes how it was synced with it. Its page is
+/// then the first account's.
 fn confirm(mut shell: Signal<Shell>, account: AccountId) {
-    if shell.peek().accounts_pane.step != AccountStep::Asking {
+    if shell.peek().account_step != AccountStep::Asking(account.clone()) {
         return;
     }
     let Some(client) = mail_ui_kit::live::try_client() else {
         return;
     };
-    to(shell, AccountStep::Removing);
+    to(shell, AccountStep::Removing(account.clone()));
     let removing = account.clone();
     // The client forgets the secrets and then the account's mail in a task of its own, which a
     // caller that stops waiting does not cut short. The task that waits is the window's, not the
-    // page's, so the pane still turns when the page was left mid-removal.
+    // page's, so the removal is followed to its end when the page was left meanwhile.
     dioxus::core::spawn_forever(async move {
         let net = client.net();
         let removed = survive("removing an account", net.remove_account(removing)).await;
@@ -226,13 +199,12 @@ fn confirm(mut shell: Signal<Shell>, account: AccountId) {
         match removed {
             Ok(_) => {
                 let mut write = shell.write();
-                write.accounts_pane.step = AccountStep::Showing;
-                if *write.accounts_pane.path.current() == AccountsPage::Account(account) {
-                    let popped = write.accounts_pane.path.popped();
-                    write.accounts_pane.path = popped;
+                write.account_step = AccountStep::Showing;
+                if write.settings_account.as_ref() == Some(&account) {
+                    write.settings_account = None;
                 }
             }
-            Err(error) => to(shell, AccountStep::Refused(words::refused(&error))),
+            Err(error) => to(shell, AccountStep::Refused(account, words::refused(&error))),
         }
     });
 }
@@ -276,30 +248,33 @@ fn use_storage(
     (*read.read()).flatten()
 }
 
-/// The account's page, under the pane's header, which names it.
+/// The element id of the page's pane.
+const PANE: &str = "account-pane";
+
+/// Settings' Account page: the account Settings is on.
 #[component]
-pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
-    // Read again when an account comes or goes.
-    let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
+pub fn Account(shell: Signal<Shell>) -> Element {
+    // Held here and not by the account's own page, which goes as another account's is shown.
+    let contacts = use_work(use_signal(|| 0_u64));
+    let draw = use_callback(move |row: AccountRow| rsx! { AccountPage { shell, row, contacts } });
+    rsx! {
+        super::tiles::AccountPane { shell, id: PANE, title: copy::titles::ACCOUNT, draw }
+    }
+}
+
+/// An account's settings, under the pane's header.
+#[component]
+fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element {
+    let account = row.id.clone();
     // Whether the account waits for the person: the first window knows, and says so to this one.
     let waiting = use_needs();
     let rows = use_account_rows();
     let storage = use_storage(account.clone(), rows, waiting);
-    let row = row_of(&rows.read(), &account);
-    // Removed from elsewhere while the page was shown: the pane goes back to the list. Not before
-    // the accounts are read, which a window asked onto the page opens ahead of.
-    let read = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
-    let gone = row.is_none() && read.read().value().is_some();
-    use_effect(use_reactive!(|gone| {
-        if gone {
-            to_list(shell);
-        }
-    }));
     // How many messages the account holds offline, read while the removal is asked for.
     let offline = use_resource({
         let account = account.clone();
         move || {
-            let asking = shell.read().accounts_pane.step == AccountStep::Asking;
+            let asking = shell.read().account_step == AccountStep::Asking(account.clone());
             let account = account.clone();
             async move {
                 if !asking {
@@ -320,25 +295,23 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
             }
         }
     });
-    let Some(row) = row else {
-        return rsx! {};
-    };
-    let step = shell.read().accounts_pane.step.clone();
+    let step = shell.read().account_step.clone();
     let name = row.shown();
     let need = waiting
         .read()
         .iter()
         .find(|(id, _)| *id == account)
         .map(|(_, need)| *need);
+    // A removal is this page's only when it is of this account.
     let refused = match &step {
-        AccountStep::Refused(why) => Some(why.clone()),
-        AccountStep::Showing | AccountStep::Asking | AccountStep::Removing => None,
+        AccountStep::Refused(of, why) if *of == account => Some(why.clone()),
+        _ => None,
     };
-    let asking = (step == AccountStep::Asking).then(|| {
+    let asking = (step == AccountStep::Asking(account.clone())).then(|| {
         let held = (*offline.read()).unwrap_or(0);
         words::asking(&row.address, held, &row.plan.incoming)
     });
-    let removing = if step == AccountStep::Removing {
+    let removing = if matches!(&step, AccountStep::Removing(_)) {
         Availability::Busy
     } else {
         Availability::Enabled
@@ -367,7 +340,9 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
                 FormSection {
                     super::offline::DownloadAll { row: row.clone() }
                     super::syncing::Syncing { row: row.clone() }
+                    Notified { row: row.clone() }
                 }
+                AccountContacts { account: account.clone(), work: contacts }
             }
             if !row.is_local() {
                 edit::About { row: row.clone() }
@@ -399,7 +374,10 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
                     destructive: true,
                     common: Common { aria_label: Some(format!("Remove {name}")), ..Common::default() },
                     availability: removing,
-                    onclick: on_primary(move || to(shell, AccountStep::Asking)),
+                    onclick: on_primary({
+                        let account = account.clone();
+                        move || to(shell, AccountStep::Asking(account.clone()))
+                    }),
                 }
             }
         }
@@ -423,6 +401,40 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
                     ),
                 ],
             }
+        }
+    }
+}
+
+/// Whether the account's new mail is announced: off adds its address to
+/// `notifications.muted_accounts`, in lowercase, and on takes it out.
+#[component]
+fn Notified(row: AccountRow) -> Element {
+    let mut failed = use_signal(|| None::<String>);
+    let address = row.address.to_lowercase();
+    let muted = mail_ui_kit::prefs::current()
+        .notifications
+        .muted_accounts
+        .contains(&address);
+    rsx! {
+        FieldRow { label: copy::fields::NOTIFY_OF_NEW_MAIL,
+            Toggle {
+                label: copy::fields::NOTIFY_OF_NEW_MAIL,
+                value: if muted { Check::Off } else { Check::On },
+                onchange: move |next| {
+                    let address = address.clone();
+                    let changed = mail_ui_kit::prefs::change(move |settings| {
+                        let list = &mut settings.notifications.muted_accounts;
+                        list.retain(|kept| *kept != address);
+                        if next == Check::Off {
+                            list.push(address);
+                        }
+                    });
+                    failed.set(changed.err());
+                },
+            }
+        }
+        if let Some(why) = failed() {
+            Problem { title: copy::titles::NOT_SAVED, why, onclose: move |()| failed.set(None) }
         }
     }
 }

@@ -14,7 +14,7 @@
 //! member added from the field under the members, one taken out by its row's Remove. Every
 //! write moves the pane's `edits`, which the pages read, so what they list follows.
 
-use super::sync::SyncPage;
+use super::sync::BooksPage;
 use crate::settings::css;
 use crate::settings::field::leave_field;
 use crate::settings::unsaved::{Edits, leave, use_unsaved};
@@ -51,8 +51,8 @@ const STACK: &str = "contacts-pane";
 /// The element id of the New Contact row, where the keyboard goes back to from a new card.
 pub const NEW_ROW: &str = "contacts-pane-new";
 
-/// The element id of the Contact Sync row.
-pub const SYNC_ROW: &str = "contacts-pane-sync";
+/// The element id of the Address Books row.
+pub const BOOKS_ROW: &str = "contacts-pane-books";
 
 /// The element id of the row that opens `page`, where the keyboard goes back to.
 fn row_id(page: &ContactsPage) -> Option<String> {
@@ -61,7 +61,7 @@ fn row_id(page: &ContactsPage) -> Option<String> {
         ContactsPage::Person(id) => Some(format!("contacts-pane-card-{}", key_of(&id.0))),
         ContactsPage::NewPerson => Some(NEW_ROW.to_owned()),
         ContactsPage::Group(id) => Some(format!("contacts-pane-group-{}", key_of(&id.0))),
-        ContactsPage::Sync => Some(SYNC_ROW.to_owned()),
+        ContactsPage::Books => Some(BOOKS_ROW.to_owned()),
     }
 }
 
@@ -134,7 +134,7 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
             let name = match &top {
                 ContactsPage::Person(id) => book::card(&client, id).await.map(|card| card.name),
                 ContactsPage::Group(id) => book::group(&client, id).await.map(|group| group.name),
-                ContactsPage::List | ContactsPage::NewPerson | ContactsPage::Sync => None,
+                ContactsPage::List | ContactsPage::NewPerson | ContactsPage::Books => None,
             };
             (top, name)
         }
@@ -142,7 +142,7 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
     let title = use_callback(move |page: ContactsPage| match page {
         ContactsPage::List => copy::titles::CONTACTS.to_owned(),
         ContactsPage::NewPerson => copy::titles::NEW_CONTACT.to_owned(),
-        ContactsPage::Sync => copy::titles::CONTACT_SYNC.to_owned(),
+        ContactsPage::Books => copy::titles::ADDRESS_BOOKS.to_owned(),
         ContactsPage::Person(_) | ContactsPage::Group(_) => named
             .read()
             .clone()
@@ -156,7 +156,7 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
         ContactsPage::Person(id) => rsx! { CardPage { key: "{id}", shell, edits, id: Some(id) } },
         ContactsPage::NewPerson => rsx! { CardPage { shell, edits, id: None } },
         ContactsPage::Group(id) => rsx! { GroupPage { key: "{id}", shell, edits, made, id } },
-        ContactsPage::Sync => rsx! { SyncPage { edits } },
+        ContactsPage::Books => rsx! { BooksPage { edits } },
     });
     let opener = use_callback(|page: ContactsPage| row_id(&page));
     rsx! {
@@ -268,18 +268,18 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
         },
     )];
     let sync = vec![ListItem::row(
-        SYNC_ROW.to_owned(),
-        copy::titles::CONTACT_SYNC.to_owned(),
+        BOOKS_ROW.to_owned(),
+        copy::titles::ADDRESS_BOOKS.to_owned(),
         rsx! {
             Row {
                 leading: RowLeading::Icon(Icon::Group),
-                title: copy::titles::CONTACT_SYNC,
+                title: copy::titles::ADDRESS_BOOKS,
                 accessory: Accessory::Chevron,
                 size: RowSize::Settings,
-                onclick: move |_| push(shell, ContactsPage::Sync),
+                onclick: move |_| push(shell, ContactsPage::Books),
                 common: Common {
-                    id: Some(SYNC_ROW.to_owned()),
-                    aria_label: Some(copy::titles::CONTACT_SYNC.to_owned()),
+                    id: Some(BOOKS_ROW.to_owned()),
+                    aria_label: Some(copy::titles::ADDRESS_BOOKS.to_owned()),
                     ..Common::default()
                 },
             }
@@ -349,9 +349,9 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
             }
             FormSection {
                 KeyList {
-                    label: copy::titles::CONTACT_SYNC,
+                    label: copy::titles::ADDRESS_BOOKS,
                     items: sync,
-                    onpick: move |_| push(shell, ContactsPage::Sync),
+                    onpick: move |_| push(shell, ContactsPage::Books),
                 }
             }
             FormSection { title: Some(copy::headers::PEOPLE.to_owned()),

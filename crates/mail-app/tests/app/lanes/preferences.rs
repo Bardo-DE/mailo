@@ -21,19 +21,17 @@ use super::window::{INBOX, Window, account, ms, row_of};
 /// Archive's row on the Keyboard page.
 const ARCHIVE: &str = "[data-action=Archive]";
 
-/// The account's row on the Accounts page, and its page's back button.
-fn account_row() -> String {
-    format!("#accounts-pane-open-{}", account())
-}
-const BACK: &str = "#accounts-pane-back-detail";
+/// The row of Privacy that opens the trusted senders, and its page's back button.
+const TRUSTED: &str = "#privacy-pane-open-trusted";
+const BACK: &str = "#privacy-pane-back-detail";
 
-/// Whether only the account's page is drawn, its slide done.
-fn at_account(settings: &Harness) -> bool {
+/// Whether only the pushed page is drawn, its slide done.
+fn at_pushed(settings: &Harness) -> bool {
     settings.count(".ds-pane-stack-page") == 1 && settings.count(BACK) == 1
 }
 
-/// Whether only the list of accounts is drawn.
-fn at_accounts(settings: &Harness) -> bool {
+/// Whether only the pane's root is drawn.
+fn at_root(settings: &Harness) -> bool {
     settings.count(".ds-pane-stack-page") == 1 && settings.count(BACK) == 0
 }
 
@@ -184,28 +182,31 @@ fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_s
             row_of(h, INBOX[1].1).is_none()
         });
 
-        // The account's row pushes its page, the keyboard on its back button; Escape and ⌘[ come
-        // back to the row; Escape on the Remove question answers it and stays on the page.
-        window.in_settings(copy::titles::ACCOUNTS, |settings| {
-            let row = account_row();
-            until(settings, "the account is listed", |h| h.count(&row) == 1);
-            sizes_hold(settings, copy::titles::ACCOUNTS);
-            click(settings, &row);
-            until(settings, "its page is pushed", at_account);
+        // A row pushes its page, the keyboard on its back button; Escape and ⌘[ come back to the
+        // row.
+        window.in_settings(copy::titles::PRIVACY, |settings| {
+            until(settings, "the row is listed", |h| h.count(TRUSTED) == 1);
+            click(settings, TRUSTED);
+            until(settings, "its page is pushed", at_pushed);
             until(settings, "the back button has the keyboard", |h| {
                 h.is_focused(BACK)
             });
             settings.key(Key::Escape);
-            until(settings, "Escape comes back", at_accounts);
-            until(settings, "the row has the keyboard", |h| h.is_focused(&row));
-            click(settings, &row);
+            until(settings, "Escape comes back", at_root);
+            until(settings, "the row has the keyboard", |h| {
+                h.is_focused(TRUSTED)
+            });
+            click(settings, TRUSTED);
             until(settings, "its page is pushed again", |h| {
-                at_account(h) && h.is_focused(BACK)
+                at_pushed(h) && h.is_focused(BACK)
             });
             settings.chord(&[Key::Super], Key::Char('['));
-            until(settings, "⌘[ comes back", at_accounts);
-            click(settings, &row);
-            until(settings, "its page is pushed a third time", at_account);
+            until(settings, "⌘[ comes back", at_root);
+        });
+
+        // Escape on the Remove question answers it and stays on the page.
+        window.in_settings(copy::titles::ACCOUNT, |settings| {
+            sizes_hold(settings, copy::titles::ACCOUNT);
             // Remove Account… is the page's last part, below the servers and the folders.
             scroll_to(settings, ".settings-scroll", ".acct-actions button");
             click(settings, ".acct-actions button");
@@ -214,7 +215,11 @@ fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_s
             settings.key(Key::Escape);
             until(settings, "Escape answers it", |h| h.count(".ds-alert") == 0);
             settings.advance(ms(400));
-            assert!(at_account(settings), "Escape went back past the page");
+            assert_eq!(
+                settings.count(".acct-actions button"),
+                1,
+                "the page was left"
+            );
         });
 
         // Home's grip, dropped on Travel's row: Home goes last, the rows it passes making room.
@@ -384,12 +389,7 @@ fn an_account_s_page_names_pauses_and_shows_its_servers() {
         .await;
         let client = window.client.clone();
         let rt = tokio::runtime::Handle::current();
-        window.in_settings(copy::titles::ACCOUNTS, |settings| {
-            let row = account_row();
-            click(settings, &row);
-            until(settings, "its page is pushed", at_account);
-            sizes_hold(settings, copy::titles::ACCOUNTS);
-
+        window.in_settings(copy::titles::ACCOUNT, |settings| {
             click(settings, "#acct-description");
             type_text(settings, "Work mail");
             settings.key(Key::Tab);

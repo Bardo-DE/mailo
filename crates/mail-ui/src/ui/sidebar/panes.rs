@@ -6,6 +6,7 @@ use dioxus::prelude::*;
 use mail_core::client::query::{self};
 use mail_domain::*;
 use mail_logic::mailbox_filter::{for_role, pending_snooze};
+use mail_ui_kit::account_face::initial;
 use mail_ui_kit::common::tagged;
 use mail_ui_kit::motion::{drag, motion};
 use mail_ui_kit::space::{Pinned, Space};
@@ -98,14 +99,6 @@ fn pin_filter(pin: &Pinned, known: &mail_logic::query::Known<'_>) -> Filter {
             mail_logic::query::parse_with(query, &jiff::tz::TimeZone::system(), known)
         }
     }
-}
-
-/// The first character of `name`, upper-cased, or `?` for an empty name.
-pub(super) fn initial(name: &str) -> char {
-    name.chars()
-        .next()
-        .and_then(|ch| ch.to_uppercase().next())
-        .unwrap_or('?')
 }
 
 /// A sidebar row's face: one letter on the `index`th swatch, the sidebar's rounded square.

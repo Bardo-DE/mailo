@@ -351,7 +351,8 @@ async fn no_key_of_ones_own_offers_to_make_one() {
     assert_eq!(
         ASKED.with(|asked| asked.borrow().asks()),
         [Some(mail_ui_kit::settings_at::SettingsAt::Account(
-            acct_account()
+            acct_account(),
+            mail_ui_kit::view::PageId::ACCOUNT,
         ))]
     );
 }

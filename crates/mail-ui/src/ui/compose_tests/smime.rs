@@ -226,7 +226,8 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
     assert_eq!(
         ASKED.with(|asked| asked.borrow().asks()),
         [Some(mail_ui_kit::settings_at::SettingsAt::Account(
-            acct_account()
+            acct_account(),
+            mail_ui_kit::view::PageId::ACCOUNT,
         ))]
     );
 

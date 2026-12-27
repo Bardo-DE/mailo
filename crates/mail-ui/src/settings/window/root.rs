@@ -56,7 +56,7 @@ fn SettingsShell(slots: Slots) -> Element {
         let dirs = dirs.clone();
         move || Shell {
             settings: Some(first.page()),
-            accounts_pane: first.pane(),
+            settings_account: first.account(),
             spaces_pane: first.spaces_pane(),
             contacts_pane: first.contacts_pane(),
             keymap: dirs
@@ -129,28 +129,22 @@ fn SettingsShell(slots: Slots) -> Element {
             mail_ui_kit::motion::key(&key, true, false, shell);
         }
         // Escape with the keyboard outside a pane (on the window itself, or the sidebar) still goes
-        // back from a page pushed in the accounts' panes; inside one the pane's stack took it.
+        // back from a page pushed in a pane; inside one the pane's stack took it.
         if key == "Escape" {
-            let (page, accounts, rules, signatures, reply) = {
+            let (page, rules, signatures) = {
                 let shell = shell.read();
                 (
                     shell.settings,
-                    !shell.accounts_pane.path.is_root(),
                     !shell.rules_pane.is_root(),
                     !shell.signatures_pane.is_root(),
-                    !shell.vacation_pane.is_root(),
                 )
             };
-            if page == Some(PageId::ACCOUNTS) && accounts {
-                super::account::back(shell);
-            } else if page == Some(PageId::RULES) && rules {
+            if page == Some(PageId::RULES) && rules {
                 crate::settings::rules::back(shell);
             } else if page == Some(PageId::SIGNATURES) && signatures {
                 let mut shell = shell;
                 let popped = shell.peek().signatures_pane.popped();
                 shell.write().signatures_pane = popped;
-            } else if page == Some(PageId::VACATION) && reply {
-                crate::settings::rules::vacation_back(shell);
             }
         }
         let space_pushed = !shell.read().spaces_pane.is_root();

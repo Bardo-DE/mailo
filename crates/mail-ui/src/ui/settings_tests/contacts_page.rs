@@ -223,10 +223,19 @@ async fn contact_sync_is_turned_on_from_its_switch() {
             .with_vault(vault.clone())
             .with_clients(clients.clone())
     }));
-    let (mut dom, seen) = opened_on(&built, PageId::CONTACTS).await;
-    let row = seen.one("id", crate::settings::contacts::page::SYNC_ROW);
-    let seen = click(&mut dom, row).merge(settled(&mut dom).await);
-    let switch = seen.one("id", &crate::settings::contacts::sync::switch_id(&account));
+    let (mut dom, seen) = opened_on(&built, PageId::ACCOUNT).await;
+    let tile = seen.one("aria-label", address);
+    let mut seen = seen.merge(click(&mut dom, tile));
+    let switch = crate::settings::contacts::sync::switch_id(&account);
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut seen,
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        |dom| dioxus_ssr::render(dom).contains(&switch),
+    )
+    .await;
+    let switch = seen.one("id", &switch);
     let clicked = click(&mut dom, switch);
     let mut seen = seen.merge(clicked);
     until(&mut dom, &mut seen, async || {
@@ -240,7 +249,7 @@ async fn contact_sync_is_turned_on_from_its_switch() {
 async fn add_address_book_says_which_field_is_empty() {
     let built = work().await;
     let (mut dom, seen) = opened_on(&built, PageId::CONTACTS).await;
-    let row = seen.one("id", crate::settings::contacts::page::SYNC_ROW);
+    let row = seen.one("id", crate::settings::contacts::page::BOOKS_ROW);
     let seen = click(&mut dom, row).merge(settled(&mut dom).await);
     let address = type_into(
         &mut dom,

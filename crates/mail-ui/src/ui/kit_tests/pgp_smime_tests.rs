@@ -321,7 +321,7 @@ fn each_certificate_problem_is_named_in_amber_and_says_what_it_means() {
         (
             CertProblem::Untrusted,
             "Untrusted: no authority you trust issued its certificate, so anyone could have \
-             made it. Trust it in Other Keys (Settings › Accounts) only after checking with \
+             made it. Trust it in Other Keys (Settings › Privacy) only after checking with \
              its owner",
         ),
         (

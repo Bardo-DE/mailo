@@ -238,7 +238,7 @@ pub const IMPORT_KEY: &str = "Import Key…";
 /// The same for an S/MIME message.
 pub const IMPORT_CERTIFICATE: &str = "Import Certificate…";
 
-// Settings › Contacts › Contact Sync.
+// Contact sync: Settings › Account, and Contacts › Address Books.
 pub const SYNC_NOW: &str = "Sync Now";
 pub const SIGN_IN_FOR_CONTACTS: &str = "Sign In…";
 pub const REMOVE_BOOK: &str = "Remove…";

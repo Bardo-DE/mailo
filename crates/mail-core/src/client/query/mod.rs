@@ -300,8 +300,16 @@ impl Query for UnsentReplies {
     }
 }
 
-/// Whether an account in a scope has a vacation reply on now: `None` with none, else when the
-/// last of them ends, itself `None` when one has no end.
+/// A vacation reply that is on now in a scope: `None` with none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Replying {
+    /// The first account with one on.
+    pub account: AccountId,
+    /// When the last of them ends; `None` when one has no end.
+    pub until: Option<Timestamp>,
+}
+
+/// The vacation replies on now in a scope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VacationOn(pub Scope);
 
@@ -310,7 +318,7 @@ impl Query for VacationOn {
         crate::client::live::bucket_of(&self.0)
     }
 
-    type Output = Option<Option<Timestamp>>;
+    type Output = Option<Replying>;
 
     /// The clock too: a reply starts and ends at its times.
     fn reads(&self, changed: &Changed) -> bool {
@@ -318,7 +326,7 @@ impl Query for VacationOn {
     }
 
     async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Self::Output, ClientError> {
-        let mut on: Option<Option<Timestamp>> = None;
+        let mut on: Option<Replying> = None;
         for account in accounts_in(read, &self.0).await? {
             let Some(reply) = mail_store::rule::vacation(read, &account).await? else {
                 continue;
@@ -326,8 +334,11 @@ impl Query for VacationOn {
             if reply.active_at(now) {
                 let until = reply.during.to;
                 on = Some(match on {
-                    Some(other) => other.zip(until).map(|(one, two)| one.max(two)),
-                    None => until,
+                    Some(first) => Replying {
+                        until: first.until.zip(until).map(|(one, two)| one.max(two)),
+                        ..first
+                    },
+                    None => Replying { account, until },
                 });
             }
         }

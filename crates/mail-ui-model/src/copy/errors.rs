@@ -369,14 +369,15 @@ pub fn profile(failed: &mail_core::client::profile::Failed) -> String {
                 n => format!("{n} accounts"),
             };
             format!(
-                "“{name}” still has {count}: {}. Open it and remove them in Settings, under \
-                 Accounts. Their mail stays on the server.",
+                "“{name}” still has {count}: {}. Open it and remove each on its Account page in \
+                 Settings. Their mail stays on the server.",
                 addresses.join(", ")
             )
         }
         ProfileError::HasPrivateKeys { name, .. } => format!(
             "“{name}” still has private keys in the keyring. Open it and delete them in \
-             Settings, under Accounts, keeping a copy of any you need to read old mail."
+             Settings, on each account’s page and in Other Keys under Privacy, keeping a copy of \
+             any you need to read old mail."
         ),
         ProfileError::UnreadableAccount(name) => {
             format!("“{name}” holds an account this mailo can’t read, so it can’t be removed.")

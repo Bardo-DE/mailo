@@ -41,8 +41,8 @@ async fn work_signature(built: &Work) -> Signature {
         .unwrap()
 }
 
-/// The Settings window on Signatures, with `made`'s account pushed from its row in the list and
-/// then its page from its row.
+/// The Settings window on Signatures, on `made`'s account by its tile and then on
+/// its page from its row.
 async fn pushed(built: &Work, made: &Signature) -> (VirtualDom, Seen) {
     let opened = opened_on(built, PageId::SIGNATURES).await;
     pushed_in(opened, built, made).await
@@ -61,13 +61,15 @@ async fn pushed_in(
         .unwrap()
         .expect("the signature's identity")
         .account;
-    let picked = click(
-        &mut dom,
-        seen.one(
-            "id",
-            &crate::settings::window::account_list::row_id("signatures-pane", &account),
-        ),
-    );
+    let tile = mail_ui_kit::data::account_rows(&crate::ui::fixtures::client(&built.store))
+        .await
+        .into_iter()
+        .find(|row| row.id == account)
+        .expect("the account's tile")
+        .shown();
+    // The last drawn is the one there: the tiles are drawn again as the accounts are read.
+    let tile = *seen.all("aria-label", &tile).last().expect("the tile");
+    let picked = click(&mut dom, tile);
     // The account's signatures are read once its page is up.
     let seen = seen.merge(picked).merge(settled(&mut dom).await);
     let seen = click(&mut dom, seen.one("id", &row_id(made.id))).merge(settled(&mut dom).await);

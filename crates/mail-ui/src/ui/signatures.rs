@@ -1,7 +1,7 @@
-//! Signatures: a pane of three levels. Its root lists the accounts that send
-//! ([`crate::settings::window::account_list`]); an account pushes the signatures of each
-//! address it sends from, ending in New Signature (a group for each only when the account has more
-//! than one address, aliases); a signature's row pushes its page. Which are shown is the window's
+//! Signatures: a pane of two levels, of the account Settings is on
+//! ([`crate::settings::window::tiles`]). Its root is the signatures of each address the account sends
+//! from, ending in New Signature (a group for each only when the account has more than one
+//! address, aliases); a signature's row pushes its page. Which are shown is the window's
 //! `Shell` (`signatures_pane`).
 //!
 //! A signature's page is its name, its words, written in the composer's own body (`compose::Body`
@@ -14,14 +14,14 @@
 
 use crate::compose::composer::{Body, Page};
 use crate::settings::field::leave_field;
-use crate::settings::window::account_list::{self, AccountList};
+use crate::settings::window::tiles::OfAccount;
 use dioxus::prelude::*;
 use mail_core::client::Logged;
 use mail_core::client::signature;
 use mail_domain::AccountId;
 use mail_domain::{Draft, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse};
 use mail_logic::editor::{Doc, Node, ParaKind, Session};
-use mail_ui_kit::data::{AccountRow, use_account_rows};
+use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::view::{Shell, SignaturesAt};
@@ -33,8 +33,7 @@ use ui_components::focus::request::use_focus_request;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
-/// The stack's element id: its back buttons are `signatures-pane-back-root` and `-detail`. The
-/// accounts' rows are `signatures-pane-open-<account>`.
+/// The stack's element id: its back button is `signatures-pane-back-detail`.
 const STACK: &str = "signatures-pane";
 
 /// The element id of the row that pushes `signature`, where the keyboard goes back to.
@@ -120,22 +119,13 @@ fn back(mut shell: Signal<Shell>) {
     shell.write().signatures_pane = back;
 }
 
-/// The rows among `rows` of the accounts that `sending` lists.
-fn sending(rows: Vec<AccountRow>, sending: &[(String, AccountId)]) -> Vec<AccountRow> {
-    rows.into_iter()
-        .filter(|row| sending.iter().any(|(_, id)| *id == row.id))
-        .collect()
-}
-
-/// The pane: the accounts that send at its root, an account's signatures over them, a
-/// signature's page over those.
+/// The pane: the account's signatures at its root, a signature's page over them.
 #[component]
 pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
     // The window's, as the tasks that write it are (see `keep`).
     use_context_provider(|| Refusals(Signal::new_in_scope(Vec::new(), ScopeId::ROOT)));
     use_context_provider(|| Fresh(Signal::new(None)));
     let path = shell.read().signatures_pane.clone();
-    let rows = use_account_rows();
     // The names of the signatures, read again with each change, for the titles of their pages.
     let names = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
@@ -145,7 +135,7 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
                 .signing()
                 .every()
                 .await
-                // Unreadable is no names: a page is then titled by its account.
+                // Unreadable is no names: a page is then titled as the list is.
                 .unwrap_or_default()
                 .into_iter()
                 .flat_map(|(_, signatures)| signatures)
@@ -153,34 +143,23 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
                 .collect::<std::collections::HashMap<_, _>>()
         }
     });
-    let title = use_callback(move |at: SignaturesAt| {
-        let named = |account: &AccountId| {
-            rows.read()
-                .iter()
-                .find(|row| row.id == *account)
-                .map_or_else(|| account.to_string(), AccountRow::shown)
-        };
-        match at {
-            SignaturesAt::List => copy::titles::SIGNATURES.to_owned(),
-            SignaturesAt::Account(account) => named(&account),
-            SignaturesAt::Signature(account, id) => names
-                .read()
-                .as_ref()
-                .and_then(|names| names.get(&id).cloned())
-                .unwrap_or_else(|| named(&account)),
-        }
+    let title = use_callback(move |at: SignaturesAt| match at {
+        SignaturesAt::List => copy::titles::SIGNATURES.to_owned(),
+        SignaturesAt::Signature(id) => names
+            .read()
+            .as_ref()
+            .and_then(|names| names.get(&id).cloned())
+            .unwrap_or_else(|| copy::titles::SIGNATURES.to_owned()),
     });
+    let list =
+        use_callback(move |row: AccountRow| rsx! { SignatureList { shell, account: row.id } });
     let page = use_callback(move |at: SignaturesAt| match at {
-        SignaturesAt::List => rsx! { Accounts { shell } },
-        SignaturesAt::Account(account) => {
-            rsx! { SignatureList { key: "{account}", shell, account } }
-        }
-        SignaturesAt::Signature(_, id) => rsx! { SignaturePage { key: "{id}", shell, id } },
+        SignaturesAt::List => rsx! { OfAccount { shell, draw: list } },
+        SignaturesAt::Signature(id) => rsx! { SignaturePage { key: "{id}", shell, id } },
     });
     let opener = use_callback(|at: SignaturesAt| match at {
         SignaturesAt::List => None,
-        SignaturesAt::Account(account) => Some(account_list::row_id(STACK, &account)),
-        SignaturesAt::Signature(_, id) => Some(row_id(id)),
+        SignaturesAt::Signature(id) => Some(row_id(id)),
     });
     rsx! {
         PaneStack::<SignaturesAt> {
@@ -190,33 +169,6 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
             opener: Some(opener),
             on_back: move |()| back(shell),
             common: Common { id: Some(STACK.to_owned()), ..Common::default() },
-        }
-    }
-}
-
-/// The root: the accounts that send, each opening its signatures.
-#[component]
-fn Accounts(shell: Signal<Shell>) -> Element {
-    // Read again when an account comes or goes.
-    let sending_accounts = use_resource(move || {
-        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
-        let client = mail_ui_kit::live::client();
-        async move { client.compose().sending_accounts().await }
-    });
-    let rows = sending(
-        use_account_rows()(),
-        sending_accounts.read().as_deref().unwrap_or(&[]),
-    );
-    rsx! {
-        AccountList {
-            pane: STACK,
-            label: copy::titles::SIGNATURES,
-            rows,
-            onopen: move |account: AccountId| {
-                let mut shell = shell;
-                shell.write().signatures_pane =
-                    PanePath::new(SignaturesAt::List).pushed(SignaturesAt::Account(account));
-            },
         }
     }
 }
@@ -249,10 +201,16 @@ fn SignatureList(shell: Signal<Shell>, account: AccountId) -> Element {
         .filter(|(identity, _)| identity.account == account)
         .cloned()
         .collect();
+    let none = listed.read().is_some() && every.is_empty();
     let aliased = every.len() > 1;
     let fresh = use_context::<Fresh>();
     rsx! {
         Form {
+            if none {
+                FormSection {
+                    FieldRow { label: copy::empty::ACCOUNT_SENDS_NONE }
+                }
+            }
             for (identity, signatures) in every {
                 FormSection { key: "{identity.id}", title: aliased.then(|| heading(&identity)),
                     KeyList {
@@ -273,26 +231,25 @@ fn picked(
     shell: Signal<Shell>,
     fresh: Fresh,
 ) -> EventHandler<String> {
-    let account = identity.account.clone();
     let whose = identity.id;
     let ids: Vec<SignatureId> = signatures.iter().map(|kept| kept.id).collect();
     EventHandler::new(move |key: String| {
         if key == new_row_id(whose) {
-            new_signature(whose, shell, account.clone(), fresh);
+            new_signature(whose, shell, fresh);
         } else if let Some(id) = ids.iter().find(|id| row_id(**id) == key) {
-            push(shell, SignaturesAt::Signature(account.clone(), *id));
+            push(shell, SignaturesAt::Signature(*id));
         }
     })
 }
 
 /// Make a signature for `whose` and push its page.
-fn new_signature(whose: IdentityId, shell: Signal<Shell>, account: AccountId, fresh: Fresh) {
+fn new_signature(whose: IdentityId, shell: Signal<Shell>, fresh: Fresh) {
     spawn(async move {
         let client = mail_ui_kit::live::client();
         if let Ok(made) = client.signing().create(whose, "").await {
             let mut fresh = fresh.0;
             fresh.set(Some(made.id));
-            push(shell, SignaturesAt::Signature(account, made.id));
+            push(shell, SignaturesAt::Signature(made.id));
         }
     });
 }
@@ -305,11 +262,6 @@ fn rows(
     shell: Signal<Shell>,
     fresh: Fresh,
 ) -> Vec<ListItem<String>> {
-    let account = identity.account.clone();
-    let open = {
-        let account = account.clone();
-        move |id: SignatureId| push(shell, SignaturesAt::Signature(account.clone(), id))
-    };
     let mut items: Vec<ListItem<String>> = signatures
         .iter()
         .map(|kept| {
@@ -324,10 +276,7 @@ fn rows(
                         detail: defaults_of(kept).map(TextLine::from),
                         accessory: Accessory::Chevron,
                         size: RowSize::Settings,
-                        onclick: {
-                            let open = open.clone();
-                            move |_| open(id)
-                        },
+                        onclick: move |_| push(shell, SignaturesAt::Signature(id)),
                         common: Common {
                             id: Some(row_id(id)),
                             aria_label: Some(copy::aria::details_for(&name)),
@@ -347,7 +296,7 @@ fn rows(
                 leading: mail_ui_kit::common::add_mark(),
                 title: copy::controls::NEW_SIGNATURE,
                 size: RowSize::Settings,
-                onclick: move |_| new_signature(whose, shell, account.clone(), fresh),
+                onclick: move |_| new_signature(whose, shell, fresh),
                 common: Common {
                     id: Some(new_row_id(whose)),
                     aria_label: Some(copy::aria::new_signature_for(&identity.from.email)),

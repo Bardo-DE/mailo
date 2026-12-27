@@ -50,7 +50,7 @@ pub(super) fn items(
             row(
                 id.to_string(),
                 Tile::Avatar {
-                    letter: super::panes::initial(name),
+                    letter: mail_ui_kit::account_face::initial(name),
                     color: color(name),
                 },
                 name.clone(),

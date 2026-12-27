@@ -6,6 +6,7 @@
 //! so through [`intent`] or is handed what it needs as a prop, and what two parts share lives
 //! here. Like `mail-ui` it names no `mail-store`, and of `mail-core` only its client.
 
+pub mod account_face;
 pub mod actions;
 pub mod add_account;
 pub mod appearance;

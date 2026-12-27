@@ -40,8 +40,8 @@ pub enum Line {
     Vips,
     /// Which application opens email links, with Make Default (`crate::settings::ui::default_mail`).
     DefaultMail,
-    /// A switch per account: whether its new mail is announced (`notifications.muted_accounts`).
-    MutedAccounts,
+    /// The row that opens the keys and certificates no account here owns.
+    OtherKeys,
     /// The privacy relay's key: a field that keeps what is typed in the keyring, never in the
     /// settings file ([`RelayKey`]).
     RelayKey,
@@ -70,6 +70,7 @@ enum PageAt {
     Root,
     TrustedSenders,
     Vips,
+    OtherKeys,
 }
 
 /// The stack's element id: its back button is `<id>-back-detail`, as `general-pane-back-detail`.
@@ -87,8 +88,13 @@ pub fn vips_row(name: &str) -> String {
     format!("{}-open-vips", stack(name))
 }
 
-/// One of the pages that draw the schema: its groups at the root, the trusted senders (on Privacy)
-/// or the VIPs (on Notifications) pushed over them.
+/// The element id of the row that opens the other keys, where the keyboard goes back to.
+fn keys_row(name: &str) -> String {
+    format!("{}-open-keys", stack(name))
+}
+
+/// One of the pages that draw the schema: its groups at the root, the trusted senders and
+/// the keys no account owns (on Privacy) or the VIPs (on Notifications) pushed over them.
 #[component]
 pub fn Page(name: &'static str, sections: &'static [Section]) -> Element {
     let mut path = use_signal(|| PanePath::new(PageAt::Root));
@@ -97,6 +103,7 @@ pub fn Page(name: &'static str, sections: &'static [Section]) -> Element {
             PageAt::Root => name,
             PageAt::TrustedSenders => copy::titles::TRUSTED_SENDERS,
             PageAt::Vips => copy::titles::VIPS,
+            PageAt::OtherKeys => copy::titles::OTHER_KEYS,
         }
         .to_owned()
     });
@@ -113,15 +120,25 @@ pub fn Page(name: &'static str, sections: &'static [Section]) -> Element {
                     let next = path.peek().pushed(PageAt::Vips);
                     path.set(next);
                 },
+                on_keys: move |()| {
+                    let next = path.peek().pushed(PageAt::OtherKeys);
+                    path.set(next);
+                },
             }
         },
         PageAt::TrustedSenders => rsx! { TrustedSenders {} },
         PageAt::Vips => rsx! { super::vips::VipsPage {} },
+        PageAt::OtherKeys => rsx! {
+            Form {
+                mail_ui_kit::pgp::keys::KeysPage { whose: mail_ui_kit::pgp::keys::Whose::Others }
+            }
+        },
     });
     let opener = use_callback(move |at: PageAt| match at {
         PageAt::Root => None,
         PageAt::TrustedSenders => Some(trusted_row(name)),
         PageAt::Vips => Some(vips_row(name)),
+        PageAt::OtherKeys => Some(keys_row(name)),
     });
     rsx! {
         PaneStack::<PageAt> {
@@ -182,6 +199,7 @@ fn Groups(
     sections: &'static [Section],
     on_trusted: EventHandler<()>,
     on_vips: EventHandler<()>,
+    on_keys: EventHandler<()>,
 ) -> Element {
     let settings = mail_ui_kit::prefs::current();
     let values =
@@ -223,7 +241,19 @@ fn Groups(
                                 None => rsx! {},
                             },
                             Line::DefaultMail => rsx! { crate::settings::default_mail::DefaultMailRow {} },
-                            Line::MutedAccounts => rsx! { MutedAccounts { failed } },
+                            Line::OtherKeys => rsx! {
+                                KeyList {
+                                    label: copy::titles::OTHER_KEYS,
+                                    onpick: move |_| on_keys.call(()),
+                                    items: vec![link_row(
+                                        "other-keys",
+                                        copy::titles::OTHER_KEYS,
+                                        RowLeading::None,
+                                        move |_| on_keys.call(()),
+                                        Common { id: Some(keys_row(name)), ..Common::default() },
+                                    )],
+                                }
+                            },
                             Line::SendFrom => rsx! { SendFrom { failed } },
                             Line::Calendar => rsx! { super::calendar::CalendarRow {} },
                             Line::RelayKey => rsx! { RelayKey { failed } },
@@ -446,46 +476,6 @@ pub const CHOOSE_FOLDER_ID: &str = "general-choose-downloads";
 
 /// The Use Downloads of the folder Save writes into.
 pub const USE_DOWNLOADS_ID: &str = "general-use-downloads";
-
-/// A switch for each account: on when its new mail is announced. Switching one off adds its
-/// address to `notifications.muted_accounts`, in lowercase, and back on takes it out.
-#[component]
-fn MutedAccounts(mut failed: Signal<Option<String>>) -> Element {
-    let rows = mail_ui_kit::data::use_account_rows()();
-    let muted = mail_ui_kit::prefs::current().notifications.muted_accounts;
-    rsx! {
-        if rows.is_empty() {
-            super::account_list::NoAccounts {}
-        }
-        for row in rows {
-            {
-                let address = row.address.to_lowercase();
-                let on = !muted.contains(&address);
-                rsx! {
-                    FieldRow {
-                        key: "{address}",
-                        label: TextLine::from(row.address.clone()),
-                        Toggle {
-                            label: row.address.clone(),
-                            value: if on { Check::On } else { Check::Off },
-                            onchange: move |next| {
-                                let address = address.clone();
-                                let changed = mail_ui_kit::prefs::change(move |settings| {
-                                    let list = &mut settings.notifications.muted_accounts;
-                                    list.retain(|kept| *kept != address);
-                                    if next == Check::Off {
-                                        list.push(address);
-                                    }
-                                });
-                                failed.set(changed.err());
-                            },
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /// Which account a new message leaves from: Automatic, or one of the accounts that send. Not drawn
 /// while there is one, which every message leaves from. An address kept that no account has any
