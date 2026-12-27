@@ -17,15 +17,14 @@ use crate::list::marked::{Piece, pieces};
 use dioxus::prelude::*;
 use keymap::Platform;
 use listed::{Drafted, Listed, Opens, RowModel};
-use mail_core::client::provider::Provider;
 use mail_domain::*;
-use mail_ui_kit::comes_back::DueMark;
-use mail_ui_kit::kept::{NotSentMark, OnlyHereMark, ReplyDraftMark, WaitingMark};
+use mail_ui_kit::comes_back::{BackMark, DueMark};
+use mail_ui_kit::kept::{MutedMark, NotSentMark, OnlyHereMark, ReplyDraftMark, WaitingMark};
 use mail_ui_kit::menus::FurtherMenus;
 use mail_ui_kit::motion::drawn_order;
 use mail_ui_kit::motion::{act_kind, drag, motion};
 use mail_ui_kit::ops::{Writes, open_composer};
-use mail_ui_kit::provider_chip::ProvChip;
+use mail_ui_kit::provider_chip::{AccountMark, ViaChip};
 use mail_ui_kit::queued::DraftActs;
 use mail_ui_kit::row_act::{self as act, press};
 use mail_ui_kit::row_menu::{Pick, RowMenu};
@@ -147,9 +146,11 @@ pub fn ListRow(
     };
     // Where a test, and a hover card, find a message held for its time: by its subject.
     let common = Common {
-        aria_label: Some(match &model.due {
-            Some((_, name)) => copy::aria::with_mark(&drafted.named(&model.label), name),
-            None => drafted.named(&model.label),
+        aria_label: Some(match (&model.due, &model.back) {
+            (Some((_, name)), _) | (None, Some(name)) => {
+                copy::aria::with_mark(&drafted.named(&model.label), name)
+            }
+            (None, None) => drafted.named(&model.label),
         }),
         data: listed
             .held()
@@ -168,12 +169,16 @@ pub fn ListRow(
         Drafted::NotSent => Some(rsx! { NotSentMark {} }),
         Drafted::OnlyHere => Some(rsx! { OnlyHereMark {} }),
     };
-    let mark = match &model.due {
-        Some((due, name)) => Some(rsx! {
+    let mark = match (&model.due, &model.back) {
+        (Some((due, name)), _) => Some(rsx! {
             DueMark { due: *due, name: name.clone() }
             {mark}
         }),
-        None => mark,
+        (None, Some(name)) => Some(rsx! {
+            BackMark { name: name.clone() }
+            {mark}
+        }),
+        (None, None) => mark,
     };
     let via = match (vip, via) {
         (false, via) => via,
@@ -366,11 +371,7 @@ fn Tags(
             }
         }
         if muted {
-            Tooltip { text: "Muted".to_owned(),
-                span { class: css::mute_mark, aria_label: "Muted", "data-muted": "true",
-                    Glyph { icon: Icon::BellOff, size: IconSize::Compact }
-                }
-            }
+            MutedMark {}
         }
         if let Some(words) = no_reply {
             span { class: css::no_reply, "data-follow-up": "returned",
@@ -436,23 +437,4 @@ fn click_of(press: Press, platform: Platform) -> Option<Click> {
     } else {
         Click::Plain
     })
-}
-
-/// Which account a conversation is on: its provider's mark, and the account's name in its tip.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AccountMark {
-    pub provider: Provider,
-    /// Which account it is: its address, after the name it was given if it has one.
-    pub name: String,
-}
-
-#[component]
-fn ViaChip(via: AccountMark) -> Element {
-    rsx! {
-        Tooltip { text: via.name.clone(),
-            span { class: css::via, aria_label: via.name.clone(),
-                ProvChip { provider: via.provider }
-            }
-        }
-    }
 }

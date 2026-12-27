@@ -1,5 +1,6 @@
 //! The mark on a row of Snoozed or Waiting, whose time is when the conversation comes back: a
-//! clock for a snooze, a bell for a reminder, named by its tooltip.
+//! clock for a snooze, a bell for a reminder; and the clock on one that has come back. Each is
+//! named by its tooltip.
 
 use crate::style::css;
 use dioxus::prelude::*;
@@ -44,6 +45,19 @@ pub fn DueMark(due: Due, name: String) -> Element {
         Tooltip { text: name.clone(),
             span { class: css::draft_mark, role: "img", aria_label: name.clone(), "data-due": word,
                 Glyph { icon, size: IconSize::Compact }
+            }
+        }
+    }
+}
+
+/// The clock on a conversation that has come back from its snooze, named `name`, in the accent's
+/// ink: it stands at its old date, where nothing else says it is back.
+#[component]
+pub fn BackMark(name: String) -> Element {
+    rsx! {
+        Tooltip { text: name.clone(),
+            span { class: format!("{} {}", css::draft_mark, css::came_back), role: "img", aria_label: name.clone(), "data-came-back": "true",
+                Glyph { icon: Icon::Clock, size: IconSize::Compact }
             }
         }
     }

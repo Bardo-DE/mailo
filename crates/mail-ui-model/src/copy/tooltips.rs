@@ -10,6 +10,14 @@ pub fn sync_saying(said: &str) -> String {
     format!("{SYNC} · {said}")
 }
 
+/// The sync mark while the person has paused every account listed: a press opens the switch.
+pub const PAUSED: &str = "Syncing is paused";
+
+/// An account's tile while the person has it paused: "you@example.com · Syncing is paused".
+pub fn paused_account(account: &str) -> String {
+    format!("{account} · {PAUSED}")
+}
+
 /// The sync mark while an account in view waits for its sign-in: a press asks about it again.
 pub const SIGN_IN_AGAIN: &str = "Sign In Again";
 

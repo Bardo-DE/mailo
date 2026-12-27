@@ -139,7 +139,7 @@ fn the_keyboard_and_the_menus_walk_star_mute_archive_trash_and_undo() {
             })
             .await;
         window.until("its row shows it is muted", |h| {
-            h.count(&format!("{} .mute-mark", item(2))) == 1
+            h.count(&format!("{} [data-muted]", item(2))) == 1
         });
         assert_eq!(window.subjects(), [first, second, third, fourth]);
         window.press(&[PRIMARY], Key::Char('z'), 1);

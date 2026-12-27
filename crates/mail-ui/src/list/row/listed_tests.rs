@@ -368,6 +368,28 @@ fn a_rows_time_is_when_it_comes_back_only_in_snoozed_and_waiting() {
     }
 }
 
+/// A conversation back from its snooze says so in any list, its time still its newest message's.
+#[test]
+fn a_row_back_from_its_snooze_says_since_when_and_keeps_its_time() {
+    let zone = jiff::tz::TimeZone::UTC;
+    let clock = mail_logic::when::HourCycle::H23;
+    let hour = jiff::SignedDuration::from_hours(1);
+    let snoozed = |at| ThreadSummary {
+        snooze: Snooze::Until(at),
+        ..summary("", ReadState::Read)
+    };
+    for (summary, want) in [
+        (snoozed(now() - hour), Some("Back from snooze, 11:00")),
+        (snoozed(now() + hour), None),
+        (summary("", ReadState::Read), None),
+    ] {
+        let row = Listed::Thread(summary.clone()).row(None, None, false, now(), &zone, clock);
+        assert_eq!(row.back.as_deref(), want, "{summary:?}");
+        let time = mail_logic::when::listed(summary.last_date, now(), &zone, clock);
+        assert_eq!(row.time, time, "{summary:?}");
+    }
+}
+
 /// A draft's row says by its mark how it stands in its sending, whatever its words show; a
 /// failure that needs the person wins over being only on this computer.
 #[test]

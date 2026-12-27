@@ -10,7 +10,8 @@
 //! is top right, the provider's mark bottom right). `Attention` is the warning glyph, named by
 //! its reason (a tooltip and the glyph's `aria-label`) and, with `onstatus`, a press of its own
 //! that never also presses the tile or starts its drag; `Busy` is a Mini spinner that turns only
-//! while its `Operation` runs (R4).
+//! while its `Operation` runs (R4). `Paused` is no glyph: the tile's face is dimmed, as the person's
+//! own doing is no fault, and the app says it in the face's words.
 
 stylance::import_style!(pub(super) css, "pin_tile.css");
 
@@ -85,6 +86,8 @@ pub enum PinStatus {
         /// What is wrong, in a sentence.
         why: String,
     },
+    /// The person paused the account: no mark, the face dimmed.
+    Paused,
 }
 
 impl PinStatus {
@@ -94,6 +97,7 @@ impl PinStatus {
             PinStatus::Quiet => None,
             PinStatus::Busy(_) => Some("busy"),
             PinStatus::Attention { .. } => Some("attention"),
+            PinStatus::Paused => Some("paused"),
         }
     }
 }
@@ -150,7 +154,7 @@ pub fn PinTile(
     let slug = face.slug();
     let status_slug = status.slug();
     let mark_of_status = match status {
-        PinStatus::Quiet => rsx! {},
+        PinStatus::Quiet | PinStatus::Paused => rsx! {},
         PinStatus::Busy(operation) => rsx! {
             span { class: css::ds_pin_tile_status, "data-status": "busy",
                 ProgressIndicator {

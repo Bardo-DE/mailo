@@ -34,6 +34,7 @@ use mail_domain::*;
 use mail_logic::reader::{Drawing, FrameBody, Tone};
 use mail_ui_kit::cache::{use_frames, use_looks};
 use mail_ui_kit::press::on_primary;
+use mail_ui_kit::provider_chip::AccountMark;
 use mail_ui_kit::style as shared;
 use mail_ui_kit::text::stamp;
 use mail_ui_kit::view::Raw;
@@ -53,6 +54,7 @@ use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
 };
 use ui_components::components::content::label::LabelStyle;
+use ui_components::components::controls::chip::{Chip, ChipVariant};
 use ui_components::components::overlays::empty_state::EmptyForm;
 use ui_components::components::overlays::tooltip::Tooltip;
 use ui_components::prelude::*;
@@ -176,6 +178,28 @@ pub enum ReaderIn {
     /// A window of its own (`ui/window`): the window is the page, so no peek and no "Open in new
     /// window".
     Window,
+}
+
+/// The line under an open conversation's subject, starting at the side it does (`dir`): whether
+/// it is muted, and its labels. Nothing
+/// is drawn, and no room taken, when there is neither.
+#[component]
+fn ReaderTags(chips: Vec<String>, muted: bool, dir: Option<&'static str>) -> Element {
+    if chips.is_empty() && !muted {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: css::reader_tags, dir, role: "group", aria_label: copy::aria::LABELS_OF_THIS,
+            if muted {
+                mail_ui_kit::kept::MutedMark {}
+            }
+            for name in chips {
+                span { key: "{name}", "data-chip": "{name}",
+                    Chip { variant: ChipVariant::Neutral, text: name.clone() }
+                }
+            }
+        }
+    }
 }
 
 /// A conversation that is no longer there.
@@ -726,6 +750,13 @@ pub fn Reader(
         .iter()
         .map(|row| row.address.trim().to_lowercase())
         .collect();
+    // Which account it came to, said while there are several to tell apart.
+    let via = {
+        let accounts = accounts.read();
+        (accounts.len() > 1)
+            .then(|| AccountMark::of(&loaded.summary.account, &accounts))
+            .flatten()
+    };
     // What the toolbar acts on: the message shown alone, or the conversation.
     let meant = only
         .and_then(|only| shown.iter().find(|(message, ..)| message.id == only))
@@ -733,6 +764,7 @@ pub fn Reader(
             || loaded.summary.clone(),
             |(message, ..)| mail_core::client::conversation::alone(message, &loaded.summary),
         );
+    let chips = shell.read().label_names(&meant.labels);
     let toolbar = tools::toolbar_ops(&mail_core::client::conversation::allowed_actions(&meant));
     rsx! {
         div { class: css::reader_head,
@@ -768,6 +800,7 @@ pub fn Reader(
                 }
                 Label { text: subject.clone(), style: LabelStyle::Title, common: mail_ui_kit::common::classed(css::reader_subject) }
             }
+            ReaderTags { chips, muted: meant.mute == Mute::Muted, dir: dir_of(&subject) }
             crate::reader::receipt::Receipts { key: "{leave_key}", bodies: bodies.clone(), settled: !is_unread(&snapshot, thread, only) }
             crate::reader::unsubscribe::Lookout { key: "{leave_key}", thread, bodies: bodies.clone(), tag: leave_key.clone(), found: way_out }
             list_post::PostLookout { key: "{leave_key}", thread, bodies: bodies.clone(), tag: leave_key.clone(), found: list_post }
@@ -815,6 +848,8 @@ pub fn Reader(
                             }),
                             message: message.clone(),
                             yours: yours.clone(),
+                            // One of the person's own came to nobody: From says which it is.
+                            via: via.clone().filter(|_| !loaded.sent(&message)),
                         }
                     }
                     if fold != fold::Fold::Folded {
@@ -1247,4 +1282,32 @@ fn link_items() -> Vec<mail_ui_kit::menu::MenuItem> {
     .into_iter()
     .map(|(key, name, icon)| mail_ui_kit::menu::MenuItem::icon(key, icon, name))
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ReaderTags;
+    use dioxus::prelude::*;
+    use ui_components::prelude::*;
+
+    #[test]
+    fn the_line_under_the_subject_is_drawn_only_with_something_to_say() {
+        #[component]
+        fn Line(chips: Vec<String>, muted: bool) -> Element {
+            rsx! {
+                Ds { appearance: Appearance::default(), material: Material::Window,
+                    ReaderTags { chips, muted, dir: "ltr" }
+                }
+            }
+        }
+        let drawn = |chips: &[&str], muted| {
+            let chips = chips.iter().map(|chip| (*chip).to_owned()).collect();
+            let mut dom = VirtualDom::new_with_props(Line, LineProps { chips, muted });
+            dom.rebuild_in_place();
+            dioxus_ssr::render(&dom)
+        };
+        assert!(!drawn(&[], false).contains("reader-tags"));
+        assert!(drawn(&["Bills"], false).contains("data-chip=\"Bills\""));
+        assert!(drawn(&[], true).contains("data-muted"));
+    }
 }

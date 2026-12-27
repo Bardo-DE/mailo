@@ -213,6 +213,17 @@
 [data-hue] .draft-mark.needs-you {
   color: var(--danger);
 }
+/* The clock of a conversation back from its snooze: news, so in the accent's ink. */
+.draft-mark.came-back {
+  color: var(--accent-text);
+}
+/* An account's provider mark, on a row or an open message. */
+.via {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+}
 /* The sidebar foot's moon: a box of the button's own height, so it stands level with Sync. */
 .vacation-mark {
   display: flex;

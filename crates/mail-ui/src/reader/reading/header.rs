@@ -15,6 +15,7 @@ use dioxus::prelude::*;
 use mail_domain::{BlobHash, Message, MessageId};
 use mail_ui_kit::lines::{Line, List, list_label};
 use mail_ui_kit::person::Person;
+use mail_ui_kit::provider_chip::{AccountMark, ViaChip};
 use mail_ui_kit::style as shared;
 use mail_ui_kit::text::{address, from_name};
 use ui_components::components::content::avatar::{AvatarFace, AvatarSize};
@@ -68,6 +69,9 @@ pub fn MessageHead(
     /// The person's own addresses, lowercased: a To line of only them is not drawn.
     #[props(default)]
     yours: Vec<String>,
+    /// The account it came to, while there are several.
+    #[props(default)]
+    via: Option<AccountMark>,
 ) -> Element {
     let (short, full) = when;
     let date = when_label(short.clone(), full.clone());
@@ -96,9 +100,9 @@ pub fn MessageHead(
                 checked: (id, raw),
                 landed,
             }) => rsx! {
-                FullHead { key: "{id}-{raw:?}", message, when: (short, full), yours, landed }
+                FullHead { key: "{id}-{raw:?}", message, when: (short, full), yours, via, landed }
             },
-            None => full_head(&message, date, &yours, None, None),
+            None => full_head(&message, (date, via), &yours, None, None),
         },
     }
 }
@@ -111,6 +115,7 @@ fn FullHead(
     message: Message,
     when: (String, String),
     yours: Vec<String>,
+    via: Option<AccountMark>,
     landed: Signal<u64>,
 ) -> Element {
     let checks = use_checks(message.id, message.body.raw());
@@ -132,7 +137,7 @@ fn FullHead(
             face,
         }
     };
-    full_head(&message, date, &yours, Some(avatar), Some(trust))
+    full_head(&message, (date, via), &yours, Some(avatar), Some(trust))
 }
 
 /// The sender's face in the From row, at the size the composer's rows draw a person at.
@@ -173,15 +178,17 @@ pub(super) fn when_label(short: String, full: String) -> Element {
 }
 
 /// The full header's markup, the composer's rows: From, the avatar (`avatar`, else the sender's
-/// initial) and the name with the trust glyph beside it and the date at the row's end, then To
-/// and Cc. `data-standing` says the sender's checks once they are known.
+/// initial) and the name with the trust glyph beside it and, at the row's end, the date and the
+/// mark of the account it came to (`end`), then To and Cc. `data-standing` says the
+/// sender's checks once they are known.
 fn full_head(
     message: &Message,
-    date: Element,
+    end: (Element, Option<AccountMark>),
     yours: &[String],
     avatar: Option<Element>,
     trust: Option<crate::reader::checks::Trust>,
 ) -> Element {
+    let (date, via) = end;
     // The sender as their card and editor start from: the name the mail gave, and whom.
     let sender = Person {
         address: address(message),
@@ -217,6 +224,9 @@ fn full_head(
                 crate::reader::receipt::ReceiptMark { message: message.id }
                 mail_ui_kit::reply_marks::ReplyMarkGlyphs { marks: message.marks }
                 {date}
+                if let Some(via) = via {
+                    ViaChip { name: mail_ui_model::copy::aria::came_to(&via.name), via }
+                }
             }
             if let Some(to) = to {
                 Line { label: list_label(List::To), row: "to",

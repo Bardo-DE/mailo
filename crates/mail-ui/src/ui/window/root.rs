@@ -93,6 +93,16 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
             shell.write().accounts = accounts;
         }
     });
+    // Opened, as in the first window: in History, and back from no snooze any more.
+    use_hook(|| {
+        let client = mail_ui_kit::live::client();
+        spawn(async move {
+            client
+                .history()
+                .record(thread, jiff::Timestamp::now())
+                .await;
+        });
+    });
     // The Spaces, read and never written: the first window owns the file.
     let spaces = use_signal(|| {
         try_consume_context::<mail_ui_kit::appearance::WindowDirs>()

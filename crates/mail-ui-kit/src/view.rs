@@ -1568,6 +1568,19 @@ impl Shell {
             .collect()
     }
 
+    /// The names of the labels `ids`, as the sidebar orders them: by name, for a label's id says
+    /// nothing of where it goes. One the window does not know is left out.
+    pub fn label_names(&self, ids: &[LabelId]) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .labels
+            .iter()
+            .filter(|(_, label)| ids.contains(label))
+            .map(|(name, _)| name.clone())
+            .collect();
+        names.sort();
+        names
+    }
+
     /// The label whose mail is listed, when the place shown is one.
     pub fn label_shown(&self) -> Option<LabelId> {
         match self.places.get(self.selected).map(|place| &place.id) {
@@ -2373,6 +2386,17 @@ mod listing_tests {
         shell.search = "is:unread".to_owned();
         assert!(shell.replaces_place());
         assert!(shell.filterable(), "a search in Drafts lists mail");
+    }
+
+    #[test]
+    fn labels_are_named_in_order_and_one_unknown_is_left_out() {
+        let [work, bills, gone] = [(); 3].map(|()| LabelId::generate());
+        let shell = Shell {
+            labels: vec![("Work".to_owned(), work), ("Bills".to_owned(), bills)],
+            ..Shell::default()
+        };
+        assert_eq!(shell.label_names(&[work, gone, bills]), ["Bills", "Work"]);
+        assert!(shell.label_names(&[gone]).is_empty());
     }
 
     /// A folder or a label is left for the Inbox once its account is no longer shown, by a tile or

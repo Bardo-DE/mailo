@@ -6,6 +6,18 @@
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
+use mail_domain::{MailboxRole, Snooze, ThreadSummary};
+
+/// When `summary` came back to the inbox from a snooze, while it is there and has not been opened
+/// since: opening it is what ends a snooze whose time has passed (`mail_core::history::record`).
+pub fn back_since(summary: &ThreadSummary, now: Timestamp) -> Option<Timestamp> {
+    match summary.snooze {
+        Snooze::Until(at) if at <= now && summary.mailboxes.contains(MailboxRole::Inbox) => {
+            Some(at)
+        }
+        _ => None,
+    }
+}
 
 /// When a conversation should come back.
 ///
@@ -378,5 +390,32 @@ mod snoozing {
             "nor is backwards"
         );
         assert!(snooze_until("", now(), &taipei()).is_err());
+    }
+
+    #[test]
+    fn a_conversation_is_back_once_its_time_has_passed_and_while_it_is_in_the_inbox() {
+        use mail_domain::{MailboxRole, MailboxSet, Snooze};
+        let hour = jiff::SignedDuration::from_hours(1);
+        let (passed, ahead) = (now() - hour, now() + hour);
+        // (its snooze, where it is, since when it is back)
+        let cases = [
+            (Snooze::Until(passed), MailboxRole::Inbox, Some(passed)),
+            (Snooze::Until(now()), MailboxRole::Inbox, Some(now())),
+            (Snooze::Until(ahead), MailboxRole::Inbox, None),
+            (Snooze::Until(passed), MailboxRole::Archive, None),
+            (Snooze::Inactive, MailboxRole::Inbox, None),
+        ];
+        for (snooze, place, want) in cases {
+            let summary = mail_domain::ThreadSummary {
+                snooze,
+                mailboxes: MailboxSet::only(place),
+                ..mail_domain::testing::summary()
+            };
+            assert_eq!(
+                super::back_since(&summary, now()),
+                want,
+                "{snooze:?} {place:?}"
+            );
+        }
     }
 }

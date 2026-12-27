@@ -196,15 +196,20 @@ fn nothing_to_undo() -> Patch {
 
 /// Whether `message` was written by this account: its sender is one of the account's identities.
 async fn is_ours(reads: &mut impl Reads, message: &Message) -> bool {
-    identities(reads, &message.account)
+    let senders = senders(reads, &message.account).await;
+    message
+        .from
+        .as_ref()
+        .is_some_and(|from| senders.contains(&from.email))
+}
+
+/// The addresses mail is sent from on `account`: each identity's From.
+pub(crate) async fn senders(reads: &mut impl Reads, account: &AccountId) -> Vec<EmailAddress> {
+    identities(reads, account)
         .await
-        .iter()
-        .any(|(_, email)| {
-            message
-                .from
-                .as_ref()
-                .is_some_and(|from| *email == from.email)
-        })
+        .into_iter()
+        .map(|(_, email)| email)
+        .collect()
 }
 
 /// The identity the original was addressed to, when one of the account's is among its

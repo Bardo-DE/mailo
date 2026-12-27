@@ -11,14 +11,20 @@
 //! While an account in view waits for the person to sign in again, and was put off with Later,
 //! the mark is the way back: its tip says Sign In Again, and a press asks about it again in the
 //! sign-in prompt instead of syncing.
+//!
+//! While the person has paused every account listed, the arrows are struck through, as a
+//! muted conversation's bell is, and a press opens where syncing is turned on again.
 
 use crate::ui::reauth::Reauth;
 use crate::ui::style::css;
 use dioxus::prelude::*;
+use mail_core::client::Syncing;
 use mail_core::client::fetch::Link;
-use mail_ui_kit::data::syncs_nothing;
+use mail_domain::AccountId;
+use mail_ui_kit::data::{AccountRow, syncs_nothing};
 use mail_ui_kit::fetching::{Fetching, sync_availability, use_status};
 use mail_ui_kit::press::on_primary;
+use mail_ui_kit::space::Scope;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 use mail_ui_model::fetching::status::{StatusLine, Tone};
@@ -41,6 +47,20 @@ pub(super) fn mark_tip(line: Option<&StatusLine>, asks: bool) -> String {
         _ if asks => copy::tooltips::SIGN_IN_AGAIN.to_owned(),
         Some(line) => sync_tip(line),
         None => copy::tooltips::SYNC.to_owned(),
+    }
+}
+
+/// The accounts the arrows are struck through for: those listed in `scope` that have a server,
+/// when the person has paused every one of them; none while any is synced.
+pub(super) fn paused_listed(rows: &[AccountRow], scope: &Scope) -> Vec<AccountId> {
+    let served = || {
+        rows.iter()
+            .filter(|row| !row.is_local() && scope.shows(row.id.clone()))
+    };
+    if served().all(|row| row.syncing == Syncing::Paused) {
+        served().map(|row| row.id.clone()).collect()
+    } else {
+        Vec::new()
     }
 }
 
@@ -80,7 +100,7 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
         })
         .unwrap_or_default();
     // The accounts in view waiting for a sign-in: a press asks about them again.
-    let needing: Vec<mail_domain::AccountId> = try_consume_context::<Fetching>()
+    let needing: Vec<AccountId> = try_consume_context::<Fetching>()
         .map(|fetching| fetching.needs_in_view(&shell.read()))
         .unwrap_or_default()
         .into_iter()
@@ -92,7 +112,20 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
     } else {
         sync_availability(&links.iter().collect::<Vec<&Link>>())
     };
-    let tip = mark_tip(line.as_ref(), asks);
+    // Said while nothing else has to be: a sign-in to make, a pass under way and a warning of any
+    // account in the Space come first.
+    let calm = line.as_ref().is_none_or(|line| line.tone == Tone::Plain);
+    let paused = if availability == Availability::Enabled && !asks && calm {
+        paused_listed(&rows(), &shell.read().listed_scope())
+    } else {
+        Vec::new()
+    };
+    let struck = !paused.is_empty();
+    let tip = if struck {
+        copy::tooltips::PAUSED.to_owned()
+    } else {
+        mark_tip(line.as_ref(), asks)
+    };
     let warned = line.as_ref().and_then(dot);
     rsx! {
         span { class: css::sync_hold,
@@ -104,12 +137,21 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
             Button {
                 bezel: Bezel::Toolbar,
                 image: ImagePosition::Only,
-                label: if asks { copy::aria::SIGN_IN_AGAIN } else { copy::aria::SYNC_NOW },
+                label: match (asks, struck) {
+                    (true, _) => copy::aria::SIGN_IN_AGAIN,
+                    (_, true) => copy::tooltips::PAUSED,
+                    _ => copy::aria::SYNC_NOW,
+                },
                 icon: Some(IconSource::Glyph(Icon::Refresh)),
                 title: Some(tip),
                 availability,
                 busy: BusyLook::TurnIcon,
                 onclick: on_primary(move || {
+                    match paused.as_slice() {
+                        [] => {}
+                        [one] => return mail_ui_kit::settings_at::open_account(one.clone()),
+                        _ => return mail_ui_kit::settings_at::open(),
+                    }
                     let asked = try_consume_context::<Reauth>()
                         .is_some_and(|reauth| reauth.ask_again(&needing));
                     if !asked {
@@ -117,7 +159,9 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
                     }
                 }),
             }
-            if let Some(class) = warned {
+            if struck {
+                span { class: css::sync_struck, aria_hidden: "true" }
+            } else if let Some(class) = warned {
                 span { class, aria_hidden: "true" }
             }
         }
@@ -190,5 +234,38 @@ mod tests {
             mail_ui_model::copy::tooltips::SIGN_IN_AGAIN
         );
         assert_eq!(mark_tip(None, false), "Sync");
+    }
+
+    /// The arrows are struck through only when nothing listed with a server is synced.
+    #[test]
+    fn the_mark_is_struck_through_when_every_account_listed_is_paused() {
+        let id = |n: u128| mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(n));
+        let now = jiff::Timestamp::UNIX_EPOCH;
+        let plan = mail_domain::presets::gmail("me@gmail.com", now).plan;
+        let row = |n, syncing| AccountRow {
+            id: id(n),
+            address: format!("me{n}@example.test"),
+            plan: plan.clone(),
+            description: None,
+            syncing,
+        };
+        let rows = [
+            row(1, Syncing::Paused),
+            row(2, Syncing::On),
+            row(3, Syncing::Paused),
+        ];
+        // (the accounts listed, those the mark is struck through for)
+        let cases: [(&[u128], &[u128]); 5] = [
+            (&[1], &[1]),
+            (&[1, 3], &[1, 3]),
+            (&[2], &[]),
+            (&[1, 2, 3], &[]),
+            (&[], &[]),
+        ];
+        for (listed, want) in cases {
+            let ids = |of: &[u128]| of.iter().map(|n| id(*n)).collect::<Vec<_>>();
+            let got = paused_listed(&rows, &Scope::Accounts(ids(listed)));
+            assert_eq!(got, ids(want), "{listed:?}");
+        }
     }
 }

@@ -19,6 +19,17 @@
 .reader-head h2[dir="rtl"] {
   direction: rtl;
 }
+/* Under the subject: the muted bell and the labels, wrapped where they are many. */
+.reader-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-4) var(--s-6);
+  margin-top: var(--s-6);
+}
+.reader-tags[dir="rtl"] {
+  direction: rtl;
+}
 /* The subject: the display face at 20, tight, over the metadata lines (`--fs-subject`). */
 .reader-subject,
 .peek-own-title,

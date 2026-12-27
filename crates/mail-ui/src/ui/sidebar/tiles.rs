@@ -44,7 +44,7 @@ pub(super) struct TileRow {
     pub unread: u64,
     /// Its provider; none for local folders, which are on no provider.
     pub via: Option<Provider>,
-    /// Whether the person paused its syncing, which its mark says while nothing worse does.
+    /// Whether the person paused its syncing.
     pub paused: bool,
 }
 
@@ -87,28 +87,34 @@ pub(super) fn tile_rows(
 
 /// What a tile's mark says of its account's status line: nothing while all is well or busy (a
 /// sync shows as the foot's turning arrows), else the warning, with the line as its words. An
-/// account the person paused says so while nothing worse is wrong, and its mark, like any
-/// other, opens the account's page, where the switch is.
+/// account the person paused is dimmed while nothing worse is wrong.
 pub(super) fn status_of(line: Option<&StatusLine>, paused: bool) -> PinStatus {
     match line {
         Some(line) if line.tone != Tone::Plain => PinStatus::Attention {
             why: line.text.clone(),
         },
-        _ if paused => PinStatus::Attention {
-            why: copy::status::account::PAUSED.to_owned(),
-        },
+        _ if paused => PinStatus::Paused,
         _ => PinStatus::Quiet,
     }
 }
 
+/// A tile's words for its account, which say it too while the person has it paused.
+fn said_of(name: &str, paused: bool) -> String {
+    if paused {
+        copy::tooltips::paused_account(name)
+    } else {
+        name.to_owned()
+    }
+}
+
 /// What the "All" tile says: one account in trouble is that account's words; several are
-/// counted.
+/// counted. A paused account is in no trouble.
 pub(super) fn all_status(statuses: &[PinStatus]) -> PinStatus {
     let troubled: Vec<&String> = statuses
         .iter()
         .filter_map(|status| match status {
             PinStatus::Attention { why } => Some(why),
-            PinStatus::Quiet | PinStatus::Busy(_) => None,
+            PinStatus::Quiet | PinStatus::Busy(_) | PinStatus::Paused => None,
         })
         .collect();
     match troubled.as_slice() {
@@ -176,8 +182,8 @@ pub(super) fn AccountTiles(
             initial: super::panes::initial(&row.name),
             colour: mail_ui_kit::common::hex_colour(&colour_of(&row.name)),
             provider,
-            address: row.name.clone(),
-            hint: row.hint.clone(),
+            address: said_of(&row.name, row.paused),
+            hint: said_of(&row.hint, row.paused),
         };
         items.push(
             PinItem::new(Some(row.id.clone()), face)
@@ -301,10 +307,9 @@ fn bring_in(handle: Handle, account: AccountId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{all_status, status_of, tile_counts};
+    use super::{all_status, said_of, status_of, tile_counts};
     use mail_domain::MailboxRole;
     use mail_ui_kit::widgets::pin_tile::PinStatus;
-    use mail_ui_model::copy;
     use mail_ui_model::fetching::status::{StatusLine, Tone};
 
     fn line(text: &str, tone: Tone) -> StatusLine {
@@ -350,12 +355,16 @@ mod tests {
     }
 
     #[test]
-    fn a_paused_tile_says_so_unless_something_worse_is_wrong() {
-        let paused = attention(copy::status::account::PAUSED);
-        assert_eq!(status_of(None, true), paused);
+    fn a_paused_tile_is_dimmed_and_says_so_unless_something_worse_is_wrong() {
+        assert_eq!(status_of(None, true), PinStatus::Paused);
         assert_eq!(
             status_of(Some(&line("Updated just now", Tone::Plain)), true),
-            paused
+            PinStatus::Paused
+        );
+        assert_eq!(said_of("a@example.test", false), "a@example.test");
+        assert_eq!(
+            said_of("a@example.test", true),
+            "a@example.test \u{b7} Syncing is paused"
         );
         assert_eq!(
             status_of(Some(&line("Sign in again.", Tone::Danger)), true),
@@ -397,6 +406,7 @@ mod tests {
                 vec![quiet.clone(), attention("Offline.")],
                 attention("Offline."),
             ),
+            (vec![PinStatus::Paused, quiet.clone()], PinStatus::Quiet),
             (
                 vec![attention("Offline."), attention("Sign in again.")],
                 attention("2 accounts need attention."),

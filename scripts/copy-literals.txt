@@ -66,7 +66,6 @@ crates/mail-ui/src/compose/composer/surface.rs 1
 crates/mail-ui/src/compose/composer/templates.rs 10
 crates/mail-ui/src/compose/emoji/mod.rs 9
 crates/mail-ui/src/list/bar.rs 1
-crates/mail-ui/src/list/row.rs 2
 crates/mail-ui/src/list/server_search.rs 1
 crates/mail-ui/src/list/view_groups.rs 17
 crates/mail-ui/src/list/views.rs 12

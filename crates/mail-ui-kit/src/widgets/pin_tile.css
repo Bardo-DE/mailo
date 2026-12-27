@@ -103,6 +103,10 @@
   color: var(--warn);
   cursor: default;
 }
+/* A paused account: nothing comes to it, so its face is faint. */
+.ds-pin-tile[data-status="paused"] .ds-avatar {
+  opacity: 0.45;
+}
 
 /* The provider's mark, bottom right (a `ProviderMark` on the tile's rung), on the face's corner
    rather than the tile's: 3 px out from the 28 px face, wherever the tile's width puts the face. A

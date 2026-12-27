@@ -477,6 +477,57 @@ fn a_conversation_that_is_not_there_is_none_not_a_failure() {
     assert!(matches!(gone.snapshot(), Snapshot::Ready { value, .. } if value.is_none()));
 }
 
+/// A conversation says every address the person sends from on its account, an alias too, and not
+/// the Reply-To their answers go to, which may be others'.
+#[test]
+fn a_conversation_knows_the_addresses_its_account_sends_from() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    add(&store, 1, "one@example.test");
+    let mut message = mail_domain::testing::message(1, "ada@example.test", "s", "t");
+    message.account = account(1);
+    message.body = mail_domain::Body::Absent;
+    let thread = message.thread;
+    let patch = mail_domain::Patch {
+        id: mail_domain::ChangeId::generate(),
+        changes: vec![mail_domain::Change::MessageUpsert(Box::new(message))],
+    };
+    let own = mail_domain::Identity {
+        account: account(1),
+        ..mail_domain::testing::identity()
+    };
+    let alias = mail_domain::Identity {
+        id: mail_domain::IdentityId::generate(),
+        from: mail_domain::Address::new("alias@example.test".parse().unwrap()),
+        reply_to: Some(mail_domain::Address::new(
+            "team@example.test".parse().unwrap(),
+        )),
+        default: mail_domain::IsDefault::Alternate,
+        ..own.clone()
+    };
+    run(async {
+        in_write!(store, |write| {
+            mail_core::write::apply(&mut write, &account(1), &patch, Timestamp::now())
+                .await
+                .unwrap();
+            for identity in [&own, &alias] {
+                mail_store::account::insert_identity(&mut write, identity)
+                    .await
+                    .unwrap();
+            }
+        });
+    });
+
+    let held = client.live(mail_core::client::query::Conversation(thread));
+    held.wait();
+    let Snapshot::Ready { value, .. } = held.snapshot() else {
+        panic!("the conversation could not be read");
+    };
+    let messages = value.as_ref().as_ref().expect("the conversation");
+    let own: Vec<&str> = messages.own.iter().map(|own| own.as_str()).collect();
+    assert_eq!(own, ["me@example.test", "alias@example.test"]);
+}
+
 /// `ticket`, waited for.
 fn done<D>(ticket: mail_core::client::Ticket<D>) -> Option<mail_core::client::Acted<D>> {
     tokio::runtime::Builder::new_current_thread()

@@ -521,3 +521,105 @@ async fn the_menus_reminder_item_opens_the_times() {
     );
     assert_eq!(changes(&store), changed, "opening the times set a reminder");
 }
+
+/// A conversation back from its snooze wears the clock until it is opened, which ends the snooze.
+#[tokio::test]
+async fn a_conversation_back_from_its_snooze_is_marked_until_it_is_opened() {
+    let Window {
+        mut dom,
+        mut seen,
+        store,
+        client,
+        dana,
+        subject,
+        _root,
+    } = window().await;
+    assert!(!dioxus_ssr::render(&dom).contains("data-came-back"));
+
+    let account = client.stored().thread(dana).await.unwrap().summary.account;
+    let passed = jiff::Timestamp::now() - jiff::SignedDuration::from_mins(5);
+    change(
+        &store,
+        account,
+        Change::ThreadSnooze(dana, Snooze::Until(passed)),
+    )
+    .await;
+    let page = until(&mut dom, &mut seen, |page| page.contains("data-came-back")).await;
+    assert_eq!(page.matches("data-came-back").count(), 1, "{page}");
+    assert!(page.contains("aria-label=\"Back from snooze, "), "{page}");
+
+    let row = crate::ui::fixtures::row_named(&seen, &subject);
+    let mut seen = seen.merge(click(&mut dom, row));
+    until(&mut dom, &mut seen, |page| !page.contains("data-came-back")).await;
+    let kept = client.stored().thread(dana).await.unwrap().summary.snooze;
+    assert_eq!(kept, Snooze::Inactive);
+}
+
+/// The open conversation says under its subject what its row does: muted, and its labels; and,
+/// with several accounts, which one it came to.
+#[tokio::test]
+async fn the_open_conversation_says_its_labels_whether_it_is_muted_and_the_account_it_came_to() {
+    let Window {
+        mut dom,
+        mut seen,
+        store,
+        client,
+        dana,
+        subject,
+        _root,
+    } = window().await;
+    let row = crate::ui::fixtures::row_named(&seen, &subject);
+    seen = seen.merge(click(&mut dom, row));
+    let head = |page: &str| -> String {
+        let at = page.find("class=\"reader-head\"").unwrap_or(page.len());
+        page[at..].to_owned()
+    };
+    let page = until(&mut dom, &mut seen, |page| head(page).contains("data-via")).await;
+    let summary = client.stored().thread(dana).await.unwrap().summary;
+    let account = client
+        .stored()
+        .list_accounts()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|account| account.id == summary.account)
+        .expect("its account");
+    let came_to = mail_ui_model::copy::aria::came_to(&account.plan.address);
+    assert!(head(&page).contains(&came_to), "{came_to}: {page}");
+    assert!(!head(&page).contains("data-muted"), "{page}");
+
+    change(
+        &store,
+        summary.account.clone(),
+        Change::ThreadMute(dana, Mute::Muted),
+    )
+    .await;
+    until(&mut dom, &mut seen, |page| {
+        head(page).contains("data-muted")
+    })
+    .await;
+}
+
+/// A window of the conversation's own opens it as the main window does: its snooze is over.
+#[tokio::test]
+async fn opening_a_conversation_in_its_own_window_ends_a_snooze_it_came_back_from() {
+    dispatching();
+    let built = work().await;
+    let client = crate::ui::fixtures::client(&built.store);
+    let snooze = async || client.stored().thread(built.dana).await.unwrap().summary;
+    let passed = jiff::Timestamp::now() - jiff::SignedDuration::from_mins(5);
+    let put_off = Change::ThreadSnooze(built.dana, Snooze::Until(passed));
+    change(&built.store, snooze().await.account, put_off).await;
+    assert_ne!(snooze().await.snooze, Snooze::Inactive);
+
+    let mut dom = VirtualDom::new(crate::ui::native::message_root)
+        .with_root_context(client.clone())
+        .with_root_context(built.dirs.clone())
+        .with_root_context(crate::ui::native::MessageOpen(built.dana));
+    rebuild_settled(&mut dom).await;
+    let since = std::time::Instant::now();
+    while snooze().await.snooze != Snooze::Inactive {
+        assert!(since.elapsed() < WAIT_BOUND, "the snooze was not ended");
+        settle_quiet(&mut dom).await;
+    }
+}

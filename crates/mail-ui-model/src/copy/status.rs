@@ -452,8 +452,6 @@ pub mod account {
         format!("With a password, as {username}")
     }
 
-    /// What an account's tile says while the person has paused its syncing.
-    pub const PAUSED: &str = "Syncing is paused.";
     /// A folder role left to the server: "Automatic (Sent Items)", or plain "Automatic" before
     /// the server has named one.
     pub fn automatic(observed: Option<&str>) -> String {

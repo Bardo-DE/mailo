@@ -104,6 +104,18 @@
 .sync-dot.bad {
   background: var(--danger);
 }
+/* Paused: a line across the arrows, in their ink and as heavy, as the muted bell has one. */
+.sync-struck {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--s-20);
+  height: var(--s-2);
+  border-radius: var(--r-pill);
+  background: var(--f-ink);
+  transform: translate(-50%, -50%) rotate(45deg);
+  pointer-events: none;
+}
 /* Over the reader where the list is not beside it: Back, at the start of the pane. */
 .back-bar {
   display: flex;

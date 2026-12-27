@@ -1,7 +1,7 @@
 //! The marks that say what is drafted, where it is kept and how it stands in its sending: the
 //! pencil on a conversation with an unsent reply, the clock of one waiting to leave, the triangle
 //! of a send that failed, the composer's mark of whether its page is saved, and the mark on a
-//! draft that is only on this computer. Each is a glyph, named by its tooltip.
+//! draft that is only on this computer; and the struck bell of a muted conversation. Each is a glyph, named by its tooltip.
 
 use crate::style::css;
 use dioxus::prelude::*;
@@ -119,6 +119,18 @@ pub fn ServerOnlyMark(count: u64) -> Element {
         Tooltip { text: name.clone(),
             span { class: css::draft_mark, role: "img", aria_label: name, "data-server-only": "{count}",
                 Glyph { icon: Icon::Cloud, size: IconSize::Compact }
+            }
+        }
+    }
+}
+
+/// The struck bell of a muted conversation.
+#[component]
+pub fn MutedMark() -> Element {
+    rsx! {
+        Tooltip { text: copy::aria::MUTED.to_owned(),
+            span { class: css::draft_mark, role: "img", aria_label: copy::aria::MUTED, "data-muted": "true",
+                Glyph { icon: Icon::BellOff, size: IconSize::Compact }
             }
         }
     }

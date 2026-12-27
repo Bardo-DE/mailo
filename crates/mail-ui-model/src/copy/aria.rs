@@ -134,6 +134,18 @@ pub fn vacation_on_until(when: &str) -> String {
 pub fn snoozed_until(when: &str) -> String {
     format!("Snoozed until {when}")
 }
+/// The mark on a conversation that has come back from its snooze and not been opened since.
+pub fn back_from_snooze(when: &str) -> String {
+    format!("Back from snooze, {when}")
+}
+/// The mark of a muted conversation, on its row and over it when it is open.
+pub const MUTED: &str = "Muted";
+/// An open conversation's labels and whether it is muted, under its subject.
+pub const LABELS_OF_THIS: &str = "Labels";
+/// The account's mark on an open message, while there are several: which one it came to.
+pub fn came_to(account: &str) -> String {
+    format!("Came to {account}")
+}
 /// The mark on a row of Waiting: when its reminder comes due.
 pub fn reminds_you(when: &str) -> String {
     format!("Reminds you {when}")

@@ -6,13 +6,12 @@
 
 use crate::list::css;
 use crate::list::page::{Dated, ListMore};
+use crate::list::row::ListRow;
 use crate::list::row::listed::{Drafted, Listed, due_place};
-use crate::list::row::{AccountMark, ListRow};
 use crate::list::server_search::{Asked, found_threads};
 use crate::list::view_groups::group_list;
 use dioxus::prelude::*;
 use mail_core::client::fetch::Link;
-use mail_core::client::provider::provider;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::history::Opened;
@@ -25,6 +24,7 @@ use mail_ui_kit::need::Need;
 use mail_ui_kit::ops::{Writes, open_composer};
 use mail_ui_kit::picks::PickBar;
 use mail_ui_kit::press::on_primary;
+use mail_ui_kit::provider_chip::AccountMark;
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 use mail_ui_kit::style as shared;
 use mail_ui_kit::view::{Nothing, OwnPlace, PlaceId, Rows, Shell, Whole};
@@ -455,6 +455,8 @@ pub fn ThreadList(
     let snippets = shell.read().snippets.is_on();
     let mut lines: std::collections::HashMap<Slot, ThreadLines> = std::collections::HashMap::new();
     let composing = shell.read().composing;
+    // Drawn again as a snooze runs out, which changes nothing a row is read from.
+    let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CLOCK);
     let now = jiff::Timestamp::now();
     let hours = mail_ui_kit::clock::hours();
     // Every row, a conversation or a draft, is the one `ListRow`, drawn from its `RowModel`.
@@ -638,7 +640,7 @@ pub fn ThreadList(
                 Listed::Thread(summary)
                 | Listed::Message(summary, _)
                 | Listed::Opened(summary, _) => {
-                    let mut dress = dress(summary, &accounts, several, &names, &highlight);
+                    let mut dress = dress(summary, &accounts, several, &shell.read(), &highlight);
                     if let Some(name) = attached.get(&summary.id) {
                         dress.hit = dress.hit.map(|hit| attached_hit(hit, name));
                     }
@@ -1073,26 +1075,15 @@ fn dress(
     summary: &ThreadSummary,
     accounts: &[AccountRow],
     several: bool,
-    names: &BTreeMap<LabelId, String>,
+    shell: &Shell,
     highlight: &mail_core::client::search::Highlight,
 ) -> Dress {
-    let mut chips: Vec<String> = summary
-        .labels
-        .iter()
-        .filter_map(|id| names.get(id).cloned())
-        .collect();
-    // By name, as the sidebar lists them: a label's id says nothing of where it goes.
-    chips.sort();
     let via = several
-        .then(|| accounts.iter().find(|row| row.id == summary.account))
-        .flatten()
-        .map(|row| AccountMark {
-            provider: provider(&row.plan),
-            name: row.told(),
-        });
+        .then(|| AccountMark::of(&summary.account, accounts))
+        .flatten();
     Dress {
         via,
-        chips,
+        chips: shell.label_names(&summary.labels),
         hit: row_hit(summary, highlight),
     }
 }

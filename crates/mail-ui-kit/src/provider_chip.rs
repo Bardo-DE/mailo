@@ -178,6 +178,39 @@ pub fn account_mark(row: &AccountRow) -> RowLeading {
     })
 }
 
+/// Which account a conversation is on: its provider's mark, and the account's name in its tip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccountMark {
+    pub provider: Provider,
+    /// Which account it is: its address, after the name it was given if it has one.
+    pub name: String,
+}
+
+impl AccountMark {
+    /// The mark of `account`, told apart among `rows`; none when it is not one of them.
+    pub fn of(account: &mail_domain::AccountId, rows: &[AccountRow]) -> Option<Self> {
+        rows.iter()
+            .find(|row| row.id == *account)
+            .map(|row| AccountMark {
+                provider: mail_core::client::provider::provider(&row.plan),
+                name: row.told(),
+            })
+    }
+}
+
+/// `via`'s mark, named `name` when that says more than the account does.
+#[component]
+pub fn ViaChip(via: AccountMark, #[props(default)] name: Option<String>) -> Element {
+    let name = name.unwrap_or(via.name);
+    rsx! {
+        Tooltip { text: name.clone(),
+            span { class: css::via, role: "img", aria_label: name.clone(), "data-via": "true",
+                ProvChip { provider: via.provider }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

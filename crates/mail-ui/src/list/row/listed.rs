@@ -55,6 +55,8 @@ pub struct RowModel {
     pub lines: ThreadLines,
     /// Where the row's time is when it comes back: why, and what its mark says.
     pub due: Option<(Due, String)>,
+    /// What the mark of a conversation back from its snooze says, until it is opened.
+    pub back: Option<String>,
 }
 
 /// What a row's mark says of a draft.
@@ -275,6 +277,9 @@ impl Listed {
                     let when = when_in_sentence(due.at(), now, zone, clock);
                     (due, due.name(&when))
                 });
+                let back = mail_logic::snooze::back_since(summary, now).map(|at| {
+                    copy::aria::back_from_snooze(&mail_logic::when::listed(at, now, zone, clock))
+                });
                 let unread = summary.read == ReadState::Unread;
                 let starred = summary.star == Star::Starred;
                 RowModel {
@@ -300,6 +305,7 @@ impl Listed {
                     stamp,
                     emphasis: unread,
                     due,
+                    back,
                 }
             }
             Listed::Draft(draft) => {
@@ -348,6 +354,7 @@ impl Listed {
                     ),
                     emphasis: false,
                     due: None,
+                    back: None,
                 }
             }
         }

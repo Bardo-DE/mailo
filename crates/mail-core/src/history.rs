@@ -5,9 +5,9 @@
 //! accounts, as it narrows any place. An open is recorded by [`record`], which the window calls
 //! when a conversation is shown, and the store forgets the old ones in the same write.
 
-use crate::error::Logged;
+use crate::error::{CoreError, Logged};
 use jiff::Timestamp;
-use mail_domain::{Filter, ThreadId, ThreadSummary};
+use mail_domain::{Filter, Op, Snooze, ThreadId, ThreadSummary};
 use mail_logic::follow_up::in_scope;
 use mail_logic::history::Opened;
 use mail_store::{Reads, Store, StoreError};
@@ -18,11 +18,22 @@ pub const KEPT: jiff::SignedDuration = mail_logic::history::KEPT;
 
 /// Note that `thread` was opened at `now`. A store that cannot write it is logged and the open
 /// goes ahead: History is a convenience, and failing to keep it must not stop anyone reading.
+///
+/// A conversation that came back from a snooze has been seen once it is opened, so its snooze
+/// ends here; one still put off keeps its time.
 pub async fn record(store: &Store, thread: ThreadId, now: Timestamp) {
     let recorded = async {
         let mut write = store.write().await?;
         mail_store::history::record(&mut write, thread, now).await?;
-        write.commit().await
+        let back = crate::read::summary(&mut write, thread)
+            .await?
+            .is_some_and(|summary| mail_logic::snooze::back_since(&summary, now).is_some());
+        if back {
+            let over = Op::SetSnooze(Snooze::Inactive);
+            crate::snooze::set(&mut write, thread, over, now).await?;
+        }
+        write.commit().await?;
+        Ok::<(), CoreError>(())
     };
     recorded
         .await
@@ -220,5 +231,27 @@ mod tests {
         let mut newest = numbers(&fresh.threads)[..2].to_vec();
         newest.sort_unstable();
         assert_eq!(newest, [1, 4]);
+    }
+
+    /// Opening a conversation that came back from its snooze ends the snooze; one still put off
+    /// keeps the time it was put off to.
+    #[tokio::test]
+    async fn opening_a_conversation_back_from_its_snooze_ends_the_snooze() {
+        let (_dir, store) = mail_store::testing::open().await;
+        mail_store::testing::add(&store, &account(1), "one@example.test").await;
+        // (when it comes back, its snooze once opened on day 3)
+        let cases = [
+            (1, day(2), Snooze::Inactive),
+            (2, day(4), Snooze::Until(day(4))),
+        ];
+        for (n, at, want) in cases {
+            put(&store, n, account(1)).await;
+            let put_off = Change::ThreadSnooze(thread(n), Snooze::Until(at));
+            apply(&store, account(1), vec![put_off]).await;
+            record(&store, thread(n), day(3)).await;
+            let mut read = store.read().await.unwrap();
+            let summary = crate::read::summary(&mut read, thread(n)).await.unwrap();
+            assert_eq!(summary.unwrap().snooze, want, "{n}");
+        }
     }
 }
