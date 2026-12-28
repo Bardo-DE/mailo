@@ -42,8 +42,7 @@ assets = [
     ["../../packaging/icons/hicolor/512x512/apps/mailo.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
     ["../../packaging/io.github.PoHsuanLai.mailo.metainfo.xml", "usr/share/metainfo/", "644"],
     ["../../README.md", "usr/share/doc/mailo/", "644"],
-    ["../../LICENSE-MIT", "usr/share/doc/mailo/", "644"],
-    ["../../LICENSE-APACHE", "usr/share/doc/mailo/", "644"],
+    ["../../LICENSE", "usr/share/doc/mailo/", "644"],
     # Written by `scripts/third-party-notices.py`, which `scripts/package.sh` runs first.
     ["../../packaging/licences/THIRD-PARTY-NOTICES.txt", "usr/share/doc/mailo/", "644"],
 ]
@@ -63,8 +62,7 @@ assets = [
     { source = "../../packaging/icons/hicolor/512x512/apps/mailo.png", dest = "/usr/share/icons/hicolor/512x512/apps/mailo.png", mode = "644" },
     { source = "../../packaging/io.github.PoHsuanLai.mailo.metainfo.xml", dest = "/usr/share/metainfo/io.github.PoHsuanLai.mailo.metainfo.xml", mode = "644" },
     { source = "../../README.md", dest = "/usr/share/doc/mailo/README.md", mode = "644", doc = true },
-    { source = "../../LICENSE-MIT", dest = "/usr/share/licenses/mailo/LICENSE-MIT", mode = "644" },
-    { source = "../../LICENSE-APACHE", dest = "/usr/share/licenses/mailo/LICENSE-APACHE", mode = "644" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/mailo/LICENSE", mode = "644" },
     { source = "../../packaging/licences/THIRD-PARTY-NOTICES.txt", dest = "/usr/share/licenses/mailo/THIRD-PARTY-NOTICES.txt", mode = "644" },
 ]
 

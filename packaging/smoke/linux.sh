@@ -46,7 +46,7 @@ fi
 
 files=(/usr/bin/mailo /usr/share/applications/io.github.PoHsuanLai.mailo.desktop
     /usr/share/metainfo/io.github.PoHsuanLai.mailo.metainfo.xml)
-licences=(LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt)
+licences=(LICENSE THIRD-PARTY-NOTICES.txt)
 # Where each format keeps them. A container image leaves the .deb's out as it does the README.
 case "$format" in
     deb) licence_dir=/usr/share/doc/mailo ;;

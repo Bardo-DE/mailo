@@ -15,7 +15,7 @@ BIN_DEST="$PREFIX/bin/mailo"
 DESKTOP_DEST="$PREFIX/share/applications/io.github.PoHsuanLai.mailo.desktop"
 METAINFO_DEST="$PREFIX/share/metainfo/io.github.PoHsuanLai.mailo.metainfo.xml"
 LICENCE_DIR="$PREFIX/share/licenses/mailo"
-LICENCE_FILES="LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt"
+LICENCE_FILES="LICENSE THIRD-PARTY-NOTICES.txt"
 # The icon at each size it is drawn at: icon_src and icon_dest name one size's file.
 ICON_SIZES="16 32 48 64 128 256 512"
 icon_dest() { echo "$PREFIX/share/icons/hicolor/$1x$1/apps/mailo.png"; }

@@ -16,7 +16,7 @@ the least exercised.
 - IMAP, POP3 (with a leave-on-server choice), JMAP, Microsoft Graph, and local-only accounts that
   have no server.
 - Sending over SMTP, JMAP `EmailSubmission` or Graph `sendMail`.
-- OAuth sign-in for Google and Microsoft accounts, with an OAuth client id of your own, since none
+- OAuth sign-in for Google and Microsoft accounts, with an OAuth client of your own, since none
   ships with mailo ([Google and Microsoft accounts](#google-and-microsoft-accounts)). Passwords and
   PLAIN/LOGIN-style SASL for the rest. Server settings are discovered from the address where
   possible.
@@ -127,76 +127,9 @@ must be running.
 
 ## Google and Microsoft accounts
 
-Signing in to Google or Microsoft takes an OAuth client id, which says which program is asking.
-None ships with mailo, so you register one of your own, once. Without one, Gmail can still be added
-with an [app password](https://support.google.com/accounts/answer/185833): choose Google in Add
-Account, type your address and continue, and when Google sign-in cannot start, take
-**Use App Password**. Microsoft accounts have no such route.
-
-### Google
-
-1. In the [Google Cloud console](https://console.cloud.google.com/), make a project, turn on the
-   Gmail API (and the CardDAV API for contacts), and set up the OAuth consent screen.
-2. Create an OAuth client id of type **Desktop app**. There is no redirect address to register:
-   mailo listens on `http://127.0.0.1` at a port of the moment.
-3. Note its client id and client secret; Google wants both.
-
-The scopes are `https://mail.google.com/` and `email`, plus
-`https://www.googleapis.com/auth/carddav` for contacts. While the project's publishing status is
-**Testing**, add your address as a test user, and expect to sign in again every seven days.
-**In production** has no such limit; Google then warns, as you sign in, that it has not verified
-the app.
-
-### Microsoft
-
-1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), under App registrations,
-   register an application. To use an outlook.com or hotmail address, pick the account type that
-   includes personal Microsoft accounts.
-2. Under Authentication, add the **Mobile and desktop applications** platform. Its redirect
-   address is `http://127.0.0.1`, which the portal's box refuses: add it in the app's manifest, as
-   an entry of `replyUrlsWithType`. Any port then matches.
-3. Note the application (client) id. There is no secret.
-
-A work or school account is read and sends through Microsoft Graph, with the delegated permissions
-`Mail.ReadWrite`, `MailboxFolder.ReadWrite`, `Mail.Send`, `MailboxSettings.ReadWrite`, `User.Read`
-and `offline_access`, and `Contacts.Read` for contacts. Your organisation may require an
-administrator's consent. A personal account uses IMAP and SMTP:
-`https://outlook.office.com/IMAP.AccessAsUser.All`,
-`https://outlook.office.com/SMTP.Send`, `offline_access`, `openid` and `User.Read`.
-
-### Where to put it
-
-In `oauth.json` in mailo's config folder, with the rows you need:
-
-```json
-{
-  "registrations": [
-    { "issuer": "google", "client_id": "…", "client_secret": "…" },
-    { "issuer": "microsoft", "client_id": "…" }
-  ]
-}
-```
-
-| System | File |
-| --- | --- |
-| Linux | `~/.config/mailo/oauth.json` (under `$XDG_CONFIG_HOME` if set) |
-| Linux, Flatpak | `~/.var/app/io.github.PoHsuanLai.mailo/config/mailo/oauth.json` |
-| macOS | `~/Library/Application Support/mailo/oauth.json` |
-| Windows | `%APPDATA%\mailo\oauth.json` |
-
-A Microsoft row takes work and school accounts only, unless it also names these addresses, which a
-personal account needs:
-
-```json
-"endpoints": {
-  "auth": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-  "token": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
-}
-```
-
-`MAILO_OAUTH_CLIENT_ID` and `MAILO_OAUTH_CLIENT_SECRET` in the environment override the file for
-the provider you are signing in to, and are written to it once the account is added. Then add the
-account in the window, or with `mailo account add you@gmail.com`.
+Signing in to these takes an OAuth client, and none ships with mailo: consider bringing your own, in
+`MAILO_OAUTH_CLIENT_ID` (and `MAILO_OAUTH_CLIENT_SECRET`) or `oauth.json` in mailo's config folder.
+Gmail also works with an [app password](https://support.google.com/accounts/answer/185833).
 
 ## Build from source
 
@@ -360,6 +293,10 @@ pass the checks above.
 
 ## Licence
 
-MIT or Apache-2.0, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`. Every package carries
-both, and `THIRD-PARTY-NOTICES.txt` with the licences of the libraries, fonts and data built into
-mailo (`scripts/third-party-notices.py`).
+Copyright © 2026 Po Hsuan Lai. mailo is free software under the GNU General Public License, version
+3 or (at your option) any later version: see `LICENSE`. Every package carries it, and
+`THIRD-PARTY-NOTICES.txt` with the licences of the libraries, fonts and data built into mailo
+(`scripts/third-party-notices.py`).
+
+The licence covers the code, not the name: a changed version you share should go by a name and an
+icon of its own.

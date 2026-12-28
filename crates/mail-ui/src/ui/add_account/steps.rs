@@ -345,7 +345,7 @@ fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element 
                     } else {
                         Press { label: controls::DONE, event: Pressed::Cancel, send }
                     }
-                    Press { label: controls::OPEN_INSTRUCTIONS, answers: Answers::Return, landing: true, event: Pressed::OpenGuide, send }
+                    Press { label: controls::LEARN_MORE, answers: Answers::Return, landing: true, event: Pressed::OpenGuide, send }
                 } else {
                     Press { label: controls::DONE, answers: Answers::Return, landing: true, event: Pressed::Cancel, send }
                 }

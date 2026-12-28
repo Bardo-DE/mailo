@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "Fetches remote images for mailo from a Cloudflare Worker, so a sender sees the Worker's address",
-  "license": "MIT OR Apache-2.0",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "engines": {
     "node": ">=22"

@@ -419,7 +419,7 @@ fn a_whole_browser_add_opens_the_page_copies_the_link_and_adds_when_signed_in() 
             !page.contains("Try Again"),
             "a retry that cannot help is offered"
         );
-        for way_on in ["Open Instructions", "Use App Password"] {
+        for way_on in ["Learn More", "Use App Password"] {
             assert!(page.contains(way_on), "no {way_on:?} in:\n{page}");
         }
         click_text(&mut w, ".add-account-actions > :nth-child(1)");

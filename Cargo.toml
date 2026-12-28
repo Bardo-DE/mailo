@@ -20,7 +20,7 @@ members = [
 
 [workspace.package]
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-or-later"
 authors = ["Po Hsuan Lai"]
 repository = "https://github.com/Bardo-DE/mailo"
 # 1.85 is what the 2024 edition needs; 1.89 is what `std::fs::File::try_lock` needs, and the

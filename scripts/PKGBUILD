@@ -14,7 +14,7 @@ pkgrel=1
 pkgdesc='A desktop mail client'
 arch=('x86_64')
 url='https://github.com/Bardo-DE/mailo'
-license=('MIT' 'Apache-2.0')
+license=('GPL-3.0-or-later')
 # fontconfig is linked at build time; Wayland, X11, xkbcommon and the GPU drivers are opened at
 # run time and are the desktop's.
 depends=('fontconfig' 'gcc-libs' 'glibc')
@@ -44,5 +44,5 @@ package() {
     install -Dm644 "packaging/icons/hicolor/${size}x${size}/apps/mailo.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/mailo.png"
   done
   install -Dm644 README.md "$pkgdir/usr/share/doc/mailo/README.md"
-  install -Dm644 -t "$pkgdir/usr/share/licenses/mailo" LICENSE-MIT LICENSE-APACHE "$srcdir/THIRD-PARTY-NOTICES.txt"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/mailo" LICENSE "$srcdir/THIRD-PARTY-NOTICES.txt"
 }

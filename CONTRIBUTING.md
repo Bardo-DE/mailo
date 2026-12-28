@@ -222,7 +222,8 @@ UI kit component. The style tests hold four coherence rules:
 
 ## Borrowing from other projects
 
-mailo is `MIT OR Apache-2.0`. Permissive code (MIT, Apache-2.0, BSD) may be copied with
-attribution. Weak copyleft (MPL, LGPL) may be depended on, never pasted: MPL's unit is the file.
-Strong copyleft (GPL, AGPL, EUPL) may be read for facts and never copied. Reduce what you read to
+mailo is `GPL-3.0-or-later`, and a contribution comes under the same terms. Permissive code (MIT,
+Apache-2.0, BSD) may be copied with attribution. Weak copyleft (MPL, LGPL) may be depended on, never
+pasted: MPL's unit is the file. Others' GPL, AGPL and EUPL code may be read for facts and never
+copied, so that mailo's own copyright stays whole. Reduce what you read to
 a sentence about what a server does, close the file, and implement from the sentence.

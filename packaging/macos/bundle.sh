@@ -42,7 +42,7 @@ plutil -lint "$app/Contents/Info.plist"
 cp packaging/macos/mailo.icns "$app/Contents/Resources/mailo.icns"
 
 # The licences, mailo's own and those of what is compiled into it, for the features built above.
-cp LICENSE-MIT LICENSE-APACHE "$app/Contents/Resources/"
+cp LICENSE "$app/Contents/Resources/"
 python3 scripts/third-party-notices.py "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt" \
     --no-default-features
 

@@ -34,7 +34,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>MIT OR Apache-2.0</string>
+	<string>Copyright © 2026 Po Hsuan Lai. GPL-3.0-or-later.</string>
 	<!-- mailo can be chosen as the mail handler (Mail's Settings, Default email reader). -->
 	<key>CFBundleURLTypes</key>
 	<array>

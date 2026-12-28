@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "Forwards Microsoft Graph's change notifications to mailo over a WebSocket",
-  "license": "MIT OR Apache-2.0",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",

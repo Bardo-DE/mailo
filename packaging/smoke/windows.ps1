@@ -90,7 +90,7 @@ function Installed {
 
 if (Test-Path $exe) { Fail "$exe is there before installing" }
 Run-Msi "/i"
-$licences = "LICENSE-MIT.txt", "LICENSE-APACHE.txt", "THIRD-PARTY-NOTICES.txt" |
+$licences = "LICENSE.txt", "THIRD-PARTY-NOTICES.txt" |
     ForEach-Object { Join-Path $env:ProgramFiles "mailo\$_" }
 foreach ($path in @($exe, $launcher, $shortcut, $handler) + $licences) {
     if (-not (Test-Path $path)) { Fail "$path is not there" }

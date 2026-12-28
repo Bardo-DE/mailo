@@ -89,10 +89,8 @@
               after the key path are versioned, and these are text.
             -->
             <Component Id="Licences" Guid="74A70D2C-9B7A-4ABE-9D06-408AAF73A151">
-                <File Id="LicenceMit" Name="LICENSE-MIT.txt" DiskId="1"
-                    Source="$(var.CargoTargetDir)\wix\LICENSE-MIT" KeyPath="yes" />
-                <File Id="LicenceApache" Name="LICENSE-APACHE.txt" DiskId="1"
-                    Source="$(var.CargoTargetDir)\wix\LICENSE-APACHE" />
+                <File Id="Licence" Name="LICENSE.txt" DiskId="1"
+                    Source="$(var.CargoTargetDir)\wix\LICENSE" KeyPath="yes" />
                 <File Id="ThirdPartyNotices" Name="THIRD-PARTY-NOTICES.txt" DiskId="1"
                     Source="$(var.CargoTargetDir)\wix\THIRD-PARTY-NOTICES.txt" />
             </Component>

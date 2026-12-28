@@ -50,7 +50,7 @@ modules:
       - desktop-file-edit --set-icon=${FLATPAK_ID} /app/share/applications/${FLATPAK_ID}.desktop
       - for size in 16 32 48 64 128 256 512; do install -Dm644 packaging/icons/hicolor/${size}x${size}/apps/mailo.png /app/share/icons/hicolor/${size}x${size}/apps/${FLATPAK_ID}.png; done
       - install -Dm644 packaging/io.github.PoHsuanLai.mailo.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
-      - install -Dm644 -t /app/share/licenses/${FLATPAK_ID} LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt
+      - install -Dm644 -t /app/share/licenses/${FLATPAK_ID} LICENSE THIRD-PARTY-NOTICES.txt
     sources:
       - type: dir
         path: ../..

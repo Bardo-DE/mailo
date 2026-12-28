@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the third-party notices a package of mailo ships beside LICENSE-MIT and LICENSE-APACHE.
+"""Write the third-party notices a package of mailo ships beside its LICENSE.
 
     scripts/third-party-notices.py OUTPUT [cargo feature flags of the build]
 

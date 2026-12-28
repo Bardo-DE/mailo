@@ -22,7 +22,7 @@ New-Item -ItemType Directory -Force target/wix | Out-Null
 Copy-Item packaging/windows/mailo.ico target/wix/mailo.ico
 # And for the licences: mailo's own and those of what is compiled into it, for the features
 # built above.
-Copy-Item LICENSE-MIT, LICENSE-APACHE target/wix/
+Copy-Item LICENSE target/wix/
 python scripts/third-party-notices.py target/wix/THIRD-PARTY-NOTICES.txt `
     --no-default-features --features windows-launcher
 
