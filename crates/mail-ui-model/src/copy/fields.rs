@@ -12,6 +12,8 @@ pub const ADD_A_PERSON: &str = "Add a person";
 /// The saved-view sheet: an example of a name, and of a search it can list.
 pub const SAVED_VIEW_NAME_EXAMPLE: &str = "Receipts";
 pub const SAVED_VIEW_QUERY_EXAMPLE: &str = "from:shop.example has:attachment";
+/// Its search while the view lists what it was saved with, which no words are kept of.
+pub const SAVED_VIEW_QUERY_KEPT: &str = "What it was saved with";
 /// The chip that says the card finds in the open message and not in the mail.
 pub const IN_THIS_MESSAGE: &str = "In This Message";
 /// A folder's name, being written: the field's label and a rename's placeholder.

@@ -112,7 +112,3 @@ pub fn report_accounts(imap: usize, jmap: usize, microsoft: usize, pop3: usize) 
 }
 pub const REPORT_LOG: &str = "Recent log:";
 pub const REPORT_NO_LOG: &str = "Nothing has been logged since mailo opened.";
-
-/// What the Import sheet's ⓘ says it takes.
-pub const IMPORT_TAKES: &str =
-    "A mail file or folder: mbox, Maildir, .eml, Apple Mail or Thunderbird.";

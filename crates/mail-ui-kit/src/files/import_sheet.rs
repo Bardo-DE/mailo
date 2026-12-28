@@ -98,7 +98,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
     let phase = use_signal(|| Phase::Ready);
     let shown = looked();
     let (validity, look_words) = match &shown {
-        Looked::Blank => (Validity::Valid, copy::help::IMPORT_TAKES.to_owned()),
+        Looked::Blank => (Validity::Valid, String::new()),
         Looked::Mail { said, .. } => (Validity::Valid, said.clone()),
         Looked::Refused(why) => (
             Validity::Invalid(Invalid {
@@ -177,7 +177,6 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                     FieldRow {
                         label: copy::fields::FROM,
                         help: (!look_words.is_empty()).then(|| look_words.into()),
-                        help_on_request: matches!(shown, Looked::Blank),
                         layout: RowLayout::Form,
                         div { class: css::sheet_path,
                             TextField {

@@ -189,8 +189,11 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
             .as_deref()
             .filter(|_| !draft.name.trim().is_empty()),
     );
-    let query_help = (draft.kept.is_some() && draft.query.trim().is_empty())
-        .then(|| TextLine::from("Lists what it was saved with. Type a search to replace that."));
+    let query_example = if draft.kept.is_some() {
+        copy::fields::SAVED_VIEW_QUERY_KEPT
+    } else {
+        copy::fields::SAVED_VIEW_QUERY_EXAMPLE
+    };
     rsx! {
         Sheet {
             label: "Saved view",
@@ -213,11 +216,11 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
                             oninput: move |value: String| edit(shell, |draft| draft.name = value),
                         }
                     }
-                    FieldRow { label: "Lists", help: query_help, help_on_request: true, layout: RowLayout::Form,
+                    FieldRow { label: "Lists", layout: RowLayout::Form,
                         TextField {
                             label: "Lists".to_owned(),
                             value: draft.query.clone(),
-                            placeholder: copy::fields::SAVED_VIEW_QUERY_EXAMPLE.to_owned(),
+                            placeholder: query_example.to_owned(),
                             validity: query_refused,
                             oninput: move |value: String| edit(shell, |draft| draft.query = value),
                         }

@@ -68,7 +68,7 @@ crates/mail-ui/src/compose/emoji/mod.rs 9
 crates/mail-ui/src/list/bar.rs 1
 crates/mail-ui/src/list/server_search.rs 1
 crates/mail-ui/src/list/view_groups.rs 17
-crates/mail-ui/src/list/views.rs 12
+crates/mail-ui/src/list/views.rs 11
 crates/mail-ui/src/settings/keyboard.rs 5
 crates/mail-ui/src/settings/rules/editor.rs 18
 crates/mail-ui/src/settings/rules/list.rs 1
