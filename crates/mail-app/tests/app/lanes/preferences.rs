@@ -21,6 +21,8 @@ use super::window::{INBOX, Window, account, ms, row_of};
 /// Archive's row on the Keyboard page.
 const ARCHIVE: &str = "[data-action=Archive]";
 
+/// The row that opens the account's Advanced page.
+const ADVANCED: &str = "#account-pane-advanced";
 /// The row of Privacy that opens the trusted senders, and its page's back button.
 const TRUSTED: &str = "#privacy-pane-open-trusted";
 const BACK: &str = "#privacy-pane-back-detail";
@@ -207,7 +209,7 @@ fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_s
         // Escape on the Remove question answers it and stays on the page.
         window.in_settings(copy::titles::ACCOUNT, |settings| {
             sizes_hold(settings, copy::titles::ACCOUNT);
-            // Remove Account… is the page's last part, below the servers and the folders.
+            // Remove Account… is the page's last part, below Advanced.
             scroll_to(settings, ".settings-scroll", ".acct-actions button");
             click(settings, ".acct-actions button");
             until(settings, "Remove asks", |h| h.count(".ds-alert") == 1);
@@ -416,6 +418,12 @@ fn an_account_s_page_names_pauses_and_shows_its_servers() {
                 h.html().contains(copy::status::account::PAUSED_HELP)
             });
 
+            // Its servers are on Advanced, pushed over it; Escape comes back to the row.
+            scroll_to(settings, ".settings-scroll", ADVANCED);
+            click(settings, ADVANCED);
+            until(settings, "Advanced is pushed", |h| {
+                h.html().contains("imap.example.test")
+            });
             let page = settings.html();
             assert!(
                 page.contains("imap.example.test"),
@@ -428,6 +436,10 @@ fn an_account_s_page_names_pauses_and_shows_its_servers() {
                     "{field}: the servers are edited here"
                 );
             }
+            settings.key(Key::Escape);
+            until(settings, "the row has the keyboard", |h| {
+                h.is_focused(ADVANCED) && !h.html().contains("imap.example.test")
+            });
         });
         window.until("the sidebar names the account by its description", |h| {
             h.html().contains("Work mail")

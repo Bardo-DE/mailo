@@ -1,5 +1,5 @@
 //! The parts of an account's page the person changes: what the account is called, whether it
-//! syncs, and which folder plays each role.
+//! syncs, whether its labels are kept on its server, and which folder plays each role.
 //!
 //! The description and the switch are kept the moment they change, in the client's
 //! `account_prefs`, and the revision moves, so the sidebar's tile and every list that names the
@@ -53,17 +53,6 @@ pub fn About(row: AccountRow) -> Element {
         move || had.unwrap_or_default()
     });
     let syncing = row.syncing;
-    let labels = use_resource({
-        let row = row.clone();
-        move || {
-            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
-            let row = row.clone();
-            async move { keeping_labels(&row).await }
-        }
-    });
-    // Not offered until the first read is in.
-    let (keeps_offered, keeps) = (*labels.read()).unwrap_or_default();
-    let labelled = row.id.clone();
     let id = row.id.clone();
     let described = id.clone();
     rsx! {
@@ -109,6 +98,28 @@ pub fn About(row: AccountRow) -> Element {
                 }
             }
         }
+        if let Some(why) = failed() {
+            Problem { title: copy::titles::NOT_SAVED, why, onclose: move |()| { let mut failed = failed; failed.set(None) } }
+        }
+    }
+}
+
+/// Whether the account's labels are kept on its server, where they can be.
+#[component]
+pub fn KeepLabels(row: AccountRow) -> Element {
+    let failed = use_signal(|| None::<String>);
+    let labels = use_resource({
+        let row = row.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
+            let row = row.clone();
+            async move { keeping_labels(&row).await }
+        }
+    });
+    // Not offered until the first read is in.
+    let (keeps_offered, keeps) = (*labels.read()).unwrap_or_default();
+    let labelled = row.id.clone();
+    rsx! {
         if keeps_offered {
             FormSection {
                 FieldRow {

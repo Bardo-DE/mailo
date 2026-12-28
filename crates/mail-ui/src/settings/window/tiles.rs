@@ -19,7 +19,7 @@ use mail_core::client::provider::provider;
 use mail_domain::AccountId;
 use mail_ui_kit::account_face::account_face;
 use mail_ui_kit::data::AccountRow;
-use mail_ui_kit::view::{PageId, RulesAt, Shell, SignaturesAt};
+use mail_ui_kit::view::{AccountAt, PageId, RulesAt, Shell, SignaturesAt};
 use mail_ui_kit::widgets::pin_tiles::{PinAdd, PinItem, PinTiles};
 use mail_ui_model::copy;
 use ui_components::prelude::*;
@@ -30,6 +30,11 @@ fn picked<'a>(rows: &'a [AccountRow], asked: Option<&AccountId>) -> Option<&'a A
     asked
         .and_then(|asked| rows.iter().find(|row| row.id == *asked))
         .or(rows.first())
+}
+
+/// The account Settings is on, once the accounts are read.
+pub(super) fn on(shell: Signal<Shell>, rows: &[AccountRow]) -> Option<AccountId> {
+    picked(rows, shell.read().settings_account.as_ref()).map(|row| row.id.clone())
 }
 
 /// The tiles, and under them the name of the one the pages are of.
@@ -72,7 +77,7 @@ pub fn AccountTiles(shell: Signal<Shell>) -> Element {
     }
 }
 
-/// Close the rule's or signature's page open when the account Settings is on goes, removed here or
+/// Close the rule's, the signature's or the Advanced page open when the account Settings is on goes, removed here or
 /// elsewhere: what was open was its, and the pages turn to another account's. Turning to another account
 /// closes them itself ([`turn_to`]), before it opens a page of that one's.
 fn use_settled(mut shell: Signal<Shell>, rows: Memo<Vec<AccountRow>>) {
@@ -87,6 +92,7 @@ fn use_settled(mut shell: Signal<Shell>, rows: Memo<Vec<AccountRow>>) {
             let mut write = shell.write();
             write.rules_pane = PanePath::new(RulesAt::List);
             write.signatures_pane = PanePath::new(SignaturesAt::List);
+            write.account_pane = PanePath::new(AccountAt::Everyday);
         }
     });
 }

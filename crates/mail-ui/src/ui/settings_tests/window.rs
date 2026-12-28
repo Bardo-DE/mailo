@@ -340,7 +340,7 @@ const PAGES: &[(PageId, &str)] = &[
     (PageId::RULES, "id=\"rules-pane-new\""),
     (PageId::VACATION, "id=\"vacation-pane\""),
     (PageId::GENERAL, "Also search on the server"),
-    (PageId::CONTACTS, mail_ui_model::copy::controls::NEW_CONTACT),
+    (PageId::CONTACTS, "id=\"contacts-pane-new\""),
     (PageId::SPACES, mail_ui_model::copy::controls::NEW_SPACE_ROW),
     (PageId::PROFILES, "id=\"profiles-pane\""),
     (PageId::COMPOSING, "Check spelling"),

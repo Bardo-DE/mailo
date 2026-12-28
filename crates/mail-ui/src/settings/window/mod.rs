@@ -5,8 +5,8 @@
 //!
 //! At the head of the sidebar are the accounts, as the tiles they are in the main window
 //! ([`tiles`]). Under them the pages of the account whose tile is pressed: Account ([`account`]: its
-//! mail kept here, its notices and contacts, its servers and keys, and its removal), Signatures,
-//! Rules and Vacation Reply. Then mailo's own: General, Contacts, Spaces, Profiles, Composing,
+//! mail kept here, its notices and contacts, its keys, its removal, and its servers on a page over
+//! it), Signatures, Rules and Vacation Reply. Then mailo's own: General, Contacts, Spaces, Profiles, Composing,
 //! Viewing, Notifications, Privacy, Junk Mail and Keyboard. All are always listed; on a page of
 //! mailo's the tiles stand back, so what a page changes is seen and not remembered.
 //!
@@ -58,8 +58,8 @@ use crate::settings::unsaved::leave;
 use dioxus::prelude::*;
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAsked, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::{
-    AccountStep, ContactsPage, PageId, ProfileStep, ProfilesPane, RuleStart, RulesAt, Shell,
-    SignaturesAt, SpacesPage,
+    AccountAt, AccountStep, ContactsPage, PageId, ProfileStep, ProfilesPane, RuleStart, RulesAt,
+    Shell, SignaturesAt, SpacesPage,
 };
 use mail_ui_model::copy;
 use std::cell::RefCell;
@@ -137,6 +137,7 @@ fn turn(mut shell: Signal<Shell>, page: PageId) {
     }
     write.rules_pane = PanePath::new(RulesAt::List);
     write.signatures_pane = PanePath::new(SignaturesAt::List);
+    write.account_pane = PanePath::new(AccountAt::Everyday);
     write.spaces_pane = PanePath::new(SpacesPage::List);
     write.contacts_pane = PanePath::new(ContactsPage::List);
     if write.profiles_pane.step != ProfileStep::Removing {

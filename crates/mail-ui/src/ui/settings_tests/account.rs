@@ -39,6 +39,22 @@ pub(in crate::ui) async fn pushed(built: &Work) -> (VirtualDom, Seen) {
     (dom, seen)
 }
 
+/// `ADDRESS`'s Advanced page, pushed over its own.
+pub(in crate::ui) async fn advanced(built: &Work) -> (VirtualDom, Seen) {
+    let (mut dom, seen) = pushed(built).await;
+    let seen = open_advanced(&mut dom, seen).await;
+    (dom, seen)
+}
+
+async fn open_advanced(dom: &mut VirtualDom, seen: Seen) -> Seen {
+    let row = *seen
+        .all("id", crate::settings::window::account::ADVANCED_ROW)
+        .last()
+        .expect("the Advanced row");
+    let opened = click(dom, row);
+    seen.merge(opened).merge(settled(dom).await)
+}
+
 /// Whether the page shown is `ADDRESS`'s, which its last button names.
 fn on_account_page(page: &str) -> bool {
     page.contains(&format!(r#"aria-label="Remove {ADDRESS}""#))
@@ -80,16 +96,21 @@ async fn an_account_s_page_holds_its_settings_and_ends_in_its_removal() {
     let (dom, _) = pushed(&built).await;
     let page = dioxus_ssr::render(&dom);
     assert!(on_account_page(&page), "{page}");
-    assert!(page.contains("Receiving"), "{page}");
-    assert!(page.contains("Signs in"), "{page}");
+    assert!(
+        !page.contains("Receiving"),
+        "the servers are Advanced's: {page}"
+    );
     assert!(page.contains("data-page=\"Account\""), "{page}");
-    // Download All Mail, the servers, Encryption, and Remove Account… last, alone.
+    // What is changed most often first, and Remove Account… last, alone.
     let mut from = 0;
     for drawn in [
-        mail_ui_model::copy::fields::DOWNLOAD_ALL_MAIL.to_owned(),
+        mail_ui_model::copy::fields::account::DESCRIPTION.to_owned(),
         mail_ui_model::copy::fields::NOTIFY_OF_NEW_MAIL.to_owned(),
-        "Receiving".to_owned(),
+        mail_ui_model::copy::fields::CHECK_FOR_NEW_MAIL.to_owned(),
+        mail_ui_model::copy::fields::DOWNLOAD_ALL_MAIL.to_owned(),
+        mail_ui_model::copy::headers::SENDING_AS.to_owned(),
         mail_ui_model::copy::headers::ENCRYPTION.to_owned(),
+        format!("id=\"{}\"", crate::settings::window::account::ADVANCED_ROW),
         format!(r#"aria-label="Remove {ADDRESS}""#),
     ] {
         from += page[from..]
@@ -195,19 +216,71 @@ async fn the_page_says_how_much_storage_the_server_counts_once_it_has_said() {
     // A page of mailo's asks no server: only an account's own page does.
     assert!(asked.lock().unwrap().is_empty());
     let row = seen.one("aria-label", ADDRESS);
-    let _ = click(&mut dom, row).merge(settled(&mut dom).await);
+    let seen = seen
+        .merge(click(&mut dom, row))
+        .merge(settled(&mut dom).await);
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "asked before Advanced is opened"
+    );
+    let _ = open_advanced(&mut dom, seen).await;
     let storage = mail_ui_model::copy::fields::account::STORAGE;
     let (shown, page) = until(&mut dom, |page| page.contains(storage)).await;
     assert!(shown, "no storage row: {page}");
     let expected = vec![poh(&built).await];
     assert_eq!(*asked.lock().unwrap(), expected);
-    // Under the servers, before the keys.
+    // Under the servers.
     let at = |drawn: &str| {
         page.find(drawn)
             .unwrap_or_else(|| panic!("no {drawn}: {page}"))
     };
     assert!(at(mail_ui_model::copy::fields::account::RECEIVING) < at(storage));
-    assert!(at(storage) < at(mail_ui_model::copy::headers::ENCRYPTION));
+}
+
+/// Another account turned to from Advanced shows its own page, and its server is not asked for what
+/// only its Advanced shows.
+#[tokio::test]
+async fn another_account_turned_to_from_advanced_shows_its_own_page() {
+    let built = work().await;
+    let rows = account_rows(&crate::ui::fixtures::client(&built.store)).await;
+    let other = rows
+        .iter()
+        .find(|row| row.address != ADDRESS)
+        .expect("the fixture has another account");
+    let asked: Arc<Mutex<Vec<AccountId>>> = Arc::default();
+    let seams = Seams {
+        storage: Arc::new({
+            let asked = asked.clone();
+            move |_, account| {
+                asked.lock().unwrap().push(account);
+                Box::pin(async { Ok(None) })
+            }
+        }),
+    };
+    dispatching();
+    let mut dom = VirtualDom::new(settings_root)
+        .with_root_context(crate::ui::fixtures::client(&built.store))
+        .with_root_context(built.dirs.clone())
+        .with_root_context(seams);
+    let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
+    let row = seen.one("aria-label", ADDRESS);
+    let seen = seen
+        .merge(click(&mut dom, row))
+        .merge(settled(&mut dom).await);
+    let seen = open_advanced(&mut dom, seen).await;
+    let asks = vec![poh(&built).await];
+    assert_eq!(*asked.lock().unwrap(), asks);
+    click(&mut dom, seen.one("aria-label", &other.address));
+    let its_own = format!(r#"aria-label="Remove {}""#, other.address);
+    let (turned, page) = until(&mut dom, |page| page.contains(&its_own)).await;
+    assert!(turned, "{page}");
+    let _ = settled(&mut dom).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(
+        !page.contains("Receiving"),
+        "Advanced is still drawn: {page}"
+    );
+    assert_eq!(*asked.lock().unwrap(), asks, "the other's server was asked");
 }
 
 /// An account that waits for a sign-in is not asked for its storage: the page would only try the
@@ -236,8 +309,12 @@ async fn an_account_waiting_to_sign_in_is_not_asked_for_its_storage() {
         .with_root_context(needing);
     let seen = rebuild_into(&mut dom).merge(settled(&mut dom).await);
     let row = seen.one("aria-label", ADDRESS);
-    let _ = click(&mut dom, row).merge(settled(&mut dom).await);
-    let _ = until(&mut dom, on_account_page).await;
+    let seen = seen
+        .merge(click(&mut dom, row))
+        .merge(settled(&mut dom).await);
+    let _ = open_advanced(&mut dom, seen).await;
+    let (shown, page) = until(&mut dom, |page| page.contains("Receiving")).await;
+    assert!(shown, "Advanced is not shown: {page}");
     assert!(
         asked.lock().unwrap().is_empty(),
         "asked a server that needs a sign-in"
@@ -274,8 +351,12 @@ async fn a_paused_account_is_not_asked_for_its_storage() {
         "aria-label",
         &mail_ui_model::copy::tooltips::paused_account(ADDRESS),
     );
-    let _ = click(&mut dom, row).merge(settled(&mut dom).await);
-    let _ = until(&mut dom, on_account_page).await;
+    let seen = seen
+        .merge(click(&mut dom, row))
+        .merge(settled(&mut dom).await);
+    let _ = open_advanced(&mut dom, seen).await;
+    let (shown, page) = until(&mut dom, |page| page.contains("Receiving")).await;
+    assert!(shown, "Advanced is not shown: {page}");
     assert!(
         asked.lock().unwrap().is_empty(),
         "asked a server of a paused account"
@@ -387,10 +468,10 @@ async fn a_server_that_does_not_answer_in_time_leaves_storage_unsaid() {
 #[tokio::test]
 async fn without_a_server_to_ask_the_page_says_nothing_of_storage() {
     let built = work().await;
-    let (mut dom, _) = pushed(&built).await;
+    let (mut dom, _) = advanced(&built).await;
     let _ = settled(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
-    assert!(on_account_page(&page), "{page}");
+    assert!(page.contains("Receiving"), "{page}");
     assert!(
         !page.contains(mail_ui_model::copy::fields::account::STORAGE),
         "{page}"
@@ -407,7 +488,7 @@ async fn keep_labels_on_the_server_moves_when_it_is_clicked() {
         ..crate::ui::fixtures::gmail_caps()
     };
     mail_core::client::testing::seed::set_caps(&built.store, &poh(&built).await, &caps).await;
-    let (mut dom, seen) = pushed(&built).await;
+    let (mut dom, seen) = advanced(&built).await;
     let on = |page: &str| {
         let named = format!("aria-label=\"{KEEP_LABELS_ON_THE_SERVER}\"");
         page.split('<')

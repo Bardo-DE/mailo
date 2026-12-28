@@ -46,12 +46,12 @@ async fn relay(built: &Work, id: &AccountId) -> Option<String> {
 #[tokio::test]
 async fn only_an_account_that_reads_through_graph_has_a_push_relay() {
     let built = work().await;
-    let (dom, _) = crate::ui::settings_tests::account::pushed(&built).await;
+    let (dom, _) = crate::ui::settings_tests::account::advanced(&built).await;
     let page = dioxus_ssr::render(&dom);
     assert!(!page.contains(PUSH_RELAY), "{page}");
 
     through_graph(&built).await;
-    let (dom, _) = crate::ui::settings_tests::account::pushed(&built).await;
+    let (dom, _) = crate::ui::settings_tests::account::advanced(&built).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(PUSH_RELAY), "{page}");
 }
@@ -61,7 +61,7 @@ async fn a_relay_is_kept_on_return_and_one_that_cannot_be_is_refused() {
     let built = work().await;
     let id = through_graph(&built).await;
     assert_eq!(account(&built).await, id);
-    let (mut dom, seen) = crate::ui::settings_tests::account::pushed(&built).await;
+    let (mut dom, seen) = crate::ui::settings_tests::account::advanced(&built).await;
     let field = seen.one("aria-placeholder", PUSH_RELAY_EXAMPLE);
 
     type_into(&mut dom, field, "https://relay.example.test/");

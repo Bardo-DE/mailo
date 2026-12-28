@@ -1,6 +1,7 @@
-//! Settings › Contacts: the address book, a pane of two levels as Spaces is. Its root lists every
-//! person's card, found by a search field over their names and addresses, then New Contact; then
-//! every group, then New Group. A card's row pushes the card's page, a group's row the group's.
+//! Settings › Contacts: the address book, a pane of two levels as Spaces is. Its root is a search
+//! field over people's names and addresses with a button beside it that makes a contact or a group,
+//! every person's card found, then the groups when there are any. A card's row pushes the card's
+//! page, a group's row the group's.
 //!
 //! A card's page holds what a card says about a person: their photo, name, email addresses,
 //! telephone numbers, postal addresses, organisation and a note. It is a draft until Save (Add
@@ -30,8 +31,10 @@ use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::fields::text_field_model::{FieldKind, FieldRows};
 use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;
+use ui_components::components::menus::item::item::MenuItem;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
 use ui_components::focus::request::use_focus_request;
+use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
@@ -43,13 +46,15 @@ use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::pick::{Ask, choose, file_name};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::{ContactsPage, Shell};
+use mail_ui_kit::widgets::pull_down_button::PullDownButton;
 use mail_ui_model::copy;
 
 /// The stack's element id: its back buttons are `contacts-pane-back-root` and `-detail`.
 const STACK: &str = "contacts-pane";
 
-/// The element id of the New Contact row, where the keyboard goes back to from a new card.
-pub const NEW_ROW: &str = "contacts-pane-new";
+/// The element id of the button that makes a contact or a group, where the keyboard goes back to
+/// from a new card.
+pub const NEW_BUTTON: &str = "contacts-pane-new";
 
 /// The element id of the Address Books row.
 pub const BOOKS_ROW: &str = "contacts-pane-books";
@@ -59,7 +64,7 @@ fn row_id(page: &ContactsPage) -> Option<String> {
     match page {
         ContactsPage::List => None,
         ContactsPage::Person(id) => Some(format!("contacts-pane-card-{}", key_of(&id.0))),
-        ContactsPage::NewPerson => Some(NEW_ROW.to_owned()),
+        ContactsPage::NewPerson => Some(NEW_BUTTON.to_owned()),
         ContactsPage::Group(id) => Some(format!("contacts-pane-group-{}", key_of(&id.0))),
         ContactsPage::Books => Some(BOOKS_ROW.to_owned()),
     }
@@ -171,7 +176,8 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
     }
 }
 
-/// The root: the search field, every card found and New Contact, then every group and New Group.
+/// The root: the search field and the button that makes a contact or a group, every card found,
+/// then the groups when there are any.
 #[component]
 fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<GroupId>>) -> Element {
     let mut filter = use_signal(String::new);
@@ -208,10 +214,6 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
             true => copy::empty::NO_CONTACTS,
             false => copy::empty::NO_RESULTS,
         });
-    let no_groups = read
-        .as_ref()
-        .filter(|(_, _, groups)| groups.is_empty())
-        .map(|_| copy::empty::NO_GROUPS);
     // An unread book lists nobody.
     let (_, cards, every_group) = read.unwrap_or_default();
     let people_pages: Vec<ContactsPage> = cards
@@ -250,23 +252,6 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
             )
         })
         .collect();
-    let new_contact = vec![ListItem::row(
-        NEW_ROW.to_owned(),
-        copy::controls::NEW_CONTACT.to_owned(),
-        rsx! {
-            Row {
-                leading: mail_ui_kit::common::add_mark(),
-                title: copy::controls::NEW_CONTACT,
-                size: RowSize::Settings,
-                onclick: move |_| push(shell, ContactsPage::NewPerson),
-                common: Common {
-                    id: Some(NEW_ROW.to_owned()),
-                    aria_label: Some(copy::aria::ADD_A_CONTACT.to_owned()),
-                    ..Common::default()
-                },
-            }
-        },
-    )];
     let sync = vec![ListItem::row(
         BOOKS_ROW.to_owned(),
         copy::titles::ADDRESS_BOOKS.to_owned(),
@@ -312,26 +297,9 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
             )
         })
         .collect();
-    let new_group = vec![ListItem::row(
-        "contacts-pane-new-group".to_owned(),
-        copy::controls::NEW_GROUP.to_owned(),
-        rsx! {
-            Row {
-                leading: mail_ui_kit::common::add_mark(),
-                title: copy::controls::NEW_GROUP,
-                size: RowSize::Settings,
-                onclick: move |_| make_group(shell, edits, made),
-                common: Common {
-                    id: Some("contacts-pane-new-group".to_owned()),
-                    aria_label: Some(copy::aria::ADD_A_GROUP.to_owned()),
-                    ..Common::default()
-                },
-            }
-        },
-    )];
     rsx! {
         Form {
-            div { class: mail_ui_kit::style::on_page,
+            div { class: "{css::contacts_find} {mail_ui_kit::style::on_page}",
                 TextField {
                     label: copy::fields::SEARCH_CONTACTS,
                     value: filter(),
@@ -346,6 +314,7 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
                     },
                     common: Common { id: Some("contacts-pane-find".to_owned()), ..Common::default() },
                 }
+                Add { shell, edits, made }
             }
             FormSection {
                 KeyList {
@@ -366,31 +335,53 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
                     FieldRow { label: none }
                 }
             }
-            FormSection {
-                KeyList {
-                    label: copy::aria::ADD_A_CONTACT,
-                    items: new_contact,
-                    onpick: move |_| push(shell, ContactsPage::NewPerson),
-                }
-            }
-            FormSection { title: Some(copy::headers::GROUPS.to_owned()),
-                if !groups.is_empty() {
+            if !groups.is_empty() {
+                FormSection { title: Some(copy::headers::GROUPS.to_owned()),
                     KeyList {
                         label: copy::headers::GROUPS,
                         items: groups,
                         onpick: move |key: String| push_keyed(shell, &group_pages, &key),
                     }
                 }
-                if let Some(none) = no_groups {
-                    FieldRow { label: none }
-                }
             }
-            FormSection {
-                KeyList {
-                    label: copy::aria::ADD_A_GROUP,
-                    items: new_group,
-                    onpick: move |_| make_group(shell, edits, made),
-                }
+        }
+    }
+}
+
+/// What the button beside the search makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum New {
+    Contact,
+    Group,
+}
+
+/// The button beside the search field, whose menu makes a contact or a group.
+#[component]
+fn Add(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<GroupId>>) -> Element {
+    let mut button = use_signal(|| None::<MountedRef>);
+    rsx! {
+        // The button's own tip would say "Menu".
+        Tooltip { text: copy::aria::ADD_CONTACT_OR_GROUP.to_owned(),
+            PullDownButton::<New> {
+                items: vec![
+                    MenuItem::new(New::Contact, copy::controls::NEW_CONTACT),
+                    MenuItem::new(New::Group, copy::controls::NEW_GROUP),
+                ],
+                icon: Icon::Plus,
+                // A window with no renderer (the tests) has no rect to hang the menu from.
+                anchor: Some(mail_ui_kit::menu::anchor_at(button())),
+                common: Common {
+                    id: Some(NEW_BUTTON.to_owned()),
+                    aria_label: Some(copy::aria::ADD_CONTACT_OR_GROUP.to_owned()),
+                    mounted: Some(EventHandler::new(move |event: MountedEvent| {
+                        button.set(Some(MountedRef(event.data())));
+                    })),
+                    ..Common::default()
+                },
+                onpick: move |new: New| match new {
+                    New::Contact => push(shell, ContactsPage::NewPerson),
+                    New::Group => make_group(shell, edits, made),
+                },
             }
         }
     }

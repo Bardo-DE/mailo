@@ -16,7 +16,14 @@
   justify-content: flex-end;
   gap: var(--s-8);
 }
-/* Settings › Contacts: a card's photo, round as an avatar is, on its row and on its page, with
+/* Settings › Contacts: the search field, and beside it the button that makes a contact or a group. */
+.contacts-find {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-8);
+}
+/* A card's photo, round as an avatar is, on its row and on its page, with
    Choose Photo… and Remove Photo beside it. */
 .contact-photo {
   display: block;

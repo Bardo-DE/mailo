@@ -148,6 +148,10 @@ fn SettingsShell(slots: Slots) -> Element {
                 shell.write().signatures_pane = popped;
             }
         }
+        let advanced = !shell.read().account_pane.is_root();
+        if key == "Escape" && advanced && shell.read().settings == Some(PageId::ACCOUNT) {
+            super::account::back(shell);
+        }
         let space_pushed = !shell.read().spaces_pane.is_root();
         if key == "Escape" && space_pushed && shell.read().settings == Some(PageId::SPACES) {
             super::spaces::back(shell, handle);

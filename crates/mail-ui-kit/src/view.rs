@@ -288,6 +288,16 @@ pub enum Suggestion {
     Notices,
 }
 
+/// A page of Settings' Account pane, of the account Settings is on ([`Shell::settings_account`]):
+/// what is changed now and then, or what is seldom looked at, pushed over it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccountAt {
+    Everyday,
+    /// The servers, the storage, the folders' roles and the rest a person seldom needs, of the
+    /// account it names: it is never drawn for another.
+    Advanced(AccountId),
+}
+
 /// A page of Settings' Signatures pane, of the account Settings is on
 /// ([`Shell::settings_account`]): its signatures, and one's own page pushed over them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -779,6 +789,8 @@ pub struct Shell {
     /// The account Settings' per-account pages are of, by the tile pressed. `None`, or an account
     /// that has gone, is the first.
     pub settings_account: Option<AccountId>,
+    /// Settings' Account pane: the account's settings, or Advanced over them.
+    pub account_pane: PanePath<AccountAt>,
     /// How far a removal on Settings' Account page has got.
     pub account_step: AccountStep,
     /// Settings' Spaces pane: the list, or a Space's page over it.
@@ -914,6 +926,7 @@ impl Default for Shell {
             keymap: crate::keymap::Keymap::default(),
             keyboard: KeyboardPage::default(),
             settings_account: None,
+            account_pane: PanePath::new(AccountAt::Everyday),
             account_step: AccountStep::Showing,
             spaces_pane: PanePath::new(SpacesPage::List),
             contacts_pane: PanePath::new(ContactsPage::List),

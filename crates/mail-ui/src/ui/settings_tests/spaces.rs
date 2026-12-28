@@ -2,9 +2,10 @@
 //! its row, and each of the page's edits written to the Spaces file the other windows read. Dragging
 //! a Space into a new place is a lane (`tests/app/lanes/spaces.rs`): it takes a real pointer.
 
-use crate::ui::fixtures::{Work, click, type_into, work};
+use crate::ui::fixtures::{Work, chord, click, type_into, work};
 use crate::ui::settings_tests::window::{opened_on, settled};
 use dioxus::core::VirtualDom;
+use dioxus::prelude::Modifiers;
 use mail_ui_kit::space::{Spaces, stored};
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
@@ -50,6 +51,22 @@ async fn a_space_s_page_has_its_name_colour_theme_and_accounts_and_no_delete_whe
         !page.contains(copy::controls::DELETE_SPACE),
         "the last Space offers Delete: {page}"
     );
+}
+
+#[tokio::test]
+async fn a_colour_is_picked_with_the_keyboard() {
+    let built = work().await;
+    for (key, index) in [("Enter", 2), (" ", 3)] {
+        let (mut dom, seen) = first_space(&built).await;
+        let swatch = seen.one("aria-label", PRESETS[index].name);
+        chord(&mut dom, key, Modifiers::empty(), swatch);
+        settled(&mut dom).await;
+        assert_eq!(
+            on_disk(&built).current().look.dots,
+            PRESETS[index].dots,
+            "{key:?} did not pick the colour"
+        );
+    }
 }
 
 #[tokio::test]

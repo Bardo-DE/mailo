@@ -1,5 +1,5 @@
 //! Push relay: the address of the relay a Microsoft 365 account's new mail is pushed through, a
-//! field on the account's page.
+//! field on the account's Advanced page.
 //!
 //! Microsoft Graph pushes only to a public HTTPS address, which a desktop has not got; the relay
 //! (`relay/` in the repository, deployed by the person on a Cloudflare account of their own) is

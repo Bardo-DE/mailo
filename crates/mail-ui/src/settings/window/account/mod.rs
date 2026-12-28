@@ -1,15 +1,10 @@
-//! Settings' Account page, of the account whose tile is pressed ([`super::tiles`]): whether all its
-//! mail is downloaded ([`super::offline`]), how often it is checked and how far back
-//! ([`super::syncing`]), whether its new mail is announced, its contacts' sync, the name it sends as and its aliases
-//! ([`sends_as`]), its servers and sign-in, its own keys and certificates (`pgp::keys`), and,
-//! last and alone, Remove Account….
-//!
-//! What the account is called, whether it syncs and its folders' roles are changed here
-//! ([`edit`]). Under the servers, how much of the account's storage its server says is used,
-//! where the server keeps a quota (IMAP's `QUOTA`, JMAP's quotas: `mail_core::client::testing::core::SyncOps::quota`). It
-//! is asked once as the page opens, without the page waiting, and the row is left out until the
-//! server answers, and for good when it cannot or keeps none: the page is about the account, and
-//! a server that is slow or away must not hold it up or fill it with an error.
+//! Settings' Account pane, of the account whose tile is pressed ([`super::tiles`]). Its page has
+//! what a person changes, most often first: what the account is called and whether it syncs
+//! ([`edit`]), whether its new mail is announced, how often it is checked and how far back
+//! ([`super::syncing`]), whether all its mail is downloaded ([`super::offline`]), its contacts'
+//! sync, the name it sends as and its aliases ([`sends_as`]), its own keys and certificates
+//! (`pgp::keys`), and, last and alone, Remove Account…. What is seldom looked at is on a page of
+//! its own pushed over it ([`advanced`]).
 //!
 //! The servers are read, not edited. Remove asks first in the UI kit's alert, naming
 //! how much mail goes and whether the server still has it. Only the
@@ -19,12 +14,14 @@
 //! tile follow it, as they do for an account removed with `mailo account remove`. What the page
 //! says is [`words`]'s.
 
+pub mod advanced;
 pub mod edit;
 pub mod sends_as;
 pub mod words;
 
 use crate::settings::contacts::sync::{AccountContacts, Work, use_work};
 use crate::settings::css;
+use crate::settings::unsaved::leave;
 use dioxus::prelude::*;
 use futures_util::future::BoxFuture;
 use mail_core::client::Storage;
@@ -32,11 +29,12 @@ use mail_core::client::survive;
 use mail_domain::AccountId;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::{AccountRow, use_account_rows};
+use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::need::{Need, Needing, use_needs};
 use mail_ui_kit::pgp::keys::Whose;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::SIGN_IN;
-use mail_ui_kit::view::{AccountStep, Shell};
+use mail_ui_kit::view::{AccountAt, AccountStep, Shell};
 use mail_ui_model::copy;
 use std::sync::Arc;
 use ui_components::components::content::label::Label;
@@ -251,14 +249,74 @@ fn use_storage(
 /// The element id of the page's pane.
 const PANE: &str = "account-pane";
 
+/// The element id of the row that opens Advanced, where the keyboard goes back to.
+pub const ADVANCED_ROW: &str = "account-pane-advanced";
+
+/// Push `account`'s Advanced over its page. An alias being written asks first.
+fn open_advanced(shell: Signal<Shell>, account: AccountId) {
+    leave(move || {
+        let mut shell = shell;
+        shell.write().account_pane =
+            PanePath::new(AccountAt::Everyday).pushed(AccountAt::Advanced(account.clone()));
+    });
+}
+
+/// Back to the account's page from Advanced.
+pub fn back(mut shell: Signal<Shell>) {
+    let popped = shell.peek().account_pane.popped();
+    shell.write().account_pane = popped;
+}
+
 /// Settings' Account page: the account Settings is on.
 #[component]
 pub fn Account(shell: Signal<Shell>) -> Element {
     // Held here and not by the account's own page, which goes as another account's is shown.
     let contacts = use_work(use_signal(|| 0_u64));
-    let draw = use_callback(move |row: AccountRow| rsx! { AccountPage { shell, row, contacts } });
+    let on = super::tiles::on(shell, &use_account_rows().read());
     rsx! {
-        super::tiles::AccountPane { shell, id: PANE, title: copy::titles::ACCOUNT, draw }
+        // A list of the one, so that another account's pane is a new one: turned to from Advanced,
+        // it neither slides back from it nor puts the keyboard on the row that opens it.
+        for on in [on] {
+            AccountStack { key: "{on:?}", shell, on, contacts }
+        }
+    }
+}
+
+/// The pane of `on`: its page, or its Advanced over it.
+#[component]
+fn AccountStack(shell: Signal<Shell>, on: Option<AccountId>, contacts: Work) -> Element {
+    let path = shell.read().account_pane.clone();
+    let path = match path.current() {
+        AccountAt::Advanced(of) if Some(of) != on.as_ref() => PanePath::new(AccountAt::Everyday),
+        AccountAt::Advanced(_) | AccountAt::Everyday => path,
+    };
+    let everyday =
+        use_callback(move |row: AccountRow| rsx! { AccountPage { shell, row, contacts } });
+    let advanced = use_callback(move |row: AccountRow| rsx! { advanced::Advanced { row } });
+    let title = use_callback(|at: AccountAt| match at {
+        AccountAt::Everyday => copy::titles::ACCOUNT.to_owned(),
+        AccountAt::Advanced(_) => copy::controls::ADVANCED.to_owned(),
+    });
+    let page = use_callback(move |at: AccountAt| {
+        let draw = match at {
+            AccountAt::Everyday => everyday,
+            AccountAt::Advanced(_) => advanced,
+        };
+        rsx! { super::tiles::OfAccount { shell, draw } }
+    });
+    let opener = use_callback(|at: AccountAt| match at {
+        AccountAt::Everyday => None,
+        AccountAt::Advanced(_) => Some(ADVANCED_ROW.to_owned()),
+    });
+    rsx! {
+        PaneStack::<AccountAt> {
+            path,
+            title,
+            page,
+            opener: Some(opener),
+            on_back: move |()| back(shell),
+            common: Common { id: Some(PANE.to_owned()), ..Common::default() },
+        }
     }
 }
 
@@ -268,8 +326,6 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
     let account = row.id.clone();
     // Whether the account waits for the person: the first window knows, and says so to this one.
     let waiting = use_needs();
-    let rows = use_account_rows();
-    let storage = use_storage(account.clone(), rows, waiting);
     // How many messages the account holds offline, read while the removal is asked for.
     let offline = use_resource({
         let account = account.clone();
@@ -337,34 +393,38 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
                 }
             }
             if !row.is_local() {
+                edit::About { row: row.clone() }
                 FormSection {
-                    super::offline::DownloadAll { row: row.clone() }
-                    super::syncing::Syncing { row: row.clone() }
                     Notified { row: row.clone() }
+                    super::syncing::Syncing { row: row.clone() }
+                    super::offline::DownloadAll { row: row.clone() }
                 }
                 AccountContacts { account: account.clone(), work: contacts }
-            }
-            if !row.is_local() {
-                edit::About { row: row.clone() }
                 sends_as::SendsAs { account: account.clone() }
-            }
-            FormSection { title: Some(copy::headers::SERVERS.to_owned()),
-                for line in words::settings(&row.plan).into_iter().chain(storage.as_ref().map(words::storage)) {
-                    FieldRow { key: "{line.label}", label: line.label,
-                        Label { text: line.value }
-                    }
-                }
-            }
-            if !row.is_local() {
-                edit::FolderRoles { row: row.clone() }
-            }
-            if row.plan.incoming.caps().relayed {
-                FormSection {
-                    super::push_relay::PushRelay { row: row.clone() }
-                }
-            }
-            if !row.is_local() {
                 mail_ui_kit::pgp::keys::KeysPage { whose: Whose::Account(row.address.clone()) }
+            }
+            FormSection {
+                KeyList {
+                    label: copy::controls::ADVANCED,
+                    items: vec![super::rows::link_row(
+                        ADVANCED_ROW,
+                        copy::controls::ADVANCED,
+                        RowLeading::None,
+                        {
+                            let account = account.clone();
+                            move |_| open_advanced(shell, account.clone())
+                        },
+                        Common {
+                            id: Some(ADVANCED_ROW.to_owned()),
+                            aria_label: Some(copy::controls::ADVANCED.to_owned()),
+                            ..Common::default()
+                        },
+                    )],
+                    onpick: {
+                        let account = account.clone();
+                        move |_: String| open_advanced(shell, account.clone())
+                    },
+                }
             }
             // Removing is the page's last part, alone and outside any group, as System Settings
             // puts it: it cannot be undone, so it asks first.

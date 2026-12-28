@@ -16,6 +16,16 @@ use ui_components::style::space::look::SpaceLook;
 use ui_components::style::space::palette::derive;
 use ui_components::style::space::presets::PRESETS;
 
+/// Whether `event` presses the swatch that has the keyboard: Space or Return, which the renderer
+/// does not turn into a click on a bare button.
+fn pressed_by(event: &KeyboardEvent) -> bool {
+    let presses = matches!(event.key().to_string().as_str(), "Enter" | " ");
+    if presses {
+        event.prevent_default();
+    }
+    presses
+}
+
 /// The eight presets as round swatches, each painted in its dots' own colours (the picks, not
 /// the pale frame), named for itself, in a radio group, then Custom. The swatch whose dots
 /// `look` wears is checked; a look that matches no preset checks Custom, which then wears it.
@@ -42,6 +52,10 @@ pub fn PresetSwatches(
         if let Some(oncommit) = oncommit {
             oncommit.call(());
         }
+    };
+    let wear = move |look: &SpaceLook, index: usize| {
+        onchange.call(edit::preset(look, index));
+        commit();
     };
     let paints: Vec<DotPaint> = PRESETS
         .iter()
@@ -75,9 +89,14 @@ pub fn PresetSwatches(
                     style: paint.style_attr(),
                     onclick: {
                         let look = look.clone();
-                        move |_| {
-                            onchange.call(edit::preset(&look, index));
-                            commit();
+                        move |_| wear(&look, index)
+                    },
+                    onkeydown: {
+                        let look = look.clone();
+                        move |event: KeyboardEvent| {
+                            if pressed_by(&event) {
+                                wear(&look, index);
+                            }
                         }
                     },
                 }
@@ -96,6 +115,11 @@ pub fn PresetSwatches(
                 style: preset.is_none().then(|| own.style_attr()),
                 onmounted: move |event| custom.set(Some(MountedRef(event.data()))),
                 onclick: move |_| shown.set(!shown()),
+                onkeydown: move |event| {
+                    if pressed_by(&event) {
+                        shown.set(!shown());
+                    }
+                },
             }
             }
         }

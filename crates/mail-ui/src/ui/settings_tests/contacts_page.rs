@@ -21,16 +21,23 @@ async fn until(dom: &mut VirtualDom, seen: &mut Seen, holds: impl AsyncFn() -> b
     .await;
 }
 
+/// Pick `what` from the menu of the button beside the search.
+async fn made_new(dom: &mut VirtualDom, seen: Seen, what: &str) -> Seen {
+    let opened = click(
+        dom,
+        seen.one("id", crate::settings::contacts::page::NEW_BUTTON),
+    )
+    .merge(settled(dom).await);
+    let picked = crate::ui::fixtures::pick_named(dom, &opened, what).await;
+    seen.merge(opened).merge(picked).merge(settled(dom).await)
+}
+
 #[tokio::test]
 async fn a_contact_is_made_edited_and_deleted_from_its_page() {
     let built = work().await;
     let client = crate::ui::fixtures::client(&built.store);
     let (mut dom, seen) = opened_on(&built, PageId::CONTACTS).await;
-    let seen = click(
-        &mut dom,
-        seen.one("id", crate::settings::contacts::page::NEW_ROW),
-    )
-    .merge(settled(&mut dom).await);
+    let seen = made_new(&mut dom, seen, copy::controls::NEW_CONTACT).await;
     let typed = type_into(&mut dom, seen.one("id", "contact-name"), "Grace Hopper");
     let seen = seen.merge(typed);
     let typed = type_into(
@@ -113,7 +120,13 @@ async fn a_group_is_made_and_given_members_from_its_page() {
     let client = crate::ui::fixtures::client(&built.store);
     let (mut dom, seen) = opened_on(&built, PageId::CONTACTS).await;
     let before = mail_ui_kit::book::every_group(&client).await.len();
-    let mut seen = click(&mut dom, seen.one("id", "contacts-pane-new-group"));
+    let listed = format!("aria-label=\"{}\"", copy::headers::GROUPS);
+    assert_eq!(
+        dioxus_ssr::render(&dom).contains(&listed),
+        before > 0,
+        "the groups are listed only when there are any"
+    );
+    let mut seen = made_new(&mut dom, seen, copy::controls::NEW_GROUP).await;
     until(&mut dom, &mut seen, async || {
         mail_ui_kit::book::every_group(&client).await.len() == before + 1
     })
@@ -132,12 +145,26 @@ async fn a_group_is_made_and_given_members_from_its_page() {
         "ada@example.test, bob@example.test",
     )
     .onto(seen);
-    let mut seen = click(&mut dom, seen.one("id", "group-add-button"));
+    let mut seen = click(&mut dom, seen.one("id", "group-add-button")).onto(seen);
     until(&mut dom, &mut seen, async || {
         let group = client.stored().group(&made.id).await.unwrap().unwrap();
         group.members == ["mailto:ada@example.test", "mailto:bob@example.test"]
     })
     .await;
+    let back = click(&mut dom, seen.one("id", "contacts-pane-back-detail"));
+    let mut seen = seen.merge(back);
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut seen,
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        |dom| dioxus_ssr::render(dom).contains(&listed),
+    )
+    .await;
+    assert!(
+        dioxus_ssr::render(&dom).contains(&listed),
+        "the group made is not listed"
+    );
 }
 
 /// A card called `name` at `email`, made before the window opens.
