@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mailo: mail that minds its own business</title>
+<meta name="description" content="No AI, no ads, no account to make. Gmail, Outlook, iCloud and the rest in one app for Mac, Windows and Linux.">
+<meta property="og:title" content="mailo: mail that minds its own business">
+<meta property="og:description" content="No AI, no ads, no account to make. Gmail, Outlook, iCloud and the rest in one app for Mac, Windows and Linux.">
+<meta property="og:image" content="https://bardo-de.github.io/mailo/looks/orchard-light.webp">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="inter-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="download.js" defer></script>
+</head>
+<body>
+
+<header>
+  <a class="brand" href="./"><img src="icon.png" alt="" width="32" height="32">mailo</a>
+  <nav>
+    <a href="#downloads">Downloads</a>
+    <a class="github" href="https://github.com/Bardo-DE/mailo" aria-label="mailo on GitHub" title="GitHub">
+      <svg viewBox="0 0 16 16" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
+    </a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>Mail that minds its own business</h1>
+    <div>
+      <p>No AI, no ads, no account to make. Just Gmail, Outlook, iCloud and the rest, in one app that looks good.</p>
+      <a class="download" id="download" href="https://github.com/Bardo-DE/mailo/releases">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>
+        <span id="download-label">Download</span>
+      </a>
+      <p class="note"><span id="note"></span><a href="#downloads">Other systems</a></p>
+    </div>
+    <p class="first-open" id="first-open" role="status" hidden></p>
+  </section>
+
+  <section class="looks">
+    <picture id="window">
+      <source srcset="looks/harbour-dark.webp" media="(prefers-color-scheme: dark)">
+      <img src="looks/orchard-light.webp" width="2240" height="1400" alt="mailo's window with sample mail: accounts and places on the left, the inbox in the middle, and an open newsletter on the right.">
+    </picture>
+    <fieldset id="looks" hidden>
+      <legend>Paint it how you like</legend>
+      <div>
+      <label data-look="dusk"><input type="radio" name="look" value="dusk"><span></span>Dusk</label>
+      <label data-look="orchard"><input type="radio" name="look" value="orchard"><span></span>Orchard</label>
+      <label data-look="harbour"><input type="radio" name="look" value="harbour"><span></span>Harbour</label>
+      <label data-look="ember"><input type="radio" name="look" value="ember"><span></span>Ember</label>
+      <label data-look="lagoon"><input type="radio" name="look" value="lagoon"><span></span>Lagoon</label>
+      <label data-look="heather"><input type="radio" name="look" value="heather"><span></span>Heather</label>
+      <label data-look="moss"><input type="radio" name="look" value="moss"><span></span>Moss</label>
+      <label data-look="stone"><input type="radio" name="look" value="stone"><span></span>Stone</label>
+      </div>
+    </fieldset>
+  </section>
+
+  <section class="two">
+    <div>
+      <picture><source srcset="search-dark.webp" media="(prefers-color-scheme: dark)"><img src="search-light.webp" width="796" height="490" loading="lazy" alt="Searching for cabin: two messages, with the word marked in each."></picture>
+      <h2>Find that one email from March</h2>
+      <p>Search every account at once, even on a plane.</p>
+    </div>
+    <div>
+      <picture><source srcset="snooze-dark.webp" media="(prefers-color-scheme: dark)"><img src="snooze-light.webp" width="900" height="554" loading="lazy" alt="A wheel set to tomorrow at 09:00, over the inbox."></picture>
+      <h2>Deal with it tomorrow</h2>
+      <p>Snooze it, and it comes back at the time you pick.</p>
+    </div>
+  </section>
+
+  <section class="split">
+    <div>
+      <h2>That link is lying</h2>
+      <p>When a link says one site and opens another, mailo tells you before you go there.</p>
+    </div>
+    <picture><source srcset="link-dark.webp" media="(prefers-color-scheme: dark)"><img src="link-light.webp" width="1208" height="880" loading="lazy" alt="A made-up scam message. mailo says: A link goes to example.net, not example.com."></picture>
+  </section>
+
+  <section class="facts">
+    <div><h2>We can’t read your mail</h2><p>It goes from your provider straight to your computer. We’re never in between.</p></div>
+    <div><h2>Bring every address you have</h2><p>Yahoo, Fastmail, GMX and your own domain work too. Outlook <a href="https://github.com/Bardo-DE/mailo#google-and-microsoft-accounts">needs some extra setup</a> for now.</p></div>
+  </section>
+
+  <section id="downloads" class="downloads">
+    <h2>Get mailo, it’s free</h2>
+    <p id="version"></p>
+    <ul>
+      <li><h3>Mac</h3><p>M1 or newer</p><div><a data-file="\.dmg$" aria-label="Mac: Download">Download</a></div></li>
+      <li><h3>Windows</h3><p>Windows 10 or newer</p><div><a data-file="x86_64\.msi$" aria-label="Windows: Download">Download</a></div></li>
+      <li><h3>Ubuntu, Debian</h3><p>Ubuntu 24.04, Debian 13 or newer</p><div><a data-file="amd64\.deb$" aria-label="Ubuntu, Debian: Download">Download</a><a data-file="arm64\.deb$" aria-label="Ubuntu, Debian: For ARM">For ARM</a></div></li>
+      <li><h3>Fedora</h3><p>Fedora 40 or newer</p><div><a data-file="x86_64\.rpm$" aria-label="Fedora: Download">Download</a><a data-file="aarch64\.rpm$" aria-label="Fedora: For ARM">For ARM</a></div></li>
+      <li><h3>Other Linux</h3><p>Flatpak</p><div><a data-file="x86_64\.flatpak$" aria-label="Other Linux: Download">Download</a></div></li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <a href="https://github.com/Bardo-DE/mailo">Source code</a>
+  <a href="https://github.com/Bardo-DE/mailo/issues">Report a problem</a>
+  <a href="https://github.com/Bardo-DE/mailo/blob/master/LICENSE">GPL license</a>
+</footer>
+
+</body>
+</html>
