@@ -148,6 +148,23 @@ const SHEET: &[(&str, &[Source])] = &[
     ),
 ];
 
+/// The actions a person can give a key, under the sheet's headings, in its order.
+pub fn changeable() -> Vec<(&'static str, Vec<Shortcut>)> {
+    SHEET
+        .iter()
+        .filter_map(|(title, rows)| {
+            let actions: Vec<Shortcut> = rows
+                .iter()
+                .filter_map(|from| match from {
+                    Source::Mail(action, _) => Some(*action),
+                    Source::Own(_) | Source::Standard(..) | Source::Fixed(..) => None,
+                })
+                .collect();
+            (!actions.is_empty()).then_some((*title, actions))
+        })
+        .collect()
+}
+
 /// A key as the keymap names it, written as `platform` writes a chord, as every other row is.
 fn written(key: &str, platform: Platform) -> String {
     actions::chord_of_key(key).map_or_else(

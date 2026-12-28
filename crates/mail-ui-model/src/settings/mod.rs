@@ -392,7 +392,7 @@ impl ReadingSettings {
 #[settings(file = "mailo/settings.toml", domain = "search", page = page())]
 pub struct SearchSettings {
     #[settings(
-        label = "Search server",
+        label = "Also search on the server",
         help = "Also search the mail on your servers as you type.",
         section = "Mail"
     )]
@@ -754,7 +754,7 @@ pub struct AppearanceSettings {
     )]
     pub reduce_transparency: Reduce,
     #[settings(
-        label = "Use my styles",
+        label = "Use my custom styles file",
         help = "Draw your own style.css. Turn this off if a style makes something hard to use.",
         section = "Appearance"
     )]

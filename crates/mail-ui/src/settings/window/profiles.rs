@@ -11,7 +11,6 @@
 //! A removal is waited for by a task of the window's, so turning to another page does not cut it
 //! short.
 
-use super::rows::link_row;
 use crate::settings::css;
 use crate::settings::field::leave_field;
 use dioxus::prelude::*;
@@ -107,7 +106,7 @@ pub fn Profiles(shell: Signal<Shell>) -> Element {
 /// The root: every Profile, then Add Profile….
 #[component]
 fn Root(shell: Signal<Shell>, listed: Signal<Vec<Listed>>) -> Element {
-    let items: Vec<ListItem<String>> = listed
+    let mut items: Vec<ListItem<String>> = listed
         .read()
         .iter()
         .map(|one| {
@@ -140,24 +139,32 @@ fn Root(shell: Signal<Shell>, listed: Signal<Vec<Listed>>) -> Element {
             )
         })
         .collect();
-    let add = vec![link_row(
-        NEW_ROW,
-        copy::controls::ADD_PROFILE,
-        add_mark(),
-        move |_| push(shell, ProfilesPage::New),
-        Common {
-            id: Some(NEW_ROW.to_owned()),
-            aria_label: Some(copy::controls::ADD_PROFILE.to_owned()),
-            ..Common::default()
+    items.push(ListItem::row(
+        NEW_ROW.to_owned(),
+        copy::controls::ADD_PROFILE.to_owned(),
+        rsx! {
+            Row {
+                leading: add_mark(),
+                title: copy::controls::ADD_PROFILE,
+                size: RowSize::Settings,
+                onclick: move |_| push(shell, ProfilesPage::New),
+                common: Common {
+                    id: Some(NEW_ROW.to_owned()),
+                    aria_label: Some(copy::controls::ADD_PROFILE.to_owned()),
+                    ..Common::default()
+                },
+            }
         },
-    )];
+    ));
     let ids: Vec<ProfileId> = listed
         .read()
         .iter()
         .map(|one| one.profile.id().clone())
         .collect();
     let open_keyed = move |key: String| {
-        if let Some(id) = ids.iter().find(|id| row_id(id) == key) {
+        if key == NEW_ROW {
+            push(shell, ProfilesPage::New);
+        } else if let Some(id) = ids.iter().find(|id| row_id(id) == key) {
             push(shell, ProfilesPage::Profile(id.clone()));
         }
     };
@@ -165,13 +172,6 @@ fn Root(shell: Signal<Shell>, listed: Signal<Vec<Listed>>) -> Element {
         Form {
             FormSection {
                 KeyList { label: copy::titles::PROFILES, items, onpick: open_keyed }
-            }
-            FormSection {
-                KeyList {
-                    label: copy::aria::ADD_A_PROFILE,
-                    items: add,
-                    onpick: move |_| push(shell, ProfilesPage::New),
-                }
             }
         }
     }

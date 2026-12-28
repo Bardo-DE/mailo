@@ -88,6 +88,20 @@ fn system_settings(said: Preferences) -> SystemSettings {
         })
 }
 
+/// The accent as the UI kit names it.
+pub fn accent(accent: settings::Accent) -> Accent {
+    match accent {
+        settings::Accent::Blue => Accent::Blue,
+        settings::Accent::Purple => Accent::Purple,
+        settings::Accent::Pink => Accent::Pink,
+        settings::Accent::Red => Accent::Red,
+        settings::Accent::Orange => Accent::Orange,
+        settings::Accent::Yellow => Accent::Yellow,
+        settings::Accent::Green => Accent::Green,
+        settings::Accent::Graphite => Accent::Graphite,
+    }
+}
+
 /// The person's settings as the UI kit takes them.
 pub fn appearance(settings: &AppearanceSettings) -> Appearance {
     Appearance {
@@ -96,16 +110,7 @@ pub fn appearance(settings: &AppearanceSettings) -> Appearance {
             settings::Theme::Light => Theme::Light,
             settings::Theme::Dark => Theme::Dark,
         },
-        accent: match settings.accent {
-            settings::Accent::Blue => Accent::Blue,
-            settings::Accent::Purple => Accent::Purple,
-            settings::Accent::Pink => Accent::Pink,
-            settings::Accent::Red => Accent::Red,
-            settings::Accent::Orange => Accent::Orange,
-            settings::Accent::Yellow => Accent::Yellow,
-            settings::Accent::Green => Accent::Green,
-            settings::Accent::Graphite => Accent::Graphite,
-        },
+        accent: accent(settings.accent),
         motion: match settings.reduce_motion {
             Reduce::Off => Motion::Standard,
             Reduce::On => Motion::Reduced,

@@ -384,8 +384,6 @@ pub fn remove_profile(name: &str) -> String {
     format!("Remove Profile {name}")
 }
 
-/// The list that holds Add Profile….
-pub const ADD_A_PROFILE: &str = "Add a Profile";
 /// The help button beside the search field.
 pub const SEARCH_TIPS: &str = "Search Tips";
 /// The shortcuts sheet's field.

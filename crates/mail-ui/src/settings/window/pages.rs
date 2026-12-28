@@ -9,17 +9,19 @@
 //! The trusted senders are a page of Privacy's own, as System Settings pushes a list it keeps: a
 //! row per sender with its Remove. The pages are the UI kit's `PaneStack`, its path each page's own.
 
-use super::keys::KeyRow;
+use super::keys::{KeyRow, shown as shown_as, word_label};
 use super::rows::link_row;
 use crate::settings::field::leave_field;
 use dioxus::prelude::*;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::key_list::KeyList;
-use mail_ui_kit::press::on_primary;
+use mail_ui_kit::press::{available, on_primary};
 use mail_ui_kit::style as shared;
 use mail_ui_model::copy;
-use mail_ui_model::settings::value_of;
+use mail_ui_model::settings::{Accent, TextZoom, ZoomStep, value_of};
 use settings_types::schema::{Help, KeySpec};
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::controls::radio_group::Arrangement;
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::fields::text_field_model::Invalid;
 use ui_components::components::menus::item::item::MenuItem;
@@ -27,7 +29,9 @@ use ui_components::components::menus::pop_up_button::PopUpButton;
 use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
+use ui_components::style::css::accents_css::swatch_var;
 use ui_components::style::tokens::control_size::ControlSize;
+use ui_components::words::Word;
 
 /// One row of a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +55,10 @@ pub enum Line {
     /// The schema's text key at this path, holding a folder: drawn as the folder, with Choose…
     /// to pick another in the system's dialog, and Use Downloads to go back to the default.
     Folder(&'static str),
+    /// The schema's colour at this path, a dot for each ([`AccentRow`]).
+    Accent(&'static str),
+    /// The schema's text size at this path, a step smaller or bigger at a time ([`TextSizeRow`]).
+    TextSize(&'static str),
     /// Which account a new message leaves from (`compose.send_from`): Automatic, or one that sends.
     SendFrom,
     /// Which calendar Add to Calendar uses (`calendar.default`), listed on request.
@@ -269,6 +277,18 @@ fn Groups(
                                 },
                                 None => rsx! {},
                             },
+                            Line::Accent(path) => match key_at(path) {
+                                Some(spec) => rsx! {
+                                    AccentRow { key: "{path}", spec, chosen: settings.appearance.accent, onedit }
+                                },
+                                None => rsx! {},
+                            },
+                            Line::TextSize(path) => match key_at(path) {
+                                Some(spec) => rsx! {
+                                    TextSizeRow { key: "{path}", spec, size: settings.reading.text_zoom, onedit }
+                                },
+                                None => rsx! {},
+                            },
                             Line::Vips => rsx! {
                                 KeyList {
                                     label: copy::titles::VIPS,
@@ -360,6 +380,72 @@ fn said_of(
             copy::titles::LOGIN_ITEM_NOT_CHANGED,
             copy::errors::login_item_not_removed(&why),
         )),
+    }
+}
+
+/// The accent: a dot in each colour, the one in force ringed.
+#[component]
+fn AccentRow(
+    spec: KeySpec,
+    chosen: Accent,
+    onedit: EventHandler<(String, toml::Value)>,
+) -> Element {
+    let path = spec.path.0.clone();
+    rsx! {
+        FieldRow { label: TextLine::from(spec.label.0.clone()),
+            RadioGroup::<Accent> {
+                label: spec.label.0.clone(),
+                arrangement: Arrangement::Swatches,
+                choices: Accent::ALL
+                    .iter()
+                    .map(|&accent| {
+                        Choice::new(accent, word_label(&spec, accent.slug()))
+                            .with_swatch(swatch_var(mail_ui_kit::look::accent(accent)))
+                    })
+                    .collect::<Vec<_>>(),
+                value: chosen,
+                onchange: move |accent: Accent| {
+                    onedit.call((path.clone(), toml::Value::String(accent.slug().to_owned())));
+                },
+            }
+        }
+    }
+}
+
+/// The size of a message's text between a minus and a plus, each a step of the reader's own
+/// Smaller and Bigger; greyed at its end.
+#[component]
+fn TextSizeRow(
+    spec: KeySpec,
+    size: TextZoom,
+    onedit: EventHandler<(String, toml::Value)>,
+) -> Element {
+    // A file's value past either end is held at it, as the reader holds it.
+    let size = TextZoom(size.0.clamp(TextZoom::LEAST, TextZoom::MOST));
+    let button = |step: ZoomStep, label: &'static str, icon: Icon| {
+        let path = spec.path.0.clone();
+        let next = size.stepped(step);
+        rsx! {
+            Button {
+                bezel: Bezel::Toolbar,
+                image: ImagePosition::Only,
+                icon,
+                label,
+                title: label.to_owned(),
+                availability: available(next != size),
+                common: Common { aria_label: Some(label.to_owned()), ..Common::default() },
+                onclick: on_primary(move || {
+                    onedit.call((path.clone(), toml::Value::Integer(next.0.into())));
+                }),
+            }
+        }
+    };
+    rsx! {
+        FieldRow { label: TextLine::from(spec.label.0.clone()),
+            {button(ZoomStep::Smaller, copy::controls::SMALLER, Icon::Minus)}
+            Label { text: shown_as(&spec.kind, &toml::Value::Integer(size.0.into())) }
+            {button(ZoomStep::Bigger, copy::controls::BIGGER, Icon::Plus)}
+        }
     }
 }
 

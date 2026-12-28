@@ -86,7 +86,7 @@ impl Page for General {
                 title: Some(copy::headers::APPEARANCE),
                 lines: &[
                     Line::Key("appearance.theme"),
-                    Line::Key("appearance.accent"),
+                    Line::Accent("appearance.accent"),
                     Line::Key("appearance.reduce_motion"),
                     Line::Key("appearance.reduce_transparency"),
                     Line::Key("appearance.custom_styles"),
@@ -292,7 +292,7 @@ impl Page for Viewing {
                     Line::Key("reading.mark_read"),
                     Line::Key("reading.mark_read_delay"),
                     Line::Key("reading.after_filing"),
-                    Line::Key("reading.text_zoom"),
+                    Line::TextSize("reading.text_zoom"),
                     Line::Folder("attachments.downloads_folder"),
                     Line::Key("attachments.remove_unedited"),
                 ],

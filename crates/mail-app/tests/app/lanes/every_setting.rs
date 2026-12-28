@@ -59,6 +59,8 @@ enum Drawn {
     Switch(String),
     Segments(String),
     PopUp(String),
+    /// A dot for each, named for it.
+    Dots(String),
 }
 
 fn drawn(settings: &Harness, key: &KeySpec) -> Option<Drawn> {
@@ -71,6 +73,10 @@ fn drawn(settings: &Harness, key: &KeySpec) -> Option<Drawn> {
     if settings.count(&segments) == 1 {
         return Some(Drawn::Segments(segments));
     }
+    let dots = named("[role=radiogroup]");
+    if settings.count(&dots) == 1 {
+        return Some(Drawn::Dots(dots));
+    }
     [named(".ds-popup"), named(".ds-popup button")]
         .into_iter()
         .find(|popup| settings.count(popup) == 1)
@@ -79,6 +85,12 @@ fn drawn(settings: &Harness, key: &KeySpec) -> Option<Drawn> {
 
 fn said(key: &KeySpec, word: &str) -> String {
     keys::word_label(key, word)
+}
+
+/// The dot of `word`, by its place among the key's words.
+fn dot(dots: &str, key: &KeySpec, word: &str) -> String {
+    let at = words(key).iter().position(|w| w == word).unwrap_or(0) + 1;
+    format!("{dots} > .ds-radio-group-item:nth-of-type({at})")
 }
 
 /// Choose `word` for `key`, which stands at another, and wait for the file to say so.
@@ -96,6 +108,10 @@ fn choose(settings: &mut Harness, file: &SettingsFile, key: &KeySpec, word: &str
                 settings,
                 &format!("{segments} > .ds-segmented-segment:nth-of-type({at})"),
             );
+        }
+        Drawn::Dots(dots) => {
+            scroll_to(settings, ".settings-scroll", &dots);
+            click(settings, &dot(&dots, key, word));
         }
         Drawn::PopUp(popup) => {
             scroll_to(settings, ".settings-scroll", &popup);
@@ -126,6 +142,12 @@ fn shows(settings: &Harness, key: &KeySpec, word: &str) -> bool {
                     &format!("{segments} > .ds-segmented-segment:nth-of-type({at})"),
                     "aria-checked",
                 )
+                .as_deref()
+                == Some("true")
+        }
+        Some(Drawn::Dots(dots)) => {
+            settings
+                .attr(&dot(&dots, key, word), "aria-checked")
                 .as_deref()
                 == Some("true")
         }

@@ -29,3 +29,19 @@ fn every_shipped_key_has_caps() {
         }
     }
 }
+
+#[test]
+fn every_action_that_can_be_given_a_key_is_under_one_heading() {
+    let mut listed: Vec<String> = mail_ui_kit::shortcuts::changeable()
+        .into_iter()
+        .flat_map(|(_, actions)| actions)
+        .map(|action| format!("{action:?}"))
+        .collect();
+    let mut every: Vec<String> = DEFAULTS
+        .iter()
+        .map(|(action, _)| format!("{action:?}"))
+        .collect();
+    listed.sort();
+    every.sort();
+    assert_eq!(listed, every);
+}

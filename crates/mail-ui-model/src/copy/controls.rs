@@ -35,6 +35,9 @@ pub const SEND: &str = "Send";
 pub const ATTACH: &str = "Attach";
 /// A sheet's way out that does nothing.
 pub const CANCEL: &str = "Cancel";
+/// A step of the message text's size.
+pub const SMALLER: &str = "Smaller";
+pub const BIGGER: &str = "Bigger";
 /// The two answers to [`super::confirm::DISCARD_CHANGES`].
 pub const DISCARD_CHANGES: &str = "Discard";
 pub const KEEP_EDITING: &str = "Keep Editing";

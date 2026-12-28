@@ -20,6 +20,7 @@ use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::keymap::{self, DEFAULTS, Keymap, Refused};
 use mail_ui_kit::press::{available, on_primary};
+use mail_ui_kit::shortcuts;
 use mail_ui_kit::view::{KeySaid, KeyboardPage as Showing, Shell, Shortcut};
 use mail_ui_model::copy;
 use ui_components::components::content::label::LabelRole;
@@ -139,8 +140,9 @@ fn KeyCaps(named: String) -> Element {
     }
 }
 
-/// The page: Back, which is always Esc, each action with its keys, and Restore Defaults while
-/// any differs from the shipped keys.
+/// The page: each action with its keys, under the headings the Keyboard Shortcuts sheet has; Back,
+/// which is always Esc, with the window's; and Restore Defaults while any differs from the
+/// shipped keys.
 #[component]
 pub fn KeyboardPage(shell: Signal<Shell>) -> Element {
     let page = shell.read().keyboard.clone();
@@ -152,18 +154,22 @@ pub fn KeyboardPage(shell: Signal<Shell>) -> Element {
     rsx! {
         PageHeader { title: copy::titles::KEYBOARD }
         Form {
-            FormSection {
-                FieldRow {
-                    label: keymap::name(Shortcut::Back),
-                    KeyCaps { named: "Escape" }
-                }
-                for (action, _) in DEFAULTS.iter().copied() {
-                    KeyRow {
-                        key: "{action:?}",
-                        shell,
-                        action,
-                        keys: map.keys(action),
-                        changed: map.is_changed(action),
+            for (title, actions) in shortcuts::changeable() {
+                FormSection { key: "{title}", title: Some(title.to_owned()),
+                    for action in actions.iter().copied() {
+                        KeyRow {
+                            key: "{action:?}",
+                            shell,
+                            action,
+                            keys: map.keys(action),
+                            changed: map.is_changed(action),
+                        }
+                    }
+                    if actions.contains(&Shortcut::Help) {
+                        FieldRow {
+                            label: keymap::name(Shortcut::Back),
+                            KeyCaps { named: "Escape" }
+                        }
                     }
                 }
             }

@@ -21,6 +21,8 @@ use crate::settings::field::leave_field;
 use crate::settings::unsaved::{Edits, leave, use_unsaved};
 use dioxus::prelude::*;
 use mail_domain::AccountId;
+use mail_ui_kit::account_face::{colour_of, initial};
+use mail_ui_kit::common::hex_colour;
 use mail_ui_kit::data::account_names as accounts;
 use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::space::toggled;
@@ -28,10 +30,12 @@ use mail_ui_kit::space::{Handle, Mail, Space, SpaceId};
 use mail_ui_kit::spaces::colour::PresetSwatches;
 use mail_ui_kit::view::{Shell, SpacesPage};
 use mail_ui_model::copy;
+use ui_components::components::content::avatar::{AvatarFace, AvatarShape, AvatarSize, AvatarTone};
 use ui_components::components::controls::choice::Choice;
 use ui_components::components::controls::segmented::{SegmentedControl, Tracking};
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::fields::text_field_model::{Invalid, Validity};
+use ui_components::components::forms::icon_tile::TileFace;
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
 use ui_components::focus::request::use_focus_request;
@@ -456,6 +460,16 @@ fn name_validity(named: Named) -> Validity {
     }
 }
 
+/// An account's face as its tile has it, small enough for a row.
+fn face_of(name: &str) -> AvatarFace {
+    AvatarFace {
+        initial: initial(name),
+        size: AvatarSize::Size22,
+        tone: AvatarTone::Account(hex_colour(&colour_of(name))),
+        shape: AvatarShape::Round,
+    }
+}
+
 /// One account's row on a Space's page: a switch for whether the Space shows it, which
 /// `on_toggle` hears.
 fn account_row(
@@ -469,6 +483,7 @@ fn account_row(
         FieldRow {
             key: "{account}",
             label: TextLine::from(label.clone()),
+            leading: TileFace::Avatar(face_of(&label)),
             Toggle {
                 label,
                 value,

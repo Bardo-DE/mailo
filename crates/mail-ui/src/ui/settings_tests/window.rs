@@ -154,6 +154,8 @@ fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
         .filter_map(|line| match line {
             crate::settings::window::pages::Line::Key(path)
             | crate::settings::window::pages::Line::Folder(path)
+            | crate::settings::window::pages::Line::Accent(path)
+            | crate::settings::window::pages::Line::TextSize(path)
             | crate::settings::window::pages::Line::Address(path) => Some(*path),
             crate::settings::window::pages::Line::TrustedSenders
             | crate::settings::window::pages::Line::DefaultMail
@@ -324,7 +326,10 @@ async fn without_a_login_item_there_is_no_switch() {
     let built = work().await;
     let (dom, _) = opened_on(&built, PageId::GENERAL).await;
     let page = dioxus_ssr::render(&dom);
-    assert!(page.contains("Search server"), "General is drawn: {page}");
+    assert!(
+        page.contains("Also search on the server"),
+        "General is drawn: {page}"
+    );
     assert!(!page.contains("Check for mail when quit"), "{page}");
 }
 
@@ -334,7 +339,7 @@ const PAGES: &[(PageId, &str)] = &[
     (PageId::SIGNATURES, "id=\"signatures-pane\""),
     (PageId::RULES, "id=\"rules-pane-new\""),
     (PageId::VACATION, "id=\"vacation-pane\""),
-    (PageId::GENERAL, "Search server"),
+    (PageId::GENERAL, "Also search on the server"),
     (PageId::CONTACTS, mail_ui_model::copy::controls::NEW_CONTACT),
     (PageId::SPACES, mail_ui_model::copy::controls::NEW_SPACE_ROW),
     (PageId::PROFILES, "id=\"profiles-pane\""),
@@ -891,4 +896,56 @@ async fn a_rule_made_from_a_message_opens_with_its_sender() {
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains("data-page=\"Rules\""), "{page}");
     assert!(page.contains("value=\"ada@example.test\""), "{page}");
+}
+
+/// The message text's size goes up and down a step from its row, and stops at its ends.
+#[tokio::test]
+async fn the_message_text_size_steps_from_its_row() {
+    use mail_ui_model::settings::TextZoom;
+    let built = work().await;
+    let (mut dom, seen) = opened_on(&built, PageId::VIEWING).await;
+    let up = seen.one("aria-label", mail_ui_model::copy::controls::BIGGER);
+    click(&mut dom, up);
+    settled(&mut dom).await;
+    assert_eq!(stored(&built).reading.text_zoom, TextZoom(110));
+    assert!(dioxus_ssr::render(&dom).contains("110%"));
+    let down = seen.one("aria-label", mail_ui_model::copy::controls::SMALLER);
+    for _ in 0..9 {
+        click(&mut dom, down);
+        settled(&mut dom).await;
+    }
+    assert_eq!(stored(&built).reading.text_zoom, TextZoom(TextZoom::LEAST));
+    assert!(greyed(&dom, mail_ui_model::copy::controls::SMALLER));
+    assert!(!greyed(&dom, mail_ui_model::copy::controls::BIGGER));
+    for _ in 0..12 {
+        click(&mut dom, up);
+        settled(&mut dom).await;
+    }
+    assert_eq!(stored(&built).reading.text_zoom, TextZoom(TextZoom::MOST));
+    assert!(greyed(&dom, mail_ui_model::copy::controls::BIGGER));
+}
+
+/// Whether the button named `label` takes no press.
+fn greyed(dom: &VirtualDom, label: &str) -> bool {
+    let named = format!("aria-label=\"{label}\"");
+    dioxus_ssr::render(dom)
+        .split('<')
+        .filter(|tag| tag.starts_with("button") && tag.contains(&named))
+        .any(|tag| tag.contains("aria-disabled=\"true\""))
+}
+
+/// The accent's dots are one stop for the keyboard, and the arrows choose the next.
+#[tokio::test]
+async fn the_accent_is_chosen_with_the_arrow_keys() {
+    use mail_ui_model::settings::Accent;
+    use ui_components::words::Word;
+    let built = work().await;
+    let (mut dom, seen) = opened_on(&built, PageId::GENERAL).await;
+    let before = stored(&built).appearance.accent;
+    let at = Accent::ALL.iter().position(|one| *one == before).unwrap();
+    assert!(at + 1 < Accent::ALL.len(), "the default is not the last");
+    let dots = seen.one("data-arrangement", "swatches");
+    chord(&mut dom, "ArrowRight", Modifiers::empty(), dots);
+    settled(&mut dom).await;
+    assert_eq!(stored(&built).appearance.accent, Accent::ALL[at + 1]);
 }
