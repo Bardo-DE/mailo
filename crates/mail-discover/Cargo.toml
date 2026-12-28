@@ -12,6 +12,9 @@ rust-version.workspace = true
 [dependencies]
 jiff.workspace = true
 mail-domain.workspace = true
+# The registered domain of a server's host, to tell the address's own servers from a stranger's.
+# MIT/Apache-2.0.
+psl.workspace = true
 # The address in a configuration document's URL.
 percent-encoding.workspace = true
 # Configuration documents (`document.rs`). Expands no entities and reads no DTD.

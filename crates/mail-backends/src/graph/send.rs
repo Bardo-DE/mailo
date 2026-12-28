@@ -145,6 +145,7 @@ pub async fn send_mime_within(
         })
         .await
         .map(drop)
+        .map_err(Error::after_handing_over)
 }
 
 /// The long way: a draft, its attachments, and a send. See the module's documentation.
@@ -223,7 +224,10 @@ async fn send_as_draft(
             upload(client, &draft_url, part, limits.chunk).await?;
         }
         let send = format!("{draft_url}/send");
-        client.ask(Asked::Draft, Method::POST, &send, None).await?;
+        client
+            .ask(Asked::Draft, Method::POST, &send, None)
+            .await
+            .map_err(Error::after_handing_over)?;
         Ok::<_, Error>(())
     }
     .await;

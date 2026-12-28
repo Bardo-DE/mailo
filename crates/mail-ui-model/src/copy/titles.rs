@@ -86,6 +86,8 @@ pub fn did_not_run(name: &str) -> String {
 /// A key or certificate job (import, save, delete, verify) that failed.
 pub const KEYS_FAILED: &str = "That Didn’t Work";
 
+/// Over the reason mailo could not start.
+pub const CANNOT_OPEN: &str = "mailo Can’t Open";
 /// Asked before the window opens over settings files that are there and cannot be read.
 pub const SETTINGS_UNREADABLE: &str = "Some Settings Can’t Be Read";
 /// Use Defaults could not set a damaged settings file aside; the reason is the message.
@@ -106,6 +108,10 @@ pub fn sign_in_to(provider: &str) -> String {
 }
 pub fn signing_in_to(provider: &str) -> String {
     format!("Signing in to {provider}")
+}
+/// An account kept without its sign-in.
+pub fn not_finished(provider: &str) -> String {
+    format!("Couldn’t finish adding {provider}")
 }
 pub fn not_added(provider: &str) -> String {
     format!("Couldn’t add {provider}")

@@ -22,9 +22,18 @@ pub enum Retry {
     /// Permanently failed. The queued operation is dropped and its undo patch applied. What to
     /// tell the person is the failure's own words, kept beside this by whoever holds both.
     Fatal,
+    /// Perhaps done: the server was handed it and the connection ended before it answered. The
+    /// queued operation is dropped as for [`Retry::Fatal`], since doing it again might do it
+    /// twice; whether to is the person's to decide.
+    Unanswered,
 }
 
 impl Retry {
+    /// Whether the operation is given up, and nothing of it stays queued.
+    pub fn gives_up(&self) -> bool {
+        matches!(self, Retry::Fatal | Retry::Unanswered)
+    }
+
     /// Whether only the person can answer it: sign in again, or allow Mail again. Nothing is
     /// retried until they do.
     pub fn needs_person(&self) -> bool {
@@ -73,6 +82,7 @@ mod tests {
             (Retry::NeedsReauth, false),
             (Retry::NeedsGrant, false),
             (Retry::Fatal, false),
+            (Retry::Unanswered, false),
         ];
         for (retry, want) in cases {
             assert_eq!(retry.tries_again(), want, "{retry:?}");

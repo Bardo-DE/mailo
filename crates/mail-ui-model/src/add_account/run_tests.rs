@@ -464,3 +464,27 @@ async fn a_new_account_whose_first_sign_in_fails_is_not_kept_and_an_old_one_is()
         "it was removed"
     );
 }
+
+/// Servers that only an SRV record named, outside the address's domain: the sheet waits, and the
+/// password goes nowhere.
+#[tokio::test]
+async fn servers_only_dns_named_elsewhere_are_not_sent_a_password_unasked() {
+    let mut sheet = Sheet::new(&Script::default());
+    sheet.seams.lookup = Arc::new(|address: String| -> Waiting<Result<Found, Failed>> {
+        Box::pin(async move {
+            Ok(Found {
+                source: Source::Srv,
+                ..imap_found(&address)
+            })
+        })
+    });
+    sheet
+        .signs_in("generic-imap", "ada@firm.example", Some(PASSWORD))
+        .await;
+    assert!(
+        matches!(sheet.flow.step, Step::Servers { .. }),
+        "{:?}",
+        sheet.flow.step
+    );
+    assert!(sheet.log.adds.lock().unwrap().is_empty());
+}

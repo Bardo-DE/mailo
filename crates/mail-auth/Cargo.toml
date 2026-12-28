@@ -26,7 +26,6 @@ default = []
 # The platform's keyring for the vault. Without it the caller hands in its own (`Vault::over`).
 keyring = [
     "dep:zbus-secret-service-keyring-store",
-    "dep:oo7",
     "dep:apple-native-keyring-store",
     "dep:windows-native-keyring-store",
 ]
@@ -39,8 +38,6 @@ mail-net.workspace = true
 mail-domain.workspace = true
 # A credential as a session presents it (`credential.rs`).
 mail-proto.workspace = true
-# The bardo desktop's clients file, imported once (`clients.rs`).
-toml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "sync", "time"] }
@@ -65,23 +62,19 @@ secrecy = { workspace = true, features = ["serde"] }
 keyring-core = "1"
 # The OAuth clients file, written beside, synced and renamed over the old one (`clients.rs`). MIT OR Apache-2.0.
 atomic-write-file.workspace = true
+# The per-user directories macOS and Windows name, and the Downloads folder `user-dirs.dirs`
+# gives on Linux (`places.rs`). Linux's other places keep the XDG rule spelled out there, so the
+# directories it already uses cannot move. MIT OR Apache-2.0.
+dirs = "6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"], optional = true }
-# The per-user directories macOS and Windows name (`places.rs`). Linux keeps the XDG rule it has
-# always followed, spelled out there, so the directories it already uses cannot move.
-dirs = "6"
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"], optional = true }
-# MIGRATION ONLY: reads, and deletes, what bardo's accounts layer kept through oo7 (its file
-# keyring in a Flatpak, which keyring-core cannot read). Never written to. Remove with the move
-# from bardo's names (`vault/oo7_source.rs`). MIT.
-oo7 = { version = "0.6", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1", optional = true }
-dirs = "6"
 
 [dev-dependencies]
 # The test doubles (`testing`) for this crate's own tests: the program never has them.

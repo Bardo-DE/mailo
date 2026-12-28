@@ -13,6 +13,7 @@ use super::keys::{KeyRow, shown as shown_as, word_label};
 use super::rows::link_row;
 use crate::settings::field::leave_field;
 use dioxus::prelude::*;
+use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::press::{available, on_primary};
@@ -220,11 +221,18 @@ fn Groups(
     let keeps = try_consume_context::<mail_os::login_item::LoginItems>().is_some();
     // And the update channel only where the window updates mailo.
     let updates = try_consume_context::<mail_os::update::Running>().is_some();
+    // And brand logos only where there is a root to check a logo against: none is shipped, so
+    // without the person's `bimi-roots.pem` the switch would do nothing.
+    let logos = use_hook(|| {
+        try_consume_context::<WindowDirs>()
+            .is_some_and(|dirs| mail_core::client::bimi::has_roots(&dirs.config))
+    });
     let follows = try_consume_context::<mail_ui_kit::calendar::Calendars>()
         .is_some_and(|desk| desk.0.answers());
     let drawn = |line: Line| match line {
         Line::Key(mail_ui_model::settings::WHILE_QUIT) => keeps,
         Line::Key(mail_ui_model::settings::UPDATE_CHANNEL) => updates,
+        Line::Key("reading.brand_logos") => logos,
         // Changing an event already in the calendar needs one that can be asked for it.
         Line::Key("calendar.keep_in_step") => follows,
         _ => shown(line, &settings),

@@ -236,6 +236,8 @@ pub const CHOOSE_CALENDAR: &str = "Choose\u{2026}";
 pub const BACK: &str = "Back";
 pub const CONTINUE: &str = "Continue";
 pub const OPEN_AGAIN: &str = "Open Again";
+pub const OPEN_INSTRUCTIONS: &str = "Open Instructions";
+pub const USE_APP_PASSWORD: &str = "Use App Password";
 pub const COPIED: &str = "Copied";
 pub const ADVANCED: &str = "Advanced";
 /// On a message encrypted to a key not held: opens the account's page, where one is imported.

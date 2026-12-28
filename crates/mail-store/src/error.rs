@@ -31,7 +31,17 @@ pub enum StoreError {
     /// The schema could not be brought to this build's version.
     #[error("migration {version}: {why}")]
     Migration { version: u32, why: String },
-    /// SQLite failed for another reason: a full disk, a corrupt file.
+    /// The database was written by a newer build, whose schema this one does not know. It is
+    /// left as it was.
+    #[error("the database is at version {found}, newer than this build's {latest}")]
+    TooNew { found: u32, latest: u32 },
+    /// There is no room left to write.
+    #[error("the database: the disk is full")]
+    Full,
+    /// The file is not a database, or what is in it is corrupt.
+    #[error("the database is damaged: {0}")]
+    Damaged(String),
+    /// SQLite failed for another reason.
     #[error("the database: {0}")]
     Database(String),
 }
@@ -58,7 +68,16 @@ impl From<sqlx::Error> for StoreError {
                 {
                     StoreError::Busy
                 }
-                _ => StoreError::Database(error.message().to_owned()),
+                // SQLITE_CORRUPT (11), SQLITE_FULL (13) and SQLITE_NOTADB (26), likewise.
+                _ => match error
+                    .code()
+                    .and_then(|code| code.parse::<i32>().ok()) // A code that is no number is none of these.
+                    .map(|code| code & 0xff)
+                {
+                    Some(13) => StoreError::Full,
+                    Some(11 | 26) => StoreError::Damaged(error.message().to_owned()),
+                    _ => StoreError::Database(error.message().to_owned()),
+                },
             },
             error => StoreError::Database(error.to_string()),
         }
@@ -69,14 +88,16 @@ impl mail_domain::Retryable for StoreError {
     fn retry(&self) -> mail_domain::Retry {
         match self {
             // A lock held past the busy timeout, or the disk refusing for now: a short wait.
-            StoreError::Busy | StoreError::Io(_) | StoreError::Database(_) => {
+            StoreError::Busy | StoreError::Io(_) | StoreError::Full | StoreError::Database(_) => {
                 mail_domain::Retry::After(std::time::Duration::from_millis(250))
             }
             // The caller's request or the stored data: the same call fails the same way again.
             StoreError::NotFound { .. }
             | StoreError::Conflict { .. }
             | StoreError::Unreadable { .. }
-            | StoreError::Migration { .. } => mail_domain::Retry::Fatal,
+            | StoreError::Migration { .. }
+            | StoreError::TooNew { .. }
+            | StoreError::Damaged(_) => mail_domain::Retry::Fatal,
         }
     }
 }

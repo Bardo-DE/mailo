@@ -543,7 +543,9 @@ pub async fn move_draft_to_identity(
 }
 
 /// Put the address `draft` leaves from, `identity`'s, on its Cc or Bcc when the person asked for a
-/// copy of what they write. Nothing changes when the address is on it already.
+/// copy of what they write. Nothing changes when the address is on it already, and no Bcc is put
+/// on a draft to be encrypted: encrypting refuses a blind recipient, and the copy filed in Sent is
+/// encrypted to the sender.
 fn copied_to_sender(draft: &mut Draft, identity: &Identity, writing: &Writing) {
     let already = draft
         .to
@@ -551,9 +553,13 @@ fn copied_to_sender(draft: &mut Draft, identity: &Identity, writing: &Writing) {
         .chain(&draft.cc)
         .chain(&draft.bcc)
         .any(|a| a.email == identity.from.email);
+    let encrypted = draft
+        .openpgp
+        .or(draft.smime)
+        .is_some_and(mail_domain::Mode::encrypts);
     match writing.copy_myself {
         Some(Myself::Cc) if !already => draft.cc.push(identity.from.clone()),
-        Some(Myself::Bcc) if !already => draft.bcc.push(identity.from.clone()),
+        Some(Myself::Bcc) if !already && !encrypted => draft.bcc.push(identity.from.clone()),
         Some(_) | None => {}
     }
 }
@@ -1036,9 +1042,10 @@ pub async fn forward(
 /// Used by the composer on every save. A replacement underneath, so this is also what an
 /// autosave calls: the draft row is the document, and the widgets are only a view of it.
 ///
-/// Refused when the stored draft is on its way or sent: what goes out was frozen when it was
-/// queued, and a write over that row would show something else, or make it editable while it
-/// still leaves. The state is read in `write`, so nothing can queue the draft in between.
+/// Refused when the stored draft is sent or its send is still in the outbox
+/// ([`SendState::in_outbox`]), one that failed and will be tried again among them: what goes out
+/// was frozen when it was queued, and a write over that row would show something else, or make it
+/// editable while it still leaves. The state is read in `write`, so nothing can queue the draft in between.
 ///
 /// Its copy in the server's Drafts follows it ([`follow_on_server`]), whoever saves.
 pub async fn save(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
@@ -1089,7 +1096,7 @@ async fn put(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
         if matches!(stored.state, SendState::Sent { .. }) {
             return Err(CoreError::from(DraftError::AlreadySent));
         }
-        if on_its_way(&stored.state) {
+        if stored.state.in_outbox() {
             return Err(CoreError::from(DraftError::OnItsWay));
         }
     }
@@ -1572,12 +1579,42 @@ pub async fn queue_reminding(
         store,
         secrets,
         ask,
-        (draft, pictures),
+        (draft, pictures, Sealing::AsAsked),
         (leaves, remind),
         now,
     )
     .await
     .map_err(SendError::from)
+}
+
+/// [`queue`] with encryption taken off, as the person asked for this send: a signature the draft
+/// asks for stays. The draft says so from the commit that queues it; a send that is refused
+/// writes nothing, and the draft asks what it asked before.
+pub async fn queue_without_encryption(
+    store: &Store,
+    secrets: &mail_auth::Vault,
+    ask: mail_logic::protection::Ask<'_>,
+    draft: DraftId,
+    leaves: Leaves,
+    now: Timestamp,
+) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
+    queue_inner(
+        store,
+        secrets,
+        ask,
+        (draft, PictureSize::Actual, Sealing::TakenOff),
+        (leaves, None),
+        now,
+    )
+    .await
+    .map_err(SendError::from)
+}
+
+/// What a send does about the encryption its draft asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sealing {
+    AsAsked,
+    TakenOff,
 }
 
 /// How many times a send decides again over a draft that changed while it was being made, before
@@ -1591,7 +1628,7 @@ async fn queue_inner(
     store: &Store,
     secrets: &mail_auth::Vault,
     ask: mail_logic::protection::Ask<'_>,
-    (draft, pictures): (DraftId, PictureSize),
+    (draft, pictures, sealing): (DraftId, PictureSize, Sealing),
     (leaves, remind): (Leaves, Option<Timestamp>),
     now: Timestamp,
 ) -> Result<(Draft, mail_domain::mime::Posting), CoreError> {
@@ -1613,7 +1650,12 @@ async fn queue_inner(
     for _ in 0..DECISIONS {
         let frozen = {
             let mut read = store.read().await?;
-            let snapshot = crate::gather::sending(&mut read, draft, pictures).await?;
+            let mut snapshot = crate::gather::sending(&mut read, draft, pictures).await?;
+            if sealing == Sealing::TakenOff {
+                let asked = &mut snapshot.draft;
+                asked.openpgp = asked.openpgp.and_then(Mode::without_encryption);
+                asked.smime = asked.smime.and_then(Mode::without_encryption);
+            }
             // Before anything is queued, so a send OpenPGP or S/MIME refuses (no key for a
             // recipient, no passphrase, both asked at once) leaves the draft, and a submission it
             // already has, as they were.
@@ -1631,7 +1673,14 @@ async fn queue_inner(
         // Content-addressed: the same bytes put again are the same blob, and one that is put and
         // then not referenced is swept.
         let raw = mail_store::blob::put(&mut write, &frozen.post.message).await?;
-        match crate::write::commit(&mut write, &frozen.commit(raw)).await {
+        let mut commit = frozen.commit(raw);
+        // The draft is stored as it was frozen. One with an earlier submission to take back is
+        // written by the commit already.
+        if sealing == Sealing::TakenOff && commit.forward.changes.is_empty() {
+            let frozen = Box::new(frozen.draft.clone());
+            commit.forward.changes.push(Change::DraftUpsert(frozen));
+        }
+        match crate::write::commit(&mut write, &commit).await {
             Ok(_) => {
                 write.commit().await?;
                 return Ok((frozen.draft, frozen.post));
@@ -1856,6 +1905,15 @@ mod server_copy_tests {
             SendState::Queued,
             SendState::Scheduled { at: at(500) },
             SendState::Sending,
+            // Still in the outbox, sealed as it was: to be tried again, or once signed in.
+            SendState::Failed {
+                reason: "busy".to_owned(),
+                retry: Retry::After(std::time::Duration::from_secs(60)),
+            },
+            SendState::Failed {
+                reason: "535".to_owned(),
+                retry: Retry::NeedsReauth,
+            },
             SendState::Sent {
                 at: at(3),
                 message: None,
@@ -1874,6 +1932,177 @@ mod server_copy_tests {
                 (stored.state, stored.subject.as_str()),
                 (state, "half a thought")
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_send_is_written_again_once_cancelled_or_failed_for_good() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        let failed = |retry| SendState::Failed {
+            reason: "no".to_owned(),
+            retry,
+        };
+        let changed = Draft {
+            subject: "changed".to_owned(),
+            updated: at(5),
+            ..draft.clone()
+        };
+        crate::runtime::sending::mark_draft(&store, draft.id, failed(Retry::Fatal), at(3)).await;
+        saved(&store, &changed).await;
+
+        crate::runtime::sending::mark_draft(&store, draft.id, failed(Retry::NeedsReauth), at(6))
+            .await;
+        let mut write = store.write().await.unwrap();
+        unsend(&mut write, draft.id, at(7)).await.unwrap();
+        write.commit().await.unwrap();
+        saved(&store, &changed).await;
+    }
+
+    /// Put `raw` in the inbox as a message that arrived.
+    async fn arrived(store: &Store, raw: &[u8]) -> MessageId {
+        let message = MessageId::generate();
+        let rfc = format!("{}@example.test", uuid::Uuid::new_v4());
+        let mut write = store.write().await.unwrap();
+        let blob = mail_store::blob::put(&mut write, raw).await.unwrap();
+        let record = mail_store::message::Record {
+            id: message,
+            thread: ThreadId::generate(),
+            account: id("acct-a"),
+            key: MessageKey::Rfc(RfcMessageId::parse(&rfc).unwrap()),
+            rfc_message_id: RfcMessageId::parse(&rfc),
+            in_reply_to: None,
+            references: vec![],
+            date: at(1),
+            subject: "The plan".to_owned(),
+            from: Some(Address {
+                name: None,
+                email: "ada@example.test".parse().unwrap(),
+            }),
+            reply_to: vec![],
+            to: vec![Address {
+                name: None,
+                email: "me@example.test".parse().unwrap(),
+            }],
+            cc: vec![],
+            bcc: vec![],
+            read: ReadState::Unread,
+            star: Star::Unstarred,
+            flag: Hue::Red,
+            marks: Default::default(),
+            role: MailboxRole::Inbox,
+            labels: vec![],
+            body: mail_store::message::Body::Whole {
+                raw: blob,
+                text: None,
+            },
+            parts: vec![],
+        };
+        mail_store::message::put_all(&mut write, &[record], at(1))
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        message
+    }
+
+    #[tokio::test]
+    async fn a_reply_to_encrypted_mail_is_encrypted_before_it_could_reach_the_server() {
+        use email_crypto::testing::smime::{DATE, Person, identity, message, now, pki, rng};
+        use email_crypto::{openpgp, smime};
+        use mail_logic::compose::{Answer, Myself, Quote, Writing};
+
+        let copying = Writing {
+            copy_myself: Some(Myself::Bcc),
+            ..Writing::PLAIN
+        };
+
+        let mut random = rng(7);
+        let plain = message("ada@example.test", "me@example.test", DATE);
+        let key = openpgp::generate("Me <me@example.test>", now(), &mut random).unwrap();
+        let pgp = openpgp::encrypt(
+            &plain,
+            &[key.public()],
+            now(),
+            &openpgp::Options::default(),
+            &mut random,
+        )
+        .unwrap();
+        let text = String::from_utf8(pgp.clone()).unwrap();
+        let end = "-----END PGP MESSAGE-----";
+        let armor = &text[text.find("-----BEGIN PGP MESSAGE-----").unwrap()
+            ..text.find(end).unwrap() + end.len()];
+        let inline = format!(
+            "From: ada@example.test\r\nTo: me@example.test\r\nSubject: The plan\r\n\
+             Content-Type: text/plain\r\n\r\n{armor}\r\n"
+        )
+        .into_bytes();
+        let alice = identity(
+            pki(),
+            &Person::new("Alice", &["alice@example.test"], 10, 1001),
+        );
+        let enveloped = smime::encrypt(
+            &plain,
+            &[alice.cert().clone()],
+            now(),
+            &smime::Options::default(),
+            &mut random,
+        )
+        .unwrap();
+        let signed = smime::sign(
+            &plain,
+            &alice,
+            now(),
+            &smime::Options::default(),
+            &mut random,
+        )
+        .unwrap();
+
+        let by_pgp = (Some(Mode::Encrypt), None);
+        let by_smime = (None, Some(Mode::Encrypt));
+        let cases = [
+            ("PGP/MIME", pgp, by_pgp),
+            ("inline PGP", inline, by_pgp),
+            ("S/MIME", enveloped, by_smime),
+            ("signed only", signed, (None, None)),
+            ("plain", plain, (None, None)),
+        ];
+        let answers = [
+            (ReplyScope::Sender, Quote::Whole),
+            (ReplyScope::All, Quote::Whole),
+            (ReplyScope::Sender, Quote::Selection("Meet at noon.")),
+        ];
+        for (name, raw, want) in cases {
+            for (scope, quote) in answers {
+                let (_dir, store, _) = writing(imap(), &[SpecialUse::Drafts]).await;
+                mail_store::testing::clear_outbox(&store).await;
+                let original = arrived(&store, &raw).await;
+                let mut write = store.write().await.unwrap();
+                let reply = draft_answer_in(
+                    &mut write,
+                    original,
+                    Saying {
+                        to: Answer::Scope(scope),
+                        quote,
+                        body: "my words",
+                    },
+                    at(10),
+                    &jiff::tz::TimeZone::UTC,
+                    &copying,
+                )
+                .await
+                .unwrap();
+                // A copy to the sender goes blind only on what is not encrypted.
+                assert_eq!(reply.bcc.is_empty(), want != (None, None), "{name}");
+                let stored = draft_of(&mut write, reply.id).await.unwrap();
+                write.commit().await.unwrap();
+                assert_eq!((reply.openpgp, reply.smime), want, "{name} {scope:?}");
+                assert_eq!((stored.openpgp, stored.smime), want, "{name} {scope:?}");
+                assert_eq!(
+                    queued(&store).await.is_empty(),
+                    want != (None, None),
+                    "{name} {scope:?}: {:?}",
+                    queued(&store).await
+                );
+            }
         }
     }
 

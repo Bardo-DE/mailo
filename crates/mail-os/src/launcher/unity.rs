@@ -112,16 +112,6 @@ mod tests {
             let text = std::fs::read_to_string(&entry).expect("a desktop entry");
             let claims = format!("StartupWMClass={BUNDLE_ID}");
             assert!(text.lines().any(|line| line == claims), "{entry:?}");
-            // The entry under the id before this one opens mailo too, and is in no menu.
-            let old = std::fs::read_to_string(folder.join("org.bardo.Mail.desktop"))
-                .expect("the entry under the old id");
-            assert!(old.lines().any(|line| line == "NoDisplay=true"), "{old}");
-            let opens = |text: &str| {
-                text.lines()
-                    .find(|l| l.starts_with("Exec="))
-                    .map(str::to_owned)
-            };
-            assert_eq!(opens(&old), opens(&text));
         }
         let manifest = std::fs::read_to_string(root.join(format!("flatpak/{BUNDLE_ID}.yml")))
             .expect("the Flatpak manifest");

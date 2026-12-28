@@ -85,6 +85,36 @@ fn a_brand_in_the_name_is_checked_against_the_brands_domains() {
 }
 
 #[test]
+fn punctuation_round_an_address_hides_nothing() {
+    let texts = [
+        "\u{201c}paypal.com\u{201d}",
+        "\u{2018}paypal.com\u{2019}",
+        "\u{201e}paypal.com\u{201c}",
+        "\u{ab}paypal.com\u{bb}",
+        "\u{2039}paypal.com\u{203a}",
+        "[paypal.com]",
+        "{paypal.com}",
+        "'paypal.com'",
+        "\u{3010}paypal.com\u{3011}",
+        "paypal.com\u{2026}",
+        "\u{2026}paypal.com",
+        "**paypal.com**",
+        "see\u{201c}paypal.com\u{201d}now",
+        "go\u{2014}paypal.com\u{2014}now",
+        "wait\u{2026}paypal.com",
+    ];
+    for text in texts {
+        assert!(
+            matches!(
+                destination(text, "https://evil.example/"),
+                Destination::Lies { ref claims, .. } if claims == "paypal.com"
+            ),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
 fn a_link_is_checked_against_the_domain_its_text_names() {
     fn web(sub: &str, reg: &str, path: &str) -> Destination {
         Destination::Web {
@@ -148,6 +178,46 @@ fn a_link_is_checked_against_the_domain_its_text_names() {
             "notes.txt",
             "https://example.com/n",
             web("", "example.com", "/n"),
+        ),
+        // A host written with the dot that ends a full name.
+        (
+            "click here",
+            "https://www.paypal.com./login",
+            web("www.", "paypal.com", "/login"),
+        ),
+        // Naming the true target first does not vouch for what else the text names.
+        (
+            "evil.com paypal.com",
+            "https://evil.com/login",
+            lies("evil.com", "paypal.com"),
+        ),
+        // Characters that are not drawn hide nothing.
+        (
+            "pay\u{200b}pal.c\u{00ad}om\u{fe0f}",
+            "https://evil.example/login",
+            lies("evil.example", "paypal.com"),
+        ),
+        // Proofpoint's two ways of wrapping, judged by what they wrap.
+        (
+            "rfc-editor.org",
+            "https://urldefense.proofpoint.com/v2/url?u=https-3A__www.rfc-2Deditor.org_rfc&d=x",
+            web("urldefense.", "proofpoint.com", "/v2/url"),
+        ),
+        (
+            "paypal.com",
+            "https://urldefense.com/v3/__https://evil.example/login__;!!abc$",
+            lies("evil.example", "paypal.com"),
+        ),
+        // A link wrapped by Safe Links, showing the address it wraps.
+        (
+            "www.rfc-editor.org",
+            "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.rfc-editor.org%2F",
+            web("eur01.safelinks.protection.", "outlook.com", "/"),
+        ),
+        (
+            "paypal.com",
+            "https://eur01.safelinks.protection.outlook.com./?url=https%3A%2F%2Fevil.example%2F",
+            lies("evil.example", "paypal.com"),
         ),
         (
             "mail me",

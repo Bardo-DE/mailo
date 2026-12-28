@@ -11,10 +11,14 @@ use ui_components::prelude::*;
 
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
+use mail_core::client::schedule::Schedule;
 use mail_domain::{Retry, SendState};
+use mail_ui_model::copy;
+use mail_ui_model::settings::WhileQuit;
 
 use super::desk::{Desk, Outgoing, take_back_said};
 use super::page::When;
+use mail_ui_kit::fetching::delegate::Delegate;
 use mail_ui_kit::menus::when_in_sentence;
 use mail_ui_kit::view::Shell;
 
@@ -42,7 +46,8 @@ pub enum Mood {
     Nudge,
     /// `Retry::NeedsReauth`: the account has to be signed in again.
     Shake,
-    /// `Retry::Fatal`: it will not go.
+    /// `Retry::Fatal`: it will not go. `Retry::Unanswered`: it may have gone, and is not tried
+    /// again.
     Fatal,
 }
 
@@ -111,11 +116,34 @@ pub fn face(
         SendState::Sending => Some(calm("Sending…".to_owned(), Ring::Spin, Offer::Nothing)),
         SendState::Sent { at, .. } => (now.duration_since(*at) < SENT_STAYS)
             .then(|| calm("Sent".to_owned(), Ring::Full, Offer::Nothing)),
-        SendState::Failed { retry, reason } => Some(match not_sent(retry, reason) {
-            Some((text, mood)) => failed(text, mood),
-            None => calm("Trying again…".to_owned(), Ring::Spin, Offer::Nothing),
-        }),
+        SendState::Failed { retry, reason } => {
+            let face = match not_sent(retry, reason) {
+                Some((text, mood)) => failed(text, mood),
+                None => calm("Trying again…".to_owned(), Ring::Spin, Offer::Nothing),
+            };
+            // Unless it failed for good it is still in the outbox, and can be taken back.
+            let offer = if state?.in_outbox() {
+                Offer::Cancel
+            } else {
+                Offer::Nothing
+            };
+            Some(Face { offer, ..face })
+        }
     }
+}
+
+/// The tip on a send that stands at `state`: that mailo has to be open when it is due, for a send
+/// held for later that nothing would carry once mailo is quit. No account schedules on its server,
+/// so every held send waits for a mailo here. `login` is "Check for mail when quit" where the
+/// window has a login item to keep it, `None` where it has none, and there a running `mailo
+/// watch` (`watched`) is what carries it.
+fn note(state: &SendState, login: Option<WhileQuit>, watched: bool) -> Option<&'static str> {
+    let carried = match login {
+        Some(wanted) => wanted == WhileQuit::On,
+        None => watched,
+    };
+    (matches!(state, SendState::Scheduled { .. }) && !carried)
+        .then_some(copy::status::SENDS_WHILE_OPEN)
 }
 
 /// Whether the pill has no more to say of a send that stands at `state`: "Sent" has been up its
@@ -136,15 +164,12 @@ pub(super) fn not_sent(retry: &Retry, reason: &str) -> Option<(String, Mood)> {
     Some(match retry {
         Retry::Now => return None,
         Retry::After(_) => ("Not sent yet · will try again".to_owned(), Mood::Nudge),
-        Retry::NeedsReauth => (
+        Retry::NeedsReauth | Retry::NeedsGrant => (
             "Not sent · sign in to the account again".to_owned(),
             Mood::Shake,
         ),
-        Retry::NeedsGrant => (
-            "Not sent · allow Mail to use the account again".to_owned(),
-            Mood::Shake,
-        ),
         Retry::Fatal => (format!("Not sent: {reason}"), Mood::Fatal),
+        Retry::Unanswered => (copy::status::MAY_BE_SENT.to_owned(), Mood::Fatal),
     })
 }
 
@@ -264,9 +289,18 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
         _ => Operation::Running(token),
     };
     let draft = out.draft;
+    let login = try_consume_context::<mail_os::login_item::LoginItems>()
+        .map(|_| mail_ui_kit::prefs::current().sync.while_quit);
+    let watched =
+        try_consume_context::<Delegate>().is_some_and(|delegate| (delegate.0)() == Schedule::Watch);
+    let note = state
+        .as_ref()
+        .and_then(|state| note(state, login, watched))
+        .map(str::to_owned);
     rsx! {
         div { class: css::send_at,
             Pill {
+                note,
                 text: face.text,
                 progress,
                 operation,
@@ -303,6 +337,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_held_send_says_mailo_must_be_open_only_when_nothing_else_would_carry_it() {
+        let held = SendState::Scheduled {
+            at: Timestamp::from_second(1_000).unwrap(),
+        };
+        let says = Some(copy::status::SENDS_WHILE_OPEN);
+        // (state, the login item's switch where there is one, a watch running, what is said)
+        let cases = [
+            (held.clone(), Some(WhileQuit::Off), false, says),
+            // On macOS the watch running is the app's own, which quitting ends.
+            (held.clone(), Some(WhileQuit::Off), true, says),
+            (held.clone(), Some(WhileQuit::On), false, None),
+            (held.clone(), None, false, says),
+            (held, None, true, None),
+            (SendState::Queued, Some(WhileQuit::Off), false, None),
+        ];
+        for (state, login, watched, want) in cases {
+            assert_eq!(
+                note(&state, login, watched),
+                want,
+                "{state:?} {login:?} {watched}"
+            );
+        }
+    }
+
+    #[test]
     fn the_pill_lets_go_of_a_send_only_when_it_has_no_more_to_say() {
         let now = Timestamp::from_second(1_000).unwrap();
         let sent = |ago: i64| SendState::Sent {
@@ -330,6 +389,7 @@ mod tests {
             (failed(Retry::NeedsReauth), false, true),
             (failed(Retry::NeedsGrant), false, true),
             (failed(Retry::Fatal), false, true),
+            (failed(Retry::Unanswered), false, true),
         ];
         for (state, closed, open) in cases {
             assert_eq!(over(&state, false, now), closed, "{state:?}, closed");

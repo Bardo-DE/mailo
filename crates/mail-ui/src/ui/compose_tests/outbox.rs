@@ -40,6 +40,30 @@ async fn a_queued_draft_is_read_and_is_written_again_once_it_is_cancelled() {
     assert!(!markup.contains(copy::status::WAITING_TO_LEAVE), "{markup}");
 }
 
+/// One that will be tried again is still in the outbox as it was sealed: writing on it would
+/// change nothing that leaves.
+#[tokio::test]
+async fn a_send_that_will_be_tried_again_is_read_and_offers_cancel() {
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    held_as(
+        &store,
+        draft.id,
+        SendState::Failed {
+            reason: "the server is busy".to_owned(),
+            retry: Retry::After(std::time::Duration::from_secs(60)),
+        },
+    )
+    .await;
+
+    let (mut window, _seen) = Window::open(client.clone(), draft.clone(), None).await;
+    let markup = window.settled().await;
+    assert!(markup.contains("will try again"), "{markup}");
+    assert!(markup.contains(copy::menus::CANCEL_SENDING), "{markup}");
+    assert!(!markup.contains("c-body"), "{markup}");
+}
+
 #[tokio::test]
 async fn an_attached_file_is_taken_off_by_its_cross() {
     let (store, _dir) = seeded().await;

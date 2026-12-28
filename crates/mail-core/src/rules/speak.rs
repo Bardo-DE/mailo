@@ -97,12 +97,16 @@ async fn may_send(store: &Store, message: &Message) -> Result<(), CoreError> {
 }
 
 /// Make `draft` the rule's, not a person's, and queue it.
+///
+/// A rule's message is not encrypted, whatever it answers: it says the rule's words, nothing that
+/// was decrypted, and no one is there to choose what to do about a missing key.
 async fn send(
     store: &Store,
     mut draft: mail_domain::Draft,
     now: Timestamp,
 ) -> Result<(), CoreError> {
     draft.automatic = true;
+    (draft.openpgp, draft.smime) = (None, None);
     let mut write = store.write().await?;
     crate::compose::save(&mut write, &draft).await?;
     write.commit().await?;
@@ -373,6 +377,51 @@ mod tests {
         )
         .await;
         assert_eq!(queued(&store).await - before, 2, "and again after");
+    }
+
+    const SEALED: &str = "Return-Path: <a@b.c>\r\nContent-Type: multipart/encrypted; \
+         protocol=\"application/pgp-encrypted\"; boundary=\"b\"\r\n\r\n\
+         --b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n\
+         --b\r\nContent-Type: application/octet-stream\r\n\r\n\
+         -----BEGIN PGP MESSAGE-----\r\n\r\nAAAA\r\n-----END PGP MESSAGE-----\r\n\
+         --b--\r\n";
+
+    /// A rule's reply to encrypted mail leaves unencrypted: with no key held it would otherwise
+    /// stay behind as a draft, with its sender counted as answered.
+    #[tokio::test]
+    async fn a_rules_reply_to_encrypted_mail_is_queued_unencrypted() {
+        let (_dir, store, message) = setup(SEALED).await;
+        let now = mail_domain::testing::now();
+        // A person's reply to it would be encrypted.
+        let mut write = store.write().await.unwrap();
+        let theirs = crate::compose::draft_reply(
+            &mut write,
+            message.id,
+            ReplyScope::Sender,
+            "",
+            now,
+            &Writing::PLAIN,
+        )
+        .await
+        .unwrap();
+        drop(write);
+        assert!(theirs.openpgp.is_some(), "{theirs:?}");
+
+        let before = queued(&store).await;
+        let reply = vec![left(
+            message.id,
+            RuleAction::Reply("Away".to_owned()),
+            now - jiff::SignedDuration::from_hours(24),
+        )];
+        carry_out(&store, &reply, Occasion::Arrival, now).await;
+        assert_eq!(queued(&store).await - before, 1);
+        let mut read = store.read().await.unwrap();
+        let drafts = crate::read::drafts(&mut read, &account()).await.unwrap();
+        let sent: Vec<_> = drafts.iter().filter(|d| d.automatic).collect();
+        assert!(
+            matches!(sent.as_slice(), [d] if d.openpgp.is_none() && d.smime.is_none()),
+            "{drafts:?}"
+        );
     }
 
     /// What a rule sends is marked as a machine's.

@@ -110,7 +110,7 @@ fn consent_said(why: &ConsentError) -> String {
     use copy::errors;
     match why {
         ConsentError::NotOffered => errors::CONTACTS_NOT_OFFERED.to_owned(),
-        ConsentError::NoClient => errors::NO_SIGN_IN_CLIENT.to_owned(),
+        ConsentError::NoClient => errors::needs_client_id(errors::THIS_ACCOUNT),
         ConsentError::Declined => errors::CONTACTS_CANCELLED.to_owned(),
         ConsentError::TimedOut => errors::CONTACTS_TIMED_OUT.to_owned(),
         ConsentError::NoContacts => errors::CONTACTS_NOT_GIVEN.to_owned(),

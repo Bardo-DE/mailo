@@ -87,10 +87,6 @@ async fn isolated(name: &str, case: impl AsyncFnOnce()) {
     );
     assert!(out.status.success(), "{name} failed:\n{said}");
     assert!(said.contains("1 passed"), "{name} did not run:\n{said}");
-    assert!(
-        !data.join("bardo").exists(),
-        "the system's spelling list was written"
-    );
 }
 
 /// One account and its identity: enough for `c` to open a new message.

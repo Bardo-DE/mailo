@@ -385,7 +385,7 @@ pub async fn set_aside(
     now: Timestamp,
 ) -> Result<Aside, String> {
     let gone_or_sent = async || match client.stored().draft(moved(client, page.draft)).await {
-        Ok(stored) => !matches!(stored.state, SendState::Editing | SendState::Failed { .. }),
+        Ok(stored) => stored.state.in_outbox() || matches!(stored.state, SendState::Sent { .. }),
         Err(why) => *why.fault() == mail_core::client::Fault::NoDraft,
     };
     match page.saved {

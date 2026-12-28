@@ -113,7 +113,8 @@ pub async fn cancel_scheduled(shell: Signal<Shell>, draft: DraftId) -> Result<()
         .map_err(mail_ui_kit::remedy::told)?;
     let at = match held.state {
         SendState::Scheduled { at } => Some(at),
-        SendState::Queued => None,
+        // One that failed and is still queued is taken back the same way.
+        SendState::Queued | SendState::Failed { .. } => None,
         _ => return Ok(()),
     };
     if let Err(why) = super::life::unsend(&client, draft, Timestamp::now()).await {

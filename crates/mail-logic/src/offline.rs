@@ -4,7 +4,7 @@
 //! lives in; the choices and what they mean are decided here.
 
 use jiff::{SignedDuration, Timestamp};
-use mail_domain::AccountId;
+use mail_domain::{AccountId, Incoming, LeaveOnServer};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The file the setting is kept in, in the config directory.
@@ -120,6 +120,18 @@ impl Remove {
     }
 }
 
+/// Whether some of the mail held here for an account may be on its server no longer, so that
+/// removing the account would lose it: a POP3 account whose server copies are removed after some
+/// days or once deleted here (`remove`), or whose plan says the server keeps none.
+pub fn may_be_only_copy(incoming: &Incoming, remove: Remove) -> bool {
+    match incoming {
+        Incoming::Pop3 { leave, .. } => {
+            *leave == LeaveOnServer::DeleteAfterFetch || remove != Remove::Never
+        }
+        _ => false,
+    }
+}
+
 /// The stored setting: the accounts kept offline in full, and each account's other choices where
 /// it has made one. Every other account is [`Keep::Bodies`] and the defaults. An account set back
 /// to a default is left out, so the file holds only what differs.
@@ -205,5 +217,43 @@ impl Kept {
             .with_every(account.clone(), Every::default())
             .with_window(account.clone(), Window::default())
             .with_remove(account, Remove::default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_pop3_account_that_removes_server_copies_may_hold_the_only_one() {
+        use mail_domain::{Endpoint, Tls};
+        let endpoint = Endpoint {
+            host: "mail.example.test".to_owned(),
+            port: 995,
+            tls: Tls::Implicit,
+        };
+        let pop3 = |leave| Incoming::Pop3 {
+            endpoint: endpoint.clone(),
+            leave,
+        };
+        let cases = [
+            (pop3(LeaveOnServer::Keep), Remove::Never, false),
+            (pop3(LeaveOnServer::Keep), Remove::AfterDays(7), true),
+            (pop3(LeaveOnServer::Keep), Remove::WhenDeleted, true),
+            (pop3(LeaveOnServer::DeleteAfterFetch), Remove::Never, true),
+            // The setting is POP3's alone.
+            (
+                Incoming::Imap(endpoint.clone()),
+                Remove::AfterDays(1),
+                false,
+            ),
+        ];
+        for (incoming, remove, want) in cases {
+            assert_eq!(
+                may_be_only_copy(&incoming, remove),
+                want,
+                "{incoming:?} {remove:?}"
+            );
+        }
     }
 }

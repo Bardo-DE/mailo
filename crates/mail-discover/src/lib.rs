@@ -18,7 +18,7 @@ mod table;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
-pub use found::{Failed, Found, Gap, Source};
+pub use found::{Failed, Found, Gap, Source, Standing};
 pub use offer::{Looked, settle, typed_domain};
 pub use records::{Mx, Srv};
 pub use search::{Answer, Answers, Page, Question, Silence, Step, search};

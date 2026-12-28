@@ -6,7 +6,7 @@
 //! security until the person types one that is not a usual one.
 
 use mail_domain::presets::{self, Manual, ManualPop3};
-use mail_domain::{Endpoint, HttpAuth, Tls};
+use mail_domain::{AccountPlan, AuthPlan, Endpoint, HttpAuth, Incoming, Outgoing, Tls, Username};
 use mail_logic::account::Setup;
 use mail_logic::password::Password;
 
@@ -53,6 +53,14 @@ impl Security {
     /// Every security, in the order the form offers them.
     pub const ALL: [Security; 2] = [Security::Tls, Security::StartTls];
 
+    /// The security of a found server. One with none is not found, and is read as TLS here.
+    fn of(tls: Tls) -> Security {
+        match tls {
+            Tls::Implicit | Tls::Plaintext => Security::Tls,
+            Tls::StartTlsRequired => Security::StartTls,
+        }
+    }
+
     fn tls(self) -> Tls {
         match self {
             Security::Tls => Tls::Implicit,
@@ -83,6 +91,16 @@ impl Hop {
             host: domain.map_or_else(String::new, |domain| format!("{label}.{domain}")),
             security: Security::Tls,
             port: None,
+        }
+    }
+
+    /// The server a lookup found, its port following when it is the usual one for it.
+    fn found(side: Side, receives: Receives, at: &Endpoint) -> Hop {
+        let security = Security::of(at.tls);
+        Hop {
+            host: at.host.clone(),
+            security,
+            port: (at.port != usual_port(side, receives, security)).then(|| at.port.to_string()),
         }
     }
 
@@ -203,6 +221,34 @@ impl ServerForm {
             domain,
             login: String::new(),
         }
+    }
+
+    /// The form holding the servers of `plan`, for the person to read before they are used.
+    /// `None` for a plan that has no IMAP or POP3 server with SMTP beside it.
+    pub fn found(domain: Option<String>, plan: &AccountPlan) -> Option<ServerForm> {
+        let (receives, incoming) = match &plan.incoming {
+            Incoming::Imap(at) => (Receives::Imap, at),
+            Incoming::Pop3 { endpoint, .. } => (Receives::Pop3, endpoint),
+            Incoming::Jmap { .. } | Incoming::Graph | Incoming::Local => return None,
+        };
+        let Outgoing::Smtp(outgoing) = &plan.outgoing else {
+            return None;
+        };
+        let login = match &plan.auth {
+            AuthPlan::Password { username, .. } if *username != Username::SameAsAddress => {
+                username.resolve(&plan.address)
+            }
+            AuthPlan::Password { .. } | AuthPlan::OAuth { .. } => String::new(),
+        };
+        Some(ServerForm {
+            domain,
+            servers: Servers::Mail {
+                receives,
+                incoming: Hop::found(Side::Incoming, receives, incoming),
+                outgoing: Hop::found(Side::Outgoing, receives, outgoing),
+            },
+            login,
+        })
     }
 
     pub fn protocol(&self) -> Protocol {

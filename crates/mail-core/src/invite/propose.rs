@@ -47,6 +47,14 @@ fn length(when: &When) -> jiff::SignedDuration {
     }
 }
 
+/// When the event the invitation is for would end if it started at `start`.
+fn end_from(start: Timestamp, when: &When) -> Result<Timestamp, InviteError> {
+    // The length is the sender's: it can be thousands of years.
+    start
+        .checked_add(length(when))
+        .map_err(|_| InviteError::EndsTooLate)
+}
+
 /// Propose to the organiser of the invitation in `message` that it start at `start` instead,
 /// lasting as long as it does now, with a `comment` saying why when there is one.
 ///
@@ -71,7 +79,7 @@ pub async fn propose(
     let event = calendar
         .main_event()
         .ok_or(CoreError::from(InviteError::NoInvitation))?;
-    let end = start + length(&invite.when);
+    let end = end_from(start, &invite.when).map_err(CoreError::from)?;
     let comment = comment.map(str::trim).filter(|c| !c.is_empty());
     let calendar_text = ical::counter(
         event,
@@ -124,4 +132,24 @@ pub async fn propose(
     )
     .await?;
     Ok(Proposed { to })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_event_thousands_of_years_long_is_refused_not_a_panic() {
+        let long = When::AllDay {
+            first: jiff::civil::date(1, 1, 1),
+            last: jiff::civil::date(9999, 12, 30),
+        };
+        let start: Timestamp = "2026-10-06T09:30:00Z".parse().expect("a timestamp");
+        assert!(matches!(
+            end_from(start, &long),
+            Err(InviteError::EndsTooLate)
+        ));
+        let short = When::Unstated;
+        assert!(matches!(end_from(start, &short), Ok(end) if end == start + AN_HOUR));
+    }
 }

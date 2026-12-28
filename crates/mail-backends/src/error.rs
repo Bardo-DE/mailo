@@ -36,8 +36,42 @@ pub enum Error {
     /// to keep.
     #[error("the server listed no Inbox among its folders")]
     NoInbox,
+    /// A message was handed over, and the connection ended before the server said whether it took
+    /// it. Sending it again may deliver it twice, so that is the person's to decide.
+    #[error(
+        "the connection ended before the server answered, so this message may have been sent. \
+         Look in Sent before you send it again"
+    )]
+    Unanswered,
     #[error("cancelled")]
     Cancelled,
+}
+
+impl Error {
+    /// This failure of an exchange that had handed a message over: [`Error::Unanswered`] where the
+    /// server gave no answer that can be read, or a gateway gave up waiting for it, and as it is
+    /// where it did answer, or was never reached.
+    pub(crate) fn after_handing_over(self) -> Self {
+        let never_reached = match &self {
+            Error::Net(NetError::Connect { source, .. }) => source
+                .downcast_ref::<reqwest::Error>()
+                .is_some_and(|e| e.is_connect() || e.is_builder()),
+            _ => false,
+        };
+        match self {
+            Error::Net(_) | Error::Proto(ProtoError::UnexpectedEof | ProtoError::Malformed(_))
+                if !never_reached =>
+            {
+                Error::Unanswered
+            }
+            Error::Graph(graph::GraphError::Refused(refused))
+                if mail_net::refusal::from_gateway(refused.status, refused.after) =>
+            {
+                Error::Unanswered
+            }
+            answered => answered,
+        }
+    }
 }
 
 impl From<mail_proto::jmap::MethodError> for Error {
@@ -57,6 +91,7 @@ impl Retryable for Error {
             Error::Graph(e) => e.retry(),
             Error::CardDav(e) => e.retry(),
             Error::RefusedFresh(_) | Error::NoInbox | Error::Cancelled => Retry::Fatal,
+            Error::Unanswered => Retry::Unanswered,
         }
     }
 }
@@ -93,5 +128,41 @@ pub fn proto_retry(error: &ProtoError) -> Retry {
         ProtoError::Malformed(_) => Retry::After(Duration::from_secs(60)),
         // A failure this build does not know is not a reason to drop the user's change.
         _ => Retry::After(Duration::from_secs(60)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server's own refusal of a message is not that nobody knows what became of it; a gateway's
+    /// is, unless it was turning the request away.
+    #[test]
+    fn only_a_send_nobody_answered_for_may_have_been_done() {
+        let graph = |status, after| {
+            Error::Graph(graph::GraphError::Refused(graph::Refused {
+                asked: graph::Asked::SendMail,
+                status,
+                detail: String::new(),
+                after,
+            }))
+        };
+        let wait = Some(Duration::from_secs(9));
+        let cases = [
+            (graph(502, None), true),
+            (graph(504, None), true),
+            (graph(504, wait), false),
+            (graph(503, None), false),
+            (graph(400, None), false),
+            (Error::Net(NetError::Closed("the server")), true),
+            (Error::Proto(ProtoError::UnexpectedEof), true),
+            (Error::Proto(ProtoError::AuthRejected(String::new())), false),
+            (Error::Cancelled, false),
+        ];
+        for (error, unanswered) in cases {
+            let said = format!("{error:?}");
+            let after = error.after_handing_over();
+            assert_eq!(after.retry() == Retry::Unanswered, unanswered, "{said}");
+        }
     }
 }

@@ -36,8 +36,11 @@ use crate::sasl;
 use imap_proto::Response;
 use jiff::Timestamp;
 use mail_domain::SaslMech;
+use nesting::Nesting;
 use secrecy::ExposeSecret;
 use std::fmt;
+
+mod nesting;
 
 /// The most a response may hold before it is complete: a message's bytes in a `FETCH`, with room
 /// to spare. A server that sends more without ending the response is refused rather than let
@@ -459,6 +462,8 @@ pub struct ImapSession {
     commands: Vec<ImapCommand>,
     phase: Phase,
     buf: Vec<u8>,
+    /// How deep the response at the front of `buf` nests: a new one for each response.
+    nesting: Nesting,
     transcript: ImapTranscript,
     counter: u32,
     max_response: usize,
@@ -534,6 +539,7 @@ impl ImapSession {
             commands,
             phase: Phase::Greeting,
             buf: Vec::new(),
+            nesting: Nesting::default(),
             transcript: ImapTranscript::default(),
             counter: 0,
             max_response: MAX_RESPONSE,
@@ -1033,6 +1039,7 @@ impl ImapSession {
                     return self.read_more();
                 };
                 self.buf.drain(..end);
+                self.nesting = Nesting::default();
                 match self.phase.clone() {
                     Phase::IdlePending { index, tag } => {
                         self.phase = Phase::Idling { index, tag };
@@ -1088,6 +1095,7 @@ impl ImapSession {
                     return self.read_more();
                 };
                 let raw: Vec<u8> = self.buf.drain(..end).collect();
+                self.nesting = Nesting::default();
                 if matches!(self.phase, Phase::Deselecting { .. }) {
                     continue;
                 }
@@ -1103,6 +1111,29 @@ impl ImapSession {
                 if let Some(failed) = self.keep(kept) {
                     return failed;
                 }
+                continue;
+            }
+
+            // Too deep for the parser, which must not see it, complete or not. An untagged one is
+            // dropped once it has ended, as though the server had not sent it: a message whose
+            // structure it was is fetched whole instead. Any other ends the session.
+            // Only the first response is counted: a good one is not dropped for the one after it.
+            let end = response_end(&self.buf);
+            if self
+                .nesting
+                .too_deep(&self.buf[..end.unwrap_or(self.buf.len())])
+            {
+                let Some(end) = end else {
+                    return self.read_more();
+                };
+                if !self.buf.starts_with(b"* ") {
+                    return self.fail(ProtoError::Malformed(format!(
+                        "a response nests past {} levels",
+                        nesting::MAX_DEPTH
+                    )));
+                }
+                self.buf.drain(..end);
+                self.nesting = Nesting::default();
                 continue;
             }
 
@@ -1151,6 +1182,7 @@ impl ImapSession {
             // again. A response that ended the session leaves nothing that matters behind it.
             self.buf = buf;
             self.buf.drain(..consumed);
+            self.nesting = Nesting::default();
             // Anything the server sent after its go-ahead came before TLS, so an attacker on the
             // path may have written it to be read as said under TLS (CVE-2011-0411's shape).
             if matches!(self.phase, Phase::AwaitingTls) && !self.buf.is_empty() {
@@ -1581,6 +1613,11 @@ impl Machine for ImapSession {
                 self.buf.extend_from_slice(&bytes);
                 if matches!(self.phase, Phase::Greeting) {
                     // The greeting is an untagged response; absorb it, then start commanding.
+                    if self.nesting.too_deep(&self.buf) {
+                        return self.fail(ProtoError::Malformed(
+                            "the greeting nests too deeply".to_owned(),
+                        ));
+                    }
                     return match imap_proto::Response::parse(&self.buf) {
                         Ok((rest, response)) => {
                             let used = self.buf.len() - rest.len();
@@ -1605,6 +1642,7 @@ impl Machine for ImapSession {
                                 raw: self.buf[..used].to_vec(),
                             });
                             self.buf.drain(..used);
+                            self.nesting = Nesting::default();
                             self.greeted(preauth)
                         }
                         // As in `drain`: still arriving, or framed whole and unreadable.

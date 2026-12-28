@@ -61,14 +61,13 @@ pub async fn remove(write: &mut Write, id: NotDoneId) -> Result<(), StoreError> 
     Ok(())
 }
 
-/// Whether `op` is a change the person made and would miss. Not a message's sending, which its
-/// draft says itself; not a draft's copy, which the next edit puts up again; and not what mailo
+/// Whether `op` is a change the person made and would miss. Not a message's sending while
+/// its draft is `held`, which says it itself; not a draft's copy, which the next edit puts up again; and not what mailo
 /// marks by itself, that a message was read, answered, forwarded or its receipt sent.
-fn missed(op: &ProtoOp) -> bool {
+fn missed(op: &ProtoOp, held: bool) -> bool {
     !matches!(
         op,
-        ProtoOp::Submit { .. }
-            | ProtoOp::KeepDraft { .. }
+        ProtoOp::KeepDraft { .. }
             | ProtoOp::DropDraft { .. }
             | ProtoOp::SetKeyword {
                 keyword: Keyword::MdnSent | Keyword::Answered | Keyword::Forwarded,
@@ -79,7 +78,7 @@ fn missed(op: &ProtoOp) -> bool {
                 star: None,
                 ..
             }
-    )
+    ) && !(held && matches!(op, ProtoOp::Submit { .. }))
 }
 
 /// Keeps that `entry` was given up, for `why`, when its change is one the person would miss.
@@ -89,7 +88,11 @@ pub(crate) async fn keep(
     why: &str,
     now: Timestamp,
 ) -> Result<(), StoreError> {
-    if !missed(&entry.op) {
+    let held = match &entry.op {
+        ProtoOp::Submit { draft, .. } => crate::draft::get(write, *draft).await?.is_some(),
+        _ => false,
+    };
+    if !missed(&entry.op, held) {
         return Ok(());
     }
     sqlx::query(INSERT)

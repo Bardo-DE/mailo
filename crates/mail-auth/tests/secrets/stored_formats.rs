@@ -67,88 +67,51 @@ async fn each_kind_of_secret_is_read_and_written_as_the_same_text() {
     }
 }
 
-/// Every name a slot's secret may be under: its own, and the one an earlier build filed it by.
+/// The name each slot's secret is under.
 #[tokio::test]
-async fn each_slot_is_read_under_its_name_and_its_earlier_one() {
+async fn each_slot_is_read_under_its_name() {
     let (_, json) = CREDENTIALS[0];
-    for (slot, name, earlier) in [
-        (
-            Slot::IncomingPassword,
-            "incoming",
-            r#"{"kind":"incoming_password"}"#,
-        ),
-        (
-            Slot::IncomingPassword,
-            "incoming",
-            r#"{"kind":"oauth_refresh"}"#,
-        ),
-        (
-            Slot::OutgoingPassword,
-            "outgoing",
-            r#"{"kind":"outgoing_password"}"#,
-        ),
-        (
-            Slot::ContactsPassword,
-            "contacts",
-            r#"{"kind":"service_password","v":"contacts"}"#,
-        ),
-        (Slot::ApiKey, "api-key", r#"{"kind":"api_key"}"#),
+    for (slot, name) in [
+        (Slot::IncomingPassword, "incoming"),
+        (Slot::OutgoingPassword, "outgoing"),
+        (Slot::ContactsPassword, "contacts"),
+        (Slot::ApiKey, "api-key"),
     ] {
         let store = keyring_core::mock::Store::new().unwrap();
-        let old = format!("{ACCOUNT}:{earlier}");
-        put(&store, "bardo", &old, json);
+        put(&store, "mailo", &format!("{ACCOUNT}/{name}"), json);
         let vault = Vault::over(store.clone(), "mailo");
         vault
             .get(&Entry::new(&account(), slot))
             .await
-            .unwrap_or_else(|e| panic!("{earlier}: {e}"));
-        assert_eq!(
-            text(&store, "mailo", &format!("{ACCOUNT}/{name}")).as_deref(),
-            Some(json),
-            "{earlier}"
-        );
-        assert_eq!(text(&store, "bardo", &old), None, "{earlier}");
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
 
 /// The client file an account's sign-in may have been made with. An id that is in no other place
-/// is what the account is renewed by; a row for an issuer mail is not read through, or for another
-/// build channel, is no reason to refuse the file.
+/// is what the account is renewed by; a row for an issuer mail is not read through is no reason
+/// to refuse the file, and what this build does not read is written back.
 #[test]
-fn the_client_file_is_read_with_its_secrets_endpoints_and_rows_for_others() {
-    const CLIENTS: &str = r#"
-[[client]]
-issuer = "google"
-channel = "stable"
-client_id = "g.apps.googleusercontent.com"
-client_secret = "GOCSPX-x"
-
-[[client]]
-issuer = "microsoft"
-channel = "beta"
-client_id = "another-channels"
-
-[[client]]
-issuer = "microsoft"
-channel = "stable"
-client_id = "ms"
-[client.endpoints]
-authorize = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
-token = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
-
-[[client]]
-issuer = "openrouter"
-channel = "stable"
-client_id = "or"
-"#;
+fn the_client_file_is_read_with_its_secrets_endpoints_and_unread_keys_and_they_are_kept() {
+    const CLIENTS: &str = r#"{
+  "imported": true,
+  "registrations": [
+    {"issuer": "google", "client_id": "g.apps.googleusercontent.com", "client_secret": "GOCSPX-x"},
+    {
+      "issuer": "microsoft",
+      "client_id": "ms",
+      "endpoints": {
+        "auth": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        "token": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+      }
+    },
+    {"issuer": "openrouter", "client_id": "or"}
+  ],
+  "replaced": [{"issuer": "google", "client_id": "earlier"}]
+}"#;
     let dir = tempfile::tempdir().unwrap();
-    let own = dir.path().join("clients.toml");
-    std::fs::write(&own, CLIENTS).unwrap();
-    let registry = clients::load(&clients::Files {
-        desktop: Some(own),
-        ..clients::Files::default()
-    })
-    .unwrap();
+    let path = dir.path().join("oauth.json");
+    std::fs::write(&path, CLIENTS).unwrap();
+    let registry = clients::load(Some(&path)).unwrap();
     let google = clients::client(&registry, &OAuthIssuer::Google).unwrap();
     assert_eq!(google.client_id, "g.apps.googleusercontent.com");
     assert_eq!(google.client_secret.as_ref().unwrap().expose(), "GOCSPX-x");
@@ -159,4 +122,12 @@ client_id = "or"
         "https://login.microsoftonline.com/common/oauth2/v2.0/token"
     );
     assert!(clients::personal_microsoft_ready(&registry));
+
+    clients::remember(Some(&path), google).unwrap();
+    let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+    let (before, after) = (
+        read(CLIENTS),
+        read(&std::fs::read_to_string(&path).unwrap()),
+    );
+    assert_eq!(after, before);
 }

@@ -98,6 +98,20 @@ pub async fn open_message(
     Ok(Some(protected))
 }
 
+/// Whether `raw` is encrypted with OpenPGP where [`open_message`] would open it: PGP/MIME, or
+/// an armored message for a plain body. No key is used and nothing is decrypted.
+pub(crate) fn encrypted(raw: &[u8], now: Timestamp) -> bool {
+    let Some(parsed) = reading::parse(raw) else {
+        return false;
+    };
+    let keys = Keys::new(Vec::new(), Vec::new(), instant(now));
+    // A message `email_crypto` refuses is never decrypted, so nothing of it can be quoted.
+    openpgp::open(parsed.root(), &keys, &reading::crypto())
+        .or_log("a message's OpenPGP could not be read")
+        .flatten()
+        .is_some_and(|opened| !matches!(opened.encryption, openpgp::Encryption::NotEncrypted))
+}
+
 /// The same, on bytes the caller already holds. Nothing is cached and no gossip is recorded.
 pub async fn open_bytes(
     store: &Store,

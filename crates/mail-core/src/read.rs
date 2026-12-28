@@ -155,6 +155,16 @@ pub async fn drafts(reads: &mut impl Reads, account: &AccountId) -> Result<Vec<D
         .collect())
 }
 
+/// How many drafts of `account` have not been sent: being written, waiting to go, at their time
+/// or refused. They are kept here, so removing the account loses them.
+pub async fn unsent(reads: &mut impl Reads, account: &AccountId) -> Result<usize, StoreError> {
+    Ok(drafts(reads, account)
+        .await?
+        .iter()
+        .filter(|draft| !matches!(draft.state, mail_domain::SendState::Sent { .. }))
+        .count())
+}
+
 /// The conversation `id` as its summary and its message ids, oldest first. `None` when there is
 /// no such conversation.
 pub async fn thread(reads: &mut impl Reads, id: ThreadId) -> Result<Option<Thread>, StoreError> {

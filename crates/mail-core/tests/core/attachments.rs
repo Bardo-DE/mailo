@@ -189,6 +189,13 @@ mod names {
             "a.jar",
             "invoice.pdf.js",
             "x.app",
+            "Invoice.URL",
+            "help.chm",
+            "tool.pyw",
+            "open.settingcontent-ms",
+            "scan.iso",
+            "page.webloc",
+            "place.inetloc",
         ] {
             assert!(mail_logic::attach::runs_when_opened(name), "{name}");
         }

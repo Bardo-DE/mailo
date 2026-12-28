@@ -72,7 +72,7 @@ pub async fn look(
     let json = get(http.get(format!("{base}/update.json")), MAX_MANIFEST).await?;
     let signature = get(http.get(format!("{base}/update.json.sig")), MAX_SIGNATURE).await?;
     let signature = String::from_utf8_lossy(&signature);
-    let manifest = manifest::verify(&json, &signature, key, &release.tag_name)?;
+    let manifest = manifest::verify(&json, &signature, key, &release.tag_name, channel)?;
     if manifest.build <= running {
         return Ok(None);
     }

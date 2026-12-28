@@ -88,7 +88,7 @@ impl Smtp {
     }
 
     /// Submit on the connection the last message was accepted on, or on a new one where there is
-    /// none, or the server has let that one go: this message had not been accepted on it.
+    /// none, or the server has let that one go before it was given all of this message.
     async fn once(&self, letter: &Letter, cancel: &CancellationToken) -> Result<(), Error> {
         let now = self.clock.now();
         let kept = self.heard.lock().await.line.take();
@@ -114,7 +114,12 @@ impl Smtp {
             Some((line, on)) => (line.transport, Some(on)),
             None => {
                 let Endpoint { host, port, tls } = &self.server;
-                (Transport::connect(host, *port, *tls).await?, None)
+                let connected = tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return Err(Error::Cancelled),
+                    connected = Transport::connect(host, *port, *tls) => connected?,
+                };
+                (connected, None)
             }
         };
         let mut transport = transport;
@@ -125,7 +130,10 @@ impl Smtp {
         if session.extensions().size != SizeLimit::Absent {
             heard.size = session.extensions().size.clone();
         }
-        let reply = reply?;
+        let reply = reply.map_err(|e| match session.handed_over() {
+            true => e.after_handing_over(),
+            false => e,
+        })?;
         // Interrupted, the session may have left something half said.
         if !cancel.is_cancelled() {
             let line = Line {

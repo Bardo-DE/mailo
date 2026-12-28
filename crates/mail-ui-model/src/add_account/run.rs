@@ -9,7 +9,7 @@ use mail_core::client::Client;
 use mail_core::client::Credential;
 use mail_core::client::Fault as Refusal;
 use mail_core::client::account::Setup;
-use mail_core::client::discover::{Failed, Found, Looked as Resolved};
+use mail_core::client::discover::{Failed, Found, Looked as Resolved, Standing};
 use mail_core::client::survive;
 use mail_domain::OAuthIssuer;
 use mail_domain::presets::{self, Preset};
@@ -121,13 +121,18 @@ async fn add(client: Client, request: Request) -> Result<(), Failure> {
             },
         )
         .await
-        .map_err(|why| Failure {
-            fault: match why.fault() {
+        .map_err(|why| {
+            let fault = match why.fault() {
                 Refusal::SignInRefused => Fault::Refused,
                 Refusal::ServerUnreachable => Fault::Unreachable,
+                Refusal::KeyringUnreachable => Fault::Keyring,
                 _ => Fault::Unsaved,
-            },
-            detail: Some(why.to_string()),
+            };
+            Failure {
+                fault,
+                // The keyring's own words add nothing to the step the sentence names.
+                detail: (fault != Fault::Keyring).then(|| why.to_string()),
+            }
         })?;
     Ok(())
 }
@@ -172,7 +177,7 @@ async fn look(address: &str, seams: &Seams, now: jiff::Timestamp) -> Result<Look
         return Err(Fault::Refused);
     };
     if let Some(preset) = mail_core::client::discover::known(address, now) {
-        return Ok(discovered(preset));
+        return Ok(discovered(preset, Standing::Vouched));
     }
     let (found, jmap) = tokio::join!(
         (seams.lookup)(address.to_owned()),
@@ -181,7 +186,10 @@ async fn look(address: &str, seams: &Seams, now: jiff::Timestamp) -> Result<Look
     // A search that panicked found nothing.
     let jmap = jmap.and_then(Result::ok);
     match mail_core::client::discover::settle(found, jmap) {
-        Resolved::Found(found) => Ok(discovered(found.preset)),
+        Resolved::Found(found) => {
+            let standing = found.standing(&seams.providers);
+            Ok(discovered(found.preset, standing))
+        }
         Resolved::Jmap(session) => Ok(Looked::Found {
             setup: Box::new(Setup::Jmap {
                 session: Some(session),
@@ -189,6 +197,8 @@ async fn look(address: &str, seams: &Seams, now: jiff::Timestamp) -> Result<Look
                 auth: HttpAuth::Basic,
             }),
             auth: Auth::Password,
+            // The session was found over https from the address's own domain.
+            standing: Standing::Vouched,
         }),
         // A personal mailbox no longer takes a password, and the form cannot say what does.
         Resolved::PersonalMicrosoft(_) => Err(Fault::Forbidden),
@@ -197,7 +207,7 @@ async fn look(address: &str, seams: &Seams, now: jiff::Timestamp) -> Result<Look
     }
 }
 
-fn discovered(preset: Preset) -> Looked {
+fn discovered(preset: Preset, standing: Standing) -> Looked {
     let auth = match &preset.plan.auth {
         AuthPlan::Password { .. } => Auth::Password,
         AuthPlan::OAuth { issuer, .. } => Auth::Browser(issuer.clone()),
@@ -205,6 +215,7 @@ fn discovered(preset: Preset) -> Looked {
     Looked::Found {
         setup: Box::new(Setup::Discovered(Box::new(preset))),
         auth,
+        standing,
     }
 }
 

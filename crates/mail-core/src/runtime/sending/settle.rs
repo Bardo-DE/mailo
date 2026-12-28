@@ -58,6 +58,8 @@ pub enum Mark {
         reason: String,
         retry: Retry,
     },
+    /// Not sent, and to go again as it was: the attempt was stopped before the server had it.
+    Waiting,
 }
 
 impl Mark {
@@ -66,6 +68,7 @@ impl Mark {
         match self {
             Mark::Sent { at } => SendState::Sent { at, message: kept },
             Mark::Failed { reason, retry } => SendState::Failed { reason, retry },
+            Mark::Waiting => SendState::Queued,
         }
     }
 }
@@ -78,6 +81,8 @@ pub enum Then {
     /// queued over a row that is gone; before what an acceptance leaves, so that one cut off
     /// there is not sent twice.
     SettleRow(Settle),
+    /// Write down that the attempt was stopped before the server had the message.
+    Stopped,
     /// Keep the message an upload put on the server.
     KeepUpload,
     /// Keep the copy of what was sent, where the account keeps it; its message goes in the mark
@@ -135,13 +140,17 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
             settled: true,
             halt: false,
         },
-        // Not a refusal: the person closed the app or switched accounts. Nothing is settled, and
-        // the row goes again; `Retry::Fatal` would drop it.
+        // Not a refusal: the person closed the app or switched accounts. The row is not settled and
+        // goes again; `Retry::Fatal` would drop it.
         Outcome::Refused {
             error: RuntimeError::Cancelled,
             ..
         } => Settled {
-            then: Vec::new(),
+            then: draft
+                .map(|draft| [Then::Stopped, Then::Mark(draft, Mark::Waiting)])
+                .into_iter()
+                .flatten()
+                .collect(),
             heard: None,
             notes: Vec::new(),
             submitted: false,
@@ -157,7 +166,7 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
             let heard = tells.then(|| retry.clone());
             // Refused for good after part of it was done: only the rest is undone.
             let done = match retry {
-                Retry::Fatal => done,
+                Retry::Fatal | Retry::Unanswered => done,
                 _ => Vec::new(),
             };
             if !done.is_empty() {
@@ -175,8 +184,7 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
             }
             // Said as the error is, whatever the row does with it: a send the server refused
             // for good, or refused the protocol for, is worth a note.
-            let notes = if (tells && retry.needs_person()) || matches!(error.retry(), Retry::Fatal)
-            {
+            let notes = if (tells && retry.needs_person()) || error.retry().gives_up() {
                 vec![error.to_string()]
             } else {
                 Vec::new()
@@ -427,9 +435,13 @@ mod tests {
     /// The person closing the app is not a refusal: `Retry::Fatal` would drop a
     /// message that was never sent.
     #[test]
-    fn a_cancelled_attempt_settles_nothing() {
-        let (op, _) = submit();
+    fn a_cancelled_attempt_leaves_the_row_and_the_draft_waiting() {
+        let (op, draft) = submit();
         let settled = settle(&op, Login::Apart, refused(&RuntimeError::Cancelled), now());
-        assert!(settled.then.is_empty() && settled.halt && settled.notes.is_empty());
+        assert_eq!(
+            settled.then,
+            [Then::Stopped, Then::Mark(draft, Mark::Waiting)]
+        );
+        assert!(settled.halt && settled.notes.is_empty());
     }
 }

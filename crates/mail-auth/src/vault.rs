@@ -26,16 +26,9 @@
 //! runs on a thread of its own, whichever executor, or none, the caller is on: the `async`
 //! methods wait for that thread, the `blocking_*` methods and the signing keys' (sync) ones join
 //! it. Nothing here needs a runtime.
-//!
-//! # From bardo's names
-//!
-//! Account secrets were kept by bardo's accounts layer under other names ([`legacy`]). Reading
-//! one that is not here yet moves it: see [`Vault::get`].
 
 #[cfg(any(test, feature = "testing"))]
 mod hooked;
-mod legacy;
-mod oo7_source;
 mod parts;
 #[cfg(debug_assertions)]
 mod scenario;
@@ -51,10 +44,6 @@ use zeroize::Zeroizing;
 
 /// The keyring service mailo's entries are filed under when nothing says otherwise.
 pub const SERVICE: &str = "mailo";
-
-/// What the head of a value in parts begins with. Frozen: a Windows keyring written by an earlier
-/// build is read by it.
-const MARKER: &str = "mailo-parts:";
 
 /// How much one entry holds: 2560 bytes of UTF-16 in the Credential Manager, 1280 code units. The
 /// Secret Service and the Keychain have no limit a secret meets, so there every value is one entry.
@@ -193,9 +182,8 @@ enum Source {
 struct Inner {
     source: Source,
     service: String,
-    /// Held while an entry is moved in, set or removed, so a move that read the old value does
-    /// not write it over one that was set in between. Within this process; another process is not
-    /// held back.
+    /// Held while an entry is set or removed, so the parts of one value are not written among
+    /// another's. Within this process; another process is not held back.
     writing: Mutex<()>,
 }
 
@@ -272,50 +260,16 @@ impl Vault {
 
     /// The secret in `entry`.
     ///
-    /// An entry that is not here yet, and that bardo's accounts layer kept under its own name
-    /// ([`legacy`]), is moved: read there, written here, read back here, and only when it reads
-    /// back the same is the old one removed. Whatever goes wrong on the way leaves the old one
-    /// where it was, and the value is returned all the same, so the next read tries again:
-    ///
-    /// - the write fails, or does not read back: what was written is removed, and the old entry
-    ///   stays;
-    /// - the old entry cannot be removed: the new one stands and is read from now on, and the old
-    ///   one is left behind until the entry or its account is deleted, which removes both.
-    ///
     /// # Errors
     ///
-    /// [`Error::NotFound`] when neither name holds one; [`Error::Locked`] or
-    /// [`Error::Unavailable`] when a keyring that may hold it did not answer, which is not
-    /// "nothing is kept".
+    /// [`Error::NotFound`] when none is kept; [`Error::Locked`] or [`Error::Unavailable`] when the
+    /// keyring did not answer, which is not "nothing is kept".
     pub async fn get(&self, entry: &Entry) -> Result<Credential, Error> {
-        let (vault, at) = (self.clone(), entry.clone());
-        match on_thread(move || vault.get_now(&at)).await {
-            Err(Error::NotFound) if self.has_oo7() => self.move_from_oo7(entry).await,
-            other => other,
-        }
+        let (vault, entry) = (self.clone(), entry.clone());
+        on_thread(move || vault.get_now(&entry)).await
     }
 
-    /// What bardo kept through oo7 for `entry`, moved here as [`Vault::get`] moves the rest. oo7
-    /// runs on the caller's runtime; the vault's part on a thread of its own.
-    async fn move_from_oo7(&self, entry: &Entry) -> Result<Credential, Error> {
-        let old = oo7_source::read(&entry.account, entry.slot)
-            .await
-            .map_err(refused)?
-            .ok_or(Error::NotFound)?;
-        let (vault, at, old) = (self.clone(), entry.clone(), Zeroizing::new(old));
-        let (text, copied) = on_thread(move || vault.keep_moved(&at, old)).await?;
-        if copied {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "failing here leaves oo7's copy behind: the new name wins from now on, and `delete` or `delete_account` remove both"
-            )]
-            let _ = oo7_source::remove(&entry.account, entry.slot).await;
-        }
-        serde_json::from_str(&text).map_err(unreadable)
-    }
-
-    /// [`Vault::get`], waiting on a thread of its own: for tests, whose vaults are in memory. It
-    /// never looks in oo7, which only [`Vault::get`] reaches.
+    /// [`Vault::get`], waiting on a thread of its own: for tests, whose vaults are in memory.
     #[cfg(any(test, feature = "testing"))]
     pub fn blocking_get(&self, entry: &Entry) -> Result<Credential, Error> {
         off_runtime(|| self.get_now(entry))
@@ -333,15 +287,11 @@ impl Vault {
         off_runtime(|| self.set_now(entry, secret))
     }
 
-    /// Removes `entry`, and bardo's copy of it if there is one. Removing one that is not there
-    /// succeeds: the state asked for is the state it is in.
+    /// Removes `entry`. Removing one that is not there succeeds: the state asked for is the
+    /// state it is in.
     pub async fn delete(&self, entry: &Entry) -> Result<(), Error> {
-        let (vault, at) = (self.clone(), entry.clone());
-        let here = on_thread(move || vault.delete_now(&at)).await;
-        here.and(
-            self.in_oo7(oo7_source::remove(&entry.account, entry.slot))
-                .await,
-        )
+        let (vault, entry) = (self.clone(), entry.clone());
+        on_thread(move || vault.delete_now(&entry)).await
     }
 
     /// [`Vault::delete`], waiting on a thread of its own: for tests, whose vaults are in memory.
@@ -350,12 +300,10 @@ impl Vault {
         off_runtime(|| self.delete_now(entry))
     }
 
-    /// Removes everything `account` holds, here and under bardo's names, when the account is
-    /// removed.
+    /// Removes everything `account` holds, when the account is removed.
     pub async fn delete_account(&self, account: &AccountId) -> Result<(), Error> {
-        let (vault, at) = (self.clone(), account.clone());
-        let here = on_thread(move || vault.delete_account_now(&at)).await;
-        here.and(self.in_oo7(oo7_source::remove_account(account)).await)
+        let (vault, account) = (self.clone(), account.clone());
+        on_thread(move || vault.delete_account_now(&account)).await
     }
 
     /// [`Vault::delete_account`], waiting on a thread of its own: for tests, whose vaults are in memory.
@@ -442,70 +390,8 @@ impl Vault {
     }
 
     fn get_now(&self, entry: &Entry) -> Result<Credential, Error> {
-        let user = entry.user();
-        let text = match self.read(&user)? {
-            Some(text) => text,
-            None => self.move_in(entry, &user)?,
-        };
+        let text = self.read(&entry.user())?.ok_or(Error::NotFound)?;
         serde_json::from_str(&text).map_err(unreadable)
-    }
-
-    /// The old entry of `entry`, put where it belongs.
-    fn move_in(&self, entry: &Entry, user: &str) -> Result<Zeroizing<String>, Error> {
-        let _held = self.hold();
-        // Another thread may have moved it, or set it, since the read that found nothing.
-        if let Some(text) = self.read(user)? {
-            return Ok(text);
-        }
-        let old = self
-            .legacy(|store| legacy::read(store, &entry.account, entry.slot))?
-            .ok_or(Error::NotFound)?;
-        let old = Zeroizing::new(old);
-        if self.copied(user, &old) {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "failing here leaves the old one behind: see `get`. The new name wins from now on, and `delete` or `delete_account` remove both"
-            )]
-            let _ = self.legacy(|store| legacy::remove(store, &entry.account, entry.slot));
-        }
-        Ok(old)
-    }
-
-    /// `old`, found in oo7, put where `entry` belongs, and whether it was copied there (so oo7's
-    /// copy may go). Another thread may have moved it, or set it, since the read that found
-    /// nothing: then what is here is returned, and oo7's copy is left to `delete`.
-    fn keep_moved(
-        &self,
-        entry: &Entry,
-        old: Zeroizing<String>,
-    ) -> Result<(Zeroizing<String>, bool), Error> {
-        let user = entry.user();
-        let _held = self.hold();
-        if let Some(text) = self.read(&user)? {
-            return Ok((text, false));
-        }
-        let copied = self.copied(&user, &old);
-        Ok((old, copied))
-    }
-
-    /// Writes `old` under `user` and reads it back: whether it is there now. A copy that cannot be
-    /// written, or read back the same, is not a copy: it is removed, the old entry stays, and the
-    /// next read tries the move again.
-    fn copied(&self, user: &str, old: &str) -> bool {
-        let kept = self.write(user, old).is_ok()
-            && self
-                .read(user)
-                .ok() // an unreadable copy counts as not kept, as above
-                .flatten()
-                .is_some_and(|back| back.as_str() == old);
-        if !kept {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a half-made copy goes; failing that, the next move overwrites it"
-            )]
-            let _ = self.remove(user);
-        }
-        kept
     }
 
     fn set_now(&self, entry: &Entry, secret: &Credential) -> Result<(), Error> {
@@ -516,9 +402,7 @@ impl Vault {
 
     fn delete_now(&self, entry: &Entry) -> Result<(), Error> {
         let _held = self.hold();
-        let here = self.remove(&entry.user());
-        let there = self.legacy(|store| legacy::remove(store, &entry.account, entry.slot));
-        here.and(there)
+        self.remove(&entry.user())
     }
 
     fn delete_account_now(&self, account: &AccountId) -> Result<(), Error> {
@@ -528,7 +412,7 @@ impl Vault {
             let removed = self.remove(&Entry::new(account, slot).user());
             outcome = outcome.and(removed);
         }
-        outcome.and(self.legacy(|store| legacy::remove_account(store, account)))
+        outcome
     }
 
     /// The text in `user`, or `None` when there is none.
@@ -540,7 +424,7 @@ impl Vault {
                 .map_err(unavailable);
         }
         let service = &self.inner.service;
-        self.on_store(|store, _| parts::read(store, service, user, MARKER))
+        self.on_store(|store, _| parts::read(store, service, user))
             .map(|text| text.map(Zeroizing::new))
     }
 
@@ -550,7 +434,7 @@ impl Vault {
             return scenario::write(dir, &self.inner.service, user, text).map_err(unavailable);
         }
         let service = &self.inner.service;
-        self.on_store(|store, limit| parts::write(store, service, user, MARKER, limit, text))
+        self.on_store(|store, limit| parts::write(store, service, user, limit, text))
     }
 
     /// Removes `user`; one that is not there is removed.
@@ -563,39 +447,7 @@ impl Vault {
             return Ok(());
         }
         let service = &self.inner.service;
-        self.on_store(|store, _| parts::remove(store, service, user, MARKER))
-    }
-
-    /// `call` on bardo's side of the keyring: the same store, under the old names. A vault that
-    /// is not over a keyring (files, none) has no old names.
-    fn legacy<T: Default>(
-        &self,
-        call: impl Fn(&CredentialStore) -> keyring_core::Result<T>,
-    ) -> Result<T, Error> {
-        match &self.inner.source {
-            Source::Platform | Source::Store(..) => self.on_store(|store, _| call(store)),
-            #[cfg(debug_assertions)]
-            Source::Directory(_) => Ok(T::default()),
-            Source::Absent => Ok(T::default()),
-        }
-    }
-
-    /// Whether bardo may have kept something through oo7 (`oo7_source`) for this vault: only a
-    /// vault over the platform's keyring has an oo7 side.
-    fn has_oo7(&self) -> bool {
-        matches!(self.inner.source, Source::Platform)
-    }
-
-    /// `call` on oo7's side, awaited only when there is one.
-    async fn in_oo7(
-        &self,
-        call: impl Future<Output = keyring_core::Result<()>>,
-    ) -> Result<(), Error> {
-        if self.has_oo7() {
-            call.await.map_err(refused)
-        } else {
-            Ok(())
-        }
+        self.on_store(|store, _| parts::remove(store, service, user))
     }
 
     fn on_store<T>(

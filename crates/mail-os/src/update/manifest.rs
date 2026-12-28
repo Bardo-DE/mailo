@@ -61,12 +61,13 @@ impl Manifest {
 }
 
 /// The manifest in `json`, when `signature` (base64, as in `update.json.sig`) is `key`'s over
-/// exactly those bytes, and it is the manifest of the release tagged `tag`.
+/// exactly those bytes, and it is the manifest of the release tagged `tag`, on `channel`.
 pub fn verify(
     json: &[u8],
     signature: &str,
     key: &VerifyingKey,
     tag: &str,
+    channel: Channel,
 ) -> Result<Manifest, Failure> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(signature.trim())
@@ -80,6 +81,17 @@ pub fn verify(
         return Err(Failure::Manifest(format!(
             "it is {}'s, found under {tag}",
             manifest.tag
+        )));
+    }
+    // As the release workflow writes it (`scripts/release-plan.sh`).
+    let asked = match channel {
+        Channel::Preview => "preview",
+        Channel::Stable => "stable",
+    };
+    if manifest.channel != asked {
+        return Err(Failure::Manifest(format!(
+            "it is for the {} channel, not {asked}",
+            manifest.channel
         )));
     }
     Ok(manifest)

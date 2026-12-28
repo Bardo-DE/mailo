@@ -8,8 +8,9 @@ use super::{Consent, account_named, accounts_of};
 use mail_core::account::{Added, Listed, Readiness};
 use mail_core::{Mail, Store};
 use mail_domain::presets::PasswordWarning;
-use mail_domain::{AccountPlan, Incoming, LeaveOnServer, OAuthIssuer, SaslMech};
+use mail_domain::{AccountPlan, OAuthIssuer, SaslMech};
 use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome};
+use mail_logic::offline::may_be_only_copy;
 
 /// Remove the account at `address`, or say what removing it would take.
 pub(super) async fn remove(mail: &Mail, address: &str, consent: Consent) -> Result<String, String> {
@@ -17,9 +18,18 @@ pub(super) async fn remove(mail: &Mail, address: &str, consent: Consent) -> Resu
     let id = account_named(store, address).await?;
     match consent {
         Consent::Ask => {
-            let held = held_by(store, id, address).await;
+            let held = held_by(store, id.clone(), address).await;
+            let unsent = unsent_of(store, &id).await;
             let incoming = plan_of(store, address).await.map(|plan| plan.incoming);
-            Err(asking(address, held, incoming.as_ref()))
+            // No config directory keeps no choice: the default.
+            let removes = mail
+                .config_dir()
+                .map(|dir| mail_core::offline::load(dir).remove_of(&id))
+                .unwrap_or_default();
+            let only_copy = incoming
+                .as_ref()
+                .is_some_and(|incoming| may_be_only_copy(incoming, removes));
+            Err(asking(address, held, unsent, only_copy))
         }
         Consent::Given => {
             let removed = mail
@@ -50,6 +60,17 @@ async fn held_by(store: &Store, id: mail_domain::AccountId, address: &str) -> u6
     })
 }
 
+/// How many drafts of the account are not sent; none when that cannot be read.
+async fn unsent_of(store: &Store, id: &mail_domain::AccountId) -> usize {
+    let Ok(mut read) = store.read().await else {
+        return 0;
+    };
+    // As `held_by`: a count that cannot be read is none.
+    mail_core::read::unsent(&mut read, id)
+        .await
+        .unwrap_or_default()
+}
+
 async fn plan_of(store: &Store, address: &str) -> Option<AccountPlan> {
     accounts_of(store)
         .await
@@ -57,25 +78,26 @@ async fn plan_of(store: &Store, address: &str) -> Option<AccountPlan> {
         .map(|account| account.plan)
 }
 
-/// What removing `address`, which holds `held` messages here, would take, and how to go on.
-fn asking(address: &str, held: u64, incoming: Option<&Incoming>) -> String {
+/// What removing `address`, which holds `held` messages here and `unsent` drafts not sent,
+/// would take, and how to go on. `only_copy` is [`may_be_only_copy`].
+fn asking(address: &str, held: u64, unsent: usize, only_copy: bool) -> String {
     let mail = match held {
         1 => "1 message".to_owned(),
         n => format!("{n} messages"),
     };
-    let server = match incoming {
-        Some(Incoming::Pop3 {
-            leave: LeaveOnServer::DeleteAfterFetch,
-            ..
-        }) => format!(
-            "This server deletes mail once it is downloaded, so these {mail} are the only copy \
-             and will be gone for good."
-        ),
-        _ => "Mail on the server isn't deleted.".to_owned(),
+    let server = if only_copy {
+        "Some of the mail here may be the only copy."
+    } else {
+        "Mail on the server isn't deleted."
+    };
+    let unsent = match unsent {
+        0 => String::new(),
+        1 => " 1 draft or unsent message is removed too.".to_owned(),
+        n => format!(" {n} drafts or unsent messages are removed too."),
     };
     format!(
         "removing {address} takes its {mail} on this computer, its folders and rules and its \
-         saved sign-in. {server} Keys and certificates aren't removed.\nNothing was removed. Add --yes to \
+         saved sign-in. {server}{unsent} Keys and certificates aren't removed.\nNothing was removed. Add --yes to \
          remove it."
     )
 }
@@ -332,8 +354,7 @@ mod tests {
     use crate::cli::Consent;
     use mail_core::Store;
     use mail_core::fixtures::seed::{self, Table};
-
-    use mail_domain::{Endpoint, Incoming, LeaveOnServer, Tls, presets};
+    use mail_domain::presets;
 
     const ADDRESS: &str = "me@nowhere.example";
 
@@ -382,33 +403,29 @@ mod tests {
     }
 
     #[test]
-    fn asking_names_the_mail_and_whether_the_server_keeps_a_copy() {
-        let pop3 = |leave| Incoming::Pop3 {
-            endpoint: Endpoint {
-                host: "pop.example.test".to_owned(),
-                port: 995,
-                tls: Tls::Implicit,
-            },
-            leave,
-        };
-        // (held, incoming, words it has, words it lacks)
+    fn asking_names_the_mail_the_copy_on_the_server_and_what_is_unsent() {
+        // (held, unsent, only copy, words it has, words it lacks)
         let cases = [
-            (1, None, "its 1 message on this computer", "only copy"),
+            (1, 0, false, "its 1 message on this computer", "only copy"),
+            (12, 0, false, "isn't deleted", "unsent"),
+            (12, 0, true, "may be the only copy", "isn't deleted"),
             (
                 12,
-                Some(pop3(LeaveOnServer::Keep)),
-                "isn't deleted",
+                1,
+                false,
+                "1 draft or unsent message is removed too.",
                 "only copy",
             ),
             (
                 12,
-                Some(pop3(LeaveOnServer::DeleteAfterFetch)),
-                "these 12 messages are the only copy",
+                3,
+                true,
+                "3 drafts or unsent messages are removed too.",
                 "isn't deleted",
             ),
         ];
-        for (held, incoming, has, lacks) in cases {
-            let said = asking("me@example.test", held, incoming.as_ref());
+        for (held, unsent, only_copy, has, lacks) in cases {
+            let said = asking("me@example.test", held, unsent, only_copy);
             assert!(said.contains(has), "{said}");
             assert!(!said.contains(lacks), "{said}");
             assert!(said.contains("Nothing was removed"), "{said}");

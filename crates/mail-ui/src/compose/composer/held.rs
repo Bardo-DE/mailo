@@ -1,7 +1,8 @@
 //! A message in the outbox, opened from its row: what it says, and when it leaves.
 //!
 //! It is read here and not written: the outbox holds it as it was sealed, so an edit could not
-//! reach what leaves. The bar over it says where it stands and offers Cancel Sending while it has
+//! reach what leaves. That includes one whose send failed and is still queued, to be tried again or
+//! after the person signs in. The bar over it says where it stands and offers Cancel Sending while it has
 //! not started to leave, which makes it a draft again; the page then opens it in the composer,
 //! where it can be changed and sent anew.
 
@@ -25,14 +26,19 @@ use ui_components::prelude::*;
 pub(super) fn HeldPage(draft: Draft, shell: Signal<Shell>) -> Element {
     let id = draft.id;
     let subject = mail_domain::subject_or_none(&draft.subject).into_owned();
-    let says = match draft.state {
+    let says = match &draft.state {
         SendState::Scheduled { at } => copy::status::leaves(&when_words(
-            at,
+            *at,
             Timestamp::now(),
             &jiff::tz::TimeZone::system(),
             mail_ui_kit::clock::hours(),
         )),
         SendState::Sending => copy::status::BEING_SENT.to_owned(),
+        // Why it has not gone, as the pill says it.
+        SendState::Failed { retry, reason } => super::pill::not_sent(retry, reason).map_or_else(
+            || copy::status::WAITING_TO_LEAVE.to_owned(),
+            |(said, _)| said,
+        ),
         _ => copy::status::WAITING_TO_LEAVE.to_owned(),
     };
     let cancellable = draft.state != SendState::Sending;

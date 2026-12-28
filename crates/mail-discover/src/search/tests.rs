@@ -1,6 +1,7 @@
 //! The search over a network that is a table.
 
 use super::*;
+use crate::Standing;
 use crate::testing::{document, outcomes, server, written};
 use mail_domain::presets::{self, MicrosoftAccount};
 use mail_domain::providers;
@@ -284,6 +285,67 @@ fn an_exchanger_nobody_in_the_table_runs_leads_to_its_operators_document() {
     let found = net.found(ADDRESS).expect("found");
     assert_eq!(found.source, Source::MxAutoconfig);
     assert_eq!(imap_host(&found), "imap.hosting.test");
+}
+
+/// RFC 6186 §6: a server only unsigned DNS named is shown before a password goes to it, unless
+/// it is under the address's own registered domain or a listed provider's.
+#[test]
+fn a_server_only_dns_named_is_vouched_for_by_its_domain_or_a_listed_provider() {
+    let srv = |imap: &str, smtp: &str| {
+        Net::default()
+            .put("srv _imaps._tcp.example.test", json!([[0, 1, 993, imap]]))
+            .put(
+                "srv _submissions._tcp.example.test",
+                json!([[0, 1, 465, smtp]]),
+            )
+    };
+    for (imap, smtp, want) in [
+        ("imap.example.test.", "example.test.", Standing::Vouched),
+        ("imap.gmail.com.", "smtp.gmail.com.", Standing::Vouched),
+        (
+            "imap.hosting.test.",
+            "smtp.hosting.test.",
+            Standing::Unvouched,
+        ),
+        // One stranger's server is enough.
+        (
+            "imap.example.test.",
+            "smtp.hosting.test.",
+            Standing::Unvouched,
+        ),
+        (
+            "imap.notexample.test.",
+            "smtp.example.test.",
+            Standing::Unvouched,
+        ),
+        (
+            "imap.example.test.evil.test.",
+            "smtp.example.test.",
+            Standing::Unvouched,
+        ),
+        ("192.0.2.1.", "smtp.example.test.", Standing::Unvouched),
+    ] {
+        let found = srv(imap, smtp).found(ADDRESS).expect("found");
+        assert_eq!(found.source, Source::Srv);
+        assert_eq!(found.standing(&Providers::default()), want, "{imap} {smtp}");
+    }
+
+    // The same hosts from the domain's own document, fetched over https, need no yes.
+    let net = Net::default().page(OWN, 200, &password_at("imap.hosting.test"));
+    let found = net.found(ADDRESS).expect("found");
+    assert_eq!(found.standing(&Providers::default()), Standing::Vouched);
+
+    // An MX record that chose the document is as unsigned as an SRV record.
+    let net = Net::default()
+        .put("mx example.test", json!([[10, "mx3.hosting.test."]]))
+        .page(
+            "https://autoconfig.thunderbird.net/v1.1/hosting.test",
+            200,
+            &password_at("imap.hosting.test"),
+        );
+    let found = net.found(ADDRESS).expect("found");
+    assert_eq!(found.source, Source::MxAutoconfig);
+    assert_eq!(found.standing(&Providers::default()), Standing::Unvouched);
 }
 
 #[test]

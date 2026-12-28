@@ -159,8 +159,7 @@ fn trouble_rank(link: &Link) -> Option<u8> {
 fn trouble(link: &Link, zone: &jiff::tz::TimeZone, clock: HourCycle) -> StatusLine {
     match link {
         Link::Broken { .. } => line("Can\u{2019}t fetch mail", Tone::Danger),
-        Link::NeedsSignIn { .. } => line("Sign-in needed", Tone::Warn),
-        Link::NeedsAllow { .. } => line("Mail not allowed", Tone::Warn),
+        Link::NeedsSignIn { .. } | Link::NeedsAllow { .. } => line("Sign-in needed", Tone::Warn),
         Link::Waiting { until, why, .. } => {
             let what = match why {
                 Pause::Unreachable => "Offline".to_owned(),

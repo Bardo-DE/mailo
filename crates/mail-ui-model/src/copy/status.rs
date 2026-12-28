@@ -14,6 +14,9 @@ pub fn messages(count: u64) -> String {
     }
 }
 
+/// A send whose server never answered.
+pub const MAY_BE_SENT: &str = "May have been sent · look in Sent before sending again";
+
 // How fresh the mail is, in the sync mark's tip's fewer words.
 pub const JUST_NOW: &str = "just now";
 
@@ -567,6 +570,9 @@ pub fn finish_in_browser(provider: &str) -> String {
 /// Over a message queued to leave at once, and over one on the wire.
 pub const WAITING_TO_LEAVE: &str = "Waiting in the outbox. Cancel sending to change it.";
 pub const BEING_SENT: &str = "This message is being sent.";
+/// The tip on a send held for later, where nothing checks for mail while mailo is quit.
+pub const SENDS_WHILE_OPEN: &str =
+    "mailo must be open then. If it isn’t, this sends when you next open it.";
 
 /// On a draft's row, ahead of its words.
 pub const SENT: &str = "Sent";

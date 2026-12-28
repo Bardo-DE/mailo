@@ -198,10 +198,10 @@ impl Trouble {
         match (&self.why, &self.retry) {
             (Some(why), _) => why.clone(),
             (None, Retry::NeedsReauth) => "The sign-in was refused".to_owned(),
-            (None, Retry::NeedsGrant) => "Mail is no longer allowed to use this account".to_owned(),
+            (None, Retry::NeedsGrant) => "The account needs you to sign in again".to_owned(),
             (None, Retry::After(_)) => "The server asked to wait".to_owned(),
             (None, Retry::Now) => "The connection dropped".to_owned(),
-            (None, Retry::Fatal) => "The server will not do this".to_owned(),
+            (None, Retry::Fatal | Retry::Unanswered) => "The server will not do this".to_owned(),
         }
     }
 
@@ -427,7 +427,7 @@ fn failed(
         Retry::After(named) => wait(named.max(backoff(failures, every)).min(ceiling)),
         Retry::NeedsReauth => (Link::NeedsSignIn { why, first }, vec![]),
         Retry::NeedsGrant => (Link::NeedsAllow { why, first }, vec![]),
-        Retry::Fatal => (Link::Broken { why, first }, vec![]),
+        Retry::Fatal | Retry::Unanswered => (Link::Broken { why, first }, vec![]),
     }
 }
 

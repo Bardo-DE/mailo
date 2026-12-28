@@ -50,10 +50,14 @@ impl Protection {
 
     /// This protection with encryption taken off: a signature stays when one was asked for.
     pub fn without_encryption(self) -> Protection {
-        match self {
-            Protection::OpenPgp(mode) if mode.signs() => Protection::OpenPgp(Mode::Sign),
-            Protection::Smime(mode) if mode.signs() => Protection::Smime(Mode::Sign),
-            Protection::None | Protection::OpenPgp(_) | Protection::Smime(_) => Protection::None,
+        let (openpgp, smime) = self.fields();
+        match (
+            openpgp.and_then(Mode::without_encryption),
+            smime.and_then(Mode::without_encryption),
+        ) {
+            (Some(mode), _) => Protection::OpenPgp(mode),
+            (None, Some(mode)) => Protection::Smime(mode),
+            (None, None) => Protection::None,
         }
     }
 }

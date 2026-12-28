@@ -78,7 +78,7 @@ fn the_pill_wears_the_face_of_the_send() {
                 "Not sent yet · will try again",
                 Ring::Still,
                 Mood::Nudge,
-                Offer::Nothing,
+                Offer::Cancel,
             )),
         ),
         (
@@ -90,7 +90,7 @@ fn the_pill_wears_the_face_of_the_send() {
                 "Not sent · sign in to the account again",
                 Ring::Still,
                 Mood::Shake,
-                Offer::Nothing,
+                Offer::Cancel,
             )),
         ),
         (

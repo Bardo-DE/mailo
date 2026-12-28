@@ -7,7 +7,9 @@
 use crate::runtime::RuntimeError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{FolderWork, MailboxRef, MessageId, OutboxId, Patch, ProtoOp, RemoteRef, Retry};
+use mail_domain::{
+    FolderWork, MailboxRef, MessageId, OutboxId, Patch, ProtoOp, RemoteRef, Retry, SendState,
+};
 use mail_logic::contact::learn::Submission;
 use mail_logic::dispatch::{Answered, Dispatch};
 use mail_store::outbox::{Settle, Settled};
@@ -69,7 +71,7 @@ impl Verdict {
             // so, and are absorbed by the caller's own interval; a rate limit is an hour and is
             // not. Both mean the same thing to a scheduler, so neither needs a special case.
             Retry::After(wait) => self.hold = Some(self.hold.map_or(*wait, |had| had.max(*wait))),
-            Retry::Now | Retry::Fatal => {}
+            Retry::Now | Retry::Fatal | Retry::Unanswered => {}
         }
     }
 
@@ -242,6 +244,14 @@ async fn confirmed(
                 subject: &held.subject,
             });
             contact::learn_submission(write, account, submission, mail_from, rcpt_to, now).await?;
+            // With the row, so that no draft says it is on its way with nothing left to send it.
+            if held.is_some() {
+                let sent = SendState::Sent {
+                    at: now,
+                    message: None,
+                };
+                draft::set_state(write, *draft, &sent, now).await?;
+            }
         }
         _ => {}
     }

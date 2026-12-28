@@ -409,6 +409,9 @@ pub enum InviteError {
     NothingToAnswer,
     #[error("that event has no time to put in a calendar")]
     NoTimeToKeep,
+    /// An event of that length starting then would end past the last time a calendar holds.
+    #[error("the event would end too far in the future; propose an earlier time")]
+    EndsTooLate,
     #[error("you organised that event")]
     YouOrganised,
     #[error("none of this account's addresses is among that event's attendees")]

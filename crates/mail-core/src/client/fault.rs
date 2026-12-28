@@ -7,6 +7,7 @@
 //! of its own to say about, matches [`CallError::fault`].
 
 use crate::CoreError;
+use crate::account::AccountError;
 use crate::attach::AttachError;
 use crate::compose::DraftError;
 use crate::sync::SyncError;
@@ -30,6 +31,8 @@ pub enum Fault {
     SignInRefused,
     /// The incoming server could not be reached to try the sign-in.
     ServerUnreachable,
+    /// The keyring is locked, or there is none to reach.
+    KeyringUnreachable,
     /// The push relay's address cannot be one.
     Relay(RelayRefused),
     /// The attachment was left on the server and is fetched when opened.
@@ -120,6 +123,17 @@ impl From<CoreError> for CallError {
             CoreError::Draft(DraftError::OnItsWay) => Fault::DraftOnItsWay,
             CoreError::Sync(SyncError::SignInRefused { .. }) => Fault::SignInRefused,
             CoreError::Sync(SyncError::ServerUnreachable { .. }) => Fault::ServerUnreachable,
+            CoreError::Vault(why)
+                if matches!(
+                    mail_auth::SecretTrouble::of_vault(why),
+                    mail_auth::SecretTrouble::Unreachable(_)
+                ) =>
+            {
+                Fault::KeyringUnreachable
+            }
+            CoreError::Account(AccountError::KeyringUnreachable { .. }) => {
+                Fault::KeyringUnreachable
+            }
             CoreError::Act(refused) => Fault::Refused(*refused),
             CoreError::Relay(refused) => Fault::Relay(refused.clone()),
             CoreError::Attachment(AttachError::OnServer { .. }) => Fault::AttachmentOnServer,
@@ -212,6 +226,12 @@ mod tests {
             call(CoreError::Relay(RelayRefused::NotHttps)),
             Fault::Relay(RelayRefused::NotHttps)
         );
+        for why in [
+            mail_auth::VaultError::Locked,
+            mail_auth::VaultError::Unavailable(Some("no service".into())),
+        ] {
+            assert_eq!(call(CoreError::Vault(why)), Fault::KeyringUnreachable);
+        }
         assert_eq!(
             CallError::no_draft(DraftId::generate()).fault(),
             &Fault::NoDraft

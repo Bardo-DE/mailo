@@ -377,6 +377,16 @@ impl Stored<'_> {
             .await
     }
 
+    /// How many drafts of `account` have not been sent ([`crate::read::unsent`]).
+    pub async fn unsent(&self, account: AccountId) -> Result<usize, CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::read::unsent(&mut read, &account).await?)
+            })
+            .await
+    }
+
     pub async fn set_account_description(
         &self,
         account: AccountId,

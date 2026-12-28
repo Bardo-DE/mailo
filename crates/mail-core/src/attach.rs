@@ -48,9 +48,9 @@ pub async fn list(store: &Store, message: MessageId) -> Result<Vec<Listed>, Core
 
 /// Where the window puts a file it has been asked to save.
 ///
-/// The folder the desktop names (`XDG_DOWNLOAD_DIR` on Linux, the system's Downloads folder on
-/// macOS and Windows), `~/Downloads` when it names none, and the working directory as a last
-/// resort. Deliberately not a file chooser: a chooser is a
+/// The folder the desktop names (`XDG_DOWNLOAD_DIR` or `user-dirs.dirs` on Linux, the system's
+/// Downloads folder on macOS and Windows), `~/Downloads` when it names none, and the working
+/// directory as a last resort. Deliberately not a file chooser: a chooser is a
 /// dependency that pulls a toolkit in behind it, and every client that offers one also has a
 /// default that most saves actually use. The path is reported afterwards, which is the part
 /// that matters — a file saved somewhere the user cannot name is a file they have lost.

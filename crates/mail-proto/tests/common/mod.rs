@@ -188,11 +188,17 @@ pub fn replay<M: Machine>(machine: &mut M, trace: &str) -> Ended<M::Out> {
                 state = advance(machine.feed(IoReady::TlsOpen), &at);
             }
             Step::Serve(bytes) => {
-                accept_bytes(needs, &at);
+                if needs.is_empty() {
+                    state = woken(machine, &at);
+                }
+                accept_bytes(running(&mut state, &at), &at);
                 state = advance(machine.feed(IoReady::Bytes(bytes)), &at);
             }
             Step::ServeSplit(bytes) => {
-                accept_bytes(needs, &at);
+                if needs.is_empty() {
+                    state = woken(machine, &at);
+                }
+                accept_bytes(running(&mut state, &at), &at);
                 // Real sockets deliver a FETCH response across several reads. A machine that
                 // only ever sees whole responses in tests deadlocks the first time one does not
                 // arrive whole.
@@ -218,13 +224,32 @@ pub fn replay<M: Machine>(machine: &mut M, trace: &str) -> Ended<M::Out> {
                     }
                 }
             }
-            Step::Eof => state = advance(machine.feed(IoReady::Eof), &at),
+            Step::Eof => {
+                if needs.is_empty() {
+                    state = woken(machine, &at);
+                    running(&mut state, &at);
+                }
+                state = advance(machine.feed(IoReady::Eof), &at);
+            }
             Step::Woke => state = advance(machine.feed(IoReady::Woke), &at),
             Step::Interrupt => state = advance(machine.feed(IoReady::Interrupt), &at),
             Step::Done | Step::Fail(_) => unreachable!("handled above"),
         }
     }
     panic!("trace ended without DONE or FAIL");
+}
+
+/// The machine told that all it asked for is written, as the runtime tells it once it has written
+/// everything and there is nothing to read.
+fn woken<M: Machine>(machine: &mut M, at: &str) -> State<M::Out> {
+    advance(machine.feed(IoReady::Woke), at)
+}
+
+fn running<'a, T>(state: &'a mut State<T>, at: &str) -> &'a mut Vec<IoNeed> {
+    match state {
+        State::Running(needs) => needs,
+        State::Finished(_) => panic!("{at}: the machine has finished, but the trace continues"),
+    }
 }
 
 fn advance<T>(progress: Progress<T>, at: &str) -> State<T> {

@@ -382,8 +382,12 @@ impl Jmap {
                 Dsn::Absent => DeliveryReport::Unrequested,
             },
         )?;
-        let responses = client.call(&[CORE, MAIL, SUBMISSION], &calls).await?;
-        Ok(at(&jmap::submitted(&responses)?.email_id))
+        let responses = client
+            .call(&[CORE, MAIL, SUBMISSION], &calls)
+            .await
+            .map_err(Error::after_handing_over)?;
+        let sent = jmap::submitted(&responses).map_err(|e| Error::from(e).after_handing_over())?;
+        Ok(at(&sent.email_id))
     }
 
     /// The identities this account may send as, asked for once.

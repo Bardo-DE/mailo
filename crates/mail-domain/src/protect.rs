@@ -30,6 +30,11 @@ impl Mode {
     pub fn encrypts(self) -> bool {
         matches!(self, Mode::Encrypt | Mode::SignAndEncrypt)
     }
+
+    /// What is left of it with encryption taken off: the signature, when one was asked for.
+    pub fn without_encryption(self) -> Option<Mode> {
+        self.signs().then_some(Mode::Sign)
+    }
 }
 
 /// The serde form of a draft's `Option<Mode>`: the mode's name, or `"none"` for not asked. This

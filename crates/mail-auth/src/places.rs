@@ -40,12 +40,6 @@ pub fn dir(place: Place) -> Option<PathBuf> {
     base(place).map(|base| base.join(APP))
 }
 
-/// Where the bardo desktop keeps the OAuth clients a person set up in its settings: `bardo/accounts`
-/// in the config place. Read for one import ([`crate::clients::import`]), never written.
-pub fn desktop_accounts() -> Option<PathBuf> {
-    base(Place::Config).map(|base| base.join("bardo").join("accounts"))
-}
-
 /// The user's home directory.
 pub fn home() -> Option<PathBuf> {
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -54,13 +48,16 @@ pub fn home() -> Option<PathBuf> {
     return dirs::home_dir();
 }
 
-/// The downloads folder the desktop names, if it names one: `$XDG_DOWNLOAD_DIR` on Linux, the
-/// system's Downloads folder on macOS and Windows. The caller decides what to do without one.
+/// The downloads folder the desktop names, if it names one. On Linux it is `$XDG_DOWNLOAD_DIR`,
+/// else the folder `user-dirs.dirs` in the config place gives it (where a desktop in another
+/// language says what it called the folder, and where a Flatpak is told); on macOS and Windows,
+/// the system's Downloads folder. The caller decides what to do without one.
 pub fn downloads_named() -> Option<OsString> {
     #[cfg(not(any(target_os = "macos", windows)))]
-    return std::env::var_os("XDG_DOWNLOAD_DIR");
-    #[cfg(any(target_os = "macos", windows))]
-    return dirs::download_dir().map(PathBuf::into_os_string);
+    if let Some(named) = std::env::var_os("XDG_DOWNLOAD_DIR") {
+        return Some(named);
+    }
+    dirs::download_dir().map(PathBuf::into_os_string)
 }
 
 const APP: &str = "mailo";

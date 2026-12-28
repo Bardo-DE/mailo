@@ -93,6 +93,20 @@ pub async fn open_message(
     Ok(Some(protected))
 }
 
+/// Whether `raw` is encrypted with S/MIME (enveloped or auth-enveloped data, not the
+/// signed-data of an opaque signature). No key is used and nothing is decrypted.
+pub(crate) fn encrypted(raw: &[u8], now: Timestamp) -> bool {
+    let Some(parsed) = reading::parse(raw) else {
+        return false;
+    };
+    let keys = Keys::new(&[], &[], &[], instant(now));
+    // A message `email_crypto` refuses is never decrypted, so nothing of it can be quoted.
+    smime::open(parsed.root(), &keys, &reading::crypto())
+        .or_log("a message's S/MIME could not be read")
+        .flatten()
+        .is_some_and(|opened| !matches!(opened.encryption, smime::Encryption::NotEncrypted))
+}
+
 /// The same, on bytes the caller already holds. Nothing is cached and nothing is learnt.
 pub async fn open_bytes(
     store: &Store,

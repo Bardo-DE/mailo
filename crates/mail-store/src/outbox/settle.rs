@@ -89,7 +89,7 @@ pub async fn settle(
         Settle::Failed { reason, retry } => match retry {
             Retry::Now | Retry::After(_) => retrying(write, &entry, &retry, &reason, now).await,
             Retry::NeedsReauth | Retry::NeedsGrant => parked(write, &entry, &reason, now).await,
-            Retry::Fatal => {
+            Retry::Fatal | Retry::Unanswered => {
                 not_done::keep(write, &entry, &reason, now).await?;
                 Ok(Settled::Undone(give_up(write, id, &[], now).await?))
             }

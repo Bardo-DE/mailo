@@ -126,7 +126,7 @@ async fn compose(link: &mail_ui_model::ask::Mailto, window: Window) {
     let from = mail_ui_kit::ops::writes_from(&client, window.shell).await;
     let writing = mail_ui_kit::prefs::current().compose.writing();
     match link
-        .draft(&client, from, jiff::Timestamp::now(), &writing)
+        .draft(&client, from.clone(), jiff::Timestamp::now(), &writing)
         .await
     {
         Ok(id) => match client.stored().draft(id).await {
@@ -141,6 +141,12 @@ async fn compose(link: &mail_ui_model::ask::Mailto, window: Window) {
         },
         Err(why) => {
             log::warn!("{why}");
+            // With no account to send from, say so and offer Add Account, as Compose does.
+            if from.is_none() && client.compose().sending_accounts().await.is_empty() {
+                let mut shell = window.shell;
+                shell.write().no_account = true;
+                return;
+            }
             tell(errors::mailto_not_opened(&why), Follow::Nothing);
         }
     }

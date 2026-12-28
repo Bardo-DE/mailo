@@ -5,6 +5,7 @@ use mail_domain::{
     Outgoing, SaslMech, Tls, Username,
 };
 use mail_logic::account::RemoveError;
+use mail_logic::offline::Remove;
 use mail_proto::Storage;
 use mail_ui_model::copy::status::account::{storage_nearly_full, storage_used};
 
@@ -150,7 +151,7 @@ fn the_addresses_it_sends_as_are_not_server_lines() {
 
 #[test]
 fn the_confirmation_counts_the_mail_and_says_when_it_is_the_only_copy() {
-    // (incoming, held, words the body must have, words it must not)
+    // (incoming, remove, held, words the body must have, words it must not)
     let imap = Incoming::Imap(Endpoint {
         host: "imap.example.com".to_owned(),
         port: 993,
@@ -159,30 +160,71 @@ fn the_confirmation_counts_the_mail_and_says_when_it_is_the_only_copy() {
     let cases = [
         (
             imap.clone(),
+            Remove::Never,
             1,
             "Its 1 message on this computer",
             "only copy",
         ),
-        (imap, 1204, "Its 1\u{a0}204 messages", "only copy"),
-        (pop3(LeaveOnServer::Keep), 3, "isn’t deleted", "only copy"),
+        (
+            imap,
+            Remove::Never,
+            1204,
+            "Its 1\u{a0}204 messages",
+            "only copy",
+        ),
+        (
+            pop3(LeaveOnServer::Keep),
+            Remove::Never,
+            3,
+            "isn’t deleted",
+            "only copy",
+        ),
+        (
+            pop3(LeaveOnServer::Keep),
+            Remove::AfterDays(7),
+            3,
+            "may be the only copy",
+            "isn’t deleted",
+        ),
+        (
+            pop3(LeaveOnServer::Keep),
+            Remove::WhenDeleted,
+            3,
+            "may be the only copy",
+            "isn’t deleted",
+        ),
         (
             pop3(LeaveOnServer::DeleteAfterFetch),
+            Remove::Never,
             3,
-            "these 3 messages are the only copy",
+            "may be the only copy",
             "isn’t deleted",
         ),
     ];
-    for (incoming, held, has, lacks) in cases {
-        let asked = asking(ADDRESS, held, &incoming);
+    for (incoming, remove, held, has, lacks) in cases {
+        let asked = asking(ADDRESS, held, 0, &incoming, remove);
         assert_eq!(asked.title, "Remove ada@example.com?");
         assert_eq!(asked.confirm, mail_ui_model::copy::controls::REMOVE);
         assert!(asked.body.contains(has), "{incoming:?}: {}", asked.body);
         assert!(!asked.body.contains(lacks), "{incoming:?}: {}", asked.body);
+        assert!(!asked.body.contains("unsent"), "{}", asked.body);
         assert!(
             asked.body.contains("Keys and certificates aren’t removed"),
             "{}",
             asked.body
         );
+    }
+}
+
+#[test]
+fn the_confirmation_counts_unsent_mail_only_when_there_is_some() {
+    let incoming = pop3(LeaveOnServer::Keep);
+    for (unsent, has) in [
+        (1, "1 draft or unsent message is removed too."),
+        (4, "4 drafts or unsent messages are removed too."),
+    ] {
+        let asked = asking(ADDRESS, 3, unsent, &incoming, Remove::Never);
+        assert!(asked.body.contains(has), "{}", asked.body);
     }
 }
 

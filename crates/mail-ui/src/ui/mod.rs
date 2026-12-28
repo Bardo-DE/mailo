@@ -52,6 +52,7 @@ mod shell_tests;
 #[cfg(test)]
 mod tips_tests;
 
+pub use launch::stopped::{Stopped, run_stopped};
 pub use launch::{KeepBadge, Program, ReportSource, Resident, run};
 pub use ui_blitz::LaunchError;
 

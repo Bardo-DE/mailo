@@ -45,6 +45,8 @@ struct Script {
     client: bool,
     /// Whether an add never answers, so the window stays on the step that waits for it.
     hold: bool,
+    /// Whether what a lookup finds is on servers nothing vouches for, to be checked first.
+    unvouched: bool,
 }
 
 impl Default for Script {
@@ -55,6 +57,7 @@ impl Default for Script {
             found: true,
             client: true,
             hold: false,
+            unvouched: false,
         }
     }
 }
@@ -71,21 +74,26 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
                 tried: String::new(),
             });
         }
+        // Named by DNS alone, and outside the address's own domain.
+        let (domain, source) = match s.unvouched {
+            true => ("elsewhere.example", Source::Srv),
+            false => ("example.test", Source::Autoconfig),
+        };
         let manual = presets::Manual {
             imap: mail_domain::Endpoint {
-                host: "imap.example.test".to_owned(),
+                host: format!("imap.{domain}"),
                 port: 993,
                 tls: mail_domain::Tls::Implicit,
             },
             smtp: mail_domain::Endpoint {
-                host: "smtp.example.test".to_owned(),
+                host: format!("smtp.{domain}"),
                 port: 465,
                 tls: mail_domain::Tls::Implicit,
             },
             login: None,
         };
         Ok(Found {
-            source: Source::Autoconfig,
+            source,
             preset: presets::manual(address, &manual, jiff::Timestamp::now()),
         })
     };
@@ -406,11 +414,14 @@ fn a_whole_browser_add_opens_the_page_copies_the_link_and_adds_when_signed_in() 
         type_text(&mut w, "ada@gmail.com");
         w.harness.key(Key::Enter);
         on_step(&mut w, "failed");
-        assert_eq!(
-            w.harness.count(".add-account-actions > :nth-child(3)"),
-            0,
+        let page = w.harness.html();
+        assert!(
+            !page.contains("Try Again"),
             "a retry that cannot help is offered"
         );
+        for way_on in ["Open Instructions", "Use App Password"] {
+            assert!(page.contains(way_on), "no {way_on:?} in:\n{page}");
+        }
         click_text(&mut w, ".add-account-actions > :nth-child(1)");
         on_step(&mut w, "providers");
     });
@@ -524,6 +535,31 @@ fn return_pressed_twice_does_not_cancel_the_add() {
         // Escape still does.
         w.harness.key(Key::Escape);
         on_step(&mut w, "none");
+    });
+}
+
+/// The form of servers holds the keyboard as it comes: the Return that sent the sign-in, pressed
+/// again, sends nothing, and Escape cancels at once. So for servers to be checked and for servers
+/// to be typed.
+#[test]
+fn the_form_of_servers_takes_no_return_and_escape_cancels_it() {
+    crate::lane(async move {
+        let unvouched = Script {
+            unvouched: true,
+            ..Script::default()
+        };
+        for script in [unvouched, no_servers()] {
+            let mut w = open(script, None).await;
+            to_server_form(&mut w);
+            w.harness.advance(Duration::from_millis(300));
+            w.harness.key(Key::Enter);
+            w.harness.advance(Duration::from_millis(300));
+            assert_eq!(step_of(&w.harness).as_deref(), Some("sign-in"));
+            assert!(w.log.adds.lock().unwrap().is_empty());
+            w.harness.key(Key::Escape);
+            on_step(&mut w, "none");
+            assert!(w.log.adds.lock().unwrap().is_empty());
+        }
     });
 }
 

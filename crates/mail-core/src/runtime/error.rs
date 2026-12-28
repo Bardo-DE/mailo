@@ -37,6 +37,10 @@ pub enum RuntimeError {
     /// no server to do this with. The field says what was attempted: "send from", "connect to".
     #[error("this account keeps its mail on this computer; there is no server to {0}")]
     NoServer(&'static str),
+    /// A message was handed to the server and no answer came, or none was written down: it may
+    /// have been sent ([`mail_backends::Error::Unanswered`]).
+    #[error(transparent)]
+    Unanswered(mail_backends::Error),
     /// The engine was asked to stop.
     #[error("cancelled")]
     Cancelled,
@@ -96,6 +100,8 @@ impl Retryable for RuntimeError {
             RuntimeError::NoServer(_) => Retry::Fatal,
             // Not a failure: the user closed the app or switched accounts.
             RuntimeError::Cancelled => Retry::Fatal,
+            // Sent again, it may arrive twice.
+            RuntimeError::Unanswered(e) => e.retry(),
             RuntimeError::Graph(e) => e.retry(),
             RuntimeError::Unsubscribe(failure) => failure.retry(),
             RuntimeError::CardDav(failure) => failure.retry(),
@@ -121,6 +127,7 @@ impl From<mail_backends::Error> for RuntimeError {
             Error::Graph(e) => RuntimeError::Graph(e),
             Error::CardDav(e) => RuntimeError::CardDav(e),
             Error::NoInbox => RuntimeError::NoInbox,
+            unanswered @ Error::Unanswered => RuntimeError::Unanswered(unanswered),
             Error::Cancelled => RuntimeError::Cancelled,
         }
     }

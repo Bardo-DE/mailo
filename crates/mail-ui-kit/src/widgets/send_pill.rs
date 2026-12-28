@@ -50,9 +50,10 @@ pub enum PillAction {
     /// "Undo": take back a send in its grace period, or one waiting in the outbox.
     #[default]
     Undo,
-    /// "Cancel": the same act, named for a send held for later.
+    /// "Cancel": the same act, named for a send held for later, or one that failed and is still
+    /// in the outbox.
     Cancel,
-    /// No button: a send that is under way or has failed has nothing to take back.
+    /// No button: a send that is under way or has failed for good has nothing to take back.
     Nothing,
 }
 
@@ -79,6 +80,7 @@ const STOPPED_WORDS: usize = 48;
 /// to take it back"), or "No recipients". `stopped` is a send that did not go and is not being
 /// tried now: a warning mark stands where the ring was, the words are cut to a line's worth,
 /// ending in `…`, with the whole in their tip, a press on them is `onopen`'s and a cross after them is `ondismiss`'s.
+/// `note` is a tip on the words of a send that is not stopped.
 #[component]
 pub fn SendPill(
     text: String,
@@ -91,6 +93,7 @@ pub fn SendPill(
     #[props(default)] action: PillAction,
     #[props(default)] refusal: Option<String>,
     #[props(default)] stopped: bool,
+    #[props(default)] note: Option<String>,
     #[props(default)] common: Common,
 ) -> Element {
     let sent = matches!(operation, Operation::Idle);
@@ -109,7 +112,11 @@ pub fn SendPill(
     let class = common.class(css::ds_send_pill);
     let data = common.data_attributes();
     let busy = (!sent && !stopped).then_some("true");
-    let tip = use_tip(stopped.then(|| TipText::new(text.clone())));
+    let tip = use_tip(if stopped {
+        Some(TipText::new(text.clone()))
+    } else {
+        note.map(TipText::new)
+    });
     let cut = clip_chars(&text, STOPPED_WORDS);
     rsx! {
         div {
@@ -172,7 +179,23 @@ pub fn SendPill(
                     span { class: css::ds_send_pill_why, "{why}" }
                 }
             } else {
-                span { "{text}" }
+                span {
+                    title: tip.native(),
+                    onmouseover: {
+                        let tip = tip.clone();
+                        move |event| tip.over(&event)
+                    },
+                    onmouseleave: {
+                        let tip = tip.clone();
+                        move |_| tip.out()
+                    },
+                    onmounted: {
+                        let tip = tip.clone();
+                        move |event| tip.mounted(&event)
+                    },
+                    "{text}"
+                }
+                {tip.surface()}
             }
             if let Some(word) = word {
                 button {

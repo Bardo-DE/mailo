@@ -56,7 +56,7 @@ mod testing;
 pub use client::Client;
 pub use contacts::GraphContacts;
 pub(crate) use drafts::SENDING;
-pub use error::{Asked, GraphError};
+pub use error::{Asked, GraphError, Refused};
 pub use send::{CHUNK, Limits, MAX_MESSAGE, send_mime, send_mime_within};
 
 use super::Error;

@@ -136,3 +136,17 @@ pub fn file_name(path: &std::path::Path) -> String {
         |name| name.to_string_lossy().into_owned(),
     )
 }
+
+/// The system's own message dialog with one button, Quit, for when mailo cannot open a window of
+/// its own. Returns when it is answered. On Linux it is `zenity`'s, the only one `rfd` shows
+/// messages with: without it nothing is shown, and `rfd` logs that.
+pub fn say_and_quit(title: &str, message: &str) {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title(title)
+        .set_description(message)
+        .set_buttons(rfd::MessageButtons::OkCustom(
+            mail_ui_model::copy::controls::QUIT.to_owned(),
+        ))
+        .show();
+}

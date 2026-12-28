@@ -134,3 +134,26 @@ fn the_roots_are_the_shipped_ones_and_the_users() {
         "a file that does not read adds none"
     );
 }
+
+/// A self-signed certificate made for the tests, standing for a mark authority's root.
+const TEST_ROOT: &str = "\
+-----BEGIN CERTIFICATE-----\n\
+MIIBlTCCATugAwIBAgIUOCT2Am6KdTnXYfCTneIau0XndmYwCgYIKoZIzj0EAwIw\n\
+HzEdMBsGA1UEAwwUbWFpbG8gdGVzdCBtYXJrIHJvb3QwIBcNMjYxMjI4MTg0OTQz\n\
+WhgPMjEyNjEyMDQxODQ5NDNaMB8xHTAbBgNVBAMMFG1haWxvIHRlc3QgbWFyayBy\n\
+b290MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2Snj8EpcUC5PbAF9KpqQppXU\n\
+R5ZM4gdyoM5H77fzpSzOyLsa3gKCUbryWsMdN727Jm5qHd1aVYleMvk9EX4nzaNT\n\
+MFEwHQYDVR0OBBYEFE8/ToyzBBeFSm5chYmxHn21qGZcMB8GA1UdIwQYMBaAFE8/\n\
+ToyzBBeFSm5chYmxHn21qGZcMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwID\n\
+SAAwRQIgZZVtpNkHG+DGL9ZnWaMh/MzIR/YCCCfxg9d2ES1spX0CIQCtB6XNa27i\n\
+QthdHE5qSK1M5Cw4q28bwV6pskRzkjKZXQ==\n\
+-----END CERTIFICATE-----\n\
+";
+
+#[test]
+fn the_person_s_roots_are_what_make_logos_possible_where_none_are_shipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let shipped = anchors(dir.path()).len();
+    std::fs::write(dir.path().join(USER_ROOTS), TEST_ROOT).unwrap();
+    assert_eq!(anchors(dir.path()).len(), shipped + 1);
+}

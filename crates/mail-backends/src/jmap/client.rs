@@ -215,6 +215,12 @@ async fn checked(response: reqwest::Response, what: &str) -> Result<Vec<u8>, Err
 async fn refusal(response: reqwest::Response, what: &str) -> Error {
     let status = response.status().as_u16();
     let after = retry_after(&response);
+    if mail_net::refusal::from_gateway(status, after) {
+        return Error::Net(NetError::Status {
+            at: format!("JMAP {what}"),
+            status,
+        });
+    }
     let body = mail_net::http::text_up_to(response, mail_net::http::MAX_REFUSAL).await;
     // A refusal's body is only its words: one that does not arrive leaves the status to speak.
     let body = body.unwrap_or_default();
@@ -309,6 +315,7 @@ mod tests {
                 Retry::NeedsGrant => "grant",
                 Retry::After(_) => "after",
                 Retry::Fatal => "fatal",
+                Retry::Unanswered => "unanswered",
                 Retry::Now => "now",
             };
             assert_eq!(got, *want, "{status}");

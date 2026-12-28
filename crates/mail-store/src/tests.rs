@@ -64,18 +64,19 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     let store = Store::open(&path).await.unwrap();
     testing::add(&store, &ada, "ada@example.test").await;
     testing::put(&store, std::slice::from_ref(&record)).await;
-    // Put back to how the version before left it.
+    // Put back to how version 13 left it.
     let mut write = store.write().await.unwrap();
     sqlx::raw_sql(
         "DROP INDEX message_via_list; DROP INDEX message_via_unread; \
-         ALTER TABLE message DROP COLUMN via_list; PRAGMA user_version = 13",
+         ALTER TABLE message DROP COLUMN via_list; \
+         ALTER TABLE outbox DROP COLUMN begun; PRAGMA user_version = 13",
     )
     .execute(write.connection())
     .await
     .unwrap();
     write.commit().await.unwrap();
     drop(store);
-    assert_eq!(migrate::MIGRATIONS.len(), 14);
+    assert_eq!(migrate::MIGRATIONS.len(), 15);
 
     let store = Store::open(&path).await.unwrap();
     let mut read = store.read().await.unwrap();
@@ -106,7 +107,7 @@ async fn a_database_from_a_newer_build_is_refused_untouched() {
     drop(store);
     assert!(matches!(
         Store::open(&path).await,
-        Err(StoreError::Migration { version: 999, .. })
+        Err(StoreError::TooNew { found: 999, .. })
     ));
 }
 

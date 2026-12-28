@@ -4,8 +4,9 @@
 use mail_core::client::Storage;
 use mail_core::client::account::RemoveError;
 use mail_domain::{
-    AccountPlan, AuthPlan, Endpoint, HttpAuth, Incoming, LeaveOnServer, OAuthIssuer, Outgoing, Tls,
+    AccountPlan, AuthPlan, Endpoint, HttpAuth, Incoming, OAuthIssuer, Outgoing, Tls,
 };
+use mail_logic::offline::{Remove, may_be_only_copy};
 use mail_ui_kit::files::work::messages;
 use mail_ui_model::copy;
 use mail_ui_model::copy::controls::REMOVE;
@@ -137,18 +138,25 @@ pub struct Asking {
 // names the account, and the alert's two buttons share a 260px sheet, where "Remove Account" does
 // not fit its button.
 
-/// The confirmation for removing `address`, which holds `held` messages here. A POP3 server that
-/// deletes what it hands over has no copy left, and the alert says so rather than "on the
-/// server".
-pub fn asking(address: &str, held: usize, incoming: &Incoming) -> Asking {
+/// The confirmation for removing `address`, which holds `held` messages here and `unsent` drafts
+/// not sent. Where the account removes mail from its server ([`may_be_only_copy`]), the alert
+/// says so rather than that the server's mail stays.
+pub fn asking(
+    address: &str,
+    held: usize,
+    unsent: usize,
+    incoming: &Incoming,
+    remove: Remove,
+) -> Asking {
     let mail = messages(held);
-    let server = match incoming {
-        Incoming::Pop3 {
-            leave: LeaveOnServer::DeleteAfterFetch,
-            ..
-        } => copy::confirm::only_copy(&mail),
-        _ => copy::confirm::MAIL_STAYS_ON_SERVER.to_owned(),
+    let mut server = if may_be_only_copy(incoming, remove) {
+        copy::confirm::SOME_ONLY_COPY.to_owned()
+    } else {
+        copy::confirm::MAIL_STAYS_ON_SERVER.to_owned()
     };
+    if unsent > 0 {
+        server = format!("{server} {}", copy::confirm::unsent_removed(unsent));
+    }
     Asking {
         title: copy::confirm::remove_account(address),
         body: copy::confirm::remove_account_body(&mail, &server),

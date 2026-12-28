@@ -1,25 +1,10 @@
-//! What only the program decides from its desktop: the look and the hours the person keeps, and
-//! which log records reach stderr. The runtime, the environment and the Profile `main` records are
+//! What only the program decides from its desktop: the hours the person keeps, and which log
+//! records reach stderr. The runtime, the environment and the Profile `main` records are
 //! `mail_os::process`'s, below the command line as well as `main`.
 
 use mail_logic::when::HourCycle;
 use mail_ui_kit::TRACE;
-use mail_ui_model::settings::{self, SettingsFile, bring_look as bring};
-use std::ffi::OsString;
-use std::path::PathBuf;
-
-/// Bring the look mailo had from the bardo desktop into `file`, once
-/// (`mail_ui_model::settings::bring_look`). `var` is the environment: the desktop keeps its files in
-/// `$XDG_CONFIG_HOME/bardo`, else `$HOME/.config/bardo`, on every system.
-pub fn bring_look(file: &SettingsFile, var: impl Fn(&str) -> Option<OsString>) {
-    let absolute = |name: &str| var(name).map(PathBuf::from).filter(|dir| dir.is_absolute());
-    let config = absolute("XDG_CONFIG_HOME").or_else(|| Some(absolute("HOME")?.join(".config")));
-    if let Some(config) = config
-        && let Err(why) = bring(file, &config.join("bardo"))
-    {
-        log::warn!("the window's look was not carried over: {why}");
-    }
-}
+use mail_ui_model::settings::{self, SettingsFile};
 
 /// How the person keeps the hours of the day, for what the command line
 /// write (`main` hands it down as `Environment::hours`): `region.hours`, Automatic

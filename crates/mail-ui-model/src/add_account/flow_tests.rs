@@ -110,7 +110,7 @@ fn another_providers_address_is_said_and_followed_nowhere() {
     let Step::Failed { failure, .. } = flow.step else {
         panic!("{:?}", flow.step)
     };
-    assert_eq!(failure.fault, Fault::Refused);
+    assert_eq!(failure.fault, Fault::Elsewhere);
     assert_eq!(
         failure.detail.as_deref(),
         Some(
@@ -179,6 +179,8 @@ fn a_failure_goes_back_to_the_list_and_retries_only_when_that_can_help() {
         (Fault::Unreachable, true),
         (Fault::Unreadable, true),
         (Fault::Unsaved, true),
+        (Fault::Keyring, true),
+        (Fault::Elsewhere, true),
         (Fault::NoClient, false),
         (Fault::Forbidden, false),
     ] {
@@ -299,4 +301,104 @@ fn the_search_keeps_other_and_return_picks_the_cursor_or_the_first_row() {
     let hidden = Event::Cursor(mail_domain::providers::by_id("google").unwrap().id.clone());
     let (flow, _) = after(None, [hidden, query("fast"), Event::Submit]);
     assert!(matches!(&flow.step, Step::SignIn { choice, .. } if choice.id.as_str() == "fastmail"));
+}
+
+/// What a lookup answers when it found servers for a password at `host`.
+fn looked(at: &str, host: &str, standing: Standing) -> Event {
+    let endpoint = |port| mail_domain::Endpoint {
+        host: host.to_owned(),
+        port,
+        tls: mail_domain::Tls::Implicit,
+    };
+    let manual = Manual {
+        imap: endpoint(993),
+        smtp: endpoint(2465),
+        login: Some("ada.login".to_owned()),
+    };
+    let preset = presets::manual(at, &manual, jiff::Timestamp::now());
+    Event::Looked(Looked::Found {
+        setup: Box::new(Setup::Discovered(Box::new(preset))),
+        auth: Auth::Password,
+        standing,
+    })
+}
+
+#[test]
+fn servers_nobody_vouches_for_are_shown_and_added_only_on_continue() {
+    let at = "ada@example.test";
+    let shown = |then: Vec<Event>| {
+        let events = send("generic-imap", at, Some(SECRET))
+            .into_iter()
+            .chain([looked(at, "mail.hosting.test", Standing::Unvouched)])
+            .chain(then);
+        after(None, events)
+    };
+    let (flow, todo) = shown(vec![]);
+    assert!(todo.is_none(), "something was sent unasked: {todo:?}");
+    let Step::Servers { form, why, .. } = &flow.step else {
+        panic!("{:?}", flow.step)
+    };
+    assert_eq!(*why, Why::Unvouched);
+    assert_eq!(form.login, "ada.login");
+    assert_eq!(form.port(Side::Outgoing).as_deref(), Some("2465"));
+    let Servers::Mail { incoming, .. } = &form.servers else {
+        panic!("{form:?}")
+    };
+    assert_eq!(incoming.host, "mail.hosting.test");
+
+    let (flow, todo) = shown(vec![Event::Submit]);
+    assert!(matches!(flow.step, Step::Adding { .. }), "{:?}", flow.step);
+    let Some(Do::Start(Job::Add(request))) = todo else {
+        panic!("{todo:?}")
+    };
+    assert_eq!(
+        request.password.as_ref().map(Password::expose),
+        Some(SECRET)
+    );
+
+    let (flow, todo) = shown(vec![Event::Back]);
+    assert!(todo.is_none() && matches!(flow.step, Step::SignIn { .. }));
+
+    // Vouched for, they are used as they are.
+    let events = send("generic-imap", at, Some(SECRET))
+        .into_iter()
+        .chain([looked(at, "mail.hosting.test", Standing::Vouched)]);
+    let (_, todo) = after(None, events);
+    assert!(matches!(todo, Some(Do::Start(Job::Add(_)))), "{todo:?}");
+}
+
+#[test]
+fn with_no_client_the_guide_opens_and_an_app_password_goes_to_the_providers_own_servers() {
+    let failed = |id: &str, at: &str, then: Vec<Event>| {
+        let events = send(id, at, None)
+            .into_iter()
+            .chain([Event::Failed(Fault::NoClient.into())])
+            .chain(then);
+        after(None, events)
+    };
+    let (flow, todo) = failed("google", "ada@gmail.com", vec![Event::OpenGuide]);
+    assert!(matches!(flow.step, Step::Failed { .. }), "{:?}", flow.step);
+    assert!(
+        matches!(&todo, Some(Do::OpenPage(page)) if page == mail_domain::app::SIGN_IN_GUIDE),
+        "{todo:?}"
+    );
+
+    let app_password = vec![Event::UseAppPassword, password(SECRET), Event::Submit];
+    let (flow, todo) = failed("google", "ada@gmail.com", app_password);
+    assert!(matches!(flow.step, Step::Adding { .. }), "{:?}", flow.step);
+    let Some(Do::Start(Job::Add(request))) = todo else {
+        panic!("{todo:?}")
+    };
+    let Setup::Discovered(preset) = &request.setup else {
+        panic!("{:?}", request.setup)
+    };
+    assert!(
+        matches!(&preset.plan.incoming, mail_domain::Incoming::Imap(at) if at.host == "imap.gmail.com"),
+        "{:?}",
+        preset.plan.incoming
+    );
+
+    // Microsoft takes no password, so it is offered none.
+    let (flow, _) = failed("microsoft", "ada@example.test", vec![Event::UseAppPassword]);
+    assert!(matches!(flow.step, Step::Failed { .. }), "{:?}", flow.step);
 }

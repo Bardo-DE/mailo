@@ -148,6 +148,9 @@ fn flag_for(failure: &CoreError) -> Option<&'static str> {
             "leave out --to-mailbox to keep the mail on this computer"
         }
         CoreError::Draft(DraftError::SendTimePassed { .. }) => "to send it now, leave out --at",
+        CoreError::Draft(DraftError::OnItsWay) => {
+            "`mailo unsend <draft-id>` takes it back first, if it has not started to leave"
+        }
         CoreError::Act(Refused::NothingToDelete) => "`mailo trash` moves it there",
         CoreError::Rule(RuleError::EndBeforeStart) => "--until has to be after --from",
         _ => return None,
@@ -167,6 +170,12 @@ mod tests {
             address: "ada@example.test".to_owned(),
             auth,
         }))
+    }
+
+    #[test]
+    fn a_draft_in_the_outbox_is_said_with_how_to_take_it_back() {
+        let out = error(CoreError::from(DraftError::OnItsWay));
+        assert!(out.contains("mailo unsend"), "{out}");
     }
 
     #[test]

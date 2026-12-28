@@ -24,8 +24,8 @@ use mail_backends::socket::Smtp;
 use mail_backends::{Answer, Error, Letter, Submit};
 use mail_domain::{
     AccountId, AccountPlan, ChangeId, DraftId, Endpoint, Incoming, Keyword, MailboxRef, Membership,
-    MessageId, Outgoing, Patch, ProtoOp, RemoteIntent, RemoteRef, ReplyMark, Retry, Retryable,
-    SendState, SystemFlag,
+    MessageId, OutboxId, Outgoing, Patch, ProtoOp, RemoteIntent, RemoteRef, ReplyMark, Retry,
+    Retryable, SendState, SystemFlag,
 };
 use mail_net::NetError;
 use mail_net::time::Clock;
@@ -194,6 +194,55 @@ pub(crate) async fn keep_sent(
             Ok(None)
         }
     }
+}
+
+/// What a submission about to be made finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Begun {
+    /// It is to be sent, and its draft says it is on its way.
+    Now,
+    /// It was taken back.
+    TakenBack,
+    /// It was on its way before, and how that ended was never written down: mailo was stopped, or
+    /// the store could not be written. The server may have it.
+    Before,
+}
+
+/// Mark entry `id`, the submission of `draft`, as on its way, and the draft too where one is kept;
+/// and say whether it is still to be made.
+/// The caller holds the account's turn, so nobody else is sending it.
+///
+/// One write, so that a person who takes the message back does so before it, and nothing is sent,
+/// or after it, and is told it is too late. A failure to write stops the send: an answer that
+/// could not be written down either would have the message sent again.
+pub async fn begin(
+    store: &Store,
+    id: OutboxId,
+    draft: DraftId,
+    now: Timestamp,
+) -> Result<Begun, StoreError> {
+    let mut write = store.write().await?;
+    match mail_store::outbox::get(&mut write, id).await? {
+        Some(entry) if entry.superseded => return Ok(Begun::TakenBack),
+        Some(entry) if entry.begun => return Ok(Begun::Before),
+        Some(_) => {}
+        None => return Ok(Begun::TakenBack),
+    }
+    mail_store::outbox::set_begun(&mut write, id, true).await?;
+    // A redirect or a receipt is queued under a draft that is not kept.
+    if mail_store::draft::get(&mut write, draft).await?.is_some() {
+        mail_store::draft::set_state(&mut write, draft, &SendState::Sending, now).await?;
+    }
+    write.commit().await?;
+    Ok(Begun::Now)
+}
+
+/// Write down that entry `id`, begun, was stopped before the server had it, so that it goes again.
+pub async fn stopped(store: &Store, id: OutboxId) -> Result<(), StoreError> {
+    let mut write = store.write().await?;
+    mail_store::outbox::set_begun(&mut write, id, false).await?;
+    write.commit().await?;
+    Ok(())
 }
 
 /// Record where a draft got to, without letting that record fail the drain.

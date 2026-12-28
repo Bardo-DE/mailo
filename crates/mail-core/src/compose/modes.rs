@@ -65,6 +65,10 @@ pub async fn draft_answer(
 /// It leaves from the address the original reached ([`super::answering`]), and none of the
 /// account's own addresses is copied on it.
 ///
+/// A reply to an encrypted message asks to be encrypted in the same scheme ([`encryption_of`]),
+/// from before it is first saved, so its words and its quote never go to the server's Drafts. A
+/// rule's reply is made into the rule's own afterwards, which takes that off ([`crate::rules`]).
+///
 /// [`super::draft_reply_in`] is this with [`Quote::Whole`]. A reply to the list is refused, with
 /// [`DraftError::NoListPost`], for a message that names no list address; one whose body has not
 /// been fetched cannot say, and is refused as not fetched.
@@ -95,6 +99,7 @@ pub async fn draft_answer_in(
             draft
         }
     };
+    (draft.openpgp, draft.smime) = encryption_of(write, &original, now).await;
     // `Draft::reply_to` drops the address it answers from; the account's other addresses are the
     // person too, and a reply-all from an alias would otherwise copy their own address on it.
     let own = mail_store::account::identities(write, &original.account)
@@ -116,6 +121,34 @@ pub async fn draft_answer_in(
         Placement::BelowQuote => signed(&quote_under(body), signature.as_ref()),
     });
     super::start(write, draft, &identity, body, writing).await
+}
+
+/// What a reply to `original` asks of OpenPGP and of S/MIME: encryption in the one it was
+/// encrypted with. It is not signed, as no new message is unless the person asks.
+///
+/// Read from the stored bytes. A message whose bytes are not here was never decrypted, and asks
+/// nothing.
+async fn encryption_of(
+    reads: &mut impl Reads,
+    original: &Message,
+    now: Timestamp,
+) -> (Option<Mode>, Option<Mode>) {
+    let Some(raw) = original.body.raw() else {
+        return (None, None);
+    };
+    let Some(bytes) = crate::read::blob(reads, &raw)
+        .await
+        .or_log("the message being answered has no bytes here")
+    else {
+        return (None, None);
+    };
+    if crate::pgp::read::encrypted(&bytes, now) {
+        (Some(Mode::Encrypt), None)
+    } else if crate::smime::read::encrypted(&bytes, now) {
+        (None, Some(Mode::Encrypt))
+    } else {
+        (None, None)
+    }
 }
 
 /// Where a message to `message`'s list goes: its `List-Post` address, or

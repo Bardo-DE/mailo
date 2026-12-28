@@ -640,9 +640,6 @@ mod renewing_an_expired_sign_in {
     #[tokio::test]
     async fn an_account_not_signed_in_is_asked_of_the_keyring_once_per_pass() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        // Reads of the new name, `{account}/incoming` under `mailo`: a miss reads it twice (once, and
-        // again under the vault's lock before it looks for an older copy), so one read of a
-        // credential nobody has stored is two, and a second look in the same pass would be four.
         let reads = Arc::new(AtomicUsize::new(0));
         let seen = reads.clone();
         let secrets = mail_auth::Vault::watched(move |call, service, user| {
@@ -664,7 +661,7 @@ mod renewing_an_expired_sign_in {
         assert!(out.contains("not signed in yet"), "{out}");
         assert_eq!(
             reads.load(Ordering::SeqCst),
-            2,
+            1,
             "the keyring was asked more than once"
         );
     }

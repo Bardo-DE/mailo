@@ -23,6 +23,7 @@ pub fn choices(providers: &Providers) -> Vec<Choice> {
                 SignIn::Password => Takes::Password,
             },
             domains: provider.addresses.clone(),
+            app_password: flow::takes_app_password(provider),
         })
         .collect()
 }

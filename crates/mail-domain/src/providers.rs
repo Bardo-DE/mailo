@@ -209,6 +209,11 @@ impl Provider {
         }
     }
 
+    /// Whether `host`, in lower case, is one of the provider's servers' domains or lies under one.
+    pub fn serves_at(&self, host: &str) -> bool {
+        self.domains.iter().any(|theirs| under(host, theirs))
+    }
+
     /// Whether a mail exchanger at `host`, in lower case, is one of the provider's.
     pub fn receives_at(&self, host: &str) -> bool {
         self.exchangers.iter().any(|theirs| under(host, theirs))

@@ -40,24 +40,24 @@ pub fn default_application() -> Arc<dyn Opens> {
 #[derive(Clone)]
 pub struct Handoff {
     opens: Arc<dyn Opens>,
-    dir: PathBuf,
+    root: PathBuf,
 }
 
 impl std::fmt::Debug for Handoff {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Handoff").field("dir", &self.dir).finish()
+        f.debug_struct("Handoff").field("root", &self.root).finish()
     }
 }
 
 impl Handoff {
     /// A handoff that opens through `opens`, writing its files under the temporary directory.
     pub fn new(opens: Arc<dyn Opens>) -> Self {
-        Self::under(opens, std::env::temp_dir().join("mailo-events"))
+        Self::under(opens, std::env::temp_dir())
     }
 
-    /// A handoff that writes its files under `dir`.
-    pub fn under(opens: Arc<dyn Opens>, dir: PathBuf) -> Self {
-        Self { opens, dir }
+    /// A handoff that writes its files under `root`.
+    pub fn under(opens: Arc<dyn Opens>, root: PathBuf) -> Self {
+        Self { opens, root }
     }
 }
 
@@ -76,20 +76,26 @@ fn file_name(uid: &str) -> String {
     format!("{stem}-{:016x}.ics", hasher.finish())
 }
 
-/// Write `bytes` to a file at `path` that is made new: one already there, a link a stranger left
-/// in a shared temporary directory included, is removed rather than written through.
+/// A new folder under `root` with a name no one can guess, which only its owner may enter: the
+/// temporary directory is shared, and a fixed name there is one another user could make first. It
+/// is left behind, since the application may read the file at any time.
+fn private_folder(root: &Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(root)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("mailo-events-");
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    Ok(builder.tempdir_in(root)?.keep())
+}
+
+/// Write `bytes` to a new file at `path` that only its owner can read.
 fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    match std::fs::remove_file(path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?
-        .write_all(bytes)
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
 }
 
 impl CalendarStore for Handoff {
@@ -112,9 +118,9 @@ impl CalendarStore for Handoff {
     }
 
     async fn put(&self, calendar: &str, event: &Event) -> Result<Stored, CalendarError> {
-        std::fs::create_dir_all(&self.dir)
-            .map_err(|e| CalendarError::service(errors::EVENTS_FOLDER_NOT_MADE, e))?;
-        let path = self.dir.join(file_name(&event.uid));
+        let path = private_folder(&self.root)
+            .map_err(|e| CalendarError::service(errors::EVENTS_FOLDER_NOT_MADE, e))?
+            .join(file_name(&event.uid));
         write_new(&path, event.ics.as_bytes())
             .map_err(|e| CalendarError::service(errors::EVENT_FILE_NOT_WRITTEN, e))?;
         // The system may take its time to answer, and this is polled on the window's own thread.
@@ -194,7 +200,7 @@ mod tests {
 
         let opened = opened.0.lock().unwrap();
         assert_eq!(opened.len(), 1);
-        assert_eq!(opened[0].parent(), Some(dir.path()));
+        assert_eq!(opened[0].parent().and_then(Path::parent), Some(dir.path()));
         assert!(opened[0].extension().is_some_and(|e| e == "ics"));
         assert!(
             std::fs::read_to_string(&opened[0])
@@ -215,16 +221,17 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn a_link_left_where_the_file_goes_is_replaced_not_written_through() {
+    #[tokio::test]
+    async fn the_folder_and_the_file_are_their_owners_alone_and_no_name_is_reused() {
+        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("target");
-        std::fs::write(&target, "mine").unwrap();
-        let path = dir.path().join("event.ics");
-        std::os::unix::fs::symlink(&target, &path).unwrap();
-        write_new(&path, b"theirs").unwrap();
-        assert_eq!(std::fs::read_to_string(&target).unwrap(), "mine");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
+        let handoff = Handoff::under(Arc::new(Remembers::default()), dir.path().to_owned());
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let first = PathBuf::from(handoff.put(APPLICATION, &event("a")).await.unwrap().id);
+        let second = PathBuf::from(handoff.put(APPLICATION, &event("a")).await.unwrap().id);
+        assert_eq!(mode(first.parent().unwrap()), 0o700);
+        assert_eq!(mode(&first), 0o600);
+        assert_ne!(first.parent(), second.parent());
     }
 
     #[tokio::test]

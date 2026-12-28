@@ -11,7 +11,9 @@ use jiff::{SignedDuration, Timestamp};
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::RuntimeError;
-use mail_core::runtime::sending::{Login, Outcome, Then, mark_draft, settle};
+use mail_core::runtime::sending::{
+    Begun, Login, Outcome, Then, begin, mark_draft, settle, stopped,
+};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_proto::{ProtoError, Refusal};
@@ -187,7 +189,8 @@ proptest! {
                 for entry in due(&store, now).await {
                     let Some((login, said)) = script.next() else { break 'passes };
                     let ProtoOp::Submit { draft, .. } = &entry.op else { unreachable!() };
-                    mark_draft(&store, *draft, SendState::Sending, now).await;
+                    let begun = begin(&store, entry.id, *draft, now).await.unwrap();
+                    prop_assert_eq!(begun, Begun::Now, "an attempt that ended is still begun");
                     let failure = error(said);
                     let outcome = match &failure {
                         None => Outcome::Accepted,
@@ -207,6 +210,7 @@ proptest! {
                                 .await
                                 .unwrap());
                             }
+                            Then::Stopped => stopped(&store, entry.id).await.unwrap(),
                             Then::KeepSentCopy => kept = None,
                             Then::Mark(draft, mark) => {
                                 mark_draft(&store, *draft, mark.clone().state(kept), now).await;
@@ -261,14 +265,14 @@ async fn check(
             (1, 0, SendState::Sent { .. }) => {}
             (0, 1, SendState::Queued | SendState::Sending | SendState::Failed { .. }) => {
                 if let SendState::Failed { retry, .. } = &state {
-                    prop_assert!(!matches!(retry, Retry::Fatal), "{draft} waits but is lost");
+                    prop_assert!(!retry.gives_up(), "{draft} waits but is lost");
                 }
             }
             (
                 0,
                 0,
                 SendState::Failed {
-                    retry: Retry::Fatal,
+                    retry: Retry::Fatal | Retry::Unanswered,
                     ..
                 },
             ) => {}

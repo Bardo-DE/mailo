@@ -21,9 +21,13 @@ const PAGES: [&str; 6] = [
 ];
 
 /// The keys with words to choose between that no page draws here: the update channel is drawn only
-/// where mailo updates itself, and keeping the calendar in step only where the calendar can say what
-/// it holds.
-const NOT_DRAWN: [&str; 2] = [settings::UPDATE_CHANNEL, "calendar.keep_in_step"];
+/// where mailo updates itself, keeping the calendar in step only where the calendar can say what
+/// it holds, and brand logos only where there are roots to check one against.
+const NOT_DRAWN: [&str; 3] = [
+    settings::UPDATE_CHANNEL,
+    "calendar.keep_in_step",
+    "reading.brand_logos",
+];
 
 /// The keys drawn only once another is set, with what sets it.
 const AFTER: [(&str, &str, &str); 2] = [

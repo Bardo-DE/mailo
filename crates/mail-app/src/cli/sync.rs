@@ -20,6 +20,21 @@ pub fn run_text(accounts: &Accounts, ends: &[PassEnd]) -> String {
         .collect()
 }
 
+/// What `mailo sync` exits with once it has printed [`run_text`]: a failure when any account's
+/// pass could not run. A paused account has no pass, and one with nothing to fetch finished, so
+/// neither is one.
+pub fn run_outcome(ends: &[PassEnd]) -> Result<(), String> {
+    let failed = ends
+        .iter()
+        .filter(|end| matches!(end, PassEnd::Failed { .. }))
+        .count();
+    match failed {
+        0 => Ok(()),
+        1 => Err("1 account could not be synced".to_owned()),
+        more => Err(format!("{more} accounts could not be synced")),
+    }
+}
+
 /// What to type to sign an account in again, for a pass that was refused its sign-in; nothing for
 /// any other end.
 ///
@@ -242,6 +257,32 @@ mod tests {
             ),
             "ada@example.test: 0 headers, 0 bodies, 0 queued operations settled, 0 sent\n\
              bob@example.test: cannot connect\n"
+        );
+    }
+
+    #[test]
+    fn a_run_fails_when_any_account_could_not_be_synced_and_not_otherwise() {
+        let failed = || PassEnd::Failed {
+            account: acct_account(),
+            address: "bob@example.test".to_owned(),
+            retry: Retry::Now,
+            error: std::sync::Arc::new(mail_core::sync::PassError::KeyringUnreachable {
+                why: "cannot connect",
+            }),
+            pause: Pause::Unreachable,
+            offer: None,
+        };
+        let done = || finished(Counts::default(), Vec::new());
+        // No end at all is what a run over paused accounts, or none, comes to.
+        assert_eq!(run_outcome(&[]), Ok(()));
+        assert_eq!(run_outcome(&[done()]), Ok(()));
+        assert_eq!(
+            run_outcome(&[done(), failed()]),
+            Err("1 account could not be synced".to_owned())
+        );
+        assert_eq!(
+            run_outcome(&[failed(), failed()]),
+            Err("2 accounts could not be synced".to_owned())
         );
     }
 

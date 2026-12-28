@@ -235,7 +235,7 @@ pub async fn execute(
         {
             log::warn!("which mail came through a list could not be read: {why}");
         }
-        return Ok(());
+        return super::sync::run_outcome(&ends);
     }
     // Saving an attachment may have to download it first — a large IMAP message's attachments
     // stay on the server until asked for — and that needs the store by `Arc`, like sync.

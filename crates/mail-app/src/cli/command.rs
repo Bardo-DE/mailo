@@ -209,6 +209,9 @@ pub enum Command {
         // The rest of the line, so a date and a time need no quotes.
         #[arg(long, num_args = 1.., value_name = "WHEN")]
         at: Vec<String>,
+        /// Send it unencrypted; a signature it asks for stays
+        #[arg(long)]
+        without_encryption: bool,
     },
     /// Take back a send that has not left; it is a draft again
     Unsend {

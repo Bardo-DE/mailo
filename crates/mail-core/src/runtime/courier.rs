@@ -15,7 +15,7 @@ use crate::runtime::pass::{
     dispatched, first_stored, given_up, hold_folder, keep_server_sizes, settle,
 };
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
-use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
+use crate::runtime::sending::{self, Begun, Login, Outcome, SentCopy, Then};
 use crate::runtime::turn::turn;
 use crate::runtime::wanted::{UNREADABLE_RETRY, Wanted, by_band, header_slice};
 use crate::runtime::{Logged, RuntimeError, SyncReport};
@@ -28,7 +28,7 @@ use mail_backends::{
 use mail_domain::archive::Placement;
 use mail_domain::{
     AccountCaps, AccountId, AccountPlan, Filter, Ingest, LabelId, MailboxRef, MailboxRole,
-    MessageId, OutboxId, ProtoOp, RemoteRef, Retry, Retryable, SendState, SyncCursor, UidValidity,
+    MessageId, OutboxId, ProtoOp, RemoteRef, Retry, Retryable, SyncCursor, UidValidity,
 };
 use mail_logic::dispatch::Dispatch;
 use mail_net::NetError;
@@ -857,11 +857,18 @@ impl Courier {
                     continue;
                 }
             };
-            if let ProtoOp::Submit { draft, .. } = &op {
-                sending::mark_draft(&self.store, *draft, SendState::Sending, now).await;
-            }
+            let begun = match &op {
+                ProtoOp::Submit { draft, .. } => {
+                    sending::begin(&self.store, id, *draft, now).await?
+                }
+                _ => Begun::Now,
+            };
             let folders = matches!(op, ProtoOp::Folder(_));
-            let attempt = self.attempt(server, outgoing, &op, cancel, now).await?;
+            let attempt = match begun {
+                Begun::Now => self.attempt(server, outgoing, &op, cancel, now).await?,
+                Begun::TakenBack => continue,
+                Begun::Before => Attempt::ended(Err(mail_backends::Error::Unanswered.into())),
+            };
             let settled = self
                 .settled((id, &entry.messages), &op, attempt, now, report)
                 .await?;
@@ -1051,6 +1058,7 @@ impl Courier {
                 Then::SettleRow(row) => {
                     settle(&self.store, &self.account, id, row, now).await?;
                 }
+                Then::Stopped => sending::stopped(&self.store, id).await?,
                 Then::KeepUpload => {
                     let kept = did.iter().find_map(|d| match d {
                         Did::Kept(remote) => Some(remote.clone()),

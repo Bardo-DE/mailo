@@ -11,7 +11,7 @@ use mail_auth::tokens::{AfterRefusal, Stored, Token, TokenSource};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::Pop3Engine;
 use mail_core::{Store, read};
-use mail_domain::mime::posting;
+use mail_domain::mime::{Posting, posting};
 use mail_domain::*;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -38,6 +38,12 @@ struct Transcript {
     /// A command, by its beginning, and the reply the server gives it instead of its own: a
     /// refusal for the outbox to settle.
     refuse: Option<(&'static str, &'static str)>,
+    /// Which message, counted from one on its connection, the server takes whole and then hangs up
+    /// on without a word.
+    hangs_up_on: Option<usize>,
+    /// A command, by its beginning, or `.` for the end of a message, at which the person stops the
+    /// client. The server answers it a little later.
+    stopped_at: Option<(&'static str, CancellationToken)>,
 }
 
 impl Transcript {
@@ -76,10 +82,25 @@ async fn serve(seen: Shared) -> u16 {
 async fn session(sock: tokio::net::TcpStream, seen: Shared) {
     let (read, mut write) = sock.into_split();
     let mut lines = BufReader::new(read).lines();
-    let (cap, dsn, refuse) = {
+    let (cap, dsn, refuse, hangs_up_on, stopped_at) = {
         let mut seen = seen.lock().unwrap();
         seen.connections += 1;
-        (seen.per_connection, seen.dsn, seen.refuse)
+        let stopped_at = seen.stopped_at.clone();
+        (
+            seen.per_connection,
+            seen.dsn,
+            seen.refuse,
+            seen.hangs_up_on,
+            stopped_at,
+        )
+    };
+    let stop = async |heard: &str| {
+        if let Some((at, client)) = &stopped_at
+            && heard.starts_with(at)
+        {
+            client.cancel();
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
     };
     let mut accepted = 0;
 
@@ -103,6 +124,10 @@ async fn session(sock: tokio::net::TcpStream, seen: Shared) {
                     seen.bodies.push(body.clone());
                     seen.body = std::mem::take(&mut body);
                 }
+                if hangs_up_on == Some(accepted) {
+                    return;
+                }
+                stop(".").await;
                 if write
                     .write_all(b"250 2.0.0 Ok: queued as ABC123\r\n")
                     .await
@@ -133,6 +158,7 @@ async fn session(sock: tokio::net::TcpStream, seen: Shared) {
             line.clone()
         };
         seen.lock().unwrap().commands.push(recorded);
+        stop(&upper).await;
 
         let refused = refuse.filter(|(verb, _)| upper.starts_with(verb));
         let reply = if let Some((_, reply)) = refused {
@@ -299,14 +325,21 @@ async fn queue(store: &Store, draft: &Draft, parent: Option<&Message>) {
     )
     .await
     .unwrap();
-    let raw = mail_store::blob::put(&mut write, &post.message)
+    submission(&mut write, draft.id, &post).await;
+    mail_store::draft::set_state(&mut write, draft.id, &SendState::Queued, now())
         .await
         .unwrap();
+    write.commit().await.unwrap();
+}
+
+/// Queue `post` as the submission of `draft`.
+async fn submission(write: &mut mail_store::Write, draft: DraftId, post: &Posting) {
+    let raw = mail_store::blob::put(write, &post.message).await.unwrap();
     mail_core::write::enqueue(
-        &mut write,
+        write,
         &acct_account(),
         RemoteIntent::Send {
-            draft: draft.id,
+            draft,
             raw,
             mail_from: post.mail_from.clone(),
             rcpt_to: post.rcpt_to.clone(),
@@ -322,10 +355,6 @@ async fn queue(store: &Store, draft: &Draft, parent: Option<&Message>) {
     .await
     .unwrap()
     .expect("a submission is always queued");
-    mail_store::draft::set_state(&mut write, draft.id, &SendState::Queued, now())
-        .await
-        .unwrap();
-    write.commit().await.unwrap();
 }
 
 /// Where the draft `id` is in its sending.
@@ -1101,4 +1130,165 @@ async fn two_that_empty_one_outbox_send_each_message_once_and_in_order() {
         .filter_map(|body| body.lines().find_map(|line| line.strip_prefix("Subject: ")))
         .collect();
     assert_eq!(subjects, ["lunch on friday", "second", "third"]);
+}
+
+/// Every queued message as it stands when mailo is killed while the server has it.
+async fn begun(store: &Store) {
+    let ids = in_read!(store, |reader| mail_store::outbox::due(
+        &mut reader,
+        &acct_account(),
+        now()
+    )
+    .await
+    .unwrap());
+    assert!(!ids.is_empty());
+    for entry in ids {
+        in_write!(store, |write| mail_store::outbox::set_begun(
+            &mut write, entry.id, true
+        )
+        .await
+        .unwrap());
+    }
+}
+
+/// The drafts still queued to be sent, however far off they are due.
+async fn still_queued(store: &Store) -> usize {
+    in_read!(store, |reader| mail_store::outbox::due(
+        &mut reader,
+        &acct_account(),
+        now() + jiff::SignedDuration::from_hours(24 * 365)
+    )
+    .await
+    .unwrap())
+    .len()
+}
+
+/// Whether `state` says that the message may have been sent, and that it waits for the person.
+fn may_have_been_sent(state: &SendState) -> bool {
+    matches!(state, SendState::Failed { reason, retry: Retry::Unanswered } if reason.contains("may have been sent"))
+}
+
+/// A server that takes a message and hangs up before it answers may have delivered it. It is not
+/// sent again, on the kept connection's replacement or later: its draft says so instead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_whose_answer_is_lost_is_not_sent_again() {
+    let seen: Shared = Arc::new(Mutex::new(Transcript {
+        hangs_up_on: Some(2),
+        ..Transcript::default()
+    }));
+    let port = serve(seen.clone()).await;
+    let mut it = three_queued(port).await;
+    let cancel = CancellationToken::new();
+
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
+    assert_eq!(report.submitted, 1, "{report:?}");
+    assert!(!report.needs_attention.is_empty(), "{report:?}");
+    assert_eq!(accepted(&seen.lock().unwrap()), ["first", "second"]);
+
+    let later = now() + jiff::SignedDuration::from_hours(24);
+    let report = it.engine.drain_outbox(&cancel, later).await.unwrap();
+    assert_eq!(report.submitted, 1, "{report:?}");
+    assert_eq!(
+        accepted(&seen.lock().unwrap()),
+        ["first", "second", "third"]
+    );
+    assert_eq!(still_queued(&it.store).await, 0);
+}
+
+/// Quitting while the server is deciding waits for its answer, so a message it took is a sent one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_after_the_message_is_handed_over_waits_for_the_answer() {
+    let cancel = CancellationToken::new();
+    let seen: Shared = Arc::new(Mutex::new(Transcript {
+        stopped_at: Some((".", cancel.clone())),
+        ..Transcript::default()
+    }));
+    let port = serve(seen.clone()).await;
+    let mut it = compose(port).await;
+
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
+    assert!(cancel.is_cancelled());
+    assert_eq!(report.submitted, 1, "{report:?}");
+    assert_eq!(seen.lock().unwrap().bodies.len(), 1);
+    assert!(matches!(
+        state_of(&it.store, it.draft.id).await,
+        SendState::Sent { .. }
+    ));
+    assert_eq!(still_queued(&it.store).await, 0);
+}
+
+/// Quitting before the message is handed over sends nothing and loses nothing: it is still queued,
+/// and the next run sends it, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_before_the_message_is_handed_over_leaves_it_queued() {
+    for verb in ["EHLO", "MAIL FROM", "RCPT TO", "DATA"] {
+        let cancel = CancellationToken::new();
+        let seen: Shared = Arc::new(Mutex::new(Transcript {
+            stopped_at: Some((verb, cancel.clone())),
+            ..Transcript::default()
+        }));
+        let port = serve(seen.clone()).await;
+        let mut it = compose(port).await;
+
+        let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
+        assert!(cancel.is_cancelled(), "{verb}");
+        assert_eq!(report.submitted, 0, "{verb}: {report:?}");
+        assert!(report.needs_attention.is_empty(), "{verb}: {report:?}");
+        assert_eq!(state_of(&it.store, it.draft.id).await, SendState::Queued);
+        assert_eq!(still_queued(&it.store).await, 1, "{verb}");
+
+        let again = CancellationToken::new();
+        let report = it.engine.drain_outbox(&again, now()).await.unwrap();
+        assert_eq!(report.submitted, 1, "{verb}: {report:?}");
+        assert_eq!(seen.lock().unwrap().bodies.len(), 1, "{verb}");
+    }
+}
+
+/// A message that was on its way when mailo was killed may have been sent. The next run does not
+/// send it again, and its draft does not stay on its way for ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_on_its_way_when_mailo_was_killed_is_the_persons_to_decide() {
+    let seen: Shared = Arc::default();
+    let port = serve(seen.clone()).await;
+    let mut it = compose(port).await;
+    begun(&it.store).await;
+
+    let report = it
+        .engine
+        .drain_outbox(&CancellationToken::new(), now())
+        .await
+        .unwrap();
+    assert_eq!(report.submitted, 0, "{report:?}");
+    assert!(seen.lock().unwrap().bodies.is_empty());
+    let state = state_of(&it.store, it.draft.id).await;
+    assert!(may_have_been_sent(&state), "{state:?}");
+    assert_eq!(still_queued(&it.store).await, 0);
+}
+
+/// A redirect or a receipt has no draft to say what became of it. It is not sent twice either, and
+/// what is kept of what did not happen says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_with_no_draft_is_not_sent_again_and_is_said() {
+    let seen: Shared = Arc::default();
+    let port = serve(seen.clone()).await;
+    let mut it = open(port, 1, None).await;
+    let post = posting(&it.draft, &identity(), None, &[]).expect("the draft has recipients");
+    let mut write = it.store.write().await.unwrap();
+    submission(&mut write, DraftId::generate(), &post).await;
+    write.commit().await.unwrap();
+    begun(&it.store).await;
+
+    let report = it
+        .engine
+        .drain_outbox(&CancellationToken::new(), now())
+        .await
+        .unwrap();
+    assert_eq!(report.submitted, 0, "{report:?}");
+    assert!(seen.lock().unwrap().bodies.is_empty());
+    assert_eq!(still_queued(&it.store).await, 0);
+    let said = in_read!(it.store, |reader| mail_store::not_done::list(&mut reader)
+        .await
+        .unwrap());
+    assert_eq!(said.len(), 1);
+    assert!(said[0].why.contains("may have been sent"), "{said:?}");
 }

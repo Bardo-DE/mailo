@@ -1,9 +1,12 @@
 //! What looking an address up comes to: a configuration and where it came from, or why there is
 //! none.
 
-use mail_domain::Retry;
+use crate::host::domain_of;
 use mail_domain::presets::Preset;
+use mail_domain::providers::Providers;
+use mail_domain::{Incoming, Outgoing, Retry};
 use std::fmt;
+use std::net::IpAddr;
 
 /// Where a configuration came from, which is what the user is asked to trust.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +47,53 @@ impl fmt::Display for Source {
 pub struct Found {
     pub source: Source,
     pub preset: Preset,
+}
+
+/// How far the servers found can be believed, by how they were learnt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// A secret may go to them: they came from the provider table or a document fetched over
+    /// https, or every host DNS named is the address's own domain's or a listed provider's.
+    Vouched,
+    /// Unsigned DNS named a host nobody answers for: the person is shown the servers, and says
+    /// yes, before a secret goes there (RFC 6186 §6).
+    Unvouched,
+}
+
+impl Found {
+    /// Whether these servers need a yes before a secret goes to them, with `providers` known.
+    pub fn standing(&self, providers: &Providers) -> Standing {
+        match self.source {
+            Source::Provider { .. } | Source::ProviderMx { .. } | Source::Autoconfig => {
+                Standing::Vouched
+            }
+            // SRV records name the servers, and an MX record chose whose document was read.
+            Source::Srv | Source::MxAutoconfig => {
+                let plan = &self.preset.plan;
+                let incoming = match &plan.incoming {
+                    Incoming::Imap(at) | Incoming::Pop3 { endpoint: at, .. } => Some(&at.host),
+                    Incoming::Jmap { .. } | Incoming::Graph | Incoming::Local => None,
+                };
+                let outgoing = match &plan.outgoing {
+                    Outgoing::Smtp(at) => Some(&at.host),
+                    Outgoing::Jmap | Outgoing::Graph | Outgoing::Nowhere => None,
+                };
+                let own = domain_of(&plan.address);
+                let own = own.as_deref().and_then(psl::domain_str);
+                let answered_for = |host: &String| {
+                    // An address has no registered domain, though its last labels look like one.
+                    let its_own = host.parse::<IpAddr>().is_err()
+                        && own.is_some()
+                        && psl::domain_str(host) == own;
+                    its_own || providers.iter().any(|provider| provider.serves_at(host))
+                };
+                match incoming.into_iter().chain(outgoing).all(answered_for) {
+                    true => Standing::Vouched,
+                    false => Standing::Unvouched,
+                }
+            }
+        }
+    }
 }
 
 /// What a domain's servers were missing, as far as the search could tell.

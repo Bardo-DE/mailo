@@ -129,10 +129,10 @@ pub fn headers_allow(
     {
         return Err(Refusal::Bulk);
     }
-    if header_names(raw)
-        .iter()
-        .any(|name| name.len() > 5 && name[..5].eq_ignore_ascii_case("list-"))
-    {
+    if header_names(raw).iter().any(|name| {
+        // Bytes, not the text: byte 5 of a name may be inside a character.
+        name.len() > 5 && name.as_bytes()[..5].eq_ignore_ascii_case(b"list-")
+    }) {
         return Err(Refusal::ListMail);
     }
     match header("Return-Path") {
@@ -305,6 +305,13 @@ mod tests {
                 "ada@example.test",
                 Sends::Forward,
                 Err(Refusal::ListMail),
+            ),
+            (
+                "a header name with a character across the fifth byte",
+                mail(&format!("{PATH}X-Ab\u{e9}: 1\r\n")),
+                "ada@example.test",
+                Sends::Reply,
+                Ok(()),
             ),
             (
                 "no return path",

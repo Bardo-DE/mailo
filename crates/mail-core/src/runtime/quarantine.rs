@@ -1,7 +1,9 @@
-//! The mark macOS puts on a file that came from somewhere else, put on every file mailo writes
-//! out of a message: an attachment, a saved message, an invitation. Gatekeeper asks before
-//! opening a marked program or script, as it does for one a browser downloaded; an unmarked one
-//! it opens without a word. Nothing on other systems, which keep no such mark.
+//! The mark a system puts on a file that came from somewhere else, put on every file mailo writes
+//! out of a message: an attachment, a saved message, an invitation. It makes the system ask
+//! before opening a marked program or script, as it does for one a browser downloaded; an
+//! unmarked one it opens without a word. On macOS it is the quarantine attribute Gatekeeper reads,
+//! on Windows the Mark of the Web, the file's `Zone.Identifier` stream. Other systems keep no such
+//! mark.
 
 use jiff::Timestamp;
 use std::path::Path;
@@ -9,6 +11,10 @@ use std::path::Path;
 /// The extended attribute macOS reads.
 #[cfg(target_os = "macos")]
 const ATTRIBUTE: &str = "com.apple.quarantine";
+
+/// What Windows reads in a file's `Zone.Identifier` stream: zone 3 is the internet.
+#[cfg(windows)]
+const ZONE: &str = "[ZoneTransfer]\r\nZoneId=3\r\n";
 
 /// The attribute's value: `flags;time;agent;event`. `0081` is a download no one has approved
 /// yet, the time is seconds since 1970 in hexadecimal, and the event is left empty.
@@ -25,11 +31,23 @@ pub fn mark(path: &Path, agent: &str, now: Timestamp) -> std::io::Result<()> {
     xattr::set(path, ATTRIBUTE, value(agent, now).as_bytes())
 }
 
-/// Nothing to mark off macOS.
+/// Mark `path` as come from elsewhere. Windows keeps only the zone, so `agent` and `now` are not
+/// written.
+///
+/// # Errors
+/// When the stream cannot be written: a file system that keeps no streams.
+#[cfg(windows)]
+pub fn mark(path: &Path, _agent: &str, _now: Timestamp) -> std::io::Result<()> {
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    std::fs::write(stream, ZONE)
+}
+
+/// Nothing to mark off macOS and Windows.
 ///
 /// # Errors
 /// Never.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn mark(_path: &Path, _agent: &str, _now: Timestamp) -> std::io::Result<()> {
     Ok(())
 }
@@ -65,6 +83,19 @@ mod tests {
             value("mailo", at),
             format!("0081;{:08x};mailo;", at.as_second())
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_marked_file_is_from_the_internet_zone_and_keeps_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("x.cmd");
+        std::fs::write(&file, b"echo hi").unwrap();
+        mark(&file, "mailo", Timestamp::UNIX_EPOCH).unwrap();
+        let mut stream = file.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        assert_eq!(std::fs::read_to_string(stream).unwrap(), ZONE);
+        assert_eq!(std::fs::read(&file).unwrap(), b"echo hi");
     }
 
     #[cfg(target_os = "macos")]

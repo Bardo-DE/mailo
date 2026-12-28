@@ -239,13 +239,9 @@ pub fn ComposerPage(
         }
         let client = mail_ui_kit::live::client();
         let stands = match client.stored().draft(draft).await {
-            Ok(stored) => match stored.state {
-                SendState::Queued | SendState::Scheduled { .. } | SendState::Sending => {
-                    Stands::Held(Box::new(stored))
-                }
-                SendState::Sent { .. } => Stands::Sent,
-                SendState::Editing | SendState::Failed { .. } => Stands::Writable,
-            },
+            Ok(stored) if stored.state.in_outbox() => Stands::Held(Box::new(stored)),
+            Ok(stored) if matches!(stored.state, SendState::Sent { .. }) => Stands::Sent,
+            Ok(_) => Stands::Writable,
             // The page then says it is gone.
             Err(_) => Stands::Writable,
         };

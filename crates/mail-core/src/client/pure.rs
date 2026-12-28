@@ -74,6 +74,12 @@ pub mod bimi {
         crate::bimi::anchors(dir)
     }
 
+    /// Whether there is any root to check a logo's certificate against: with none, no logo is
+    /// ever drawn and the switch does nothing.
+    pub fn has_roots(dir: &Path) -> bool {
+        !crate::bimi::anchors(dir).is_empty()
+    }
+
     /// The logo of the sender at `from`, as a PNG, when the setting is on, the believed `results`
     /// say DMARC passed for `from`'s domain, and a certified one is found (in the cache under
     /// `cache_dir`, or asked of `lookup`). Nothing is looked up unless the first two hold.
@@ -177,7 +183,7 @@ pub mod contacts {
 }
 pub mod discover {
     pub use mail_discover::{
-        Failed, Found, Gap, Looked, Source, claimed_by, known, settle, typed_domain,
+        Failed, Found, Gap, Looked, Source, Standing, claimed_by, known, settle, typed_domain,
     };
 }
 pub mod export {

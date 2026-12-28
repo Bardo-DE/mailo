@@ -21,6 +21,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0012_unjudged.sql"),
     include_str!("../migrations/0013_draft_doubt.sql"),
     include_str!("../migrations/0014_mailing_list.sql"),
+    include_str!("../migrations/0015_outbox_begun.sql"),
 ];
 
 /// The schema version this build writes.
@@ -31,15 +32,19 @@ pub(crate) async fn run(writer: &SqlitePool) -> Result<(), StoreError> {
     let mut connection = writer.acquire().await?;
     let current = version(&mut connection).await?;
     if current > LATEST {
-        return Err(StoreError::Migration {
-            version: current,
-            why: format!("the database is at version {current}, newer than this build's {LATEST}"),
+        return Err(StoreError::TooNew {
+            found: current,
+            latest: LATEST,
         });
     }
     for (version, sql) in (1..).zip(MIGRATIONS.iter().copied()).skip(current as usize) {
-        let failed = |error: sqlx::Error| StoreError::Migration {
-            version,
-            why: error.to_string(),
+        // A full disk or a damaged file is said as that, not as the migration's own fault.
+        let failed = |error: sqlx::Error| match StoreError::from(error) {
+            why @ (StoreError::Full | StoreError::Damaged(_)) => why,
+            why => StoreError::Migration {
+                version,
+                why: why.to_string(),
+            },
         };
         let mut transaction = connection
             .begin_with("BEGIN IMMEDIATE")

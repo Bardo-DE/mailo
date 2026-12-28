@@ -12,5 +12,6 @@ pub mod background;
 pub mod cli;
 pub mod edge;
 pub mod reach;
+pub mod startup;
 pub mod watch;
 pub mod window;

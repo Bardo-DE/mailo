@@ -45,13 +45,7 @@ fn put_raw(store: &Arc<Mock>, service: &str, user: &str, text: &str) {
         .unwrap();
 }
 
-/// The name bardo's layer filed `purpose` of `account` under.
-fn old_user(purpose: &str) -> String {
-    format!("{}:{purpose}", account())
-}
-
-const OLD_PASSWORD: &str = r#"{"kind":"password","v":"hunter2"}"#;
-const OUTGOING: &str = r#"{"kind":"outgoing_password"}"#;
+const PASSWORD: &str = r#"{"kind":"password","v":"hunter2"}"#;
 
 fn refused_call() -> keyring_core::Error {
     keyring_core::Error::PlatformFailure(Box::new(std::io::Error::other("refused")))
@@ -83,7 +77,7 @@ fn an_entry_is_one_keyring_entry_under_mailo_named_by_account_and_slot() {
                 &format!("00000000-0000-4000-8000-00000000c0de/{name}")
             )
             .as_deref(),
-            Some(OLD_PASSWORD),
+            Some(PASSWORD),
             "{name}"
         );
     }
@@ -203,155 +197,16 @@ fn a_credential_over_the_limit_is_kept_in_parts_read_whole_and_deleted_without_l
     assert!(raw(&store, "mailo", &format!("{user}#1")).is_none());
 }
 
-// Moving in from bardo's names.
+// A keyring that does not answer.
 
 #[test]
-fn a_secret_under_bardos_name_is_moved_verified_and_the_old_one_removed() {
-    let (vault, store) = memory();
-    put_raw(&store, "bardo", &old_user(OUTGOING), OLD_PASSWORD);
-    let entry = Entry::new(&account(), Slot::OutgoingPassword);
-    assert_eq!(vault.blocking_get(&entry).unwrap(), password("hunter2"));
-    assert_eq!(
-        raw(
-            &store,
-            "mailo",
-            "00000000-0000-4000-8000-00000000c0de/outgoing"
-        )
-        .as_deref(),
-        Some(OLD_PASSWORD),
-        "the same text, not a re-encoding"
-    );
-    assert!(raw(&store, "bardo", &old_user(OUTGOING)).is_none());
-    assert_eq!(
-        vault.blocking_get(&entry).unwrap(),
-        password("hunter2"),
-        "and it stays"
-    );
-}
-
-#[test]
-fn a_name_here_wins_over_bardos_and_is_never_overwritten_by_a_move() {
-    let (vault, store) = memory();
-    put_raw(&store, "bardo", &old_user(OUTGOING), OLD_PASSWORD);
-    let entry = Entry::new(&account(), Slot::OutgoingPassword);
-    vault.blocking_set(&entry, &password("new")).unwrap();
-    assert_eq!(vault.blocking_get(&entry).unwrap(), password("new"));
-    assert!(
-        raw(&store, "bardo", &old_user(OUTGOING)).is_some(),
-        "set does not reach for it"
-    );
-    vault.blocking_delete(&entry).unwrap();
-    assert!(
-        raw(&store, "bardo", &old_user(OUTGOING)).is_none(),
-        "delete removes both"
-    );
-    assert!(matches!(vault.blocking_get(&entry), Err(Error::NotFound)));
-}
-
-#[test]
-fn a_secret_that_cannot_be_written_here_stays_where_it_was_and_is_still_returned() {
-    let (vault, store) =
-        hooked(|call, service, _| (call == "set" && service == "mailo").then(refused_call));
-    put_raw(&store, "bardo", &old_user(OUTGOING), OLD_PASSWORD);
-    let entry = Entry::new(&account(), Slot::OutgoingPassword);
-    assert_eq!(vault.blocking_get(&entry).unwrap(), password("hunter2"));
-    assert!(
-        raw(&store, "bardo", &old_user(OUTGOING)).is_some(),
-        "nothing was lost"
-    );
-    assert!(
-        raw(
-            &store,
-            "mailo",
-            "00000000-0000-4000-8000-00000000c0de/outgoing"
-        )
-        .is_none()
-    );
-}
-
-#[test]
-fn an_old_entry_that_cannot_be_removed_is_left_and_the_new_one_is_read_from_then_on() {
-    let refuse = Arc::new(AtomicU32::new(1));
-    let on = refuse.clone();
-    let (vault, store) = hooked(move |call, service, _| {
-        (call == "delete" && service == "bardo" && on.load(Ordering::SeqCst) == 1)
-            .then(refused_call)
-    });
-    put_raw(&store, "bardo", &old_user(OUTGOING), OLD_PASSWORD);
-    let entry = Entry::new(&account(), Slot::OutgoingPassword);
-    assert_eq!(vault.blocking_get(&entry).unwrap(), password("hunter2"));
-    assert!(
-        raw(&store, "bardo", &old_user(OUTGOING)).is_some(),
-        "left behind"
-    );
-    assert!(
-        raw(
-            &store,
-            "mailo",
-            "00000000-0000-4000-8000-00000000c0de/outgoing"
-        )
-        .is_some()
-    );
-    vault.blocking_set(&entry, &password("rotated")).unwrap();
-    assert_eq!(
-        vault.blocking_get(&entry).unwrap(),
-        password("rotated"),
-        "the new one wins"
-    );
-    // Deleting the entry removes the old one too, once the keyring lets it.
-    assert!(vault.blocking_delete(&entry).is_err());
-    refuse.store(0, Ordering::SeqCst);
-    vault.blocking_delete(&entry).unwrap();
-    assert!(raw(&store, "bardo", &old_user(OUTGOING)).is_none());
-}
-
-#[test]
-fn a_keyring_that_does_not_answer_about_the_old_name_is_not_a_missing_secret() {
-    let (vault, _) =
-        hooked(|call, service, _| (call == "get" && service == "bardo").then(refused_call));
+fn a_keyring_that_does_not_answer_is_not_a_missing_secret() {
+    let (vault, _) = hooked(|call, _, _| (call == "get").then(refused_call));
     let entry = Entry::new(&account(), Slot::OutgoingPassword);
     assert!(matches!(
         vault.blocking_get(&entry),
         Err(Error::Unavailable(_))
     ));
-}
-
-#[test]
-fn nothing_under_either_name_is_not_found() {
-    let (vault, _) = memory();
-    assert!(matches!(
-        vault.blocking_get(&Entry::new(&account(), Slot::ApiKey)),
-        Err(Error::NotFound)
-    ));
-}
-
-#[test]
-fn removing_an_account_removes_what_bardo_kept_for_it_and_nobody_else() {
-    let (vault, store) = memory();
-    let key = r#"{"kind":"device_key"}"#;
-    put_raw(&store, "bardo", &old_user(OUTGOING), OLD_PASSWORD);
-    put_raw(&store, "bardo", &old_user(key), "x");
-    put_raw(
-        &store,
-        "bardo",
-        &format!("{}:index", account()),
-        &serde_json::to_string(&[OUTGOING, key]).unwrap(),
-    );
-    put_raw(
-        &store,
-        "bardo",
-        &format!("{}:{OUTGOING}", other()),
-        OLD_PASSWORD,
-    );
-    vault.blocking_delete_account(&account()).unwrap();
-    for user in [
-        old_user(OUTGOING),
-        old_user(key),
-        format!("{}:index", account()),
-    ] {
-        assert!(raw(&store, "bardo", &user).is_none(), "{user}");
-    }
-    assert!(raw(&store, "bardo", &format!("{}:{OUTGOING}", other())).is_some());
 }
 
 // Blocking.

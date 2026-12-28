@@ -433,6 +433,73 @@ mod unreadable_responses {
     }
 }
 
+/// A server may describe a message nested as deeply as it likes, and the parser recurses once a
+/// level.
+mod deeply_nested_responses {
+    use super::*;
+    use mail_proto::ImapTranscript;
+    use mail_proto::machine::{IoReady, Machine, Progress};
+
+    fn fetching() -> ImapSession {
+        let mut s = session(vec![ImapCommand::UidFetch {
+            set: "7:8".to_owned(),
+            items: "(UID BODYSTRUCTURE)".to_owned(),
+        }]);
+        let _ = s.start();
+        let _ = s.feed(IoReady::Bytes(b"* PREAUTH ready\r\n".to_vec()));
+        s
+    }
+
+    fn finished(progress: Progress<ImapTranscript>) -> ImapTranscript {
+        match progress {
+            Progress::Done(transcript) => transcript,
+            other => panic!("the session should have finished: {other:?}"),
+        }
+    }
+
+    /// One response is passed over, in one read or in many, and the rest of the answer stands.
+    #[test]
+    fn one_nested_too_deeply_is_passed_over_and_the_others_are_kept() {
+        let deep = format!("* 1 FETCH (UID 7 BODYSTRUCTURE {}", "(".repeat(100_000));
+        let answer = format!(
+            "* 3 FETCH (UID 9 FLAGS ())\r\n{deep}\r\n* 2 FETCH (UID 8 FLAGS ())\r\na001 OK done\r\n"
+        );
+        for chunk in [answer.len(), 4096] {
+            let mut session = fetching();
+            let mut progress = Progress::Need(Vec::new());
+            for bytes in answer.as_bytes().chunks(chunk) {
+                progress = session.feed(IoReady::Bytes(bytes.to_vec()));
+            }
+            let out = finished(progress);
+            let texts: Vec<&str> = out.untagged.iter().map(|u| u.text.as_str()).collect();
+            assert_eq!(
+                texts,
+                [
+                    "* PREAUTH ready",
+                    "* 3 FETCH (UID 9 FLAGS ())",
+                    "* 2 FETCH (UID 8 FLAGS ())"
+                ],
+                "in reads of {chunk}"
+            );
+        }
+    }
+
+    /// The deepest response let through is one the parser reads on a thread's ordinary stack.
+    #[test]
+    fn the_deepest_allowed_is_parsed() {
+        // 48 levels: the list, the message's structure and 46 multiparts around one part.
+        let around = 46;
+        let structure = format!(
+            "{}(\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 1 1){}",
+            "(".repeat(around),
+            " \"MIXED\")".repeat(around)
+        );
+        let answer = format!("* 1 FETCH (UID 7 BODYSTRUCTURE {structure})\r\na001 OK done\r\n");
+        let out = finished(fetching().feed(IoReady::Bytes(answer.into_bytes())));
+        assert_eq!(out.untagged.len(), 2, "the greeting and the structure");
+    }
+}
+
 /// How a `NO` to a login is classified, across servers that word it differently.
 ///
 /// This decides whether the client keeps trying. `Retry::NeedsReauth` stops the poll loop and

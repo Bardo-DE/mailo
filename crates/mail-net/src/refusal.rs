@@ -39,6 +39,13 @@ pub fn classify(status: u16, after: Option<Duration>) -> Class {
     }
 }
 
+/// Whether the refusal is a gateway's word for a server behind it that did not answer (`502`,
+/// `504`), which leaves open whether that server did what was asked. One that says when to come
+/// back is turning the request away.
+pub fn from_gateway(status: u16, after: Option<Duration>) -> bool {
+    matches!(status, 502 | 504) && after.is_none()
+}
+
 impl Class {
     /// What to do about it.
     pub fn retry(self) -> Retry {

@@ -30,7 +30,9 @@ pub fn backoff(attempts: u32) -> SignedDuration {
 pub fn retry_wait(retry: &Retry, attempts: u32) -> SignedDuration {
     let floor = match retry {
         Retry::After(delay) => SignedDuration::try_from(*delay).unwrap_or(SignedDuration::ZERO),
-        Retry::Now | Retry::NeedsReauth | Retry::NeedsGrant | Retry::Fatal => SignedDuration::ZERO,
+        Retry::Now | Retry::NeedsReauth | Retry::NeedsGrant | Retry::Fatal | Retry::Unanswered => {
+            SignedDuration::ZERO
+        }
     };
     backoff(attempts).max(floor)
 }

@@ -36,6 +36,20 @@ pub fn composed(composed: &Composed) -> String {
     if draft.receipt == ReceiptRequest::Requested {
         putln!(out, "  asks for a read receipt");
     }
+    protection(&mut out, draft);
+    if let Some(why) = &composed.refused {
+        putln!(
+            out,
+            "  but it can't be sent that way yet: {}",
+            super::remedy::told(why)
+        );
+    }
+    putln!(out, "\nsend it with: mailo send {}", draft.id);
+    out
+}
+
+/// What is done to `draft` when it is sent, a line for each scheme that does something.
+fn protection(out: &mut String, draft: &Draft) {
     match draft.openpgp {
         None => {}
         Some(Mode::Sign) => {
@@ -60,15 +74,6 @@ pub fn composed(composed: &Composed) -> String {
             putln!(out, "  signed and encrypted with S/MIME when it is sent");
         }
     }
-    if let Some(why) = &composed.refused {
-        putln!(
-            out,
-            "  but it can't be sent that way yet: {}",
-            super::remedy::told(why)
-        );
-    }
-    putln!(out, "\nsend it with: mailo send {}", draft.id);
-    out
 }
 
 /// A reply, as `mailo reply` reports it.
@@ -79,6 +84,7 @@ pub fn replied(draft: &Draft) -> String {
         putln!(out, "  cc      {}", addresses(&draft.cc));
     }
     putln!(out, "  subject {}", draft.subject);
+    protection(&mut out, draft);
     if draft.to.is_empty() && draft.cc.is_empty() {
         // `Draft::reply_to` drops your own address from the recipients, which is right — a reply
         // to something you sent has nobody left to go to. Saying "send it with: …" anyway meant

@@ -63,16 +63,22 @@ pub fn remove_account(address: &str) -> String {
     format!("Remove {address}?")
 }
 /// What Remove takes and leaves: `mail` is how many messages are here, `server` what becomes of
-/// the server's copy ([`MAIL_STAYS_ON_SERVER`] or [`only_copy`]).
+/// the server's copy ([`MAIL_STAYS_ON_SERVER`] or [`SOME_ONLY_COPY`]), with [`unsent_removed`]
+/// after it where there is unsent mail.
 pub fn remove_account_body(mail: &str, server: &str) -> String {
     format!(
         "Its {mail} on this computer, folders, rules and saved sign-in are removed. {server} Keys and certificates aren’t removed."
     )
 }
 pub const MAIL_STAYS_ON_SERVER: &str = "Mail on the server isn’t deleted.";
-/// A POP3 server that deletes what it hands over has no copy left.
-pub fn only_copy(mail: &str) -> String {
-    format!("This server deletes mail once downloaded, so these {mail} are the only copy.")
+/// A POP3 account that removes mail from its server leaves no copy there.
+pub const SOME_ONLY_COPY: &str = "Some of the mail here may be the only copy.";
+/// The drafts and waiting messages that go with the account; `count` is above none.
+pub fn unsent_removed(count: usize) -> String {
+    match count {
+        1 => "1 draft or unsent message is removed too.".to_owned(),
+        more => format!("{more} drafts or unsent messages are removed too."),
+    }
 }
 
 /// Asked on an account's page before Remove Alias takes an address off it.

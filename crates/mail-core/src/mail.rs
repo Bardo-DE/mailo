@@ -40,10 +40,10 @@ use tokio_util::task::TaskTracker;
 pub enum OAuthClients {
     /// Exactly these.
     Given(ClientRegistry),
-    /// Read from `files` at each use, so a client a sign-in records is the next sign-in's and
-    /// the next renewal's; and `added`, the ones the person's own providers name.
-    Files {
-        files: mail_auth::clients::Files,
+    /// Read from `recorded` (`oauth.json`) at each use, so a client a sign-in records is the next
+    /// sign-in's and the next renewal's; and `added`, the ones the person's own providers name.
+    File {
+        recorded: Option<std::path::PathBuf>,
         added: Vec<mail_auth::OAuthClient>,
     },
 }
@@ -56,18 +56,11 @@ impl Default for OAuthClients {
 }
 
 impl OAuthClients {
-    /// This installation's (`mail_auth::clients`), the bardo desktop's taken over the first
-    /// time. For the program's edge alone: a test that called it would sign in as mailo with
-    /// whatever the machine it runs on has set up.
+    /// This installation's (`mail_auth::clients`). For the program's edge alone: a test that
+    /// called it would sign in as mailo with whatever the machine it runs on has set up.
     pub fn here(providers: &Providers) -> Self {
-        let files = mail_auth::clients::Files::here();
-        // Nothing is lost by a failure: the clients are read from where they are until an import
-        // has been made, and it is tried again at the next start.
-        if let Err(why) = mail_auth::clients::import(&files) {
-            log::warn!("the desktop's OAuth clients could not be taken over: {why}");
-        }
-        OAuthClients::Files {
-            files,
+        OAuthClients::File {
+            recorded: mail_auth::clients::recorded_path(),
             added: mail_auth::clients::added(providers),
         }
     }
@@ -77,8 +70,8 @@ impl OAuthClients {
     pub fn load(&self) -> Result<ClientRegistry, crate::CoreError> {
         match self {
             OAuthClients::Given(clients) => Ok(clients.clone()),
-            OAuthClients::Files { files, added } => {
-                Ok(mail_auth::clients::load(files)?.with(added))
+            OAuthClients::File { recorded, added } => {
+                Ok(mail_auth::clients::load(recorded.as_deref())?.with(added))
             }
         }
     }
@@ -412,19 +405,16 @@ mod tests {
         let given = mail.clone().with_clients(fake.clone());
         assert_eq!(given.clients().unwrap(), fake);
         assert_eq!(given.saved_clients(), fake);
-        // Files are read at each use, and a file that is not there is empty.
+        // The file is read at each use, and one that is not there is empty.
         let dir = tempfile::tempdir().unwrap();
-        let files = mail.with_oauth_clients(OAuthClients::Files {
-            files: mail_auth::clients::Files {
-                recorded: Some(dir.path().join("oauth.json")),
-                ..mail_auth::clients::Files::default()
-            },
+        let file = mail.with_oauth_clients(OAuthClients::File {
+            recorded: Some(dir.path().join("oauth.json")),
             added: fake_added(),
         });
-        // The providers a person added bring their own, whatever the files hold.
+        // The providers a person added bring their own, whatever the file holds.
         let home = &fake_added()[0];
         assert_eq!(
-            files.clients().unwrap(),
+            file.clients().unwrap(),
             mail_auth::clients::registry_of(vec![home.clone()])
         );
     }

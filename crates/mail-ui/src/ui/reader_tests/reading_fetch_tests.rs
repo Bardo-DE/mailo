@@ -70,7 +70,7 @@ fn each_body_state_has_its_face_and_a_failure_says_what_to_do_about_it() {
             failed(Retry::NeedsGrant, "revoked"),
             Operation::Idle,
             failure(
-                "Allow Mail to use ada@example.test again to download.",
+                "Sign in to ada@example.test again to download.",
                 Again::SignIn(Need::Allow),
             ),
         ),

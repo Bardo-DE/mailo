@@ -17,15 +17,16 @@ use mail_ui_kit::space::Spaces;
 use ui_blitz::{AppConfig, AppId, RootContexts};
 
 /// The main window's title, which the system's window lists show.
-const TITLE: &str = "mailo";
+pub(super) const TITLE: &str = "mailo";
 
 /// The main window's size as it opens, the first time and each time it is opened again.
 fn size() -> ui_blitz::WindowSize {
     ui_blitz::WindowSize::new(1200, 800).with_least(480, 400)
 }
 
-/// How long the quit waits for what was typed last to reach the store.
-const WRITTEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long the quit waits for what was typed last to reach the store, and for the server's answer
+/// to a message it has just been given.
+const WRITTEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Open the window on Blitz.
 ///

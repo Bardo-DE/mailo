@@ -279,10 +279,17 @@ pub const SIGN_IN_REFUSED: &str = "That sign-in didn’t work.";
 pub const SERVER_UNREACHABLE: &str =
     "The server couldn’t be reached. Check the address and your connection.";
 pub const ANSWER_UNREADABLE: &str = "The server’s answer couldn’t be read.";
-pub const NO_SIGN_IN_CLIENT: &str =
-    "Signing in this way isn’t available in this version of the app.";
+pub fn needs_client_id(provider: &str) -> String {
+    format!("Signing in to {provider} needs a client ID of your own.")
+}
 pub const SIGN_IN_FORBIDDEN: &str = "Your organisation or the provider doesn’t allow this.";
-pub const ACCOUNT_NOT_SAVED: &str = "Signed in, but the account couldn’t be saved.";
+pub const ACCOUNT_NOT_SAVED: &str = "The account couldn’t be saved.";
+pub const KEYRING_NOT_REACHED: &str =
+    "The sign-in couldn’t be saved. Unlock or start your system’s keyring, then try again.";
+/// The address is at another provider than the one picked; the detail says which.
+pub const ADDRESS_ELSEWHERE: &str = "That address is another provider’s.";
+/// Over servers only unsigned DNS named, before the password goes to them.
+pub const CHECK_THE_SERVERS: &str = "Check these servers. Your password hasn’t been sent.";
 
 /// Add Account: under the field whose text cannot be right.
 pub fn field_not_valid(label: &str) -> String {
@@ -386,6 +393,24 @@ pub fn profile(failed: &mail_core::client::profile::Failed) -> String {
         _ => why.to_string(),
     }
 }
+
+// Why mailo could not start, over one button, Quit. Each ends by saying the server's mail is safe.
+
+/// A newer mailo wrote what is here.
+pub const STARTUP_NEWER: &str = "A newer version of mailo saved your data here. Update mailo to open it. Your mail on the server is untouched.";
+/// No room left to write.
+pub const STARTUP_FULL: &str = "The disk is full. Free some space, then open mailo again. Your mail on the server is untouched.";
+/// A file that is corrupt; its path follows.
+pub const STARTUP_DAMAGED: &str =
+    "This file is damaged, and was left as it is. Your mail on the server is untouched.";
+/// No directory for this user to keep anything in.
+pub const STARTUP_NO_FOLDER: &str = "There is no folder to keep mail in: set HOME or XDG_DATA_HOME. Your mail on the server is untouched.";
+/// Any other file or folder that cannot be used; its path and why follow.
+pub const STARTUP_UNUSABLE: &str =
+    "mailo can’t use its files. Your mail on the server is untouched.";
+/// The window itself could not be opened; why follows.
+pub const STARTUP_NO_WINDOW: &str =
+    "The window couldn’t open. Your mail on the server is untouched.";
 
 #[cfg(test)]
 mod profile_tests {

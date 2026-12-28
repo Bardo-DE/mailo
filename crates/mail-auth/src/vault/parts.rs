@@ -17,6 +17,10 @@
 
 use keyring_core::{CredentialStore, Entry, Error, Result};
 
+/// What the head of a value in parts begins with. Frozen: a Windows keyring written by an earlier
+/// build is read by it.
+const MARKER: &str = "mailo-parts:";
+
 /// How many parts one value may be cut into. More in a head is a damaged head.
 pub(super) const MOST_PARTS: usize = 64;
 
@@ -59,8 +63,8 @@ fn delete(store: &CredentialStore, service: &str, user: &str) -> Result<bool> {
 }
 
 /// The number of parts a head names, or `None` when `text` is no head.
-fn count(marker: &str, text: &str) -> Result<Option<usize>> {
-    let Some(rest) = text.strip_prefix(marker) else {
+fn count(text: &str) -> Result<Option<usize>> {
+    let Some(rest) = text.strip_prefix(MARKER) else {
         return Ok(None);
     };
     match rest.parse::<usize>() {
@@ -91,16 +95,11 @@ fn cut(value: &str, limit: Option<usize>) -> Vec<&str> {
 }
 
 /// The value in `user`, whole, or `None` when there is no such entry.
-pub(super) fn read(
-    store: &CredentialStore,
-    service: &str,
-    user: &str,
-    marker: &str,
-) -> Result<Option<String>> {
+pub(super) fn read(store: &CredentialStore, service: &str, user: &str) -> Result<Option<String>> {
     let Some(head) = get(store, service, user)? else {
         return Ok(None);
     };
-    let Some(parts) = count(marker, &head)? else {
+    let Some(parts) = count(&head)? else {
         return Ok(Some(head));
     };
     let mut value = String::new();
@@ -123,18 +122,17 @@ pub(super) fn write(
     store: &CredentialStore,
     service: &str,
     user: &str,
-    marker: &str,
     limit: Option<usize>,
     value: &str,
 ) -> Result<()> {
     // A damaged head names no count; the sweep after the write still finds its parts.
     let head = get(store, service, user)?;
-    let was_in_parts = head.as_deref().is_some_and(|head| head.starts_with(marker));
+    let was_in_parts = head.as_deref().is_some_and(|head| head.starts_with(MARKER));
     let before = head
-        .and_then(|head| count(marker, &head).ok().flatten()) // a damaged head: see above
+        .and_then(|head| count(&head).ok().flatten()) // a damaged head: see above
         .unwrap_or(0);
     let mut pieces = cut(value, limit);
-    if pieces.len() == 1 && value.starts_with(marker) {
+    if pieces.len() == 1 && value.starts_with(MARKER) {
         pieces.push("");
     }
     if pieces.len() > MOST_PARTS {
@@ -156,7 +154,7 @@ pub(super) fn write(
                 return Err(e);
             }
         }
-        let head = format!("{marker}{}", pieces.len());
+        let head = format!("{MARKER}{}", pieces.len());
         if let Err(e) = entry(store, service, user).and_then(|entry| entry.set_password(&head)) {
             undo(store, service, user, before, pieces.len());
             return Err(e);
@@ -215,16 +213,11 @@ fn sweep(
 }
 
 /// Removes `user` and every part of it. An entry that is not there is already removed.
-pub(super) fn remove(
-    store: &CredentialStore,
-    service: &str,
-    user: &str,
-    marker: &str,
-) -> Result<()> {
+pub(super) fn remove(store: &CredentialStore, service: &str, user: &str) -> Result<()> {
     // A damaged head still has to go, with the parts it may have had; one that does not read
     // leaves the sweep to find them.
     let parts = match get(store, service, user) {
-        Ok(Some(head)) => count(marker, &head).map_or(MOST_PARTS, |parts| parts.unwrap_or(0)),
+        Ok(Some(head)) => count(&head).map_or(MOST_PARTS, |parts| parts.unwrap_or(0)),
         Ok(None) | Err(_) => 0,
     };
     sweep(store, service, user, 1, parts)?;
@@ -235,8 +228,6 @@ pub(super) fn remove(
 mod tests {
     use super::*;
     use keyring_core::mock::Store;
-
-    const MARKER: &str = "test-parts:";
 
     #[test]
     fn a_value_is_cut_where_it_fits_and_never_inside_a_character() {
@@ -257,33 +248,30 @@ mod tests {
     #[test]
     fn a_shorter_value_leaves_no_old_part_and_one_that_looks_like_a_head_is_kept_in_parts() {
         let store = Store::new().unwrap();
-        write(&*store, "svc", "name", MARKER, Some(4), "0123456789ab").unwrap();
-        write(&*store, "svc", "name", MARKER, Some(4), "01").unwrap();
+        write(&*store, "svc", "name", Some(4), "0123456789ab").unwrap();
+        write(&*store, "svc", "name", Some(4), "01").unwrap();
         assert!(get(&*store, "svc", "name#1").unwrap().is_none());
+        assert_eq!(read(&*store, "svc", "name").unwrap().as_deref(), Some("01"));
+        write(&*store, "svc", "name", None, "mailo-parts:9").unwrap();
         assert_eq!(
-            read(&*store, "svc", "name", MARKER).unwrap().as_deref(),
-            Some("01")
-        );
-        write(&*store, "svc", "name", MARKER, None, "test-parts:9").unwrap();
-        assert_eq!(
-            read(&*store, "svc", "name", MARKER).unwrap().as_deref(),
-            Some("test-parts:9")
+            read(&*store, "svc", "name").unwrap().as_deref(),
+            Some("mailo-parts:9")
         );
     }
 
     #[test]
     fn a_missing_part_is_an_error_not_a_shorter_value() {
         let store = Store::new().unwrap();
-        write(&*store, "svc", "name", MARKER, Some(4), "0123456789ab").unwrap();
+        write(&*store, "svc", "name", Some(4), "0123456789ab").unwrap();
         entry(&*store, "svc", "name#2")
             .unwrap()
             .delete_credential()
             .unwrap();
         assert!(matches!(
-            read(&*store, "svc", "name", MARKER),
+            read(&*store, "svc", "name"),
             Err(Error::BadDataFormat(..))
         ));
-        remove(&*store, "svc", "name", MARKER).unwrap();
+        remove(&*store, "svc", "name").unwrap();
         assert!(get(&*store, "svc", "name#3").unwrap().is_none());
     }
 }

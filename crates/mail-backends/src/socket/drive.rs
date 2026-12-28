@@ -28,7 +28,8 @@ pub const WIND_DOWN: Duration = Duration::from_secs(60);
 ///
 /// Returns the machine's output, or the failure that stopped it. On cancellation the machine is
 /// given one chance to finish cleanly — that is what `IoReady::Interrupt` is for — and is then
-/// abandoned if it asks for more work. Silence longer than [`QUIET`] is
+/// abandoned if it asks for more work. A machine that [`Machine::holds`] is not stopped until it no
+/// longer does. Silence longer than [`QUIET`] is
 /// [`NetError::Stalled`].
 pub async fn drive<M: Machine>(
     machine: &mut M,
@@ -75,12 +76,15 @@ pub async fn drive_within<M: Machine>(
                 break;
             }
 
+            // One that is handing something over is let finish: stopped there, nobody would know
+            // whether the server had taken it.
+            let stops = !winding_down && !machine.holds();
             // Cancellation is checked against the transport, not around the whole loop: a
             // machine parked in IDLE is blocked precisely here, and that is where it must be
             // reachable.
             let outcome = tokio::select! {
                 biased;
-                () = cancel.cancelled(), if !winding_down => {
+                () = cancel.cancelled(), if stops => {
                     winding_down = true;
                     Some(IoReady::Interrupt)
                 }

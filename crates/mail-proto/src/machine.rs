@@ -72,4 +72,10 @@ pub trait Machine {
 
     /// Advance on the result of a previously-returned [`IoNeed`].
     fn feed(&mut self, ready: IoReady) -> Progress<Self::Out>;
+
+    /// Whether the machine has to be let finish what it is in the middle of, so that
+    /// [`IoReady::Interrupt`] waits: stopped here, nobody would know whether the server did it.
+    fn holds(&self) -> bool {
+        false
+    }
 }

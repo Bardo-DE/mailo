@@ -93,12 +93,14 @@ pub fn destination(text: &str, href: &str) -> Destination {
     let Some(reg) = registered(&host) else {
         return Destination::Other(href.to_owned());
     };
-    if let Some(claims) = named_domain(text) {
-        // A link wrapped by Microsoft's Safe Links is judged by the address it wraps.
-        let goes_to = wrapped(&host, href).unwrap_or_else(|| reg.clone());
-        if claims != goes_to && !one_brand(&claims, &goes_to) {
-            return Destination::Lies { goes_to, claims };
-        }
+    // A link a mail filter wrapped in its own is judged by the address it wraps.
+    let goes_to = wrapped(&host, href).unwrap_or_else(|| reg.clone());
+    // Every domain the text names, so one naming the true target cannot vouch for another.
+    if let Some(claims) = named_domains(text)
+        .into_iter()
+        .find(|claims| *claims != goes_to && !one_brand(claims, &goes_to))
+    {
+        return Destination::Lies { goes_to, claims };
     }
     let sub = host[..host.len() - reg.len()].to_owned();
     Destination::Web {
@@ -109,12 +111,30 @@ pub fn destination(text: &str, href: &str) -> Destination {
     }
 }
 
-/// The registered domain a Safe Links address wraps, from its `url` parameter.
+/// The registered domain a mail filter's address wraps: Microsoft's Safe Links, in its `url`
+/// parameter, or Proofpoint's URL Defense, in version 2's `u` parameter (`-` written for `%` and
+/// `_` for `/`) or between version 3's `__` marks.
 fn wrapped(host: &str, href: &str) -> Option<String> {
-    host.strip_suffix(".safelinks.protection.outlook.com")?;
-    // An address that does not parse wraps nothing, and is judged as it stands.
-    let outer = url::Url::parse(href).ok()?;
-    let (_, inner) = outer.query_pairs().find(|(name, _)| name == "url")?;
+    let parameter = |wanted: &str| {
+        // An address that does not parse wraps nothing, and is judged as it stands.
+        let outer = url::Url::parse(href).ok()?;
+        let (_, value) = outer.query_pairs().find(|(name, _)| name == wanted)?;
+        Some(value.into_owned())
+    };
+    let inner = if host.ends_with(".safelinks.protection.outlook.com") {
+        parameter("url")?
+    } else if host != "urldefense.com" && host != "urldefense.proofpoint.com" {
+        return None;
+    } else if let Some((_, rest)) = href.split_once("/v3/__") {
+        rest.split_once("__;")?.0.to_owned()
+    } else if href.contains("/v2/url?") {
+        let coded = parameter("u")?.replace('-', "%").replace('_', "/");
+        percent_encoding::percent_decode_str(&coded)
+            .decode_utf8_lossy()
+            .into_owned()
+    } else {
+        return None;
+    };
     let (_, host, _) = split_url(&inner)?;
     registered(&host)
 }
@@ -126,8 +146,9 @@ fn one_brand(a: &str, b: &str) -> bool {
         .any(|brand| brand.domains.iter().any(|d| d == a) && brand.domains.iter().any(|d| d == b))
 }
 
-/// `(scheme, host, path)` of an `http` or `https` URL. The host is lower-cased, and the
-/// userinfo is dropped: in `https://paypal.com@evil.example/` the host is `evil.example`.
+/// `(scheme, host, path)` of an `http` or `https` URL. The host is lower-cased and without the
+/// dot that may end a full name, and the userinfo is dropped: in
+/// `https://paypal.com@evil.example/` the host is `evil.example`.
 fn split_url(href: &str) -> Option<(String, String, String)> {
     let (scheme, rest) = href.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
@@ -145,18 +166,21 @@ fn split_url(href: &str) -> Option<(String, String, String)> {
         None => host.split(':').next().unwrap_or(host),
     };
     let path = path.split(['?', '#']).next().unwrap_or("").to_owned();
-    Some((scheme, host.to_ascii_lowercase(), path))
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    Some((scheme, host, path))
 }
 
-/// The registered domain the text of a link names, if it names one.
+/// The registered domains the text of a link names, in the order it names them.
 ///
 /// A word that looks like a host — labels and dots, ending in a suffix the list knows — after
 /// any scheme and before any path. "Click here" names none; "g00gle.com/verify" names
-/// `g00gle.com`.
-fn named_domain(text: &str) -> Option<String> {
-    text.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '(' | ')' | ','))
+/// `g00gle.com`. Characters that are not drawn are read past, as the person's eye does.
+fn named_domains(text: &str) -> Vec<String> {
+    let drawn: String = text.chars().filter(|c| !is_ignorable(*c)).collect();
+    drawn
+        .split(parts_words)
         .filter_map(|word| {
-            let word = word.trim_matches(|c: char| matches!(c, '.' | ':' | ';' | '!' | '?'));
+            let word = word.trim_matches(|c: char| !c.is_alphanumeric());
             // Written as an address, it is one whatever it ends in.
             let written = word.contains("://") || word.starts_with("www.");
             let word = word
@@ -178,7 +202,55 @@ fn named_domain(text: &str) -> Option<String> {
                 .then(|| registered(word))
                 .flatten()
         })
-        .next()
+        .collect()
+}
+
+/// Whether `c` ends the word before it: a space, a comma, a quote, a bracket, a dash or an
+/// ellipsis. Not the dot or the hyphen, which a host is written with.
+fn parts_words(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            ',' | '"'
+                | '\''
+                | '`'
+                | '<'
+                | '>'
+                | '('
+                | ')'
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | '|'
+                | '\u{00AB}'
+                | '\u{00BB}'
+                | '\u{2013}'..='\u{2014}'
+                | '\u{2018}'..='\u{201F}'
+                | '\u{2026}'
+                | '\u{2039}'..='\u{203A}'
+                | '\u{3001}'..='\u{3002}'
+                | '\u{3008}'..='\u{3011}'
+                | '\u{FF08}'..='\u{FF09}'
+        )
+}
+
+/// Whether `c` is drawn as nothing: a format character, or another of Unicode's default
+/// ignorable code points (fillers and variation selectors).
+fn is_ignorable(c: char) -> bool {
+    crate::attach::is_format(c)
+        || matches!(
+            c,
+            '\u{034F}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFF8}'
+                | '\u{E0000}'..='\u{E0FFF}'
+        )
 }
 
 #[cfg(test)]

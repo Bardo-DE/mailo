@@ -80,6 +80,17 @@ impl SendState {
         }
     }
 
+    /// Whether the outbox still holds a submission of the draft: queued, held for later, on its
+    /// way, or failed in any way but for good, which alone drops it. What leaves was sealed when
+    /// it was queued, so such a draft is not written until the send is cancelled.
+    pub fn in_outbox(&self) -> bool {
+        match self {
+            SendState::Queued | SendState::Scheduled { .. } | SendState::Sending => true,
+            SendState::Failed { retry, .. } => !retry.gives_up(),
+            SendState::Editing | SendState::Sent { .. } => false,
+        }
+    }
+
     /// A send that failed and needs the person: it is not tried again by itself
     /// ([`Retry::tries_again`]). A failure that is tried again is still waiting to leave.
     pub fn not_sent(&self) -> bool {
@@ -163,6 +174,7 @@ mod reply_tests {
             (failed(Retry::NeedsReauth), Some(ReplyStands::Failed)),
             (failed(Retry::NeedsGrant), Some(ReplyStands::Failed)),
             (failed(Retry::Fatal), Some(ReplyStands::Failed)),
+            (failed(Retry::Unanswered), Some(ReplyStands::Failed)),
             (
                 SendState::Sent {
                     at: at(1),
@@ -486,6 +498,31 @@ mod tests {
                 raw: BlobHash::of(b"raw message"),
             },
             attachments: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_outbox_holds_a_send_until_it_leaves_or_fails_for_good() {
+        let failed = |retry| SendState::Failed {
+            reason: "no".to_owned(),
+            retry,
+        };
+        let cases = [
+            (SendState::Editing, false),
+            (SendState::Queued, true),
+            (SendState::Sending, true),
+            (failed(Retry::Now), true),
+            (
+                failed(Retry::After(std::time::Duration::from_secs(5))),
+                true,
+            ),
+            (failed(Retry::NeedsReauth), true),
+            (failed(Retry::NeedsGrant), true),
+            (failed(Retry::Fatal), false),
+            (failed(Retry::Unanswered), false),
+        ];
+        for (state, want) in cases {
+            assert_eq!(state.in_outbox(), want, "{state:?}");
         }
     }
 

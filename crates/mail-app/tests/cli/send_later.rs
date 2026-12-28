@@ -145,6 +145,7 @@ mod parsing {
         let send = |at: &[&str]| cli::Command::Send {
             draft: id,
             at: at.iter().map(|w| (*w).to_owned()).collect(),
+            without_encryption: false,
         };
         let cases = [
             (format!("send {id}"), send(&[])),
@@ -155,6 +156,14 @@ mod parsing {
                 send(&["2026-09-25", "09:00"]),
             ),
             (format!("unsend {id}"), cli::Command::Unsend { draft: id }),
+            (
+                format!("send {id} --without-encryption"),
+                cli::Command::Send {
+                    draft: id,
+                    at: Vec::new(),
+                    without_encryption: true,
+                },
+            ),
         ];
         for (line, want) in cases {
             assert_eq!(crate::cli_mail::parse(&args(&line)), Ok(want), "{line}");
@@ -273,6 +282,51 @@ mod sending_later {
         );
     }
 
+    /// Encryption comes off only when the flag says so, and only for a send that happens.
+    #[tokio::test]
+    async fn a_send_without_a_key_is_refused_until_encryption_is_taken_off_by_name() {
+        let (store, _dir) = seeded().await;
+        let draft = a_draft(&store).await;
+        let encrypted = Draft {
+            openpgp: Some(Mode::Encrypt),
+            ..draft.clone()
+        };
+        save_draft(&store, &encrypted).await;
+        let send = |at: &[&str], without_encryption| cli::Command::Send {
+            draft: draft.id,
+            at: at.iter().map(|w| (*w).to_owned()).collect(),
+            without_encryption,
+        };
+        let asked = async || {
+            let stored = stored_draft(&store, draft.id).await.expect("stored");
+            (stored.openpgp, stored.state)
+        };
+
+        let refused = exercise(&store, &send(&[], false)).await.unwrap_err();
+        assert!(refused.contains("--without-encryption"), "{refused}");
+        assert_eq!(asked().await, (Some(Mode::Encrypt), SendState::Editing));
+
+        // Refused while the message is being made, with encryption already taken off it there:
+        // the draft still asks to be encrypted, and nothing at all is queued.
+        let nobody = Draft {
+            to: Vec::new(),
+            ..encrypted.clone()
+        };
+        save_draft(&store, &nobody).await;
+        exercise(&store, &send(&[], true)).await.unwrap_err();
+        assert_eq!(asked().await, (Some(Mode::Encrypt), SendState::Editing));
+        let ever = now() + jiff::SignedDuration::from_hours(24 * 365);
+        assert!(
+            mail_core::fixtures::seed::outbox_due(&store, &acct_account(), ever)
+                .await
+                .is_empty()
+        );
+        save_draft(&store, &encrypted).await;
+
+        exercise(&store, &send(&[], true)).await.unwrap();
+        assert_eq!(asked().await, (None, SendState::Queued));
+    }
+
     #[tokio::test]
     async fn the_command_reads_the_time_the_way_snooze_does() {
         let (store, _dir) = seeded().await;
@@ -282,6 +336,7 @@ mod sending_later {
             &cli::Command::Send {
                 draft: draft.id,
                 at: vec!["+2h".to_owned()],
+                without_encryption: false,
             },
         )
         .await

@@ -34,6 +34,7 @@ fn a_signed_manifest_under_its_tag_is_read() {
         &signed(&key, MANIFEST.as_bytes()),
         &key.verifying_key(),
         "preview-42",
+        Channel::Preview,
     )
     .expect("it verifies");
     assert_eq!(read.build, 42);
@@ -54,7 +55,13 @@ fn a_manifest_not_signed_as_found_is_refused() {
     let public = key.verifying_key();
     let changed = MANIFEST.replace("\"build\":42", "\"build\":43");
     assert_eq!(
-        manifest::verify(changed.as_bytes(), &good, &public, "preview-42"),
+        manifest::verify(
+            changed.as_bytes(),
+            &good,
+            &public,
+            "preview-42",
+            Channel::Preview
+        ),
         Err(Failure::Signature)
     );
     assert_eq!(
@@ -62,16 +69,46 @@ fn a_manifest_not_signed_as_found_is_refused() {
             MANIFEST.as_bytes(),
             &signed(&other, MANIFEST.as_bytes()),
             &public,
-            "preview-42"
+            "preview-42",
+            Channel::Preview
         ),
         Err(Failure::Signature)
     );
     assert_eq!(
-        manifest::verify(MANIFEST.as_bytes(), "not base64!", &public, "preview-42"),
+        manifest::verify(
+            MANIFEST.as_bytes(),
+            "not base64!",
+            &public,
+            "preview-42",
+            Channel::Preview
+        ),
         Err(Failure::Signature)
     );
     assert!(matches!(
-        manifest::verify(MANIFEST.as_bytes(), &good, &public, "preview-41"),
+        manifest::verify(
+            MANIFEST.as_bytes(),
+            &good,
+            &public,
+            "preview-41",
+            Channel::Preview
+        ),
+        Err(Failure::Manifest(_))
+    ));
+}
+
+/// A manifest for another channel than the one asked for is refused, however well signed.
+#[test]
+fn a_manifest_of_another_channel_is_refused() {
+    let key = test_key();
+    let signature = signed(&key, MANIFEST.as_bytes());
+    assert!(matches!(
+        manifest::verify(
+            MANIFEST.as_bytes(),
+            &signature,
+            &key.verifying_key(),
+            "preview-42",
+            Channel::Stable
+        ),
         Err(Failure::Manifest(_))
     ));
 }

@@ -97,7 +97,7 @@ pub fn reconnect(failures: u32, retry: &Retry, floor: Duration) -> Reconnect {
             wait: BACKOFF_CEILING,
             nudge: Some(Event::Start(Trigger::Poll)),
         },
-        Retry::Fatal => Reconnect {
+        Retry::Fatal | Retry::Unanswered => Reconnect {
             wait: BACKOFF_CEILING,
             nudge: None,
         },

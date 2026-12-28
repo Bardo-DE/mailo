@@ -27,7 +27,8 @@ use mail_logic::profile::{Profile, ProfileId};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-const FILE_NAME: &str = "profiles.json";
+/// The registry's file, in the data directory.
+pub const FILE_NAME: &str = "profiles.json";
 
 /// Held alone while the registry is edited.
 const EDIT_LOCK: &str = "profiles.lock";

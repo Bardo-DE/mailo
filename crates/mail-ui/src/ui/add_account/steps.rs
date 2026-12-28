@@ -9,7 +9,7 @@ use mail_logic::password::Password;
 use mail_ui_kit::common::refusal;
 use mail_ui_kit::provider_chip::{MarkAt, style_of_mark};
 use mail_ui_model::add_account::flow::{
-    Choice, Event, Failure, Fault, Page, Step, Takes, Toward, listed,
+    Choice, Event, Failure, Fault, Page, Step, Takes, Toward, Why, listed,
 };
 use mail_ui_model::add_account::form::{
     Edit, Field, Problem, Protocol, Security, ServerForm, Servers, Side, Wrong,
@@ -61,7 +61,9 @@ pub(super) fn draw(step: &Step, choices: &[Choice], send: Callback<Event>) -> El
             password,
             refused,
         } => sign_in(choice, address, password.as_ref(), refused.as_deref(), send),
-        Step::Servers { choice, form, .. } => servers(choice, form, send),
+        Step::Servers {
+            choice, form, why, ..
+        } => servers(choice, form, *why, send),
         Step::Browser {
             choice,
             page: Some(page),
@@ -206,7 +208,7 @@ fn sign_in(
     }
 }
 
-fn servers(choice: &Choice, form: &ServerForm, send: Callback<Event>) -> Element {
+fn servers(choice: &Choice, form: &ServerForm, why: Why, send: Callback<Event>) -> Element {
     let problem = form.problem();
     let submit = submit_when(problem.is_none(), send);
     let edit = Callback::new(move |edit| send.call(Event::Server(edit)));
@@ -229,6 +231,9 @@ fn servers(choice: &Choice, form: &ServerForm, send: Callback<Event>) -> Element
             mark: Some(mark(choice, MarkAt::Header)),
             send,
             body: rsx! {
+                if why == Why::Unvouched {
+                    div { class: css::add_account_caption, role: "alert", {errors::CHECK_THE_SERVERS} }
+                }
                 Form {
                     FormSection { title: headers::INCOMING.to_owned(),
                         FieldRow { label: fields::SERVER_TYPE, layout: RowLayout::Form,
@@ -274,6 +279,9 @@ fn servers(choice: &Choice, form: &ServerForm, send: Callback<Event>) -> Element
                 }
             },
             actions: form_actions(problem.is_none(), send),
+            // Escape works at once, and Return sends nothing: the one that sent the step before,
+            // pressed twice, must not send the password to servers nobody has read.
+            holds_keyboard: true,
         }
     }
 }
@@ -310,12 +318,17 @@ fn browser(choice: &Choice, page: &Page, send: Callback<Event>) -> Element {
 
 fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element {
     let retries = failure.fault.retries();
+    let no_client = failure.fault == Fault::NoClient;
+    let title = match failure.fault {
+        Fault::Keyring => titles::not_finished(&spoken(choice)),
+        _ => titles::not_added(&spoken(choice)),
+    };
     rsx! {
         Frame {
-            title: titles::not_added(&spoken(choice)),
+            title,
             send,
             body: rsx! {
-                div { class: css::add_account_caption, role: "alert", {sentence(failure.fault)} }
+                div { class: css::add_account_caption, role: "alert", {sentence(failure.fault, choice)} }
                 if let Some(detail) = &failure.detail {
                     // What the sentence leaves out: the server's own words.
                     p { class: css::add_account_detail, role: "alert", "{detail}" }
@@ -326,6 +339,13 @@ fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element 
                 if retries {
                     Press { label: controls::CANCEL, event: Pressed::Cancel, send }
                     Press { label: controls::TRY_AGAIN, answers: Answers::Return, landing: true, event: Pressed::Retry, send }
+                } else if no_client {
+                    if choice.app_password {
+                        Press { label: controls::USE_APP_PASSWORD, event: Pressed::UseAppPassword, send }
+                    } else {
+                        Press { label: controls::DONE, event: Pressed::Cancel, send }
+                    }
+                    Press { label: controls::OPEN_INSTRUCTIONS, answers: Answers::Return, landing: true, event: Pressed::OpenGuide, send }
                 } else {
                     Press { label: controls::DONE, answers: Answers::Return, landing: true, event: Pressed::Cancel, send }
                 }
@@ -351,6 +371,8 @@ enum Pressed {
     Back,
     Retry,
     Cancel,
+    OpenGuide,
+    UseAppPassword,
 }
 
 impl From<Pressed> for Event {
@@ -361,6 +383,8 @@ impl From<Pressed> for Event {
             Pressed::Back => Event::Back,
             Pressed::Retry => Event::Retry,
             Pressed::Cancel => Event::Cancel,
+            Pressed::OpenGuide => Event::OpenGuide,
+            Pressed::UseAppPassword => Event::UseAppPassword,
         }
     }
 }
@@ -374,7 +398,7 @@ fn Frame(
     send: Callback<Event>,
     body: Element,
     actions: Element,
-    // The column takes the keyboard as it mounts, for a step where no button should.
+    // The column takes the keyboard as it mounts, for a step where no field or button should.
     #[props(default)] holds_keyboard: bool,
 ) -> Element {
     rsx! {
@@ -604,15 +628,18 @@ fn protocol_word(protocol: Protocol) -> &'static str {
     }
 }
 
-fn sentence(fault: Fault) -> &'static str {
-    match fault {
+fn sentence(fault: Fault, choice: &Choice) -> String {
+    let said = match fault {
+        Fault::NoClient => return errors::needs_client_id(&spoken(choice)),
         Fault::Refused => errors::SIGN_IN_REFUSED,
         Fault::Unreachable => errors::SERVER_UNREACHABLE,
         Fault::Unreadable => errors::ANSWER_UNREADABLE,
-        Fault::NoClient => errors::NO_SIGN_IN_CLIENT,
         Fault::Forbidden => errors::SIGN_IN_FORBIDDEN,
         Fault::Unsaved => errors::ACCOUNT_NOT_SAVED,
-    }
+        Fault::Keyring => errors::KEYRING_NOT_REACHED,
+        Fault::Elsewhere => errors::ADDRESS_ELSEWHERE,
+    };
+    said.to_owned()
 }
 
 /// What `choice` is called in a sentence.

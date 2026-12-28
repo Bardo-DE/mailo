@@ -903,6 +903,7 @@ fn remote_types_round_trip() {
             Retry::After(Duration::from_millis(1_500)),
             Retry::NeedsReauth,
             Retry::Fatal,
+            Retry::Unanswered,
         ],
     );
 }
@@ -1471,6 +1472,8 @@ fixtures! {
         Retry::NeedsReauth,
         Retry::Fatal,
     ],
+    // Added after `retries.json` was frozen.
+    "retry_unanswered.json" => Retry = Retry::Unanswered,
     "filters.json" => Vec<Filter> = filters(),
     "view.json" => View = view(),
     "query.json" => Query = query(),

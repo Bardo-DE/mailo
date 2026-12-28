@@ -192,10 +192,45 @@ fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
     }
 }
 
+/// A self-signed certificate made for the tests, standing for a mark authority's root: with it
+/// as the person's `bimi-roots.pem`, Viewing draws Brand logos.
+const TEST_ROOT: &str = "\
+-----BEGIN CERTIFICATE-----\n\
+MIIBlTCCATugAwIBAgIUOCT2Am6KdTnXYfCTneIau0XndmYwCgYIKoZIzj0EAwIw\n\
+HzEdMBsGA1UEAwwUbWFpbG8gdGVzdCBtYXJrIHJvb3QwIBcNMjYxMjI4MTg0OTQz\n\
+WhgPMjEyNjEyMDQxODQ5NDNaMB8xHTAbBgNVBAMMFG1haWxvIHRlc3QgbWFyayBy\n\
+b290MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2Snj8EpcUC5PbAF9KpqQppXU\n\
+R5ZM4gdyoM5H77fzpSzOyLsa3gKCUbryWsMdN727Jm5qHd1aVYleMvk9EX4nzaNT\n\
+MFEwHQYDVR0OBBYEFE8/ToyzBBeFSm5chYmxHn21qGZcMB8GA1UdIwQYMBaAFE8/\n\
+ToyzBBeFSm5chYmxHn21qGZcMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwID\n\
+SAAwRQIgZZVtpNkHG+DGL9ZnWaMh/MzIR/YCCCfxg9d2ES1spX0CIQCtB6XNa27i\n\
+QthdHE5qSK1M5Cw4q28bwV6pskRzkjKZXQ==\n\
+-----END CERTIFICATE-----\n\
+";
+
+/// Brand logos is drawn only where there is a root to check a logo against.
+#[tokio::test]
+async fn brand_logos_is_drawn_only_with_a_root_to_check_against() {
+    let built = work().await;
+    let (dom, _) = opened_on(&built, PageId::VIEWING).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(
+        page.contains("Prefer plain text"),
+        "Viewing is drawn: {page}"
+    );
+    assert!(!page.contains("Brand logos"), "{page}");
+
+    std::fs::write(built.dirs.config.join("bimi-roots.pem"), TEST_ROOT).expect("the roots");
+    let (dom, _) = opened_on(&built, PageId::VIEWING).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(page.contains("Brand logos"), "{page}");
+}
+
 /// The pages' controls each write `settings.toml`: two switches, on the pages that hold them.
 #[tokio::test]
 async fn page_controls_write_settings_toml() {
     let built = work().await;
+    std::fs::write(built.dirs.config.join("bimi-roots.pem"), TEST_ROOT).expect("the roots");
     let (mut dom, seen) = opened_on(&built, PageId::VIEWING).await;
     assert_eq!(
         stored(&built).reading.brand_logos,
@@ -344,7 +379,7 @@ const PAGES: &[(PageId, &str)] = &[
     (PageId::SPACES, mail_ui_model::copy::controls::NEW_SPACE_ROW),
     (PageId::PROFILES, "id=\"profiles-pane\""),
     (PageId::COMPOSING, "Check spelling"),
-    (PageId::VIEWING, "Brand logos"),
+    (PageId::VIEWING, "Prefer plain text"),
     (PageId::NOTIFICATIONS, "aria-label=\"Notifications\""),
     (PageId::PRIVACY, "Load remote images"),
     (PageId::JUNK_MAIL, "Filter junk mail"),

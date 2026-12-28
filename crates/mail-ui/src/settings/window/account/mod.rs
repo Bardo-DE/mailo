@@ -326,7 +326,8 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
     let account = row.id.clone();
     // Whether the account waits for the person: the first window knows, and says so to this one.
     let waiting = use_needs();
-    // How many messages the account holds offline, read while the removal is asked for.
+    // How many messages the account holds offline, and how many drafts not sent, read while the
+    // removal is asked for.
     let offline = use_resource({
         let account = account.clone();
         move || {
@@ -334,20 +335,27 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
             let account = account.clone();
             async move {
                 if !asking {
-                    return 0;
+                    return (0, 0);
                 }
                 let Some(client) = mail_ui_kit::live::try_client() else {
-                    return 0;
+                    return (0, 0);
                 };
-                client
+                let unsent = client
+                    .stored()
+                    .unsent(account.clone())
+                    .await
+                    // A count that cannot be read is none held.
+                    .unwrap_or_default();
+                let held = client
                     .stored()
                     .offline(account)
                     .await
-                    // A count that cannot be read is none held.
+                    // Likewise.
                     .ok()
                     .map_or(0, |offline| {
                         usize::try_from(offline.messages).unwrap_or(usize::MAX)
-                    })
+                    });
+                (held, unsent)
             }
         }
     });
@@ -364,8 +372,13 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
         _ => None,
     };
     let asking = (step == AccountStep::Asking(account.clone())).then(|| {
-        let held = (*offline.read()).unwrap_or(0);
-        words::asking(&row.address, held, &row.plan.incoming)
+        // Not read yet is none, until it is.
+        let (held, unsent) = (*offline.read()).unwrap_or((0, 0));
+        // Read as asked: the rows above change it. No config directory is the default.
+        let remove = try_consume_context::<mail_ui_kit::appearance::WindowDirs>()
+            .map(|dirs| mail_core::client::offline::load(&dirs.config).remove_of(&row.id))
+            .unwrap_or_default();
+        words::asking(&row.address, held, unsent, &row.plan.incoming, remove)
     });
     let removing = if matches!(&step, AccountStep::Removing(_)) {
         Availability::Busy

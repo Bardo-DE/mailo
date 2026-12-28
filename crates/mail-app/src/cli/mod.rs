@@ -51,6 +51,7 @@ pub mod receipt;
 pub mod remedy;
 pub mod rules;
 mod search;
+mod send;
 pub mod session;
 pub mod settings;
 pub mod signature;
@@ -269,30 +270,18 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::replied(&draft))
         }
-        // The terminal is asked for a passphrase only if the draft is signed or encrypted with a
-        // protected key.
-        Command::Send { draft, at } if at.is_empty() => mail_core::compose::send(
-            store,
-            &signing,
-            &|fingerprint| pgp::terminal_passphrase(&env, fingerprint),
-            *draft,
-            now,
-        )
-        .await
-        .map(|(draft, post)| compose::queued(&draft, &post))
-        .map_err(remedy::error),
-        Command::Send { draft, at } => mail_core::compose::send_later(
-            store,
-            &signing,
-            &|fingerprint| pgp::terminal_passphrase(&env, fingerprint),
-            *draft,
-            &at.join(" "),
-            now,
-            &TimeZone::system(),
-        )
-        .await
-        .map(|held| compose::scheduled(&held, now, &TimeZone::system(), clock))
-        .map_err(remedy::error),
+        Command::Send {
+            draft,
+            at,
+            without_encryption,
+        } => {
+            let sending = send::Sending {
+                draft: *draft,
+                at,
+                without_encryption: *without_encryption,
+            };
+            send::send(store, &signing, &env, sending, now, clock).await
+        }
         Command::Unsend { draft } => {
             let mut write = store.write().await.map_err(remedy::error)?;
             let back = mail_core::compose::unsend(&mut write, *draft, now)

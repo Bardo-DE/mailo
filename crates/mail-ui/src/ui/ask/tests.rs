@@ -2,7 +2,7 @@
 
 use super::open_thread;
 use crate::ui::app::App;
-use crate::ui::fixtures::{dispatching, realistic, rebuild_into, settle_quiet, thread_like};
+use crate::ui::fixtures::{dispatching, empty, realistic, rebuild_into, settle_quiet, thread_like};
 use dioxus::core::VirtualDom;
 use mail_core::client::testing::Store;
 use mail_domain::ThreadId;
@@ -208,6 +208,18 @@ async fn a_window_started_from_a_mailto_link_opens_the_composer_on_its_draft() {
         composing.contains(subject) && composing.contains(chip),
         "the composer is not on the link's draft:\n{composing}"
     );
+}
+
+/// A `mailto:` link with no account to send from gets Compose's alert, not an error.
+#[tokio::test]
+async fn a_mailto_link_with_no_account_offers_to_add_one() {
+    let (store, _dir) = empty().await;
+    let Some(link) = Mailto::parse("mailto:someone@example.org") else {
+        panic!("not read as a mailto link");
+    };
+    let alert = "No account to send from";
+    let page = started_on(&store, Open::new(link, None), alert).await;
+    assert!(page.contains(alert), "{page}");
 }
 
 /// A window started on an archive files the conversation, says so with an Undo, and the Undo puts

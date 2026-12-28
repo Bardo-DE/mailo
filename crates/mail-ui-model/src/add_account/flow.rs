@@ -12,8 +12,10 @@
 
 use super::form::{Edit, ServerForm};
 use mail_core::client::Credential;
+use mail_core::client::discover::Standing;
 use mail_domain::OAuthIssuer;
-use mail_domain::providers::{ProviderId, Providers};
+use mail_domain::presets::{self, Manual};
+use mail_domain::providers::{Passwords, Provider, ProviderId, Providers, SignIn as Signs};
 use mail_logic::account::Setup;
 use mail_logic::password::Password;
 use std::sync::Arc;
@@ -37,6 +39,9 @@ pub struct Choice {
     pub takes: Takes,
     /// The domains its own addresses are at. The row that takes any address has none.
     pub domains: Vec<String>,
+    /// Whether an app password signs its accounts in too, over IMAP, where there is no client to
+    /// sign them in in the browser with.
+    pub app_password: bool,
 }
 
 impl Choice {
@@ -59,6 +64,8 @@ pub enum Looked {
     Found {
         setup: Box<Setup>,
         auth: Auth,
+        /// Whether its servers are shown before the password is sent to them.
+        standing: Standing,
     },
     /// Nothing usable is published: the servers are typed.
     Ask,
@@ -77,8 +84,12 @@ pub enum Fault {
     NoClient,
     /// The provider does not let an account like this in.
     Forbidden,
-    /// The sign-in was good and the account could not be kept.
+    /// The account could not be kept.
     Unsaved,
+    /// The keyring is locked, or there is none, so the account's secret was not kept.
+    Keyring,
+    /// The address is at another provider than the one picked, so nothing was tried.
+    Elsewhere,
 }
 
 impl Fault {
@@ -104,6 +115,15 @@ impl From<Fault> for Failure {
     }
 }
 
+/// Why the servers are typed, or read, by the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// The domain publishes none.
+    Unpublished,
+    /// Unsigned DNS named them, and nothing is sent until the person has seen them.
+    Unvouched,
+}
+
 /// The step on screen.
 #[derive(Debug, Default)]
 pub enum Step {
@@ -124,6 +144,7 @@ pub enum Step {
         address: String,
         password: Password,
         form: ServerForm,
+        why: Why,
     },
     /// The address is being looked up.
     Looking {
@@ -183,6 +204,10 @@ pub enum Event {
     Back,
     Retry,
     Cancel,
+    /// The page that says how to get a client id.
+    OpenGuide,
+    /// Sign in with an app password, where the browser sign-in has no client.
+    UseAppPassword,
     Looked(Looked),
     /// The browser sign-in has its page.
     Page(String),
@@ -343,13 +368,14 @@ impl Flow {
                     ..
                 },
                 Event::Submit,
-            ) => sent(&providers, choice, address, password),
+            ) => sent(&providers, choice, address, password, now),
             (
                 Step::Servers {
                     choice,
                     address,
                     password,
                     form,
+                    why,
                 },
                 Event::Server(edit),
             ) => (
@@ -358,6 +384,7 @@ impl Flow {
                     address,
                     password,
                     form: form.edited(edit),
+                    why,
                 },
                 None,
             ),
@@ -367,6 +394,7 @@ impl Flow {
                     address,
                     password,
                     form,
+                    why,
                 },
                 Event::Submit,
             ) => {
@@ -381,6 +409,7 @@ impl Flow {
                                 address,
                                 password,
                                 form,
+                                why,
                             },
                             None,
                         )
@@ -504,6 +533,25 @@ impl Flow {
                 },
                 Event::Retry,
             ) if failure.fault.retries() => (asked(choice, address), None),
+            (step @ Step::Failed { .. }, Event::OpenGuide) => {
+                let open = matches!(&step, Step::Failed { failure, .. } if failure.fault == Fault::NoClient)
+                    .then(|| Do::OpenPage(mail_domain::app::SIGN_IN_GUIDE.to_owned()));
+                (step, open)
+            }
+            (
+                Step::Failed {
+                    choice,
+                    address,
+                    failure,
+                },
+                Event::UseAppPassword,
+            ) if failure.fault == Fault::NoClient && choice.app_password => {
+                let choice = Choice {
+                    takes: Takes::AppPassword,
+                    ..choice
+                };
+                (asked(choice, address), None)
+            }
             // Back is one form back: from the servers to the address and password, and from a
             // failure that asking again can change.
             (
@@ -590,12 +638,14 @@ fn asked(choice: Choice, address: String) -> Step {
 }
 
 /// The first form, sent: looked up when it is full, the address has the shape of one and it may
-/// be the provider's.
+/// be the provider's. An app password at a provider that otherwise signs in in the browser needs no
+/// lookup: its servers are the provider table's.
 fn sent(
     providers: &Providers,
     choice: Choice,
     address: String,
     password: Option<Password>,
+    now: jiff::Timestamp,
 ) -> (Step, Option<Do>) {
     let empty = |password: &Password| password.is_empty();
     if address.trim().is_empty() || password.as_ref().is_some_and(empty) {
@@ -624,19 +674,26 @@ fn sent(
     let address = address.trim().to_lowercase();
     // iCloud picked with a Gmail address (an Apple ID often is one) is a mistake to say, not an
     // address to follow to Google's sign-in.
-    match elsewhere(providers, &choice, &address) {
-        Some(said) => (
+    if let Some(said) = elsewhere(providers, &choice, &address) {
+        let failure = Failure {
+            fault: Fault::Elsewhere,
+            detail: Some(said),
+        };
+        return (
             Step::Failed {
                 choice,
                 address,
-                failure: Failure {
-                    fault: Fault::Refused,
-                    detail: Some(said),
-                },
+                failure,
             },
             None,
-        ),
-        None => {
+        );
+    }
+    match (
+        app_password_setup(providers, &choice, &address, now),
+        password,
+    ) {
+        (Some(setup), Some(password)) => add(choice, address, setup, Some(password), None),
+        (_, password) => {
             let look = Job::Look {
                 address: address.clone(),
             };
@@ -650,6 +707,36 @@ fn sent(
             )
         }
     }
+}
+
+/// The account `choice`'s app password makes at the provider's own servers, when it was picked
+/// over the browser sign-in the provider otherwise takes.
+fn app_password_setup(
+    providers: &Providers,
+    choice: &Choice,
+    address: &str,
+    now: jiff::Timestamp,
+) -> Option<Setup> {
+    if !(choice.app_password && choice.takes == Takes::AppPassword) {
+        return None;
+    }
+    let provider = providers.iter().find(|provider| provider.id == choice.id)?;
+    let manual = Manual {
+        imap: provider.imap.clone()?,
+        smtp: provider.smtp.clone()?,
+        login: None,
+    };
+    Some(Setup::Discovered(Box::new(presets::manual(
+        address, &manual, now,
+    ))))
+}
+
+/// Whether an app password signs `provider`'s accounts in beside its browser sign-in.
+pub(super) fn takes_app_password(provider: &Provider) -> bool {
+    matches!(provider.sign_in(), Signs::Browser(_))
+        && provider.passwords == Passwords::AppOnly
+        && provider.imap.is_some()
+        && provider.smtp.is_some()
 }
 
 /// What to say when `address` is at another provider's own domain than `picked`'s; `None` when
@@ -682,6 +769,7 @@ fn found(
             Looked::Found {
                 setup,
                 auth: Auth::Browser(issuer),
+                ..
             },
             _,
         ) => (
@@ -701,9 +789,33 @@ fn found(
             Looked::Found {
                 setup,
                 auth: Auth::Password,
+                standing,
             },
             Some(password),
-        ) => add(choice, address, *setup, Some(password), None),
+        ) => match standing {
+            Standing::Vouched => add(choice, address, *setup, Some(password), None),
+            // Nothing is sent: the servers are shown, and Continue adds them.
+            Standing::Unvouched => {
+                let domain = mail_core::client::discover::typed_domain(&address);
+                let found = match &*setup {
+                    Setup::Discovered(preset) => ServerForm::found(domain.clone(), &preset.plan),
+                    _ => None,
+                };
+                let form = kept_for(typed, &address)
+                    .or(found)
+                    .unwrap_or_else(|| ServerForm::guessed(domain));
+                (
+                    Step::Servers {
+                        choice,
+                        address,
+                        password,
+                        form,
+                        why: Why::Unvouched,
+                    },
+                    None,
+                )
+            }
+        },
         // The form asked for no password, and the account turns out to want one.
         (_, None) => (
             Step::SignIn {
@@ -716,17 +828,24 @@ fn found(
         ),
         (Looked::Ask, Some(password)) => (
             Step::Servers {
-                form: match typed {
-                    Some((of, form)) if *of == address => form.kept(),
-                    _ => ServerForm::guessed(mail_core::client::discover::typed_domain(&address)),
-                },
+                form: kept_for(typed, &address).unwrap_or_else(|| {
+                    ServerForm::guessed(mail_core::client::discover::typed_domain(&address))
+                }),
                 choice,
                 address,
                 password,
+                why: Why::Unpublished,
             },
             None,
         ),
     }
+}
+
+/// The servers last typed for `address`, when the last typed were for it.
+fn kept_for(typed: Option<&(String, ServerForm)>, address: &str) -> Option<ServerForm> {
+    typed
+        .filter(|(of, _)| of == address)
+        .map(|(_, form)| form.kept())
 }
 
 fn add(

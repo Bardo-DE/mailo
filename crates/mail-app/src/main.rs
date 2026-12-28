@@ -1,3 +1,4 @@
+use mail_app::startup::{self, Failure};
 use mail_core::Store;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -122,11 +123,16 @@ fn main() {
         }
     };
 
+    // Opened from an icon there is no terminal: what stops the run is also said on screen.
+    let windowed = start.is_some();
+
     let Some(roots) = roots() else {
-        eprintln!(
-            "cannot determine a data directory for this user (on Linux, set HOME or XDG_DATA_HOME)"
+        stop(
+            windowed,
+            "cannot determine a data directory for this user (on Linux, set HOME or XDG_DATA_HOME)",
+            &Failure::NoFolder,
+            1,
         );
-        std::process::exit(1);
     };
     // Every folder mailo keeps is its owner's alone, a folder an earlier version made included.
     // One that cannot be narrowed is said, and the run goes on: the mail is still the person's.
@@ -138,19 +144,16 @@ fn main() {
     let (chosen, _in_use) =
         match mail_core::profile::enter(&roots.data, profile.as_deref().unwrap_or("default")) {
             Ok(entered) => entered,
-            Err(e) => {
-                eprintln!("{}", mail_app::cli::remedy::told(&e));
-                std::process::exit(2);
-            }
+            Err(e) => stop(
+                windowed,
+                &mail_app::cli::remedy::told(&e),
+                &startup::of_profiles(&e, &roots.data),
+                2,
+            ),
         };
     // Every setting and every file the window keeps is the chosen Profile's own.
     let config = chosen.config_dir(&roots);
     let settings = mail_ui_model::settings::SettingsFile::in_dir(&config);
-    // The desktop's look belongs to the install that was here: another Profile starts with the
-    // defaults.
-    if chosen.id().is_default() {
-        mail_app::edge::bring_look(&settings, |name| std::env::var_os(name));
-    }
     environment.hours = mail_app::edge::hour_cycle(Some(&settings));
     mail_os::process::install_environment(environment);
     // The Profiles themselves are no one Profile's mail: done before any store is opened.
@@ -195,17 +198,23 @@ fn main() {
     let current = chosen.id().clone();
     mail_os::process::install_profile(chosen);
     if let Err(e) = std::fs::create_dir_all(&dirs.blobs) {
-        eprintln!("cannot create {}: {e}", dirs.blobs.display());
-        std::process::exit(1);
+        stop(
+            windowed,
+            &format!("cannot create {}: {e}", dirs.blobs.display()),
+            &startup::of_folder(&e, &dirs.blobs),
+            1,
+        );
     }
 
     // Opened once, on the process's runtime, before the handle over it is built.
     let store = match mail_os::process::block_on(Store::open(&dirs.db)) {
         Ok(store) => store,
-        Err(e) => {
-            eprintln!("cannot open {}: {e}", dirs.db.display());
-            std::process::exit(1);
-        }
+        Err(e) => stop(
+            windowed,
+            &format!("cannot open {}: {e}", dirs.db.display()),
+            &startup::of_store(&e, &dirs.db),
+            1,
+        ),
     };
 
     // OpenPGP keys kept before their dates were recorded have them read from their bytes, once.
@@ -237,18 +246,62 @@ fn main() {
         // The stored Spaces, or a first run over the accounts, written where the window
         // keeps them.
         let spaces = mail_ui_kit::space::boot(dirs.as_ref(), &ids, &legacy);
-        if let Err(why) = mail_app::window::open(
-            store,
-            spaces,
-            dirs,
-            start.unwrap_or_else(mail_ui_model::ask::Open::raise),
-            mail_core::client::profile::Profiles::new(roots, current),
-            Arc::new(recent_log),
-        ) {
+        let window = opening(move || {
+            mail_app::window::open(
+                store,
+                spaces,
+                dirs,
+                start.unwrap_or_else(mail_ui_model::ask::Open::raise),
+                mail_core::client::profile::Profiles::new(roots, current),
+                Arc::new(recent_log),
+            )
+        });
+        if let Err(why) = window {
             eprintln!("mailo: the window could not open: {why}");
+            // No window of its own can say so: the system's dialog.
+            say_in_dialog(&startup::words(&Failure::NoWindow(why)));
             std::process::exit(1);
         }
     }
+}
+
+/// End the run over `failure`: `line` on stderr, and, where the window was asked for, the reason on
+/// screen too.
+fn stop(windowed: bool, line: &str, failure: &Failure, code: i32) -> ! {
+    eprintln!("{line}");
+    if windowed {
+        let said = startup::words(failure);
+        if let Err(why) = opening(|| mail_ui::ui::run_stopped(said.clone())) {
+            eprintln!("mailo: the window could not open: {why}");
+            say_in_dialog(&said);
+        }
+    }
+    std::process::exit(code)
+}
+
+/// Run `window`, which opens a window and returns when it is closed, and say why when it failed.
+///
+/// The toolkit panics rather than returning where it cannot start at all (no display), so an
+/// unwind is caught here, at the one boundary around it, and is that same failure.
+fn opening<E: std::fmt::Display>(window: impl FnOnce() -> Result<(), E>) -> Result<(), String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(window)) {
+        Ok(done) => done.map_err(|why| why.to_string()),
+        Err(panic) => Err(panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            // A panic with some other payload says nothing to repeat.
+            .unwrap_or("the window system stopped")
+            .to_owned()),
+    }
+}
+
+fn say_in_dialog(said: &mail_ui::ui::Stopped) {
+    let message = match &said.detail {
+        Some(detail) => format!("{}\n\n{detail}", said.message),
+        None => said.message.to_owned(),
+    };
+    mail_ui_kit::pick::say_and_quit(said.title, &message);
 }
 
 /// Account ids in the order they were added, for the first-run Spaces.

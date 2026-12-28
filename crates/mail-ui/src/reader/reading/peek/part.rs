@@ -224,7 +224,11 @@ fn open_root() -> std::io::Result<PathBuf> {
     let root = match OPENED.get() {
         Some(root) => root,
         None => {
-            let made = tempfile::Builder::new().prefix(OPEN_PREFIX).tempdir()?;
+            let mut builder = tempfile::Builder::new();
+            builder.prefix(OPEN_PREFIX);
+            #[cfg(unix)]
+            builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+            let made = builder.tempdir()?;
             OPENED.get_or_init(|| made)
         }
     };

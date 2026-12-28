@@ -46,17 +46,6 @@ impl Endpoints {
             token: TokenUrl::from_url(endpoint(token)?),
         })
     }
-
-    /// Whether either address is at another origin (scheme, host, port) than all of `published`'s.
-    pub(super) fn leave(&self, published: &Endpoints) -> bool {
-        let theirs = [
-            published.authorize.url().origin(),
-            published.token.url().origin(),
-        ];
-        [self.authorize.url(), self.token.url()]
-            .iter()
-            .any(|url| !theirs.contains(&url.origin()))
-    }
 }
 
 fn endpoint(text: &str) -> Result<url::Url, BadEndpoint> {

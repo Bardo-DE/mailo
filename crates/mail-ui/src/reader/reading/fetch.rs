@@ -87,7 +87,7 @@ impl Again {
             Retry::Now | Retry::After(_) => Again::Offer,
             Retry::NeedsReauth => Again::SignIn(Need::SignIn),
             Retry::NeedsGrant => Again::SignIn(Need::Allow),
-            Retry::Fatal => Again::Withhold,
+            Retry::Fatal | Retry::Unanswered => Again::Withhold,
         }
     }
 }
@@ -122,9 +122,12 @@ pub fn one_line(why: &str) -> String {
 /// The plain-language reason a body could not be fetched. `account` is the address it belongs to.
 pub(super) fn body_reason(retry: &Retry, why: &str, account: &str) -> String {
     match retry {
-        Retry::NeedsReauth => format!("Sign in to {account} again to download."),
-        Retry::NeedsGrant => format!("Allow Mail to use {account} again to download."),
-        Retry::Fatal => "This account's messages download on the next sync.".to_owned(),
+        Retry::NeedsReauth | Retry::NeedsGrant => {
+            format!("Sign in to {account} again to download.")
+        }
+        Retry::Fatal | Retry::Unanswered => {
+            "This account's messages download on the next sync.".to_owned()
+        }
         Retry::Now | Retry::After(_) => {
             let detail = one_line(why);
             if detail.is_empty() {
@@ -163,8 +166,7 @@ pub struct Failure {
 
 pub fn download_failure(name: &str, retry: &Retry, why: &str, account: &str) -> Failure {
     let detail = match retry {
-        Retry::NeedsReauth => format!("Sign in to {account} again."),
-        Retry::NeedsGrant => format!("Allow Mail to use {account} again."),
+        Retry::NeedsReauth | Retry::NeedsGrant => format!("Sign in to {account} again."),
         _ => one_line(why),
     };
     Failure {

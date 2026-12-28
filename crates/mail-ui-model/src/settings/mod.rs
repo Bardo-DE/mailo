@@ -13,18 +13,15 @@
 //!
 //! Before this file existed each switch had a file of its own. The first load with no
 //! `settings.toml` reads them ([`legacy`]) and writes this file once; they are left where they
-//! are and never written again. The look was the desktop's, and is brought over once the same way
-//! ([`bring_look`]).
+//! are and never written again.
 
 mod file;
 mod legacy;
-mod look;
 mod notices;
 mod text;
 mod words;
 
 pub use file::SettingsFile;
-pub use look::bring_look;
 pub use notices::{Notices, Shows};
 pub use text::{Found, Invalid};
 pub use words::{

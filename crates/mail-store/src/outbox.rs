@@ -48,6 +48,7 @@ const UPLOAD_WAITS: &str = include_str!("../sql/outbox/upload_waits.sql");
 const HASTEN_UPLOADS: &str = include_str!("../sql/outbox/hasten_uploads.sql");
 const SUPERSEDE: &str = include_str!("../sql/outbox/supersede.sql");
 const THREADS: &str = include_str!("../sql/outbox/threads.sql");
+const SET_BEGUN: &str = include_str!("../sql/outbox/set_begun.sql");
 const FOLDER_WORK: &str = include_str!("../sql/outbox/folder_work.sql");
 
 /// One queued unit of remote work.
@@ -71,6 +72,8 @@ pub struct Entry {
     /// Whether a later entry has taken its place: it is not offered again, and whatever it did
     /// is the later one's to correct.
     pub superseded: bool,
+    /// Whether an attempt has begun whose end is not written down ([`set_begun`]).
+    pub begun: bool,
 }
 
 /// What a caller says to queue one entry.
@@ -298,6 +301,17 @@ pub async fn get(reads: &mut impl Reads, id: OutboxId) -> Result<Option<Entry>, 
     }
 }
 
+/// Writes down that an attempt of an entry has begun, or that it was stopped before the server had
+/// anything of it. An attempt that ends is settled ([`settle`]), which writes down that too.
+pub async fn set_begun(write: &mut Write, id: OutboxId, begun: bool) -> Result<(), StoreError> {
+    sqlx::query(SET_BEGUN)
+        .bind(begun)
+        .bind(id.as_i64())
+        .execute(write.connection())
+        .await?;
+    Ok(())
+}
+
 /// The entries of `account` due at `now`, in the order they were queued: two operations on one
 /// conversation reach the server in the order the person made them. An entry another has taken
 /// the place of is not among them.
@@ -496,6 +510,7 @@ async fn entry_of(reads: &mut impl Reads, row: &SqliteRow) -> Result<Entry, Stor
         last_error: row.try_get("last_error")?,
         created: codec::instant_from(row.try_get("created_at")?).map_err(unreadable(what))?,
         superseded: row.try_get("superseded")?,
+        begun: row.try_get("begun")?,
     })
 }
 

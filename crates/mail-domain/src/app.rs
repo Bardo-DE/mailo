@@ -18,6 +18,9 @@ pub const HANDOFF_PATH: &str = "/io/github/PoHsuanLai/mailo";
 /// item that starts `mailo watch`.
 pub const WATCH_LABEL: &str = "io.github.PoHsuanLai.mailo.watch";
 
+/// The README's section on signing Google and Microsoft accounts in with a client id of one's own.
+pub const SIGN_IN_GUIDE: &str = "https://github.com/Bardo-DE/mailo#google-and-microsoft-accounts";
+
 /// The root of the repository's releases API: `<this>/releases` lists them, newest first.
 pub const RELEASES_API: &str = "https://api.github.com/repos/Bardo-DE/mailo";
 

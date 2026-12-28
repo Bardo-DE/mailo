@@ -256,6 +256,8 @@ pub struct SmtpSession {
     mechanism: Option<SaslMech>,
     /// Whether the connection stays open once the message is accepted, rather than `QUIT`.
     stays: bool,
+    /// Whether all of the message has been written, so that the server may have taken it.
+    handed_over: bool,
     /// Wire form of the envelope, chosen at the `EHLO` that precedes `AUTH`.
     ///
     /// Absent until then. The pre-TLS `EHLO` does not set it: the extensions
@@ -287,6 +289,7 @@ impl SmtpSession {
             extensions: EhloExtensions::default(),
             mechanism: None,
             stays: false,
+            handed_over: false,
             envelope: None,
         }
     }
@@ -320,6 +323,13 @@ impl SmtpSession {
     /// The mechanism this session committed to, once `AUTH` has been sent.
     pub fn mechanism(&self) -> Option<SaslMech> {
         self.mechanism
+    }
+
+    /// Whether the whole message was given to the server. A session that fails after this without
+    /// a reply does not know whether the message was accepted; one that fails before it knows it
+    /// was not (RFC 5321 §4.1.1.4: nothing is delivered without the end of the data).
+    pub fn handed_over(&self) -> bool {
+        self.handed_over
     }
 
     fn fail(&self, err: ProtoError) -> Progress<SmtpReply> {
@@ -479,20 +489,26 @@ impl Machine for SmtpSession {
             IoReady::Bytes(bytes) => self.on_bytes(bytes),
             IoReady::Eof => self.on_eof(),
             IoReady::TlsOpen => self.on_tls_open(),
+            // The message is written, and only its answer is left.
+            IoReady::Woke if self.holds() && !self.handed_over => {
+                self.handed_over = true;
+                Progress::Need(vec![IoNeed::Read])
+            }
             IoReady::Woke => self.fail(ProtoError::Malformed("unexpected wake".into())),
-            // The runtime wants the connection back. Giving up is permanent: resubmitting
-            // is the caller's decision, not an automatic retry of a half-sent dialogue.
+            // The runtime wants the connection back. With nothing more asked for the connection
+            // is dropped, and the message with it: the server has not been given all of it.
             IoReady::Interrupt => {
                 if let Phase::Quit(accepted) = &self.phase {
                     let accepted = accepted.clone();
                     return self.finish_ok(accepted, None);
                 }
-                self.fail(ProtoError::Refused {
-                    kind: Refusal::Permanent,
-                    text: "submission interrupted".into(),
-                })
+                Progress::Need(Vec::new())
             }
         }
+    }
+
+    fn holds(&self) -> bool {
+        matches!(self.phase, Phase::Body | Phase::Bdat)
     }
 }
 
@@ -967,7 +983,7 @@ fn on_bdat(reply: &ServerReply) -> Result<Outcome, ProtoError> {
 
 fn on_data(reply: &ServerReply, sub: &Submission) -> Result<Outcome, ProtoError> {
     expect_intermediate(reply)?;
-    Ok(continue_with(Phase::Body, data_lines(&sub.message), None))
+    Ok(hand_over(Phase::Body, data_lines(&sub.message)))
 }
 
 fn on_body(reply: &ServerReply) -> Result<Outcome, ProtoError> {
@@ -1051,7 +1067,18 @@ fn send_body(envelope: &PreparedEnvelope, message: &[u8]) -> Result<Outcome, Pro
 }
 
 fn send_bdat(message: &[u8]) -> Outcome {
-    continue_with(Phase::Bdat, bdat_writes(message), None)
+    hand_over(Phase::Bdat, bdat_writes(message))
+}
+
+/// Write the message itself. The answer is asked for apart, once all of it is written, so that
+/// the session knows whether it was ([`SmtpSession::handed_over`]).
+fn hand_over(next: Phase, message: Vec<Vec<u8>>) -> Outcome {
+    Outcome::Continue {
+        next,
+        mechanism: None,
+        needs: message.into_iter().map(IoNeed::Write).collect(),
+        envelope: None,
+    }
 }
 
 /// The envelope was prepared at `EHLO`, which is before `AUTH` and therefore
