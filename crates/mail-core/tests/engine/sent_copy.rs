@@ -214,7 +214,7 @@ fn draft() -> Draft {
         identity: IDENTITY,
         to: vec![to("bea@example.test")],
         cc: vec![to("cara@example.test")],
-        bcc: vec![to("dee@example.test")],
+        bcc: vec![to("uma@example.test")],
         subject: "lunch on friday".to_owned(),
         in_reply_to: None,
         forward_of: None,
@@ -418,7 +418,7 @@ async fn an_imap_send_on_a_server_that_files_nothing_uploads_a_seen_copy_to_sent
     assert!(line.contains("Sent"), "the \\Sent mailbox: {line}");
     assert!(line.contains("(\\Seen)"), "the user wrote it: {line}");
     assert!(
-        literal.contains("Bcc: dee@example.test\r\n"),
+        literal.contains("Bcc: uma@example.test\r\n"),
         "the sender's copy records who was blind-copied:\n{literal}"
     );
     assert!(literal.contains("Subject: lunch on friday"), "{literal}");
@@ -428,14 +428,14 @@ async fn an_imap_send_on_a_server_that_files_nothing_uploads_a_seen_copy_to_sent
     assert!(
         smtp.commands
             .iter()
-            .any(|c| c == "RCPT TO:<dee@example.test>"),
+            .any(|c| c == "RCPT TO:<uma@example.test>"),
         "{:?}",
         smtp.commands
     );
     let wire = smtp.body.to_lowercase();
-    assert!(!wire.contains("bcc:") && !wire.contains("dee@"), "{wire}");
+    assert!(!wire.contains("bcc:") && !wire.contains("uma@"), "{wire}");
     assert_eq!(
-        literal.replace("Bcc: dee@example.test\r\n", ""),
+        literal.replace("Bcc: uma@example.test\r\n", ""),
         smtp.body,
         "the copy is the message that went"
     );
@@ -521,7 +521,7 @@ async fn an_imap_account_whose_server_names_no_sent_mailbox_keeps_its_copy_here(
     assert!(
         String::from_utf8(bytes)
             .unwrap()
-            .contains("Bcc: dee@example.test\r\n")
+            .contains("Bcc: uma@example.test\r\n")
     );
 }
 

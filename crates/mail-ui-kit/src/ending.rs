@@ -37,14 +37,40 @@ impl LastWindow {
     };
 }
 
+/// When a login item's watch first runs, once its switch is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginStarts {
+    /// As it is registered: launchd starts the agent when it loads it (macOS).
+    AtOnce,
+    /// At the next login, and not before: the Run key (Windows).
+    NextLogin,
+}
+
+impl LoginStarts {
+    /// This build's.
+    pub const HERE: LoginStarts = if cfg!(windows) {
+        LoginStarts::NextLogin
+    } else {
+        LoginStarts::AtOnce
+    };
+}
+
 /// Whether something else sends what waits once mailo is quit. `login` is "Check for mail when
-/// quit" where the window has a login item to keep it; `watch` is who schedules now. A watch
-/// running beside a program that stays is the program's own where there is a login item, and ends
-/// with it.
-pub fn carried_after_quit(login: Option<WhileQuit>, watch: Schedule, last: LastWindow) -> bool {
+/// quit" where the window has a login item to keep it, and `starts` when that item's watch first
+/// runs; `watch` is who schedules now. A watch running beside a program that stays is the
+/// program's own where there is a login item, and ends with it.
+pub fn carried_after_quit(
+    login: Option<WhileQuit>,
+    starts: LoginStarts,
+    watch: Schedule,
+    last: LastWindow,
+) -> bool {
     let watched = watch == Schedule::Watch;
     match login {
-        Some(wanted) => wanted == WhileQuit::On || (watched && last == LastWindow::Ends),
+        Some(wanted) => {
+            (wanted == WhileQuit::On && starts == LoginStarts::AtOnce)
+                || (watched && last == LastWindow::Ends)
+        }
         None => watched,
     }
 }
@@ -90,17 +116,37 @@ enum Stage {
     Going,
 }
 
-#[derive(Debug, Default)]
+/// Whether a window's own question, about unsaved changes, is up.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UnsavedQuestion {
+    #[default]
+    Down,
+    Up,
+}
+
+/// What the person has said of a window's unsaved changes on the way out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Changes {
+    /// Nothing: a window that holds some still asks.
+    #[default]
+    Kept,
+    /// Given up, to leave.
+    GivenUp,
+}
+
+/// What to do if a quit that was asked for ends nothing.
+type Stayed = Box<dyn FnOnce() + Send>;
+
+#[derive(Default)]
 struct State {
     windows: Vec<(WindowKey, Rank)>,
     opened: u64,
     stage: Stage,
     /// The window that has yet to look for mail, and ask. `Some(None)`: the next to open.
     asked: Option<Option<WindowKey>>,
-    /// Whether a window's own question, about unsaved changes, is up.
-    unsaved_up: bool,
-    /// Whether the person has given up a window's unsaved changes to leave.
-    discarded: bool,
+    unsaved: UnsavedQuestion,
+    changes: Changes,
+    stayed: Option<Stayed>,
 }
 
 /// The ways out of the program, as a root context every window shares.
@@ -164,11 +210,18 @@ impl Ending {
     fn gone(&self, key: WindowKey) {
         let mut state = self.state();
         state.windows.retain(|(open, _)| *open != key);
-        if state.stage == Stage::Asking(key) {
-            state.stage = Stage::Idle;
-        }
+        // What was given up went with the window that held it.
+        state.changes = Changes::Kept;
         if state.asked == Some(Some(key)) {
             state.asked = None;
+        }
+        if state.stage == Stage::Asking(key) {
+            state.stage = Stage::Idle;
+            let stayed = state.stayed.take();
+            drop(state);
+            if let Some(stayed) = stayed {
+                stayed();
+            }
         }
     }
 
@@ -193,6 +246,21 @@ impl Ending {
         }
     }
 
+    /// [`Ending::quit_requested`], for a quit that something was made ready for: `stayed` is
+    /// called, once, if the program does not end after all.
+    pub fn quit_requested_or(&self, stayed: impl FnOnce() + Send + 'static) {
+        let mut state = self.state();
+        // A question already up is answered for itself; this asks for nothing.
+        if state.unsaved == UnsavedQuestion::Up {
+            drop(state);
+            stayed();
+            return;
+        }
+        state.stayed = Some(Box::new(stayed));
+        drop(state);
+        self.quit_requested();
+    }
+
     /// The person asked to quit the program.
     pub fn quit_requested(&self) {
         let state = self.state();
@@ -203,7 +271,7 @@ impl Ending {
             }
             // Already being asked.
             Stage::Asking(_) => {}
-            Stage::Idle if state.unsaved_up => {}
+            Stage::Idle if state.unsaved == UnsavedQuestion::Up => {}
             Stage::Idle => {
                 let front = state
                     .windows
@@ -263,74 +331,178 @@ impl Ending {
     /// Nothing more to ask about mail: end the program. A window with unsaved changes still asks,
     /// unless they were already given up.
     fn end(&self) {
-        let discarded = {
+        let changes = {
             let mut state = self.state();
             state.stage = Stage::Going;
-            state.discarded
+            state.changes
         };
-        if discarded {
-            (self.0.ways.end)();
-        } else {
-            (self.0.ways.ask_to_end)();
+        match changes {
+            Changes::GivenUp => (self.0.ways.end)(),
+            Changes::Kept => (self.0.ways.ask_to_end)(),
         }
     }
 
-    /// The person kept a window's unsaved changes: a program that was ending is not.
+    /// A window's unsaved changes are not to be given up: the person kept them, or the page
+    /// that held them went with the question still up. A program that was ending is not.
     pub fn kept_editing(&self) {
         let mut state = self.state();
-        if state.stage == Stage::Going {
-            state.stage = Stage::Idle;
+        if state.stage != Stage::Going {
+            return;
+        }
+        state.stage = Stage::Idle;
+        let stayed = state.stayed.take();
+        drop(state);
+        if let Some(stayed) = stayed {
+            stayed();
         }
     }
 
     /// The program is not ending after all.
     fn stays(&self) {
-        let mut state = self.state();
-        state.stage = Stage::Idle;
-        state.discarded = false;
+        let stayed = {
+            let mut state = self.state();
+            state.stage = Stage::Idle;
+            state.changes = Changes::Kept;
+            state.stayed.take()
+        };
+        if let Some(stayed) = stayed {
+            stayed();
+        }
     }
 
     /// Whether the windows are closing because the program is.
-    fn quitting(&self) -> bool {
+    pub fn quitting(&self) -> bool {
         self.state().stage == Stage::Going
     }
 
     /// A window's own question, about unsaved changes, is up or down.
-    pub fn unsaved_question(&self, up: bool) {
-        self.state().unsaved_up = up;
+    pub fn unsaved_question(&self, question: UnsavedQuestion) {
+        self.state().unsaved = question;
     }
 
     /// The person gave up a window's unsaved changes to leave.
     fn gave_up_changes(&self) {
-        self.state().discarded = true;
+        self.state().changes = Changes::GivenUp;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn mail_is_carried_by_the_login_item_or_by_a_watch_that_outlives_mailo() {
         use LastWindow::{Ends, Stays};
+        use LoginStarts::{AtOnce, NextLogin};
         use Schedule::{Watch, Window};
-        // (the login item's switch where there is one, who schedules, last window, carried)
+        // (the login item's switch where there is one, when its watch starts, who schedules,
+        // last window, carried)
         let cases = [
-            (Some(WhileQuit::On), Window, Ends, true),
-            (Some(WhileQuit::On), Window, Stays, true),
-            (Some(WhileQuit::Off), Window, Ends, false),
-            (Some(WhileQuit::Off), Watch, Ends, true),
+            (Some(WhileQuit::On), AtOnce, Window, Ends, true),
+            (Some(WhileQuit::On), AtOnce, Window, Stays, true),
+            // Turned on in this session, its watch not yet started.
+            (Some(WhileQuit::On), NextLogin, Window, Ends, false),
+            (Some(WhileQuit::On), NextLogin, Watch, Ends, true),
+            (Some(WhileQuit::Off), AtOnce, Window, Ends, false),
+            (Some(WhileQuit::Off), AtOnce, Watch, Ends, true),
             // The app's own watch, which quitting ends.
-            (Some(WhileQuit::Off), Watch, Stays, false),
-            (None, Watch, Ends, true),
-            (None, Window, Ends, false),
+            (Some(WhileQuit::Off), AtOnce, Watch, Stays, false),
+            (None, AtOnce, Watch, Ends, true),
+            (None, AtOnce, Window, Ends, false),
         ];
-        for (login, watch, last, want) in cases {
+        for (login, starts, watch, last, want) in cases {
             assert_eq!(
-                carried_after_quit(login, watch, last),
+                carried_after_quit(login, starts, watch, last),
                 want,
-                "{login:?} {watch:?} {last:?}"
+                "{login:?} {starts:?} {watch:?} {last:?}"
             );
         }
+    }
+
+    /// An `Ending` over an empty store, and how often it asked the windows to end and ended
+    /// without asking.
+    async fn counted() -> (
+        tempfile::TempDir,
+        Ending,
+        Arc<AtomicUsize>,
+        Arc<AtomicUsize>,
+    ) {
+        let (dir, store) = mail_core::client::testing::seed::open().await;
+        let client = Client::open(
+            Arc::new(store),
+            mail_core::client::ClientConfig::new(Handle::current()),
+        );
+        let (asked, ended) = (Arc::default(), Arc::default());
+        let count = |times: &Arc<AtomicUsize>| {
+            let times = Arc::clone(times);
+            Box::new(move || {
+                times.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        let ways = Ways {
+            ask_to_end: count(&asked),
+            end: count(&ended),
+            open_window: Box::new(|| {}),
+        };
+        let ending = Ending::new(client, Handle::current(), LastWindow::Ends, || true, ways);
+        (dir, ending, asked, ended)
+    }
+
+    #[tokio::test]
+    async fn changes_given_up_with_one_window_say_nothing_about_the_next() {
+        let (_dir, ending, asked, ended) = counted().await;
+        ending.register(Rank::Main);
+        let settings = ending.register(Rank::Other);
+        // Discard Changes, which closes Settings.
+        ending.gave_up_changes();
+        assert!(ending.close_requested(settings));
+        ending.gone(settings);
+        ending.register(Rank::Other);
+
+        ending.end();
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "Settings was not asked");
+        assert_eq!(ended.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn discarding_in_the_last_window_ends_without_asking_again() {
+        let (_dir, ending, asked, ended) = counted().await;
+        let settings = ending.register(Rank::Other);
+        ending.gave_up_changes();
+        assert!(
+            !ending.close_requested(settings),
+            "held while mail is looked for"
+        );
+        ending.end();
+        assert_eq!(ended.load(Ordering::SeqCst), 1);
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn what_a_quit_made_ready_is_undone_once_when_the_program_stays() {
+        let (_dir, ending, _, _) = counted().await;
+        ending.register(Rank::Main);
+        let undone = Arc::new(AtomicUsize::new(0));
+        let undo = || {
+            let undone = Arc::clone(&undone);
+            move || {
+                undone.fetch_add(1, Ordering::SeqCst);
+            }
+        };
+        // Cancel at the question about mail.
+        ending.quit_requested_or(undo());
+        ending.stays();
+        ending.stays();
+        assert_eq!(undone.load(Ordering::SeqCst), 1);
+        // Keep Editing at the question about unsaved changes.
+        ending.quit_requested_or(undo());
+        ending.end();
+        ending.kept_editing();
+        assert_eq!(undone.load(Ordering::SeqCst), 2);
+        // Asked while that question is already up, which this quit does not answer.
+        ending.unsaved_question(UnsavedQuestion::Up);
+        ending.quit_requested_or(undo());
+        assert_eq!(undone.load(Ordering::SeqCst), 3);
     }
 }

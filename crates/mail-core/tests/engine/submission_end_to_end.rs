@@ -273,7 +273,7 @@ fn draft() -> Draft {
         }],
         bcc: vec![Address {
             name: None,
-            email: "dee@example.test".parse().unwrap(),
+            email: "uma@example.test".parse().unwrap(),
         }],
         subject: "lunch on friday".to_owned(),
         in_reply_to: None,
@@ -513,7 +513,7 @@ async fn a_queued_message_is_submitted_whole() {
             vec![
                 "bea@example.test".to_owned(),
                 "cara@example.test".to_owned(),
-                "dee@example.test".to_owned(),
+                "uma@example.test".to_owned(),
             ],
             "envelope: it must carry every recipient, blind ones included"
         );
@@ -524,7 +524,7 @@ async fn a_queued_message_is_submitted_whole() {
             seen.body
         );
         assert!(
-            !body.contains("dee@example.test"),
+            !body.contains("uma@example.test"),
             "envelope: the blind address appears in the transmitted message:\n{}",
             seen.body
         );
@@ -854,11 +854,11 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
         .expect("the raw message is stored"));
     let bytes = String::from_utf8(bytes).unwrap();
     assert!(
-        bytes.contains("Bcc: dee@example.test\r\n"),
+        bytes.contains("Bcc: uma@example.test\r\n"),
         "the sender's copy names who was blind-copied:\n{bytes}"
     );
     assert_eq!(
-        bytes.replace("Bcc: dee@example.test\r\n", ""),
+        bytes.replace("Bcc: uma@example.test\r\n", ""),
         seen.lock().unwrap().body,
         "the kept copy differs from what was submitted"
     );

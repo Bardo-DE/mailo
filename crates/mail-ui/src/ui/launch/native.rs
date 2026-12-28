@@ -10,7 +10,7 @@
 use super::{Opening, Shell, ShellRoot};
 use dioxus::prelude::*;
 use mail_ui_kit::appearance::WindowDirs;
-use mail_ui_kit::ending::{Ending, LastWindow, Ways, carried_after_quit};
+use mail_ui_kit::ending::{Ending, LastWindow, LoginStarts, Ways, carried_after_quit};
 use mail_ui_kit::fetching::delegate::{Delegate, WatchLock};
 use mail_ui_kit::fetching::live::Listener;
 use mail_ui_kit::original::Original;
@@ -123,7 +123,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
                     // No settings to read: the switch is off, as a new one is.
                     .unwrap_or_default()
             });
-            carried_after_quit(login, (delegate.0)(), last)
+            carried_after_quit(login, LoginStarts::HERE, (delegate.0)(), last)
         };
         let (asks, ends, opens) = (app.clone(), app.clone(), app.clone());
         let ways = Ways {

@@ -57,6 +57,8 @@ pub struct State {
     pub quotas: Vec<Value>,
     /// The account's `VacationResponse` as last set, `None` until it is.
     pub vacation: Option<Value>,
+    /// Take a `VacationResponse/set` and never answer it.
+    pub silent_on_vacation: bool,
     /// The `type` and `description` of the refusal `EmailSubmission/set` answers with, in place
     /// of accepting the submission; `None` accepts it.
     pub refuse_submission: Option<(String, String)>,
@@ -305,6 +307,13 @@ async fn connection(fake: Fake, sock: tokio::net::TcpStream) {
         ("POST", "/api/") => {
             let request: Value = serde_json::from_slice(&body).unwrap();
             let answer = api(&fake, &request);
+            let asked_off = answer["methodResponses"]
+                .as_array()
+                .is_some_and(|all| all.iter().any(|one| one[0] == "VacationResponse/set"));
+            if asked_off && fake.state.lock().unwrap().silent_on_vacation {
+                // Heard, and the connection held open with nothing said.
+                std::future::pending::<()>().await;
+            }
             let imported = answer["methodResponses"]
                 .as_array()
                 .is_some_and(|all| all.iter().any(|one| one[0] == "Email/import"));

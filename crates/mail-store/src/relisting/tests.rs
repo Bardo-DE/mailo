@@ -16,6 +16,7 @@ async fn only_what_the_new_listing_did_not_name_is_left_over() {
         testing::record(&ada, ThreadId::generate(), 3),
     ];
     testing::put(&store, &records).await;
+    testing::folders(&store, &ada, &["INBOX"]).await;
     let at = |id: &str| RemoteRef::Graph {
         mailbox: "INBOX".to_owned(),
         id: id.to_owned(),

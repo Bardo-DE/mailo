@@ -10,7 +10,7 @@
 //! Going back after Save or Delete does not: there is nothing left to lose.
 
 use dioxus::prelude::*;
-use mail_ui_kit::ending::Ending;
+use mail_ui_kit::ending::{Ending, UnsavedQuestion};
 use mail_ui_model::copy;
 use std::rc::Rc;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
@@ -69,9 +69,11 @@ impl Guard {
         }
     }
 
-    fn keep_editing(mut self) {
+    /// Take the question down with nothing given up: the person kept their changes, or the
+    /// page that held them is gone. A quit that was waiting on it is off.
+    fn withdraw(mut self, ending: Option<&Ending>) {
         self.parked.set(None);
-        if let Some(ending) = try_consume_context::<Ending>() {
+        if let Some(ending) = ending {
             ending.kept_editing();
         }
     }
@@ -88,6 +90,7 @@ impl Guard {
 pub(crate) fn use_unsaved(edits: impl Fn() -> Edits + 'static) {
     let guard = try_use_context::<Guard>();
     let at = use_hook(dioxus::core::current_scope_id);
+    let ending = use_hook(try_consume_context::<Ending>);
     if let Some(guard) = guard {
         let mut editors = guard.editors;
         let mut editors = editors.write();
@@ -103,7 +106,7 @@ pub(crate) fn use_unsaved(edits: impl Fn() -> Edits + 'static) {
         // A page that goes by another road, as one does once a save lands, takes the question
         // with it: what was parked would now act on the page under it.
         if guard.parked.try_peek().is_ok_and(|parked| parked.is_some()) {
-            guard.parked.set(None);
+            guard.withdraw(ending.as_ref());
         }
     });
 }
@@ -127,13 +130,20 @@ pub(crate) fn AskBeforeLeaving() -> Element {
         move || {
             let up = guard.parked.read().is_some();
             if let Some(ending) = &ending {
-                ending.unsaved_question(up);
+                ending.unsaved_question(if up {
+                    UnsavedQuestion::Up
+                } else {
+                    UnsavedQuestion::Down
+                });
             }
         }
     });
-    use_drop(move || {
-        if let Some(ending) = ending {
-            ending.unsaved_question(false);
+    use_drop({
+        let ending = ending.clone();
+        move || {
+            if let Some(ending) = ending {
+                ending.unsaved_question(UnsavedQuestion::Down);
+            }
         }
     });
     if guard.parked.read().is_none() {
@@ -153,7 +163,7 @@ pub(crate) fn AskBeforeLeaving() -> Element {
                 AlertButton::new(
                     copy::controls::KEEP_EDITING,
                     AlertRole::Cancel,
-                    EventHandler::new(move |()| guard.keep_editing()),
+                    EventHandler::new(move |()| guard.withdraw(ending.as_ref())),
                 ),
             ],
         }
@@ -165,6 +175,7 @@ mod tests {
     use super::{Edits, Guard, leave, use_unsaved};
     use dioxus::core::{NoOpMutations, VirtualDom};
     use dioxus::prelude::*;
+    use mail_ui_kit::ending::{Ending, LastWindow, Ways};
     use std::cell::Cell;
 
     thread_local! {
@@ -208,6 +219,36 @@ mod tests {
         dom.in_scope(ScopeId::APP, || open.set(false));
         dom.render_immediate(&mut NoOpMutations);
         assert!(dom.in_scope(ScopeId::APP, || guard.parked.peek().is_none()));
+    }
+
+    /// A quit waits on the question; the page goes some other way, and so does the quit.
+    #[tokio::test]
+    async fn a_page_that_goes_with_the_question_up_takes_the_quit_with_it() {
+        let (_dir, store) = mail_core::client::testing::seed::open().await;
+        let runtime = tokio::runtime::Handle::current();
+        let client = mail_core::client::Client::open(
+            std::sync::Arc::new(store),
+            mail_core::client::ClientConfig::new(runtime.clone()),
+        );
+        let ways = Ways {
+            ask_to_end: Box::new(|| {}),
+            end: Box::new(|| {}),
+            open_window: Box::new(|| {}),
+        };
+        // Something else carries the mail, so a quit goes straight to closing the windows.
+        let ending = Ending::new(client, runtime, LastWindow::Ends, || true, ways);
+        ending.quit_requested();
+        while !ending.quitting() {
+            tokio::task::yield_now().await;
+        }
+
+        let mut dom = VirtualDom::new(Page).with_root_context(ending.clone());
+        dom.rebuild_in_place();
+        let mut open = OPEN.get().expect("the page holds its editor");
+        dom.in_scope(ScopeId::APP, || leave(|| ()));
+        dom.in_scope(ScopeId::APP, || open.set(false));
+        dom.render_immediate(&mut NoOpMutations);
+        assert!(!ending.quitting());
     }
 
     /// Closing the window over unsaved changes is held back until Discard, which closes it.

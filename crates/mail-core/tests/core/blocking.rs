@@ -13,7 +13,7 @@ use mail_domain::MessageId;
 use std::sync::Arc;
 
 /// A handle over `store` with these secrets and OAuth clients, at `now`.
-fn mail(
+pub fn mail(
     store: &Arc<Store>,
     secrets: mail_auth::Vault,
     registry: &ClientRegistry,

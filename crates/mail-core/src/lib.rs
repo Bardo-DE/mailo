@@ -101,6 +101,20 @@ pub mod fixtures {
     pub use crate::runtime::pgp::secret_key;
     pub use mail_store::testing as seed;
     pub use mail_store::{in_read, in_write};
+
+    /// Keeps `password` in `vault` as the one `account` signs in to receive with, as adding the
+    /// account does.
+    pub async fn keep_password(
+        vault: &mail_auth::Vault,
+        account: &mail_domain::AccountId,
+        password: &str,
+    ) -> Result<(), mail_auth::VaultError> {
+        let entry = mail_auth::Entry::new(account, mail_auth::Slot::IncomingPassword);
+        let secret = mail_auth::SecretText::new(password.to_owned());
+        vault
+            .set(&entry, &mail_auth::Credential::Password(secret))
+            .await
+    }
 }
 
 #[cfg(test)]

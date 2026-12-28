@@ -75,7 +75,7 @@ fn identity() -> Identity {
 fn draft(replying_to: Option<MessageId>, blob: Option<BlobHash>) -> Draft {
     Draft {
         cc: vec![addr(None, "cara@example.test")],
-        bcc: vec![addr(None, "dee@example.test")],
+        bcc: vec![addr(None, "uma@example.test")],
         subject: "Re: Lunch".to_owned(),
         in_reply_to: replying_to,
         text: "thanks".to_owned(),
@@ -155,7 +155,7 @@ fn reply_round_trips_threading_headers() {
             assert_eq!(emails(&parsed.reply_to), vec!["alias@example.test"]);
             assert_eq!(emails(&parsed.to), vec!["bea@example.test"]);
             assert_eq!(emails(&parsed.cc), vec!["cara@example.test"]);
-            assert_eq!(emails(&parsed.bcc), vec!["dee@example.test"]);
+            assert_eq!(emails(&parsed.bcc), vec!["uma@example.test"]);
             assert_eq!(parsed.attachments.len(), 1, "{}", case.name);
             assert_eq!(parsed.attachments[0].name, "notes.bin");
             assert_eq!(parsed.attachments[0].mime, mime::APPLICATION_OCTET_STREAM);
@@ -184,10 +184,10 @@ fn build_rejects_unsendable_drafts() {
     assert!(matches!(err, MimeError::NoRecipients), "{err:?}");
 
     let mut bcc_only = empty.clone();
-    bcc_only.bcc.push(addr(None, "dee@example.test"));
+    bcc_only.bcc.push(addr(None, "uma@example.test"));
     let raw = build(&bcc_only, &me, None, &[], Disclosure::Full).expect("bcc alone is a recipient");
     let parsed = parse(&raw).expect("bcc-only message parses");
-    assert_eq!(emails(&parsed.bcc), vec!["dee@example.test"]);
+    assert_eq!(emails(&parsed.bcc), vec!["uma@example.test"]);
 
     let missing = draft(Some(original.id), Some(blob));
     let err =
@@ -266,13 +266,13 @@ mod blind_copies {
             "wire: raw bytes still carry a Bcc header"
         );
         assert!(
-            !text.contains("dee@example.test"),
+            !text.contains("uma@example.test"),
             "wire: the blind address appears in the transmitted bytes"
         );
 
         let post = posting(&draft, &me, None, &[]).expect("has recipients");
         // To, Cc and Bcc alike: the envelope is how the blind copy is actually delivered.
-        for rcpt in ["bea@example.test", "cara@example.test", "dee@example.test"] {
+        for rcpt in ["bea@example.test", "cara@example.test", "uma@example.test"] {
             assert!(
                 post.rcpt_to.contains(&rcpt.to_owned()),
                 "envelope: {rcpt} would never receive this: {:?}",
@@ -324,7 +324,7 @@ mod blind_copies {
         draft.cc.clear();
 
         let post = posting(&draft, &me, None, &[]).expect("bcc alone is still a recipient");
-        assert_eq!(post.rcpt_to, vec!["dee@example.test".to_owned()]);
+        assert_eq!(post.rcpt_to, vec!["uma@example.test".to_owned()]);
         let parsed = parse(&post.message).expect("parses");
         assert!(parsed.to.is_empty() && parsed.cc.is_empty() && parsed.bcc.is_empty());
     }

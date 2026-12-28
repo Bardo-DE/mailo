@@ -25,7 +25,9 @@ use mail_core::sync::report::{Hooks, PassEnd};
 use mail_domain::*;
 use mail_store::account::{self, NewAccount};
 use std::sync::Arc;
+use std::time::Duration;
 use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
 
 /// Just after the mail below was dated, so it is fresh enough for a rule to answer.
 fn now() -> Timestamp {
@@ -315,6 +317,38 @@ async fn switched_off(s: &Setup) {
         .await
         .unwrap());
     }
+}
+
+#[tokio::test]
+async fn cancelling_a_pass_ends_it_while_a_server_is_silent_about_the_reply() {
+    let s = setup().await;
+    switched_off(&s).await;
+    s.fake.state.lock().unwrap().silent_on_vacation = true;
+    let cancel = CancellationToken::new();
+    let hooks = Hooks {
+        cancel: [(account(), cancel.clone())].into_iter().collect(),
+        ..Hooks::default()
+    };
+    let state = s.fake.state.clone();
+    tokio::spawn(async move {
+        while !state
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .any(|(name, _)| name == "VacationResponse/set")
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        cancel.cancel();
+    });
+    let registry = ClientRegistry::default();
+    let pass = crate::blocking::run(s.store.clone(), s.secrets.clone(), &registry, now(), hooks);
+    // Well inside the thirty seconds the request itself is given.
+    tokio::time::timeout(Duration::from_secs(10), pass)
+        .await
+        .expect("the pass outlived its cancellation")
+        .expect("the run");
 }
 
 #[tokio::test]

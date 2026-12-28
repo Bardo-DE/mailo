@@ -67,6 +67,14 @@ pub fn still_waiting_goes_later(count: usize) -> &'static str {
     }
 }
 
+/// Under [`still_waiting`] once a send has begun: it may settle either way if mailo quits.
+pub fn still_waiting_on_its_way(count: usize) -> &'static str {
+    match count {
+        1 => "If you quit now, it may or may not be sent, so look in Sent.",
+        _ => "If you quit now, they may or may not be sent, so look in Sent.",
+    }
+}
+
 /// Asked once at launch while another application opens email links; Settings › General's row
 /// asks the same later.
 pub const MAKE_DEFAULT_MAIL: &str = "Make mailo Your Default Mail App?";

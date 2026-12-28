@@ -360,8 +360,20 @@ async fn pass_over(
         };
         let result = one(&run, mode, &hooks).await;
         // A server that could be reached is told of a reply switched off while it could not.
+        // Cancelling the account's pass ends this too; uncancelled, a silent server is given up
+        // on by each request's own timeout (`mail_net::http` for JMAP and Graph,
+        // `mail_backends::socket::drive::QUIET` for ManageSieve).
         if result.is_ok() {
-            crate::rules::server::send_owed_off(store, secrets.clone(), account, registry, now)
+            // An account handed no signal is cancelled by nothing, as its pass is.
+            let cancel = hooks.cancel.get(&account.id).cloned().unwrap_or_default();
+            cancel
+                .run_until_cancelled(crate::rules::server::send_owed_off(
+                    store,
+                    secrets.clone(),
+                    account,
+                    registry,
+                    now,
+                ))
                 .await;
         }
         let end = ended(account, result, hooks.cancel.get(&account.id).cloned());

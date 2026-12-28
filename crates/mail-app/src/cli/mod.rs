@@ -262,6 +262,11 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             scope,
             body,
         } => {
+            // Before the write: the download writes too. One that fails leaves the message as it
+            // was, and the reply below refuses it, naming what to do.
+            if let Err((_, why)) = mail.sync().ensure_body(*message).await {
+                log::warn!("the message could not be downloaded: {why}");
+            }
             let mut write = store.write().await.map_err(remedy::error)?;
             let draft =
                 mail_core::compose::draft_reply(&mut write, *message, *scope, body, now, &writing)

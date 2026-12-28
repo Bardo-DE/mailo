@@ -391,7 +391,8 @@ pub async fn hasten_uploads(
     Ok(())
 }
 
-/// Has the submission of `draft` that waits its turn go at `now`.
+/// Has the submission of `draft` that waits out its Undo go at `now`. One scheduled for later
+/// keeps its time.
 pub async fn hasten_send(
     write: &mut Write,
     draft: DraftId,

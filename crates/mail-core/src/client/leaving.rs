@@ -11,8 +11,10 @@ use std::collections::BTreeSet;
 /// Where a message handed to the outbox stands, to one waiting for it to leave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Departure {
-    /// On its way, or due to be.
-    Leaving,
+    /// Due, or in its Undo wait: not yet being sent.
+    Due,
+    /// Being sent now.
+    Sending,
     /// Nothing more is to leave: it was sent, taken back or deleted.
     Left,
     /// It will not leave as things are: it failed, or its account cannot reach its server.
@@ -36,7 +38,8 @@ fn held_up(link: &Link) -> bool {
 fn departure(state: Option<&SendState>, held: bool) -> Departure {
     match state {
         Some(SendState::Queued) if held => Departure::Stuck,
-        Some(SendState::Queued | SendState::Sending) => Departure::Leaving,
+        Some(SendState::Queued) => Departure::Due,
+        Some(SendState::Sending) => Departure::Sending,
         Some(SendState::Failed { .. }) => Departure::Stuck,
         // One held for a later time is not waiting to leave now.
         None | Some(SendState::Editing | SendState::Scheduled { .. } | SendState::Sent { .. }) => {
@@ -73,7 +76,10 @@ impl Client {
                 }
                 let held = held.contains(&account.id);
                 for draft in crate::read::drafts(&mut read, &account.id).await? {
-                    if departure(Some(&draft.state), held) == Departure::Leaving {
+                    if matches!(
+                        departure(Some(&draft.state), held),
+                        Departure::Due | Departure::Sending
+                    ) {
                         leaving.push(draft.id);
                     }
                 }
@@ -127,10 +133,10 @@ mod tests {
         let at = Timestamp::from_second(1_000).unwrap();
         // (state, its account held up, where it stands)
         let cases = [
-            (Some(SendState::Queued), false, Departure::Leaving),
-            (Some(SendState::Sending), false, Departure::Leaving),
+            (Some(SendState::Queued), false, Departure::Due),
+            (Some(SendState::Sending), false, Departure::Sending),
             // Already on the wire, whatever the last pass said.
-            (Some(SendState::Sending), true, Departure::Leaving),
+            (Some(SendState::Sending), true, Departure::Sending),
             // Offline, or waiting for a sign-in.
             (Some(SendState::Queued), true, Departure::Stuck),
             (Some(SendState::Scheduled { at }), false, Departure::Left),

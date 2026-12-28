@@ -35,7 +35,6 @@ struct Walk {
     restarts: u32,
 }
 
-/// What the server says of `email`, or `None` when it is in no mailbox this client follows.
 impl Walk {
     /// As [`Next::Onward`] carries it.
     fn note(&self) -> String {
@@ -54,6 +53,7 @@ impl Walk {
     }
 }
 
+/// What the server says of `email`, or `None` when it is in no mailbox this client follows.
 fn seen(email: &EmailSummary, mailboxes: &Mailboxes) -> Option<Seen> {
     match jmap::filing(&email.mailbox_ids, mailboxes) {
         // Only in Drafts or Junk now.

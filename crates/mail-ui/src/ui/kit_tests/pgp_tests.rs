@@ -101,8 +101,13 @@ pub(super) fn sealed(
 
 /// A plain message from bea saying `text`, unique by `word`.
 fn letter(word: &str, text: &str) -> String {
+    letter_from("Bea <bea@example.test>", word, text)
+}
+
+/// [`letter`], from `from`.
+fn letter_from(from: &str, word: &str, text: &str) -> String {
     format!(
-        "From: Bea <bea@example.test>\r\nTo: me@example.test\r\nSubject: {word} plan\r\n\
+        "From: {from}\r\nTo: me@example.test\r\nSubject: {word} plan\r\n\
          Message-ID: <{word}-{}@example.test>\r\nDate: Thu, 24 Sep 2026 16:00:00 +0000\r\n\
          MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{text}\r\n",
         uuid::Uuid::new_v4()
@@ -624,7 +629,8 @@ async fn a_signed_message_says_who_signed_it_over_its_body() {
     let (store, _dir) = seeded().await;
     let secrets = mail_core::client::Vault::in_memory();
     let key = own_key(&store, &secrets).await;
-    let raw = letter("owl", "the owl note is signed");
+    // From the address of the key that signs it.
+    let raw = letter_from(ME, "owl", "the owl note is signed");
     let message = arrive(
         &store,
         sealed(
@@ -654,6 +660,29 @@ async fn a_signed_message_says_who_signed_it_over_its_body() {
     );
     assert!(page.contains("the owl note is signed"), "{page}");
     assert!(!page.contains("BEGIN PGP SIGNATURE"), "{page}");
+}
+
+#[tokio::test]
+async fn a_signature_by_a_key_that_is_not_the_senders_is_said_over_the_body() {
+    let (store, _dir) = seeded().await;
+    let secrets = mail_core::client::Vault::in_memory();
+    let key = own_key(&store, &secrets).await;
+    let raw = letter("wren", "the wren note is from bea");
+    let message = arrive(
+        &store,
+        sealed(
+            &raw,
+            Operation::Sign,
+            Some(&mine(&secrets, &key).await),
+            &[],
+            22,
+        ),
+    )
+    .await;
+    let (mut dom, mut seen) = reader(store, secrets, message.thread).await;
+    let warned = format!("Signed with a key for someone else’s address, not {BEA}");
+    let page = until(&mut dom, &mut seen, |page| page.contains(&warned)).await;
+    assert!(page.contains(&warned), "{page}");
 }
 
 #[tokio::test]
@@ -945,7 +974,7 @@ async fn a_signature_on_only_part_of_a_message_says_so() {
     let secrets = mail_core::client::Vault::in_memory();
     let key = own_key(&store, &secrets).await;
     let signed = sealed(
-        &letter("crane", "the crane part is signed"),
+        &letter_from(ME, "crane", "the crane part is signed"),
         Operation::Sign,
         Some(&mine(&secrets, &key).await),
         &[],
@@ -964,7 +993,7 @@ async fn a_signature_on_only_part_of_a_message_says_so() {
         .collect::<Vec<_>>()
         .join("\r\n");
     let raw = format!(
-        "From: Bea <bea@example.test>\r\nTo: me@example.test\r\nSubject: crane list\r\n\
+        "From: {ME}\r\nTo: me@example.test\r\nSubject: crane list\r\n\
          Message-ID: <crane-{}@example.test>\r\nMIME-Version: 1.0\r\n\
          Content-Type: multipart/mixed; boundary=\"outer\"\r\n\r\n\
          --outer\r\n{content_type}\r\n\r\n{body}\r\n--outer\r\n\

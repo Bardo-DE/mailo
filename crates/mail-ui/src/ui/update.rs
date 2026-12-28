@@ -235,6 +235,16 @@ pub(super) fn at_quit() {
     }
 }
 
+/// Whether the quit that puts a staged mailo in place opens it again.
+fn set_relaunch(relaunch: bool) {
+    if let Some(pending) = updater()
+        .as_mut()
+        .and_then(|updater| updater.pending.as_mut())
+    {
+        pending.relaunch = relaunch;
+    }
+}
+
 /// The sidebar's banner while a newer mailo is ready: Restart to Update quits, unless mail still
 /// to send or a window with unsaved work is asked about first, and the quit puts it in place and
 /// opens it.
@@ -247,14 +257,10 @@ pub(super) fn UpdateBanner() -> Element {
         return rsx! {};
     };
     let restart = move || {
-        if let Some(pending) = updater()
-            .as_mut()
-            .and_then(|updater| updater.pending.as_mut())
-        {
-            pending.relaunch = true;
-        }
+        set_relaunch(true);
         if let Some(ending) = try_consume_context::<mail_ui_kit::ending::Ending>() {
-            ending.quit_requested();
+            // A later plain quit must not open mailo again.
+            ending.quit_requested_or(|| set_relaunch(false));
         }
     };
     rsx! {

@@ -17,7 +17,7 @@ use mail_ui_model::copy;
 
 use super::desk::{Desk, Outgoing, take_back_said};
 use super::page::When;
-use mail_ui_kit::ending::{LastWindow, carried_after_quit};
+use mail_ui_kit::ending::{LastWindow, LoginStarts, carried_after_quit};
 use mail_ui_kit::fetching::delegate::Delegate;
 use mail_ui_kit::menus::when_in_sentence;
 use mail_ui_kit::view::Shell;
@@ -292,7 +292,7 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
         .map(|_| mail_ui_kit::prefs::current().sync.while_quit);
     let watch =
         try_consume_context::<Delegate>().map_or(Schedule::Window, |delegate| (delegate.0)());
-    let carried = carried_after_quit(login, watch, LastWindow::HERE);
+    let carried = carried_after_quit(login, LoginStarts::HERE, watch, LastWindow::HERE);
     let note = state
         .as_ref()
         .and_then(|state| note(state, carried))

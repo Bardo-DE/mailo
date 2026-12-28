@@ -331,6 +331,17 @@ impl Net<'_> {
             .await
     }
 
+    /// [`Net::fetch_body`] where `message` is held by its headers, before it is answered.
+    pub async fn ensure_body(&self, message: MessageId) -> Result<(), (Retry, String)> {
+        self.0
+            .on_runtime(async move |client| {
+                let _claim = client.wanted().claim(message);
+                let mail = client.shared_mail();
+                mail.sync().ensure_body(message).await
+            })
+            .await
+    }
+
     /// Download one attachment left on the server.
     pub async fn fetch_part(&self, message: MessageId, section: &Section) -> Result<(), CallError> {
         let section = section.clone();

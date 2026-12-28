@@ -273,18 +273,11 @@ async fn start_reply(
         (None, None) => (newest(client, thread).await?, Quote::Whole),
     };
     // Only its body says whether it was encrypted, which the reply then is too.
-    let message = client
-        .stored()
-        .message(target)
+    client
+        .net()
+        .ensure_body(target)
         .await
-        .map_err(|e| e.to_string())?;
-    if message.body == mail_domain::Body::Absent {
-        client
-            .net()
-            .fetch_body(target)
-            .await
-            .map_err(|(_, why)| why)?;
-    }
+        .map_err(|(_, why)| why)?;
     let writing = crate::prefs::current().compose.writing();
     client
         .compose()

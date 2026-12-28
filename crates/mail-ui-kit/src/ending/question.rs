@@ -107,12 +107,45 @@ pub fn AskBeforeQuitting(question: Signal<Option<Vec<DraftId>>>) -> Element {
     }
 }
 
+/// What the question knows of the messages it was asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    /// None has started to be sent: what is not sent now goes next time.
+    Waiting,
+    /// One is being sent: quitting may leave it sent or not.
+    Underway,
+    /// Send Now was pressed.
+    SendingNow,
+}
+
 #[component]
 fn Question(question: Signal<Option<Vec<DraftId>>>, drafts: Vec<DraftId>) -> Element {
     let ending = use_context::<Ending>();
     let show = try_use_context::<ShowQueued>();
-    let mut sending = use_signal(|| false);
+    let mut shown = use_signal(|| Shown::Waiting);
     let count = drafts.len();
+    // A send may start while the question is up, as its Undo wait ends.
+    use_future({
+        let (client, drafts) = (ending.0.client.clone(), drafts.clone());
+        move || {
+            let (client, drafts) = (client.clone(), drafts.clone());
+            async move {
+                loop {
+                    let stand = client
+                        .departures(&drafts)
+                        .await
+                        .or_log("looking at what waits");
+                    if stand.is_some_and(|stand| stand.contains(&Departure::Sending)) {
+                        if *shown.peek() == Shown::Waiting {
+                            shown.set(Shown::Underway);
+                        }
+                        return;
+                    }
+                    base_machine::time::clock::sleep(LOOK_EVERY).await;
+                }
+            }
+        }
+    });
     let quit_anyway = {
         let ending = ending.clone();
         AlertButton::new(
@@ -141,24 +174,27 @@ fn Question(question: Signal<Option<Vec<DraftId>>>, drafts: Vec<DraftId>) -> Ele
         copy::controls::SEND_NOW,
         AlertRole::Normal,
         EventHandler::new(move |()| {
-            sending.set(true);
+            shown.set(Shown::SendingNow);
             let ending = ending.clone();
             let drafts = drafts.clone();
             spawn(send(ending, drafts, question, show));
         }),
     );
-    let (title, buttons) = if sending() {
-        (copy::status::SENDING.to_owned(), vec![quit_anyway, cancel])
-    } else {
-        (
+    let (title, buttons) = match shown() {
+        Shown::SendingNow => (copy::status::SENDING.to_owned(), vec![quit_anyway, cancel]),
+        Shown::Waiting | Shown::Underway => (
             copy::confirm::still_waiting(count),
             vec![send_now, quit_anyway, cancel],
-        )
+        ),
+    };
+    let message = match shown() {
+        Shown::Waiting => copy::confirm::still_waiting_goes_later(count),
+        Shown::Underway | Shown::SendingNow => copy::confirm::still_waiting_on_its_way(count),
     };
     rsx! {
         Alert {
             title,
-            message: Some(TextLine::from(copy::confirm::still_waiting_goes_later(count))),
+            message: Some(TextLine::from(message)),
             style: AlertStyle::Warning,
             buttons,
         }
@@ -200,7 +236,8 @@ async fn send(
             }
             let at = |wanted| stand.iter().position(|one| *one == wanted);
             held = at(Departure::Stuck)
-                .or_else(|| at(Departure::Leaving))
+                .or_else(|| at(Departure::Sending))
+                .or_else(|| at(Departure::Due))
                 .and_then(|n| drafts.get(n).copied());
             if at(Departure::Stuck).is_some() {
                 break;

@@ -17,6 +17,27 @@ use super::*;
 use mail_domain::Retry;
 
 impl crate::mail::SyncOps<'_> {
+    /// [`fetch_body`](Self::fetch_body) for a message held by its headers, and nothing for one
+    /// whose body is here: what answering it needs, since only its body says whether it was
+    /// encrypted.
+    pub async fn ensure_body(
+        &self,
+        message: mail_domain::MessageId,
+    ) -> Result<(), (Retry, String)> {
+        let held = async {
+            let mut read = self.0.store().read().await?;
+            crate::read::message(&mut read, message)
+                .await?
+                .ok_or(StoreError::NotFound { what: "message" })
+        }
+        .await
+        .map_err(|e| (Retry::Fatal, e.to_string()))?;
+        match held.body {
+            mail_domain::Body::Absent => self.fetch_body(message).await,
+            mail_domain::Body::Present { .. } => Ok(()),
+        }
+    }
+
     /// Download one message's body and store it, so the reader's next read shows it.
     pub async fn fetch_body(&self, message: mail_domain::MessageId) -> Result<(), (Retry, String)> {
         let mail = self.0;

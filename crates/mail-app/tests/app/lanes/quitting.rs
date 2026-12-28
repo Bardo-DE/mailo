@@ -25,9 +25,10 @@ fn answer(window: &mut Window, label: &str) {
     window.harness.advance(ms(100));
 }
 
+/// Each of the alert's buttons is alone in a slot of its own.
 fn button(h: &Harness, label: &str) -> Option<ui_components::prelude::Point> {
     (1..=3)
-        .map(|n| format!(".ds-alert button:nth-of-type({n})"))
+        .map(|n| format!(".ds-alert .ds-alert-slot:nth-of-type({n}) > .ds-button"))
         .find(|button| h.text_of(button).is_some_and(|text| text.trim() == label))
         .and_then(|button| h.centre(&button))
 }
@@ -134,6 +135,28 @@ fn closing_the_last_window_over_a_waiting_message_asks_and_cancel_keeps_it_open(
         answer(&mut window, copy::controls::QUIT_ANYWAY);
         window.until("mailo ends", |_| ended.load(Ordering::SeqCst) == 1);
         assert_eq!(window.client.leaving().await.unwrap().len(), 1);
+    });
+}
+
+#[test]
+fn a_message_being_sent_is_not_promised_for_next_time() {
+    crate::lane(async move {
+        let (mut window, ending, _ended) = open(false).await;
+        write_and_send(&mut window);
+        let waiting = window.client.leaving().await.unwrap();
+        let now = jiff::Timestamp::now();
+        mail_core::fixtures::seed::set_draft_state(
+            &window.store,
+            waiting[0],
+            &SendState::Sending,
+            now,
+        )
+        .await;
+
+        ending.quit_requested();
+        window.until("the question says it may or may not be sent", |h| {
+            says(h, copy::confirm::still_waiting_on_its_way(1))
+        });
     });
 }
 

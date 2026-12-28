@@ -34,11 +34,16 @@ async fn run(store: &Arc<Store>, words: &[&str]) -> Result<String, String> {
 const ME: &str = "me@example.test";
 
 /// Write an account as `account add` would, without going near a credential.
-async fn configure(store: &Store, id: AccountId, plan: &AccountPlan, caps: &AccountCaps) {
+pub(crate) async fn configure(
+    store: &Store,
+    id: AccountId,
+    plan: &AccountPlan,
+    caps: &AccountCaps,
+) {
     mail_core::fixtures::seed::add_planned(store, &id, plan, Some(caps)).await;
 }
 
-fn plan(port: u16) -> AccountPlan {
+pub(crate) fn plan(port: u16) -> AccountPlan {
     AccountPlan {
         address: ME.to_owned(),
         incoming: Incoming::Imap(Endpoint {
@@ -60,7 +65,7 @@ fn plan(port: u16) -> AccountPlan {
 }
 
 /// A server with folders: archiving moves into `Archive`.
-fn caps() -> AccountCaps {
+pub(crate) fn caps() -> AccountCaps {
     AccountCaps {
         labels: ServerLabels::LocalOnly,
         threads: ServerThreads::Jwz,
@@ -361,11 +366,11 @@ async fn server_side_rules_and_vacation_are_refused_where_the_provider_has_no_ma
 // ---------------------------------------------------------------------------------------------
 
 /// UID, raw bytes.
-type Maildrop = Arc<Mutex<Vec<(u32, String)>>>;
+pub(crate) type Maildrop = Arc<Mutex<Vec<(u32, String)>>>;
 /// Every command line the server received.
-type Heard = Arc<Mutex<Vec<String>>>;
+pub(crate) type Heard = Arc<Mutex<Vec<String>>>;
 
-fn raw(uid: u32, from: &str, subject: &str) -> String {
+pub(crate) fn raw(uid: u32, from: &str, subject: &str) -> String {
     format!(
         "From: {from}\r\nTo: {ME}\r\nSubject: {subject}\r\nDate: {}\r\n\
          Message-ID: <{uid}@example.test>\r\n\r\nbody of {uid}\r\n",
@@ -374,7 +379,7 @@ fn raw(uid: u32, from: &str, subject: &str) -> String {
 }
 
 /// Enough of an IMAP server for one pass: select, survey, fetch, store, move, list.
-async fn serve(drop: Maildrop, heard: Heard) -> u16 {
+pub(crate) async fn serve(drop: Maildrop, heard: Heard) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -646,4 +651,107 @@ async fn mail_that_could_not_be_judged_is_announced_once_and_judged_later() {
     assert_eq!(report.trouble.len(), 1, "{:?}", report.trouble);
     let report = one_pass(port, &store).await;
     assert!(report.counts.arrived.is_empty(), "announced again");
+}
+
+/// `mailo reply` to a message a sync left by its headers downloads it, then quotes it.
+#[tokio::test]
+async fn replying_to_a_message_held_by_its_headers_downloads_it_first() {
+    let drop: Maildrop = Arc::new(Mutex::new(vec![(5, raw(5, "ada@example.test", "figures"))]));
+    let port = serve(drop, Heard::default()).await;
+    let (_dir, store) = mail_core::fixtures::seed::open().await;
+    let store = Arc::new(store);
+    configure(&store, acct_account(), &plan(port), &caps()).await;
+    mail_core::fixtures::seed::add_identity(&store, &acct_account(), ME, IsDefault::Default).await;
+    mail_core::fixtures::seed::folders(&store, &acct_account(), &["INBOX"]).await;
+    // By its headers alone, as a pass leaves a message it has not downloaded yet.
+    let id = MessageId::generate();
+    let message = Message {
+        id,
+        thread: ThreadId::generate(),
+        account: acct_account(),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("5@example.test").unwrap()),
+        date: now(),
+        from: Some(Address {
+            name: None,
+            email: "ada@example.test".parse().unwrap(),
+        }),
+        reply_to: vec![],
+        to: vec![Address {
+            name: None,
+            email: ME.parse().unwrap(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "figures".to_owned(),
+        in_reply_to: None,
+        references: vec![],
+        rfc_message_id: mail_domain::RfcMessageId::parse("5@example.test"),
+        read: ReadState::Unread,
+        star: Star::Unstarred,
+        flag: mail_domain::Hue::Red,
+        marks: Default::default(),
+        mailbox: MailboxRole::Inbox,
+        labels: vec![],
+        body: Body::Absent,
+        attachments: vec![],
+    };
+    let headers = mail_core::fixtures::seed::put_blob(&store, b"headers").await;
+    mail_core::write::ingest(
+        &store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
+            },
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: vec![Fetched {
+                remote: RemoteRef::Imap {
+                    mailbox: "INBOX".to_owned(),
+                    uidvalidity: 42,
+                    uid: 5,
+                },
+                key: message.key.clone(),
+                raw: headers,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        now(),
+    )
+    .await
+    .unwrap();
+    let message = id;
+    let vault = mail_core::Vault::in_memory();
+    mail_core::fixtures::keep_password(&vault, &acct_account(), "s3cr3t")
+        .await
+        .unwrap();
+    let mail = crate::cli_mail::mail_at(&store, now()).with_vault(vault);
+    let args = ["reply".to_owned(), message.to_string()];
+
+    cli::run(&mail, &crate::cli_mail::parse(&args).unwrap())
+        .await
+        .unwrap();
+
+    let held = mail_core::fixtures::in_read!(store, |read| {
+        mail_core::read::message(&mut read, message)
+            .await
+            .unwrap()
+            .unwrap()
+    });
+    assert!(
+        held.body
+            .text()
+            .is_some_and(|text| text.contains("body of 5")),
+        "{:?}",
+        held.body
+    );
 }

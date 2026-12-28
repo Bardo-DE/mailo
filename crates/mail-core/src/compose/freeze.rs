@@ -386,7 +386,7 @@ mod tests {
             identity: identity().id,
             to: vec![Address::new("bea@example.test".parse().unwrap())],
             cc: vec![],
-            bcc: vec![Address::new("dee@example.test".parse().unwrap())],
+            bcc: vec![Address::new("uma@example.test".parse().unwrap())],
             subject: "lunch on friday".to_owned(),
             in_reply_to: None,
             forward_of: None,
@@ -438,12 +438,12 @@ mod tests {
         assert!(text.contains("Subject: lunch on friday\r\n"), "{text}");
         assert!(text.contains("Message-ID: <"), "{text}");
         assert!(
-            !text.contains("dee@example.test"),
+            !text.contains("uma@example.test"),
             "the blind one is hidden: {text}"
         );
         assert_eq!(
             once.post.rcpt_to,
-            ["bea@example.test", "dee@example.test"],
+            ["bea@example.test", "uma@example.test"],
             "and named in the envelope"
         );
         assert_eq!(once.post.mail_from, "me@example.test");
@@ -473,7 +473,7 @@ mod tests {
                     draft: read.id,
                     raw: raw(),
                     mail_from: "me@example.test".to_owned(),
-                    rcpt_to: vec!["bea@example.test".to_owned(), "dee@example.test".to_owned()],
+                    rcpt_to: vec!["bea@example.test".to_owned(), "uma@example.test".to_owned()],
                     delivery: mail_domain::DeliveryReport::Unrequested,
                 },
                 undo: Patch {
