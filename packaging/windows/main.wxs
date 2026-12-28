@@ -2,8 +2,8 @@
 <!--
   mailo's Windows installer, for WiX Toolset v3 through cargo-wix, which
   packaging/windows/msi.ps1 runs on this file after a release build. cargo-wix defines Version,
-  CargoTargetDir and CargoTargetBinDir. The icon, packaging/windows/mailo.ico, is copied to
-  $(var.CargoTargetDir)\wix\mailo.ico before this is built.
+  CargoTargetDir and CargoTargetBinDir. The icon, packaging/windows/mailo.ico, and the licence
+  files are copied to $(var.CargoTargetDir)\wix before this is built.
 
   Per machine, into Program Files\mailo, with a Start menu entry. mailo is registered as a handler
   for mailto: links (Settings, Apps, Default apps), which starts `mailow.exe "mailto:…"`: that
@@ -85,6 +85,19 @@
             </Component>
 
             <!--
+              A fixed GUID, never changed: WiX generates one ("*") only for a component whose files
+              after the key path are versioned, and these are text.
+            -->
+            <Component Id="Licences" Guid="74A70D2C-9B7A-4ABE-9D06-408AAF73A151">
+                <File Id="LicenceMit" Name="LICENSE-MIT.txt" DiskId="1"
+                    Source="$(var.CargoTargetDir)\wix\LICENSE-MIT" KeyPath="yes" />
+                <File Id="LicenceApache" Name="LICENSE-APACHE.txt" DiskId="1"
+                    Source="$(var.CargoTargetDir)\wix\LICENSE-APACHE" />
+                <File Id="ThirdPartyNotices" Name="THIRD-PARTY-NOTICES.txt" DiskId="1"
+                    Source="$(var.CargoTargetDir)\wix\THIRD-PARTY-NOTICES.txt" />
+            </Component>
+
+            <!--
               mailto: through the Default apps settings: a ProgID that opens the link, and the
               capabilities that offer it. Windows asks the user before it becomes the default;
               an installer may offer, not choose.
@@ -122,9 +135,27 @@
             </Component>
         </DirectoryRef>
 
+        <!--
+          "Check for mail when quit" writes the Run value `mailo watch` for the user who turns it
+          on (crates/mail-os/src/login_item.rs), so uninstalling deletes it, as that user; other
+          users of the machine keep theirs. Not on an upgrade, which keeps the choice. No value
+          is nothing to delete, and reg.exe's failure then is ignored.
+        -->
+        <CustomAction
+            Id="ForgetLoginItem"
+            Directory="TARGETDIR"
+            ExeCommand="&quot;[SystemFolder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v &quot;mailo watch&quot; /f"
+            Execute="deferred"
+            Impersonate="yes"
+            Return="ignore" />
+        <InstallExecuteSequence>
+            <Custom Action="ForgetLoginItem" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+        </InstallExecuteSequence>
+
         <Feature Id="Main" Title="mailo" Level="1" ConfigurableDirectory="APPLICATIONFOLDER">
             <ComponentRef Id="Binary" />
             <ComponentRef Id="Launcher" />
+            <ComponentRef Id="Licences" />
             <ComponentRef Id="MailtoHandler" />
             <ComponentRef Id="StartMenuEntry" />
         </Feature>

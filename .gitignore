@@ -1,9 +1,11 @@
 /target
-.grok-progress.log
+.claude/
 .live-venv/
 __pycache__/
 *.pyc
 # Written by scripts/package.sh flatpak, from Cargo.lock.
 /packaging/flatpak/cargo-sources.json
+# Written by scripts/third-party-notices.py for a package.
+/packaging/licences/THIRD-PARTY-NOTICES.txt
 /.flatpak-builder/
 /scripts/css/node_modules/

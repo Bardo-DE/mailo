@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.PoHsuanLai.mailo</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>mailo</name>
+  <summary>Read and send mail</summary>
+  <developer id="io.github.pohsuanlai">
+    <name>Po Hsuan Lai</name>
+  </developer>
+  <description>
+    <p>
+      mailo is a desktop mail client. It keeps your mail in a local database and talks to servers
+      over IMAP, POP3, JMAP, Microsoft Graph and SMTP.
+    </p>
+    <ul>
+      <li>Full-text search and rules</li>
+      <li>OpenPGP and S/MIME</li>
+      <li>Remote images blocked until you allow them</li>
+      <li>Contacts and calendar invitations</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.PoHsuanLai.mailo.desktop</launchable>
+  <provides>
+    <binary>mailo</binary>
+  </provides>
+  <url type="homepage">https://github.com/Bardo-DE/mailo</url>
+  <url type="bugtracker">https://github.com/Bardo-DE/mailo/issues</url>
+  <categories>
+    <category>Network</category>
+    <category>Email</category>
+  </categories>
+  <content_rating type="oars-1.1">
+    <!-- Mail is from and to anybody, unmoderated. -->
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="0.1.0" date="2026-12-29">
+      <url type="details">https://github.com/Bardo-DE/mailo/releases/tag/v0.1.0</url>
+    </release>
+  </releases>
+</component>

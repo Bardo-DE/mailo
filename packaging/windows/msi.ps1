@@ -3,7 +3,7 @@
 #   ./packaging/windows/msi.ps1 [-Output target/wix/mailo-x86_64.msi]
 #
 # cargo-wix is installed when it is not there; WiX is taken from $env:WIX, or installed with
-# Chocolatey. Signing would be `signtool` on the MSI, with a code-signing certificate.
+# Chocolatey. The third-party notices want python and cargo-about (scripts/third-party-notices.py). Signing would be `signtool` on the MSI, with a code-signing certificate.
 param([string]$Output = "target/wix/mailo-x86_64.msi")
 
 $ErrorActionPreference = "Stop"
@@ -20,8 +20,13 @@ cargo build --release --locked --no-default-features --features windows-launcher
 # Where main.wxs looks for the icon.
 New-Item -ItemType Directory -Force target/wix | Out-Null
 Copy-Item packaging/windows/mailo.ico target/wix/mailo.ico
+# And for the licences: mailo's own and those of what is compiled into it, for the features
+# built above.
+Copy-Item LICENSE-MIT, LICENSE-APACHE target/wix/
+python scripts/third-party-notices.py target/wix/THIRD-PARTY-NOTICES.txt `
+    --no-default-features --features windows-launcher
 
-cargo install --locked cargo-wix
+cargo install --locked cargo-wix@0.3.9
 if ($env:WIX) {
     $wix = $env:WIX
 } else {

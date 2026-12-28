@@ -33,6 +33,8 @@ trap finish EXIT
 check() {
     local file said
     for file in Contents/MacOS/mailo Contents/Info.plist Contents/Resources/mailo.icns \
+        Contents/Resources/LICENSE-MIT Contents/Resources/LICENSE-APACHE \
+        Contents/Resources/THIRD-PARTY-NOTICES.txt \
         Contents/Library/LaunchAgents/io.github.PoHsuanLai.mailo.watch.plist; do
         [ -s "$1/$file" ] || fail "$1/$file is not there"
     done

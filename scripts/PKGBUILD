@@ -18,7 +18,9 @@ license=('MIT' 'Apache-2.0')
 # fontconfig is linked at build time; Wayland, X11, xkbcommon and the GPU drivers are opened at
 # run time and are the desktop's.
 depends=('fontconfig' 'gcc-libs' 'glibc')
-makedepends=('rust' 'cargo' 'cmake' 'clang' 'perl')
+# The third-party notices also want cargo-about at the version scripts/third-party-notices.py
+# names, which the repositories may not have: the build says how to install it.
+makedepends=('rust' 'cargo' 'cmake' 'clang' 'perl' 'python')
 optdepends=('xdg-desktop-portal: opening a saved file in the app you chose for it'
             'xdg-utils: opening a saved file when nothing else answers'
             'noto-fonts-cjk: Chinese, Japanese and Korean mail when printed')
@@ -30,15 +32,17 @@ build() {
   cd "$(_root)"
   export CARGO_TARGET_DIR="$srcdir/target"
   cargo build --release --locked -p mail-app --bin mailo
+  python scripts/third-party-notices.py "$srcdir/THIRD-PARTY-NOTICES.txt"
 }
 
 package() {
   cd "$(_root)"
   install -Dm755 "$srcdir/target/release/mailo" "$pkgdir/usr/bin/mailo"
   install -Dm644 packaging/io.github.PoHsuanLai.mailo.desktop "$pkgdir/usr/share/applications/io.github.PoHsuanLai.mailo.desktop"
-  install -Dm644 packaging/org.bardo.Mail.desktop "$pkgdir/usr/share/applications/org.bardo.Mail.desktop"
+  install -Dm644 packaging/io.github.PoHsuanLai.mailo.metainfo.xml "$pkgdir/usr/share/metainfo/io.github.PoHsuanLai.mailo.metainfo.xml"
   for size in 16 32 48 64 128 256 512; do
     install -Dm644 "packaging/icons/hicolor/${size}x${size}/apps/mailo.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/mailo.png"
   done
   install -Dm644 README.md "$pkgdir/usr/share/doc/mailo/README.md"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/mailo" LICENSE-MIT LICENSE-APACHE "$srcdir/THIRD-PARTY-NOTICES.txt"
 }

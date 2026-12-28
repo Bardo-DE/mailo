@@ -10,8 +10,12 @@
 #                               never in a file; the Secret portal is not used, because the
 #                               keyring crate speaks the Secret Service itself
 #   org.freedesktop.Notifications  new-mail notifications from `mailo watch`
-# No filesystem access: attachments, import and export go through the file chooser portal, and
-# printing through the print portal. mailo's own store is under ~/.var/app/<id>/.
+#   xdg-download                Save, Save All and Save for printing write straight to the
+#                               Downloads folder, with no chooser
+# No other filesystem access: a folder or file picked elsewhere comes through the file chooser
+# portal, and printing goes through the print portal. A path typed by hand outside Downloads is
+# the sandbox's own, and what is written there is lost. mailo's own store is under
+# ~/.var/app/<id>/.
 app-id: io.github.PoHsuanLai.mailo
 runtime: org.freedesktop.Platform
 # The runtime's branch also chooses the Rust the sandbox builds with (rust-toolchain.toml's pin
@@ -29,6 +33,7 @@ finish-args:
   - --device=dri
   - --talk-name=org.freedesktop.secrets
   - --talk-name=org.freedesktop.Notifications
+  - --filesystem=xdg-download
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   env:
@@ -44,6 +49,8 @@ modules:
       - install -Dm644 packaging/io.github.PoHsuanLai.mailo.desktop /app/share/applications/${FLATPAK_ID}.desktop
       - desktop-file-edit --set-icon=${FLATPAK_ID} /app/share/applications/${FLATPAK_ID}.desktop
       - for size in 16 32 48 64 128 256 512; do install -Dm644 packaging/icons/hicolor/${size}x${size}/apps/mailo.png /app/share/icons/hicolor/${size}x${size}/apps/${FLATPAK_ID}.png; done
+      - install -Dm644 packaging/io.github.PoHsuanLai.mailo.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
+      - install -Dm644 -t /app/share/licenses/${FLATPAK_ID} LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt
     sources:
       - type: dir
         path: ../..
@@ -52,3 +59,6 @@ modules:
           - .claude
           - .flatpak-builder
       - cargo-sources.json
+      # Written by scripts/package.sh before this build, from the same Cargo.lock.
+      - type: file
+        path: ../licences/THIRD-PARTY-NOTICES.txt

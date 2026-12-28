@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Install mailo into the desktop from this checkout: build it in release, then put the binary, the
-# desktop entry, the icon and the user unit that starts the sync daemon at login where the session
-# reads them. Run as yourself; sudo asks once. Safe to run again.
+# desktop entry, the icon, the licences and the user unit that starts the sync daemon at login
+# where the session reads them. Run as yourself; sudo asks once. Safe to run again.
 #
 #   dist/install.sh --dry-run    print every step, change nothing (not even a build)
 #   dist/install.sh              do it
 #
-# Installs to /usr/local (binary, desktop entry, icon) and /etc/systemd/user (the sync
+# Wants cargo, python3 and cargo-about (scripts/third-party-notices.py says how to install it).
+# Installs to /usr/local (binary, desktop entry, icon, licences) and /etc/systemd/user (the sync
 # daemon's unit, enabled for graphical-session.target, so it starts in any session). Not touched: your mail,
 # ~/.config, the keyring, any other session's files. dist/uninstall.sh undoes it. Next: log in (or
 # `systemctl --user start mailo-watch`), then add an account with `mailo account add you@example.org`.
@@ -18,7 +19,7 @@ set -euo pipefail
 # shellcheck source=install-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/install-lib.sh"
 
-usage() { sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 EXTRA_FLAGS="--no-build"
 parse_flags "$@"
 [ "$DRY" = 0 ] || echo "dry run: nothing below is executed"
@@ -42,18 +43,18 @@ else
   run cargo build --release --locked --manifest-path "$ROOT/Cargo.toml" -p mail-app --bin mailo
 fi
 [ "$DRY" = 1 ] || [ -x "$BUILT" ] || { echo "no binary at $BUILT" >&2; exit 1; }
+run python3 "$ROOT/scripts/third-party-notices.py" "$NOTICES"
 
-step "3/5 the binary, the desktop entry and the icon"
+step "3/5 the binary, the desktop entry, the icon and the licences"
 put 755 "$BUILT" "$BIN_DEST"
 put 644 "$DIST/io.github.PoHsuanLai.mailo.desktop" "$DESKTOP_DEST"
-put 644 "$DIST/org.bardo.Mail.desktop" "$ALIAS_DEST"
-gone "$OLD_DESKTOP_DEST"
+put 644 "$ROOT/packaging/io.github.PoHsuanLai.mailo.metainfo.xml" "$METAINFO_DEST"
+put 644 "$ROOT/LICENSE-MIT" "$LICENCE_DIR/LICENSE-MIT"
+put 644 "$ROOT/LICENSE-APACHE" "$LICENCE_DIR/LICENSE-APACHE"
+put 644 "$NOTICES" "$LICENCE_DIR/THIRD-PARTY-NOTICES.txt"
 for size in $ICON_SIZES; do
   put 644 "$(icon_src "$size")" "$(icon_dest "$size")"
 done
-gone "$OLD_ICON_DEST"
-for old in "${OLD_INTENTS_DESTS[@]}"; do gone "$old"; done
-[ ! -d "$OLD_SKILL_DIR" ] || asroot rmdir "$OLD_SKILL_DIR" || true
 
 step "4/5 the sync daemon's user unit"
 put 644 "$DIST/$UNIT_NAME" "$UNIT_DEST"
@@ -69,7 +70,7 @@ else
 fi
 if command -v restorecon >/dev/null && [ -n "$SUDO" ]; then
   # shellcheck disable=SC2046 # one path per size
-  asroot restorecon -F "$BIN_DEST" "$DESKTOP_DEST" "$ALIAS_DEST" $(for size in $ICON_SIZES; do icon_dest "$size"; done) "$UNIT_DEST"
+  asroot restorecon -F "$BIN_DEST" "$DESKTOP_DEST" "$METAINFO_DEST" "$LICENCE_DIR" $(for size in $ICON_SIZES; do icon_dest "$size"; done) "$UNIT_DEST"
 fi
 if manager_present; then
   # --global: every user's graphical-session.target wants the unit, whichever session starts it.
@@ -81,4 +82,4 @@ fi
 
 step "done"
 note "The sync daemon starts with your next graphical session. Now: systemctl --user start $UNIT_NAME"
-note "Accounts: mailo account add you@example.org   (then open Mailo from the launcher)"
+note "Accounts: mailo account add you@example.org   (then open mailo from the launcher)"

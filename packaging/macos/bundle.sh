@@ -3,7 +3,8 @@
 #
 #   ./packaging/macos/bundle.sh
 #
-# Needs Xcode's command line tools (hdiutil, plutil, codesign, all part of macOS). Lands in
+# Needs Xcode's command line tools (hdiutil, plutil, codesign, all part of macOS), python3, and
+# cargo-about for the third-party notices (scripts/third-party-notices.py). Lands in
 # target/macos/: mailo.app and mailo-<version>.dmg.
 set -euo pipefail
 
@@ -39,6 +40,11 @@ plutil -lint "$app/Contents/Info.plist"
 
 # The icon, at every size an .icns holds, drawn on macOS's rounded square with its margin.
 cp packaging/macos/mailo.icns "$app/Contents/Resources/mailo.icns"
+
+# The licences, mailo's own and those of what is compiled into it, for the features built above.
+cp LICENSE-MIT LICENSE-APACHE "$app/Contents/Resources/"
+python3 scripts/third-party-notices.py "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt" \
+    --no-default-features
 
 # The launch agent Settings' "Check for mail when quit" registers with SMAppService, which finds it
 # here by name (crates/mail-os/src/login_item.rs). Inside the seal, like Info.plist.

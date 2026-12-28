@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Remove what dist/install.sh put in place: the unit (disabled first), the desktop
-# entry, the icon and the binary, and what an earlier install put there. Your
-# mail, settings and keyring are not touched. Run as yourself; sudo asks once. Safe to run again.
+# entry, the icon, the licences and the binary. Your mail, settings and keyring are not touched. Run as yourself; sudo asks once. Safe to run again.
 #
 #   dist/uninstall.sh --dry-run    print every step, change nothing
 #   dist/uninstall.sh              remove the system files
@@ -25,16 +24,16 @@ if manager_present; then
 fi
 gone "$UNIT_DEST"
 
-step "3/3 the entry, the icon and the binary"
+step "3/3 the entry, the icon, the licences and the binary"
 gone "$DESKTOP_DEST"
-gone "$ALIAS_DEST"
-gone "$OLD_DESKTOP_DEST"
+gone "$METAINFO_DEST"
+for file in $LICENCE_FILES; do
+  gone "$LICENCE_DIR/$file"
+done
+[ ! -d "$LICENCE_DIR" ] || asroot rmdir "$LICENCE_DIR" || true
 for size in $ICON_SIZES; do
   gone "$(icon_dest "$size")"
 done
-gone "$OLD_ICON_DEST"
-for old in "${OLD_INTENTS_DESTS[@]}"; do gone "$old"; done
-[ ! -d "$OLD_SKILL_DIR" ] || asroot rmdir "$OLD_SKILL_DIR" || true
 gone "$BIN_DEST"
 if command -v update-desktop-database >/dev/null && [ -d "$(dirname "$DESKTOP_DEST")" ]; then
   run ${SUDO:+"$SUDO"} update-desktop-database "$(dirname "$DESKTOP_DEST")"

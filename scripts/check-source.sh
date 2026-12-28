@@ -240,8 +240,8 @@ fi
 # `pdf` is the default a plain user expects; the rest the
 # program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
 for crate in mail-domain mail-logic mail-store mail-proto mail-net mail-auth mail-backends mail-core; do
-  if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
-    echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
+  if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|testing'; then
+    echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring or testing"
     fail=1
   fi
 done

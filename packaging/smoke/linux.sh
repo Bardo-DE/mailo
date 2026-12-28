@@ -45,7 +45,16 @@ if ldd /usr/bin/mailo | grep 'not found'; then
 fi
 
 files=(/usr/bin/mailo /usr/share/applications/io.github.PoHsuanLai.mailo.desktop
-    /usr/share/applications/org.bardo.Mail.desktop)
+    /usr/share/metainfo/io.github.PoHsuanLai.mailo.metainfo.xml)
+licences=(LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt)
+# Where each format keeps them. A container image leaves the .deb's out as it does the README.
+case "$format" in
+    deb) licence_dir=/usr/share/doc/mailo ;;
+    rpm)
+        licence_dir=/usr/share/licenses/mailo
+        for licence in "${licences[@]}"; do files+=("$licence_dir/$licence"); done
+        ;;
+esac
 for size in 16 32 48 64 128 256 512; do
     files+=("/usr/share/icons/hicolor/${size}x${size}/apps/mailo.png")
 done
@@ -55,6 +64,9 @@ done
 # Container images leave documentation out on installing, so the README is only looked for in the
 # package's list.
 grep -qx /usr/share/doc/mailo/README.md <<<"$listed" || fail "the package has no README"
+for licence in "${licences[@]}"; do
+    grep -qx "$licence_dir/$licence" <<<"$listed" || fail "the package has no $licence"
+done
 
 case "$format" in
     deb)

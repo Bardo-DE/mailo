@@ -22,6 +22,9 @@ said=$(flatpak run --user "$id" --version)
 files="$(flatpak info --user --show-location "$id")/files"
 [ -x "$files/bin/mailo" ] || fail "bin/mailo is not there"
 [ -s "$files/share/applications/$id.desktop" ] || fail "the desktop entry is not there"
+for licence in LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt; do
+    [ -s "$files/share/licenses/$id/$licence" ] || fail "$licence is not there"
+done
 for size in 16 32 48 64 128 256 512; do
     [ -s "$files/share/icons/hicolor/${size}x${size}/apps/$id.png" ] || fail "the ${size}px icon is not there"
 done

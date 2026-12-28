@@ -7,6 +7,8 @@
 # Each format needs an external tool, and none of them is a dependency of the build:
 #   deb      cargo install cargo-deb
 #   rpm      cargo install cargo-generate-rpm
+#   (all)    python3, and cargo-about for the third-party notices every package holds:
+#            cargo install --locked --features cli cargo-about@0.9.3
 #   flatpak  flatpak-builder, and flatpak-builder-tools' flatpak-cargo-generator.py on PATH
 #            (packaging/flatpak/fetch-generator.sh <folder> fetches the one releases use),
 #            which needs git and python3 with aiohttp and tomlkit; and the flathub remote for
@@ -46,6 +48,16 @@ skip() {
     missing=$((missing + 1))
 }
 
+# The third-party notices every package holds, at the path the packaging metadata names. The
+# three formats are built with mail-app's default features, so one file serves them.
+made_notices=no
+notices() {
+    if [ "$made_notices" = no ]; then
+        python3 scripts/third-party-notices.py packaging/licences/THIRD-PARTY-NOTICES.txt
+        made_notices=yes
+    fi
+}
+
 release() {
     if [ "$built_release" = no ]; then
         cargo build --release --locked -p mail-app --bin mailo
@@ -59,6 +71,7 @@ deb() {
         return
     fi
     release
+    notices
     cargo deb -p mail-app --no-build ${MAILO_PACKAGE_VERSION:+--deb-version "$MAILO_PACKAGE_VERSION"} ||
         failed=$((failed + 1))
 }
@@ -69,6 +82,7 @@ rpm() {
         return
     fi
     release
+    notices
     # cargo-generate-rpm does not strip; the release profile's binary is shipped as built.
     cargo generate-rpm -p crates/mail-app --target-dir "$target" \
         ${MAILO_PACKAGE_VERSION:+--set-metadata "version = \"$MAILO_PACKAGE_VERSION\""} ||
@@ -85,6 +99,8 @@ flatpak() {
         return
     fi
     local manifest=packaging/flatpak/io.github.PoHsuanLai.mailo.yml
+    # Made out here: the sandbox builds offline and has no cargo-about.
+    notices
     flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json ||
         { failed=$((failed + 1)); return; }
     mkdir -p "$target/flatpak"

@@ -5,7 +5,8 @@
 #   CHANNEL=preview TAG=preview-80 BUILD=80 VERSION=… ./scripts/release-publish.sh out notes.md
 #
 # A preview is published at once, and the previews past the newest five go with their tags; a stable
-# release is a draft, and is never removed here. Needs gh, signed in (GH_TOKEN, GH_REPO).
+# release is a draft. Publishing a tag again replaces its draft; a release that is published is
+# never touched. Needs gh, signed in (GH_TOKEN, GH_REPO).
 set -euo pipefail
 
 dir="${1:?the folder to release}"
@@ -35,6 +36,17 @@ case "$CHANNEL" in
         done
         ;;
     stable)
+        # GitHub lets one tag have several drafts, so the ones an earlier run of this tag left
+        # are deleted first, by id. A published release of the tag stops the run.
+        releases=$(gh api --paginate "repos/{owner}/{repo}/releases" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"")
+        if grep -q ' false$' <<<"$releases"; then
+            echo "release-publish.sh: $TAG is already published" >&2
+            exit 1
+        fi
+        while read -r id _; do
+            [ -z "$id" ] || gh api --method DELETE "repos/{owner}/{repo}/releases/$id"
+        done <<<"$releases"
         gh release create "$TAG" --verify-tag --draft --title "mailo $VERSION" \
             --notes-file "$notes" "$dir"/*
         ;;

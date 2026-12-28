@@ -13,30 +13,20 @@ PREFIX="${MAILO_PREFIX:-/usr/local}"
 UNIT_DIR="${MAILO_UNIT_DIR:-/etc/systemd/user}"
 BIN_DEST="$PREFIX/bin/mailo"
 DESKTOP_DEST="$PREFIX/share/applications/io.github.PoHsuanLai.mailo.desktop"
-# The hidden entry that keeps a default or a pin chosen under the id before this one working.
-ALIAS_DEST="$PREFIX/share/applications/org.bardo.Mail.desktop"
-# Where an earlier install put the entry, under its first id.
-OLD_DESKTOP_DEST="$PREFIX/share/applications/mailo.desktop"
+METAINFO_DEST="$PREFIX/share/metainfo/io.github.PoHsuanLai.mailo.metainfo.xml"
+LICENCE_DIR="$PREFIX/share/licenses/mailo"
+LICENCE_FILES="LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt"
 # The icon at each size it is drawn at: icon_src and icon_dest name one size's file.
 ICON_SIZES="16 32 48 64 128 256 512"
 icon_dest() { echo "$PREFIX/share/icons/hicolor/$1x$1/apps/mailo.png"; }
-# Where an earlier install put the icon as an SVG, which a lookup would still take over the PNGs.
-OLD_ICON_DEST="$PREFIX/share/icons/hicolor/scalable/apps/mailo.svg"
 UNIT_NAME=mailo-watch.service
 UNIT_DEST="$UNIT_DIR/$UNIT_NAME"
-# What an earlier install put in place for a desktop's intent router, which mailo no longer answers.
-OLD_SKILL_DIR="$PREFIX/share/bardo/skills/mail"
-OLD_INTENTS_DESTS=(
-  "$UNIT_DIR/org.bardo.Mail.service"
-  "$PREFIX/share/dbus-1/services/org.bardo.Mail.service"
-  "$PREFIX/share/bardo/intents/org.bardo.Mail.toml"
-  "$OLD_SKILL_DIR/SKILL.md"
-  "$OLD_SKILL_DIR/skill.toml"
-)
 # The binary to install: a release build unless MAILO_BIN says otherwise (a debug
 # build carries the test seams).
 BUILT="${MAILO_BIN:-${CARGO_TARGET_DIR:-$ROOT/target}/release/mailo}"
 icon_src() { echo "$ROOT/packaging/icons/hicolor/$1x$1/apps/mailo.png"; }
+# Written before it is installed (scripts/third-party-notices.py), beside the build.
+NOTICES="${CARGO_TARGET_DIR:-$ROOT/target}/THIRD-PARTY-NOTICES.txt"
 # What the person asked to escalate with, if anything (SUDO=doas ./install.sh), read before SUDO is
 # reset below.
 ASKED_SUDO="${SUDO:-}"

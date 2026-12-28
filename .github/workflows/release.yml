@@ -82,10 +82,14 @@ jobs:
       MAILO_VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release
+      - name: The third-party notices' tool
+        run: cargo install --locked --features cli cargo-about@0.9.3
       - name: mailo.app, its .dmg and its zip
         run: ./packaging/macos/bundle.sh
       - name: Name them for the release
@@ -119,10 +123,12 @@ jobs:
       MAILO_VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
       # The distribution is in the key: C objects built against one C library are not linked
       # against an older one.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-ubuntu-24.04
       - name: System libraries for the window
@@ -130,7 +136,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfontconfig1-dev
       - name: Packaging tools
-        run: cargo install --locked cargo-deb cargo-generate-rpm
+        run: cargo install --locked cargo-deb@3.8.0 cargo-generate-rpm@0.21.1
       # The last link holds the whole program (fat LTO over one codegen unit) and on ARM needs some
       # 21 GB, 5 more than the runner has. Without room to swap, the runner itself is killed.
       - name: Room for the link
@@ -140,6 +146,8 @@ jobs:
           sudo chmod 600 /swap-for-link
           sudo mkswap /swap-for-link
           sudo swapon /swap-for-link
+      - name: The third-party notices' tool
+        run: cargo install --locked --features cli cargo-about@0.9.3
       - name: .deb and .rpm
         env:
           MAILO_PACKAGE_VERSION: ${{ needs.plan.outputs.package }}
@@ -169,10 +177,14 @@ jobs:
       MAILO_VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release
+      - name: The third-party notices' tool
+        run: cargo install --locked --features cli cargo-about@0.9.3
       - name: MSI
         shell: pwsh
         run: ./packaging/windows/msi.ps1 -Output "out/mailo-$env:MAILO_VERSION-x86_64.msi"
@@ -194,6 +206,12 @@ jobs:
       MAILO_VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      # For the third-party notices, which are made outside the sandbox.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - name: The third-party notices' tool
+        run: cargo install --locked --features cli cargo-about@0.9.3
       - name: flatpak and the source generator
         run: |
           ./packaging/flatpak/ci-setup.sh flatpak-builder python3-aiohttp python3-tomlkit

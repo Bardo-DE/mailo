@@ -90,7 +90,9 @@ function Installed {
 
 if (Test-Path $exe) { Fail "$exe is there before installing" }
 Run-Msi "/i"
-foreach ($path in $exe, $launcher, $shortcut, $handler) {
+$licences = "LICENSE-MIT.txt", "LICENSE-APACHE.txt", "THIRD-PARTY-NOTICES.txt" |
+    ForEach-Object { Join-Path $env:ProgramFiles "mailo\$_" }
+foreach ($path in @($exe, $launcher, $shortcut, $handler) + $licences) {
     if (-not (Test-Path $path)) { Fail "$path is not there" }
 }
 $target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
@@ -159,8 +161,13 @@ $saying = @(Get-CimInstance Win32_Process -Filter "Name = 'cmd.exe'" |
 if ($saying.Count -eq 0) { Fail "a launcher that could not start mailo.exe said nothing" }
 $saying | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 
+# As "Check for mail when quit" writes it (crates/mail-os/src/login_item.rs): uninstalling takes it.
+$run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+Set-ItemProperty $run -Name "mailo watch" -Value "conhost.exe --headless `"$exe`" watch --wait"
+
 Run-Msi "/x"
-foreach ($path in $exe, $launcher, $shortcut, $handler) {
+if (Get-ItemProperty $run -Name "mailo watch" -ErrorAction SilentlyContinue) { Fail "the login item is left after uninstalling" }
+foreach ($path in @($exe, $launcher, $shortcut, $handler) + $licences) {
     if (Test-Path $path) { Fail "$path is left after uninstalling" }
 }
 if (@(Installed).Count -ne 0) { Fail "mailo is still listed as installed" }

@@ -62,12 +62,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfontconfig1-dev fonts-noto-cjk
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
+          toolchain: stable
           components: rustfmt, clippy
       # Saved even when a step fails, so a cold run that ends red still leaves the dependencies
       # built for the next one instead of paying for Blitz again.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
 
@@ -80,9 +81,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
-          tool: cargo-nextest
+          tool: cargo-nextest@0.9.154
       # No network: everything that talks to a socket is `#[ignore]`d and runs in `live` below.
       # The window is driven headlessly among them. nextest runs each test in its own process and
       # names a hang; it runs no doctests, so they are a step of their own.
@@ -129,9 +130,9 @@ jobs:
 
       # Cargo.toml hygiene: no dependency a crate does not use (cargo-shear), and every third-party
       # dependency two or more crates name declared once in the workspace.
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
-          tool: cargo-shear
+          tool: cargo-shear@1.14.1
       - name: No unused dependencies
         run: cargo shear
       - name: Shared dependencies are declared in the workspace
@@ -178,14 +179,16 @@ jobs:
       - name: System libraries for the window, and the CJK faces print is tested with
         run: ${{ matrix.install }}
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.image }}
           cache-on-failure: true
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
-          tool: cargo-nextest
+          tool: cargo-nextest@0.9.154
       - name: Tests
         run: cargo nextest run --workspace
       - name: Doctests
@@ -206,8 +209,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfontconfig1-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
       - uses: actions/setup-python@v5
@@ -242,10 +247,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
       # `--no-default-features`: the `desktop` feature (opening a saved file in anyview over
@@ -254,9 +260,9 @@ jobs:
       - name: Clippy
         shell: bash
         run: cargo clippy --workspace --all-targets --no-default-features $LAUNCHER -- -D warnings
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
-          tool: cargo-nextest
+          tool: cargo-nextest@0.9.154
       # No network, as in `check`: everything that talks to a socket is `#[ignore]`d.
       - name: Tests
         shell: bash
@@ -305,7 +311,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check licenses
 
@@ -316,6 +322,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check advisories

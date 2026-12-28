@@ -1,0 +1,21 @@
+Third-party notices for mailo
+=============================
+
+mailo is MIT OR Apache-2.0 (LICENSE-MIT and LICENSE-APACHE, shipped beside this file). The
+program holds the Rust crates, fonts, icons and data listed below, each under its own licence.
+The source of a crate is at its repository, or at https://crates.io/crates/<name>/<version>.
+
+Rust crates
+-----------
+{{#each licenses}}
+
+------------------------------------------------------------------------------
+{{{name}}}
+
+Used by:
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}} {{{crate.repository}}}
+{{/each}}
+
+{{{text}}}
+{{/each}}
