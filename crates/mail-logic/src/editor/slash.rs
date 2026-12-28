@@ -30,8 +30,6 @@ pub enum Action {
 pub struct Item {
     /// The row's name.
     pub name: &'static str,
-    /// The line of help under the name.
-    pub help: &'static str,
     /// Extra words the filter treats as names.
     pub keywords: &'static [&'static str],
     /// Icon name for the tile.
@@ -45,7 +43,6 @@ pub struct Item {
 const ITEMS: &[Item] = &[
     Item {
         name: "Text",
-        help: "Plain paragraph.",
         keywords: &["paragraph", "plain"],
         icon: "type",
         markdown: "",
@@ -53,7 +50,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Heading 1",
-        help: "A section heading.",
         keywords: &["h1", "title", "heading"],
         icon: "heading-1",
         markdown: "#",
@@ -61,7 +57,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Heading 2",
-        help: "A smaller heading.",
         keywords: &["h2", "subheading", "heading"],
         icon: "heading-2",
         markdown: "##",
@@ -69,7 +64,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Heading 3",
-        help: "The smallest heading.",
         keywords: &["h3", "heading"],
         icon: "heading-3",
         markdown: "###",
@@ -77,7 +71,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Bullet list",
-        help: "A simple list.",
         keywords: &["ul", "list", "bullet"],
         icon: "list",
         markdown: "-",
@@ -85,7 +78,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Numbered list",
-        help: "A list in order.",
         keywords: &["ol", "list", "number"],
         icon: "list-ordered",
         markdown: "1.",
@@ -93,7 +85,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "To-do",
-        help: "Boxes, sent as ☐ and ☑.",
         keywords: &["todo", "task", "checkbox"],
         icon: "check-square",
         markdown: "[]",
@@ -101,7 +92,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Quote",
-        help: "Set a passage apart.",
         keywords: &["blockquote"],
         icon: "quote",
         markdown: ">",
@@ -109,7 +99,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Code",
-        help: "Monospace, sent as-is.",
         keywords: &["pre", "monospace"],
         icon: "code",
         markdown: "```",
@@ -117,7 +106,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Divider",
-        help: "A quiet line.",
         keywords: &["hr", "line", "rule"],
         icon: "minus",
         markdown: "---",
@@ -125,7 +113,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Image",
-        help: "Embedded in the message, not linked.",
         keywords: &["picture", "photo", "img"],
         icon: "image",
         markdown: "",
@@ -133,7 +120,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Attachment",
-        help: "Adds a file to the message.",
         keywords: &["file", "attach"],
         icon: "paperclip",
         markdown: "",
@@ -141,7 +127,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Signature",
-        help: "This identity's signature.",
         keywords: &["sign"],
         icon: "signature",
         markdown: "",
@@ -149,7 +134,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Snippet",
-        help: "Thanks for the quick reply —",
         keywords: &["thanks", "snippet"],
         icon: "pen",
         markdown: "",
@@ -157,7 +141,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "Date",
-        help: "Today, written out.",
         keywords: &["today", "time"],
         icon: "calendar",
         markdown: "",

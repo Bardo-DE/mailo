@@ -145,16 +145,6 @@ pub fn source_note(slug: &str) -> Option<&'static str> {
         _ => None,
     }
 }
-/// What the Export sheet says an export in the format `slug` (`Writer::slug`) makes.
-pub fn export_makes(slug: &str) -> &'static str {
-    match slug {
-        "maildir" => "A Maildir folder per place",
-        "eml" => "One .eml file per message",
-        "mbox" => "One mbox file",
-        // A format the registry gained without words here: the test over `writers()` fails first.
-        _ => "",
-    }
-}
 pub const LOADING: &str = "Loading…";
 pub const NOT_DOWNLOADED: &str = "Not downloaded yet";
 pub const NO_PREVIEW: &str = "No preview for this file";
@@ -470,11 +460,7 @@ pub mod account {
             None => "Automatic".to_owned(),
         }
     }
-    /// The help under Description: what it changes.
-    pub const DESCRIPTION_HELP: &str = "Shown in the sidebar in place of the address.";
-    /// The help under Sync while it is off.
-    pub const PAUSED_HELP: &str = "mailo won\u{2019}t sync this account until you turn this on.";
-    /// The help under Keep Labels on the Server: what it shares, and what it leaves out.
+    /// What the ⓘ beside Keep Labels on the Server says: what it shares, and what it leaves out.
     pub const KEEP_LABELS_HELP: &str = "Writes each label to the server as a keyword, so other mail programs on this account see it. Names are shared as they are spelled, with spaces and accents turned into underscores or left out.";
     /// The Storage row: "1.2 GB of 15.0 GB used".
     pub fn storage_used(used: &str, limit: &str) -> String {

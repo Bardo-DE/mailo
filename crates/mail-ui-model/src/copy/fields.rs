@@ -52,7 +52,9 @@ pub const SMIME_CERTIFICATE: &str = "S/MIME Certificate";
 pub const REDIRECT_TO: &str = "Redirect to";
 pub const SOMEONE: &str = "name@example.com";
 /// Under Redirect…'s field, before anything is typed.
-pub const REDIRECT_HELP: &str = "The message goes unchanged, from you. Gmail may show your address as its sender. Return sends it.";
+pub const REDIRECT_HELP: &str = "The message goes unchanged, from you.";
+/// Under it when Return is pressed with nothing typed.
+pub const REDIRECT_TO_NOBODY: &str = "Type an address.";
 
 /// The composer's body, while nothing is written in it.
 pub const WRITE_OR_SLASH: &str = "Write, or type / for more";
@@ -188,7 +190,7 @@ pub mod account {
     pub const PUSH_RELAY: &str = "Push relay";
     /// The field's placeholder while no relay is set.
     pub const PUSH_RELAY_EXAMPLE: &str = "https://relay.example.com/path-secret";
-    /// Under the field.
+    /// What the ⓘ beside it says.
     pub const PUSH_RELAY_HELP: &str =
         "New mail arrives at once through a relay you deploy. Leave it empty to check on a timer.";
 
@@ -198,7 +200,7 @@ pub mod account {
     /// The switch that pauses an account's syncing.
     pub const SYNC: &str = "Sync";
     pub const SYNC_THIS_ACCOUNT: &str = "Sync this account";
-    pub const LABELS: &str = "Labels";
+    /// The switch that keeps an account's labels on its server.
     pub const KEEP_LABELS_ON_THE_SERVER: &str = "Keep labels on the server";
 
     // The folders picked for roles, in the order the page lists them.
@@ -246,18 +248,17 @@ pub const REPLY_AGAIN_FOOTER: &str =
 /// The privacy relay's key, kept in the keyring.
 pub const RELAY_KEY: &str = "Relay key";
 
-/// What the relay key is, while none is kept.
-pub const RELAY_KEY_HELP: &str =
-    "The key the relay was set up with, or its token. It is kept in the keyring, not in a file.";
-
-/// What the relay key says once one is kept.
-pub const RELAY_KEY_KEPT: &str = "A key is kept in the keyring. Type another to replace it.";
-
 /// The relay key's field, while none is kept.
 pub const RELAY_KEY_PLACEHOLDER: &str = "Paste the key";
 
 /// The relay key's field, once one is kept.
 pub const RELAY_KEY_PLACEHOLDER_KEPT: &str = "Kept in the keyring";
+
+/// The relay's address, while none is typed.
+pub const RELAY_EXAMPLE: &str = "https://camo.example.com";
+
+/// The proxy's address, while none is typed.
+pub const PROXY_EXAMPLE: &str = "socks5h://127.0.0.1:9050";
 
 /// What is wrong with the privacy relay or proxy chosen, said under the field that holds it. Until
 /// it is mended, images wait rather than load straight from the sender.

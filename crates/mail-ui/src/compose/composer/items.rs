@@ -35,7 +35,6 @@ fn row(item: &Item, grouped: bool, right: Right) -> MenuItem {
     });
     MenuItem {
         tile: tile(item),
-        help: Some(item.help.to_owned()),
         right,
         group,
         ..MenuItem::plain(item.name, item.name)

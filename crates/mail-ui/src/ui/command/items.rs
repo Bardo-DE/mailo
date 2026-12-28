@@ -220,13 +220,13 @@ pub(in crate::ui) enum Chips {
     Held(Vec<String>),
 }
 
-/// The chips under the field for `query`: one for each of the search's fields while nothing is
+/// The chips under the field for `query`: the usual search words while nothing is
 /// typed, the operators the last word is the start of while it is one ("fr" is offered "from:",
 /// "is:" all of its kinds), and otherwise the operators the search holds, so the person sees what
 /// narrows it. Both come from the parser's own table ([`mail_logic::operators`]).
 pub(in crate::ui) fn chips(query: &str) -> Chips {
     if query.trim().is_empty() {
-        return Chips::Offered(operators::field_tips().collect());
+        return Chips::Offered(operators::usual_tips().collect());
     }
     let started = starting(query);
     if !started.is_empty() {

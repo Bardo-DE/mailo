@@ -119,7 +119,11 @@ async fn the_renamed_sidebar_row_is_marked_for_its_own_wording() {
 /// operator, which Tab completes; otherwise the operators the search holds.
 #[test]
 fn the_chips_offer_the_syntax_until_a_search_holds_operators() {
-    let fields = Chips::Offered(mail_logic::operators::field_tips().collect());
+    let usual = Chips::Offered(mail_logic::operators::usual_tips().collect());
+    let Chips::Offered(offered_first) = &usual else {
+        panic!("the usual words are offered");
+    };
+    assert_eq!(offered_first.len(), 6, "each usual word is in the table");
     // What Tab or a press would type, for the chips offered.
     let typed = |query: &str| match chips(query) {
         Chips::Offered(tips) => tips.iter().map(|tip| tip.typed).collect::<Vec<_>>(),
@@ -148,8 +152,8 @@ fn the_chips_offer_the_syntax_until_a_search_holds_operators() {
         ("lunch ", &[]),
         ("from:", &[]),
     ];
-    assert_eq!(chips(""), fields);
-    assert_eq!(chips("   "), fields);
+    assert_eq!(chips(""), usual);
+    assert_eq!(chips("   "), usual);
     for (query, want) in offered {
         assert_eq!(typed(query), *want, "{query:?}");
     }

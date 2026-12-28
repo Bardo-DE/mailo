@@ -292,7 +292,7 @@ async fn saving_a_rule_puts_the_rules_on_the_server_and_goes_back_to_the_list() 
         "bank.example",
     );
     // An action, from the menu the Add button opens.
-    let opened = click(&mut dom, seen.one("aria-label", copy::aria::ADD_ACTION));
+    let opened = click(&mut dom, seen.one("aria-label", copy::controls::ADD_ACTION));
     let opened = landed(&mut dom, opened).await;
     crate::ui::fixtures::pick_named(&mut dom, &opened, "Archive").await;
     assert_eq!(calls.load(Ordering::SeqCst), 0, "pushed before a save");
@@ -357,7 +357,7 @@ async fn a_rule_can_match_any_of_its_conditions_and_notify() {
         &mut dom,
         joined.after("aria-label", copy::fields::MATCHES, "aria-checked")[1],
     );
-    let opened = click(&mut dom, seen.one("aria-label", copy::aria::ADD_ACTION));
+    let opened = click(&mut dom, seen.one("aria-label", copy::controls::ADD_ACTION));
     let opened = landed(&mut dom, opened).await;
     crate::ui::fixtures::pick_named(&mut dom, &opened, copy::menus::RULE_NOTIFY).await;
 

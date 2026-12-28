@@ -46,9 +46,8 @@ pub fn page_slash_items(page: &Page) -> Vec<MenuItem> {
     }
     // Narrowed as every picker's rows are (`narrowed`: fuzzy, best match first, the matched
     // letters marked); a row also answers to the words it is known by.
-    let mut offer = |key: &str, icon: Icon, name: &str, help: &str, words: &[&str]| {
+    let mut offer = |key: &str, icon: Icon, name: &str, words: &[&str]| {
         let row = MenuItem {
-            help: Some(help.to_owned()),
             group: wanted
                 .is_empty()
                 .then(|| copy::menus::THIS_MESSAGE.to_owned()),
@@ -65,19 +64,12 @@ pub fn page_slash_items(page: &Page) -> Vec<MenuItem> {
         }
     };
     // The picker the foot's emoji button used to open: one step from the caret, as `:` is.
-    offer(
-        EMOJI_KEY,
-        Icon::Smile,
-        "Emoji…",
-        "Pick one to put at the caret",
-        &["emoji", "smile"],
-    );
+    offer(EMOJI_KEY, Icon::Smile, "Emoji…", &["emoji", "smile"]);
     if page.kind == PageKind::New && body_is_empty(page, &typed) {
         offer(
             START_KEY,
             Icon::FilePen,
             "Start from a Template",
-            "A saved message",
             &["template", "start"],
         );
     }

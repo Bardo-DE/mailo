@@ -15,7 +15,7 @@ use super::certs::{IMPORT, cert_items, quiet_item};
 use super::key_row::{Asking, Confirm, KeyRow};
 use super::keys::{Done, Job, keyless, ordered, work};
 use super::{Busy, seams, who};
-use crate::common::{Told, add_mark, tagged};
+use crate::common::{Told, tagged};
 use crate::press::{available, on_primary};
 use mail_ui_model::copy;
 
@@ -193,9 +193,7 @@ pub fn KeysPage(whose: Whose) -> Element {
             label.clone(),
             rsx! {
                 Row {
-                    leading: add_mark(),
                     title: address.clone(),
-                    detail: Some(TextLine::from("No key of your own yet")),
                     common: tagged("wraps", "yes"),
                     size: RowSize::Settings,
                     accessory: Accessory::Slot(rsx! {
@@ -215,10 +213,8 @@ pub fn KeysPage(whose: Whose) -> Element {
         import_label.to_owned(),
         rsx! {
             Row {
-                leading: add_mark(),
                 title: copy::fields::OPENPGP_KEY,
                 common: tagged("wraps", "yes"),
-                detail: Some(TextLine::from("Yours sign and decrypt; theirs encrypt and verify.")),
                 size: RowSize::Settings,
                 accessory: Accessory::Slot(rsx! {
                     Button {

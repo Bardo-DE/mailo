@@ -33,7 +33,7 @@ use mail_ui_kit::view::{RulesAt, Shell};
 use mail_ui_kit::widgets::pick_list::PickList;
 use mail_ui_model::copy;
 
-/// Which menu the "Add an action" button has open.
+/// Which menu the Add Action button has open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Adding {
     Closed,
@@ -466,7 +466,7 @@ fn RuleEditor(
                     }
                 div { class: css::rules_line,
                     Button {
-                        label: copy::aria::ADD_ACTION,
+                        label: copy::controls::ADD_ACTION,
                         icon: Icon::Plus,
                         shown: Some(kinds_open),
                         onclick: on_primary(move || {
@@ -474,7 +474,7 @@ fn RuleEditor(
                             adding.set(next);
                         }),
                         common: Common {
-                            aria_label: Some(copy::aria::ADD_ACTION.to_owned()),
+                            aria_label: Some(copy::controls::ADD_ACTION.to_owned()),
                             mounted: Some(EventHandler::new(move |event: MountedEvent| add_at.set(Some(MountedRef(event.data()))))),
                             ..Common::default()
                         },
@@ -485,7 +485,7 @@ fn RuleEditor(
                         Floating {
                             placement: MenuPlacement::Popup,
                             anchor: add_at(),
-                            title: copy::aria::ADD_ACTION.to_owned(),
+                            title: copy::controls::ADD_ACTION.to_owned(),
                             items: kinds(!folders.is_empty(), !templates.is_empty()),
                             on_pick: move |key: String| {
                                 if key == "label" {

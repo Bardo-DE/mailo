@@ -501,6 +501,8 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                             Some(src) => rsx! {
                                 img { class: css::contact_photo, "data-size": "page", src: "{src}", alt: copy::aria::photo_of(&name) }
                             },
+                            // Nobody yet has no face.
+                            None if name.trim().is_empty() => rsx! {},
                             None => rsx! {
                                 Avatar {
                                     initial: initial(&name),

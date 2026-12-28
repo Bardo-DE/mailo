@@ -81,7 +81,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
     };
     let (validity, count_words, count) = match counted() {
         None => (Validity::Valid, String::new(), None),
-        Some(Counted::Blank) => (Validity::Valid, "A place or a search".to_owned(), None),
+        Some(Counted::Blank) => (Validity::Valid, String::new(), None),
         Some(Counted::Some(0)) => (refusal("Nothing matches."), String::new(), None),
         Some(Counted::Some(n)) => (Validity::Valid, work::messages(n), Some(n)),
         Some(Counted::Refused(why)) => (refusal(&why), String::new(), None),
@@ -90,7 +90,6 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
     let busy = phase.read().running();
     let can_run = count.is_some() && !busy && !target_path.trim().is_empty();
     let formats: Vec<Choice<Writer>> = writers().map(|one| Choice::new(one, one.label())).collect();
-    let what = mail_ui_model::copy::status::export_makes(format().slug());
     let start = {
         let target_path = target_path.clone();
         move |(): ()| {
@@ -136,7 +135,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                 FieldGroup {
                     FieldRow {
                         label: "Which",
-                        help: Some(count_words.into()),
+                        help: (!count_words.is_empty()).then(|| count_words.into()),
                         layout: RowLayout::Form,
                         TextField {
                             label: "Which messages".to_owned(),
@@ -158,7 +157,6 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                     }
                     FieldRow {
                         label: "As",
-                        help: Some(what.into()),
                         layout: RowLayout::Form,
                         SegmentedControl::<Writer> {
                             label: "Format".to_owned(),

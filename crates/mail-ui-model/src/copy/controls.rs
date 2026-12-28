@@ -161,6 +161,8 @@ pub const DONT_SEND_RECEIPT: &str = "Don’t Send";
 pub const DETAILS: &str = "Details";
 /// Under a rule's conditions: one more row.
 pub const ADD_CONDITION: &str = "Add Condition";
+/// Adds an action to a rule.
+pub const ADD_ACTION: &str = "Add Action";
 /// A rule's conditions, from rows to the search language as text.
 pub const EDIT_AS_TEXT: &str = "Edit as Text";
 /// A rule's condition, from text back to rows.

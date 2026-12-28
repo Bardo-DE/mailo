@@ -57,7 +57,7 @@ pub fn About(row: AccountRow) -> Element {
     let described = id.clone();
     rsx! {
         FormSection {
-            FieldRow { label: field::DESCRIPTION, help: Some(TextLine::from(said::DESCRIPTION_HELP)),
+            FieldRow { label: field::DESCRIPTION,
                 TextField {
                     label: field::DESCRIPTION.to_owned(),
                     value: typed(),
@@ -81,7 +81,6 @@ pub fn About(row: AccountRow) -> Element {
             }
             FieldRow {
                 label: field::SYNC,
-                help: (syncing == Syncing::Paused).then(|| TextLine::from(said::PAUSED_HELP)),
                 Toggle {
                     label: field::SYNC_THIS_ACCOUNT,
                     value: if syncing == Syncing::On { Check::On } else { Check::Off },
@@ -123,8 +122,9 @@ pub fn KeepLabels(row: AccountRow) -> Element {
         if keeps_offered {
             FormSection {
                 FieldRow {
-                    label: field::LABELS,
+                    label: field::KEEP_LABELS_ON_THE_SERVER,
                     help: Some(TextLine::from(said::KEEP_LABELS_HELP)),
+                    help_on_request: true,
                     Toggle {
                         label: field::KEEP_LABELS_ON_THE_SERVER,
                         value: if keeps { Check::On } else { Check::Off },

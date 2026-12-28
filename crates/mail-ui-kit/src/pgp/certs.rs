@@ -27,7 +27,7 @@ use super::key_row::Confirm;
 use super::keys::{Done, Job, blocking, read_later, write_later};
 use super::{Busy, Seams, cert_short, whose};
 use crate::common::tagged;
-use crate::common::{add_mark, tile};
+use crate::common::tile;
 use crate::press::{available, on_primary};
 use mail_core::client::pgp::WithSecret;
 use mail_core::client::smime::SmimeError;
@@ -203,10 +203,8 @@ pub(super) fn cert_items(
         import_label.to_owned(),
         rsx! {
             Row {
-                leading: add_mark(),
                 title: mail_ui_model::copy::fields::SMIME_CERTIFICATE,
                 common: tagged("wraps", "yes"),
-                detail: Some(TextLine::from("A certificate, or your identity as a PKCS#12 file.")),
                 size: RowSize::Settings,
                 accessory: Accessory::Slot(rsx! {
                     Button {

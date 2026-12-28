@@ -414,9 +414,6 @@ fn an_account_s_page_names_pauses_and_shows_its_servers() {
                         .block_on(client.stored().account_prefs(account()))
                         .is_ok_and(|prefs| prefs.syncing == mail_core::client::Syncing::Paused)
             });
-            until(settings, "the page says what paused means", |h| {
-                h.html().contains(copy::status::account::PAUSED_HELP)
-            });
 
             // Its servers are on Advanced, pushed over it; Escape comes back to the row.
             scroll_to(settings, ".settings-scroll", ADVANCED);

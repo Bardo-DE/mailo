@@ -25,7 +25,7 @@ fn make_the_rule(settings: &mut Harness, rt: &Handle, store: &Store) {
     // The From row's field, which a new rule opens on.
     let from = format!("input{}", labelled(copy::fields::FROM));
     let save = labelled(copy::aria::SAVE_RULE);
-    let add = labelled(copy::aria::ADD_ACTION);
+    let add = labelled(copy::controls::ADD_ACTION);
     let new = labelled(copy::controls::NEW_RULE);
     until(settings, "the account's rules open", |h| h.count(&new) == 1);
     click(settings, &new);

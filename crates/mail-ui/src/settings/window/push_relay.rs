@@ -75,6 +75,7 @@ pub fn PushRelay(row: AccountRow) -> Element {
         FieldRow {
             label: row::PUSH_RELAY,
             help: Some(TextLine::from(row::PUSH_RELAY_HELP)),
+            help_on_request: true,
             TextField {
                 label: row::PUSH_RELAY,
                 value: typed(),

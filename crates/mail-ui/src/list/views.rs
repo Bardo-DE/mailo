@@ -213,7 +213,7 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
                             oninput: move |value: String| edit(shell, |draft| draft.name = value),
                         }
                     }
-                    FieldRow { label: "Lists", help: query_help, layout: RowLayout::Form,
+                    FieldRow { label: "Lists", help: query_help, help_on_request: true, layout: RowLayout::Form,
                         TextField {
                             label: "Lists".to_owned(),
                             value: draft.query.clone(),

@@ -166,6 +166,6 @@ fn slash_filter_order() {
     );
     let every_item_is_described = catalog()
         .iter()
-        .all(|item| !item.help.is_empty() && !item.icon.is_empty() && !item.keywords.is_empty());
+        .all(|item| !item.icon.is_empty() && !item.keywords.is_empty());
     assert!(every_item_is_described);
 }

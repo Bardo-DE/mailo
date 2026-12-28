@@ -144,6 +144,12 @@ pub(in crate::ui) fn Spotlight(
             ),
         },
     };
+    // The help button ends the chips' line; with no chip there is no line to end.
+    let token_actions = match open.listing {
+        BarListing::Message => message::steps(shell),
+        BarListing::Search if !tokens.is_empty() => Some(tips_button(shell)),
+        _ => None,
+    };
     let (label, placeholder) = match &open.listing {
         BarListing::Message => (copy::aria::FIND_IN_MESSAGE, copy::fields::FIND),
         BarListing::Search => (LABEL, copy::fields::SEARCH_EVERYTHING),
@@ -183,11 +189,7 @@ pub(in crate::ui) fn Spotlight(
             tokens,
             on_token,
             on_token_remove,
-            token_actions: match open.listing {
-                BarListing::Message => message::steps(shell),
-                BarListing::Search => Some(tips_button(shell)),
-                _ => None,
-            },
+            token_actions,
             suggestions: vec![SuggestionSection::bare(items)],
             // The rows are the person's to run before a key is typed, and Escape on an empty field
             // is ours: it leaves the panel (or the templates), the rows staying until then.

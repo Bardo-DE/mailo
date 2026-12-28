@@ -98,10 +98,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
     let phase = use_signal(|| Phase::Ready);
     let shown = looked();
     let (validity, look_words) = match &shown {
-        Looked::Blank => (
-            Validity::Valid,
-            "A mail file or folder: mbox, Maildir, .eml, Apple Mail or Thunderbird".to_owned(),
-        ),
+        Looked::Blank => (Validity::Valid, copy::help::IMPORT_TAKES.to_owned()),
         Looked::Mail { said, .. } => (Validity::Valid, said.clone()),
         Looked::Refused(why) => (
             Validity::Invalid(Invalid {
@@ -119,10 +116,6 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
     let can_run = ready.is_some() && !busy;
     let hint = format!("{}/Takeout/All mail.mbox", tilde_here(&super::save_dir()));
     let chosen = dest();
-    let note = match chosen {
-        Dest::Local => "Stays on this computer",
-        Dest::Folder { .. } => "Uploaded to the account",
-    };
     // Read only while the menu is open: it lists every IMAP account's folders.
     let mut listed = use_signal(Vec::<Dest>::new);
     let _folders = use_resource(move || {
@@ -183,7 +176,8 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                 FieldGroup {
                     FieldRow {
                         label: copy::fields::FROM,
-                        help: Some(look_words.into()),
+                        help: (!look_words.is_empty()).then(|| look_words.into()),
+                        help_on_request: matches!(shown, Looked::Blank),
                         layout: RowLayout::Form,
                         div { class: css::sheet_path,
                             TextField {
@@ -222,7 +216,6 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                     }
                     FieldRow {
                         label: "Into",
-                        help: Some(note.into()),
                         layout: RowLayout::Form,
                         Button {
                             label: chosen.label(),

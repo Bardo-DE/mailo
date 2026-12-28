@@ -336,17 +336,19 @@ pub fn tips() -> impl Iterator<Item = Tip> {
         .chain(FORMS.iter().copied())
 }
 
-/// One tip for each field, the first of its rows, for a surface with no room for them all.
-pub fn field_tips() -> impl Iterator<Item = Tip> {
-    OPERATORS
-        .iter()
-        .enumerate()
-        .filter(|(at, operator)| {
-            !OPERATORS[..*at]
-                .iter()
-                .any(|earlier| earlier.fields[0] == operator.fields[0])
-        })
-        .map(|(_, operator)| operator.tip)
+/// The search words offered before anything is typed; [`tips`] is all of them.
+const USUAL: [&str; 6] = [
+    "from:",
+    "to:",
+    "subject:",
+    "has:attachment",
+    "is:unread",
+    "after:",
+];
+
+/// The tips of the few words most searches are made of, in the table's order.
+pub fn usual_tips() -> impl Iterator<Item = Tip> {
+    tips().filter(|tip| USUAL.contains(&tip.typed))
 }
 
 /// The filter `field:value` means, or `None` when the table has no such term.

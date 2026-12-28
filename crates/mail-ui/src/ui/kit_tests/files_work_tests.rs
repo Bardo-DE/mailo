@@ -552,19 +552,14 @@ fn only_a_thunderbird_profile_is_said_to_bring_only_what_was_kept_offline() {
 }
 
 #[test]
-fn every_format_the_sheets_offer_has_its_own_words() {
+fn every_format_the_import_sheet_takes_has_its_own_words() {
     let kinds: Vec<_> = mail_core::client::testing::core::formats::ARCHIVES
         .iter()
         .map(|format| mail_ui_model::copy::status::source_kind(format.slug()))
         .collect();
-    let makes: Vec<_> = writers()
-        .map(|format| mail_ui_model::copy::status::export_makes(format.slug()))
-        .collect();
-    for words in [&kinds, &makes] {
-        assert!(words.iter().all(|said| !said.is_empty()), "{words:?}");
-        let mut unique = words.clone();
-        unique.sort_unstable();
-        unique.dedup();
-        assert_eq!(unique.len(), words.len(), "{words:?}");
-    }
+    assert!(kinds.iter().all(|said| !said.is_empty()), "{kinds:?}");
+    let mut unique = kinds.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), kinds.len(), "{kinds:?}");
 }

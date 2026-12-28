@@ -30,7 +30,6 @@ use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::style::css::accents_css::swatch_var;
-use ui_components::style::tokens::control_size::ControlSize;
 use ui_components::words::Word;
 
 /// One row of a page.
@@ -460,10 +459,16 @@ fn AddressRow(
 ) -> Element {
     let path = spec.path.0.clone();
     let mut typed = use_signal(|| value.as_str().unwrap_or_default().to_owned());
-    let ours = match path.as_str() {
-        "privacy.relay" => Some(mail_ui_model::settings::RouteProblem::Relay),
-        "privacy.proxy" => Some(mail_ui_model::settings::RouteProblem::Proxy),
-        _ => None,
+    let (ours, example) = match path.as_str() {
+        "privacy.relay" => (
+            Some(mail_ui_model::settings::RouteProblem::Relay),
+            copy::fields::RELAY_EXAMPLE,
+        ),
+        "privacy.proxy" => (
+            Some(mail_ui_model::settings::RouteProblem::Proxy),
+            copy::fields::PROXY_EXAMPLE,
+        ),
+        _ => (None, ""),
     };
     // What the file holds as far as this field knows: what it was drawn with, then what it wrote.
     let mut written = use_hook(|| CopyValue::new(typed.peek().trim().to_owned()));
@@ -487,7 +492,9 @@ fn AddressRow(
     // An address is wrong whatever the relay's key is, so it is judged from the settings alone: the
     // window's, which this row follows as they change, with or without the keyring having answered.
     let problem = mail_ui_kit::prefs::current().privacy.route(None).err();
-    let validity = match problem.filter(|problem| Some(*problem) == ours) {
+    // An empty field shows its example instead: nothing typed is not yet a mistake.
+    let empty = typed.read().trim().is_empty();
+    let validity = match problem.filter(|problem| Some(*problem) == ours && !empty) {
         None => Validity::Valid,
         Some(problem) => {
             let why = copy::fields::route_problem(problem);
@@ -502,6 +509,7 @@ fn AddressRow(
             TextField {
                 label: spec.label.0.clone(),
                 value: typed(),
+                placeholder: example,
                 validity,
                 onkey: leave_field,
                 oninput: move |text: String| typed.set(text),
@@ -530,7 +538,6 @@ fn FolderRow(
             Label { text: shown.display().to_string(), common: mail_ui_kit::common::classed(shared::truncate) }
             Button {
                 label: copy::controls::CHOOSE_FOLDER,
-                size: ControlSize::Small,
                 common: Common {
                     aria_label: Some(copy::aria::CHOOSE_DOWNLOADS_FOLDER.to_owned()),
                     id: Some(CHOOSE_FOLDER_ID.to_owned()),
@@ -548,7 +555,6 @@ fn FolderRow(
             if !chosen.is_empty() {
                 Button {
                     label: copy::controls::USE_DOWNLOADS,
-                    size: ControlSize::Small,
                     common: Common { id: Some(USE_DOWNLOADS_ID.to_owned()), ..Common::default() },
                     onclick: on_primary(move || onedit.call((reset.clone(), toml::Value::String(String::new())))),
                 }
@@ -594,7 +600,6 @@ fn SendFrom(mut failed: Signal<Option<String>>) -> Element {
     rsx! {
         FieldRow {
             label: copy::fields::SEND_FROM,
-            help: TextLine::from(copy::help::SEND_FROM.to_owned()),
             PopUpButton::<String> {
                 items,
                 value: Some(chosen),
@@ -660,11 +665,6 @@ fn RelayKey(mut failed: Signal<Option<String>>) -> Element {
     rsx! {
         FieldRow {
             label: copy::fields::RELAY_KEY,
-            help: Some(TextLine::from(if is_kept {
-                copy::fields::RELAY_KEY_KEPT
-            } else {
-                copy::fields::RELAY_KEY_HELP
-            })),
             TextField {
                 label: copy::fields::RELAY_KEY,
                 kind: FieldKind::Secure,

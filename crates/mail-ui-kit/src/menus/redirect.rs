@@ -30,7 +30,7 @@ pub(super) fn recipients(typed: &str) -> Result<Vec<Address>, String> {
     let to =
         mail_core::client::compose::addresses::parse_addresses(typed).map_err(|e| e.to_string())?;
     if to.is_empty() {
-        return Err(copy::fields::REDIRECT_HELP.to_owned());
+        return Err(copy::fields::REDIRECT_TO_NOBODY.to_owned());
     }
     Ok(to)
 }
