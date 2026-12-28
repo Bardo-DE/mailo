@@ -14,8 +14,8 @@ pub fn messages(count: u64) -> String {
     }
 }
 
-/// A send whose server never answered.
-pub const MAY_BE_SENT: &str = "May have been sent · look in Sent before sending again";
+/// A send whose server never answered. Short enough for the pill to show whole.
+pub const MAY_BE_SENT: &str = "May have been sent · look in Sent first";
 
 // How fresh the mail is, in the sync mark's tip's fewer words.
 pub const JUST_NOW: &str = "just now";
