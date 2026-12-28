@@ -80,13 +80,22 @@ pub fn text(harness: &Harness, selector: &str) -> String {
     harness.text_of(selector).unwrap_or_default()
 }
 
-/// Click `selector` once it is drawn where it stands.
+/// Click `selector` once it is drawn where it stands and has stopped moving: a page that still
+/// scrolls or grows would take the press and leave the release beside it.
 pub fn click(harness: &mut Harness, selector: &str) {
     let what = format!("{selector} is drawn and takes a click");
-    until(harness, &what, |h| {
-        h.centre(selector).is_some_and(|at| h.hits(at, selector))
-    });
-    let at = centre(harness, selector);
+    let drawn = |h: &Harness| h.centre(selector).filter(|at| h.hits(*at, selector));
+    let deadline = Instant::now() + WAIT_BOUND;
+    let at = loop {
+        until(harness, &what, |h| drawn(h).is_some());
+        let before = drawn(harness);
+        harness.advance(ms(50));
+        std::thread::sleep(ms(5));
+        match drawn(harness) {
+            Some(at) if before == Some(at) => break at,
+            _ => assert!(Instant::now() < deadline, "{selector} never stands still"),
+        }
+    };
     harness.click(at);
     harness.advance(ms(100));
 }
