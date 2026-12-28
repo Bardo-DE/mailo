@@ -764,10 +764,7 @@ async fn an_address_that_cannot_be_used_is_said_under_its_field() {
     );
     // The rows, not the words: the Protect popup names every way (Off, Relay, Proxy) whichever
     // is chosen.
-    assert!(
-        page.contains("aria-label=\"Relay\" aria-invalid=\"true\""),
-        "{page}"
-    );
+    assert!(refused(&page, "Relay"), "{page}");
     assert!(!page.contains("aria-label=\"Proxy\""), "{page}");
     assert!(
         !page.contains(mail_ui_model::copy::fields::route_problem(
@@ -775,6 +772,29 @@ async fn an_address_that_cannot_be_used_is_said_under_its_field() {
         )),
         "{page}"
     );
+}
+
+/// Whether the field named `label` is drawn as refused.
+fn refused(page: &str, label: &str) -> bool {
+    let named = format!("aria-label=\"{label}\"");
+    page.split('<')
+        .any(|tag| tag.contains(&named) && tag.contains("aria-invalid=\"true\""))
+}
+
+/// A relay chosen before its address is typed is not refused: the field shows an example.
+#[tokio::test]
+async fn an_address_not_typed_yet_is_an_example_and_no_error() {
+    use mail_ui_model::copy::fields;
+    let built = work().await;
+    let mut settings = MailSettings::default();
+    settings.privacy.protect = mail_ui_model::settings::Protect::Relay;
+    mail_ui_model::settings::SettingsFile::in_dir(&built.dirs.config)
+        .save(&settings)
+        .unwrap_or_else(|why| panic!("{why:?}"));
+    let (dom, _) = opened_on(&built, PageId::PRIVACY).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(page.contains(fields::RELAY_EXAMPLE), "{page}");
+    assert!(!refused(&page, "Relay"), "{page}");
 }
 
 /// Which releases mailo updates itself to is asked only by a window that updates it.

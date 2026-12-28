@@ -495,7 +495,9 @@ async fn keep_labels_on_the_server_moves_when_it_is_clicked() {
             .any(|tag| tag.contains(&named) && tag.contains("aria-checked=\"true\""))
     };
     assert!(!on(&dioxus_ssr::render(&dom)), "on before a click");
-    click(&mut dom, seen.one("aria-label", KEEP_LABELS_ON_THE_SERVER));
+    // The row carries the switch's name; the switch, drawn in it, is the last to.
+    let named = seen.all("aria-label", KEEP_LABELS_ON_THE_SERVER);
+    click(&mut dom, *named.last().expect("the switch"));
     let (moved, page) = until(&mut dom, on).await;
     assert!(moved, "{page}");
 }
