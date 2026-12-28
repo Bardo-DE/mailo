@@ -49,7 +49,8 @@ pub enum Line {
     /// settings file ([`RelayKey`]).
     RelayKey,
     /// The schema's text key at this path, holding an address: a field that says what is wrong
-    /// with it while the way it names cannot be used ([`AddressRow`]).
+    /// with it while the way it names cannot be used, and shows an example while empty
+    /// ([`AddressRow`]).
     Address(&'static str),
     /// The schema's text key at this path, holding a folder: drawn as the folder, with Choose…
     /// to pick another in the system's dialog, and Use Downloads to go back to the default.
@@ -450,7 +451,7 @@ fn TextSizeRow(
 
 /// A text key that holds an address: a field, written when it is left, that says what is wrong
 /// with it while the way it names cannot be used ([`mail_ui_kit::prefs::route_problem`]). Images
-/// wait on it, and the field is where the person is told.
+/// wait on it, and the field is where the person is told. An empty one shows an example.
 #[component]
 fn AddressRow(
     spec: KeySpec,

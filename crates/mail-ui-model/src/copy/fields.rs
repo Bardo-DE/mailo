@@ -54,9 +54,12 @@ pub const SMIME_CERTIFICATE: &str = "S/MIME Certificate";
 pub const REDIRECT_TO: &str = "Redirect to";
 pub const SOMEONE: &str = "name@example.com";
 /// Under Redirect…'s field, before anything is typed.
-pub const REDIRECT_HELP: &str = "The message goes unchanged, from you.";
-/// Under it when Return is pressed with nothing typed.
+pub const REDIRECT_HELP: &str = "Return sends it unchanged, from you.";
+/// Under Redirect…'s field when Return is pressed with nothing typed.
 pub const REDIRECT_TO_NOBODY: &str = "Type an address.";
+
+/// Under the import's destination while that is an account's folder: this one leaves the computer.
+pub const IMPORT_UPLOADS: &str = "Uploaded to the account";
 
 /// The composer's body, while nothing is written in it.
 pub const WRITE_OR_SLASH: &str = "Write, or type / for more";

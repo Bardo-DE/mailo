@@ -215,6 +215,8 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                     }
                     FieldRow {
                         label: "Into",
+                        help: matches!(chosen, Dest::Folder { .. })
+                            .then(|| copy::fields::IMPORT_UPLOADS.into()),
                         layout: RowLayout::Form,
                         Button {
                             label: chosen.label(),
